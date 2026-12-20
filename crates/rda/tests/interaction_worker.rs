@@ -156,6 +156,48 @@ async fn a_malformed_top_level_field_never_stops_the_command() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn what_the_second_stage_tolerated_reaches_the_drift_metrics() {
+    use rda_base::metrics::Registry;
+
+    let registry = Arc::new(Registry::new());
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .metrics(registry.clone())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let worker = InteractionWorker::new(
+        http,
+        |_| Box::pin(async {}),
+        Arc::clone(&clock),
+        tracker,
+        WorkerConfig::default(),
+    );
+    let odd = DETAILED
+        .replace(r#""name":"ping","#, "")
+        .replace(r#""app_permissions":"2048""#, r#""app_permissions":2048"#)
+        .replace(r#""sku_id":"21""#, r#""sku_id":true"#);
+    worker.accept(frame(&*clock, &odd));
+    RealClock::new().sleep(Duration::from_millis(10)).await;
+    let text = registry.render();
+    for line in [
+        r#"rda_model_missing_field_total{type="CommandData",field="name"} 1"#,
+        r#"rda_model_missing_field_total{type="InteractionDetails",field="app_permissions"} 1"#,
+        r#"rda_model_elements_degraded_total{type="Entitlement",reason="dropped"} 1"#,
+    ] {
+        assert!(text.contains(line), "{line} missing from:\n{text}");
+    }
+    assert_eq!(worker.stats().parse_partial, 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn malformed_and_unknown_interactions_are_counted_not_handled() {
     let discord = MockDiscord::new();
     let (worker, clock) = worker(&discord, |_| Box::pin(async {}));

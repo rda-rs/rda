@@ -18,6 +18,7 @@ use rda_gateway::shard::peek::peek;
 #[cfg(feature = "gateway")]
 use rda_gateway::waiter::{Registry, WaitKey};
 use rda_http::client::Http;
+use rda_model::decode::{DecodeReport, Degradation};
 use rda_model::guild::BasicGuildMember;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId, UserId};
 use rda_model::interaction::{
@@ -191,7 +192,12 @@ impl InteractionCore {
 /// [`Parsed::Unparsed`](rda_model::interaction::Parsed::Unparsed) or left
 /// `None` (and counted in [`WorkerStats::parse_partial`]) instead of
 /// failing the interaction, so the handler always runs and can answer in
-/// time.
+/// time. What was tolerated is also added to the REST client's metrics
+/// sink, if it has one, as
+/// `rda_model_missing_field_total{type,field}` and
+/// `rda_model_elements_degraded_total{type,reason}`, like the drift of
+/// every other payload (see
+/// [`InteractionData::parse_reported`](rda_model::interaction::InteractionData::parse_reported)).
 ///
 /// Cloning it shares the [`Responder`]: every clone answers the same
 /// interaction.
@@ -357,8 +363,13 @@ impl Invoker {
 /// Reads who triggered an interaction from `payload`, given the user ID the
 /// core read (`None` for a PING): the invoker, and how many parts could
 /// not be read. A user object that cannot be read becomes a user with only
-/// the ID; a member that cannot be read is left out.
-fn read_invoker(payload: &RawValue, user_id: Option<UserId>) -> (Option<Arc<Invoker>>, usize) {
+/// the ID; a member that cannot be read is left out. Both are noted in
+/// `report` as missing fields of the interaction.
+fn read_invoker(
+    payload: &RawValue,
+    user_id: Option<UserId>,
+    report: &mut DecodeReport,
+) -> (Option<Arc<Invoker>>, usize) {
     let Some(user_id) = user_id else {
         return (None, 0);
     };
@@ -371,6 +382,10 @@ fn read_invoker(payload: &RawValue, user_id: Option<UserId>) -> (Option<Arc<Invo
         Some(Ok(user)) if user.id == user_id => user,
         _ => {
             unparsed += 1;
+            report.note(Degradation::MissingField {
+                type_name: "Interaction",
+                field: "user",
+            });
             match Invoker::bare_user(user_id) {
                 Some(user) => user,
                 None => return (None, unparsed),
@@ -393,6 +408,10 @@ fn read_invoker(payload: &RawValue, user_id: Option<UserId>) -> (Option<Arc<Invo
             }),
             Err(_) => {
                 unparsed += 1;
+                report.note(Degradation::MissingField {
+                    type_name: "Interaction",
+                    field: "member",
+                });
                 None
             }
         }
@@ -405,12 +424,23 @@ fn read_invoker(payload: &RawValue, user_id: Option<UserId>) -> (Option<Arc<Invo
 // objects.
 /// Reads an interaction's `entitlements` one by one, keeping those RDA
 /// cannot read as [`Parsed::Unparsed`]; returns them and how many parts
-/// could not be read (one for a value that is not a list).
-fn read_entitlements(value: Option<&RawValue>) -> (Vec<Parsed<Entitlement>>, usize) {
+/// could not be read (one for a value that is not a list). Each is noted
+/// in `report`: an entitlement as a dropped element, a value that is not a
+/// list as a missing field of the interaction.
+fn read_entitlements(
+    value: Option<&RawValue>,
+    report: &mut DecodeReport,
+) -> (Vec<Parsed<Entitlement>>, usize) {
     let items = match value {
         None | Some(RawValue::Null) => return (Vec::new(), 0),
         Some(RawValue::Array(items)) => items,
-        Some(_) => return (Vec::new(), 1),
+        Some(_) => {
+            report.note(Degradation::MissingField {
+                type_name: "Interaction",
+                field: "entitlements",
+            });
+            return (Vec::new(), 1);
+        }
     };
     let mut unparsed = 0;
     let entitlements = items
@@ -419,6 +449,9 @@ fn read_entitlements(value: Option<&RawValue>) -> (Vec<Parsed<Entitlement>>, usi
             Ok(entitlement) => Parsed::Value(entitlement),
             Err(_) => {
                 unparsed += 1;
+                report.note(Degradation::DroppedElement {
+                    type_name: "Entitlement",
+                });
                 Parsed::Unparsed(item.clone())
             }
         })
@@ -875,11 +908,18 @@ impl InteractionWorker {
         } else {
             deadline.saturating_add(ERROR_GRACE)
         };
-        // The second stage: never fails, keeps what it cannot read raw.
-        let data = InteractionData::parse(core.kind, payload.get("data").cloned());
-        let details = InteractionDetails::parse(&payload);
-        let (entitlements, odd_entitlements) = read_entitlements(payload.get("entitlements"));
-        let (invoker, odd_invoker) = read_invoker(&payload, core.user_id);
+        // The second stage: never fails, keeps what it cannot read raw,
+        // and counts what it tolerated in the client's drift metrics.
+        let mut report = DecodeReport::new();
+        let data =
+            InteractionData::parse_reported(core.kind, payload.get("data").cloned(), &mut report);
+        let details = InteractionDetails::parse_reported(&payload, &mut report);
+        let (entitlements, odd_entitlements) =
+            read_entitlements(payload.get("entitlements"), &mut report);
+        let (invoker, odd_invoker) = read_invoker(&payload, core.user_id, &mut report);
+        if let Some(sink) = inner.http.metrics() {
+            report.record(&**sink);
+        }
         let unparsed =
             data.unparsed_fields() + details.unparsed_fields() + odd_entitlements + odd_invoker;
         if unparsed > 0 {
@@ -1017,7 +1057,7 @@ mod tests {
     #[test]
     fn a_dm_invoker_is_the_user() {
         let payload = payload(r#"{"user": {"id": "7", "username": "ada", "discriminator": "0"}}"#);
-        let (invoker, unparsed) = read_invoker(&payload, user_id(7));
+        let (invoker, unparsed) = read_invoker(&payload, user_id(7), &mut DecodeReport::new());
         let invoker = invoker.unwrap();
         assert_eq!(unparsed, 0);
         assert_eq!(invoker.user.username, "ada");
@@ -1031,7 +1071,7 @@ mod tests {
                 "nick": "Ada", "roles": ["9"], "joined_at": null, "flags": 0,
                 "deaf": false, "mute": false, "permissions": "2048"}}"#,
         );
-        let (invoker, unparsed) = read_invoker(&payload, user_id(7));
+        let (invoker, unparsed) = read_invoker(&payload, user_id(7), &mut DecodeReport::new());
         let invoker = invoker.unwrap();
         assert_eq!(unparsed, 0);
         assert_eq!(invoker.user.username, "ada");
@@ -1045,17 +1085,56 @@ mod tests {
     fn an_unreadable_user_keeps_its_id_and_an_unreadable_member_is_left_out() {
         let payload =
             payload(r#"{"member": {"user": {"id": "7", "username": 5}, "roles": "none"}}"#);
-        let (invoker, unparsed) = read_invoker(&payload, user_id(7));
+        let mut report = DecodeReport::new();
+        let (invoker, unparsed) = read_invoker(&payload, user_id(7), &mut report);
         let invoker = invoker.unwrap();
         assert_eq!(unparsed, 2);
+        let missing = |field| Degradation::MissingField {
+            type_name: "Interaction",
+            field,
+        };
+        assert_eq!(report.count(missing("user")), 1);
+        assert_eq!(report.count(missing("member")), 1);
         assert_eq!(invoker.user.id.get(), 7);
         assert!(invoker.user.username.is_empty());
         assert!(invoker.member.is_none());
     }
 
     #[test]
+    fn unreadable_entitlements_are_kept_raw_and_counted() {
+        // discord: developers/resources/entitlement.mdx, "Entitlement
+        // Object": `sku_id` is a snowflake.
+        let items = payload(
+            r#"[{"id":"20","sku_id":"21","application_id":"3","user_id":"42","type":8,
+                "deleted":false,"consumed":false},
+               {"id":"22","sku_id":true,"application_id":"3","type":8,"deleted":false}]"#,
+        );
+        let mut report = DecodeReport::new();
+        let (entitlements, unparsed) = read_entitlements(Some(&items), &mut report);
+        assert!(matches!(
+            entitlements[..],
+            [Parsed::Value(_), Parsed::Unparsed(_)]
+        ));
+        assert_eq!(unparsed, 1);
+        let dropped = Degradation::DroppedElement {
+            type_name: "Entitlement",
+        };
+        assert_eq!(report.count(dropped), 1);
+
+        let (entitlements, unparsed) = read_entitlements(Some(&payload("7")), &mut report);
+        assert!(entitlements.is_empty());
+        assert_eq!(unparsed, 1);
+        let missing = Degradation::MissingField {
+            type_name: "Interaction",
+            field: "entitlements",
+        };
+        assert_eq!(report.count(missing), 1);
+        assert_eq!(report.total(), 2, "{report:?}");
+    }
+
+    #[test]
     fn a_ping_has_no_invoker() {
-        let (invoker, unparsed) = read_invoker(&payload("{}"), None);
+        let (invoker, unparsed) = read_invoker(&payload("{}"), None, &mut DecodeReport::new());
         assert!(invoker.is_none());
         assert_eq!(unparsed, 0);
     }

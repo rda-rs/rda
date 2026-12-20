@@ -28,6 +28,10 @@ All crates in the workspace share one version and one changelog.
   members, roles, messages and attachments tolerated.
   `DecodeReport::note` lets code that reads payloads by hand add its own
   degradations.
+- The interaction worker records what the second-stage reading of each
+  interaction tolerated (including unreadable entitlements, invoking
+  users and members) in the REST client's metrics sink, under
+  `rda_model_missing_field_total` and `rda_model_elements_degraded_total`.
 - When the gateway proxy's automatic defer (`--auto-defer-after`)
   fails (Discord refuses it, it comes too late, or the request does not
   get through), the proxy now releases the interaction's claim, so a
