@@ -35,8 +35,12 @@ Commands:
 Only processes that run shard ranges (`shards(..)`) on a shared store
 (Redis or Postgres) reshard together, gateway proxies included. They also
 ask for a new generation themselves when Discord requires more shards; a
-request by hand is for growing ahead of that. Discord's session start
-limit must allow N more identifies.
+request by hand is for growing ahead of that.
+
+Every new shard identifies, so a request is refused unless the bot's
+shared session start count (kept in its store by the running processes)
+leaves N starts plus the reserve for single shards, or when no count is
+known. --force requests anyway.
 
 The bot is built and run with RDA_RESHARD_REQUEST set: its client answers
 through its own store and exits without connecting. The store must be
@@ -44,6 +48,7 @@ reachable from here. The `.env` file's variables are passed to the bot.
 
 Options:
   --shards <N>      The new shard count (request)
+  --force           Skip the session start check (request)
   --json            Print the bot's answer as JSON
   --exec <PATH>     Run this bot binary instead of building one
   --bin <NAME>      The bot's binary, if the package has several
@@ -100,7 +105,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
 fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
     let args = Args::parse(
         args,
-        &["--json", "--release"],
+        &["--json", "--release", "--force"],
         &["--shards", "--exec", "--bin", "--package"],
     )?;
     if args.help {
@@ -118,6 +123,9 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
             if args.value("--shards").is_some() {
                 return Err("`status` does not take --shards".to_owned());
             }
+            if args.flag("--force") {
+                return Err("`status` does not take --force".to_owned());
+            }
             request.insert("op".to_owned(), "status".to_owned());
         }
         "request" => {
@@ -134,6 +142,9 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
             }
             request.insert("op".to_owned(), "request".to_owned());
             request.insert("shards".to_owned(), shards.to_owned());
+            if args.flag("--force") {
+                request.insert("force".to_owned(), "1".to_owned());
+            }
         }
         other => return Err(format!("unknown reshard command `{other}`")),
     }
@@ -221,7 +232,12 @@ mod tests {
         assert_eq!(request.request["op"], "request");
         assert_eq!(request.request["shards"], "12");
         assert_eq!(request.request["format"], "1");
+        assert!(!request.request.contains_key("force"));
         assert!(request.json);
+        let forced = parse_args(&["request", "--shards", "12", "--force"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(forced.request["force"], "1");
         assert!(parse_args(&["--help"]).unwrap().is_none());
     }
 
@@ -231,6 +247,7 @@ mod tests {
         assert!(error(&["request"]).contains("needs --shards"));
         assert!(error(&["request", "--shards", "0"]).contains("not a positive"));
         assert!(error(&["status", "--shards", "4"]).contains("does not take"));
+        assert!(error(&["status", "--force"]).contains("does not take --force"));
         assert!(error(&["grow"]).contains("unknown reshard command"));
         assert!(error(&[]).contains("missing the reshard command"));
     }

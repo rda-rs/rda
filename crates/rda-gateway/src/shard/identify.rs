@@ -82,7 +82,7 @@ impl SessionStarts {
             resets_at: now,
             fetched_at: now,
             max_concurrency: 1,
-            reserve: reserve(shard_total),
+            reserve: default_reserve(shard_total),
             fixed_reserve: false,
         };
         starts.update(limit, now);
@@ -153,7 +153,7 @@ impl SessionStarts {
     /// [`set_fixed_reserve`](Self::set_fixed_reserve) stays as it is.
     pub fn set_shard_total(&mut self, shard_total: u32) {
         if !self.fixed_reserve {
-            self.reserve = reserve(shard_total);
+            self.reserve = default_reserve(shard_total);
         }
     }
 
@@ -674,7 +674,22 @@ pub fn describe_wait(duration: Duration) -> String {
     }
 }
 
-fn reserve(shard_total: u32) -> u32 {
+/// The session starts kept for single shards of a bot running
+/// `shard_total` shards, unless configured otherwise: `max(5, 2% of the
+/// shard count)`, rounded up. A startup or a new generation of shards may
+/// identify many shards at once only while the remaining starts cover
+/// them plus this reserve.
+///
+/// # Examples
+///
+/// ```
+/// use rda_gateway::shard::identify::default_reserve;
+///
+/// assert_eq!(default_reserve(16), 5);
+/// assert_eq!(default_reserve(1000), 20);
+/// ```
+#[must_use]
+pub fn default_reserve(shard_total: u32) -> u32 {
     shard_total.div_ceil(50).max(MIN_RESERVE)
 }
 

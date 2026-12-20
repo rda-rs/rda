@@ -94,6 +94,13 @@ All crates in the workspace share one version and one changelog.
   tells when each received `READY` (`report_ready` then reports them),
   and `GENERATION_EPOCHS` keeps the session epochs of two generations
   apart.
+- `rda reshard request` now checks the bot's shared session start
+  count before writing the request: it is refused, saying how many
+  starts are left and when they reset, when they do not cover the new
+  shard count plus the reserve for single shards, or when no count is
+  known. `--force` (or a client with `allow_mass_identify`) skips the
+  check. `rda_gateway::shard::identify::default_reserve` exposes the
+  default reserve.
 - `rda fatal status|clear` shows and deletes the crash-loop marker a
   bot keeps in its store after a fatal error, so a start after fixing
   the cause connects at once. The bot's client answers when run with

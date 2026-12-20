@@ -345,6 +345,7 @@ changed) or the bot reported an error, `2` for usage or setup errors.
 ```sh
 rda reshard status
 rda reshard request --shards 32
+rda reshard request --shards 32 --force
 ```
 
 For a bot whose shard ranges run in several processes on a shared store
@@ -355,9 +356,15 @@ one being prepared, with how many of its shards are ready; `request`
 asks them to move to a new shard count. They also ask by themselves when
 Discord closes a shard with 4011; a request by hand is for growing ahead
 of that. A request is refused while another generation is being
-prepared, and it does not check Discord's session start limit: make sure
-the limit allows the new shards' identifies. `--json` prints the answer
-as JSON.
+prepared. Every shard of the new generation identifies, so a request is
+also refused when the bot's shared session start count (which the
+running processes keep in its store from `GET /gateway/bot`) does not
+leave the new shard count plus the reserve for single shards (the
+client's `session_start_reserve`, else `max(5, 2% of the new count)`),
+or when no count is known because no process has read Discord's limit
+since it reset; the error says how many are left and when they reset.
+`--force` (or a client with `allow_mass_identify`) requests anyway.
+`--json` prints the answer as JSON.
 
 Like `rda jobs`, the tool builds the bot and runs it, here with
 `RDA_RESHARD_REQUEST` set: the client answers through its own store and

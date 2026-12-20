@@ -347,8 +347,10 @@ guilds, say), ask for the next generation by hand with
 `rda reshard request --shards 32` writes the request the processes then
 follow as above, and `rda reshard status` shows the generation they run
 and how far a prepared one is. The request by hand allows the longest
-preparation (one identify at a time); it does not check the session
-start limit, so make sure it allows the new shards' identifies.
+preparation (one identify at a time). It checks the bot's shared
+session start count first and is refused when the remaining starts do
+not cover the new shards plus the reserve, or when no running process
+has recorded Discord's count since it reset; `--force` requests anyway.
 
 With [persisted sessions](#zero-downtime-deploys), every generation
 keeps its own session records and leases (shard 0 of the old and of the
