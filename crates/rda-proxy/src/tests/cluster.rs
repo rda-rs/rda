@@ -345,11 +345,15 @@ async fn the_global_limit_and_global_429s_are_shared() {
         seen[1].1 - seen[0].1 >= Duration::from_millis(900),
         "the other proxy waited out the global 429"
     );
-    assert!(
-        two.metrics
-            .render()
-            .contains("rda_proxy_shared_limit_waits_total 1")
-    );
+    // Each pass of the wait loop counts; a wake-up just before the shared
+    // reset under load waits once more, so only "at least one" is fixed.
+    let rendered = two.metrics.render();
+    let waits: u64 = rendered
+        .lines()
+        .find_map(|line| line.strip_prefix("rda_proxy_shared_limit_waits_total "))
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(0);
+    assert!(waits >= 1, "{rendered}");
     cleanup(&url, &prefix).await;
 }
 
