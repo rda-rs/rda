@@ -1222,6 +1222,7 @@ impl Jobs {
             priority: None,
             shard: None,
             guild: None,
+            partition: None,
             job: PhantomData,
         }
     }
@@ -1401,6 +1402,7 @@ pub struct Schedule<'a, J: JobHandler> {
     priority: Option<JobPriority>,
     shard: Option<u32>,
     guild: Option<GuildId>,
+    partition: Option<u64>,
     job: PhantomData<fn() -> J>,
 }
 
@@ -1452,12 +1454,30 @@ impl<J: JobHandler> Schedule<'_, J> {
         self
     }
 
-    /// Runs the job on the process that runs the shard of `guild`, when
-    /// the jobs are [shard-affine](Jobs::shard_affine) and the client
-    /// has started (it knows the number of shards then); otherwise this
-    /// does nothing.
+    /// Marks the job as work for `guild`: it is in the guild's
+    /// [partition](Self::partition) (unless another one is set), and it
+    /// runs on the process that runs the shard of `guild` when the jobs
+    /// are [shard-affine](Jobs::shard_affine) and the client has started
+    /// (it knows the number of shards then).
     pub fn guild(mut self, guild: GuildId) -> Self {
         self.guild = Some(guild);
+        self
+    }
+
+    /// Puts the job in the partition `partition`, for fairness: when a
+    /// worker falls behind and catches up (see
+    /// [catch-up](crate::jobs#catch-up-and-fairness)), it takes due jobs
+    /// from the partitions in turn, so one partition with a large backlog
+    /// cannot hold back the jobs of the others. Within a partition, jobs
+    /// keep their order: priority, then run time.
+    ///
+    /// A partition is usually a guild (what [`guild`](Self::guild) sets),
+    /// but any 64-bit key works, such as a user or channel ID for work
+    /// outside guilds. Jobs without one share a single partition. The
+    /// partition is saved with the job, so it applies whichever process
+    /// runs it; it does not route the job to a process or queue.
+    pub fn partition(mut self, partition: u64) -> Self {
+        self.partition = Some(partition);
         self
     }
 
@@ -1488,7 +1508,8 @@ impl<J: JobHandler> Schedule<'_, J> {
                 .then(|| String::from_utf8_lossy(&payload).into_owned())
         });
         // The runs link their traces back to the enqueue span.
-        let mut job = NewJob::new(envelope::encode(J::NAME, J::VERSION, &payload))
+        let partition = self.partition.or(self.guild.map(GuildId::get));
+        let mut job = NewJob::new(envelope::encode(J::NAME, J::VERSION, partition, &payload))
             .priority(priority)
             .trace(Some(trace));
         match self.at {
@@ -1638,11 +1659,21 @@ fn random(seed: impl std::hash::Hash) -> u64 {
 
 /// The saved form of a job: `{"k":"<name>","v":<version>,"a":<payload>}`,
 /// JSON that management tools can read, where `v` is the payload's
-/// [`JobHandler::VERSION`]. Names are checked by [`valid_name`], so they
-/// need no escaping.
+/// [`JobHandler::VERSION`]. A job with a [partition](Schedule::partition)
+/// carries it as `"p":<partition>` between `v` and `a`; jobs saved without
+/// one (and by earlier versions) have no `p`. Names are checked by
+/// [`valid_name`], so they need no escaping.
 mod envelope {
-    pub(super) fn encode(name: &str, version: u32, payload: &[u8]) -> Vec<u8> {
-        let head = format!(r#"{{"k":"{name}","v":{version},"a":"#);
+    pub(super) fn encode(
+        name: &str,
+        version: u32,
+        partition: Option<u64>,
+        payload: &[u8],
+    ) -> Vec<u8> {
+        let head = match partition {
+            Some(partition) => format!(r#"{{"k":"{name}","v":{version},"p":{partition},"a":"#),
+            None => format!(r#"{{"k":"{name}","v":{version},"a":"#),
+        };
         let mut bytes = Vec::with_capacity(head.len() + payload.len() + 1);
         bytes.extend_from_slice(head.as_bytes());
         bytes.extend_from_slice(payload);
@@ -1653,19 +1684,47 @@ mod envelope {
     /// The name, payload version and payload of a saved job, `None` when
     /// it is not in the form [`encode`] writes.
     pub(super) fn decode(bytes: &mut [u8]) -> Option<(String, u32, &mut [u8])> {
-        let rest = bytes.strip_prefix(br#"{"k":""#)?;
-        let end = rest.iter().position(|&b| b == b'"')?;
-        let name = std::str::from_utf8(&rest[..end]).ok()?.to_owned();
-        let rest = rest[end..].strip_prefix(br#"","v":"#)?;
-        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
-        let version: u32 = std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()?;
-        let rest = rest[digits..].strip_prefix(br#","a":"#)?;
+        let (name, version, _, rest) = head(bytes)?;
+        let name = name.to_owned();
         if version == 0 || rest.last() != Some(&b'}') {
             return None;
         }
         let start = bytes.len() - rest.len();
         let end = bytes.len() - 1;
         Some((name, version, &mut bytes[start..end]))
+    }
+
+    /// The partition of a saved job, `None` when it has none or is not in
+    /// the form [`encode`] writes.
+    pub(super) fn partition(bytes: &[u8]) -> Option<u64> {
+        head(bytes).and_then(|(_, _, partition, _)| partition)
+    }
+
+    /// The name, payload version and partition of a saved job, and the
+    /// bytes after `"a":`.
+    fn head(bytes: &[u8]) -> Option<(&str, u32, Option<u64>, &[u8])> {
+        let rest = bytes.strip_prefix(br#"{"k":""#)?;
+        let end = rest.iter().position(|&b| b == b'"')?;
+        let name = std::str::from_utf8(&rest[..end]).ok()?;
+        let rest = rest[end..].strip_prefix(br#"","v":"#)?;
+        let (version, rest) = number(rest)?;
+        let version = u32::try_from(version).ok()?;
+        let (partition, rest) = match rest.strip_prefix(br#","p":"#) {
+            Some(rest) => {
+                let (partition, rest) = number(rest)?;
+                (Some(partition), rest)
+            }
+            None => (None, rest),
+        };
+        let rest = rest.strip_prefix(br#","a":"#)?;
+        Some((name, version, partition, rest))
+    }
+
+    /// The decimal number at the start of `bytes`, and what follows it.
+    fn number(bytes: &[u8]) -> Option<(u64, &[u8])> {
+        let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+        let value = std::str::from_utf8(&bytes[..digits]).ok()?.parse().ok()?;
+        Some((value, &bytes[digits..]))
     }
 }
 

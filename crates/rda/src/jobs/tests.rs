@@ -686,7 +686,7 @@ async fn jobs_that_cannot_be_read_move_to_the_dead_set() {
         .enqueue(QUEUE, NewJob::new(b"garbage".to_vec()))
         .await
         .unwrap();
-    let bad = envelope::encode("probe", 1, b"{not json");
+    let bad = envelope::encode("probe", 1, None, b"{not json");
     queues.enqueue(QUEUE, NewJob::new(bad)).await.unwrap();
     let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(1)).await;
@@ -1093,7 +1093,7 @@ async fn attempts_are_observed_once_when_a_job_ends() {
 
 #[test]
 fn envelopes_round_trip() {
-    let mut bytes = envelope::encode("remind", 1, br#"{"a":1}"#);
+    let mut bytes = envelope::encode("remind", 1, None, br#"{"a":1}"#);
     assert_eq!(bytes, br#"{"k":"remind","v":1,"a":{"a":1}}"#);
     let (name, version, payload) = envelope::decode(&mut bytes).unwrap();
     assert_eq!(
@@ -1104,12 +1104,33 @@ fn envelopes_round_trip() {
     assert_eq!(envelope::decode(&mut newer).map(|(_, v, _)| v), Some(12));
     assert!(envelope::decode(&mut br#"{"k":"x","v":0,"a":1}"#.to_vec()).is_none());
     assert!(envelope::decode(&mut b"garbage".to_vec()).is_none());
+    assert_eq!(envelope::partition(&bytes), None);
+
+    let mut partitioned = envelope::encode("remind", 2, Some(81_384_788_765_712_384), b"[1]");
+    assert_eq!(
+        partitioned,
+        br#"{"k":"remind","v":2,"p":81384788765712384,"a":[1]}"#
+    );
+    assert_eq!(
+        envelope::partition(&partitioned),
+        Some(81_384_788_765_712_384)
+    );
+    let (name, version, payload) = envelope::decode(&mut partitioned).unwrap();
+    assert_eq!(
+        (name.as_str(), version, &*payload),
+        ("remind", 2, &b"[1]"[..])
+    );
+    assert!(envelope::decode(&mut br#"{"k":"x","v":1,"p":,"a":1}"#.to_vec()).is_none());
+    assert!(
+        envelope::decode(&mut br#"{"k":"x","v":1,"p":99999999999999999999,"a":1}"#.to_vec())
+            .is_none()
+    );
 }
 
 #[tokio::test(start_paused = true)]
 async fn jobs_of_an_unknown_type_move_to_the_dead_set_after_a_day() {
     let s = setup(Act::Succeed, fast());
-    let unknown = envelope::encode("retired", 1, b"1");
+    let unknown = envelope::encode("retired", 1, None, b"1");
     let queues = s.jobs.store().queues();
     queues.enqueue(QUEUE, NewJob::new(unknown)).await.unwrap();
     let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
@@ -1128,7 +1149,7 @@ async fn jobs_of_an_unknown_type_move_to_the_dead_set_after_a_day() {
 #[tokio::test(start_paused = true)]
 async fn the_day_of_an_unknown_job_counts_across_worker_restarts() {
     let s = setup(Act::Succeed, fast());
-    let unknown = envelope::encode("retired", 1, b"1");
+    let unknown = envelope::encode("retired", 1, None, b"1");
     let queues = s.jobs.store().queues();
     queues.enqueue(QUEUE, NewJob::new(unknown)).await.unwrap();
     let (stop, worker) = spawn(s.jobs.worker(test_http()));
@@ -1157,7 +1178,7 @@ async fn the_day_of_an_unknown_job_counts_across_worker_restarts() {
 #[tokio::test(start_paused = true)]
 async fn drains_move_unknown_jobs_to_the_dead_set_after_a_day() {
     let s = setup(Act::Succeed, fast());
-    let unknown = envelope::encode("retired", 1, b"1");
+    let unknown = envelope::encode("retired", 1, None, b"1");
     let queues = s.jobs.store().queues();
     queues.enqueue(QUEUE, NewJob::new(unknown)).await.unwrap();
     for _ in 0..24 {
@@ -1423,6 +1444,7 @@ impl Jobs {
         let job = NewJob::new(envelope::encode(
             name,
             1,
+            None,
             format!("\"{payload}\"").as_bytes(),
         ));
         let queue = queues::store_queue("mail", None);
