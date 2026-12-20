@@ -10,6 +10,33 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `deploy/otel/collector.yaml` has a logs pipeline that passes the
+  exported log records to Loki over OTLP/HTTP; the Helm chart's
+  `values.yaml` and the Dockerfiles mention log export and
+  `OTEL_LOGS_EXPORTER=none`.
+- Log export from `rda-proxy rest` and `rda-proxy gateway`:
+  `--otlp-endpoint` now turns on logs next to spans and metrics. The log
+  lines (same `RUST_LOG` filter) go to `{endpoint}/v1/logs` as OTLP
+  records carrying the trace and span ID of the `gateway.receive` or
+  `proxy.request` span they are written in, and the records left are
+  sent on shutdown. `OTEL_LOGS_EXPORTER=none` turns log export off and
+  `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` sends the records elsewhere.
+- Log export over OTLP in `rda::telemetry` (`otel-033`): with
+  `Telemetry::otlp`, every event the log filter passes is also exported
+  as an OTLP log record carrying the trace and span ID of its exported
+  span. `Telemetry::otlp_logs(false)` or `OTEL_LOGS_EXPORTER=none` turns
+  it off; `Telemetry::otlp_logs_endpoint` and
+  `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` send the records elsewhere.
+  `telemetry::flush` and `telemetry::shutdown` include them.
+- OTLP log export in `rda_http::otlp` (feature `otel-033`):
+  `OtlpPipeline::log_layer` turns `tracing` events into OTLP log records
+  posted to `{endpoint}/v1/logs`, carrying the trace and span ID of the
+  enclosing exported span so backends link logs to traces.
+  `OtlpConfig::logs`, `OtlpConfig::logs_exporter` (the
+  `OTEL_LOGS_EXPORTER` values `otlp` and `none`) and
+  `OtlpConfig::logs_endpoint` (as `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`);
+  batching follows the `OTEL_BLRP_*` variables. `flush` and `shutdown`
+  send the records left.
 - The metric catalog (`rda_base::metrics::CATALOG`) lists the metrics
   `rda-proxy` serves on its own `/metrics`: `PROXY_REFUSALS_TOTAL`,
   `PROXY_UPSTREAM_ERRORS_TOTAL`, `PROXY_SHARED_LIMITS_UP`,

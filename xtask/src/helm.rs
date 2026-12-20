@@ -225,6 +225,7 @@ fn a_clustered_rest_proxy_shares_its_limits_and_rolls_without_surge() {
 fn values_show_the_opentelemetry_variables() {
     let values = read(&chart().join("values.yaml"));
     assert!(values.contains("deploy/otel/collector.yaml"));
+    assert!(values.contains("OTEL_LOGS_EXPORTER=none"));
     for variable in [
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_SERVICE_NAME",
@@ -240,6 +241,7 @@ fn values_show_the_opentelemetry_variables() {
         "OTEL_SERVICE_NAME",
         "OTEL_TRACES_SAMPLER",
         "OTEL_TRACES_SAMPLER_ARG",
+        "OTEL_LOGS_EXPORTER",
     ] {
         assert!(telemetry.contains(&format!("\"{variable}\"")), "{variable}");
     }

@@ -67,6 +67,16 @@
 //! Without `otel-033` the same trace IDs are still made, carried and
 //! logged; they are only not exported.
 //!
+//! Logs: every event the [log filter](Telemetry::filter) passes is also
+//! exported as an OTLP log record (through
+//! `opentelemetry-appender-tracing`): message, level, target and fields.
+//! An event inside an exported span carries that span's trace and span
+//! ID, so a backend such as Grafana Loki or Elasticsearch links the
+//! record to its trace. [`Telemetry::otlp_logs`] (or
+//! `OTEL_LOGS_EXPORTER=none`) turns log export off, for example when a
+//! log shipper already collects standard error; the log lines are written
+//! either way.
+//!
 //! Sampling: [`Telemetry::sampler`] (or the standard
 //! `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` variables, read by
 //! [`Telemetry::from_env`]) chooses which traces are exported. The default
@@ -83,7 +93,8 @@
 //!
 //! Like the subscriber, OTLP export is process-wide: `init_with` installs
 //! the OpenTelemetry global meter and tracer providers and the W3C trace
-//! context propagator, and nothing else in RDA installs global providers. A client flushes the export when it shuts
+//! context propagator, and nothing else in RDA installs global providers.
+//! A client flushes the export when it shuts
 //! down; [`shutdown`] at the end of `main` sends what is left. On wasm32
 //! there is no OTLP export.
 
@@ -185,15 +196,20 @@ impl Telemetry {
     /// With the `otel-033` feature it also reads the standard
     /// OpenTelemetry variables: `OTEL_EXPORTER_OTLP_ENDPOINT` turns on
     /// [OTLP export](Self::otlp) to that base URL, `OTEL_SERVICE_NAME`
-    /// sets the [service name](Self::service_name), and
+    /// sets the [service name](Self::service_name),
     /// `OTEL_TRACES_SAMPLER` with `OTEL_TRACES_SAMPLER_ARG` set the
-    /// [sampler](Self::sampler) (see [`Sampler::parse`] for the values).
+    /// [sampler](Self::sampler) (see [`Sampler::parse`] for the values),
+    /// `OTEL_LOGS_EXPORTER` (`otlp` or `none`) turns
+    /// [log export](Self::otlp_logs) on or off, and
+    /// `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` sets the
+    /// [logs URL](Self::otlp_logs_endpoint).
     ///
     /// # Errors
     ///
     /// [`TelemetryError`] when `RDA_LOG_FORMAT` holds another value, or
     /// (with `otel-033`) `OTEL_TRACES_SAMPLER` names a sampler that is not
-    /// supported or `OTEL_TRACES_SAMPLER_ARG` is not a ratio from 0 to 1.
+    /// supported, `OTEL_TRACES_SAMPLER_ARG` is not a ratio from 0 to 1, or
+    /// `OTEL_LOGS_EXPORTER` is neither `otlp` nor `none`.
     pub fn from_env() -> Result<Self, TelemetryError> {
         Self::from_variables(&|name| std::env::var(name).ok())
     }
@@ -224,6 +240,12 @@ impl Telemetry {
                 let sampler = Sampler::parse(&name, argument.as_deref())
                     .map_err(|error| TelemetryError(Kind::Otlp(error.to_string())))?;
                 telemetry = telemetry.sampler(sampler);
+            }
+            if let Some(name) = set("OTEL_LOGS_EXPORTER") {
+                telemetry = telemetry.otlp_logs(logs_exported(&name)?);
+            }
+            if let Some(url) = set("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") {
+                telemetry = telemetry.otlp_logs_endpoint(url);
             }
             telemetry
         };
@@ -293,8 +315,9 @@ impl Telemetry {
     /// `endpoint` is the collector's base URL, as in the standard
     /// `OTEL_EXPORTER_OTLP_ENDPOINT` variable, such as
     /// `http://localhost:4318` (the OTLP/HTTP port): metrics go to
-    /// `{endpoint}/v1/metrics` and spans to `{endpoint}/v1/traces`.
-    /// `https://` URLs use RDA's TLS settings.
+    /// `{endpoint}/v1/metrics`, spans to `{endpoint}/v1/traces` and log
+    /// records to `{endpoint}/v1/logs`. `https://` URLs use RDA's TLS
+    /// settings.
     /// The URL is checked by [`init_with`].
     ///
     /// See the [module documentation](self#opentelemetry-export-feature-otel-033)
@@ -340,6 +363,29 @@ impl Telemetry {
     #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
     pub fn otlp_traces(mut self, exported: bool) -> Self {
         self.otlp.traces = exported;
+        self
+    }
+
+    /// Whether log records are exported over [OTLP](Self::otlp) (on by
+    /// default): the events the [log filter](Self::filter) passes, with
+    /// the trace and span ID of the exported span they occur in. Turn it
+    /// off when a log shipper already collects the log lines; they are
+    /// written either way.
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn otlp_logs(mut self, exported: bool) -> Self {
+        self.otlp.logs = exported;
+        self
+    }
+
+    /// The full URL log records are posted to, used as it is, instead of
+    /// `{endpoint}/v1/logs` (as the standard
+    /// `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` variable sets it), such as
+    /// `http://log-collector:4318/v1/logs`. It takes effect only with
+    /// [`otlp`](Self::otlp) set; metrics and spans still go to that base
+    /// URL. Checked by [`init_with`].
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn otlp_logs_endpoint(mut self, url: impl Into<String>) -> Self {
+        self.otlp.logs_endpoint = Some(url.into());
         self
     }
 
@@ -394,11 +440,11 @@ impl Telemetry {
     }
 
     /// Builds the subscriber: the log lines, written to `writer`, and the
-    /// `extra` layer (span export) if there is one.
+    /// `extra` layers (span and log export).
     fn build<W>(
         &self,
         writer: W,
-        extra: Option<BoxedLayer>,
+        extra: Vec<BoxedLayer>,
     ) -> Result<Box<dyn tracing::Subscriber + Send + Sync>, TelemetryError>
     where
         W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
@@ -427,6 +473,20 @@ impl Telemetry {
     }
 }
 
+/// Whether log records are exported, by a value of
+/// `OTEL_LOGS_EXPORTER`: `otlp` or `none`.
+#[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+fn logs_exported(name: &str) -> Result<bool, TelemetryError> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "otlp" => Ok(true),
+        "none" => Ok(false),
+        _ => Err(TelemetryError(Kind::Otlp(format!(
+            "OTEL_LOGS_EXPORTER is `{}`; use `otlp`, or `none` to turn log export off",
+            name.trim()
+        )))),
+    }
+}
+
 /// `directives` as a filter.
 fn parse_filter(directives: String) -> Result<EnvFilter, TelemetryError> {
     EnvFilter::try_new(&directives)
@@ -450,7 +510,8 @@ pub fn init() -> Result<(), TelemetryError> {
 /// writing to standard error.
 ///
 /// With [OTLP export](Telemetry::otlp) (feature `otel-033`) it also
-/// starts the exporters, adds the span export layer, and installs the
+/// starts the exporters, adds the span and log export layers, and
+/// installs the
 /// OpenTelemetry global meter and tracer providers and the W3C trace
 /// context propagator; see the [module documentation](self).
 ///
@@ -462,7 +523,7 @@ pub fn init() -> Result<(), TelemetryError> {
 /// then.
 pub fn init_with(telemetry: Telemetry) -> Result<(), TelemetryError> {
     #[cfg(not(all(feature = "otel-033", not(target_arch = "wasm32"))))]
-    let subscriber = telemetry.build(std::io::stderr, None)?;
+    let subscriber = telemetry.build(std::io::stderr, Vec::new())?;
     #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
     let (subscriber, pipeline) = {
         let trace_filter = parse_filter(
@@ -472,11 +533,15 @@ pub fn init_with(telemetry: Telemetry) -> Result<(), TelemetryError> {
                 .clone()
                 .unwrap_or_else(|| DEFAULT_TRACE_FILTER.to_owned()),
         )?;
+        // The exported log records follow the log lines' filter.
+        let log_filter = telemetry.effective_filter()?;
         let pipeline = otlp::Pipeline::start(&telemetry.otlp)?;
-        let layer = pipeline
-            .as_ref()
-            .and_then(|pipeline| pipeline.layer(trace_filter));
-        match telemetry.build(std::io::stderr, layer) {
+        let layers = pipeline.as_ref().map_or_else(Vec::new, |pipeline| {
+            let spans = pipeline.layer(trace_filter);
+            let logs = pipeline.log_layer(log_filter);
+            spans.into_iter().chain(logs).collect()
+        });
+        match telemetry.build(std::io::stderr, layers) {
             Ok(subscriber) => (subscriber, pipeline),
             Err(error) => {
                 if let Some(pipeline) = pipeline {
@@ -564,7 +629,7 @@ mod tests {
 
     fn log_with(telemetry: &Telemetry) -> String {
         let buffer = Buffer::default();
-        let subscriber = telemetry.build(buffer.clone(), None).unwrap();
+        let subscriber = telemetry.build(buffer.clone(), Vec::new()).unwrap();
         tracing::subscriber::with_default(subscriber, || {
             let span = tracing::info_span!("handler", name = "ping");
             let _entered = span.enter();
@@ -611,6 +676,11 @@ mod tests {
             ("OTEL_SERVICE_NAME", "music-bot"),
             ("OTEL_TRACES_SAMPLER", "parentbased_traceidratio"),
             ("OTEL_TRACES_SAMPLER_ARG", "0.25"),
+            ("OTEL_LOGS_EXPORTER", " None "),
+            (
+                "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+                "http://log-collector:4318/v1/logs",
+            ),
         ]))
         .unwrap();
         assert_eq!(
@@ -619,7 +689,14 @@ mod tests {
                 .otlp("http://collector:4318")
                 .service_name("music-bot")
                 .sampler(Sampler::parent_based_ratio(0.25))
+                .otlp_logs(false)
+                .otlp_logs_endpoint("http://log-collector:4318/v1/logs")
         );
+        let logs = Telemetry::from_variables(&variables(&[("OTEL_LOGS_EXPORTER", "otlp")]));
+        assert_eq!(logs.unwrap(), Telemetry::text());
+        let error = Telemetry::from_variables(&variables(&[("OTEL_LOGS_EXPORTER", "console")]))
+            .unwrap_err();
+        assert!(error.to_string().contains("`console`"), "{error}");
         let plain = Telemetry::from_variables(&variables(&[("OTEL_TRACES_SAMPLER", " ")])).unwrap();
         assert_eq!(plain, Telemetry::text());
         let error =
@@ -640,7 +717,7 @@ mod tests {
     fn invalid_settings_are_explained() {
         let error = Telemetry::text()
             .filter("rda=loud")
-            .build(Buffer::default(), None)
+            .build(Buffer::default(), Vec::new())
             .err()
             .unwrap();
         assert!(error.to_string().contains("invalid log filter `rda=loud`"));

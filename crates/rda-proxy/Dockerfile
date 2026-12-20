@@ -16,8 +16,8 @@
 # The metrics port (9090) stays on loopback unless `--metrics-listen` says
 # otherwise; publish it only to the monitoring network.
 #
-# To export spans and metrics to an OpenTelemetry collector (such as one
-# set up from deploy/otel/collector.yaml), add the standard variables:
+# To export spans, metrics and logs to an OpenTelemetry collector (such as
+# one set up from deploy/otel/collector.yaml), add the standard variables:
 #
 #   docker run ... \
 #     -e OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
@@ -27,7 +27,8 @@
 #
 # On `rda-proxy gateway`, where every event's trace starts, sample there,
 # for example OTEL_TRACES_SAMPLER=parentbased_traceidratio with
-# OTEL_TRACES_SAMPLER_ARG=0.1.
+# OTEL_TRACES_SAMPLER_ARG=0.1. Add OTEL_LOGS_EXPORTER=none when a log
+# shipper already collects the container's standard error.
 
 FROM rust:1.95-bookworm AS build
 RUN apt-get update \

@@ -12,12 +12,17 @@
 # (or `--otlp-endpoint`). The Helm chart's values.yaml and the Dockerfiles
 # show the variables for each component.
 #
-# Metrics are served to Prometheus on port 8889 and spans go to a
-# tracing backend that accepts OTLP over gRPC, such as Grafana Tempo or
-# Jaeger. The metrics keep their `rda_*` names, but the exporter may add
-# unit or `_total` suffixes by its own naming rules: compare a scrape
-# with the bot's own `/metrics` before reusing the dashboards and rules
-# of the neighbouring folders, or keep scraping the bot for those.
+# Metrics are served to Prometheus on port 8889, spans go to a tracing
+# backend that accepts OTLP over gRPC, such as Grafana Tempo or Jaeger,
+# and log records go to a log backend that accepts OTLP over HTTP, such
+# as Grafana Loki (3.0 or later, at its `/otlp` path). Each log record
+# carries the trace and span ID of the span it was written in, so the
+# backends can link a log line to its trace.
+#
+# The metrics keep their `rda_*` names, but the exporter may add unit or
+# `_total` suffixes by its own naming rules: compare a scrape with the
+# bot's own `/metrics` before reusing the dashboards and rules of the
+# neighbouring folders, or keep scraping the bot for those.
 # The `prometheus` exporter is part of the collector's contrib
 # distribution (`otel/opentelemetry-collector-contrib`).
 #
@@ -43,6 +48,8 @@ exporters:
     endpoint: tempo:4317
     tls:
       insecure: true
+  otlphttp/logs:
+    endpoint: http://loki:3100/otlp
 
 service:
   pipelines:
@@ -54,3 +61,7 @@ service:
       receivers: [otlp]
       processors: [batch]
       exporters: [otlp/traces]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/logs]

@@ -1435,7 +1435,7 @@ The trace crosses processes in a split deployment, as a W3C
   its `proxy.request` span. The header is never forwarded to Discord.
 
 This works without any OpenTelemetry dependency. With the `otel-033`
-feature, `Telemetry::otlp` also exports metrics and spans to an
+feature, `Telemetry::otlp` also exports metrics, spans and logs to an
 OpenTelemetry collector over OTLP/HTTP (protobuf), through RDA's own HTTP
 client and TLS settings:
 
@@ -1453,8 +1453,9 @@ telemetry::shutdown(); // send what is left before the process exits
 ```
 
 `telemetry::init()` does the same from the standard
-`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`
-and `OTEL_TRACES_SAMPLER_ARG` variables.
+`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`,
+`OTEL_TRACES_SAMPLER_ARG`, `OTEL_LOGS_EXPORTER` and
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` variables.
 
 - Metrics: the `rda_*` catalog, every 60 seconds, to
   `{endpoint}/v1/metrics`. A client built after `init_with` sends them on
@@ -1466,6 +1467,18 @@ and `OTEL_TRACES_SAMPLER_ARG` variables.
   independently of the log filter, or turn span export off with
   `.otlp_traces(false)`. The exported trace IDs are the ones the log
   lines and error references show.
+- Logs: to `{endpoint}/v1/logs` (or the full URL in
+  `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` / `.otlp_logs_endpoint(...)`), every
+  event the log filter passes, as an OTLP log record with its message,
+  level, target and fields. An event inside an exported span carries the
+  span's trace and span ID, so the backend (Loki, Elasticsearch, ...)
+  links it to the trace. Records go out in batches (the standard
+  `OTEL_BLRP_SCHEDULE_DELAY`, `OTEL_BLRP_MAX_QUEUE_SIZE`,
+  `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` and `OTEL_BLRP_EXPORT_TIMEOUT`
+  variables tune them) and on `telemetry::shutdown()`. Turn log export
+  off with `.otlp_logs(false)` or `OTEL_LOGS_EXPORTER=none` when a log
+  shipper already collects standard error; the log lines are written
+  either way.
 
 ### Sampling
 
@@ -1501,9 +1514,9 @@ exported.
 
 ### Export from the proxies
 
-`rda-proxy rest` and `rda-proxy gateway` export their spans and metrics
-too, with `--otlp-endpoint` or the same `OTEL_EXPORTER_OTLP_ENDPOINT`
-variable:
+`rda-proxy rest` and `rda-proxy gateway` export their spans, metrics and
+logs too, with `--otlp-endpoint` or the same `OTEL_EXPORTER_OTLP_ENDPOINT`
+variable; the one endpoint turns on all three signals:
 
 ```sh
 OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
@@ -1527,9 +1540,15 @@ OTEL_TRACES_SAMPLER=parentbased_traceidratio OTEL_TRACES_SAMPLER_ARG=0.1 \
   (`OTEL_METRIC_EXPORT_INTERVAL`, in milliseconds, changes the interval).
   `/metrics` keeps serving them; scrape one or the other, not both into
   the same Prometheus, or each value is stored twice.
-- A wrong endpoint or sampler stops the proxy at start-up with exit code
-  78. The spans and metric values left are sent when the proxy shuts
-  down.
+- Logs: the log lines (the same `RUST_LOG` filter) as OTLP log records
+  to `{endpoint}/v1/logs`, each written inside a `gateway.receive` or
+  `proxy.request` span carrying that span's trace and span ID.
+  `OTEL_LOGS_EXPORTER=none` turns log export off (when a log shipper
+  already collects standard error), and `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`
+  sends the records to another full URL.
+- A wrong endpoint, sampler or `OTEL_LOGS_EXPORTER` value stops the
+  proxy at start-up with exit code 78. The spans, metric values and log
+  records left are sent when the proxy shuts down.
 - The OpenTelemetry support is the binary's default `otel-033` feature;
   a proxy built without it refuses `--otlp-endpoint`.
 
@@ -1541,8 +1560,8 @@ W3C trace context propagator, and nothing else in RDA installs global
 state. A client flushes the export when it shuts down.
 
 `deploy/otel/collector.yaml` is a starting point for a collector that
-serves the metrics to Prometheus and sends the spans to Tempo or
-Jaeger.
+serves the metrics to Prometheus, sends the spans to Tempo or Jaeger and
+the log records to Loki.
 
 ## Metrics and dashboards
 
@@ -1792,7 +1811,8 @@ Every setting is described in `values.yaml`. What the chart does:
 - **OpenTelemetry.** Each component's `env` has commented examples of
   `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and
   `OTEL_TRACES_SAMPLER` (a 10% ratio on the gateway proxy, parent-based
-  everywhere else), for a collector such as `deploy/otel/collector.yaml`;
+  everywhere else), for a collector such as `deploy/otel/collector.yaml`,
+  and when to add `OTEL_LOGS_EXPORTER=none`;
   see [Traces and OpenTelemetry](#traces-and-opentelemetry).
 
 ## Current limits

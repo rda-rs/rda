@@ -2,8 +2,16 @@
 //!
 //! Logs go to standard error, filtered by `RUST_LOG`. With
 //! `--otlp-endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`; feature
-//! `otel-033`, on by default) the proxy's spans and metrics also go to an
-//! OpenTelemetry collector over OTLP/HTTP.
+//! `otel-033`, on by default) the proxy's spans, metrics and logs also go
+//! to an OpenTelemetry collector over OTLP/HTTP: the one endpoint turns
+//! on all three signals, as the standard variable does for other
+//! OpenTelemetry programs.
+//!
+//! The exported log records are the log lines (the same `RUST_LOG`
+//! filter) as OTLP records; one written inside an exported span carries
+//! its trace and span ID. `OTEL_LOGS_EXPORTER=none` turns log export off
+//! (when a log shipper already collects standard error), and
+//! `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` sends them to another URL.
 //!
 //! The metrics are the ones served on `/metrics`, under the same names
 //! and labels: the proxy's registry forwards every value to the meter of
@@ -25,14 +33,15 @@ use tracing_subscriber::{EnvFilter, Layer as _, Registry};
 
 use crate::config::ConfigError;
 
-/// The option that turns span and metric export on: flag, environment variable,
-/// help text. Part of the options of both commands.
+/// The option that turns span, metric and log export on: flag,
+/// environment variable, help text. Part of the options of both commands.
 pub(crate) const OTLP_OPTION: (&str, &str, &str) = (
     "--otlp-endpoint",
     "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "OpenTelemetry collector base URL to export spans and metrics to over OTLP/HTTP, \
+    "OpenTelemetry collector base URL to export spans, metrics and logs to over OTLP/HTTP, \
      such as http://localhost:4318; also reads OTEL_SERVICE_NAME, OTEL_TRACES_SAMPLER, \
-     OTEL_TRACES_SAMPLER_ARG and OTEL_METRIC_EXPORT_INTERVAL",
+     OTEL_TRACES_SAMPLER_ARG, OTEL_METRIC_EXPORT_INTERVAL, OTEL_LOGS_EXPORTER (none turns \
+     log export off) and OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
 );
 
 /// The log filter when `RUST_LOG` sets none. h2 and hyper traces can
@@ -44,7 +53,7 @@ const DEFAULT_LOG_FILTER: &str = "info,hyper=warn,h2=warn,reqwest=warn,rustls=wa
 #[cfg(feature = "otel-033")]
 const TRACE_FILTER: &str = "warn,rda_proxy=info";
 
-/// The span and metric export settings of one command.
+/// The span, metric and log export settings of one command.
 #[cfg(feature = "otel-033")]
 pub(crate) type Otlp = rda_http::otlp::OtlpConfig;
 
@@ -53,13 +62,15 @@ pub(crate) type Otlp = rda_http::otlp::OtlpConfig;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Otlp {}
 
-/// The span and metric export settings from `--otlp-endpoint` and the standard
-/// OpenTelemetry variables in `env`; `None` without an endpoint.
-/// `service` is the `service.name` when `OTEL_SERVICE_NAME` sets none.
+/// The span, metric and log export settings from `--otlp-endpoint` and
+/// the standard OpenTelemetry variables in `env`; `None` without an
+/// endpoint. `service` is the `service.name` when `OTEL_SERVICE_NAME`
+/// sets none.
 ///
 /// # Errors
 ///
-/// [`ConfigError::Invalid`] for a sampler setting that is not supported.
+/// [`ConfigError::Invalid`] for a sampler or logs exporter setting that
+/// is not supported.
 #[cfg(feature = "otel-033")]
 pub(crate) fn load(
     value: &dyn Fn(&str) -> Option<(String, String)>,
@@ -82,6 +93,14 @@ pub(crate) fn load(
             .map_err(|error| ConfigError::Invalid(format!("`OTEL_TRACES_SAMPLER`: {error}")))?;
         otlp = otlp.sampler(sampler);
     }
+    if let Some(name) = set("OTEL_LOGS_EXPORTER") {
+        otlp = otlp
+            .logs_exporter(&name)
+            .map_err(|error| ConfigError::Invalid(format!("`OTEL_LOGS_EXPORTER`: {error}")))?;
+    }
+    if let Some(url) = set("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") {
+        otlp = otlp.logs_endpoint(url.trim());
+    }
     Ok(Some(otlp))
 }
 
@@ -101,8 +120,8 @@ pub(crate) fn load(
     }
 }
 
-/// The installed logging; [`finish`](Self::finish) sends the spans and
-/// metric values that are left.
+/// The installed logging; [`finish`](Self::finish) sends the spans,
+/// metric values and log records that are left.
 pub(crate) struct Logs {
     #[cfg(feature = "otel-033")]
     pipeline: Option<rda_http::otlp::OtlpPipeline>,
@@ -127,9 +146,9 @@ impl Logs {
         None
     }
 
-    /// Exports the spans and metric values that are left and stops the
-    /// export; blocks until the collector answered or the export timed
-    /// out. Call it after the runtime stopped.
+    /// Exports the spans, metric values and log records that are left and
+    /// stops the export; blocks until the collector answered or the
+    /// export timed out. Call it after the runtime stopped.
     pub(crate) fn finish(self) {
         #[cfg(feature = "otel-033")]
         if let Some(pipeline) = self.pipeline {
@@ -138,18 +157,16 @@ impl Logs {
     }
 }
 
-/// Installs the process-wide log subscriber, with span and metric export
-/// when `otlp` is set. Only `main` calls it, once.
+/// Installs the process-wide log subscriber, with span, metric and log
+/// export when `otlp` is set. Only `main` calls it, once.
 ///
 /// Also returns why the export could not be set up (an endpoint that is
 /// not a URL), if it could not; the logs are installed anyway, without
 /// export, so the reason can be logged.
 pub(crate) fn init(otlp: Option<&Otlp>) -> (Logs, Option<String>) {
-    let filter =
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_LOG_FILTER));
     let lines = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
-        .with_filter(filter)
+        .with_filter(log_filter())
         .boxed();
     #[cfg(feature = "otel-033")]
     {
@@ -160,6 +177,7 @@ pub(crate) fn init(otlp: Option<&Otlp>) -> (Logs, Option<String>) {
         };
         let mut layers = vec![lines];
         layers.extend(pipeline.as_ref().and_then(span_layer));
+        layers.extend(pipeline.as_ref().and_then(log_layer));
         let subscriber = Registry::default().with(layers);
         let _ = tracing::subscriber::set_global_default(subscriber);
         (Logs { pipeline }, error)
@@ -170,6 +188,22 @@ pub(crate) fn init(otlp: Option<&Otlp>) -> (Logs, Option<String>) {
         let _ = tracing::subscriber::set_global_default(Registry::default().with(lines));
         (Logs {}, None)
     }
+}
+
+/// The filter of the log lines and of the exported log records:
+/// `RUST_LOG`, or [`DEFAULT_LOG_FILTER`] when it sets none (or none that
+/// parses).
+fn log_filter() -> EnvFilter {
+    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_LOG_FILTER))
+}
+
+/// The layer that exports the events the log filter passes as OTLP log
+/// records.
+#[cfg(feature = "otel-033")]
+fn log_layer(
+    pipeline: &rda_http::otlp::OtlpPipeline,
+) -> Option<Box<dyn tracing_subscriber::Layer<Registry> + Send + Sync>> {
+    Some(pipeline.log_layer()?.with_filter(log_filter()).boxed())
 }
 
 /// The layer that exports the spans [`TRACE_FILTER`] passes.
@@ -260,8 +294,8 @@ pub(crate) mod tests {
         body.windows(needle.len()).any(|window| window == needle)
     }
 
-    /// A subscriber like the one [`init`] installs, exporting through
-    /// `pipeline`, without log lines.
+    /// A subscriber like the one [`init`] installs, exporting spans
+    /// through `pipeline`, without log lines or log export.
     pub(crate) fn subscriber(
         pipeline: &rda_http::otlp::OtlpPipeline,
     ) -> impl tracing::Subscriber + Send + Sync {
@@ -319,6 +353,82 @@ pub(crate) mod tests {
         .unwrap_err();
         assert!(matches!(error, ConfigError::Invalid(_)));
         assert!(error.to_string().contains("OTEL_TRACES_SAMPLER"), "{error}");
+    }
+
+    #[test]
+    fn the_logs_variables_shape_log_export() {
+        let base = || {
+            Otlp::new("http://collector:4318")
+                .service_name("rda-proxy-rest")
+                .resource_attribute("service.version", env!("CARGO_PKG_VERSION"))
+        };
+        assert_eq!(
+            settings(&[
+                (OTLP_OPTION.1, "http://collector:4318"),
+                ("OTEL_LOGS_EXPORTER", "none"),
+            ])
+            .unwrap(),
+            Some(base().logs(false))
+        );
+        assert_eq!(
+            settings(&[
+                (OTLP_OPTION.1, "http://collector:4318"),
+                ("OTEL_LOGS_EXPORTER", "otlp"),
+                (
+                    "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+                    " http://loki:3100/otlp/v1/logs ",
+                ),
+            ])
+            .unwrap(),
+            Some(base().logs_endpoint("http://loki:3100/otlp/v1/logs"))
+        );
+        let error = settings(&[
+            (OTLP_OPTION.1, "http://collector:4318"),
+            ("OTEL_LOGS_EXPORTER", "console"),
+        ])
+        .unwrap_err();
+        assert!(matches!(error, ConfigError::Invalid(_)));
+        assert!(error.to_string().contains("OTEL_LOGS_EXPORTER"), "{error}");
+        assert!(error.to_string().contains("console"), "{error}");
+    }
+
+    #[test]
+    fn log_records_are_sent_on_finish_with_the_ids_of_their_span() {
+        use rda_http::otlp::OtlpPipeline;
+
+        let (endpoint, received) = collector();
+        // No span is sampled, so the collector receives the log request
+        // only; the unsampled span still has the IDs the record carries.
+        let config = Otlp::new(endpoint)
+            .metrics(false)
+            .sampler(rda_http::otlp::Sampler::always_off());
+        let pipeline = OtlpPipeline::start(&config).unwrap();
+        let parent = TraceContext::from_traceparent(
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+        )
+        .unwrap();
+        let layers: Vec<_> = span_layer(&pipeline)
+            .into_iter()
+            .chain(log_layer(&pipeline))
+            .collect();
+        let subscriber = Registry::default().with(layers);
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!("gateway.receive", trace_id = tracing::field::Empty);
+            begin(&span, Some(parent));
+            span.in_scope(|| tracing::warn!(target: "rda_proxy", "the event was published late"));
+        });
+        // Finishing sends the records left.
+        let logs = Logs {
+            pipeline: Some(pipeline),
+        };
+        logs.finish();
+        let (line, body) = received
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        assert_eq!(line, "POST /v1/logs HTTP/1.1");
+        assert!(contains(&body, b"the event was published late"));
+        // The record carries the trace it was written in.
+        assert!(contains(&body, &parent.trace_id().to_be_bytes()));
     }
 
     #[test]

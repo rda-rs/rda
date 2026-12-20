@@ -30,13 +30,16 @@ reqwest = { workspace = true, features = ["rustls-no-provider", "http2"] }
 rda-rt = { workspace = true, features = ["tls"] }
 # OTLP export (`otel-033`, `rda_http::otlp`): the OpenTelemetry 0.33 SDK
 # and OTLP/HTTP exporter, sent through `ReqwestTransport` (no HTTP client
-# of their own), the `tracing` bridge, and the runtime that drives the
+# of their own), the `tracing` bridges (spans through
+# tracing-opentelemetry, events as log records through
+# opentelemetry-appender-tracing), and the runtime that drives the
 # exporters' requests from the SDK's threads.
-opentelemetry = { workspace = true, optional = true, features = ["trace", "metrics"] }
-opentelemetry_sdk = { workspace = true, optional = true, features = ["trace", "metrics"] }
-opentelemetry-otlp = { workspace = true, optional = true, features = ["http-proto", "trace", "metrics"] }
+opentelemetry = { workspace = true, optional = true, features = ["trace", "metrics", "logs"] }
+opentelemetry_sdk = { workspace = true, optional = true, features = ["trace", "metrics", "logs"] }
+opentelemetry-otlp = { workspace = true, optional = true, features = ["http-proto", "trace", "metrics", "logs"] }
 opentelemetry-http = { workspace = true, optional = true }
 tracing-opentelemetry = { workspace = true, optional = true }
+opentelemetry-appender-tracing = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true, features = ["registry", "std"] }
 tokio = { workspace = true, optional = true, features = ["rt", "sync"] }
 
@@ -59,7 +62,7 @@ tls-ring = ["rda-rt/tls-ring"]
 # through the JavaScript runtime's `fetch` (Cloudflare Workers, Deno,
 # Node.js). On native targets the feature enables nothing.
 fetch = ["dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
-# `otlp`: OpenTelemetry 0.33 export of metrics and spans over OTLP/HTTP
+# `otlp`: OpenTelemetry 0.33 export of metrics, spans and logs over OTLP/HTTP
 # (protobuf) through `ReqwestTransport`, the building block of
 # `rda::telemetry` and of the `rda-proxy` binaries. Native targets only;
 # on wasm32 it enables nothing.
@@ -69,6 +72,7 @@ otel-033 = [
     "dep:opentelemetry-otlp",
     "dep:opentelemetry-http",
     "dep:tracing-opentelemetry",
+    "dep:opentelemetry-appender-tracing",
     "dep:tracing-subscriber",
     "dep:tokio",
 ]
@@ -76,7 +80,7 @@ otel-033 = [
 [dev-dependencies]
 rda-rt = { path = "../rda-rt", features = ["test-util"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "macros", "test-util"] }
-opentelemetry_sdk = { workspace = true, features = ["trace", "metrics", "testing"] }
+opentelemetry_sdk = { workspace = true, features = ["trace", "metrics", "logs", "testing"] }
 
 [lints]
 workspace = true

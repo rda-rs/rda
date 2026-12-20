@@ -19,8 +19,9 @@
 # publish that port only to the orchestrator.
 #
 # A bot built with the `otel-033` feature that calls `telemetry::init()`
-# exports metrics and spans to an OpenTelemetry collector (such as one set
-# up from deploy/otel/collector.yaml) when the standard variables are set:
+# exports metrics, spans and logs to an OpenTelemetry collector (such as
+# one set up from deploy/otel/collector.yaml) when the standard variables
+# are set (OTEL_LOGS_EXPORTER=none keeps the logs on standard error only):
 #
 #   docker run ... \
 #     -e OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \

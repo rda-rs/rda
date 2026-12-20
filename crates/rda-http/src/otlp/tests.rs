@@ -3,7 +3,9 @@ use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use opentelemetry::logs::{AnyValue, Severity};
 use opentelemetry::metrics::MeterProvider as _;
+use opentelemetry_sdk::logs::InMemoryLogExporter;
 use opentelemetry_sdk::trace::InMemorySpanExporter;
 use tracing_subscriber::layer::SubscriberExt as _;
 
@@ -58,7 +60,8 @@ fn metrics_are_posted_to_the_collector() {
     let (endpoint, received) = collector();
     let config = OtlpConfig::new(endpoint)
         .service_name("test-bot")
-        .traces(false);
+        .traces(false)
+        .logs(false);
     let pipeline = OtlpPipeline::start(&config).unwrap();
     assert!(pipeline.tracer_provider().is_none());
     let meter = pipeline.meter_provider().unwrap().meter("test");
@@ -77,7 +80,8 @@ fn spans_are_posted_to_the_collector() {
     let (endpoint, received) = collector();
     let config = OtlpConfig::new(endpoint)
         .service_name("test-bot")
-        .metrics(false);
+        .metrics(false)
+        .logs(false);
     let pipeline = OtlpPipeline::start(&config).unwrap();
     let subscriber = tracing_subscriber::registry().with(pipeline.layer("test"));
     tracing::subscriber::with_default(subscriber, || {
@@ -261,4 +265,122 @@ fn the_sampler_decides_for_new_traces_and_parents_for_the_rest() {
         .map(|span| span.name.into_owned())
         .collect();
     assert_eq!(names, ["followed"]);
+}
+
+#[test]
+fn log_records_are_posted_on_shutdown() {
+    let (endpoint, received) = collector();
+    let config = OtlpConfig::new(endpoint)
+        .service_name("test-bot")
+        .metrics(false)
+        .traces(false);
+    let pipeline = OtlpPipeline::start(&config).unwrap();
+    assert!(pipeline.logger_provider().is_some());
+    let subscriber = tracing_subscriber::registry().with(pipeline.log_layer());
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::warn!(guild = 42_u64, "the shard reconnected");
+    });
+    // No flush: shutting down sends what the batch still holds.
+    pipeline.shutdown();
+    let (line, content_type, body) = received.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(line, "POST /v1/logs HTTP/1.1");
+    assert_eq!(content_type, "application/x-protobuf");
+    assert!(contains(&body, b"the shard reconnected"));
+    assert!(contains(&body, b"guild"));
+    assert!(contains(&body, b"test-bot"));
+}
+
+#[test]
+fn the_logs_endpoint_is_used_as_it_is() {
+    let (endpoint, received) = collector();
+    let config = OtlpConfig::new("http://127.0.0.1:9")
+        .metrics(false)
+        .traces(false)
+        .logs_endpoint(format!(" {endpoint}/ingest/logs "));
+    let pipeline = OtlpPipeline::start(&config).unwrap();
+    let subscriber = tracing_subscriber::registry().with(pipeline.log_layer());
+    tracing::subscriber::with_default(subscriber, || tracing::info!("hello"));
+    pipeline.flush();
+    let (line, _, body) = received.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(line, "POST /ingest/logs HTTP/1.1");
+    assert!(contains(&body, b"hello"));
+    pipeline.shutdown();
+}
+
+#[test]
+fn the_logs_exporter_setting_turns_log_export_off() {
+    let config = OtlpConfig::new("http://127.0.0.1:9");
+    let off = config.clone().logs_exporter(" NONE ").unwrap();
+    assert_eq!(off, config.clone().logs(false));
+    assert_eq!(off.clone().logs_exporter("otlp").unwrap(), config);
+    assert_eq!(config.clone().logs_exporter(" ").unwrap(), config);
+    for name in ["console", "logging"] {
+        let error = config.clone().logs_exporter(name).unwrap_err();
+        assert!(!error.is_sampler());
+        assert!(error.to_string().contains(name), "{error}");
+        assert!(error.to_string().contains("none"), "{error}");
+    }
+    let pipeline = OtlpPipeline::start(&off.metrics(false)).unwrap();
+    assert!(pipeline.logger_provider().is_none());
+    assert!(pipeline.log_layer().is_none());
+    assert!(pipeline.tracer_provider().is_some());
+    pipeline.shutdown();
+}
+
+#[test]
+fn log_records_carry_the_ids_of_the_enclosing_span() {
+    let spans = InMemorySpanExporter::default();
+    let logs = InMemoryLogExporter::default();
+    let pipeline = OtlpPipeline {
+        meter: None,
+        tracer: Some(
+            SdkTracerProvider::builder()
+                .with_simple_exporter(spans.clone())
+                .build(),
+        ),
+        logger: Some(
+            SdkLoggerProvider::builder()
+                .with_simple_exporter(logs.clone())
+                .build(),
+        ),
+    };
+    let subscriber = tracing_subscriber::registry()
+        .with(pipeline.layer("test"))
+        .with(pipeline.log_layer());
+    let parent =
+        TraceContext::from_traceparent("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
+            .unwrap();
+    let context = tracing::subscriber::with_default(subscriber, || {
+        tracing::info!("outside");
+        let span = tracing::info_span!("handler");
+        let context = adopt_span(&span, Some(parent)).unwrap();
+        span.in_scope(|| tracing::error!(attempt = 2_i64, "inside"));
+        context
+    });
+    pipeline.flush();
+    let records = logs.get_emitted_logs().unwrap();
+    assert_eq!(records.len(), 2);
+    let body = |index: usize| match records[index].record.body() {
+        Some(AnyValue::String(text)) => text.as_str().to_owned(),
+        other => panic!("unexpected body {other:?}"),
+    };
+    assert_eq!(body(0), "outside");
+    assert!(records[0].record.trace_context().is_none());
+    assert_eq!(body(1), "inside");
+    let inside = &records[1].record;
+    assert_eq!(inside.severity_number(), Some(Severity::Error));
+    let ids = inside.trace_context().expect("the record carries the span");
+    assert_eq!(
+        u128::from_be_bytes(ids.trace_id.to_bytes()),
+        parent.trace_id()
+    );
+    assert_eq!(
+        u64::from_be_bytes(ids.span_id.to_bytes()),
+        context.span_id()
+    );
+    // The IDs are the ones of the span that is exported.
+    let exported = spans.get_finished_spans().unwrap();
+    assert_eq!(exported.len(), 1);
+    assert_eq!(exported[0].span_context.span_id(), ids.span_id);
+    pipeline.shutdown();
 }
