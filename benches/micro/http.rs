@@ -8,6 +8,10 @@
 //! the gate, `cargo xtask bench-gate` (see `benches/README.md`).
 
 #[cfg(target_os = "linux")]
+#[allow(dead_code)]
+mod fixtures;
+
+#[cfg(target_os = "linux")]
 mod linux {
     use std::hint::black_box;
     use std::sync::Arc;
@@ -36,10 +40,14 @@ mod linux {
     use rda_model::command_lock::{LockDiff, compare, render};
     use rda_model::id::ChannelId;
     use rda_model::interaction::InteractionCallbackType;
+    use rda_model::json::FromJson;
+    use rda_model::message::Message;
     use rda_model::secret::Token;
     use rda_rt::test::TestClock;
     use rda_rt::tokio::{TaskTracker, TokioRuntime};
     use tokio::runtime::Runtime;
+
+    use crate::fixtures;
 
     /// A channel of the synthetic guild.
     const CHANNEL: u64 = 1_150_000_000_000_100_003;
@@ -182,9 +190,20 @@ mod linux {
         (headers, body, verdict)
     }
 
+    // Parsing the 2.4 KB response to creating a message (attachment, rich
+    // embed, reaction, a row of buttons) into a `Message`, as the client
+    // does with a response body.
+    #[library_benchmark]
+    #[bench::message(args = (), setup = fixtures::rest_message)]
+    fn response_parse(mut body: Vec<u8>) -> (Vec<u8>, Message) {
+        let message = Message::from_json(black_box(&mut body)).expect("parses");
+        // Returned, so freeing the buffer and the message is not measured.
+        (body, message)
+    }
+
     library_benchmark_group!(
         name = rest;
-        benchmarks = create_message, route_recognize, rate_limit_headers, too_many
+        benchmarks = create_message, route_recognize, rate_limit_headers, too_many, response_parse
     );
 
     /// The rate limiter task of a client on a current-thread runtime, the

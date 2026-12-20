@@ -422,7 +422,13 @@ fn response_root(
 
 /// Emits the `FromJson` impls for the response roots. A list of a
 /// tolerant type parses through `crate::de::Tolerant`, so an element that
-/// does not parse is dropped instead of failing the list.
+/// does not parse is dropped instead of failing the list. A single object
+/// parses into a box (`Decode::decode_boxed`) that is unboxed once at the
+/// end: the value is built in the heap and only a pointer travels back
+/// through the layers of the parse, each of which would otherwise move
+/// the whole value (a message is several kilobytes). For the smallest
+/// roots the box costs about what the moves it saves would; a list root
+/// is a `Vec` already.
 fn emit_from_json(roots: &Roots, tolerant: &emit::Tolerant) -> proc_macro2::TokenStream {
     let impls = roots.keys().map(|(module, name, list)| {
         let element = quote::format_ident!("{name}");
@@ -446,7 +452,12 @@ fn emit_from_json(roots: &Roots, tolerant: &emit::Tolerant) -> proc_macro2::Toke
                 unwrap,
             )
         } else {
-            (element.clone(), name.clone(), element, quote! {})
+            (
+                element.clone(),
+                name.clone(),
+                quote! { Box<#element> },
+                quote! { .map(|boxed| *boxed) },
+            )
         };
         quote! {
             impl crate::json::FromJson for #ty {

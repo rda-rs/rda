@@ -337,13 +337,30 @@ pub(crate) fn guild_create(id: u64, size: GuildSize) -> Vec<u8> {
 /// author with member data, two mentions, an attachment, a rich embed and
 /// a row of buttons.
 pub(crate) fn message_create() -> Vec<u8> {
+    rich_message(true)
+}
+
+/// The body of the REST response to creating the message of
+/// [`message_create`]: the same message without the extra fields of the
+/// gateway event (`guild_id`, the author's `member` and the mentions'
+/// `member`).
+// discord: developers/resources/message.mdx, "Create Message" returns a
+// message object; developers/events/gateway-events.mdx, "Message Create
+// Extra Fields".
+pub(crate) fn rest_message() -> Vec<u8> {
+    rich_message(false)
+}
+
+/// The message of [`message_create`], with the gateway event's extra
+/// fields when `gateway` is set.
+fn rich_message(gateway: bool) -> Vec<u8> {
     let author = FIRST_MEMBER_ID + 7;
     let mut mention = user(FIRST_MEMBER_ID + 8);
     mention["member"] = json!({
         "roles": [], "joined_at": TIMESTAMP, "deaf": false, "mute": false, "pending": false,
         "flags": 0,
     });
-    let message = json!({
+    let mut message = json!({
         "id": "1150000000123456789",
         "channel_id": CHANNEL_ID.to_string(),
         "guild_id": GUILD_ID.to_string(),
@@ -397,6 +414,15 @@ pub(crate) fn message_create() -> Vec<u8> {
         "flags": 0,
         "nonce": "1150000000123456788",
     });
+    if !gateway {
+        let fields = message.as_object_mut().expect("an object");
+        fields.remove("guild_id");
+        fields.remove("member");
+        message["mentions"][0]
+            .as_object_mut()
+            .expect("an object")
+            .remove("member");
+    }
     splice(
         &message,
         r#"[{"type":1,"id":1,"components":[{"type":2,"id":2,"style":1,"custom_id":"release:notes","label":"Notes"},{"type":2,"id":3,"style":2,"custom_id":"release:subscribe","label":"Subscribe"},{"type":2,"id":4,"style":5,"label":"Download","url":"https://example.com/download"}]}]"#,

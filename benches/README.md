@@ -65,9 +65,11 @@ so CI uses them as a regression gate.
   hierarchy check between two members, and a user's mutual guilds.
 - `micro-http` (`micro/http.rs`): building a `create_message` request
   (route, bucket key, path and JSON body of a message with an embed and
-  three buttons), mapping a raw path to its route as the REST proxy does,
-  reading the rate limit headers of a response and classifying a global
-  429; interaction responses encoded as the callback body (an ephemeral
+  three buttons), parsing the 2.4 KB response to creating a message
+  (attachment, embed, reaction, buttons) into a `Message` with
+  `FromJson::from_json`, mapping a raw path to its route as the REST proxy
+  does, reading the rate limit headers of a response and classifying a
+  global 429; interaction responses encoded as the callback body (an ephemeral
   text reply, a reply with an embed and buttons, a deferred response,
   autocomplete with 25 choices); and command set comparison
   (`command_lock::compare`: both sides normalized, matched and every
@@ -105,7 +107,8 @@ receive path with the counting global allocator of `rda_bench::measure`:
 peek and parse of a typical `MESSAGE_CREATE` (short text, author and
 member, nothing else), of a rich one (embed, attachment, reaction,
 mention, a row of buttons) and of an `INTERACTION_CREATE` frame, the
-second stage of that interaction read from its parsed payload, the rich
+second stage of that interaction read from its parsed payload, the REST
+response to creating the rich message parsed into a `Message`, the rich
 `MESSAGE_CREATE` frame parsed and applied to a cache with the default
 policy, a parsed medium `GUILD_CREATE` applied to an empty cache, and a
 member insert (new user, and a user already cached through another
@@ -215,6 +218,7 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | role hierarchy check (two members, 50 roles) | 5,297 |
 | mutual guilds (2 guilds) | 873 |
 | `create_message` request (route, path, JSON body) | 16,310 |
+| parse the `create_message` response into a `Message` (2.4 KB) | 102,166 |
 | route from a raw path: channel message / interaction edit | 2,876 / 3,417 |
 | rate limit headers / global 429 | 3,737 / 8,982 |
 | rate limiter, one request: new route / known bucket | 18,918 / 16,183 |
@@ -236,6 +240,7 @@ Current allocation counts (same environment):
 | rich `MESSAGE_CREATE` parsed and applied (default policy) | 20 | 16,329 |
 | parse `INTERACTION_CREATE` frame (2.5 KB) | 35 | 9,551 |
 | read interaction data and details from the payload | 14 | 9,344 |
+| parse the `create_message` response into a `Message` (2.4 KB) | 19 | 15,617 |
 | apply `GUILD_CREATE` M (100 members, 50 roles, 50 channels) | 857 | 183,483 |
 | member insert: new user / shared user | 6 / 2 | 736 / 216 |
 

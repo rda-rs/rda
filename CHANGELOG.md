@@ -4385,6 +4385,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `FromJson::from_json` and `from_json_reported` of a single object (not
+  a list) parse it straight into a box and move it out once at the end,
+  instead of moving it by value through every layer of the parse.
+  Parsing the 2.4 KB response to creating a message takes a quarter
+  fewer instructions (102,000 instead of 135,500), half of the memory
+  copying gone; the box is one more short-lived allocation. The smallest
+  responses (a single number) cost about 90 instructions more.
+  Signatures and parse results are unchanged.
 - The interaction worker reads an interaction's typed data, invoker and
   entitlements from the payload it keeps, instead of cloning the parts
   first: reading the data and details of a slash command with four

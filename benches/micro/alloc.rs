@@ -26,6 +26,7 @@ use rda_model::decode::DecodeReport;
 use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_model::interaction::{InteractionData, InteractionDetails, InteractionType};
 use rda_model::json::FromJson;
+use rda_model::message::Message;
 use rda_model::raw::RawValue;
 
 use crate::fixtures::{FIRST_MEMBER_ID, GUILD_ID, GuildSize, OTHER_GUILD_ID};
@@ -85,7 +86,7 @@ fn message_frame() -> Bytes {
 
 fn main() {
     let new_user = FIRST_MEMBER_ID + 10_000;
-    let benchmarks: [(&str, Heap); 8] = [
+    let benchmarks: [(&str, Heap); 9] = [
         // Peek and parse of a typical 0.9 KB `MESSAGE_CREATE` frame: short
         // text, author and member, no embeds, attachments or components.
         (
@@ -152,6 +153,15 @@ fn main() {
                     (payload, data, details, report)
                 },
             ),
+        ),
+        // The 2.4 KB REST response to creating the rich message above,
+        // parsed into a `Message`.
+        (
+            "message::from_json",
+            count(fixtures::rest_message, |mut body| {
+                let message = Message::from_json(&mut body).expect("a valid fixture");
+                (body, message)
+            }),
         ),
         // A parsed medium `GUILD_CREATE` (140 KB) applied to an empty
         // cache that keeps every member.
