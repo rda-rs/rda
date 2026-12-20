@@ -18,6 +18,7 @@ use futures_sink::Sink;
 use rda_base::metrics::{self, MetricsSink};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, ClockJumps, JumpKind, Mono};
+use rda_base::trace::TraceContext;
 use rda_model::gateway::EventKind;
 use rda_rt::tokio::Cancellation;
 use rda_store::identify::IdentifyQueue;
@@ -227,6 +228,9 @@ pub enum ShardEvent {
         seq: Option<SeqToken>,
         /// When the frame was received.
         received_at: Mono,
+        /// The trace the event belongs to, when its source carried one
+        /// (an event from a broker); `None` for a shard's own frames.
+        trace: Option<TraceContext>,
     },
     /// The connection ended; `code` is Discord's close code if it sent one.
     Disconnected {
@@ -1253,13 +1257,11 @@ impl Shard {
                     charge,
                     seq,
                     received_at: now,
+                    trace: None,
                 }),
-                Room::Interaction(Some(permit)) => permit.send(InteractionFrame {
-                    shard: self.number,
-                    frame,
-                    received_at: now,
-                    seq,
-                }),
+                Room::Interaction(Some(permit)) => {
+                    permit.send(InteractionFrame::new(self.number, frame, now, seq));
+                }
                 // Shed: dropping the token completes the sequence number.
                 Room::Interaction(None) | Room::None => drop(seq),
             }

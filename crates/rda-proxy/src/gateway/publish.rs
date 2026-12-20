@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use rda_base::metrics::Registry;
 use rda_base::time::Clock;
+use rda_base::trace::TraceContext;
 use rda_cache::{Cache, EventPosition};
 use rda_gateway::dispatch::Payload;
 use rda_gateway::persist::generation::ReadyWatch;
@@ -347,7 +348,7 @@ fn envelope(
             .data(frame)
             .and_then(|data| reply_route(shard, &name, data, routes, clock))
     };
-    Some(EventEnvelope::new(
+    let mut envelope = EventEnvelope::new(
         shard,
         session_id.as_deref().unwrap_or_default(),
         epoch,
@@ -356,7 +357,13 @@ fn envelope(
         name,
         frame.clone(),
         clock.wall(),
-    ))
+    );
+    // The event's trace starts here, where the gateway received it; the
+    // worker that handles it continues the trace.
+    let trace = TraceContext::new_root();
+    tracing::trace!(trace_id = %format_args!("{:032x}", trace.trace_id()), t = %envelope.t, "gateway.receive");
+    envelope.traceparent = Some(trace.traceparent().into());
+    Some(envelope)
 }
 
 /// The session a `READY` frame starts; `None` for any other frame.
@@ -546,6 +553,32 @@ mod tests {
             Wall::from_unix_millis(0),
         );
         let _ = apply_to(caches, &envelope, EntryId::new(1, 0));
+    }
+
+    #[tokio::test]
+    async fn every_envelope_starts_a_trace() {
+        use rda_gateway::source::log::{LogBroker, MemoryLog};
+        use rda_rt::test::TestClock;
+        use rda_store::Memory;
+
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let store = Arc::new(Memory::new(Arc::new(clock.clone())));
+        let bus = Bus::Log(LogBroker::new(
+            Arc::new(MemoryLog::new()),
+            store.clone(),
+            store,
+        ));
+        let frame = bytes::Bytes::from_static(br#"{"op":0,"s":5,"t":"TYPING_START","d":{}}"#);
+        let make = || {
+            envelope(0, &bus, &frame, None, &mut None, &Routes::default(), &clock)
+                .unwrap()
+                .traceparent
+                .and_then(|value| TraceContext::from_traceparent(&value))
+                .unwrap()
+        };
+        let (first, second) = (make(), make());
+        assert!(first.is_sampled());
+        assert_ne!(first.trace_id(), second.trace_id());
     }
 
     #[test]

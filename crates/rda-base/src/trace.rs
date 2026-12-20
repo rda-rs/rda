@@ -45,6 +45,7 @@ use std::collections::hash_map::RandomState;
 use std::fmt;
 use std::future::Future;
 use std::hash::BuildHasher;
+use std::num::NonZeroU64;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -61,8 +62,12 @@ const SAMPLED: u8 = 0x01;
 /// format does. See the [module documentation](self) for how it is used.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TraceContext {
-    trace_id: u128,
-    span_id: u64,
+    // The trace ID's high and low halves: two `u64`s keep the type 8-byte
+    // aligned (a `u128` would double its size inside event envelopes),
+    // and the non-zero span ID lets `Option<TraceContext>` take no space
+    // of its own.
+    trace_id: [u64; 2],
+    span_id: NonZeroU64,
     flags: u8,
 }
 
@@ -70,13 +75,19 @@ impl TraceContext {
     /// A context with `trace_id` and `span_id`, sampled or not; `None`
     /// when either ID is zero (the W3C format's invalid value).
     pub fn new(trace_id: u128, span_id: u64, sampled: bool) -> Option<Self> {
-        if trace_id == 0 || span_id == 0 {
+        Self::from_parts(trace_id, span_id, if sampled { SAMPLED } else { 0 })
+    }
+
+    /// A context from its parts; `None` when an ID is zero.
+    fn from_parts(trace_id: u128, span_id: u64, flags: u8) -> Option<Self> {
+        if trace_id == 0 {
             return None;
         }
+        #[allow(clippy::cast_possible_truncation)] // the halves, on purpose
         Some(Self {
-            trace_id,
-            span_id,
-            flags: if sampled { SAMPLED } else { 0 },
+            trace_id: [(trace_id >> 64) as u64, trace_id as u64],
+            span_id: NonZeroU64::new(span_id)?,
+            flags,
         })
     }
 
@@ -87,9 +98,8 @@ impl TraceContext {
     /// keys: unique enough to tell traces apart, but not suitable as
     /// secrets.
     pub fn new_root() -> Self {
-        let trace_id = (u128::from(random_id()) << 64) | u128::from(random_id());
         Self {
-            trace_id,
+            trace_id: [random_id().get(), random_id().get()],
             span_id: random_id(),
             flags: SAMPLED,
         }
@@ -137,15 +147,8 @@ impl TraceContext {
         let trace_id = hex_field(value.get(3..35)?)?;
         let span_id = u64::try_from(hex_field(value.get(36..52)?)?).ok()?;
         let flags = u8::try_from(hex_field(value.get(53..55)?)?).ok()?;
-        if trace_id == 0 || span_id == 0 {
-            return None;
-        }
-        Some(Self {
-            trace_id,
-            span_id,
-            // Only the sampled bit is defined; the others are not passed on.
-            flags: flags & SAMPLED,
-        })
+        // Only the sampled bit is defined; the others are not passed on.
+        Self::from_parts(trace_id, span_id, flags & SAMPLED)
     }
 
     /// The `traceparent` value (version `00`) for this context; the same
@@ -156,12 +159,12 @@ impl TraceContext {
 
     /// The 128-bit trace ID shared by every span of the trace.
     pub fn trace_id(&self) -> u128 {
-        self.trace_id
+        (u128::from(self.trace_id[0]) << 64) | u128::from(self.trace_id[1])
     }
 
     /// The 64-bit ID of the current span.
     pub fn span_id(&self) -> u64 {
-        self.span_id
+        self.span_id.get()
     }
 
     /// Whether the trace is sampled: whether a tracing system records it.
@@ -172,14 +175,14 @@ impl TraceContext {
     /// A context in the same trace for a new span `span_id` below this
     /// one, with the same flags; `None` when `span_id` is zero.
     pub fn child(&self, span_id: u64) -> Option<Self> {
-        Self::new(self.trace_id, span_id, self.is_sampled())
+        Self::from_parts(self.trace_id(), span_id, self.flags)
     }
 
     /// The trace ID's first six hex digits: the correlation ID shown to a
     /// user next to an internal error and written to the error's log
     /// line, so the two can be matched.
     pub fn correlation_id(&self) -> String {
-        format!("{:06x}", self.trace_id >> 104)
+        format!("{:06x}", self.trace_id[0] >> 40)
     }
 
     /// Runs `future` with this context [current] whenever it is
@@ -196,8 +199,8 @@ impl TraceContext {
 
 /// A random, non-zero 64-bit ID: every `RandomState` gets fresh keys, so
 /// hashing the same value with a new one gives a new number.
-fn random_id() -> u64 {
-    RandomState::new().hash_one(0x5ca1_ab1e_u64).max(1)
+fn random_id() -> NonZeroU64 {
+    NonZeroU64::new(RandomState::new().hash_one(0x5ca1_ab1e_u64)).unwrap_or(NonZeroU64::MIN)
 }
 
 /// Parses a field of lowercase hex digits (uppercase is invalid in a
@@ -219,7 +222,9 @@ impl fmt::Display for TraceContext {
         write!(
             f,
             "00-{:032x}-{:016x}-{:02x}",
-            self.trace_id, self.span_id, self.flags
+            self.trace_id(),
+            self.span_id,
+            self.flags
         )
     }
 }
@@ -352,6 +357,12 @@ mod tests {
         assert_eq!(context.span_id(), 0x00f0_67aa_0ba9_02b7);
         // Unknown flag bits are dropped; the result is a version 00 value.
         assert_eq!(context.traceparent(), HEADER);
+    }
+
+    #[test]
+    fn the_context_is_compact() {
+        assert_eq!(size_of::<TraceContext>(), 32);
+        assert_eq!(size_of::<Option<TraceContext>>(), 32);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use std::fmt;
 use bytes::Bytes;
 use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_base::time::Mono;
+use rda_base::trace::TraceContext;
 use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_model::json::JsonError;
 
@@ -151,6 +152,11 @@ pub struct Envelope {
     pub seq_token: Option<SeqToken>,
     /// The frame's byte budget charge, released when dropped.
     pub charge: Option<Charge>,
+    /// The trace the event belongs to: the context its source carried
+    /// (the W3C `traceparent` of an event from a broker), or `None` for
+    /// events a shard of this process received, whose trace starts when
+    /// they are dispatched.
+    pub trace: Option<TraceContext>,
     /// For an update event, the cached value it replaced; for a delete
     /// event, the cached value it removed. Read just before the cache
     /// applied the event (feature `cache`, with
@@ -181,9 +187,17 @@ impl Envelope {
             payload,
             seq_token: None,
             charge: None,
+            trace: None,
             #[cfg(feature = "cache")]
             old: None,
         }
+    }
+
+    /// The envelope, as part of the trace `trace` (`None` for none).
+    #[must_use]
+    pub fn with_trace(mut self, trace: Option<TraceContext>) -> Self {
+        self.trace = trace;
+        self
     }
 }
 
@@ -209,6 +223,9 @@ pub trait Dispatch: MaybeSend + MaybeSync + 'static {
     /// # Errors
     ///
     /// [`Overflow`] with the envelope when there is no room.
+    // The envelope goes back by value, without an allocation; a full
+    // dispatcher is rare and the copy is cheap.
+    #[allow(clippy::result_large_err)]
     fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow>;
 
     /// Frees room by abandoning the queue of the most backed-up key (the

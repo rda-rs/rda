@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Trace context from the gateway proxy to the worker: `rda-proxy
+  gateway` starts a trace for every event it publishes and sends it in
+  the envelope's `traceparent`; the log broker also hands it to the log
+  (`Append::traceparent`), and the NATS and Kafka logs store it in a
+  `traceparent` message header. A worker's event source passes it on in
+  the new `trace` fields of `ShardEvent::Dispatch`, the dispatch
+  `Envelope` and `InteractionFrame` (`Envelope::with_trace`,
+  `InteractionFrame::with_trace`); a malformed value is dropped.
 - `rda_base::trace`: the W3C `TraceContext` (trace ID, span ID, sampled
   flag) with `traceparent` parsing and formatting by the W3C rules,
   random roots and children, and `correlation_id` (the trace ID's first

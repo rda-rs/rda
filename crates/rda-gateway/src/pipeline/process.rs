@@ -717,6 +717,7 @@ impl Reorder {
 }
 
 /// Offers `envelope`, abandoning the heaviest key once on overflow.
+#[allow(clippy::result_large_err)] // as `Dispatch::try_dispatch`
 fn offer(dispatch: &dyn Dispatch, envelope: Envelope) -> Result<(), Overflow> {
     match dispatch.try_dispatch(envelope) {
         Err(Overflow(envelope)) if dispatch.abandon_heaviest_key() > 0 => {
@@ -741,6 +742,7 @@ fn envelope(
             charge,
             seq,
             received_at,
+            trace,
         } => {
             #[cfg_attr(not(feature = "cache"), allow(unused_variables))]
             let (payload, old) = process(shard, stages, frame, seq.as_ref(), parsed);
@@ -752,6 +754,7 @@ fn envelope(
                 payload,
                 seq_token: seq,
                 charge: Some(charge),
+                trace,
                 #[cfg(feature = "cache")]
                 old,
             }
@@ -769,6 +772,7 @@ fn envelope(
             }),
             seq_token: None,
             charge: None,
+            trace: None,
             #[cfg(feature = "cache")]
             old: None,
         },
@@ -789,6 +793,7 @@ fn envelope(
                 payload,
                 seq_token: None,
                 charge: None,
+                trace: None,
                 #[cfg(feature = "cache")]
                 old: None,
             }
@@ -800,6 +805,7 @@ fn envelope(
             payload: Payload::Lifecycle(Lifecycle::ReconnectBudgetExhausted { retry_after }),
             seq_token: None,
             charge: None,
+            trace: None,
             #[cfg(feature = "cache")]
             old: None,
         },
@@ -1158,6 +1164,7 @@ mod tests {
                     seq: watermark.issue(seq, Mono::ZERO),
                     frame: Bytes::from(frame),
                     received_at: Mono::ZERO,
+                    trace: None,
                 })
                 .await
                 .unwrap();
@@ -1270,6 +1277,7 @@ mod tests {
                     seq: watermark.issue(seq, Mono::ZERO),
                     frame: Bytes::from(frame),
                     received_at: Mono::ZERO,
+                    trace: None,
                 })
                 .await
                 .unwrap();
@@ -1619,6 +1627,7 @@ mod tests {
                     seq: Some(SeqToken::external(1, 1, || {})),
                     frame,
                     received_at: Mono::ZERO,
+                    trace: None,
                 })
                 .await
                 .unwrap();
@@ -1669,6 +1678,7 @@ mod tests {
                     seq: None,
                     frame: Bytes::from(frame),
                     received_at: Mono::ZERO,
+                    trace: None,
                 })
                 .await
                 .unwrap();

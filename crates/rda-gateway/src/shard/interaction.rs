@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytes::Bytes;
 use rda_base::time::Mono;
+use rda_base::trace::TraceContext;
 use tokio::sync::mpsc;
 
 use crate::pipeline::watermark::SeqToken;
@@ -38,18 +39,30 @@ pub struct InteractionFrame {
     /// interaction has been parsed (its handling does not hold the
     /// watermark back).
     pub seq: Option<SeqToken>,
+    /// The trace the interaction belongs to, when its source carried one
+    /// (an interaction from a broker); `None` for a shard's own frames.
+    pub trace: Option<TraceContext>,
 }
 
 impl InteractionFrame {
     /// A frame received by `shard` at `received_at`, with its sequence
-    /// token. The shard task builds these; other sources (and tests) can too.
+    /// token and no trace context. The shard task builds these; other
+    /// sources (and tests) can too.
     pub fn new(shard: u32, frame: Bytes, received_at: Mono, seq: Option<SeqToken>) -> Self {
         Self {
             shard,
             frame,
             received_at,
             seq,
+            trace: None,
         }
+    }
+
+    /// The frame, as part of the trace `trace` (`None` for none).
+    #[must_use]
+    pub fn with_trace(mut self, trace: Option<TraceContext>) -> Self {
+        self.trace = trace;
+        self
     }
 }
 

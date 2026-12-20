@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use rda_base::time::Clock;
+use rda_base::trace::TraceContext;
 use rda_rt::tokio::Cancellation;
 use tokio::sync::mpsc;
 
@@ -82,12 +83,18 @@ impl Router {
     async fn route(&mut self, delivery: Delivery, clock: &dyn Clock) {
         let Delivery { envelope, token } = delivery;
         let received_at = clock.mono();
+        // A malformed context from the publisher starts a new trace later.
+        let trace = envelope
+            .traceparent
+            .as_deref()
+            .and_then(TraceContext::from_traceparent);
         if &*envelope.t == "INTERACTION_CREATE"
             && let Some(interactions) = &self.interactions
             && !interactions.sender().is_closed()
         {
             let frame =
-                InteractionFrame::new(envelope.shard, envelope.raw, received_at, Some(token));
+                InteractionFrame::new(envelope.shard, envelope.raw, received_at, Some(token))
+                    .with_trace(trace);
             if let Err(error) = interactions.sender().send(frame).await
                 && let Some(token) = error.0.seq
             {
@@ -112,6 +119,7 @@ impl Router {
             charge,
             seq: Some(token),
             received_at,
+            trace,
         };
         if let Err(error) = sender.send(event).await {
             error.0.leave_unfinished();
@@ -194,6 +202,8 @@ mod tests {
     use crate::source::EventEnvelope;
 
     /// Delivers `events` (shard, name) and then waits for cancellation.
+    /// Event `n` carries a trace context with trace ID `n`, except the
+    /// second, whose context is malformed.
     struct Scripted {
         events: Vec<(u32, &'static str)>,
         acked: Arc<AtomicUsize>,
@@ -208,8 +218,13 @@ mod tests {
             Box::pin(async move {
                 for (seq, (shard, t)) in (1..).zip(self.events) {
                     let raw = Bytes::from(format!(r#"{{"op":0,"s":{seq},"t":"{t}","d":{{}}}}"#));
-                    let envelope =
+                    let mut envelope =
                         EventEnvelope::new(shard, "s", 1, seq, 0, t, raw, Wall::UNIX_EPOCH);
+                    envelope.traceparent = Some(if seq == 2 {
+                        "00-not-a-trace".into()
+                    } else {
+                        format!("00-{seq:032x}-{seq:016x}-01").into()
+                    });
                     let acked = Arc::clone(&self.acked);
                     let token = SeqToken::external(1, seq, move || {
                         acked.fetch_add(1, Ordering::Relaxed);
@@ -246,8 +261,14 @@ mod tests {
                 let seen = seen.clone();
                 tokio::spawn(async move {
                     while let Some(event) = received.recv().await {
-                        if let ShardEvent::Dispatch { seq: Some(seq), .. } = event {
-                            let _ = seen.send((shard, seq.seq()));
+                        if let ShardEvent::Dispatch {
+                            seq: Some(seq),
+                            trace,
+                            ..
+                        } = event
+                        {
+                            let trace = trace.map(|trace| trace.trace_id());
+                            let _ = seen.send((shard, seq.seq(), trace));
                         }
                     }
                 });
@@ -267,14 +288,17 @@ mod tests {
         for _ in 0..3 {
             got.push(events.recv().await.unwrap());
         }
-        // Each shard's events in order; shards run side by side.
+        // Each shard's events in order; shards run side by side. The
+        // publisher's trace context comes along; a malformed one is
+        // dropped.
         got.sort_unstable();
-        assert_eq!(got, [(0, 1), (0, 4), (2, 2)]);
+        assert_eq!(got, [(0, 1, Some(1)), (0, 4, Some(4)), (2, 2, None)]);
         let interaction = interactions.recv().await.unwrap();
         assert_eq!(
             (interaction.shard, interaction.seq.as_ref().unwrap().seq()),
             (0, 3)
         );
+        assert_eq!(interaction.trace.map(|trace| trace.trace_id()), Some(3));
         assert_eq!(*started.lock().unwrap(), [0, 2]);
         drop(interaction);
         assert_eq!(acked.load(Ordering::Relaxed), 4, "every token was dropped");

@@ -93,6 +93,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
+use rda_base::trace::TRACEPARENT;
 use rda_rt::tokio::RealClock;
 use rda_store::StoreError;
 use rskafka::BackoffConfig;
@@ -407,6 +408,9 @@ impl PartitionLog for KafkaLog {
                 let mut headers = BTreeMap::new();
                 if let Some(id) = append.id {
                     headers.insert(ID_HEADER.to_owned(), id.as_bytes().to_vec());
+                }
+                if let Some(traceparent) = append.traceparent {
+                    headers.insert(TRACEPARENT.to_owned(), traceparent.as_bytes().to_vec());
                 }
                 let batch = batches.entry(kafka).or_default();
                 batch.0.push(index);
