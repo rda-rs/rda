@@ -253,6 +253,9 @@ async fn unauthenticated_and_unknown_requests_never_reach_discord() {
     for path in [
         "/api/v10/channels/1/../../users/@me",
         "/api/v10/channels/1%2F..%2Fusers",
+        "/api/v10/channels/1%2f..%2fusers",
+        "/api/v10/channels/1/%2e%2E/users",
+        "/api/v10/channels/1%5Cusers",
         "/api/v9/users/@me",
         "/api/v10/not/a/route",
         "/users/@me",

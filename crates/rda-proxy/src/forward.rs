@@ -487,15 +487,29 @@ fn recognize(request: &Request<Bytes>) -> Option<Route> {
         _ => return None,
     };
     let path = request.uri().path().strip_prefix(API_PREFIX)?;
-    let lower = path.to_ascii_lowercase();
-    if lower.contains("%2f")
-        || lower.contains("%5c")
-        || lower.contains("%2e")
-        || path.contains('\\')
-    {
+    if hides_separator(path) {
         return None;
     }
     Route::recognize(method, path)
+}
+
+/// Whether `path` holds a backslash or a percent-encoded `/`, `\` or `.`
+/// (`%2F`, `%5C`, `%2E`, in either case): what a path traversal hides
+/// from the route matcher. Scans the bytes in place, without a lowercased
+/// copy per request.
+fn hides_separator(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.iter().enumerate().any(|(index, &byte)| match byte {
+        b'\\' => true,
+        b'%' => matches!(
+            (
+                bytes.get(index + 1),
+                bytes.get(index + 2).map(u8::to_ascii_lowercase)
+            ),
+            (Some(b'2'), Some(b'f' | b'e')) | (Some(b'5'), Some(b'c'))
+        ),
+        _ => false,
+    })
 }
 
 /// An answer the proxy makes itself, marked with [`PROXY_HEADER`].
@@ -566,5 +580,43 @@ impl Refusal {
         builder
             .body(Bytes::from(body))
             .unwrap_or_else(|_| Response::new(Bytes::new()))
+    }
+}
+
+#[cfg(test)]
+mod hides_separator_tests {
+    use super::hides_separator;
+
+    #[test]
+    fn encoded_separators_are_found_in_either_case() {
+        for path in [
+            "/channels/1%2F..%2Fusers",
+            "/channels/1%2f..%2fusers",
+            "/channels/1/%2E%2E/users",
+            "/channels/1/%2e%2e/users",
+            "/channels/1%5Cusers",
+            "/channels/1%5cusers",
+            "/channels/1\\users",
+            "%2F",
+        ] {
+            assert!(hides_separator(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn other_escapes_and_plain_paths_pass() {
+        for path in [
+            "/users/@me",
+            "/channels/1/messages/2/reactions/%F0%9F%8E%89/@me",
+            "/channels/1/messages/2/reactions/name%3A123/@me",
+            "/guilds/1/members/search?query=%2",
+            "/channels/1%2",
+            "/channels/1%",
+            "/channels/1%25",
+            "/channels/1%2a",
+            "",
+        ] {
+            assert!(!hides_separator(path), "{path}");
+        }
     }
 }

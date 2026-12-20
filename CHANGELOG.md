@@ -4363,6 +4363,10 @@ All crates in the workspace share one version and one changelog.
   forwards, takes about a tenth of the instructions: templates are
   grouped by their first segment and pre-split, and nothing but the
   route's own path is allocated. Results are unchanged.
+- `rda-proxy rest` checks a request path for encoded separators
+  (`%2F`, `%5C`, `%2E`, in either case) by scanning it in place instead
+  of lowercasing a copy of the path for every request. Which requests
+  are refused is unchanged.
 - Comparing a command lock (`command_lock::compare`, the `rda-test`
   lock check, `rda check`) takes about a third of the instructions:
   unchanged commands are recognized in the lock's text without being
