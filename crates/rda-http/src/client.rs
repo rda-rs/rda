@@ -690,6 +690,7 @@ impl HttpBuilder {
         let (limiter, task) = RateLimiter::spawn(runtime, Arc::clone(&clock), global_share);
         let inner = Inner {
             background_spacing: background_spacing(global_share),
+            global_share,
             proxy,
             base_url: self.base_url,
             authorization,
@@ -867,6 +868,8 @@ struct Inner {
     /// The gap between two `Background` requests while the brake is at
     /// [`BrakeLevel::Warning`]: half the global limit's rate.
     background_spacing: Duration,
+    /// This client's share of the global limit, in requests per second.
+    global_share: u32,
     guard: Mutex<Guard>,
 }
 
@@ -1131,6 +1134,16 @@ impl Http {
     /// [dry run](crate::dry_run).
     pub fn dry_run(&self) -> Option<DryRun> {
         self.0.dry_run
+    }
+
+    /// This client's share of Discord's global rate limit, in requests per
+    /// second: the [global limit](HttpBuilder::global_limit) (50 by
+    /// default) divided by the number of processes it is
+    /// [split](HttpBuilder::global_limit_split) between, at least 1. Code
+    /// that paces its own work to the REST budget, such as the job
+    /// workers catching up after an outage, reads it from here.
+    pub fn global_limit(&self) -> u32 {
+        self.0.global_share
     }
 
     /// The sink the client reports its metrics to, if it has one. Code
