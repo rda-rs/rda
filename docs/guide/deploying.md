@@ -1454,18 +1454,23 @@ telemetry::shutdown(); // send what is left before the process exits
 
 `telemetry::init()` does the same from the standard
 `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`,
-`OTEL_TRACES_SAMPLER_ARG`, `OTEL_LOGS_EXPORTER` and
-`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` variables.
+`OTEL_TRACES_SAMPLER_ARG`, `OTEL_TRACES_EXPORTER`,
+`OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` and
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` variables. The three exporter
+variables accept `otlp` (the default) or `none`, which turns that
+signal's export off; any other value (`console`, `zipkin`,
+`prometheus`, ...) makes `init` fail with an error naming the variable.
 
 - Metrics: the `rda_*` catalog, every 60 seconds, to
   `{endpoint}/v1/metrics`. A client built after `init_with` sends them on
-  its own (besides serving `/metrics`); `.otlp_metrics(false)` turns this
-  off when Prometheus scrapes the bot instead.
+  its own (besides serving `/metrics`); `.otlp_metrics(false)` or
+  `OTEL_METRICS_EXPORTER=none` turns this off when Prometheus scrapes the
+  bot instead.
 - Spans: to `{endpoint}/v1/traces`, the spans `DEFAULT_TRACE_FILTER`
   passes (event dispatch, handlers, REST requests and your own INFO
   spans). Change it with `.trace_filter("warn,rda=debug,my_bot=info")`,
   independently of the log filter, or turn span export off with
-  `.otlp_traces(false)`. The exported trace IDs are the ones the log
+  `.otlp_traces(false)` or `OTEL_TRACES_EXPORTER=none`. The exported trace IDs are the ones the log
   lines and error references show.
 - Logs: to `{endpoint}/v1/logs` (or the full URL in
   `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` / `.otlp_logs_endpoint(...)`), every
@@ -1546,7 +1551,12 @@ OTEL_TRACES_SAMPLER=parentbased_traceidratio OTEL_TRACES_SAMPLER_ARG=0.1 \
   `OTEL_LOGS_EXPORTER=none` turns log export off (when a log shipper
   already collects standard error), and `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`
   sends the records to another full URL.
-- A wrong endpoint, sampler or `OTEL_LOGS_EXPORTER` value stops the
+- `OTEL_TRACES_EXPORTER=none` and `OTEL_METRICS_EXPORTER=none` turn span
+  and metric export off the same way, for example metrics when
+  Prometheus scrapes `/metrics` instead; the endpoint then serves the
+  remaining signals.
+- A wrong endpoint, sampler or `OTEL_TRACES_EXPORTER`,
+  `OTEL_METRICS_EXPORTER` or `OTEL_LOGS_EXPORTER` value stops the
   proxy at start-up with exit code 78. The spans, metric values and log
   records left are sent when the proxy shuts down.
 - The OpenTelemetry support is the binary's default `otel-033` feature;
@@ -1812,7 +1822,8 @@ Every setting is described in `values.yaml`. What the chart does:
   `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and
   `OTEL_TRACES_SAMPLER` (a 10% ratio on the gateway proxy, parent-based
   everywhere else), for a collector such as `deploy/otel/collector.yaml`,
-  and when to add `OTEL_LOGS_EXPORTER=none`;
+  and when to add `OTEL_LOGS_EXPORTER=none` or
+  `OTEL_METRICS_EXPORTER=none`;
   see [Traces and OpenTelemetry](#traces-and-opentelemetry).
 
 ## Current limits

@@ -338,6 +338,36 @@ fn the_logs_endpoint_is_used_as_it_is() {
 }
 
 #[test]
+fn the_traces_and_metrics_exporter_settings_turn_their_export_off() {
+    let config = OtlpConfig::new("http://127.0.0.1:9");
+    let no_spans = config.clone().traces_exporter(" None ").unwrap();
+    assert_eq!(no_spans, config.clone().traces(false));
+    assert_eq!(no_spans.clone().traces_exporter("OTLP").unwrap(), config);
+    let no_metrics = config.clone().metrics_exporter("none").unwrap();
+    assert_eq!(no_metrics, config.clone().metrics(false));
+    assert_eq!(no_metrics.clone().metrics_exporter("otlp").unwrap(), config);
+    assert_eq!(config.clone().traces_exporter("").unwrap(), config);
+    assert_eq!(config.clone().metrics_exporter(" ").unwrap(), config);
+    let error = config.clone().traces_exporter("zipkin").unwrap_err();
+    assert!(!error.is_sampler());
+    let text = error.to_string();
+    assert!(text.contains("traces exporter `zipkin`"), "{text}");
+    assert!(text.contains("span export off"), "{text}");
+    let text = config
+        .clone()
+        .metrics_exporter("prometheus")
+        .unwrap_err()
+        .to_string();
+    assert!(text.contains("metrics exporter `prometheus`"), "{text}");
+    assert!(text.contains("metric export off"), "{text}");
+    let pipeline = OtlpPipeline::start(&no_spans.metrics_exporter("none").unwrap()).unwrap();
+    assert!(pipeline.tracer_provider().is_none());
+    assert!(pipeline.meter_provider().is_none());
+    assert!(pipeline.logger_provider().is_some());
+    pipeline.shutdown();
+}
+
+#[test]
 fn the_logs_exporter_setting_turns_log_export_off() {
     let config = OtlpConfig::new("http://127.0.0.1:9");
     let off = config.clone().logs_exporter(" NONE ").unwrap();

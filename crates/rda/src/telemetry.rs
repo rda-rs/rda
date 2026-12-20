@@ -199,7 +199,9 @@ impl Telemetry {
     /// sets the [service name](Self::service_name),
     /// `OTEL_TRACES_SAMPLER` with `OTEL_TRACES_SAMPLER_ARG` set the
     /// [sampler](Self::sampler) (see [`Sampler::parse`] for the values),
-    /// `OTEL_LOGS_EXPORTER` (`otlp` or `none`) turns
+    /// `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` and
+    /// `OTEL_LOGS_EXPORTER` (`otlp` or `none`) turn
+    /// [span](Self::otlp_traces), [metric](Self::otlp_metrics) and
     /// [log export](Self::otlp_logs) on or off, and
     /// `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` sets the
     /// [logs URL](Self::otlp_logs_endpoint).
@@ -209,6 +211,7 @@ impl Telemetry {
     /// [`TelemetryError`] when `RDA_LOG_FORMAT` holds another value, or
     /// (with `otel-033`) `OTEL_TRACES_SAMPLER` names a sampler that is not
     /// supported, `OTEL_TRACES_SAMPLER_ARG` is not a ratio from 0 to 1, or
+    /// `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` or
     /// `OTEL_LOGS_EXPORTER` is neither `otlp` nor `none`.
     pub fn from_env() -> Result<Self, TelemetryError> {
         Self::from_variables(&|name| std::env::var(name).ok())
@@ -241,8 +244,15 @@ impl Telemetry {
                     .map_err(|error| TelemetryError(Kind::Otlp(error.to_string())))?;
                 telemetry = telemetry.sampler(sampler);
             }
+            if let Some(name) = set("OTEL_TRACES_EXPORTER") {
+                telemetry = telemetry.otlp_traces(exported("OTEL_TRACES_EXPORTER", "span", &name)?);
+            }
+            if let Some(name) = set("OTEL_METRICS_EXPORTER") {
+                telemetry =
+                    telemetry.otlp_metrics(exported("OTEL_METRICS_EXPORTER", "metric", &name)?);
+            }
             if let Some(name) = set("OTEL_LOGS_EXPORTER") {
-                telemetry = telemetry.otlp_logs(logs_exported(&name)?);
+                telemetry = telemetry.otlp_logs(exported("OTEL_LOGS_EXPORTER", "log", &name)?);
             }
             if let Some(url) = set("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") {
                 telemetry = telemetry.otlp_logs_endpoint(url);
@@ -350,7 +360,8 @@ impl Telemetry {
     }
 
     /// Whether RDA's metrics are exported over [OTLP](Self::otlp) (on by
-    /// default). Turn it off when Prometheus scrapes `/metrics` instead.
+    /// default). Turn it off when Prometheus scrapes `/metrics` instead;
+    /// [`from_env`](Self::from_env) does with `OTEL_METRICS_EXPORTER=none`.
     #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
     pub fn otlp_metrics(mut self, exported: bool) -> Self {
         self.otlp.metrics = exported;
@@ -359,7 +370,8 @@ impl Telemetry {
 
     /// Whether spans are exported over [OTLP](Self::otlp) (on by
     /// default). Turn it off to export metrics only; trace IDs are still
-    /// made, carried and logged.
+    /// made, carried and logged. [`from_env`](Self::from_env) turns it off
+    /// with `OTEL_TRACES_EXPORTER=none`.
     #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
     pub fn otlp_traces(mut self, exported: bool) -> Self {
         self.otlp.traces = exported;
@@ -473,15 +485,16 @@ impl Telemetry {
     }
 }
 
-/// Whether log records are exported, by a value of
-/// `OTEL_LOGS_EXPORTER`: `otlp` or `none`.
+/// Whether a signal is exported, by a value of its exporter `variable`
+/// (such as `OTEL_LOGS_EXPORTER`): `otlp` or `none`. `signal` names what
+/// `none` turns off in the error (`span`, `metric` or `log`).
 #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
-fn logs_exported(name: &str) -> Result<bool, TelemetryError> {
+fn exported(variable: &str, signal: &str, name: &str) -> Result<bool, TelemetryError> {
     match name.trim().to_ascii_lowercase().as_str() {
         "otlp" => Ok(true),
         "none" => Ok(false),
         _ => Err(TelemetryError(Kind::Otlp(format!(
-            "OTEL_LOGS_EXPORTER is `{}`; use `otlp`, or `none` to turn log export off",
+            "{variable} is `{}`; use `otlp`, or `none` to turn {signal} export off",
             name.trim()
         )))),
     }
@@ -697,6 +710,36 @@ mod tests {
         let error = Telemetry::from_variables(&variables(&[("OTEL_LOGS_EXPORTER", "console")]))
             .unwrap_err();
         assert!(error.to_string().contains("`console`"), "{error}");
+        let off = Telemetry::from_variables(&variables(&[
+            ("OTEL_TRACES_EXPORTER", "NONE"),
+            ("OTEL_METRICS_EXPORTER", " none"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            off,
+            Telemetry::text().otlp_traces(false).otlp_metrics(false)
+        );
+        let on = Telemetry::from_variables(&variables(&[
+            ("OTEL_TRACES_EXPORTER", "otlp"),
+            ("OTEL_METRICS_EXPORTER", ""),
+        ]));
+        assert_eq!(on.unwrap(), Telemetry::text());
+        let error = Telemetry::from_variables(&variables(&[("OTEL_TRACES_EXPORTER", "zipkin")]))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("OTEL_TRACES_EXPORTER is `zipkin`"),
+            "{error}"
+        );
+        assert!(error.contains("span export off"), "{error}");
+        let error =
+            Telemetry::from_variables(&variables(&[("OTEL_METRICS_EXPORTER", "prometheus")]))
+                .unwrap_err()
+                .to_string();
+        assert!(
+            error.contains("OTEL_METRICS_EXPORTER is `prometheus`"),
+            "{error}"
+        );
         let plain = Telemetry::from_variables(&variables(&[("OTEL_TRACES_SAMPLER", " ")])).unwrap();
         assert_eq!(plain, Telemetry::text());
         let error =

@@ -21,7 +21,9 @@
 # A bot built with the `otel-033` feature that calls `telemetry::init()`
 # exports metrics, spans and logs to an OpenTelemetry collector (such as
 # one set up from deploy/otel/collector.yaml) when the standard variables
-# are set (OTEL_LOGS_EXPORTER=none keeps the logs on standard error only):
+# are set (OTEL_LOGS_EXPORTER=none keeps the logs on standard error only,
+# OTEL_METRICS_EXPORTER=none leaves the metrics to a Prometheus scrape,
+# OTEL_TRACES_EXPORTER=none turns span export off):
 #
 #   docker run ... \
 #     -e OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \

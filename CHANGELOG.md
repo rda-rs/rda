@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER`: like
+  `OTEL_LOGS_EXPORTER`, `otlp` keeps a signal's OTLP export on and
+  `none` turns it off, in `Telemetry::from_env` / `telemetry::init()`
+  and in `rda-proxy rest` and `rda-proxy gateway`; a blank value changes
+  nothing and any other value is refused with an error naming the
+  variable (the proxies exit with code 78).
+  `OtlpConfig::traces_exporter` and `OtlpConfig::metrics_exporter` apply
+  the values in `rda_http::otlp`.
 - Flow step spans in `rda::flow`: every step a run reaches is a
   `flow.step` span inside the interaction's span, recording the flow,
   instance, step key and kind, and whether the step was replayed or

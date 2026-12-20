@@ -12,6 +12,10 @@
 //! its trace and span ID. `OTEL_LOGS_EXPORTER=none` turns log export off
 //! (when a log shipper already collects standard error), and
 //! `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` sends them to another URL.
+//! `OTEL_TRACES_EXPORTER=none` and `OTEL_METRICS_EXPORTER=none` turn span
+//! and metric export off the same way (metrics, for example, when
+//! Prometheus scrapes `/metrics` instead). Each of the three variables
+//! accepts `otlp` or `none`; another value stops the proxy at start-up.
 //!
 //! The metrics are the ones served on `/metrics`, under the same names
 //! and labels: the proxy's registry forwards every value to the meter of
@@ -40,8 +44,9 @@ pub(crate) const OTLP_OPTION: (&str, &str, &str) = (
     "OTEL_EXPORTER_OTLP_ENDPOINT",
     "OpenTelemetry collector base URL to export spans, metrics and logs to over OTLP/HTTP, \
      such as http://localhost:4318; also reads OTEL_SERVICE_NAME, OTEL_TRACES_SAMPLER, \
-     OTEL_TRACES_SAMPLER_ARG, OTEL_METRIC_EXPORT_INTERVAL, OTEL_LOGS_EXPORTER (none turns \
-     log export off) and OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+     OTEL_TRACES_SAMPLER_ARG, OTEL_METRIC_EXPORT_INTERVAL, OTEL_TRACES_EXPORTER, \
+     OTEL_METRICS_EXPORTER and OTEL_LOGS_EXPORTER (none turns that signal's export off) and \
+     OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
 );
 
 /// The log filter when `RUST_LOG` sets none. h2 and hyper traces can
@@ -69,8 +74,8 @@ pub(crate) enum Otlp {}
 ///
 /// # Errors
 ///
-/// [`ConfigError::Invalid`] for a sampler or logs exporter setting that
-/// is not supported.
+/// [`ConfigError::Invalid`] for a sampler or traces, metrics or logs
+/// exporter setting that is not supported.
 #[cfg(feature = "otel-033")]
 pub(crate) fn load(
     value: &dyn Fn(&str) -> Option<(String, String)>,
@@ -93,10 +98,23 @@ pub(crate) fn load(
             .map_err(|error| ConfigError::Invalid(format!("`OTEL_TRACES_SAMPLER`: {error}")))?;
         otlp = otlp.sampler(sampler);
     }
+    let invalid = |variable: &str, error: rda_http::otlp::OtlpError| {
+        ConfigError::Invalid(format!("`{variable}`: {error}"))
+    };
+    if let Some(name) = set("OTEL_TRACES_EXPORTER") {
+        otlp = otlp
+            .traces_exporter(&name)
+            .map_err(|error| invalid("OTEL_TRACES_EXPORTER", error))?;
+    }
+    if let Some(name) = set("OTEL_METRICS_EXPORTER") {
+        otlp = otlp
+            .metrics_exporter(&name)
+            .map_err(|error| invalid("OTEL_METRICS_EXPORTER", error))?;
+    }
     if let Some(name) = set("OTEL_LOGS_EXPORTER") {
         otlp = otlp
             .logs_exporter(&name)
-            .map_err(|error| ConfigError::Invalid(format!("`OTEL_LOGS_EXPORTER`: {error}")))?;
+            .map_err(|error| invalid("OTEL_LOGS_EXPORTER", error))?;
     }
     if let Some(url) = set("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") {
         otlp = otlp.logs_endpoint(url.trim());
@@ -432,6 +450,50 @@ pub(crate) mod tests {
         assert!(matches!(error, ConfigError::Invalid(_)));
         assert!(error.to_string().contains("OTEL_LOGS_EXPORTER"), "{error}");
         assert!(error.to_string().contains("console"), "{error}");
+    }
+
+    #[test]
+    fn the_exporter_variables_turn_span_and_metric_export_off() {
+        let base = || {
+            Otlp::new("http://collector:4318")
+                .service_name("rda-proxy-rest")
+                .resource_attribute("service.version", env!("CARGO_PKG_VERSION"))
+        };
+        assert_eq!(
+            settings(&[
+                (OTLP_OPTION.1, "http://collector:4318"),
+                ("OTEL_TRACES_EXPORTER", "none"),
+                ("OTEL_METRICS_EXPORTER", "None"),
+            ])
+            .unwrap(),
+            Some(base().traces(false).metrics(false))
+        );
+        assert_eq!(
+            settings(&[
+                (OTLP_OPTION.1, "http://collector:4318"),
+                ("OTEL_TRACES_EXPORTER", "otlp"),
+                ("OTEL_METRICS_EXPORTER", " "),
+            ])
+            .unwrap(),
+            Some(base())
+        );
+        let wrong: [&'static [(&'static str, &'static str)]; 2] = [
+            &[
+                (OTLP_OPTION.1, "http://collector:4318"),
+                ("OTEL_TRACES_EXPORTER", "zipkin"),
+            ],
+            &[
+                (OTLP_OPTION.1, "http://collector:4318"),
+                ("OTEL_METRICS_EXPORTER", "prometheus"),
+            ],
+        ];
+        for pairs in wrong {
+            let (variable, value) = pairs[1];
+            let error = settings(pairs).unwrap_err();
+            assert!(matches!(error, ConfigError::Invalid(_)));
+            assert!(error.to_string().contains(variable), "{error}");
+            assert!(error.to_string().contains(value), "{error}");
+        }
     }
 
     #[test]

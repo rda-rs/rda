@@ -388,12 +388,70 @@ impl OtlpConfig {
     /// assert!(config.logs_exporter("console").is_err());
     /// ```
     pub fn logs_exporter(self, name: &str) -> Result<Self, OtlpError> {
-        match name.trim().to_ascii_lowercase().as_str() {
-            "" => Ok(self),
-            "otlp" => Ok(self.logs(true)),
-            "none" => Ok(self.logs(false)),
-            _ => Err(OtlpError(Kind::LogsExporter(name.trim().to_owned()))),
-        }
+        Ok(match exporter(Signal::Logs, name)? {
+            Some(exported) => self.logs(exported),
+            None => self,
+        })
+    }
+
+    /// Applies a value of the standard `OTEL_TRACES_EXPORTER` variable:
+    /// `otlp` exports spans (the default), `none` turns their export off.
+    /// Case and surrounding spaces do not matter; a blank value changes
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`OtlpError`] for another value, such as `console` or `zipkin`:
+    /// RDA exports spans over OTLP only.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::otlp::OtlpConfig;
+    ///
+    /// let config = OtlpConfig::new("http://localhost:4318");
+    /// assert_eq!(
+    ///     config.clone().traces_exporter("none").unwrap(),
+    ///     config.clone().traces(false)
+    /// );
+    /// assert!(config.traces_exporter("zipkin").is_err());
+    /// ```
+    pub fn traces_exporter(self, name: &str) -> Result<Self, OtlpError> {
+        Ok(match exporter(Signal::Traces, name)? {
+            Some(exported) => self.traces(exported),
+            None => self,
+        })
+    }
+
+    /// Applies a value of the standard `OTEL_METRICS_EXPORTER` variable:
+    /// `otlp` exports metrics (the default), `none` turns their export
+    /// off, for example when Prometheus scrapes `/metrics` instead. Case
+    /// and surrounding spaces do not matter; a blank value changes
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`OtlpError`] for another value, such as `prometheus` or
+    /// `console`: RDA exports metrics over OTLP only (Prometheus scrapes
+    /// the `/metrics` endpoint, which is served either way).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::otlp::OtlpConfig;
+    ///
+    /// let config = OtlpConfig::new("http://localhost:4318");
+    /// assert_eq!(
+    ///     config.clone().metrics_exporter("none").unwrap(),
+    ///     config.clone().metrics(false)
+    /// );
+    /// assert!(config.metrics_exporter("prometheus").is_err());
+    /// ```
+    pub fn metrics_exporter(self, name: &str) -> Result<Self, OtlpError> {
+        Ok(match exporter(Signal::Metrics, name)? {
+            Some(exported) => self.metrics(exported),
+            None => self,
+        })
     }
 
     /// The full URL log records are posted to, used as it is, instead of
@@ -689,6 +747,25 @@ fn remote_context(context: TraceContext) -> SpanContext {
     )
 }
 
+/// The signals an `OTEL_*_EXPORTER` variable names an exporter for.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Signal {
+    Traces,
+    Metrics,
+    Logs,
+}
+
+/// Whether a value of an `OTEL_*_EXPORTER` variable for `signal` turns
+/// export on (`otlp`) or off (`none`); `None` for a blank value.
+fn exporter(signal: Signal, name: &str) -> Result<Option<bool>, OtlpError> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "" => Ok(None),
+        "otlp" => Ok(Some(true)),
+        "none" => Ok(Some(false)),
+        _ => Err(OtlpError(Kind::Exporter(signal, name.trim().to_owned()))),
+    }
+}
+
 /// OTLP export could not be set up, or a sampler or exporter setting is
 /// wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -699,7 +776,7 @@ enum Kind {
     Build(String),
     Sampler(String),
     SamplerArgument(String),
-    LogsExporter(String),
+    Exporter(Signal, String),
 }
 
 impl OtlpError {
@@ -728,11 +805,18 @@ impl fmt::Display for OtlpError {
                 f,
                 "the sampling ratio `{argument}` is not a number from 0 to 1, such as `0.25`"
             ),
-            Kind::LogsExporter(name) => write!(
-                f,
-                "the logs exporter `{name}` is not supported; use otlp, or none to turn log \
-                 export off"
-            ),
+            Kind::Exporter(signal, name) => {
+                let (kind, export) = match signal {
+                    Signal::Traces => ("traces", "span"),
+                    Signal::Metrics => ("metrics", "metric"),
+                    Signal::Logs => ("logs", "log"),
+                };
+                write!(
+                    f,
+                    "the {kind} exporter `{name}` is not supported; use otlp, or none to turn \
+                     {export} export off"
+                )
+            }
         }
     }
 }

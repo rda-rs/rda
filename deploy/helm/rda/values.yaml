@@ -93,7 +93,11 @@ global:
 # follow its decision. The exported log records are the log lines
 # (`global.logFilter`) with the trace and span ID of their span; add
 # OTEL_LOGS_EXPORTER=none to a component's `env` when a log shipper
-# already collects the container logs, so they are not stored twice.
+# already collects the container logs, so they are not stored twice,
+# and OTEL_METRICS_EXPORTER=none when Prometheus scrapes the component's
+# /metrics instead (OTEL_TRACES_EXPORTER=none likewise turns spans off).
+# The exporter variables accept otlp or none; any other value stops the
+# component at start-up.
 # The proxies read the variables themselves (feature `otel-033`, on by
 # default); a bot or worker reads them when it calls `telemetry::init()`
 # and is built with the `otel-033` feature.

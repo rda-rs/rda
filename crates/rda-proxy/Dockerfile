@@ -28,7 +28,9 @@
 # On `rda-proxy gateway`, where every event's trace starts, sample there,
 # for example OTEL_TRACES_SAMPLER=parentbased_traceidratio with
 # OTEL_TRACES_SAMPLER_ARG=0.1. Add OTEL_LOGS_EXPORTER=none when a log
-# shipper already collects the container's standard error.
+# shipper already collects the container's standard error, and
+# OTEL_METRICS_EXPORTER=none when Prometheus scrapes /metrics instead
+# (OTEL_TRACES_EXPORTER=none turns span export off).
 
 FROM rust:1.95-bookworm AS build
 RUN apt-get update \

@@ -241,6 +241,8 @@ fn values_show_the_opentelemetry_variables() {
         "OTEL_SERVICE_NAME",
         "OTEL_TRACES_SAMPLER",
         "OTEL_TRACES_SAMPLER_ARG",
+        "OTEL_TRACES_EXPORTER",
+        "OTEL_METRICS_EXPORTER",
         "OTEL_LOGS_EXPORTER",
     ] {
         assert!(telemetry.contains(&format!("\"{variable}\"")), "{variable}");
