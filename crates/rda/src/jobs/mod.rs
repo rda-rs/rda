@@ -259,26 +259,38 @@
 //!
 //! # Tracing
 //!
-//! Enqueueing saves the trace context of the work that enqueues (the
-//! handler's, for a job enqueued from a command) with the job. Every run
-//! gets a `job.run` span: a new trace of its own, not a continuation of
-//! the enqueuer's, with an OpenTelemetry *link* to it. A job may run long
-//! after it was enqueued, several times and in another process; linking
-//! keeps each attempt a short, complete trace while a tracing backend
-//! still leads from the run to the enqueuer and back, as the
+//! Enqueueing is a short `job.enqueue` span (OpenTelemetry kind
+//! `producer`) inside the work that enqueues (the handler's, for a job
+//! enqueued from a command), and the trace context of that span is saved
+//! with the job. Outside any trace the span starts a trace of its own.
+//! It records the job's type (`name`), `queue`, the kind of
+//! [store](Store) (`store`), its `trace_id` and, once the store
+//! answered, the job's ID (`job`) and the `outcome`: `created`,
+//! `existing` (a job with the same [unique](Schedule::unique) key was
+//! already waiting) or `failed`, with the span status `ERROR`.
+//! Transactional jobs (`Schedule::transactional`, feature `postgres`)
+//! get the span too, without an outcome: their transaction saves them
+//! later.
+//!
+//! Every run gets a `job.run` span (kind `consumer`): a new trace of its
+//! own, not a continuation of the enqueuer's, with an OpenTelemetry
+//! *link* to the enqueue span. A job may run long after it was enqueued,
+//! several times and in another process; linking keeps each attempt a
+//! short, complete trace while a tracing backend still leads from the
+//! run to the enqueue span, and from it to the enqueuer, and back, as the
 //! OpenTelemetry conventions for messaging recommend for deferred work.
 //!
-//! The span records the job's type (`name`), ID (`job`), `attempt`,
-//! `queue`, the kind of [store](Store) (`store`: `memory`, `local`,
-//! `redis`, `postgres` or `custom`), its own `trace_id`, the enqueuer's
-//! trace ID (`linked_trace_id`) and, once the run is over, its
-//! `outcome`: `completed`, `retry`, `dead`, `snoozed`, `expired`,
+//! The run span records the job's type (`name`), ID (`job`), `attempt`,
+//! `queue`, the kind of store (`store`: `memory`, `local`, `redis`,
+//! `postgres` or `custom`), its own `trace_id`, the enqueue's trace ID
+//! (`linked_trace_id`, the enqueuer's trace) and, once the run is over,
+//! its `outcome`: `completed`, `retry`, `dead`, `snoozed`, `expired`,
 //! `released`, `lost` (the claim was taken over) or `interrupted` (by a
 //! shutdown). A run that failed has the span status `ERROR`. The job's
 //! log lines and REST requests carry the run's trace, and errors take
 //! their reference from it. Without OpenTelemetry export (feature
-//! `otel-033`) there is no link, but `linked_trace_id` still names the
-//! enqueuer's trace in the log lines.
+//! `otel-033`) there are no exported spans or links, but
+//! `linked_trace_id` still names the enqueuer's trace in the log lines.
 //!
 //! # Without a worker
 //!
@@ -322,11 +334,13 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
+use rda_base::trace::TraceContext;
 use rda_http::client::Priority;
 use rda_model::id::GuildId;
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::queue::NewJob;
 pub use rda_store::queue::{AttemptError, Enqueued, JobId, JobPriority};
+use tracing::Instrument as _;
 
 pub use self::bulk::{BulkProgress, Chunk, JobProgress};
 pub use self::cap::MAX_GLOBAL_LIMIT;
@@ -1447,8 +1461,9 @@ impl<J: JobHandler> Schedule<'_, J> {
         self
     }
 
-    /// The store queue and the saved form of the job.
-    fn prepare(self) -> Result<(String, NewJob)> {
+    /// The store queue and the saved form of the job, which keeps `trace`,
+    /// the context of its enqueue span, for its runs to link to.
+    fn prepare(self, trace: TraceContext) -> Result<(String, NewJob)> {
         let jobs = self.jobs;
         let Some(handler) = jobs.handler(J::NAME) else {
             return Err(Error::internal(format!(
@@ -1472,10 +1487,10 @@ impl<J: JobHandler> Schedule<'_, J> {
                 .unique_args
                 .then(|| String::from_utf8_lossy(&payload).into_owned())
         });
-        // The run links its trace back to the work enqueueing it.
+        // The runs link their traces back to the enqueue span.
         let mut job = NewJob::new(envelope::encode(J::NAME, J::VERSION, &payload))
             .priority(priority)
-            .trace(rda_base::trace::current());
+            .trace(Some(trace));
         match self.at {
             When::Now => {}
             // The store compares run times with its own clock.
@@ -1495,11 +1510,23 @@ impl<J: JobHandler> Schedule<'_, J> {
     }
 
     async fn save(self) -> Result<Enqueued> {
+        let (span, trace) = span::enqueue_span(J::NAME, self.jobs.store().backend());
+        let enqueued = trace
+            .scope(self.save_in(&span, trace))
+            .instrument(span.clone())
+            .await;
+        span::record_enqueued(&span, &enqueued);
+        enqueued
+    }
+
+    /// Saves the job, with `trace` (the context of the enqueue `span`).
+    async fn save_in(self, span: &tracing::Span, trace: TraceContext) -> Result<Enqueued> {
         let jobs = self.jobs;
         if matches!(self.at, When::After(_)) {
             jobs.shared.store_time.refresh(&jobs.shared.store).await;
         }
-        let (queue, job) = self.prepare()?;
+        let (queue, job) = self.prepare(trace)?;
+        span::record_queue(span, &queue);
         let enqueued = jobs.shared.store.queues().enqueue(&queue, job).await?;
         if let Enqueued::Created(_) = enqueued {
             counters::bump(&jobs.shared.counters.enqueued, 1);
@@ -1578,7 +1605,11 @@ impl<J: JobHandler> Schedule<'_, J> {
         self,
         postgres: &rda_postgres::PostgresStore,
     ) -> Result<rda_postgres::TransactionalJob> {
-        let (queue, job) = self.prepare()?;
+        // A short span: the job is saved later, by the caller's
+        // transaction, so it has no outcome.
+        let (span, trace) = span::enqueue_span(J::NAME, self.jobs.store().backend());
+        let (queue, job) = span.in_scope(|| self.prepare(trace))?;
+        span::record_queue(&span, &queue);
         Ok(postgres.transactional(&queue, job))
     }
 }

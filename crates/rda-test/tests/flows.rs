@@ -1,31 +1,21 @@
 //! Flows: steps that survive a restart, `once` results replayed instead
 //! of run again, timeouts, stale and forged answers.
 
-#![cfg(feature = "gateway")]
+#![cfg(feature = "flows")]
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use rda::flow::{Flow, FlowBuilder, FlowDef, FlowTimeouts};
+use rda::flow::{Flow, FlowBuilder, FlowDef, FlowStatus};
 use rda::interaction::ctx::Ctx;
 use rda::interaction::router::Router;
-use rda::jobs::Jobs;
-use rda::store::Store;
-use rda_base::time::{Clock, JumpKind, Wall, mins};
+use rda_base::time::mins;
 use rda_http::route::Method;
-use rda_rt::crypto::{CustomIdSigner, SigningKey};
-use rda_rt::test::TestClock;
-use rda_test::bot::{TestBot, TestOutcome};
-use rda_test::mock::MockResponse;
+use rda_test::flow::FlowHarness;
 use serde::{Deserialize, Serialize};
 
-const MESSAGE: u64 = 900;
 const EDIT: &str = "/channels/{channel_id}/messages/{message_id}";
-const EDITED: &str = r#"{"id": "900", "channel_id": "10", "author": {"id": "3", "username": "bot",
-    "discriminator": "0"}, "content": "", "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null,
-    "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
-    "embeds": [], "pinned": false, "type": 0}"#;
 
 #[derive(rda::Modal, Serialize, Deserialize)]
 #[modal(title = "Details")]
@@ -97,121 +87,72 @@ async fn open_ticket(ctx: Ctx) -> rda::Result {
     ctx.start_flow(&ticket()).await
 }
 
-struct Setup {
-    clock: TestClock,
-    store: Store,
-    effects: Arc<Effects>,
-}
-
-impl Setup {
-    fn new() -> Self {
-        let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
-        let store = Store::memory(Arc::new(clock.clone()));
-        Self {
-            clock,
-            store,
-            effects: Arc::default(),
-        }
-    }
-
-    fn signer(&self) -> CustomIdSigner {
-        CustomIdSigner::new(
-            SigningKey::new('A', &[7; 32]).unwrap(),
-            Arc::new(self.clock.clone()),
-        )
-    }
-
-    /// A bot process: a fresh router on the shared store and key.
-    fn bot(&self) -> TestBot {
-        self.bot_with(|router| router)
-    }
-
-    /// A bot process whose router `more` adds to.
-    fn bot_with(&self, more: impl FnOnce(Router) -> Router) -> TestBot {
-        let (signer, store, effects) = (self.signer(), self.store.clone(), self.effects.clone());
-        TestBot::new(move |router: Router| {
-            more(router)
-                .state(signer)
-                .state(store)
-                .state(effects)
-                .flow(ticket())
-                .flow(survey)
-                .register(open_ticket)
-                .register(start_survey)
-        })
-    }
-}
-
-/// The custom ID of button `index` of the message `outcome` sent.
-fn button(outcome: &TestOutcome, index: usize) -> String {
-    let message = outcome.reply().and_then(|reply| reply.message()).unwrap();
-    message
-        .pointer(&format!("/components/0/components/{index}/custom_id"))
-        .and_then(serde_json::Value::as_str)
-        .expect("the message has the button")
-        .to_owned()
-}
-
-/// The custom ID of the modal `outcome` showed.
-fn modal_id(outcome: &TestOutcome) -> String {
-    let modal = outcome.modal().expect("a modal was shown");
-    modal["custom_id"].as_str().unwrap().to_owned()
+/// A harness for the ticket and survey flows, and their side effects.
+fn harness() -> (FlowHarness, Arc<Effects>) {
+    let effects = Arc::<Effects>::default();
+    let shared = Arc::clone(&effects);
+    let harness = FlowHarness::new(move |router: Router| {
+        router
+            .state(Arc::clone(&shared))
+            .flow(ticket())
+            .flow(survey)
+            .register(open_ticket)
+            .register(start_survey)
+    });
+    (harness, effects)
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_flow_survives_a_restart_between_its_steps() {
-    let setup = Setup::new();
-    let bot = setup.bot();
-    let started = bot.slash("open_ticket").send().await;
+    let (mut harness, effects) = harness();
+    let started = harness.start("open_ticket").send().await;
     let reply = started.reply().unwrap();
     assert_eq!(reply.callback_type(), Some(4));
     assert_eq!(reply.content(), Some("Ticket 1: which plan?"));
-    let pro = button(&started, 1);
-    assert!(pro.starts_with("f:") && pro.len() <= 100, "{pro}");
+    let state = harness.instance(&started).await.unwrap();
+    assert_eq!(state.status, FlowStatus::Running);
+    assert_eq!(state.steps, ["number"]);
+    assert_eq!(state.waiting_for.as_deref(), Some("plan"));
 
     // The click is answered with the modal itself: never deferred.
-    let clicked = bot.click(&pro, MESSAGE).send().await;
+    let clicked = harness.click(&started, "Pro").send().await;
     assert!(!clicked.deferred());
     assert_eq!(clicked.responses().len(), 1);
-    let modal = modal_id(&clicked);
-    assert!(modal.starts_with("f:"), "{modal}");
-    drop(bot);
+    assert!(clicked.modal().is_some());
 
     // Another process with the same store and key takes the submission.
-    let bot = setup.bot();
-    let submitted = bot
-        .submit(&modal, &[("text", "The printer is on fire")])
+    harness.restart();
+    let submitted = harness
+        .submit(&clicked, &[("text", "The printer is on fire")])
         .send()
         .await;
-    assert_eq!(
-        submitted.reply().unwrap().content(),
-        Some("Ticket 1 (pro): The printer is on fire")
-    );
+    submitted.assert_replied_with("Ticket 1 (pro): The printer is on fire");
     // Three runs of the body, each `once` ran one time.
-    assert_eq!(setup.effects.numbers.load(Ordering::SeqCst), 1);
-    assert_eq!(setup.effects.created.load(Ordering::SeqCst), 1);
+    assert_eq!(effects.numbers.load(Ordering::SeqCst), 1);
+    assert_eq!(effects.created.load(Ordering::SeqCst), 1);
+    let state = harness.instance(&started).await.unwrap();
+    assert_eq!(state.status, FlowStatus::Finished);
+    assert_eq!(state.steps, ["number", "plan", "detail", "create"]);
+    assert_eq!(state.waiting_for, None);
+    assert_eq!(state.prompts, 2);
 
     // The finished flow answers nothing more.
-    let again = bot.click(&pro, MESSAGE).send().await;
+    let again = harness.click(&started, "pro").send().await;
     assert!(
         again
             .replies()
             .any(|reply| reply.content() == Some("This menu expired."))
     );
-    assert_eq!(setup.effects.created.load(Ordering::SeqCst), 1);
+    assert_eq!(effects.created.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(start_paused = true)]
 async fn an_unanswered_flow_times_out() {
-    let setup = Setup::new();
-    let bot = setup.bot();
-    let started = bot.slash("open_ticket").send().await;
-    let basic = button(&started, 0);
+    let (harness, effects) = harness();
+    let started = harness.start("open_ticket").send().await;
 
-    setup
-        .clock
-        .jump_wall(JumpKind::Forward, Duration::from_secs(6 * 60));
-    let late = bot.click(&basic, MESSAGE).send().await;
+    harness.advance(Duration::from_secs(6 * 60)).await;
+    let late = harness.click(&started, "basic").send().await;
     assert!(late.modal().is_none());
     // The prompt loses its buttons and the user is told why.
     let update = late.reply().unwrap();
@@ -223,17 +164,17 @@ async fn an_unanswered_flow_times_out() {
     let note = late.replies().nth(1).unwrap();
     assert!(note.ephemeral());
     assert_eq!(note.content(), Some("This menu expired."));
+    let state = harness.instance(&started).await.unwrap();
+    assert_eq!(state.status, FlowStatus::TimedOut);
 
-    // Even well within the old idle time again, it stays ended.
-    let again = bot.click(&basic, MESSAGE).send().await;
+    // It stays ended.
+    let again = harness.click(&started, "basic").send().await;
     assert!(again.modal().is_none());
-    assert_eq!(setup.effects.created.load(Ordering::SeqCst), 0);
+    assert_eq!(effects.created.load(Ordering::SeqCst), 0);
 
     // Past the signature's grace hour the ID itself has expired.
-    setup
-        .clock
-        .jump_wall(JumpKind::Forward, Duration::from_secs(2 * 60 * 60));
-    let much_later = bot.click(&basic, MESSAGE).send().await;
+    harness.advance(Duration::from_secs(2 * 60 * 60)).await;
+    let much_later = harness.click(&started, "basic").send().await;
     assert!(
         much_later
             .replies()
@@ -243,22 +184,31 @@ async fn an_unanswered_flow_times_out() {
 
 #[tokio::test(start_paused = true)]
 async fn forged_and_foreign_answers_are_refused() {
-    let setup = Setup::new();
-    let bot = setup.bot();
-    let started = bot.slash("open_ticket").send().await;
-    let basic = button(&started, 0);
+    let (harness, effects) = harness();
+    let started = harness.start("open_ticket").send().await;
+    let id = harness.instance_id(&started).unwrap();
+    let message = started.reply().unwrap().message().unwrap();
+    let basic = message["components"][0]["components"][0]["custom_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        basic.starts_with(&format!("f:{id}:")) && basic.len() <= 100,
+        "{basic}"
+    );
     let (body, signature) = basic.rsplit_once('~').unwrap();
 
     // Another action with the original signature, a made-up ID, and the
     // real ID in another guild.
     let forged_action = format!("{}~{signature}", body.replace(":basic", ":admin"));
     let made_up = format!("f:AAAAAAAAAAA:1:basic~A{}", "B".repeat(16));
-    for (id, guild) in [
+    let bot = harness.bot();
+    for (custom_id, guild) in [
         (forged_action, None),
         (made_up, None),
         (basic.clone(), Some(77)),
     ] {
-        let mut click = bot.click(&id, MESSAGE);
+        let mut click = bot.click(&custom_id, rda_test::flow::PROMPT_MESSAGE);
         if let Some(guild) = guild {
             click = click.guild(guild);
         }
@@ -268,69 +218,77 @@ async fn forged_and_foreign_answers_are_refused() {
         assert_eq!(reply.content(), Some("This button is no longer valid."));
     }
 
-    // Another user may not answer.
-    let other = bot.click(&basic, MESSAGE).user(7).send().await;
+    // Another user may not answer, and the flow still waits.
+    let other = harness.click(&started, "basic").user(7).send().await;
     assert_eq!(
         other.reply().unwrap().content(),
         Some("This menu isn't yours.")
     );
+    let state = harness.instance(&started).await.unwrap();
+    assert_eq!(state.waiting_for.as_deref(), Some("plan"));
 
     // The owner still can, once; a second click on the same prompt is
     // acknowledged and ignored.
-    let first = bot.click(&basic, MESSAGE).send().await;
+    let first = harness.click(&started, "basic").send().await;
     assert!(first.modal().is_some());
-    let second = bot.click(&basic, MESSAGE).send().await;
+    let second = harness.click(&started, "basic").send().await;
     assert!(second.modal().is_none());
     assert_eq!(second.responses().len(), 1);
     assert_eq!(second.responses()[0].callback_type(), Some(6));
+    assert_eq!(effects.numbers.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_timeout_job_ends_a_flow_nobody_answers() {
-    let setup = Setup::new();
-    let jobs = Jobs::new(setup.store.clone()).register(FlowTimeouts);
-    let bot = setup.bot_with(|router| router.state(jobs.clone()));
-    bot.discord()
-        .respond_always(Method::Patch, EDIT, MockResponse::json(200, EDITED));
-    let started = bot.slash("open_ticket").send().await;
-    let clicked = bot
-        .click(&button(&started, 0), MESSAGE)
-        .channel(10)
-        .send()
-        .await;
-    let modal = modal_id(&clicked);
+    let (harness, effects) = harness();
+    let started = harness.start("open_ticket").send().await;
+    let clicked = harness.click(&started, "basic").channel(10).send().await;
 
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let worker = tokio::spawn(jobs.worker(bot.http().clone()).run(async move {
-        let _ = stopped.await;
-    }));
-    setup.clock.sleep(Duration::from_secs(4 * 60)).await;
-    assert!(bot.discord().calls_to(Method::Patch, EDIT).is_empty());
-    setup.clock.sleep(Duration::from_secs(2 * 60)).await;
+    harness.advance(Duration::from_secs(4 * 60)).await;
+    harness.run_due_jobs().await;
+    assert!(
+        harness
+            .bot()
+            .discord()
+            .calls_to(Method::Patch, EDIT)
+            .is_empty()
+    );
+    harness.advance(Duration::from_secs(2 * 60)).await;
+    harness.run_due_jobs().await;
     // The prompt's message loses its components without any click.
-    let edits = bot.discord().calls_to(Method::Patch, EDIT);
+    let edits = harness.bot().discord().calls_to(Method::Patch, EDIT);
     assert_eq!(edits.len(), 1);
+    assert!(
+        edits[0]
+            .path_and_query
+            .contains("/channels/10/messages/900")
+    );
     let body: serde_json::Value = serde_json::from_slice(&edits[0].body).unwrap();
     assert_eq!(body["components"], serde_json::json!([]));
+    let state = harness.instance(&started).await.unwrap();
+    assert_eq!(state.status, FlowStatus::TimedOut);
+    assert_eq!(state.waiting_for, None);
 
     // The modal, still open on the user's screen, is refused.
-    let late = bot.submit(&modal, &[("text", "Too late")]).send().await;
+    let late = harness
+        .submit(&clicked, &[("text", "Too late")])
+        .send()
+        .await;
     assert_eq!(late.reply().unwrap().content(), Some("This menu expired."));
-    assert_eq!(setup.effects.created.load(Ordering::SeqCst), 0);
-    let _ = stop.send(());
-    worker.await.unwrap();
+    assert_eq!(effects.created.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test(start_paused = true)]
 async fn the_flow_attribute_builds_a_shared_flow() {
-    let setup = Setup::new();
-    let bot = setup.bot();
-    let started = bot.slash("start_survey").send().await;
+    let (harness, _) = harness();
+    let started = harness.start("start_survey").send().await;
     assert_eq!(started.reply().unwrap().content(), Some("Are you happy?"));
-    let yes = button(&started, 0);
     // Shared: another user may answer.
-    let answered = bot.click(&yes, MESSAGE).user(7).send().await;
+    let answered = harness.click(&started, "Yes").user(7).send().await;
     let reply = answered.reply().unwrap();
     assert_eq!(reply.callback_type(), Some(7));
     assert_eq!(reply.content(), Some("happy: true, answers: 1"));
+    let state = harness.instance(&started).await.unwrap();
+    assert_eq!((state.name.as_str(), state.version), ("survey", 2));
+    assert_eq!(state.owner, None);
 }

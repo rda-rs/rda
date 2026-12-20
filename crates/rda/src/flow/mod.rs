@@ -111,7 +111,17 @@
 //! interaction with a trace of its own, carry an OpenTelemetry link to
 //! it (feature `otel-033`) and name its trace in `linked_trace_id`, so
 //! the turns of one instance can be followed back to its start.
+//!
+//! # Testing
+//!
+//! `rda_test::flow::FlowHarness` (crate `rda-test`) drives a flow end to
+//! end: it starts it from a command, answers its prompts, moves the test
+//! clock past its deadlines and restarts the bot on the same store. With
+//! the `test-util` feature, `inspect` reads an instance's saved state
+//! for such tests.
 
+#[cfg(feature = "test-util")]
+mod inspect;
 mod record;
 mod route;
 mod timeout;
@@ -131,6 +141,8 @@ use rda_model::raw::RawValue;
 use rda_model::str::Str;
 use tracing::Instrument as _;
 
+#[cfg(feature = "test-util")]
+pub use self::inspect::{FlowSnapshot, FlowStatus, inspect};
 use self::record::StepKind;
 pub use self::timeout::FlowTimeouts;
 use self::turn::Turn;

@@ -12,7 +12,7 @@ keywords = ["discord", "discord-api", "bot", "testing", "mock"]
 categories = ["api-bindings", "development-tools::testing"]
 
 [features]
-default = ["gateway", "cache", "tls-aws-lc"]
+default = ["gateway", "cache", "flows", "tls-aws-lc"]
 # The TLS backend of the crates under test (see `rda_rt::tls`): aws-lc-rs,
 # which needs a C compiler, or ring. The fake gateway needs one.
 tls-aws-lc = ["rda/tls-aws-lc", "rda-gateway?/tls-aws-lc"]
@@ -29,6 +29,9 @@ gateway = [
     "dep:tokio-websockets",
     "dep:tracing",
 ]
+# Drive flows end to end (`rda_test::flow`): the bot's flows, their
+# signed custom IDs and their timeout jobs.
+flows = ["gateway", "rda/flows", "rda-rt/crypto"]
 # Replay recordings of production bots (`rda_test::replay`). It drives the
 # client through the unstable event source internally, but no type of that
 # API appears in `rda_test::replay`, so the feature keeps a stable name.
@@ -67,6 +70,8 @@ rda-store = { path = "../rda-store", features = ["local"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
+# Captures the spans flows record (tests/flow_traces.rs).
+tracing-subscriber = { workspace = true, features = ["registry", "std"] }
 # Removes the keys the tests against a real Redis server wrote.
 redis = { workspace = true }
 

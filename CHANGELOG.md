@@ -10,6 +10,19 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_test::flow::FlowHarness` (feature `flows` of rda-test, on by
+  default) drives a flow end to end: it starts the flow from a slash
+  command, answers its prompts by button action or label, select or
+  modal (`click`, `select`, `submit`), moves the test clock
+  (`advance`) and runs the flow timeouts that became due
+  (`run_due_jobs`), restarts the bot on the same store and signing key
+  (`restart`, `restart_with` for changed routes, `restart_on` to reopen
+  a store file) and reads where an instance stands (`instance`).
+- `rda::flow::inspect` (feature `test-util`) reads the saved state of a
+  flow instance from the store as a `FlowSnapshot`: its flow and
+  version, its `FlowStatus` (running, finished, timed out or failed),
+  its owner, the keys of the recorded steps, the prompt it waits for and
+  how many prompts it has shown.
 - `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER`: like
   `OTEL_LOGS_EXPORTER`, `otlp` keeps a signal's OTLP export on and
   `none` turns it off, in `Telemetry::from_env` / `telemetry::init()`
@@ -30,8 +43,11 @@ All crates in the workspace share one version and one changelog.
   the job's name, ID, attempt, queue, store kind, the linked trace ID
   and the run's outcome (`completed`, `retry`, `dead`, `snoozed`,
   `expired`, `released`, `lost` or `interrupted`; failed runs get the
-  status `ERROR`). Enqueueing saves the current trace context with the
-  job. Runs of plain and singleton tasks are root `task.run` spans; an
+  status `ERROR`). Enqueueing is a short `job.enqueue` span (kind
+  `producer`) in the enqueuer's trace, recording the job's name, queue,
+  store kind, ID and outcome (`created`, `existing` or `failed`); its
+  trace context is saved with the job, so every run links to the
+  enqueue span. Runs of plain and singleton tasks are root `task.run` spans; an
   occurrence of a cluster task runs inside its job's `job.run` span.
   `rda_http::otlp::link_span` adds such a link to any span.
 - Jobs keep the trace context of the work that enqueued them:
