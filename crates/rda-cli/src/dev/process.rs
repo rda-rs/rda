@@ -210,12 +210,15 @@ mod tests {
         let Some(sort) = find_sort() else {
             return;
         };
-        // Copies go next to the binary: use a private folder for them.
+        // Copies go next to the binary: use a private folder for them,
+        // one per test process, since Windows may still hold a file the
+        // previous run copied (a virus scan of a new executable) and then
+        // refuses to overwrite it.
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..")
             .join("target")
-            .join("rda-dev-test");
+            .join(format!("rda-dev-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let executable = dir.join(sort.file_name().unwrap());
