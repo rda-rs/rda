@@ -20,11 +20,16 @@ use super::ClientBuilder;
 pub(crate) type SourceFactory = Arc<dyn Fn() -> Box<dyn EventSource> + Send + Sync>;
 
 /// Installs the handles of the gateway processes' shards in the client.
-pub(crate) type InstallShards = Box<dyn FnOnce(Vec<ShardHandle>) + Send>;
+/// Called again when the gateway processes reshard.
+pub(crate) type InstallShards = Box<dyn Fn(Vec<ShardHandle>) + Send>;
 
 /// How often a worker asks the broker for the shard count until a gateway
 /// process announced it.
 const SHARD_COUNT_POLL: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How often a worker checks whether the gateway processes announced a new
+/// shard count (they reshard together, see the deployment guide).
+const SHARD_COUNT_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl ClientBuilder {
     /// Takes the client's events from `source` instead of connecting
@@ -162,7 +167,9 @@ pub(crate) fn start(
 
 /// Waits until the broker knows the shard count, installs a handle per
 /// shard whose commands go to `sink`, and forwards them until `cancel`
-/// fires.
+/// fires. When the gateway processes announce a new shard count (after a
+/// reshard), the handles are replaced by ones for the new count, so a
+/// guild's commands go to the shard that serves it now.
 async fn forward_commands(
     sink: Arc<dyn CommandSink>,
     install: InstallShards,
@@ -182,8 +189,35 @@ async fn forward_commands(
             () = clock.sleep(SHARD_COUNT_POLL) => {}
         }
     };
-    tracing::debug!(shards = total, "gateway commands go to the broker");
-    let (handles, forwarding) = remote_shards(total, sink, clock, cancel);
-    install(handles);
-    forwarding.await;
+    let mut total = total;
+    loop {
+        tracing::debug!(shards = total, "gateway commands go to the broker");
+        let round = cancel.child();
+        let (handles, forwarding) =
+            remote_shards(total, Arc::clone(&sink), Arc::clone(&clock), round.clone());
+        install(handles);
+        let mut forwarding = std::pin::pin!(forwarding);
+        let next = loop {
+            tokio::select! {
+                // Only `cancel` ends it: the client is stopping.
+                () = &mut forwarding => return,
+                () = clock.sleep(SHARD_COUNT_RECHECK) => {}
+            }
+            let count = tokio::select! {
+                () = cancel.cancelled() => None,
+                count = sink.shard_count() => count,
+            };
+            if let Some(count) = count.filter(|&count| count != total) {
+                break count;
+            }
+        };
+        tracing::info!(
+            old = total,
+            new = next,
+            "the gateway processes run a new shard count; commands follow it"
+        );
+        round.cancel();
+        forwarding.await;
+        total = next;
+    }
 }
