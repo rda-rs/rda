@@ -4359,6 +4359,22 @@ All crates in the workspace share one version and one changelog.
 - `rda-proxy gateway` records its own counters and gauges into the same
   registry as its shards' metrics; `/metrics` is likewise in name order,
   with unchanged names, labels, help texts and values.
+- `Route::recognize`, which the REST proxy runs for every request it
+  forwards, takes about a tenth of the instructions: templates are
+  grouped by their first segment and pre-split, and nothing but the
+  route's own path is allocated. Results are unchanged.
+- Comparing a command lock (`command_lock::compare`, the `rda-test`
+  lock check, `rda check`) takes about a third of the instructions:
+  unchanged commands are recognized in the lock's text without being
+  parsed again, and `CommandSpec::normalized` builds the normalized
+  form directly, which also speeds up command sync. The reported
+  differences are unchanged.
+- Parsing gateway events and responses allocates less: lists are
+  sized to fit instead of growing from four elements, strings of
+  buffered union fields are moved instead of copied, and the processing
+  stage no longer slices the frame for known events. A rich 2.8 KB
+  `MESSAGE_CREATE` takes 24 allocations instead of 31 and 17 KB
+  instead of 21 KB.
 - `Error::reference` inside an event or interaction handler is now the
   trace's correlation ID, the first six hex digits of the trace ID the
   handler's span records as `trace_id`, so the reference shown to a user

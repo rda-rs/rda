@@ -46,6 +46,11 @@ impl Str {
     pub fn into_string(self) -> String {
         self.0.into_string()
     }
+
+    /// Whether the contents are stored on the heap rather than inline.
+    pub(crate) fn is_heap_allocated(&self) -> bool {
+        self.0.is_heap_allocated()
+    }
 }
 
 impl Deref for Str {

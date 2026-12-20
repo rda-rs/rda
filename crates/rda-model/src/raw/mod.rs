@@ -304,22 +304,16 @@ impl<'de> serde_core::de::Visitor<'de> for RawVisitor {
         self,
         mut seq: A,
     ) -> Result<RawValue, A::Error> {
-        let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(64));
-        while let Some(item) = seq.next_element()? {
-            items.push(item);
-        }
-        Ok(RawValue::Array(items))
+        let hint = seq.size_hint().map(|hint| hint.min(64));
+        crate::de::collect(hint, || seq.next_element()).map(RawValue::Array)
     }
 
     fn visit_map<A: serde_core::de::MapAccess<'de>>(
         self,
         mut map: A,
     ) -> Result<RawValue, A::Error> {
-        let mut entries = Vec::with_capacity(map.size_hint().unwrap_or(0).min(64));
-        while let Some((key, value)) = map.next_entry::<Str, RawValue>()? {
-            entries.push((key, value));
-        }
-        Ok(RawValue::Object(entries))
+        let hint = map.size_hint().map(|hint| hint.min(64));
+        crate::de::collect(hint, || map.next_entry::<Str, RawValue>()).map(RawValue::Object)
     }
 }
 

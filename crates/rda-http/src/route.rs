@@ -224,14 +224,23 @@ impl Route {
     /// assert_eq!(token.kind(), RouteKind::OAuth);
     /// ```
     pub fn recognize(method: Method, path: &str) -> Option<Self> {
-        let path = path.split_once('?').map_or(path, |(path, _)| path);
-        let segments: Vec<&str> = path.strip_prefix('/')?.split('/').collect();
-        if segments
-            .iter()
-            .any(|s| s.is_empty() || *s == "." || *s == "..")
-        {
-            return None;
+        let path = path
+            .bytes()
+            .position(|byte| byte == b'?')
+            .map_or(path, |query| &path[..query]);
+        let rest = path.strip_prefix('/')?;
+        // Split once; a path with more segments than any template has
+        // matches none.
+        let mut split = [""; MAX_SEGMENTS];
+        let mut count = 0;
+        for segment in segments(rest) {
+            if segment.is_empty() || segment == "." || segment == ".." {
+                return None;
+            }
+            *split.get_mut(count)? = segment;
+            count += 1;
         }
+        let split = &split[..count];
         // The token endpoints are not in the OpenAPI document; they take
         // the client credentials instead of the bot token.
         // discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (Token URL,
@@ -249,46 +258,36 @@ impl Route {
                 path.to_owned(),
             ));
         }
-        let mut best: Option<(&'static str, usize)> = None;
-        for &(candidate, template) in crate::api::ROUTES.iter().chain(crate::monetization::ROUTES) {
+        // The generated routes are grouped by their first segment: only
+        // the group of the path's top-level resource can match.
+        let first = split[0];
+        let routes = crate::api::ROUTES;
+        let start = routes.partition_point(|&(_, _, parts)| parts[0] < first);
+        let length = routes[start..].partition_point(|&(_, _, parts)| parts[0] == first);
+        let group = &routes[start..start + length];
+        let mut best: Option<(&'static str, &'static [&'static str], usize)> = None;
+        for &(candidate, template, parts) in group.iter().chain(crate::monetization::ROUTES) {
             if candidate != method {
                 continue;
             }
-            let parts = template.trim_start_matches('/').split('/');
-            if parts.clone().count() != segments.len() {
-                continue;
-            }
-            let mut literals = 0;
-            let matches = parts.zip(&segments).all(|(part, segment)| {
-                if part.starts_with('{') {
-                    true
-                } else {
-                    literals += 1;
-                    part == *segment
-                }
-            });
-            if matches && best.is_none_or(|(_, most)| literals > most) {
-                best = Some((template, literals));
+            if let Some(literals) = match_template(parts, split)
+                && best.is_none_or(|(_, _, most)| literals > most)
+            {
+                best = Some((template, parts, literals));
             }
         }
-        let (template, _) = best?;
-        let parameter = |name: &str| {
-            let wanted = format!("{{{name}}}");
-            template
-                .trim_start_matches('/')
-                .split('/')
-                .position(|part| part == wanted)
-                .map(|index| segments[index])
-        };
-        let id = |name: &str| parameter(name).and_then(|value| value.parse::<u64>().ok());
-        let interaction_token = parameter("interaction_token");
-        let major = if let Some(channel) = id("channel_id") {
+        let (template, parts, _) = best?;
+        let parameters = Parameters::of(parts, split);
+        let id = |value: Option<&str>| value.and_then(|value| value.parse::<u64>().ok());
+        let major = if let Some(channel) = id(parameters.channel) {
             Major::Channel(channel)
-        } else if let Some(guild) = id("guild_id") {
+        } else if let Some(guild) = id(parameters.guild) {
             Major::Guild(guild)
-        } else if let Some(webhook) = id("webhook_id") {
-            Major::webhook(webhook, parameter("webhook_token"))
-        } else if let (Some(application), Some(token)) = (id("application_id"), interaction_token) {
+        } else if let Some(webhook) = id(parameters.webhook) {
+            Major::webhook(webhook, parameters.webhook_token)
+        } else if let (Some(application), Some(token)) =
+            (id(parameters.application), parameters.interaction_token)
+        {
             Major::webhook(application, Some(token))
         } else {
             Major::None
@@ -297,9 +296,9 @@ impl Route {
         // request, so the bot token is not sent with it.
         // discord: developers/resources/webhook.mdx (token routes need no
         // authentication)
-        let kind = if interaction_token.is_some() {
+        let kind = if parameters.interaction_token.is_some() {
             RouteKind::Interaction
-        } else if parameter("webhook_token").is_some() {
+        } else if parameters.webhook_token.is_some() {
             RouteKind::Webhook
         } else {
             RouteKind::Standard
@@ -391,6 +390,90 @@ impl Route {
     /// never in logs or errors.
     pub fn path(&self) -> &str {
         self.path.expose_secret()
+    }
+}
+
+/// A route known to [`Route::recognize`]: method, path template and the
+/// template's segments (`["channels", "{channel_id}"]`).
+pub(crate) type Template = (Method, &'static str, &'static [&'static str]);
+
+/// The `/`-separated segments of `text`, like `text.split('/')` but with a
+/// plain byte scan: the paths are short, and the general string searcher
+/// costs more to set up than these scans take.
+fn segments(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = Some(text);
+    std::iter::from_fn(move || {
+        let current = rest?;
+        match current.bytes().position(|byte| byte == b'/') {
+            Some(slash) => {
+                rest = Some(&current[slash + 1..]);
+                Some(&current[..slash])
+            }
+            None => {
+                rest = None;
+                Some(current)
+            }
+        }
+    })
+}
+
+/// The most segments a route template has; a test checks it.
+const MAX_SEGMENTS: usize = 8;
+
+/// The number of literal segments of the template split into `template`
+/// when the path split into `path` matches it, or `None`.
+///
+/// A literal segment must equal the path's segment; a parameter segment
+/// (`{name}`) matches any path segment (the caller has rejected empty
+/// ones). Templates usually differ from the path in their second or third
+/// segment and are rejected there; nothing is allocated.
+fn match_template(template: &[&str], path: &[&str]) -> Option<usize> {
+    if template.len() != path.len() {
+        return None;
+    }
+    let mut literals = 0;
+    for (part, segment) in template.iter().zip(path) {
+        if part.starts_with('{') {
+            continue;
+        }
+        if part != segment {
+            return None;
+        }
+        literals += 1;
+    }
+    Some(literals)
+}
+
+/// The path segments of the parameters that decide a recognized route's
+/// major parameter and kind.
+#[derive(Default)]
+struct Parameters<'a> {
+    channel: Option<&'a str>,
+    guild: Option<&'a str>,
+    webhook: Option<&'a str>,
+    webhook_token: Option<&'a str>,
+    application: Option<&'a str>,
+    interaction_token: Option<&'a str>,
+}
+
+impl<'a> Parameters<'a> {
+    /// The parameters of the path split into `path`, which matches
+    /// `template`. A name that appears twice keeps its first segment.
+    fn of(template: &[&str], path: &[&'a str]) -> Self {
+        let mut parameters = Self::default();
+        for (&part, &segment) in template.iter().zip(path) {
+            let slot = match part {
+                "{channel_id}" => &mut parameters.channel,
+                "{guild_id}" => &mut parameters.guild,
+                "{webhook_id}" => &mut parameters.webhook,
+                "{webhook_token}" => &mut parameters.webhook_token,
+                "{application_id}" => &mut parameters.application,
+                "{interaction_token}" => &mut parameters.interaction_token,
+                _ => continue,
+            };
+            slot.get_or_insert(segment);
+        }
+        parameters
     }
 }
 
@@ -603,6 +686,168 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    /// The straightforward matcher `recognize` replaced: every template
+    /// split into segments, the path collected into a `Vec`, parameters
+    /// found by name. The fast matcher must agree with it everywhere.
+    fn recognize_by_splitting(
+        method: Method,
+        path: &str,
+    ) -> Option<(&'static str, Major, RouteKind)> {
+        let path = path.split_once('?').map_or(path, |(path, _)| path);
+        let segments: Vec<&str> = path.strip_prefix('/')?.split('/').collect();
+        if segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+        {
+            return None;
+        }
+        if method == Method::Post && [crate::oauth::TOKEN, crate::oauth::REVOKE].contains(&path) {
+            let route = Route::recognize(method, path)?;
+            return Some((route.template(), Major::None, RouteKind::OAuth));
+        }
+        let mut best: Option<(&'static str, usize)> = None;
+        for &(candidate, template, _) in
+            crate::api::ROUTES.iter().chain(crate::monetization::ROUTES)
+        {
+            let parts: Vec<&str> = template.trim_start_matches('/').split('/').collect();
+            if candidate != method || parts.len() != segments.len() {
+                continue;
+            }
+            let mut literals = 0;
+            let matches = parts.iter().zip(&segments).all(|(part, segment)| {
+                part.starts_with('{') || {
+                    literals += 1;
+                    part == segment
+                }
+            });
+            if matches && best.is_none_or(|(_, most)| literals > most) {
+                best = Some((template, literals));
+            }
+        }
+        let (template, _) = best?;
+        let parameter = |name: &str| {
+            let wanted = format!("{{{name}}}");
+            template
+                .trim_start_matches('/')
+                .split('/')
+                .position(|part| part == wanted)
+                .map(|index| segments[index])
+        };
+        let id = |name: &str| parameter(name).and_then(|value| value.parse::<u64>().ok());
+        let major = if let Some(channel) = id("channel_id") {
+            Major::Channel(channel)
+        } else if let Some(guild) = id("guild_id") {
+            Major::Guild(guild)
+        } else if let Some(webhook) = id("webhook_id") {
+            Major::webhook(webhook, parameter("webhook_token"))
+        } else if let (Some(application), Some(token)) =
+            (id("application_id"), parameter("interaction_token"))
+        {
+            Major::webhook(application, Some(token))
+        } else {
+            Major::None
+        };
+        let kind = if parameter("interaction_token").is_some() {
+            RouteKind::Interaction
+        } else if parameter("webhook_token").is_some() {
+            RouteKind::Webhook
+        } else {
+            RouteKind::Standard
+        };
+        Some((template, major, kind))
+    }
+
+    #[test]
+    fn generated_routes_are_grouped_by_their_first_segment() {
+        // `recognize` finds a group by binary search on the first segment
+        // and matches the pre-split segments.
+        let firsts: Vec<&str> = crate::api::ROUTES
+            .iter()
+            .map(|&(_, _, parts)| parts[0])
+            .collect();
+        assert!(firsts.is_sorted(), "{firsts:?}");
+        for &(_, template, parts) in crate::api::ROUTES.iter().chain(crate::monetization::ROUTES) {
+            assert!(template.starts_with('/'), "{template}");
+            assert_eq!(
+                parts,
+                template[1..].split('/').collect::<Vec<_>>(),
+                "{template}"
+            );
+            assert!(parts.len() <= MAX_SEGMENTS, "{template}");
+        }
+    }
+
+    #[test]
+    fn every_route_is_recognized_as_by_splitting() {
+        const METHODS: [Method; 5] = [
+            Method::Get,
+            Method::Post,
+            Method::Put,
+            Method::Patch,
+            Method::Delete,
+        ];
+        let routes = crate::api::ROUTES.iter().chain(crate::monetization::ROUTES);
+        let mut paths = vec![
+            "/oauth2/token".to_owned(),
+            "/oauth2/token/revoke".to_owned(),
+            "/".to_owned(),
+            "".to_owned(),
+            "channels".to_owned(),
+            "/channels//messages".to_owned(),
+            "/channels/../users".to_owned(),
+            "/channels/1/.".to_owned(),
+            "/users/@me?with_counts=true".to_owned(),
+            "/guilds/1/members/2/roles/3/a/b/c/d".to_owned(),
+            "/channels/1/messages/2/reactions/x/@me/3/4/5".to_owned(),
+        ];
+        for (index, &(_, template, _)) in routes.enumerate() {
+            // Parameters as IDs, as non-numeric tokens, and as values that
+            // look like a literal segment.
+            for value in ["7", "aW50ZXJhY3Rpb24", "@me", "messages"] {
+                let path: String = template
+                    .split('/')
+                    .map(|part| if part.starts_with('{') { value } else { part })
+                    .collect::<Vec<_>>()
+                    .join("/");
+                paths.push(path.clone());
+                paths.push(format!("{path}?limit={index}"));
+                paths.push(format!("{path}/extra"));
+                paths.push(format!("{path}/"));
+                if let Some((shorter, _)) = path.rsplit_once('/') {
+                    paths.push(shorter.to_owned());
+                }
+                // A literal segment one byte off.
+                paths.push(path.replacen('s', "z", 1));
+                paths.push(format!("{path}x"));
+            }
+        }
+        for path in &paths {
+            for method in METHODS {
+                let fast = Route::recognize(method, path)
+                    .map(|route| (route.template(), route.major(), route.kind()));
+                assert_eq!(
+                    fast,
+                    recognize_by_splitting(method, path),
+                    "{method} {path}"
+                );
+                if let Some(route) = Route::recognize(method, path) {
+                    let without_query = path.split_once('?').map_or(path.as_str(), |(p, _)| p);
+                    assert_eq!(route.path(), without_query);
+                }
+            }
+        }
+        // Every template is reached by a path made from it.
+        for &(method, template, _) in crate::api::ROUTES.iter().chain(crate::monetization::ROUTES) {
+            let numbered: String = template
+                .split('/')
+                .map(|part| if part.starts_with('{') { "7" } else { part })
+                .collect::<Vec<_>>()
+                .join("/");
+            let route = Route::recognize(method, &numbered).expect(template);
+            assert_eq!(route.template(), template);
+        }
     }
 
     #[test]

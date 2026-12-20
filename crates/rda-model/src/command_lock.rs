@@ -59,15 +59,18 @@ pub fn render(specs: &[CommandSpec]) -> String {
 /// [`render`] for commands that are already normalized, such as the
 /// commands of a bot's exported manifest.
 pub fn render_normalized(commands: &[NormalizedCommand]) -> String {
-    let mut commands: Vec<Value> = commands
-        .iter()
-        .map(|command| command.as_value().clone())
-        .collect();
-    commands.sort_by_key(key);
-    let mut text = serde_json::to_string_pretty(&Value::Array(commands))
-        .unwrap_or_else(|_| String::from("[]"));
+    let mut text =
+        serde_json::to_string_pretty(&sorted(commands)).unwrap_or_else(|_| String::from("[]"));
     text.push('\n');
     text
+}
+
+/// The commands' JSON in lock order: by type and name, and stable, so
+/// commands with the same key keep their order.
+fn sorted(commands: &[NormalizedCommand]) -> Vec<&Value> {
+    let mut commands: Vec<&Value> = commands.iter().map(NormalizedCommand::as_value).collect();
+    commands.sort_by(|a, b| key(a).cmp(&key(b)));
+    commands
 }
 
 /// How the current commands differ from a saved lock; see the
@@ -152,50 +155,279 @@ pub fn compare_normalized(
     lock: &str,
     commands: &[NormalizedCommand],
 ) -> Result<LockDiff, LockError> {
-    let Ok(Value::Array(saved)) = serde_json::from_str::<Value>(lock) else {
-        return Err(LockError);
-    };
-    let old: BTreeMap<(u64, String), Value> = saved
-        .into_iter()
-        .filter(Value::is_object)
-        .map(|value| (key(&value), value))
+    let saved = read_lock(lock, &sorted(commands))?;
+    Ok(diff(saved.iter().map(Saved::value), commands))
+}
+
+/// How `commands` differ from the `saved` commands of a lock.
+fn diff<'a>(saved: impl Iterator<Item = &'a Value>, commands: &'a [NormalizedCommand]) -> LockDiff {
+    // Both sides are borrowed: the commands are only read, never copied.
+    let old: BTreeMap<(u64, &str), &Value> = saved
+        .filter(|value| value.is_object())
+        .map(|value| (key(value), value))
         .collect();
-    let new: BTreeMap<(u64, String), Value> = commands
+    let new: BTreeMap<(u64, &str), &Value> = commands
         .iter()
-        .map(|command| {
-            let value = command.as_value().clone();
-            (key(&value), value)
-        })
+        .map(|command| (key(command.as_value()), command.as_value()))
         .collect();
 
     let mut diff = LockDiff::default();
     for (key, before) in &old {
-        let label = label(key);
         match new.get(key) {
             None => diff
                 .breaking
-                .push(format!("{label}: command removed or renamed")),
-            Some(after) => compare_command(&label, before, after, &mut diff),
+                .push(format!("{}: command removed or renamed", label(key))),
+            // Equal commands (the common case) need no label; a command
+            // read as exactly its current JSON is that JSON.
+            Some(after) if std::ptr::eq(*before, *after) || before == after => {}
+            Some(after) => compare_command(&label(key), before, after, &mut diff),
         }
     }
     for key in new.keys().filter(|key| !old.contains_key(key)) {
         diff.additions.push(format!("{}: new command", label(key)));
     }
-    Ok(diff)
+    diff
+}
+
+/// A command of a saved lock.
+enum Saved<'a> {
+    /// Text that is exactly a current command's JSON: borrowed instead
+    /// of parsed again.
+    Same(&'a Value),
+    /// Parsed from the lock.
+    Parsed(Value),
+}
+
+impl Saved<'_> {
+    fn value(&self) -> &Value {
+        match self {
+            Self::Same(value) => value,
+            Self::Parsed(value) => value,
+        }
+    }
+}
+
+/// The commands of `lock`, given the current commands in lock order.
+///
+/// The lock's array is read element by element ([`read_elements`]);
+/// anything that reader does not handle is parsed as a whole, which also
+/// decides whether the lock is valid at all.
+fn read_lock<'a>(lock: &str, sorted: &[&'a Value]) -> Result<Vec<Saved<'a>>, LockError> {
+    if let Some(saved) = read_elements(lock, sorted) {
+        return Ok(saved);
+    }
+    match serde_json::from_str::<Value>(lock) {
+        Ok(Value::Array(saved)) => Ok(saved.into_iter().map(Saved::Parsed).collect()),
+        _ => Err(LockError),
+    }
+}
+
+/// Reads the JSON array `lock` element by element, or returns `None`.
+///
+/// An element whose text is a current command's JSON exactly (checked by
+/// [`Json::matches`], without building anything) is that command's JSON
+/// and is borrowed; usually most commands are unchanged, and the lock
+/// lists them in the same order. Any other element is parsed on its own,
+/// as the whole array's parse would parse it.
+fn read_elements<'a>(lock: &str, sorted: &[&'a Value]) -> Option<Vec<Saved<'a>>> {
+    let mut json = Json { text: lock, at: 0 };
+    if !json.eat(b'[') {
+        return None;
+    }
+    let mut saved = Vec::with_capacity(sorted.len());
+    if json.eat(b']') {
+        return json.at_end().then_some(saved);
+    }
+    // The current command expected at this place of the lock.
+    let mut next = 0;
+    loop {
+        let start = json.at;
+        if let Some(&current) = sorted.get(next)
+            && json.matches(current)
+        {
+            saved.push(Saved::Same(current));
+            next += 1;
+        } else {
+            json.at = start;
+            let value = json.parse()?;
+            if value.is_object() {
+                // Skip the current commands the lock does not have up to
+                // this one, and this one if it changed.
+                let wanted = key(&value);
+                while sorted
+                    .get(next)
+                    .is_some_and(|&current| key(current) < wanted)
+                {
+                    next += 1;
+                }
+                if sorted
+                    .get(next)
+                    .is_some_and(|&current| key(current) == wanted)
+                {
+                    next += 1;
+                }
+            }
+            saved.push(Saved::Parsed(value));
+        }
+        if json.eat(b']') {
+            return json.at_end().then_some(saved);
+        }
+        if !json.eat(b',') {
+            return None;
+        }
+    }
+}
+
+/// A position in a JSON text, for [`read_elements`].
+struct Json<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+impl Json<'_> {
+    /// Skips JSON whitespace.
+    fn skip_whitespace(&mut self) {
+        while matches!(
+            self.text.as_bytes().get(self.at),
+            Some(b' ' | b'\n' | b'\r' | b'\t')
+        ) {
+            self.at += 1;
+        }
+    }
+
+    /// Reads `byte` after optional whitespace.
+    fn eat(&mut self, byte: u8) -> bool {
+        self.skip_whitespace();
+        let found = self.text.as_bytes().get(self.at) == Some(&byte);
+        self.at += usize::from(found);
+        found
+    }
+
+    /// Reads `token` after optional whitespace.
+    fn eat_all(&mut self, token: &str) -> bool {
+        self.skip_whitespace();
+        let found = self
+            .text
+            .get(self.at..)
+            .is_some_and(|rest| rest.starts_with(token));
+        if found {
+            self.at += token.len();
+        }
+        found
+    }
+
+    /// Whether only whitespace is left.
+    fn at_end(&mut self) -> bool {
+        self.skip_whitespace();
+        self.at == self.text.len()
+    }
+
+    /// Parses one JSON value, as `serde_json` parses it inside an array.
+    fn parse(&mut self) -> Option<Value> {
+        let mut values = serde_json::Deserializer::from_str(&self.text[self.at..]).into_iter();
+        let value = values.next()?.ok()?;
+        self.at += values.byte_offset();
+        Some(value)
+    }
+
+    /// Reads one JSON value if it is exactly `value`, so that parsing it
+    /// would give `value`. Conservative: text it is not sure about, such
+    /// as escapes in strings, fractions and exponents, or keys in another
+    /// order than the map's, counts as a mismatch, and the caller parses
+    /// that text instead. After a mismatch the position is unspecified.
+    fn matches(&mut self, value: &Value) -> bool {
+        match value {
+            Value::Null => self.eat_all("null"),
+            Value::Bool(true) => self.eat_all("true"),
+            Value::Bool(false) => self.eat_all("false"),
+            Value::Number(number) => self.integer(number),
+            Value::String(text) => self.string(text),
+            Value::Array(items) => {
+                self.eat(b'[')
+                    && items
+                        .iter()
+                        .enumerate()
+                        .all(|(index, item)| (index == 0 || self.eat(b',')) && self.matches(item))
+                    && self.eat(b']')
+            }
+            Value::Object(object) => {
+                self.eat(b'{')
+                    && object.iter().enumerate().all(|(index, (key, item))| {
+                        (index == 0 || self.eat(b','))
+                            && self.string(key)
+                            && self.eat(b':')
+                            && self.matches(item)
+                    })
+                    && self.eat(b'}')
+            }
+        }
+    }
+
+    /// Reads a string token that holds `expected` without escapes.
+    fn string(&mut self, expected: &str) -> bool {
+        // Such text needs escapes in JSON; leave it to the parser.
+        if expected
+            .bytes()
+            .any(|byte| byte < 0x20 || byte == b'"' || byte == b'\\')
+        {
+            return false;
+        }
+        if !self.eat(b'"') {
+            return false;
+        }
+        let end = self.at + expected.len();
+        let found = self.text.as_bytes().get(self.at..end) == Some(expected.as_bytes())
+            && self.text.as_bytes().get(end) == Some(&b'"');
+        if found {
+            self.at = end + 1;
+        }
+        found
+    }
+
+    /// Reads an integer token equal to `expected`, which must be an
+    /// integer itself.
+    fn integer(&mut self, expected: &serde_json::Number) -> bool {
+        self.skip_whitespace();
+        let rest = self.text.as_bytes().get(self.at..).unwrap_or_default();
+        let negative = rest.first() == Some(&b'-');
+        let digits = rest[usize::from(negative)..]
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        let length = usize::from(negative) + digits;
+        let token = self.text.get(self.at..self.at + length).unwrap_or_default();
+        self.at += length;
+        // A leading zero, `-0`, a fraction or an exponent: not an integer
+        // token `serde_json` writes.
+        let plain = digits > 0
+            && !(digits > 1 && rest[usize::from(negative)] == b'0')
+            && token != "-0"
+            && !matches!(rest.get(length), Some(b'.' | b'e' | b'E'));
+        plain
+            && if negative {
+                expected
+                    .as_i64()
+                    .is_some_and(|number| number < 0 && token.parse() == Ok(number))
+            } else {
+                expected
+                    .as_u64()
+                    .is_some_and(|number| token.parse() == Ok(number))
+            }
+    }
 }
 
 /// A command's identity: its type and name.
-fn key(command: &Value) -> (u64, String) {
+fn key(command: &Value) -> (u64, &str) {
     let kind = command.get("type").and_then(Value::as_u64).unwrap_or(1);
     let name = command
         .get("name")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    (kind, name.to_owned())
+    (kind, name)
 }
 
 /// How a command is named in messages: `/name` for slash commands.
-fn label((kind, name): &(u64, String)) -> String {
+fn label((kind, name): &(u64, &str)) -> String {
     if *kind == 1 {
         format!("/{name}")
     } else {
@@ -207,14 +439,7 @@ fn compare_command(label: &str, before: &Value, after: &Value, diff: &mut LockDi
     if before == after {
         return;
     }
-    let empty = Vec::new();
-    let options = |value: &Value| value.get("options").and_then(Value::as_array).cloned();
-    compare_options(
-        label,
-        options(before).as_ref().unwrap_or(&empty),
-        options(after).as_ref().unwrap_or(&empty),
-        diff,
-    );
+    compare_options(label, options(before), options(after), diff);
     for field in [
         "default_member_permissions",
         "contexts",
@@ -226,25 +451,24 @@ fn compare_command(label: &str, before: &Value, after: &Value, diff: &mut LockDi
             diff.settings.push(format!("{label}: `{field}` changed"));
         }
     }
-    if without_cosmetic(before) == without_cosmetic(after) {
+    if equal_without_cosmetic(before, after) {
         diff.cosmetic
             .push(format!("{label}: descriptions or translations changed"));
     }
 }
 
-fn compare_options(label: &str, before: &[Value], after: &[Value], diff: &mut LockDiff) {
-    let name = |option: &Value| {
+fn compare_options<'a>(label: &str, before: &'a [Value], after: &'a [Value], diff: &mut LockDiff) {
+    let name = |option: &'a Value| {
         option
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default()
-            .to_owned()
     };
     let required = |option: &Value| option.get("required").and_then(Value::as_bool) == Some(true);
-    let new: BTreeMap<String, &Value> = after.iter().map(|option| (name(option), option)).collect();
+    let new: BTreeMap<&str, &Value> = after.iter().map(|option| (name(option), option)).collect();
     for old in before {
         let option = name(old);
-        let Some(current) = new.get(&option) else {
+        let Some(current) = new.get(option) else {
             diff.breaking
                 .push(format!("{label}: option `{option}` removed or renamed"));
             continue;
@@ -258,21 +482,18 @@ fn compare_options(label: &str, before: &[Value], after: &[Value], diff: &mut Lo
             diff.breaking
                 .push(format!("{label}: option `{option}` became required"));
         }
-        compare_choices(label, &option, old, current, diff);
-        let nested = |value: &Value| value.get("options").and_then(Value::as_array).cloned();
-        if let (Some(old_nested), Some(new_nested)) = (nested(old), nested(current)) {
-            compare_options(&format!("{label} {option}"), &old_nested, &new_nested, diff);
-        } else if nested(old).is_some() || nested(current).is_some() {
-            let empty = Vec::new();
+        compare_choices(label, option, old, current, diff);
+        let has_nested = |value: &Value| value.get("options").and_then(Value::as_array).is_some();
+        if has_nested(old) || has_nested(current) {
             compare_options(
                 &format!("{label} {option}"),
-                nested(old).as_ref().unwrap_or(&empty),
-                nested(current).as_ref().unwrap_or(&empty),
+                options(old),
+                options(current),
                 diff,
             );
         }
     }
-    let old_names: Vec<String> = before.iter().map(name).collect();
+    let old_names: Vec<&str> = before.iter().map(name).collect();
     for current in after {
         let option = name(current);
         if old_names.contains(&option) {
@@ -288,15 +509,21 @@ fn compare_options(label: &str, before: &[Value], after: &[Value], diff: &mut Lo
     }
 }
 
-fn compare_choices(label: &str, option: &str, before: &Value, after: &Value, diff: &mut LockDiff) {
-    let values = |value: &Value| -> Vec<Value> {
+fn compare_choices<'a>(
+    label: &str,
+    option: &str,
+    before: &'a Value,
+    after: &'a Value,
+    diff: &mut LockDiff,
+) {
+    let values = |value: &'a Value| -> Vec<&'a Value> {
         value
             .get("choices")
             .and_then(Value::as_array)
             .map(|choices| {
                 choices
                     .iter()
-                    .filter_map(|choice| choice.get("value").cloned())
+                    .filter_map(|choice| choice.get("value"))
                     .collect()
             })
             .unwrap_or_default()
@@ -314,18 +541,41 @@ fn compare_choices(label: &str, option: &str, before: &Value, after: &Value, dif
     }
 }
 
-/// `value` without the user-facing text, recursively.
-fn without_cosmetic(value: &Value) -> Value {
-    match value {
-        Value::Object(object) => Value::Object(
-            object
-                .iter()
-                .filter(|(key, _)| !COSMETIC_KEYS.contains(&key.as_str()))
-                .map(|(key, child)| (key.clone(), without_cosmetic(child)))
-                .collect(),
-        ),
-        Value::Array(items) => Value::Array(items.iter().map(without_cosmetic).collect()),
-        other => other.clone(),
+/// The `options` of a command or option; none when it has no list.
+fn options(value: &Value) -> &[Value] {
+    value
+        .get("options")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// Whether `before` and `after` are equal once the user-facing text
+/// ([`COSMETIC_KEYS`]) is left out, recursively. Compares in place,
+/// without building copies of either side.
+fn equal_without_cosmetic(before: &Value, after: &Value) -> bool {
+    match (before, after) {
+        (Value::Object(before), Value::Object(after)) => {
+            // By key, so the result does not depend on the map's order.
+            let significant = |key: &String| !COSMETIC_KEYS.contains(&key.as_str());
+            before.keys().filter(|key| significant(key)).count()
+                == after.keys().filter(|key| significant(key)).count()
+                && before
+                    .iter()
+                    .filter(|(key, _)| significant(key))
+                    .all(|(key, old)| {
+                        after
+                            .get(key)
+                            .is_some_and(|new| equal_without_cosmetic(old, new))
+                    })
+        }
+        (Value::Array(before), Value::Array(after)) => {
+            before.len() == after.len()
+                && before
+                    .iter()
+                    .zip(after)
+                    .all(|(old, new)| equal_without_cosmetic(old, new))
+        }
+        (before, after) => before == after,
     }
 }
 
@@ -448,5 +698,252 @@ mod tests {
         let diff = compare(&lock, &[retyped]).unwrap();
         assert_eq!(diff.breaking[0], "/ban: option `member` changed its type");
         assert_eq!(compare("{}", &[ban()]), Err(LockError));
+    }
+
+    #[test]
+    fn translations_are_cosmetic_and_compared_by_locale() {
+        let translated = || {
+            ban()
+                .name_localization("de", "bannen")
+                .name_localization("fr", "bannir")
+        };
+        let lock = render(&[translated()]);
+        // The lock's translation map in another key order is the same map.
+        let reordered = lock.replace(
+            "\"de\": \"bannen\",\n      \"fr\": \"bannir\"",
+            "\"fr\": \"bannir\",\n      \"de\": \"bannen\"",
+        );
+        assert_ne!(reordered, lock);
+        assert!(compare(&reordered, &[translated()]).unwrap().is_empty());
+
+        let changed = ban()
+            .name_localization("de", "sperren")
+            .name_localization("fr", "bannir");
+        let diff = compare(&lock, &[changed]).unwrap();
+        assert_eq!(
+            diff.cosmetic,
+            ["/ban: descriptions or translations changed"]
+        );
+        assert!(diff.breaking.is_empty() && diff.additions.is_empty() && diff.settings.is_empty());
+
+        // discord: developers/interactions/application-commands.mdx,
+        // "Localization": "Any localized values that are identical to the
+        // default will be ignored."
+        let with_default = translated().name_localization("en-US", "ban");
+        assert!(compare(&lock, &[with_default]).unwrap().is_empty());
+        let removed = compare(&lock, &[ban()]).unwrap();
+        assert_eq!(
+            removed.cosmetic,
+            ["/ban: descriptions or translations changed"]
+        );
+    }
+
+    #[test]
+    fn nested_description_changes_are_cosmetic_and_nested_options_are_matched() {
+        let group = |description: &str, extra: bool| {
+            let mut sub = CommandSpec::slash("ban", "Ban a member")
+                .option(CommandOption::new(OptionKind::User, "member", description).required());
+            if extra {
+                sub = sub.option(CommandOption::boolean("silent", "Quietly"));
+            }
+            CommandSpec::slash("mod", "Moderation").option(sub.into_option())
+        };
+        let lock = render(&[group("Who", false)]);
+        assert!(compare(&lock, &[group("Who", false)]).unwrap().is_empty());
+        let reworded = compare(&lock, &[group("The member", false)]).unwrap();
+        assert_eq!(
+            reworded.cosmetic,
+            ["/mod: descriptions or translations changed"]
+        );
+        let extended = compare(&lock, &[group("Who", true)]).unwrap();
+        assert_eq!(extended.additions, ["/mod ban: new option `silent`"]);
+        assert!(extended.cosmetic.is_empty());
+    }
+
+    #[test]
+    fn reordering_breaks_nothing_and_sets_compare_in_any_order() {
+        use crate::interaction::InteractionContextType;
+
+        let lock = render(&[ban().contexts([
+            InteractionContextType::Guild,
+            InteractionContextType::PrivateChannel,
+        ])]);
+        let contexts = ban().contexts([
+            InteractionContextType::PrivateChannel,
+            InteractionContextType::Guild,
+        ]);
+        // discord: developers/interactions/application-commands.mdx:
+        // `contexts` restricts where a command is shown; its order means
+        // nothing.
+        assert!(compare(&lock, &[contexts]).unwrap().is_empty());
+
+        // discord: developers/interactions/application-commands.mdx,
+        // "Application Command Object": "Required `options` must be listed
+        // before optional options". Order is shown to users, but moving
+        // options or choices breaks and adds nothing.
+        let lock = render(&[ban()]);
+        let reordered = CommandSpec::slash("ban", "Ban a member")
+            .option(
+                CommandOption::new(OptionKind::String, "reason", "Why")
+                    .choice("Abuse", ChoiceValue::String("abuse".into()))
+                    .choice("Spam", ChoiceValue::String("spam".into())),
+            )
+            .option(CommandOption::new(OptionKind::User, "member", "Who").required());
+        assert_ne!(reordered.normalized(), ban().normalized());
+        let diff = compare(&lock, &[reordered]).unwrap();
+        assert!(diff.breaking.is_empty() && diff.additions.is_empty() && diff.settings.is_empty());
+    }
+
+    /// `count` commands; with `variant`, some of them changed, removed,
+    /// added or duplicated.
+    fn commands(count: usize, variant: usize) -> Vec<CommandSpec> {
+        let mut specs: Vec<CommandSpec> = (0..count)
+            .filter(|index| !(variant == 3 && index % 7 == 3))
+            .map(|index| {
+                let description = if variant == 1 && index % 5 == 0 {
+                    format!("Runs task {index} in the background")
+                } else {
+                    format!("Runs task {index}")
+                };
+                let mut spec = CommandSpec::slash(format!("task-{index:03}"), description)
+                    .name_localization("de", format!("aufgabe-{index:03}"))
+                    .option(CommandOption::string("target", "What to run it on").required())
+                    .option(
+                        CommandOption::new(OptionKind::Number, "ratio", "How much")
+                            .value_range(Some(0.25), Some(10.0)),
+                    );
+                if variant == 2 && index % 4 == 1 {
+                    spec = spec.option(CommandOption::boolean("verbose", "Log every step"));
+                }
+                spec
+            })
+            .collect();
+        if variant == 4 {
+            specs.push(CommandSpec::slash("task-002", "A second definition"));
+            specs.push(CommandSpec::user("Report user"));
+        }
+        specs
+    }
+
+    #[test]
+    fn rendered_locks_compare_like_parsed_ones() {
+        // The same lock without render's layout is parsed as a whole;
+        // reading a rendered lock command by command must agree with it.
+        for saved in 0..5 {
+            let lock = render(&commands(12, saved));
+            let value: Value = serde_json::from_str(&lock).unwrap();
+            let compact = value.to_string();
+            let spaced = lock.replace(": ", " : ");
+            for current in 0..5 {
+                let specs = commands(12, current);
+                let diff = compare(&lock, &specs).unwrap();
+                assert_eq!(
+                    diff,
+                    compare(&compact, &specs).unwrap(),
+                    "{saved} {current}"
+                );
+                assert_eq!(diff, compare(&spaced, &specs).unwrap(), "{saved} {current}");
+                assert_eq!(diff.is_empty(), saved == current, "{saved} {current}");
+            }
+        }
+        // A hand-edited block that no longer parses on its own falls back
+        // to the whole lock, which is still valid JSON.
+        let lock = render(&commands(3, 0));
+        let edited = lock.replacen("\n  },\n  {", "\n  }\n  ,\n  {", 1);
+        assert_eq!(
+            compare(&edited, &commands(3, 1)).unwrap(),
+            compare(&lock, &commands(3, 1)).unwrap()
+        );
+        assert_eq!(compare("[]\n", &[]), Ok(LockDiff::default()));
+        assert_eq!(
+            compare("[]", &commands(1, 0)).unwrap().additions,
+            ["/task-000: new command"]
+        );
+        for broken in ["[\n  {\n  }", "[\n  {\"a\": 1\n  },\n  x\n]", "[\n\n]x"] {
+            assert_eq!(compare(broken, &[]), Err(LockError), "{broken}");
+        }
+    }
+
+    /// [`compare_normalized`] with the lock parsed as a whole.
+    fn compare_parsed(lock: &str, commands: &[NormalizedCommand]) -> Result<LockDiff, LockError> {
+        match serde_json::from_str::<Value>(lock) {
+            Ok(Value::Array(saved)) => Ok(diff(saved.iter(), commands)),
+            _ => Err(LockError),
+        }
+    }
+
+    #[test]
+    fn locks_read_element_by_element_compare_like_parsed_ones() {
+        let normalized = |value: Value| NormalizedCommand::from_value(value);
+        let commands = [
+            normalized(serde_json::json!({
+                "type": 1, "name": "say", "description": "Say \"hi\"\n",
+                "name_localizations": {"de": "sagen", "fr": "dire"},
+                "options": [{"type": 4, "name": "n", "description": "N",
+                    "min_value": -5, "max_value": 18_446_744_073_709_551_615_u64,
+                    "choices": [{"name": "Viertel", "value": 0.25}, {"name": "Über", "value": -1}]}]
+            })),
+            normalized(serde_json::json!({"type": 2, "name": "Report user"})),
+            normalized(serde_json::json!({"type": 1, "name": "\u{fc}ber", "description": "x"})),
+        ];
+        let rendered = render_normalized(&commands);
+        let locks = [
+            rendered.clone(),
+            serde_json::from_str::<Value>(&rendered)
+                .unwrap()
+                .to_string(),
+            rendered.replace("sagen", "sag"),
+            rendered.replace("\"de\"", "\"d\\u0065\""),
+            rendered.replace("-5", "-05"),
+            rendered.replace("-5", "-5.0"),
+            rendered.replace("-5", "-5e0"),
+            rendered.replace("-5", "-0"),
+            rendered.replace("18446744073709551615", "18446744073709551616"),
+            rendered.replace("0.25", "0.250"),
+            rendered.replace(
+                "\"de\": \"sagen\",",
+                "\"de\": \"sagen\", \"de\": \"sagen\",",
+            ),
+            rendered.replacen("\"type\": 2", "\"type\": 2, \"name\": \"Report\"", 1),
+            rendered.replace('[', "[ \t\r\n"),
+            rendered.replace(']', "]x"),
+            rendered.replace("\"Report user\"", "\"Report\u{1}user\""),
+            rendered.replacen('{', "1, null, true, \"text\", [], {", 1),
+            "[]".to_owned(),
+            " [ ] ".to_owned(),
+            "[1 2]".to_owned(),
+            "{}".to_owned(),
+            String::new(),
+        ];
+        for lock in &locks {
+            assert_eq!(
+                compare_normalized(lock, &commands),
+                compare_parsed(lock, &commands),
+                "{lock}"
+            );
+            for count in 0..commands.len() {
+                assert_eq!(
+                    compare_normalized(lock, &commands[count..]),
+                    compare_parsed(lock, &commands[count..]),
+                    "{lock}"
+                );
+            }
+        }
+        assert!(compare_normalized(&rendered, &commands).unwrap().is_empty());
+    }
+
+    #[test]
+    fn duplicate_and_non_object_entries_keep_their_meaning() {
+        let lock = render(&[ban()]);
+        // The last of two commands with the same type and name counts.
+        let renamed_first = CommandSpec::slash("ban", "Ban someone");
+        assert!(compare(&lock, &[renamed_first, ban()]).unwrap().is_empty());
+        // Entries of the lock that are not objects are ignored.
+        let padded = lock.replacen('[', "[1, \"x\", ", 1);
+        assert!(compare(&padded, &[ban()]).unwrap().is_empty());
+        let menu = render(&[CommandSpec::user("Report user")]);
+        let diff = compare(&menu, &[CommandSpec::message("Report user")]).unwrap();
+        assert_eq!(diff.breaking, ["`Report user`: command removed or renamed"]);
+        assert_eq!(diff.additions, ["`Report user`: new command"]);
     }
 }

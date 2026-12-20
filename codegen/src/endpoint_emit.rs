@@ -101,15 +101,21 @@ pub fn emit(
         builders.extend(builder);
     }
     let generated = methods.len();
-    let routes = spec
+    // Grouped by the first path segment, so `Route::recognize` only scans
+    // the templates under the requested top-level resource, and split into
+    // segments here rather than on every request.
+    let mut routes: Vec<_> = spec
         .operations
         .iter()
         .filter(|operation| operation.method != "GATEWAY")
-        .map(|operation| {
-            let method = format_ident!("{}", naming::pascal_case(&operation.method.to_lowercase()));
-            let template = &operation.path;
-            quote! { (crate::route::Method::#method, #template), }
-        });
+        .collect();
+    routes.sort_by_key(|operation| operation.path.split('/').nth(1));
+    let routes = routes.into_iter().map(|operation| {
+        let method = format_ident!("{}", naming::pascal_case(&operation.method.to_lowercase()));
+        let template = &operation.path;
+        let segments = template.trim_start_matches('/').split('/');
+        quote! { (crate::route::Method::#method, #template, &[#(#segments),*]), }
+    });
     let json: Vec<TokenStream> = json_types
         .iter()
         .map(|ty| ty.parse().map_err(|e| format!("{ty}: {e}")))
@@ -126,9 +132,10 @@ pub fn emit(
             }
         )*
 
-        /// Every operation's method and path template, for
+        /// Every operation's method, path template and the template's
+        /// segments, grouped by the first segment, for
         /// [`Route::recognize`](crate::route::Route::recognize).
-        pub(crate) static ROUTES: &[(crate::route::Method, &str)] = &[
+        pub(crate) static ROUTES: &[crate::route::Template] = &[
             #( #routes )*
         ];
 

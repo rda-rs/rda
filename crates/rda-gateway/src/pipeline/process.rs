@@ -900,17 +900,24 @@ pub fn parse_reported(frame: Bytes, report: &mut DecodeReport) -> Payload {
         .event_name(&frame)
         .and_then(|name| std::str::from_utf8(name).ok())
         .unwrap_or_default();
-    let data = envelope
-        .data
-        .clone()
-        .map_or_else(Bytes::new, |range| frame.slice(range));
     let Some(kind) = EventKind::from_name(name) else {
         return Payload::Unknown(Box::new(RawDispatch {
             t: name.to_owned(),
-            d: data,
+            d: envelope
+                .data
+                .clone()
+                .map_or_else(Bytes::new, |range| frame.slice(range)),
         }));
     };
-    match DispatchEvent::from_json_reported(kind, &data, report) {
+    // Read in place: a `Bytes` slice of the frame is only needed to keep
+    // the payload of an unknown event, and the first slice of a frame
+    // costs an allocation.
+    let data = envelope
+        .data
+        .clone()
+        .and_then(|range| frame.get(range))
+        .unwrap_or_default();
+    match DispatchEvent::from_json_reported(kind, data, report) {
         Ok(event) => Payload::Event(event),
         Err(error) => Payload::ParseError(Box::new(DispatchParseError {
             kind,
