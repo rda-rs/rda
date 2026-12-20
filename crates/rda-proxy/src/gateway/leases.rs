@@ -1,100 +1,54 @@
 //! The session leases of the proxy's shards.
 //!
 //! A lease keeps a second proxy from running a shard (and so its session)
-//! at the same time. Each lease is renewed on a task of its own from the
-//! moment it is taken until the sessions are saved at shutdown: neither
-//! waiting for another shard's lease at startup, restoring a large cache
-//! snapshot nor a drain longer than the lease's TTL lets it expire.
-//!
-//! A renewal the store cannot answer is retried soon. A lease is given up
-//! when the store reports it lost (it expired, or another process took
-//! it), or when no renewal was confirmed for most of its TTL: by then
-//! another process may take the shard over. A shard whose lease was given
-//! up is neither saved nor released at shutdown.
+//! at the same time. The leases are renewed by a
+//! [`LeaseKeeper`] from the moment each is taken until the sessions are
+//! saved at shutdown: neither waiting for another shard's lease at
+//! startup, restoring a large cache snapshot nor a drain longer than the
+//! lease's TTL lets one expire. A lease the keeper gives up (lost, or
+//! unconfirmed for most of its TTL) stops the proxy; that shard is neither
+//! saved nor released at shutdown.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::time::{Clock, Mono};
-use rda_rt::tokio::Cancellation;
+use rda_gateway::persist::lease::LeaseKeeper;
 use rda_store::Lease;
 use rda_store::session::SessionStore;
 
-/// How long a lease may go without a confirmed renewal before it is given
-/// up, as a fraction of its TTL: well before it can expire in the store
-/// and another process take the shard over.
-const GIVE_UP_NUMERATOR: u32 = 3;
-const GIVE_UP_DENOMINATOR: u32 = 5;
-
-/// A lease the proxy holds, and since when it surely lasts its TTL (when
-/// the last successful acquire or renewal was asked for).
-#[derive(Clone)]
-struct Held {
-    lease: Lease,
-    confirmed: Mono,
-}
-
-/// The leases, in the order they were taken; `None` once given up.
-type Slots = Arc<Mutex<Vec<Option<Held>>>>;
-
 /// The session leases of the proxy's shards and the task renewing them.
 pub(crate) struct ShardLeases {
-    sessions: SessionStore,
-    clock: Arc<dyn Clock>,
-    ttl: Duration,
-    slots: Slots,
-    /// Fired when a lease is given up.
-    lost: Cancellation,
-    /// Stops the renewal task.
-    stop: Cancellation,
-    task: Option<tokio::task::JoinHandle<()>>,
+    keeper: LeaseKeeper,
 }
 
 impl ShardLeases {
     /// Starts renewing, every third of `ttl`, the leases
     /// [added](Self::push) from now on.
     pub(crate) fn start(sessions: SessionStore, ttl: Duration, clock: Arc<dyn Clock>) -> Self {
-        let slots: Slots = Arc::new(Mutex::new(Vec::new()));
-        let lost = Cancellation::new();
-        let stop = Cancellation::new();
-        let task = tokio::spawn(renewal(
-            sessions.clone(),
-            ttl,
-            Arc::clone(&clock),
-            Arc::clone(&slots),
-            lost.clone(),
-            stop.clone(),
-        ));
-        Self {
-            sessions,
-            clock,
-            ttl,
-            slots,
-            lost,
-            stop,
-            task: Some(task),
-        }
+        // The proxy watches `lost` instead: any loss stops it.
+        let (keeper, renewal) = LeaseKeeper::new(sessions, ttl, clock, Box::new(|_, _| {}));
+        // Not tracked: it ends when the leases are released or dropped.
+        tokio::spawn(renewal);
+        Self { keeper }
     }
 
     /// Adds `lease`, acquired by a request sent at `asked`, as the next
     /// one; it is renewed from now on. Leases are numbered from 0 in the
     /// order they are added.
     pub(crate) fn push(&self, lease: Lease, asked: Mono) {
-        lock(&self.slots).push(Some(Held {
-            lease,
-            confirmed: asked,
-        }));
+        self.keeper.push(lease, asked);
     }
 
     /// Lease `index`, unless it was given up.
     #[cfg(test)]
     fn get(&self, index: usize) -> Option<Lease> {
-        held(&self.slots, index).map(|held| held.lease)
+        self.keeper.get(index)
     }
 
     /// Completes once a lease has been given up.
     pub(crate) async fn lost(&self) {
-        self.lost.cancelled().await;
+        self.keeper.lost().await;
     }
 
     /// Renews lease `index` once more, so it surely lasts a whole TTL from
@@ -102,28 +56,14 @@ impl ShardLeases {
     /// lease. `None` when it was given up before or the renewal fails: it
     /// is given up then.
     pub(crate) async fn confirm(&self, index: usize) -> Option<Lease> {
-        let held = held(&self.slots, index)?;
-        let asked = self.clock.mono();
-        match self.sessions.renew(&held.lease, self.ttl).await {
-            Ok(lease) => {
-                set(
-                    &self.slots,
-                    index,
-                    Some(Held {
-                        lease: lease.clone(),
-                        confirmed: asked,
-                    }),
-                );
-                Some(lease)
-            }
+        match self.keeper.confirm(index).await {
+            Ok(lease) => lease,
             Err(error) => {
                 tracing::error!(
-                    lease = held.lease.key.as_ref(),
+                    shard_index = index,
                     %error,
                     "cannot renew the shard's session lease; not saving its session"
                 );
-                set(&self.slots, index, None);
-                self.lost.cancel();
                 None
             }
         }
@@ -131,109 +71,8 @@ impl ShardLeases {
 
     /// Stops renewing, then releases every lease still held, so the next
     /// process starts those shards at once.
-    pub(crate) async fn release(mut self) {
-        // Stopped first: a renewal after the release would only fail.
-        self.stop.cancel();
-        if let Some(task) = self.task.take() {
-            let _ = task.await;
-        }
-        let held: Vec<Held> = lock(&self.slots).drain(..).flatten().collect();
-        for held in held {
-            if let Err(error) = self.sessions.release(&held.lease).await {
-                tracing::warn!(
-                    lease = held.lease.key.as_ref(),
-                    %error,
-                    "cannot release the session lease"
-                );
-            }
-        }
-    }
-}
-
-impl Drop for ShardLeases {
-    fn drop(&mut self) {
-        self.stop.cancel();
-    }
-}
-
-/// Renews the leases in `slots` every third of `ttl` until `stop` fires.
-/// A renewal the store cannot answer is retried after a tenth of the TTL;
-/// a lease the store reports lost, or one without a confirmed renewal for
-/// 0.6 of the TTL, is given up and `lost` fired.
-async fn renewal(
-    sessions: SessionStore,
-    ttl: Duration,
-    clock: Arc<dyn Clock>,
-    slots: Slots,
-    lost: Cancellation,
-    stop: Cancellation,
-) {
-    let every = ttl / 3;
-    let retry = (ttl / 10).max(Duration::from_millis(100));
-    let give_up = ttl * GIVE_UP_NUMERATOR / GIVE_UP_DENOMINATOR;
-    let mut wait = every;
-    while stop.run_until_cancelled(clock.sleep(wait)).await.is_some() {
-        wait = every;
-        let count = lock(&slots).len();
-        for index in 0..count {
-            let Some(current) = held(&slots, index) else {
-                continue;
-            };
-            let asked = clock.mono();
-            match sessions.renew(&current.lease, ttl).await {
-                Ok(lease) => set(
-                    &slots,
-                    index,
-                    Some(Held {
-                        lease,
-                        confirmed: asked,
-                    }),
-                ),
-                Err(error) if error.is_conflict() => {
-                    tracing::error!(
-                        lease = current.lease.key.as_ref(),
-                        %error,
-                        "lost a shard's session lease: it expired or another process took it"
-                    );
-                    set(&slots, index, None);
-                    lost.cancel();
-                }
-                Err(error) => {
-                    let unconfirmed = clock.mono().saturating_duration_since(current.confirmed);
-                    if unconfirmed >= give_up {
-                        tracing::error!(
-                            lease = current.lease.key.as_ref(),
-                            %error,
-                            unconfirmed_ms = u64::try_from(unconfirmed.as_millis()).unwrap_or(u64::MAX),
-                            "cannot renew a shard's session lease in time; giving it up"
-                        );
-                        set(&slots, index, None);
-                        lost.cancel();
-                    } else {
-                        tracing::warn!(
-                            lease = current.lease.key.as_ref(),
-                            %error,
-                            "cannot renew a shard's session lease; retrying"
-                        );
-                        wait = retry;
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn lock(slots: &Slots) -> std::sync::MutexGuard<'_, Vec<Option<Held>>> {
-    slots.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn held(slots: &Slots, index: usize) -> Option<Held> {
-    lock(slots).get(index).cloned().flatten()
-}
-
-fn set(slots: &Slots, index: usize, value: Option<Held>) {
-    if let Some(slot) = lock(slots).get_mut(index) {
-        *slot = value;
+    pub(crate) async fn release(self) {
+        self.keeper.release().await;
     }
 }
 

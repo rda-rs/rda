@@ -65,6 +65,14 @@ All crates in the workspace share one version and one changelog.
   runs. Metrics `rda_gateway_shard_generation` and
   `rda_gateway_reshards_total{outcome}`.
 
+- `rda_gateway::persist::lease`: `LeaseKeeper` keeps a process's shard
+  session leases renewed (every third of the TTL, retried every tenth
+  while the store is unavailable) and gives a lease up when the store
+  reports it lost or no renewal was confirmed for 0.6 of the TTL,
+  reporting which and why (`LeaseLoss`); `acquire` takes a shard's lease,
+  waiting while another process holds it. The client's persisted
+  sessions and the gateway proxy use it.
+
 - `rda_gateway::persist::generation`: the process side of resharding
   across processes. `next_total` and `preparation_lead` size the next
   shard generation and its deadline from the identify pacing, `rescale`

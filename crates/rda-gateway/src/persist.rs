@@ -26,6 +26,9 @@
 //! If Discord no longer knows the session (the window passed), it answers
 //! with an invalid session and the shard identifies as usual.
 //!
+//! [`lease`] keeps a process's shard session leases renewed, so that two
+//! processes never run the same shard at once.
+//!
 //! [`generation`] holds the process side of resharding a bot whose shards
 //! run in several processes: they agree on a new shard generation through
 //! their shared store.
@@ -42,6 +45,7 @@ use crate::pipeline::watermark::Watermark;
 use crate::shard::session::ShardId;
 
 pub mod generation;
+pub mod lease;
 
 /// How old a saved session may be and still be resumed: 2 minutes.
 ///

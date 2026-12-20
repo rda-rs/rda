@@ -51,11 +51,12 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda_base::time::{Clock, Mono};
+use rda_base::time::Clock;
 use rda_cache::Cache;
 use rda_gateway::persist::generation::{
     GENERATION_EPOCHS, GenerationStep, GenerationSteps, GenerationWatch, ReadyWatch, report_ready,
 };
+use rda_gateway::persist::lease;
 use rda_gateway::persist::{DEFAULT_MAX_SESSION_AGE, SessionPark, StoredSession, resume_from};
 use rda_gateway::pipeline::lost_guilds::LostGuildCreates;
 use rda_gateway::shard::close::FatalReason;
@@ -681,10 +682,8 @@ impl Leasing {
             let leases = ShardLeases::start(sessions.clone(), SESSION_LEASE, Arc::clone(&clock));
             let mut slots = Vec::new();
             for shard in shards.start..shards.end {
-                let leased = tokio::select! {
-                    leased = lease(&sessions, shard, &owner, &*clock) => Some(leased),
-                    () = stop.cancelled() => None,
-                };
+                let leased =
+                    lease::acquire(&sessions, shard, &owner, SESSION_LEASE, &*clock, &stop).await;
                 let Some((lease, asked)) = leased else {
                     leases.release().await;
                     return None;
@@ -1022,36 +1021,6 @@ async fn forward_commands(
         }
     };
     commands::run(reader, handles, routes, clock, stats, cancel).await;
-}
-
-/// Takes the session lease of shard `number`, waiting while another
-/// process holds it and retrying while Redis fails; returns it with the
-/// time it was asked for, from when it surely lasts its TTL.
-async fn lease(
-    sessions: &SessionStore,
-    number: u32,
-    owner: &str,
-    clock: &dyn Clock,
-) -> (Lease, Mono) {
-    let mut warned = false;
-    loop {
-        let asked = clock.mono();
-        match sessions.acquire(number, owner, SESSION_LEASE).await {
-            Ok(Some(lease)) => return (lease, asked),
-            Ok(None) if !warned => {
-                tracing::warn!(
-                    shard = number,
-                    "another process runs this shard; waiting for its lease"
-                );
-                warned = true;
-            }
-            Ok(None) => {}
-            Err(error) => {
-                tracing::warn!(%error, shard = number, "cannot take the shard's lease; retrying")
-            }
-        }
-        clock.sleep(Duration::from_secs(1)).await;
-    }
 }
 
 /// The saved session of `shard`, if it can be resumed; its cache snapshot
