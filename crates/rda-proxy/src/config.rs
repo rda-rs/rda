@@ -168,7 +168,7 @@ pub(crate) struct RestConfig {
     /// (in the Redis of [`shared`](Self::shared)): what to do while Redis
     /// cannot be reached.
     pub(crate) cluster: Option<Unavailable>,
-    /// Span export, if configured.
+    /// Span and metric export, if configured.
     pub(crate) otlp: Option<crate::telemetry::Otlp>,
 }
 

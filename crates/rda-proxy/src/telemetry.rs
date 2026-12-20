@@ -1,29 +1,38 @@
-//! Logs and span export of the proxy binaries.
+//! Logs, span export and metric export of the proxy binaries.
 //!
 //! Logs go to standard error, filtered by `RUST_LOG`. With
 //! `--otlp-endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`; feature
-//! `otel-033`, on by default) the proxy's spans also go to an
-//! OpenTelemetry collector over OTLP/HTTP: the `gateway.receive` span that
+//! `otel-033`, on by default) the proxy's spans and metrics also go to an
+//! OpenTelemetry collector over OTLP/HTTP.
+//!
+//! The metrics are the ones served on `/metrics`, under the same names
+//! and labels: the proxy's registry forwards every value to the meter of
+//! [`Logs::metrics_sink`]. They are sent every 60 seconds
+//! (`OTEL_METRIC_EXPORT_INTERVAL` in milliseconds changes it) and once
+//! more on shutdown.
+//!
+//! The spans are the `gateway.receive` span that
 //! starts the trace of every event `rda-proxy gateway` publishes, and the
 //! `proxy.request` span of every request `rda-proxy rest` forwards, below
 //! the client's `rest.request` span. Their IDs are the ones carried on in
 //! the `traceparent` of the envelope and logged, so a worker's spans hang
 //! below a parent the collector actually receives.
 
+use rda_base::metrics::MetricsSink;
 use rda_base::trace::TraceContext;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::{EnvFilter, Layer as _, Registry};
 
 use crate::config::ConfigError;
 
-/// The option that turns span export on: flag, environment variable,
+/// The option that turns span and metric export on: flag, environment variable,
 /// help text. Part of the options of both commands.
 pub(crate) const OTLP_OPTION: (&str, &str, &str) = (
     "--otlp-endpoint",
     "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "OpenTelemetry collector base URL to export spans to over OTLP/HTTP, such as \
-     http://localhost:4318; also reads OTEL_SERVICE_NAME, OTEL_TRACES_SAMPLER and \
-     OTEL_TRACES_SAMPLER_ARG",
+    "OpenTelemetry collector base URL to export spans and metrics to over OTLP/HTTP, \
+     such as http://localhost:4318; also reads OTEL_SERVICE_NAME, OTEL_TRACES_SAMPLER, \
+     OTEL_TRACES_SAMPLER_ARG and OTEL_METRIC_EXPORT_INTERVAL",
 );
 
 /// The log filter when `RUST_LOG` sets none. h2 and hyper traces can
@@ -35,16 +44,16 @@ const DEFAULT_LOG_FILTER: &str = "info,hyper=warn,h2=warn,reqwest=warn,rustls=wa
 #[cfg(feature = "otel-033")]
 const TRACE_FILTER: &str = "warn,rda_proxy=info";
 
-/// The span export settings of one command.
+/// The span and metric export settings of one command.
 #[cfg(feature = "otel-033")]
 pub(crate) type Otlp = rda_http::otlp::OtlpConfig;
 
-/// Without the `otel-033` feature there are no span export settings.
+/// Without the `otel-033` feature there are no export settings.
 #[cfg(not(feature = "otel-033"))]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Otlp {}
 
-/// The span export settings from `--otlp-endpoint` and the standard
+/// The span and metric export settings from `--otlp-endpoint` and the standard
 /// OpenTelemetry variables in `env`; `None` without an endpoint.
 /// `service` is the `service.name` when `OTEL_SERVICE_NAME` sets none.
 ///
@@ -66,9 +75,7 @@ pub(crate) fn load(
     let service = set("OTEL_SERVICE_NAME").unwrap_or_else(|| service.to_owned());
     let mut otlp = Otlp::new(endpoint.trim())
         .service_name(service.trim())
-        .resource_attribute("service.version", env!("CARGO_PKG_VERSION"))
-        // The proxy's counters are served on its metrics port.
-        .metrics(false);
+        .resource_attribute("service.version", env!("CARGO_PKG_VERSION"));
     if let Some(name) = set("OTEL_TRACES_SAMPLER") {
         let argument = env("OTEL_TRACES_SAMPLER_ARG");
         let sampler = Sampler::parse(&name, argument.as_deref())
@@ -87,24 +94,42 @@ pub(crate) fn load(
 ) -> Result<Option<Otlp>, ConfigError> {
     match value(OTLP_OPTION.0) {
         Some((source, _)) => Err(ConfigError::Invalid(format!(
-            "`{source}` needs span export, which this rda-proxy was built without; build it \
+            "`{source}` needs OTLP export, which this rda-proxy was built without; build it \
              with the `otel-033` feature or unset `{source}`"
         ))),
         None => Ok(None),
     }
 }
 
-/// The installed logging; [`finish`](Self::finish) sends the spans that
-/// are left.
+/// The installed logging; [`finish`](Self::finish) sends the spans and
+/// metric values that are left.
 pub(crate) struct Logs {
     #[cfg(feature = "otel-033")]
     pipeline: Option<rda_http::otlp::OtlpPipeline>,
 }
 
+/// The instrumentation scope of the proxy's exported metrics and spans.
+#[cfg(feature = "otel-033")]
+const SCOPE: &str = "rda-proxy";
+
 impl Logs {
-    /// Exports the spans that are left and stops the export; blocks until
-    /// the collector answered or the export timed out. Call it after the
-    /// runtime stopped.
+    /// The sink that records into the OTLP export's meter, for the
+    /// proxy's registry to forward to; `None` without metric export.
+    pub(crate) fn metrics_sink(&self) -> Option<std::sync::Arc<dyn MetricsSink>> {
+        #[cfg(feature = "otel-033")]
+        {
+            let meter = self.pipeline.as_ref()?.meter(SCOPE)?;
+            Some(std::sync::Arc::new(rda_base::metrics::OtelMeterSink::new(
+                meter,
+            )))
+        }
+        #[cfg(not(feature = "otel-033"))]
+        None
+    }
+
+    /// Exports the spans and metric values that are left and stops the
+    /// export; blocks until the collector answered or the export timed
+    /// out. Call it after the runtime stopped.
     pub(crate) fn finish(self) {
         #[cfg(feature = "otel-033")]
         if let Some(pipeline) = self.pipeline {
@@ -113,10 +138,10 @@ impl Logs {
     }
 }
 
-/// Installs the process-wide log subscriber, with span export when `otlp`
-/// is set. Only `main` calls it, once.
+/// Installs the process-wide log subscriber, with span and metric export
+/// when `otlp` is set. Only `main` calls it, once.
 ///
-/// Also returns why span export could not be set up (an endpoint that is
+/// Also returns why the export could not be set up (an endpoint that is
 /// not a URL), if it could not; the logs are installed anyway, without
 /// export, so the reason can be logged.
 pub(crate) fn init(otlp: Option<&Otlp>) -> (Logs, Option<String>) {
@@ -154,7 +179,7 @@ fn span_layer(
 ) -> Option<Box<dyn tracing_subscriber::Layer<Registry> + Send + Sync>> {
     Some(
         pipeline
-            .layer::<Registry>("rda-proxy")?
+            .layer::<Registry>(SCOPE)?
             .with_filter(EnvFilter::new(TRACE_FILTER))
             .boxed(),
     )
@@ -268,7 +293,6 @@ pub(crate) mod tests {
         let base = || {
             Otlp::new("http://collector:4318")
                 .resource_attribute("service.version", env!("CARGO_PKG_VERSION"))
-                .metrics(false)
         };
         assert_eq!(
             settings(&[(OTLP_OPTION.1, "http://collector:4318")]).unwrap(),
@@ -295,6 +319,35 @@ pub(crate) mod tests {
         .unwrap_err();
         assert!(matches!(error, ConfigError::Invalid(_)));
         assert!(error.to_string().contains("OTEL_TRACES_SAMPLER"), "{error}");
+    }
+
+    #[test]
+    fn the_counters_are_exported_under_their_served_names() {
+        use rda_http::otlp::OtlpPipeline;
+        use rda_http::proxy::ProxyRefusal;
+
+        let (endpoint, received) = collector();
+        let pipeline = OtlpPipeline::start(&Otlp::new(endpoint).traces(false)).unwrap();
+        let logs = Logs {
+            pipeline: Some(pipeline),
+        };
+        let metrics = crate::metrics::Metrics::new(logs.metrics_sink());
+        metrics.refusal(ProxyRefusal::Auth);
+        // Shutting down sends the values left.
+        logs.finish();
+        let (line, body) = received
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        assert!(line.starts_with("POST /v1/metrics "), "{line}");
+        assert!(contains(&body, b"rda_proxy_refusals_total"));
+        assert!(contains(&body, b"rda_proxy_upstream_errors_total"));
+        assert!(contains(&body, b"auth"));
+
+        let spans_only = OtlpPipeline::start(&Otlp::new("http://127.0.0.1:9").metrics(false));
+        let logs = Logs {
+            pipeline: Some(spans_only.unwrap()),
+        };
+        assert!(logs.metrics_sink().is_none());
     }
 
     #[test]

@@ -40,12 +40,14 @@ mod tests;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use rda_base::metrics::{MetricsSink, Registry};
 use rda_http::transport::{ReqwestTransport, TransportConfig};
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 use tokio::net::TcpListener;
 
 use crate::config::{ConfigError, OPTIONS, RestConfig, Sources};
 use crate::forward::Proxy;
+use crate::metrics::Metrics;
 use crate::server::Management;
 use rda_redis::{RedisSharedCounters, RedisStore};
 
@@ -206,8 +208,8 @@ fn rest_usage() -> String {
     }
     text.push_str(
         "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.\n\
-         With --otlp-endpoint, spans also go to that OpenTelemetry collector, as service\n\
-         OTEL_SERVICE_NAME (default `rda-proxy-rest`).",
+         With --otlp-endpoint, spans and metrics also go to that OpenTelemetry collector,\n\
+         as service OTEL_SERVICE_NAME (default `rda-proxy-rest`).",
     );
     text
 }
@@ -227,8 +229,8 @@ fn gateway_usage() -> String {
     }
     text.push_str(
         "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.\n\
-         With --otlp-endpoint, spans also go to that OpenTelemetry collector, as service\n\
-         OTEL_SERVICE_NAME (default `rda-proxy-gateway`).\n\n\
+         With --otlp-endpoint, spans and metrics also go to that OpenTelemetry collector,\n\
+         as service OTEL_SERVICE_NAME (default `rda-proxy-gateway`).\n\n\
          Exit codes: 0 after a clean shutdown, 1 when it failed, 2 for a wrong command line,\n\
          75 when the daily session start limit does not allow the shards to start before it\n\
          resets (start again later), 78 for a wrong setting.",
@@ -257,7 +259,12 @@ fn gateway(args: &[String]) -> u8 {
     };
     let code = runtime.block_on(async {
         let clock = Arc::new(RealClock::new());
-        let stats = Arc::new(gateway::GatewayStats::default());
+        // With OTLP export, every value served on /metrics is exported too.
+        let registry = match logs.metrics_sink() {
+            Some(sink) => Registry::new().with_forward(sink),
+            None => Registry::new(),
+        };
+        let stats = Arc::new(gateway::GatewayStats::new(Arc::new(registry)));
         let management = match TcpListener::bind(config.metrics_listen).await {
             Ok(listener) => listener,
             Err(error) => {
@@ -319,7 +326,8 @@ fn gateway(args: &[String]) -> u8 {
             }
         }
     });
-    // The spans of the last events, before the process ends.
+    // The spans and metric values of the last events, before the process
+    // ends.
     logs.finish();
     code
 }
@@ -347,9 +355,9 @@ fn load_gateway_config(args: &[String]) -> Result<gateway::GatewayConfig, u8> {
     })
 }
 
-/// Sends logs to standard error, filtered by `RUST_LOG`, and spans to
-/// the collector of `otlp`, if set; `None` (after logging why) when span
-/// export cannot be set up.
+/// Sends logs to standard error, filtered by `RUST_LOG`, and spans and
+/// metrics to the collector of `otlp`, if set; `None` (after logging why)
+/// when the export cannot be set up.
 fn init_logs(otlp: Option<&telemetry::Otlp>) -> Option<telemetry::Logs> {
     let (logs, failed) = telemetry::init(otlp);
     match failed {
@@ -397,13 +405,15 @@ fn rest(args: &[String]) -> u8 {
             return EXIT_FAILED;
         }
     };
-    let code = runtime.block_on(run(config));
+    let code = runtime.block_on(run(config, logs.metrics_sink()));
+    // The spans and metric values of the last requests.
     logs.finish();
     code
 }
 
-/// Serves until a shutdown signal, then drains.
-async fn run(config: RestConfig) -> u8 {
+/// Serves until a shutdown signal, then drains. The proxy's counters are
+/// forwarded to `metrics`, if set (the OTLP export).
+async fn run(config: RestConfig, metrics: Option<Arc<dyn MetricsSink>>) -> u8 {
     let transport = match ReqwestTransport::new(&TransportConfig::default()) {
         Ok(transport) => Arc::new(transport),
         Err(error) => {
@@ -434,6 +444,7 @@ async fn run(config: RestConfig) -> u8 {
         &limiters,
         clock.clone(),
     );
+    let proxy = proxy.with_metrics(Metrics::new(metrics));
     let proxy = match &config.shared {
         Some(shared) => match RedisStore::builder(&shared.url)
             .prefix(&shared.prefix)

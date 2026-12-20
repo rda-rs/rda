@@ -19,6 +19,12 @@ All crates in the workspace share one version and one changelog.
   `PROXY_GATEWAY_COMMANDS_TOTAL`, `PROXY_GATEWAY_SHARDS` and
   `PROXY_GATEWAY_SHARDS_CONNECTED`, with the names, labels and help texts
   the proxies already served.
+- Metric export from `rda-proxy rest` and `rda-proxy gateway`: with
+  `--otlp-endpoint` the proxies also send everything they serve on
+  `/metrics` to the collector, under the same names and labels, every
+  60 seconds (`OTEL_METRIC_EXPORT_INTERVAL`) and once more on shutdown.
+- `rda_http::otlp::OtlpPipeline::meter`: a meter of the pipeline's meter
+  provider, for `rda_base::metrics::OtelMeterSink`.
 - Span export from `rda-proxy rest` and `rda-proxy gateway`:
   `--otlp-endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`), named by
   `OTEL_SERVICE_NAME` (default `rda-proxy-rest` / `rda-proxy-gateway`).

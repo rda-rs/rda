@@ -321,7 +321,7 @@ pub(crate) struct GatewayConfig {
     /// How long after publishing an interaction no worker has read is
     /// deferred by the proxy; `None` when it never is.
     pub(crate) auto_defer_after: Option<Duration>,
-    /// Span export, if configured.
+    /// Span and metric export, if configured.
     pub(crate) otlp: Option<crate::telemetry::Otlp>,
 }
 

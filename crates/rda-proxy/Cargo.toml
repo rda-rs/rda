@@ -17,9 +17,10 @@ path = "src/main.rs"
 
 [features]
 default = ["otel-033"]
-# Span export to an OpenTelemetry collector over OTLP/HTTP
-# (`--otlp-endpoint`), with OpenTelemetry 0.33 through rda-http's `otlp`.
-otel-033 = ["rda-http/otel-033"]
+# Span and metric export to an OpenTelemetry collector over OTLP/HTTP
+# (`--otlp-endpoint`), with OpenTelemetry 0.33 through rda-http's `otlp`
+# and rda-base's `OtelMeterSink`.
+otel-033 = ["rda-http/otel-033", "rda-base/otel-033"]
 
 [dependencies]
 rda-base = { workspace = true }
