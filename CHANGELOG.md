@@ -4336,6 +4336,12 @@ All crates in the workspace share one version and one changelog.
   parsed again, and `CommandSpec::normalized` builds the normalized
   form directly, which also speeds up command sync. The reported
   differences are unchanged.
+- Parsing gateway events and responses allocates less: lists are
+  sized to fit instead of growing from four elements, strings of
+  buffered union fields are moved instead of copied, and the processing
+  stage no longer slices the frame for known events. A rich 2.8 KB
+  `MESSAGE_CREATE` takes 24 allocations instead of 31 and 17 KB
+  instead of 21 KB.
 - `Error::reference` inside an event or interaction handler is now the
   trace's correlation ID, the first six hex digits of the trace ID the
   handler's span records as `trace_id`, so the reference shown to a user

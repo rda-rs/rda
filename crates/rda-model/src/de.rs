@@ -506,6 +506,96 @@ fn capacity<T>(hint: Option<usize>) -> usize {
     hint.unwrap_or(0).min(cap)
 }
 
+/// How many elements of a list without a size hint [`collect`] keeps on
+/// the stack before it allocates.
+const BUFFERED_ELEMENTS: usize = 8;
+
+/// The largest element, in bytes, [`collect`] buffers on the stack; larger
+/// ones would make the parser's stack frames large.
+const MAX_BUFFERED_ELEMENT_BYTES: usize = 128;
+
+/// Collects the elements `next` yields into a `Vec`, reserving the
+/// backend's size `hint` when it gives one.
+///
+/// `serde_json` gives no hint, and a `Vec` grown one element at a time
+/// allocates at 4, 8 and 16 elements (room for 4 even for a single
+/// element). Small elements are therefore first buffered on the stack: a
+/// list of up to [`BUFFERED_ELEMENTS`] gets one allocation of exactly its
+/// length (none when it is empty), a longer one continues in a `Vec` with
+/// room for twice as many. Of larger elements only the first is held
+/// back, so the most common lists of them, with one element, take room
+/// for one.
+///
+/// # Errors
+///
+/// The first error of `next`.
+pub(crate) fn collect<T, E>(
+    hint: Option<usize>,
+    mut next: impl FnMut() -> Result<Option<T>, E>,
+) -> Result<Vec<T>, E> {
+    if hint.is_none() {
+        return if std::mem::size_of::<T>() <= MAX_BUFFERED_ELEMENT_BYTES {
+            collect_buffered(next)
+        } else {
+            collect_after_first(next)
+        };
+    }
+    let mut items = Vec::with_capacity(capacity::<T>(hint));
+    while let Some(item) = next()? {
+        items.push(item);
+    }
+    Ok(items)
+}
+
+/// The first `count` buffered elements, in a `Vec` of exactly that
+/// capacity.
+fn exactly<T>(count: usize, buffer: [Option<T>; BUFFERED_ELEMENTS]) -> Vec<T> {
+    let mut items = Vec::with_capacity(count);
+    items.extend(buffer.into_iter().flatten());
+    items
+}
+
+/// [`collect`] for large elements without a size hint.
+#[inline(never)]
+fn collect_after_first<T, E>(mut next: impl FnMut() -> Result<Option<T>, E>) -> Result<Vec<T>, E> {
+    let Some(first) = next()? else {
+        return Ok(Vec::new());
+    };
+    let Some(second) = next()? else {
+        return Ok(vec![first]);
+    };
+    let mut items = Vec::with_capacity(4);
+    items.push(first);
+    items.push(second);
+    while let Some(item) = next()? {
+        items.push(item);
+    }
+    Ok(items)
+}
+
+/// [`collect`] for small elements without a size hint. Not inlined, so
+/// only lists that use it pay for the buffer on the stack.
+#[inline(never)]
+fn collect_buffered<T, E>(mut next: impl FnMut() -> Result<Option<T>, E>) -> Result<Vec<T>, E> {
+    let mut buffer: [Option<T>; BUFFERED_ELEMENTS] = std::array::from_fn(|_| None);
+    for (count, slot) in buffer.iter_mut().enumerate() {
+        match next()? {
+            Some(item) => *slot = Some(item),
+            None => return Ok(exactly(count, buffer)),
+        }
+    }
+    let Some(more) = next()? else {
+        return Ok(exactly(BUFFERED_ELEMENTS, buffer));
+    };
+    let mut items = Vec::with_capacity(2 * BUFFERED_ELEMENTS);
+    items.extend(buffer.into_iter().flatten());
+    items.push(more);
+    while let Some(item) = next()? {
+        items.push(item);
+    }
+    Ok(items)
+}
+
 impl<'de, T: Decode<'de>> Decode<'de> for Vec<T> {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -524,11 +614,8 @@ impl<'de, T: Decode<'de>> Decode<'de> for Vec<T> {
                 self,
                 mut seq: A,
             ) -> Result<Vec<T>, A::Error> {
-                let mut items = Vec::with_capacity(capacity::<T>(seq.size_hint()));
-                while let Some(item) = seq.next_element_seed(In::<T>::new(self.0))? {
-                    items.push(item);
-                }
-                Ok(items)
+                let cx = self.0;
+                collect(seq.size_hint(), || seq.next_element_seed(In::<T>::new(cx)))
             }
         }
 
@@ -661,4 +748,69 @@ where
     raw.map(|raw| T::decode(raw, cx))
         .transpose()
         .map_err(E::custom)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Collects `count` elements of `T` built by `make` without a size
+    /// hint, failing at element `fail_at` when given.
+    fn collected<T>(
+        count: usize,
+        fail_at: Option<usize>,
+        make: impl Fn(usize) -> T,
+    ) -> Result<Vec<T>, usize> {
+        let mut index = 0;
+        collect(None, || {
+            let current = index;
+            index += 1;
+            if fail_at == Some(current) {
+                return Err(current);
+            }
+            Ok((current < count).then(|| make(current)))
+        })
+    }
+
+    #[test]
+    fn lists_without_a_hint_are_collected_in_order_and_sized_to_fit() {
+        for count in [0, 1, 2, 7, 8, 9, 16, 17, 40] {
+            let small = collected(count, None, |index| index as u64).unwrap();
+            assert_eq!(small, (0..count as u64).collect::<Vec<_>>());
+            if count <= BUFFERED_ELEMENTS {
+                assert_eq!(small.capacity(), count, "{count}");
+            }
+            let large = collected(count, None, |index| [index as u8; 200]).unwrap();
+            assert_eq!(large.len(), count);
+            assert!(
+                large
+                    .iter()
+                    .enumerate()
+                    .all(|(index, item)| item[0] == index as u8)
+            );
+            if count <= 1 {
+                assert_eq!(large.capacity(), count, "{count}");
+            }
+        }
+    }
+
+    #[test]
+    fn collecting_stops_at_the_first_error() {
+        for fail_at in [0, 1, 5, 8, 9, 20] {
+            assert_eq!(collected(30, Some(fail_at), |index| index), Err(fail_at));
+            assert_eq!(collected(30, Some(fail_at), |_| [0_u8; 200]), Err(fail_at));
+        }
+    }
+
+    #[test]
+    fn hinted_lists_reserve_the_capped_hint() {
+        let mut left = 3;
+        let items = collect::<u8, ()>(Some(3), || {
+            left -= 1;
+            Ok((left >= 0).then_some(1))
+        })
+        .unwrap();
+        assert_eq!(items, [1, 1, 1]);
+        assert_eq!(capacity::<u8>(Some(usize::MAX)), 64 * 1024);
+    }
 }

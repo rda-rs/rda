@@ -19,6 +19,12 @@ impl<'de> de::Deserializer<'de> for RawValue {
             Self::Int(value) => visitor.visit_i64(value),
             Self::UInt(value) => visitor.visit_u64(value),
             Self::Float(value) => visitor.visit_f64(value),
+            // A heap-allocated string is handed over, so a visitor that
+            // keeps it (such as `Str`'s) takes the buffer instead of
+            // copying it.
+            Self::String(value) if value.is_heap_allocated() => {
+                visitor.visit_string(value.into_string())
+            }
             Self::String(value) => visitor.visit_str(&value),
             Self::Array(items) => {
                 let mut access = Seq(items.into_iter());
@@ -124,5 +130,26 @@ impl<'de> MapAccess<'de> for Map {
 
     fn size_hint(&self) -> Option<usize> {
         Some(self.entries.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_core::Deserialize;
+
+    use super::*;
+
+    #[test]
+    fn strings_are_handed_over_whatever_their_length() {
+        let long = "a string that is longer than twenty-four bytes";
+        let raw: RawValue =
+            serde_json::from_str(&format!(r#"["{long}", "short", "{long}", "x"]"#)).unwrap();
+        let parsed = <(Str, Str, String, String)>::deserialize(raw).unwrap();
+        assert_eq!(
+            parsed,
+            (long.into(), "short".into(), long.to_owned(), "x".to_owned())
+        );
+        let error = <(u8,)>::deserialize(RawValue::String(long.into())).unwrap_err();
+        assert!(!error.to_string().is_empty());
     }
 }
