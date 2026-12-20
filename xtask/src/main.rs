@@ -8,7 +8,7 @@
 //! |---|---|
 //! | `check-layers` | Verifies the crate dependency rules (see `layers.rs`) and the layer order inside `rda-model` (see `model_layers.rs`) |
 //! | `publish-check` | Verifies that the published crates are ready for `cargo publish` and prints the publish order (see `publish.rs`); no network access |
-//! | `bench-gate` | Runs the instruction-count benchmarks under Valgrind and fails on a regression against `benches/micro/baseline.json`; `--update` rewrites the baseline (see `bench_gate.rs`; Linux only) |
+//! | `bench-gate` | Runs the instruction-count benchmarks under Valgrind and the allocation benchmarks, and fails on a regression against `benches/micro/baseline.json`; `--update` rewrites the baseline (see `bench_gate.rs`; Linux only) |
 
 // A command-line tool reports its results on the terminal.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
@@ -30,8 +30,8 @@ usage: cargo xtask <task>
 tasks:
   check-layers   verify the crate dependency rules and the rda-model layer order
   publish-check  verify the published crates' manifests and print the publish order
-  bench-gate     run the instruction-count benchmarks (Linux, Valgrind) and compare
-                 them with benches/micro/baseline.json; `--update` rewrites it";
+  bench-gate     run the instruction-count (Linux, Valgrind) and allocation benchmarks
+                 and compare them with benches/micro/baseline.json; `--update` rewrites it";
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);

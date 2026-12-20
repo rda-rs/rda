@@ -10,9 +10,10 @@
 //!   file, Redis or Postgres): throughput, latency, heap per job and
 //!   exactly-once completion.
 //!
-//! The instruction-count benchmarks `micro-gateway` and `micro-cache`
-//! (`benches/micro/`) are separate bench targets run under Valgrind; the
-//! payloads they use are checked by this crate's tests.
+//! The instruction-count benchmarks `micro-gateway`, `micro-cache` and
+//! `micro-http` (`benches/micro/`) are separate bench targets run under
+//! Valgrind, and `micro-alloc` counts allocations with [`measure::heap`];
+//! the payloads they use are checked by this crate's tests.
 //!
 //! Run them with the `rda-bench` binary (`cargo run --release -p
 //! rda-bench -- help`); `benches/README.md` explains the method and lists

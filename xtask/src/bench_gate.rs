@@ -1,6 +1,6 @@
-//! `bench-gate`: the instruction-count regression gate.
+//! `bench-gate`: the instruction-count and allocation regression gate.
 //!
-//! Runs the `micro-gateway` and `micro-cache` benchmarks of `rda-bench`
+//! Runs the instruction-count benchmarks of `rda-bench` ([`BENCHES`])
 //! under Valgrind's Callgrind (through gungraun), reads the instruction
 //! count (`Ir`) of every benchmark from gungraun's JSON output and compares
 //! it with the committed baseline, `benches/micro/baseline.json`. A
@@ -9,6 +9,11 @@
 //! the gate, and so does a benchmark that was added or removed without
 //! updating the baseline. Improvements beyond the
 //! tolerance pass with a note to update the baseline, so it stays tight.
+//!
+//! It then runs `micro-alloc` ([`ALLOC_BENCH`], no Valgrind), which counts
+//! the heap allocations of the receive path with a counting allocator.
+//! Those counts are exact, so any additional allocation fails the gate; the
+//! allocated bytes fail beyond the same percentage tolerance.
 //!
 //! Instruction counts are deterministic for a given binary up to the
 //! randomly seeded hash maps (the cache benchmarks vary by up to about 50
@@ -43,11 +48,26 @@ pub(crate) const TOLERANCE_PERCENT: f64 = 3.0;
 /// benchmarks (a few thousand instructions).
 pub(crate) const NOISE_FLOOR_INSTRUCTIONS: u64 = 100;
 
-/// The benchmark targets the gate runs.
-const BENCHES: [&str; 2] = ["micro-gateway", "micro-cache"];
+/// The instruction-count benchmark targets the gate runs.
+const BENCHES: [&str; 3] = ["micro-gateway", "micro-cache", "micro-http"];
+
+/// The allocation benchmark target the gate runs.
+const ALLOC_BENCH: &str = "micro-alloc";
 
 /// Instruction counts by benchmark name (`<module path>::<id>`).
 pub(crate) type Counts = BTreeMap<String, u64>;
+
+/// The heap use of one allocation benchmark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Allocated {
+    /// How many allocations it made.
+    pub(crate) count: u64,
+    /// Their bytes together.
+    pub(crate) bytes: u64,
+}
+
+/// Allocation counts by benchmark name (`micro_alloc::<group>::<id>`).
+pub(crate) type Allocations = BTreeMap<String, Allocated>;
 
 /// A baseline file: counts and where they were measured.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +80,8 @@ pub(crate) struct Baseline {
     pub(crate) environment: BTreeMap<String, String>,
     /// The instruction count of every benchmark.
     pub(crate) instructions: Counts,
+    /// The heap use of every allocation benchmark.
+    pub(crate) allocations: Allocations,
 }
 
 impl Baseline {
@@ -90,29 +112,90 @@ impl Baseline {
                     .ok_or_else(|| format!("the baseline count of `{name}` is not a number"))
             })
             .collect::<Result<_, _>>()?;
+        // Older baselines have no allocation counts: every allocation
+        // benchmark then shows up as missing from the baseline.
+        let allocations = match value.get("allocations") {
+            None => Allocations::new(),
+            Some(section) => section
+                .as_object()
+                .ok_or("the baseline's `allocations` is not an object")?
+                .iter()
+                .map(|(name, entry)| {
+                    allocated(entry)
+                        .map(|counts| (name.clone(), counts))
+                        .ok_or_else(|| {
+                            format!("the baseline allocations of `{name}` need `count` and `bytes`")
+                        })
+                })
+                .collect::<Result<_, _>>()?,
+        };
         Ok(Self {
             tolerance_percent,
             noise_floor_instructions,
             environment,
             instructions,
+            allocations,
         })
     }
 
     /// The baseline as pretty JSON with sorted keys, ending in a newline.
     pub(crate) fn to_json(&self) -> String {
+        let allocations: BTreeMap<&String, Value> = self
+            .allocations
+            .iter()
+            .map(|(name, used)| (name, json!({"count": used.count, "bytes": used.bytes})))
+            .collect();
         let value = json!({
-            "about": "Instruction counts (Callgrind `Ir`) of the micro-gateway and \
-                      micro-cache benchmarks. Checked by `cargo xtask bench-gate`; \
+            "about": "Instruction counts (Callgrind `Ir`) of the micro-gateway, \
+                      micro-cache and micro-http benchmarks, and heap allocations of \
+                      the micro-alloc benchmarks. Checked by `cargo xtask bench-gate`; \
                       rewritten by `cargo xtask bench-gate --update`.",
             "tolerance_percent": self.tolerance_percent,
             "noise_floor_instructions": self.noise_floor_instructions,
             "environment": self.environment,
             "instructions": self.instructions,
+            "allocations": allocations,
         });
         let mut text = serde_json::to_string_pretty(&value).unwrap_or_default();
         text.push('\n');
         text
     }
+}
+
+/// Reads `count` and `bytes` from a JSON object.
+fn allocated(entry: &Value) -> Option<Allocated> {
+    Some(Allocated {
+        count: entry["count"].as_u64()?,
+        bytes: entry["bytes"].as_u64()?,
+    })
+}
+
+/// Reads the output of `micro-alloc`: one JSON object per line and
+/// benchmark, with `name`, `allocations` and `bytes`.
+pub(crate) fn parse_alloc_output(output: &str) -> Result<Allocations, String> {
+    let mut allocations = Allocations::new();
+    for line in output.lines().filter(|line| line.starts_with('{')) {
+        let entry: Value = serde_json::from_str(line)
+            .map_err(|e| format!("micro-alloc printed a line that is not JSON: {e}"))?;
+        let name = entry["name"]
+            .as_str()
+            .ok_or("an allocation benchmark has no `name`")?;
+        let used = Allocated {
+            count: entry["allocations"]
+                .as_u64()
+                .ok_or_else(|| format!("`{name}` has no allocation count"))?,
+            bytes: entry["bytes"]
+                .as_u64()
+                .ok_or_else(|| format!("`{name}` has no byte count"))?,
+        };
+        if allocations.insert(name.to_owned(), used).is_some() {
+            return Err(format!("`{name}` was reported twice"));
+        }
+    }
+    if allocations.is_empty() {
+        return Err("micro-alloc reported no benchmarks".to_owned());
+    }
+    Ok(allocations)
 }
 
 /// Reads the instruction counts from gungraun's `--output-format=json`
@@ -200,6 +283,61 @@ pub(crate) fn compare(baseline: &Baseline, current: &Counts) -> Comparison {
     comparison
 }
 
+/// Compares the allocation benchmarks of `current` with `baseline` and adds
+/// the result to `comparison`: one more allocation than the baseline fails,
+/// and so do bytes beyond the tolerance; a missing benchmark on either side
+/// fails as for instruction counts. Fewer allocations, or bytes below the
+/// tolerance, count as improved.
+pub(crate) fn compare_allocations(
+    baseline: &Baseline,
+    current: &Allocations,
+    comparison: &mut Comparison,
+) {
+    let tolerance = baseline.tolerance_percent;
+    for (name, old) in &baseline.allocations {
+        let Some(new) = current.get(name) else {
+            comparison.violations.push(format!(
+                "`{name}` is in the baseline but was not run; if it was removed or \
+                 renamed, run `cargo xtask bench-gate --update`"
+            ));
+            continue;
+        };
+        let bytes_change = percent_change(old.bytes, new.bytes);
+        let mut verdict = "ok";
+        if new.count > old.count {
+            comparison.violations.push(format!(
+                "`{name}` allocates more often: {} -> {} allocations",
+                old.count, new.count
+            ));
+            verdict = "REGRESSED";
+        }
+        if bytes_change > tolerance {
+            comparison.violations.push(format!(
+                "`{name}` allocates {bytes_change:+.2}% more bytes ({} -> {}, tolerance \
+                 {tolerance}%)",
+                old.bytes, new.bytes
+            ));
+            verdict = "REGRESSED";
+        }
+        if verdict == "ok" && (new.count < old.count || bytes_change < -tolerance) {
+            comparison.improved += 1;
+            verdict = "improved";
+        }
+        comparison.lines.push(format!(
+            "{verdict:>9}  {:>5} -> {:>5} allocations, {:>8} -> {:>8} bytes  {name}",
+            old.count, new.count, old.bytes, new.bytes
+        ));
+    }
+    for name in current.keys() {
+        if !baseline.allocations.contains_key(name) {
+            comparison.violations.push(format!(
+                "`{name}` is not in the baseline; run `cargo xtask bench-gate --update` \
+                 and commit the baseline"
+            ));
+        }
+    }
+}
+
 /// The change from `old` to `new` in percent (an `old` of zero counts any
 /// increase as 100%).
 fn percent_change(old: u64, new: u64) -> f64 {
@@ -246,17 +384,24 @@ fn environment() -> BTreeMap<String, String> {
     ])
 }
 
-/// Runs the benchmarks and returns gungraun's JSON output.
-fn run_benches(cargo: &str, root: &Path) -> Result<String, String> {
+/// Runs the bench targets `benches` (with `args` for them) and returns
+/// their standard output.
+fn run_benches(
+    cargo: &str,
+    root: &Path,
+    benches: &[&str],
+    args: &[&str],
+) -> Result<String, String> {
     let mut command = Command::new(cargo);
     command
         .current_dir(root)
         .args(["bench", "--package", "rda-bench"]);
-    for bench in BENCHES {
+    for bench in benches {
         command.args(["--bench", bench]);
     }
     let output = command
-        .args(["--", "--output-format=json"])
+        .arg("--")
+        .args(args)
         .stderr(Stdio::inherit())
         .output()
         .map_err(|e| format!("failed to run `cargo bench`: {e}"))?;
@@ -276,12 +421,19 @@ pub(crate) fn run(cargo: &str, root: &Path, update: bool) -> Result<Vec<String>,
     if !cfg!(target_os = "linux") {
         return Err("the bench gate runs on Linux only (Valgrind); on Windows, use WSL".to_owned());
     }
-    let counts = parse_runner_output(&run_benches(cargo, root)?)?;
+    let counts = parse_runner_output(&run_benches(
+        cargo,
+        root,
+        &BENCHES,
+        &["--output-format=json"],
+    )?)?;
+    let allocations = parse_alloc_output(&run_benches(cargo, root, &[ALLOC_BENCH], &[])?)?;
     let measured = Baseline {
         tolerance_percent: TOLERANCE_PERCENT,
         noise_floor_instructions: NOISE_FLOOR_INSTRUCTIONS,
         environment: environment(),
         instructions: counts,
+        allocations,
     };
     let write = |relative: &str, baseline: &Baseline| {
         let path = root.join(relative);
@@ -296,8 +448,9 @@ pub(crate) fn run(cargo: &str, root: &Path, update: bool) -> Result<Vec<String>,
     if update {
         write(BASELINE, &measured)?;
         println!(
-            "wrote {} benchmarks to {BASELINE}",
-            measured.instructions.len()
+            "wrote {} instruction counts and {} allocation counts to {BASELINE}",
+            measured.instructions.len(),
+            measured.allocations.len()
         );
         return Ok(Vec::new());
     }
@@ -318,9 +471,15 @@ pub(crate) fn run(cargo: &str, root: &Path, update: bool) -> Result<Vec<String>,
             );
         }
     }
-    let comparison = compare(&baseline, &measured.instructions);
+    let mut comparison = compare(&baseline, &measured.instructions);
     println!("  verdict    change      baseline ->      current  benchmark");
     for line in &comparison.lines {
+        println!("{line}");
+    }
+    let instruction_lines = comparison.lines.len();
+    compare_allocations(&baseline, &measured.allocations, &mut comparison);
+    println!("  verdict  allocations (baseline -> current)  benchmark");
+    for line in &comparison.lines[instruction_lines..] {
         println!("{line}");
     }
     if comparison.improved > 0 && comparison.violations.is_empty() {
@@ -355,7 +514,12 @@ mod tests {
             noise_floor_instructions: 20,
             environment: BTreeMap::from([("rustc".to_owned(), "rustc 1.95.0".to_owned())]),
             instructions: counts.iter().map(|&(n, c)| (n.to_owned(), c)).collect(),
+            allocations: Allocations::new(),
         }
+    }
+
+    fn used(count: u64, bytes: u64) -> Allocated {
+        Allocated { count, bytes }
     }
 
     #[test]
@@ -421,6 +585,63 @@ mod tests {
         );
         assert_eq!(Baseline::parse(&text).unwrap(), baseline);
         assert!(Baseline::parse("{}").is_err());
+    }
+
+    #[test]
+    fn alloc_output_is_read_by_name() {
+        let output = "{\"name\":\"micro_alloc::member::insert\",\"allocations\":3,\"bytes\":96}\n\
+                      ignored\n";
+        let allocations = parse_alloc_output(output).unwrap();
+        assert_eq!(allocations["micro_alloc::member::insert"], used(3, 96));
+        assert!(parse_alloc_output("").is_err());
+        assert!(parse_alloc_output("{\"name\":\"a\",\"allocations\":1}").is_err());
+    }
+
+    #[test]
+    fn one_more_allocation_fails() {
+        let mut baseline = baseline(&[]);
+        baseline.allocations = [
+            ("steady", used(8, 1000)),
+            ("more", used(8, 1000)),
+            ("bigger", used(8, 1000)),
+            ("fewer", used(8, 1000)),
+            ("gone", used(1, 10)),
+        ]
+        .into_iter()
+        .map(|(n, u)| (n.to_owned(), u))
+        .collect();
+        let current: Allocations = [
+            ("steady", used(8, 1030)),
+            ("more", used(9, 1000)),
+            ("bigger", used(8, 1031)),
+            ("fewer", used(7, 990)),
+            ("new", used(1, 10)),
+        ]
+        .into_iter()
+        .map(|(n, u)| (n.to_owned(), u))
+        .collect();
+        let mut comparison = Comparison::default();
+        compare_allocations(&baseline, &current, &mut comparison);
+        let violations = comparison.violations.join("\n");
+        assert_eq!(comparison.violations.len(), 4, "{violations}");
+        assert!(violations.contains("`more` allocates more often: 8 -> 9"));
+        assert!(violations.contains("`bigger` allocates +3.10% more bytes"));
+        assert!(violations.contains("`gone` is in the baseline"));
+        assert!(violations.contains("`new` is not in the baseline"));
+        assert_eq!(comparison.improved, 1);
+        assert_eq!(comparison.lines.len(), 4);
+    }
+
+    #[test]
+    fn baselines_without_allocations_still_parse() {
+        let mut with = baseline(&[("a", 1)]);
+        with.allocations
+            .insert("micro_alloc::x".to_owned(), used(2, 64));
+        assert_eq!(Baseline::parse(&with.to_json()).unwrap(), with);
+        let without = baseline(&[("a", 1)]);
+        let text = without.to_json().replace(",\n  \"allocations\": {}", "");
+        assert!(!text.contains("\"allocations\""), "{text}");
+        assert_eq!(Baseline::parse(&text).unwrap(), without);
     }
 
     #[test]

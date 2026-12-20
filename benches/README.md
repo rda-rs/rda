@@ -1,8 +1,8 @@
 # rda-bench
 
 RDA's large-scale simulation and benchmarks. Internal crate, never
-published. The instruction-count benchmarks of the CI gate are bench
-targets ([below](#instruction-counts-micro-gateway-micro-cache)); the
+published. The instruction-count and allocation benchmarks of the CI gate
+are bench targets ([below](#instruction-counts-micro-gateway-micro-cache-micro-http)); the
 simulation and the other benchmarks run from one binary:
 
 ```sh
@@ -31,9 +31,9 @@ nightly and on demand in the **Benchmarks** workflow
 containers), which uploads the JSON files as an artifact. Choose `full`
 when starting it by hand for the large sizes.
 
-## Instruction counts (`micro-gateway`, `micro-cache`)
+## Instruction counts (`micro-gateway`, `micro-cache`, `micro-http`)
 
-Two bench targets count the instructions of the hot paths under
+Three bench targets count the instructions of the hot paths under
 Valgrind's Callgrind with [gungraun](https://crates.io/crates/gungraun)
 (formerly iai-callgrind). Every benchmark runs once, in its own process;
 setup (building payloads, filling the cache) is not counted. The counts
@@ -46,13 +46,47 @@ so CI uses them as a regression gate.
   `GUILD_CREATE`; zlib-stream and zstd-stream decompression of a 3 KB
   message and a 140 KB guild by a warm decompressor; parsing
   `MESSAGE_CREATE`, `GUILD_CREATE` (small, medium, large),
-  `PRESENCE_UPDATE`, `INTERACTION_CREATE` and a components V2 message.
+  `PRESENCE_UPDATE`, `INTERACTION_CREATE` and a components V2 message;
+  the guild of an event that failed to parse (`DispatchParseError::guild_id`,
+  which steps over the payload except for its top-level `id` and
+  `guild_id`) for a 3 KB message and a 140 KB guild.
 - `micro-cache` (`micro/cache.rs`): member insert, update and delete
   (the delete also drops the member's user), adding and removing a member
   whose user is shared with another guild (reference counting only), the
   copy-on-write rebuild of a guild's structure on a role update, the
-  snapshot cut and its encoding, and a member's permissions in a channel
-  (50 roles, 10 of them the member's, 20 overwrites).
+  snapshot cut and its encoding, a member's permissions in a channel
+  (50 roles, 10 of them the member's, 20 overwrites), and the lookups
+  handlers make: a member and a channel by ID, a member by name (matched
+  by display name, the last of three passes over 100 members), the role
+  hierarchy check between two members, and a user's mutual guilds.
+- `micro-http` (`micro/http.rs`): building a `create_message` request
+  (route, bucket key, path and JSON body of a message with an embed and
+  three buttons), mapping a raw path to its route as the REST proxy does,
+  reading the rate limit headers of a response and classifying a global
+  429; interaction responses encoded as the callback body (an ephemeral
+  text reply, a reply with an embed and buttons, a deferred response,
+  autocomplete with 25 choices); and command set comparison
+  (`command_lock::compare`: both sides normalized, matched and every
+  difference classified) for 100 and 1,000 commands, unchanged and with
+  every tenth command changed. The client of the request benchmark runs
+  on a tokio runtime that is never driven, so no request is sent and its
+  rate limiter never runs.
+
+## Allocation counts (`micro-alloc`)
+
+`micro/alloc.rs` counts the heap allocations and allocated bytes of the
+receive path with the counting global allocator of `rda_bench::measure`:
+peek and parse of a `MESSAGE_CREATE` and an `INTERACTION_CREATE` frame,
+the `MESSAGE_CREATE` frame parsed and applied to a cache with the default
+policy, a parsed medium `GUILD_CREATE` applied to an empty cache, and a
+member insert (new user, and a user already cached through another
+guild). Each benchmark runs twice on fresh inputs and only the second run
+counts, so lazily initialized statics do not show up. It needs no
+Valgrind and builds on every platform (`cargo bench -p rda-bench --bench
+micro-alloc` prints one JSON line per benchmark), but it is a separate
+target on purpose: the counting allocator would distort the instruction
+counts. The `MESSAGE_CREATE` path does not include handing the event to a
+handler; the counts start at the frame the shard task hands on.
 
 The payloads (`micro/fixtures.rs`) are synthetic, made-up data in
 Discord's shapes; `cargo test -p rda-bench` checks on every platform that
@@ -72,11 +106,16 @@ cargo xtask bench-gate --update   # measure and rewrite the baseline
 
 The gate compares every count with `micro/baseline.json` and fails when a
 benchmark needs more than 3% more instructions, and at least 100 more (the
-cache benchmarks vary by up to about 50 instructions between runs because
-hash maps are seeded randomly). It also fails when a benchmark was added or
-removed without updating the baseline. Improvements beyond 3% pass with a
-note: update the baseline then, so the gate stays tight. Every run writes
-its counts to `target/bench-gate/current.json` in the baseline's format.
+cache benchmarks vary by up to about 80 instructions between runs because
+hash maps are seeded randomly; the gateway and REST benchmarks are exact).
+Allocation counts are exact, so a single additional allocation fails, and
+so do more than 3% more allocated bytes. It also fails when a benchmark was
+added or removed without updating the baseline. Improvements (beyond 3%,
+or any allocation fewer) pass with a note: update the baseline then, so the
+gate stays tight. Every run writes its counts to
+`target/bench-gate/current.json` in the baseline's format. A run takes
+about 40 seconds in WSL once the benchmarks are built (the 1,000-command
+comparisons and the 5 MB peek take most of it).
 
 Counts include the C library's allocator and depend on the compiler, so a
 baseline only fits the environment it was measured in. The baseline
@@ -93,7 +132,7 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | Benchmark | Instructions |
 |---|---:|
 | peek fast path, 1 KB / 3 KB / 5 MB | 1,384 / 1,384 / 1,362 |
-| peek slow path, 1 KB / 3 KB / 5 MB | 10,588 / 28,416 / 51,209,869 |
+| peek slow path, 1 KB / 3 KB / 5 MB | 10,642 / 28,479 / 51,470,371 |
 | zlib: 3 KB message / 140 KB guild | 125,795 / 1,181,598 |
 | zstd: 3 KB message / 140 KB guild | 86,330 / 666,889 |
 | parse `MESSAGE_CREATE` (2.8 KB) | 187,589 |
@@ -101,11 +140,33 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | parse `PRESENCE_UPDATE` (0.6 KB) | 22,434 |
 | parse `INTERACTION_CREATE` (2.5 KB) | 83,907 |
 | parse components V2 message (3.6 KB) | 302,543 |
-| member insert / update / delete | 4,569 / 2,475 / 19,515 |
-| shared user: add / remove | 2,267 / 955 |
+| member insert / update / delete | 4,556 / 2,460 / 19,551 |
+| shared user: add / remove | 2,280 / 942 |
 | structure rebuild (role update, 51 roles, 51 channels) | 10,076 |
-| snapshot cut / encode (2 guilds, 110 members) | 5,581 / 3,126,569 |
+| snapshot cut / encode (2 guilds, 110 members) | 5,580 / 3,139,266 |
 | permissions (50 roles, 20 overwrites) | 4,469 |
+| guild of an unparsed event, 3 KB message / 140 KB guild | 37,374 / 1,539,765 |
+| member by ID / channel by ID | 454 / 2,705 |
+| member by display name (100 members) | 25,492 |
+| role hierarchy check (two members, 50 roles) | 5,329 |
+| mutual guilds (2 guilds) | 873 |
+| `create_message` request (route, path, JSON body) | 16,310 |
+| route from a raw path: channel message / interaction edit | 32,676 / 30,691 |
+| rate limit headers / global 429 | 3,737 / 8,670 |
+| interaction response: text / embed and buttons | 3,379 / 42,580 |
+| interaction response: deferred / autocomplete (25 choices) | 602 / 32,483 |
+| command comparison, 100: unchanged / changed | 16,083,154 / 17,081,525 |
+| command comparison, 1,000: unchanged / changed | 160,847,502 / 170,698,285 |
+
+Current allocation counts (same environment):
+
+| Benchmark | Allocations | Bytes |
+|---|---:|---:|
+| parse `MESSAGE_CREATE` frame (2.8 KB) | 31 | 21,233 |
+| `MESSAGE_CREATE` parsed and applied (default policy) | 31 | 21,233 |
+| parse `INTERACTION_CREATE` frame (2.5 KB) | 51 | 14,959 |
+| apply `GUILD_CREATE` M (100 members, 50 roles, 50 channels) | 857 | 183,483 |
+| member insert: new user / shared user | 6 / 2 | 736 / 216 |
 
 ## Shard simulation (`shards`)
 
