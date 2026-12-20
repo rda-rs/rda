@@ -418,10 +418,13 @@ impl Flow {
     ///
     /// # Errors
     ///
-    /// The error of `work` (nothing is recorded, so a later run tries
-    /// again), an error when the result does not serialize or the record
-    /// cannot be saved, or an internal error when the body changed (see
-    /// the [module docs](self)).
+    /// The error of `work`. Nothing is recorded for it; a body that
+    /// returns it (for example with `?`) ends the flow as failed, and the
+    /// next click on one of its prompts is answered as expired. To let the
+    /// user try again, handle the error inside the body instead of
+    /// returning it. Also an error when the result does not serialize or
+    /// the record cannot be saved, or an internal error when the body
+    /// changed (see the [module docs](self)).
     pub async fn once<T, F, Fut>(&self, key: &str, work: F) -> Result<T>
     where
         T: Serialize + DeserializeOwned,
