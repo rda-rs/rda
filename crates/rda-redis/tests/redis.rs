@@ -53,9 +53,9 @@ impl Clock for Frozen {
     }
 }
 
-fn url() -> Option<String> {
-    std::env::var("RDA_TEST_REDIS_URL").ok()
-}
+mod common;
+
+use common::url;
 
 /// A unique prefix per test and run.
 fn prefix(test: &str) -> String {
@@ -67,20 +67,7 @@ fn prefix(test: &str) -> String {
 }
 
 async fn cleanup(url: &str, prefix: &str) {
-    let client = redis::Client::open(url).unwrap();
-    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
-    let keys: Vec<String> = redis::cmd("KEYS")
-        .arg(format!("{prefix}*"))
-        .query_async(&mut connection)
-        .await
-        .unwrap();
-    if !keys.is_empty() {
-        let _: () = redis::cmd("DEL")
-            .arg(keys)
-            .query_async(&mut connection)
-            .await
-            .unwrap();
-    }
+    crate::common::delete_prefix(url, prefix).await;
 }
 
 #[tokio::test]
@@ -134,8 +121,7 @@ async fn unreadable_job_records_are_quarantined() {
             .connect()
             .await
             .unwrap();
-        let client = redis::Client::open(url.as_str()).unwrap();
-        let connection = client.get_multiplexed_async_connection().await.unwrap();
+        let connection = crate::common::raw(&url).await;
         conformance::corrupt_records(&store, |queue, id| {
             let base = format!("{prefix}{{q:{queue}}}");
             let mut connection = connection.clone();
@@ -172,8 +158,7 @@ async fn unreadable_records_are_kept_aside_and_dead_ones_skipped() {
         .connect()
         .await
         .unwrap();
-    let client = redis::Client::open(url.as_str()).unwrap();
-    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    let mut connection = crate::common::raw(&url).await;
     let base = format!("{prefix}{{q:q}}");
     let damage = |key: String| redis::cmd("HSET").arg(key).arg("a").arg("x").clone();
 
@@ -340,9 +325,8 @@ async fn two_connections_share_leases() {
 }
 
 /// A plain connection of the test's own.
-async fn raw(url: &str) -> redis::aio::MultiplexedConnection {
-    let client = redis::Client::open(url).unwrap();
-    client.get_multiplexed_async_connection().await.unwrap()
+async fn raw(url: &str) -> crate::common::Raw {
+    crate::common::raw(url).await
 }
 
 /// The `version` and `writer` fields of the prefix's format record.
@@ -550,8 +534,7 @@ async fn shared_counter_errors_do_not_show_the_password() {
         .unwrap();
     // A counter that cannot be read as numbers: the script fails.
     let counters = RedisSharedCounters::new(store, "broken");
-    let client = redis::Client::open(url.as_str()).unwrap();
-    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    let mut connection = crate::common::raw(&url).await;
     let _: () = redis::cmd("SET")
         .arg(counters.key())
         .arg("not a hash")
@@ -626,8 +609,7 @@ async fn workers_hear_of_jobs_from_other_processes() {
 
     // The subscribing connection is lost: it reconnects and wakes the
     // listener once, then signals as before.
-    let client = redis::Client::open(url.as_str()).unwrap();
-    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    let mut connection = crate::common::raw(&url).await;
     let _: i64 = redis::cmd("CLIENT")
         .arg("KILL")
         .arg("TYPE")
@@ -1073,8 +1055,7 @@ mod projection {
         .await;
         assert!(reader.guild(guild()).await.unwrap().is_none());
         assert!(reader.channel(channel(VOICE)).await.unwrap().is_none());
-        let client = redis::Client::open(url.as_str()).unwrap();
-        let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+        let mut connection = crate::common::raw(&url).await;
         let indexed: i64 = redis::cmd("HLEN")
             .arg(format!("{prefix}proj:channels"))
             .query_async(&mut connection)
@@ -1123,8 +1104,7 @@ mod projection {
     }
 
     async fn index_len(url: &str, key: &str) -> i64 {
-        let client = redis::Client::open(url).unwrap();
-        let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+        let mut connection = crate::common::raw(url).await;
         redis::cmd("HLEN")
             .arg(key)
             .query_async(&mut connection)
@@ -1471,8 +1451,7 @@ mod projection {
             .unwrap();
         let projection = RedisCacheProjection::new(store.clone()).ttl(Duration::from_secs(120));
         apply(&projection, &[(guild_create(), at(1))]).await;
-        let client = redis::Client::open(url.as_str()).unwrap();
-        let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+        let mut connection = crate::common::raw(&url).await;
         let meta = format!("{prefix}proj:{{g{GUILD}}}:meta");
         let ttl: i64 = redis::cmd("PTTL")
             .arg(&meta)
@@ -1529,5 +1508,35 @@ async fn processes_agree_on_shard_generations() {
         slice.await.unwrap().unwrap();
     }
     assert_eq!(one.load(4).await.unwrap(), GenerationRecord::new(1, total));
+    cleanup(&url, &prefix).await;
+}
+
+/// A plain URL that names a cluster node fails at connect instead of
+/// failing call by call with redirections later.
+#[tokio::test]
+async fn a_plain_url_to_a_cluster_node_is_refused() {
+    let Ok(nodes) = std::env::var("RDA_TEST_REDIS_CLUSTER_URLS") else {
+        return;
+    };
+    let node = nodes.split(',').next().unwrap().trim();
+    let error = RedisStore::builder(node)
+        .prefix(&prefix("plain-node"))
+        .connect()
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("redis+cluster://"), "{error}");
+}
+
+/// The store knows which kind of connection it has.
+#[tokio::test]
+async fn the_store_tells_whether_it_runs_on_a_cluster() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("is-cluster");
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    assert_eq!(store.is_cluster(), url.starts_with("redis+cluster://"));
     cleanup(&url, &prefix).await;
 }
