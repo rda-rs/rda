@@ -852,6 +852,16 @@ impl<'de> crate::de::Decode<'de> for Webhook {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::webhook::WebhookType) -> u16 {
+            match tag.value() {
+                3 => 0u16,
+                2 => 1u16,
+                1 => 2u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Webhook;
@@ -881,6 +891,7 @@ impl<'de> crate::de::Decode<'de> for Webhook {
                 let mut field_9: Option<crate::webhook::WebhookSourceGuild> = None;
                 let mut field_10: Option<crate::str::Str> = None;
                 let mut field_11: Option<crate::str::Str> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -904,7 +915,11 @@ impl<'de> crate::de::Decode<'de> for Webhook {
                             field_5 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(6u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_6 = crate::de::next(&mut map, cx)?;
+                            variant = field_6.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(7u16) => {
                             field_7 = crate::de::next(&mut map, cx)?;
@@ -931,14 +946,8 @@ impl<'de> crate::de::Decode<'de> for Webhook {
                 }
                 let tag = field_6
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    3 => 0u16,
-                    2 => 1u16,
-                    1 => 2u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             Webhook::ApplicationIncoming(crate::webhook::ApplicationIncomingWebhook {
                                 application_id: field_0,

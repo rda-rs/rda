@@ -3006,6 +3006,20 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::component::MessageComponentType) -> u16 {
+            match tag.value() {
+                2 => 0u16,
+                8 => 1u16,
+                7 => 2u16,
+                6 => 3u16,
+                3 => 4u16,
+                4 => 5u16,
+                5 => 6u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ActionRowChild;
@@ -3024,10 +3038,22 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
                 let mut field_6: Option<crate::raw::RawValue> = None;
+                let mut field_6_0: Option<crate::component::ButtonStyleType> = None;
+                let mut field_6_1: Option<crate::component::TextInputStyleType> = None;
                 let mut field_7: Option<crate::component::MessageComponentType> = None;
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<Vec<crate::channel::ChannelType>> = None;
                 let mut field_10: Option<crate::raw::RawValue> = None;
+                let mut field_10_0: Option<
+                    Vec<crate::channel::ChannelSelectDefaultValue>,
+                > = None;
+                let mut field_10_1: Option<
+                    Vec<crate::component::MentionableDefaultValue>,
+                > = None;
+                let mut field_10_2: Option<
+                    Vec<crate::component::RoleSelectDefaultValue>,
+                > = None;
+                let mut field_10_3: Option<Vec<crate::user::UserSelectDefaultValue>> = None;
                 let mut field_11: Option<i64> = None;
                 let mut field_12: Option<i64> = None;
                 let mut field_13: Option<crate::str::Str> = None;
@@ -3036,6 +3062,7 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                 let mut field_16: Option<i64> = None;
                 let mut field_17: Option<bool> = None;
                 let mut field_18: Option<crate::str::Str> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -3059,10 +3086,23 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                             field_5 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(6u16) => {
-                            field_6 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(0) => field_6_0 = crate::de::next(&mut map, cx)?,
+                                Some(5) => field_6_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_6 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(7u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_7 = crate::de::next(&mut map, cx)?;
+                            variant = field_7.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(8u16) => {
                             field_8 = crate::de::next(&mut map, cx)?;
@@ -3071,7 +3111,18 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                             field_9 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(10u16) => {
-                            field_10 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(1) => field_10_0 = crate::de::next(&mut map, cx)?,
+                                Some(2) => field_10_1 = crate::de::next(&mut map, cx)?,
+                                Some(3) => field_10_2 = crate::de::next(&mut map, cx)?,
+                                Some(6) => field_10_3 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_10 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(11u16) => {
                             field_11 = crate::de::next(&mut map, cx)?;
@@ -3107,18 +3158,8 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                 }
                 let tag = field_7
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    2 => 0u16,
-                    8 => 1u16,
-                    7 => 2u16,
-                    6 => 3u16,
-                    3 => 4u16,
-                    4 => 5u16,
-                    5 => 6u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             ActionRowChild::Button(crate::component::ButtonComponent {
                                 custom_id: field_0,
@@ -3128,10 +3169,15 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 label: field_4,
                                 sku_id: field_5,
-                                style: crate::de::from_raw_in::<
-                                    crate::component::ButtonStyleType,
-                                    A::Error,
-                                >(field_6, cx)?
+                                style: match field_6_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::component::ButtonStyleType,
+                                            A::Error,
+                                        >(field_6, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "style",
                                     ))?,
@@ -3147,10 +3193,15 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "custom_id",
                                     ))?,
-                                default_values: crate::de::from_raw_in::<
-                                    Vec<crate::channel::ChannelSelectDefaultValue>,
-                                    A::Error,
-                                >(field_10, cx)?,
+                                default_values: match field_10_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<crate::channel::ChannelSelectDefaultValue>,
+                                            A::Error,
+                                        >(field_10, cx)?
+                                    }
+                                },
                                 disabled: field_1,
                                 id: field_3
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
@@ -3173,10 +3224,15 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "custom_id",
                                     ))?,
-                                default_values: crate::de::from_raw_in::<
-                                    Vec<crate::component::MentionableDefaultValue>,
-                                    A::Error,
-                                >(field_10, cx)?,
+                                default_values: match field_10_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<crate::component::MentionableDefaultValue>,
+                                            A::Error,
+                                        >(field_10, cx)?
+                                    }
+                                },
                                 disabled: field_1,
                                 id: field_3
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
@@ -3199,10 +3255,15 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "custom_id",
                                     ))?,
-                                default_values: crate::de::from_raw_in::<
-                                    Vec<crate::component::RoleSelectDefaultValue>,
-                                    A::Error,
-                                >(field_10, cx)?,
+                                default_values: match field_10_2 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<crate::component::RoleSelectDefaultValue>,
+                                            A::Error,
+                                        >(field_10, cx)?
+                                    }
+                                },
                                 disabled: field_1,
                                 id: field_3
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
@@ -3258,10 +3319,15 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                                 min_length: field_16,
                                 placeholder: field_13,
                                 required: field_17,
-                                style: crate::de::from_raw_in::<
-                                    crate::component::TextInputStyleType,
-                                    A::Error,
-                                >(field_6, cx)?
+                                style: match field_6_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::component::TextInputStyleType,
+                                            A::Error,
+                                        >(field_6, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "style",
                                     ))?,
@@ -3276,10 +3342,15 @@ impl<'de> crate::de::Decode<'de> for ActionRowChild {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "custom_id",
                                     ))?,
-                                default_values: crate::de::from_raw_in::<
-                                    Vec<crate::user::UserSelectDefaultValue>,
-                                    A::Error,
-                                >(field_10, cx)?,
+                                default_values: match field_10_3 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<crate::user::UserSelectDefaultValue>,
+                                            A::Error,
+                                        >(field_10, cx)?
+                                    }
+                                },
                                 disabled: field_1,
                                 id: field_3
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
@@ -3519,6 +3590,19 @@ impl<'de> crate::de::Decode<'de> for ContainerChild {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::component::MessageComponentType) -> u16 {
+            match tag.value() {
+                1 => 0u16,
+                13 => 1u16,
+                12 => 2u16,
+                9 => 3u16,
+                14 => 4u16,
+                10 => 5u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ContainerChild;
@@ -3531,6 +3615,8 @@ impl<'de> crate::de::Decode<'de> for ContainerChild {
             ) -> Result<ContainerChild, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_0_0: Option<Vec<crate::component::ActionRowChild>> = None;
+                let mut field_0_1: Option<Vec<crate::component::TextDisplayComponent>> = None;
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut field_3: Option<crate::component::UnfurledMedia> = None;
@@ -3544,18 +3630,32 @@ impl<'de> crate::de::Decode<'de> for ContainerChild {
                     crate::component::MessageComponentSeparatorSpacingSize,
                 > = None;
                 let mut field_11: Option<crate::str::Str> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
                     match key {
                         crate::de::UnionKey::Field(0u16) => {
-                            field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(0) => field_0_0 = crate::de::next(&mut map, cx)?,
+                                Some(3) => field_0_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(1u16) => {
                             field_1 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(2u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_2 = crate::de::next(&mut map, cx)?;
+                            variant = field_2.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(3u16) => {
                             field_3 = crate::de::next(&mut map, cx)?;
@@ -3594,23 +3694,19 @@ impl<'de> crate::de::Decode<'de> for ContainerChild {
                 }
                 let tag = field_2
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    1 => 0u16,
-                    13 => 1u16,
-                    12 => 2u16,
-                    9 => 3u16,
-                    14 => 4u16,
-                    10 => 5u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             ContainerChild::ActionRow(crate::component::ActionRowComponent {
-                                components: crate::de::from_raw_in::<
-                                    Vec<crate::component::ActionRowChild>,
-                                    A::Error,
-                                >(field_0, cx)?
+                                components: match field_0_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<crate::component::ActionRowChild>,
+                                            A::Error,
+                                        >(field_0, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "components",
                                     ))?,
@@ -3659,10 +3755,15 @@ impl<'de> crate::de::Decode<'de> for ContainerChild {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "accessory",
                                         ))?,
-                                    components: crate::de::from_raw_in::<
-                                        Vec<crate::component::TextDisplayComponent>,
-                                        A::Error,
-                                    >(field_0, cx)?
+                                    components: match field_0_1 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                Vec<crate::component::TextDisplayComponent>,
+                                                A::Error,
+                                            >(field_0, cx)?
+                                        }
+                                    }
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "components",
                                         ))?,
@@ -3853,6 +3954,15 @@ impl<'de> crate::de::Decode<'de> for MentionableDefaultValue {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::component::SnowflakeSelectDefaultValueType) -> u16 {
+            match tag.value() {
+                "role" => 0u16,
+                "user" => 1u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MentionableDefaultValue;
@@ -3870,6 +3980,7 @@ impl<'de> crate::de::Decode<'de> for MentionableDefaultValue {
                 let mut field_1: Option<
                     crate::component::SnowflakeSelectDefaultValueType,
                 > = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -3878,7 +3989,11 @@ impl<'de> crate::de::Decode<'de> for MentionableDefaultValue {
                             field_0 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(1u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_1 = crate::de::next(&mut map, cx)?;
+                            variant = field_1.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -3890,13 +4005,8 @@ impl<'de> crate::de::Decode<'de> for MentionableDefaultValue {
                 }
                 let tag = field_1
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    "role" => 0u16,
-                    "user" => 1u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             MentionableDefaultValue::Role(crate::component::RoleSelectDefaultValue {
                                 id: field_0
@@ -4022,6 +4132,20 @@ impl<'de> crate::de::Decode<'de> for MessageComponent {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::component::MessageComponentType) -> u16 {
+            match tag.value() {
+                1 => 0u16,
+                17 => 1u16,
+                13 => 2u16,
+                12 => 3u16,
+                9 => 4u16,
+                14 => 5u16,
+                10 => 6u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageComponent;
@@ -4034,6 +4158,9 @@ impl<'de> crate::de::Decode<'de> for MessageComponent {
             ) -> Result<MessageComponent, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_0_0: Option<Vec<crate::component::ActionRowChild>> = None;
+                let mut field_0_1: Option<Vec<crate::component::ContainerChild>> = None;
+                let mut field_0_2: Option<Vec<crate::component::TextDisplayComponent>> = None;
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut field_3: Option<i64> = None;
@@ -4048,18 +4175,33 @@ impl<'de> crate::de::Decode<'de> for MessageComponent {
                     crate::component::MessageComponentSeparatorSpacingSize,
                 > = None;
                 let mut field_12: Option<crate::str::Str> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
                     match key {
                         crate::de::UnionKey::Field(0u16) => {
-                            field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(0) => field_0_0 = crate::de::next(&mut map, cx)?,
+                                Some(1) => field_0_1 = crate::de::next(&mut map, cx)?,
+                                Some(4) => field_0_2 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(1u16) => {
                             field_1 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(2u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_2 = crate::de::next(&mut map, cx)?;
+                            variant = field_2.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(3u16) => {
                             field_3 = crate::de::next(&mut map, cx)?;
@@ -4101,24 +4243,19 @@ impl<'de> crate::de::Decode<'de> for MessageComponent {
                 }
                 let tag = field_2
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    1 => 0u16,
-                    17 => 1u16,
-                    13 => 2u16,
-                    12 => 3u16,
-                    9 => 4u16,
-                    14 => 5u16,
-                    10 => 6u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             MessageComponent::ActionRow(crate::component::ActionRowComponent {
-                                components: crate::de::from_raw_in::<
-                                    Vec<crate::component::ActionRowChild>,
-                                    A::Error,
-                                >(field_0, cx)?
+                                components: match field_0_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<crate::component::ActionRowChild>,
+                                            A::Error,
+                                        >(field_0, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "components",
                                     ))?,
@@ -4131,10 +4268,15 @@ impl<'de> crate::de::Decode<'de> for MessageComponent {
                         1u16 => {
                             MessageComponent::Container(crate::component::ContainerComponent {
                                 accent_color: field_3,
-                                components: crate::de::from_raw_in::<
-                                    Vec<crate::component::ContainerChild>,
-                                    A::Error,
-                                >(field_0, cx)?
+                                components: match field_0_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<crate::component::ContainerChild>,
+                                            A::Error,
+                                        >(field_0, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "components",
                                     ))?,
@@ -4187,10 +4329,15 @@ impl<'de> crate::de::Decode<'de> for MessageComponent {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "accessory",
                                         ))?,
-                                    components: crate::de::from_raw_in::<
-                                        Vec<crate::component::TextDisplayComponent>,
-                                        A::Error,
-                                    >(field_0, cx)?
+                                    components: match field_0_2 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                Vec<crate::component::TextDisplayComponent>,
+                                                A::Error,
+                                            >(field_0, cx)?
+                                        }
+                                    }
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "components",
                                         ))?,
@@ -4398,6 +4545,15 @@ impl<'de> crate::de::Decode<'de> for SectionAccessory {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::component::MessageComponentType) -> u16 {
+            match tag.value() {
+                2 => 0u16,
+                11 => 1u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = SectionAccessory;
@@ -4421,6 +4577,7 @@ impl<'de> crate::de::Decode<'de> for SectionAccessory {
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<crate::component::UnfurledMedia> = None;
                 let mut field_11: Option<bool> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -4447,7 +4604,11 @@ impl<'de> crate::de::Decode<'de> for SectionAccessory {
                             field_6 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(7u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_7 = crate::de::next(&mut map, cx)?;
+                            variant = field_7.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(8u16) => {
                             field_8 = crate::de::next(&mut map, cx)?;
@@ -4471,13 +4632,8 @@ impl<'de> crate::de::Decode<'de> for SectionAccessory {
                 }
                 let tag = field_7
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    2 => 0u16,
-                    11 => 1u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             SectionAccessory::Button(crate::component::ButtonComponent {
                                 custom_id: field_0,

@@ -1,5 +1,5 @@
 //! Parsing of generated unions: variant choice, discriminators that arrive
-//! late, unknown shapes kept whole, and round trips.
+//! first or late, unknown shapes kept whole, and round trips.
 
 use rda_model::component::{
     ActionRowChild, ButtonStyleType, MessageComponent, MessageComponentType,
@@ -71,6 +71,94 @@ fn field_types_that_differ_between_variants_parse_per_variant() {
         panic!("expected a text input, got {child:?}");
     };
     assert_eq!(input.style.value(), 2);
+}
+
+#[test]
+fn every_key_order_parses_to_the_same_value() {
+    // `components` holds action row children in a row and other components
+    // in a container: its type depends on the variant. With `type` first it
+    // is read directly, before it buffered, in between both happen.
+    let button = r#"{"type": 2, "id": 2, "style": 1, "custom_id": "go", "label": "Go"}"#;
+    let late_button = r#"{"id": 2, "style": 1, "custom_id": "go", "label": "Go", "type": 2}"#;
+    let orders = [
+        format!(r#"{{"type": 1, "id": 1, "components": [{button}]}}"#),
+        format!(r#"{{"id": 1, "type": 1, "components": [{late_button}]}}"#),
+        format!(r#"{{"id": 1, "components": [{late_button}], "type": 1}}"#),
+    ];
+    let parsed: Vec<MessageComponent> = orders
+        .iter()
+        .map(|text| serde_json::from_str(text).unwrap())
+        .collect();
+    let MessageComponent::ActionRow(row) = &parsed[0] else {
+        panic!("expected an action row, got {:?}", parsed[0]);
+    };
+    assert!(
+        matches!(row.components.as_slice(), [ActionRowChild::Button(_)]),
+        "{row:?}"
+    );
+    assert_eq!(parsed[0], parsed[1]);
+    assert_eq!(parsed[0], parsed[2]);
+
+    // The same key with the container's type, also in both orders.
+    let text = r#"{"type": 10, "id": 3, "content": "Hello"}"#;
+    let first: MessageComponent = serde_json::from_str(&format!(
+        r#"{{"type": 17, "id": 2, "spoiler": false, "components": [{text}]}}"#
+    ))
+    .unwrap();
+    let last: MessageComponent = serde_json::from_str(&format!(
+        r#"{{"id": 2, "spoiler": false, "components": [{text}], "type": 17}}"#
+    ))
+    .unwrap();
+    let MessageComponent::Container(container) = &first else {
+        panic!("expected a container, got {first:?}");
+    };
+    assert_eq!(container.components.len(), 1);
+    assert_eq!(first, last);
+}
+
+#[test]
+fn unknown_type_first_still_keeps_the_whole_object() {
+    // A field whose type differs between variants is buffered, not read as
+    // some variant's type, when the kind is unknown.
+    let text = r#"{"type": 99, "components": [{"anything": true}], "style": "new", "id": 4}"#;
+    let component: MessageComponent = serde_json::from_str(text).unwrap();
+    let MessageComponent::Unknown { kind, raw } = &component else {
+        panic!("expected Unknown, got {component:?}");
+    };
+    assert_eq!(kind.value(), 99);
+    assert!(raw.get("components").is_some());
+    assert_eq!(raw.get("style").and_then(RawValue::as_str), Some("new"));
+    let back: serde_json::Value = serde_json::to_value(&component).unwrap();
+    let original: serde_json::Value = serde_json::from_str(text).unwrap();
+    assert_eq!(back, original);
+}
+
+#[test]
+fn a_field_of_another_variant_after_the_type_is_skipped() {
+    // A text display has no `components`; after `type` it is skipped
+    // unparsed, as it is when it comes first.
+    for text in [
+        r#"{"type": 10, "id": 5, "content": "Hi", "components": [{"type": 2}]}"#,
+        r#"{"components": [{"type": 2}], "type": 10, "id": 5, "content": "Hi"}"#,
+    ] {
+        let component: MessageComponent = serde_json::from_str(text).unwrap();
+        assert!(
+            matches!(component, MessageComponent::TextDisplay(_)),
+            "{component:?}"
+        );
+    }
+}
+
+#[test]
+fn a_second_discriminator_is_an_error() {
+    let error = serde_json::from_str::<MessageComponent>(
+        r#"{"type": 1, "id": 1, "components": [], "type": 17}"#,
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("duplicate field `type`"),
+        "{error}"
+    );
 }
 
 #[test]

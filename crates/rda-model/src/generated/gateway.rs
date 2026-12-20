@@ -9618,6 +9618,16 @@ impl<'de> crate::de::Decode<'de> for GatewayIntegration {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::guild::IntegrationType) -> u16 {
+            match tag.value() {
+                "discord" => 0u16,
+                "twitch" | "youtube" => 1u16,
+                "guild_subscription" => 2u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = GatewayIntegration;
@@ -9633,6 +9643,10 @@ impl<'de> crate::de::Decode<'de> for GatewayIntegration {
                 let mut field_1: Option<crate::guild::IntegrationApplication> = None;
                 let mut field_2: Option<bool> = None;
                 let mut field_3: Option<crate::raw::RawValue> = None;
+                let mut field_3_0: Option<
+                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                > = None;
+                let mut field_3_1: Option<crate::str::Str> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<Vec<crate::application::OAuth2Scope>> = None;
                 let mut field_6: Option<crate::guild::IntegrationType> = None;
@@ -9647,6 +9661,7 @@ impl<'de> crate::de::Decode<'de> for GatewayIntegration {
                 let mut field_13: Option<i64> = None;
                 let mut field_14: Option<crate::timestamp::Timestamp> = None;
                 let mut field_15: Option<bool> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -9661,7 +9676,16 @@ impl<'de> crate::de::Decode<'de> for GatewayIntegration {
                             field_2 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(3u16) => {
-                            field_3 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(0 | 2) => field_3_0 = crate::de::next(&mut map, cx)?,
+                                Some(1) => field_3_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_3 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(4u16) => {
                             field_4 = crate::de::next(&mut map, cx)?;
@@ -9670,7 +9694,11 @@ impl<'de> crate::de::Decode<'de> for GatewayIntegration {
                             field_5 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(6u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_6 = crate::de::next(&mut map, cx)?;
+                            variant = field_6.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(7u16) => {
                             field_7 = crate::de::next(&mut map, cx)?;
@@ -9709,14 +9737,8 @@ impl<'de> crate::de::Decode<'de> for GatewayIntegration {
                 }
                 let tag = field_6
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    "discord" => 0u16,
-                    "twitch" | "youtube" => 1u16,
-                    "guild_subscription" => 2u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             GatewayIntegration::Discord(crate::gateway::GatewayDiscordIntegration {
                                 account: field_0
@@ -9731,10 +9753,15 @@ impl<'de> crate::de::Decode<'de> for GatewayIntegration {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "enabled",
                                     ))?,
-                                id: crate::de::from_raw_in::<
-                                    crate::id::Id<crate::id::marker::IntegrationMarker>,
-                                    A::Error,
-                                >(field_3, cx)?
+                                id: match field_3_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::id::Id<crate::id::marker::IntegrationMarker>,
+                                            A::Error,
+                                        >(field_3, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_4,
                                 scopes: field_5
@@ -9762,10 +9789,15 @@ impl<'de> crate::de::Decode<'de> for GatewayIntegration {
                                     ))?,
                                 expire_behavior: field_9,
                                 expire_grace_period: field_10,
-                                id: crate::de::from_raw_in::<
-                                    crate::str::Str,
-                                    A::Error,
-                                >(field_3, cx)?
+                                id: match field_3_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::str::Str,
+                                            A::Error,
+                                        >(field_3, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_4,
                                 revoked: field_11,
@@ -9791,10 +9823,15 @@ impl<'de> crate::de::Decode<'de> for GatewayIntegration {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "enabled",
                                     ))?,
-                                id: crate::de::from_raw_in::<
-                                    crate::id::Id<crate::id::marker::IntegrationMarker>,
-                                    A::Error,
-                                >(field_3, cx)?
+                                id: match field_3_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::id::Id<crate::id::marker::IntegrationMarker>,
+                                            A::Error,
+                                        >(field_3, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_4,
                                 kind: tag,

@@ -2573,6 +2573,18 @@ impl<'de> crate::de::Decode<'de> for AnyScheduledEvent {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(
+            tag: &crate::scheduled_event::GuildScheduledEventEntityType,
+        ) -> u16 {
+            match tag.value() {
+                3 => 0u16,
+                1 => 1u16,
+                2 => 2u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = AnyScheduledEvent;
@@ -2594,6 +2606,13 @@ impl<'de> crate::de::Decode<'de> for AnyScheduledEvent {
                     crate::id::Id<crate::id::marker::GenericMarker>,
                 > = None;
                 let mut field_5: Option<crate::raw::RawValue> = None;
+                let mut field_5_0: Option<
+                    crate::scheduled_event::EntityMetadataExternal,
+                > = None;
+                let mut field_5_1: Option<
+                    crate::scheduled_event::EntityMetadataStageInstance,
+                > = None;
+                let mut field_5_2: Option<crate::scheduled_event::EntityMetadataVoice> = None;
                 let mut field_6: Option<
                     crate::scheduled_event::GuildScheduledEventEntityType,
                 > = None;
@@ -2617,6 +2636,7 @@ impl<'de> crate::de::Decode<'de> for AnyScheduledEvent {
                 > = None;
                 let mut field_17: Option<i64> = None;
                 let mut field_18: Option<crate::scheduled_event::ScheduledEventUser> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -2637,10 +2657,26 @@ impl<'de> crate::de::Decode<'de> for AnyScheduledEvent {
                             field_4 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(5u16) => {
-                            field_5 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(0) => field_5_0 = crate::de::next(&mut map, cx)?,
+                                Some(1) => field_5_1 = crate::de::next(&mut map, cx)?,
+                                Some(2) => field_5_2 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_5 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(6u16) => {
+                            if variant.is_some() {
+                                return Err(
+                                    serde_core::de::Error::duplicate_field("entity_type"),
+                                );
+                            }
                             field_6 = crate::de::next(&mut map, cx)?;
+                            variant = field_6.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(7u16) => {
                             field_7 = crate::de::next(&mut map, cx)?;
@@ -2688,14 +2724,8 @@ impl<'de> crate::de::Decode<'de> for AnyScheduledEvent {
                 }
                 let tag = field_6
                     .ok_or_else(|| serde_core::de::Error::missing_field("entity_type"))?;
-                let variant: u16 = match tag.value() {
-                    3 => 0u16,
-                    1 => 1u16,
-                    2 => 2u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             AnyScheduledEvent::External(crate::scheduled_event::ExternalScheduledEvent {
                                 channel_id: field_0,
@@ -2703,10 +2733,15 @@ impl<'de> crate::de::Decode<'de> for AnyScheduledEvent {
                                 creator_id: field_2,
                                 description: field_3,
                                 entity_id: field_4,
-                                entity_metadata: crate::de::from_raw_in::<
-                                    crate::scheduled_event::EntityMetadataExternal,
-                                    A::Error,
-                                >(field_5, cx)?
+                                entity_metadata: match field_5_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::scheduled_event::EntityMetadataExternal,
+                                            A::Error,
+                                        >(field_5, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "entity_metadata",
                                     ))?,
@@ -2752,10 +2787,15 @@ impl<'de> crate::de::Decode<'de> for AnyScheduledEvent {
                                 creator_id: field_2,
                                 description: field_3,
                                 entity_id: field_4,
-                                entity_metadata: crate::de::from_raw_in::<
-                                    crate::scheduled_event::EntityMetadataStageInstance,
-                                    A::Error,
-                                >(field_5, cx)?,
+                                entity_metadata: match field_5_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::scheduled_event::EntityMetadataStageInstance,
+                                            A::Error,
+                                        >(field_5, cx)?
+                                    }
+                                },
                                 entity_type: tag,
                                 guild_id: field_7
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -2798,10 +2838,15 @@ impl<'de> crate::de::Decode<'de> for AnyScheduledEvent {
                                 creator_id: field_2,
                                 description: field_3,
                                 entity_id: field_4,
-                                entity_metadata: crate::de::from_raw_in::<
-                                    crate::scheduled_event::EntityMetadataVoice,
-                                    A::Error,
-                                >(field_5, cx)?,
+                                entity_metadata: match field_5_2 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::scheduled_event::EntityMetadataVoice,
+                                            A::Error,
+                                        >(field_5, cx)?
+                                    }
+                                },
                                 entity_type: tag,
                                 guild_id: field_7
                                     .ok_or_else(|| serde_core::de::Error::missing_field(

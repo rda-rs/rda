@@ -10159,6 +10159,15 @@ impl<'de> crate::de::Decode<'de> for ActivityLocation {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::application::EmbeddedActivityLocationKind) -> u16 {
+            match tag.value() {
+                "gc" => 0u16,
+                "pc" => 1u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ActivityLocation;
@@ -10178,6 +10187,7 @@ impl<'de> crate::de::Decode<'de> for ActivityLocation {
                 let mut field_3: Option<
                     crate::application::EmbeddedActivityLocationKind,
                 > = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -10192,7 +10202,11 @@ impl<'de> crate::de::Decode<'de> for ActivityLocation {
                             field_2 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(3u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("kind"));
+                            }
                             field_3 = crate::de::next(&mut map, cx)?;
+                            variant = field_3.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -10204,13 +10218,8 @@ impl<'de> crate::de::Decode<'de> for ActivityLocation {
                 }
                 let tag = field_3
                     .ok_or_else(|| serde_core::de::Error::missing_field("kind"))?;
-                let variant: u16 = match tag.value() {
-                    "gc" => 0u16,
-                    "pc" => 1u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             ActivityLocation::GuildChannel(crate::guild::GuildChannelLocation {
                                 channel_id: field_0
@@ -10354,6 +10363,16 @@ impl<'de> crate::de::Decode<'de> for Integration {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::guild::IntegrationType) -> u16 {
+            match tag.value() {
+                "discord" => 0u16,
+                "twitch" | "youtube" => 1u16,
+                "guild_subscription" => 2u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Integration;
@@ -10369,6 +10388,10 @@ impl<'de> crate::de::Decode<'de> for Integration {
                 let mut field_1: Option<crate::guild::IntegrationApplication> = None;
                 let mut field_2: Option<bool> = None;
                 let mut field_3: Option<crate::raw::RawValue> = None;
+                let mut field_3_0: Option<
+                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                > = None;
+                let mut field_3_1: Option<crate::str::Str> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<Vec<crate::application::OAuth2Scope>> = None;
                 let mut field_6: Option<crate::guild::IntegrationType> = None;
@@ -10383,6 +10406,7 @@ impl<'de> crate::de::Decode<'de> for Integration {
                 let mut field_13: Option<i64> = None;
                 let mut field_14: Option<crate::timestamp::Timestamp> = None;
                 let mut field_15: Option<bool> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -10397,7 +10421,16 @@ impl<'de> crate::de::Decode<'de> for Integration {
                             field_2 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(3u16) => {
-                            field_3 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(0 | 2) => field_3_0 = crate::de::next(&mut map, cx)?,
+                                Some(1) => field_3_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_3 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(4u16) => {
                             field_4 = crate::de::next(&mut map, cx)?;
@@ -10406,7 +10439,11 @@ impl<'de> crate::de::Decode<'de> for Integration {
                             field_5 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(6u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_6 = crate::de::next(&mut map, cx)?;
+                            variant = field_6.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(7u16) => {
                             field_7 = crate::de::next(&mut map, cx)?;
@@ -10445,14 +10482,8 @@ impl<'de> crate::de::Decode<'de> for Integration {
                 }
                 let tag = field_6
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    "discord" => 0u16,
-                    "twitch" | "youtube" => 1u16,
-                    "guild_subscription" => 2u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             Integration::Discord(crate::guild::DiscordIntegration {
                                 account: field_0
@@ -10467,10 +10498,15 @@ impl<'de> crate::de::Decode<'de> for Integration {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "enabled",
                                     ))?,
-                                id: crate::de::from_raw_in::<
-                                    crate::id::Id<crate::id::marker::IntegrationMarker>,
-                                    A::Error,
-                                >(field_3, cx)?
+                                id: match field_3_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::id::Id<crate::id::marker::IntegrationMarker>,
+                                            A::Error,
+                                        >(field_3, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_4,
                                 scopes: field_5
@@ -10495,10 +10531,15 @@ impl<'de> crate::de::Decode<'de> for Integration {
                                     ))?,
                                 expire_behavior: field_9,
                                 expire_grace_period: field_10,
-                                id: crate::de::from_raw_in::<
-                                    crate::str::Str,
-                                    A::Error,
-                                >(field_3, cx)?
+                                id: match field_3_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::str::Str,
+                                            A::Error,
+                                        >(field_3, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_4,
                                 revoked: field_11,
@@ -10524,10 +10565,15 @@ impl<'de> crate::de::Decode<'de> for Integration {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "enabled",
                                     ))?,
-                                id: crate::de::from_raw_in::<
-                                    crate::id::Id<crate::id::marker::IntegrationMarker>,
-                                    A::Error,
-                                >(field_3, cx)?
+                                id: match field_3_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::id::Id<crate::id::marker::IntegrationMarker>,
+                                            A::Error,
+                                        >(field_3, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_4,
                                 kind: tag,
@@ -10723,6 +10769,16 @@ impl<'de> crate::de::Decode<'de> for PartialIntegration {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::guild::IntegrationType) -> u16 {
+            match tag.value() {
+                "discord" => 0u16,
+                "twitch" | "youtube" => 1u16,
+                "guild_subscription" => 2u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = PartialIntegration;
@@ -10743,6 +10799,7 @@ impl<'de> crate::de::Decode<'de> for PartialIntegration {
                 > = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<crate::guild::IntegrationType> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -10760,7 +10817,11 @@ impl<'de> crate::de::Decode<'de> for PartialIntegration {
                             field_3 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(4u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_4 = crate::de::next(&mut map, cx)?;
+                            variant = field_4.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -10772,14 +10833,8 @@ impl<'de> crate::de::Decode<'de> for PartialIntegration {
                 }
                 let tag = field_4
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    "discord" => 0u16,
-                    "twitch" | "youtube" => 1u16,
-                    "guild_subscription" => 2u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             PartialIntegration::Discord(crate::guild::PartialDiscordIntegration {
                                 account: field_0
@@ -10939,6 +10994,15 @@ impl<'de> crate::de::Decode<'de> for Sticker {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::message::StickerType) -> u16 {
+            match tag.value() {
+                2 => 0u16,
+                1 => 1u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Sticker;
@@ -10965,6 +11029,7 @@ impl<'de> crate::de::Decode<'de> for Sticker {
                     crate::id::Id<crate::id::marker::StickerPackMarker>,
                 > = None;
                 let mut field_10: Option<i64> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -10991,7 +11056,11 @@ impl<'de> crate::de::Decode<'de> for Sticker {
                             field_6 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(7u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_7 = crate::de::next(&mut map, cx)?;
+                            variant = field_7.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(8u16) => {
                             field_8 = crate::de::next(&mut map, cx)?;
@@ -11012,13 +11081,8 @@ impl<'de> crate::de::Decode<'de> for Sticker {
                 }
                 let tag = field_7
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    2 => 0u16,
-                    1 => 1u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             Sticker::Guild(crate::guild::GuildSticker {
                                 available: field_0,
@@ -11239,6 +11303,17 @@ impl<'de> crate::de::Decode<'de> for VerificationFormField {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::guild::GuildMemberVerificationFormFieldType) -> u16 {
+            match tag.value() {
+                "MULTIPLE_CHOICE" => 0u16,
+                "PARAGRAPH" => 1u16,
+                "TERMS" => 2u16,
+                "TEXT_INPUT" => 3u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = VerificationFormField;
@@ -11258,8 +11333,12 @@ impl<'de> crate::de::Decode<'de> for VerificationFormField {
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<bool> = None;
                 let mut field_5: Option<crate::raw::RawValue> = None;
+                let mut field_5_0: Option<i64> = None;
+                let mut field_5_1: Option<crate::str::Str> = None;
+                let mut field_5_2: Option<bool> = None;
                 let mut field_6: Option<crate::str::Str> = None;
                 let mut field_7: Option<Vec<crate::str::Str>> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -11271,7 +11350,13 @@ impl<'de> crate::de::Decode<'de> for VerificationFormField {
                             field_1 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(2u16) => {
+                            if variant.is_some() {
+                                return Err(
+                                    serde_core::de::Error::duplicate_field("field_type"),
+                                );
+                            }
                             field_2 = crate::de::next(&mut map, cx)?;
+                            variant = field_2.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(3u16) => {
                             field_3 = crate::de::next(&mut map, cx)?;
@@ -11280,7 +11365,17 @@ impl<'de> crate::de::Decode<'de> for VerificationFormField {
                             field_4 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(5u16) => {
-                            field_5 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(0) => field_5_0 = crate::de::next(&mut map, cx)?,
+                                Some(1 | 3) => field_5_1 = crate::de::next(&mut map, cx)?,
+                                Some(2) => field_5_2 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_5 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(6u16) => {
                             field_6 = crate::de::next(&mut map, cx)?;
@@ -11298,15 +11393,8 @@ impl<'de> crate::de::Decode<'de> for VerificationFormField {
                 }
                 let tag = field_2
                     .ok_or_else(|| serde_core::de::Error::missing_field("field_type"))?;
-                let variant: u16 = match tag.value() {
-                    "MULTIPLE_CHOICE" => 0u16,
-                    "PARAGRAPH" => 1u16,
-                    "TERMS" => 2u16,
-                    "TEXT_INPUT" => 3u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             VerificationFormField::MultipleChoice(crate::guild::MultipleChoiceFormField {
                                 choices: field_0
@@ -11317,10 +11405,12 @@ impl<'de> crate::de::Decode<'de> for VerificationFormField {
                                 field_type: tag,
                                 label: field_3,
                                 required: field_4,
-                                response: crate::de::from_raw_in::<
-                                    i64,
-                                    A::Error,
-                                >(field_5, cx)?,
+                                response: match field_5_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<i64, A::Error>(field_5, cx)?
+                                    }
+                                },
                                 extra: crate::de::extra(other),
                             })
                         }
@@ -11331,10 +11421,15 @@ impl<'de> crate::de::Decode<'de> for VerificationFormField {
                                 label: field_3,
                                 placeholder: field_6,
                                 required: field_4,
-                                response: crate::de::from_raw_in::<
-                                    crate::str::Str,
-                                    A::Error,
-                                >(field_5, cx)?,
+                                response: match field_5_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::str::Str,
+                                            A::Error,
+                                        >(field_5, cx)?
+                                    }
+                                },
                                 extra: crate::de::extra(other),
                             })
                         }
@@ -11344,10 +11439,12 @@ impl<'de> crate::de::Decode<'de> for VerificationFormField {
                                 field_type: tag,
                                 label: field_3,
                                 required: field_4,
-                                response: crate::de::from_raw_in::<
-                                    bool,
-                                    A::Error,
-                                >(field_5, cx)?,
+                                response: match field_5_2 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<bool, A::Error>(field_5, cx)?
+                                    }
+                                },
                                 values: field_7
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "values",
@@ -11362,10 +11459,15 @@ impl<'de> crate::de::Decode<'de> for VerificationFormField {
                                 label: field_3,
                                 placeholder: field_6,
                                 required: field_4,
-                                response: crate::de::from_raw_in::<
-                                    crate::str::Str,
-                                    A::Error,
-                                >(field_5, cx)?,
+                                response: match field_5_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::str::Str,
+                                            A::Error,
+                                        >(field_5, cx)?
+                                    }
+                                },
                                 extra: crate::de::extra(other),
                             })
                         }

@@ -4613,6 +4613,24 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::interaction::ApplicationCommandOptionType) -> u16 {
+            match tag.value() {
+                11 => 0u16,
+                5 => 1u16,
+                7 => 2u16,
+                4 => 3u16,
+                9 => 4u16,
+                10 => 5u16,
+                8 => 6u16,
+                3 => 7u16,
+                2 => 8u16,
+                1 => 9u16,
+                6 => 10u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ApplicationCommandOption;
@@ -4642,11 +4660,29 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                 let mut field_9: Option<Vec<crate::channel::ChannelType>> = None;
                 let mut field_10: Option<bool> = None;
                 let mut field_11: Option<crate::raw::RawValue> = None;
+                let mut field_11_0: Option<
+                    Vec<crate::interaction::ApplicationCommandOptionIntegerChoice>,
+                > = None;
+                let mut field_11_1: Option<
+                    Vec<crate::interaction::ApplicationCommandOptionNumberChoice>,
+                > = None;
+                let mut field_11_2: Option<
+                    Vec<crate::interaction::ApplicationCommandOptionStringChoice>,
+                > = None;
                 let mut field_12: Option<crate::raw::RawValue> = None;
+                let mut field_12_0: Option<i64> = None;
+                let mut field_12_1: Option<f64> = None;
                 let mut field_13: Option<crate::raw::RawValue> = None;
+                let mut field_13_0: Option<i64> = None;
+                let mut field_13_1: Option<f64> = None;
                 let mut field_14: Option<i64> = None;
                 let mut field_15: Option<i64> = None;
                 let mut field_16: Option<crate::raw::RawValue> = None;
+                let mut field_16_0: Option<
+                    Vec<crate::interaction::ApplicationCommandSubcommandOption>,
+                > = None;
+                let mut field_16_1: Option<Vec<crate::interaction::SubcommandOption>> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -4676,7 +4712,11 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                             field_7 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(8u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_8 = crate::de::next(&mut map, cx)?;
+                            variant = field_8.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(9u16) => {
                             field_9 = crate::de::next(&mut map, cx)?;
@@ -4685,13 +4725,41 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                             field_10 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(11u16) => {
-                            field_11 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(3) => field_11_0 = crate::de::next(&mut map, cx)?,
+                                Some(5) => field_11_1 = crate::de::next(&mut map, cx)?,
+                                Some(7) => field_11_2 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_11 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(12u16) => {
-                            field_12 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(3) => field_12_0 = crate::de::next(&mut map, cx)?,
+                                Some(5) => field_12_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_12 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(13u16) => {
-                            field_13 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(3) => field_13_0 = crate::de::next(&mut map, cx)?,
+                                Some(5) => field_13_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_13 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(14u16) => {
                             field_14 = crate::de::next(&mut map, cx)?;
@@ -4700,7 +4768,16 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                             field_15 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(16u16) => {
-                            field_16 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(8) => field_16_0 = crate::de::next(&mut map, cx)?,
+                                Some(9) => field_16_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_16 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -4712,22 +4789,8 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                 }
                 let tag = field_8
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    11 => 0u16,
-                    5 => 1u16,
-                    7 => 2u16,
-                    4 => 3u16,
-                    9 => 4u16,
-                    10 => 5u16,
-                    8 => 6u16,
-                    3 => 7u16,
-                    2 => 8u16,
-                    1 => 9u16,
-                    6 => 10u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             ApplicationCommandOption::Attachment(crate::interaction::ApplicationCommandAttachmentOption {
                                 description: field_0
@@ -4790,26 +4853,35 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                         3u16 => {
                             ApplicationCommandOption::Integer(crate::interaction::ApplicationCommandIntegerOption {
                                 autocomplete: field_10,
-                                choices: crate::de::from_raw_in::<
-                                    Vec<
-                                        crate::interaction::ApplicationCommandOptionIntegerChoice,
-                                    >,
-                                    A::Error,
-                                >(field_11, cx)?,
+                                choices: match field_11_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<
+                                                crate::interaction::ApplicationCommandOptionIntegerChoice,
+                                            >,
+                                            A::Error,
+                                        >(field_11, cx)?
+                                    }
+                                },
                                 description: field_0
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "description",
                                     ))?,
                                 description_localizations: field_1,
                                 description_localized: field_2,
-                                max_value: crate::de::from_raw_in::<
-                                    i64,
-                                    A::Error,
-                                >(field_12, cx)?,
-                                min_value: crate::de::from_raw_in::<
-                                    i64,
-                                    A::Error,
-                                >(field_13, cx)?,
+                                max_value: match field_12_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<i64, A::Error>(field_12, cx)?
+                                    }
+                                },
+                                min_value: match field_13_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<i64, A::Error>(field_13, cx)?
+                                    }
+                                },
                                 name: field_4
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
@@ -4843,26 +4915,35 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                         5u16 => {
                             ApplicationCommandOption::Number(crate::interaction::ApplicationCommandNumberOption {
                                 autocomplete: field_10,
-                                choices: crate::de::from_raw_in::<
-                                    Vec<
-                                        crate::interaction::ApplicationCommandOptionNumberChoice,
-                                    >,
-                                    A::Error,
-                                >(field_11, cx)?,
+                                choices: match field_11_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<
+                                                crate::interaction::ApplicationCommandOptionNumberChoice,
+                                            >,
+                                            A::Error,
+                                        >(field_11, cx)?
+                                    }
+                                },
                                 description: field_0
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "description",
                                     ))?,
                                 description_localizations: field_1,
                                 description_localized: field_2,
-                                max_value: crate::de::from_raw_in::<
-                                    f64,
-                                    A::Error,
-                                >(field_12, cx)?,
-                                min_value: crate::de::from_raw_in::<
-                                    f64,
-                                    A::Error,
-                                >(field_13, cx)?,
+                                max_value: match field_12_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<f64, A::Error>(field_12, cx)?
+                                    }
+                                },
+                                min_value: match field_13_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<f64, A::Error>(field_13, cx)?
+                                    }
+                                },
                                 name: field_4
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
@@ -4896,12 +4977,17 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                         7u16 => {
                             ApplicationCommandOption::String(crate::interaction::ApplicationCommandStringOption {
                                 autocomplete: field_10,
-                                choices: crate::de::from_raw_in::<
-                                    Vec<
-                                        crate::interaction::ApplicationCommandOptionStringChoice,
-                                    >,
-                                    A::Error,
-                                >(field_11, cx)?,
+                                choices: match field_11_2 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<
+                                                crate::interaction::ApplicationCommandOptionStringChoice,
+                                            >,
+                                            A::Error,
+                                        >(field_11, cx)?
+                                    }
+                                },
                                 description: field_0
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "description",
@@ -4935,10 +5021,15 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                                     ))?,
                                 name_localizations: field_5,
                                 name_localized: field_6,
-                                options: crate::de::from_raw_in::<
-                                    Vec<crate::interaction::ApplicationCommandSubcommandOption>,
-                                    A::Error,
-                                >(field_16, cx)?,
+                                options: match field_16_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<crate::interaction::ApplicationCommandSubcommandOption>,
+                                            A::Error,
+                                        >(field_16, cx)?
+                                    }
+                                },
                                 required: field_7,
                                 kind: tag,
                                 extra: crate::de::extra(other),
@@ -4958,10 +5049,15 @@ impl<'de> crate::de::Decode<'de> for ApplicationCommandOption {
                                     ))?,
                                 name_localizations: field_5,
                                 name_localized: field_6,
-                                options: crate::de::from_raw_in::<
-                                    Vec<crate::interaction::SubcommandOption>,
-                                    A::Error,
-                                >(field_16, cx)?,
+                                options: match field_16_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<crate::interaction::SubcommandOption>,
+                                            A::Error,
+                                        >(field_16, cx)?
+                                    }
+                                },
                                 required: field_7,
                                 kind: tag,
                                 extra: crate::de::extra(other),
@@ -5179,6 +5275,16 @@ impl<'de> crate::de::Decode<'de> for InteractionCallbackResource {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::interaction::InteractionCallbackType) -> u16 {
+            match tag.value() {
+                4 => 0u16,
+                12 => 1u16,
+                7 => 2u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = InteractionCallbackResource;
@@ -5193,6 +5299,7 @@ impl<'de> crate::de::Decode<'de> for InteractionCallbackResource {
                 let mut field_0: Option<crate::message::Message> = None;
                 let mut field_1: Option<crate::interaction::InteractionCallbackType> = None;
                 let mut field_2: Option<crate::interaction::ActivityInstanceCallback> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -5201,7 +5308,11 @@ impl<'de> crate::de::Decode<'de> for InteractionCallbackResource {
                             field_0 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(1u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_1 = crate::de::next(&mut map, cx)?;
+                            variant = field_1.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(2u16) => {
                             field_2 = crate::de::next(&mut map, cx)?;
@@ -5216,14 +5327,8 @@ impl<'de> crate::de::Decode<'de> for InteractionCallbackResource {
                 }
                 let tag = field_1
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    4 => 0u16,
-                    12 => 1u16,
-                    7 => 2u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             InteractionCallbackResource::ChannelMessageWithSource(crate::interaction::CreateMessageInteractionCallback {
                                 message: field_0
@@ -5357,6 +5462,16 @@ impl<'de> crate::de::Decode<'de> for InteractionMetadata {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::interaction::InteractionType) -> u16 {
+            match tag.value() {
+                2 => 0u16,
+                3 => 1u16,
+                5 => 2u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = InteractionMetadata;
@@ -5389,6 +5504,7 @@ impl<'de> crate::de::Decode<'de> for InteractionMetadata {
                 let mut field_8: Option<
                     crate::interaction::TriggeringInteractionMetadata,
                 > = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -5409,7 +5525,11 @@ impl<'de> crate::de::Decode<'de> for InteractionMetadata {
                             field_4 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(5u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_5 = crate::de::next(&mut map, cx)?;
+                            variant = field_5.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(6u16) => {
                             field_6 = crate::de::next(&mut map, cx)?;
@@ -5430,14 +5550,8 @@ impl<'de> crate::de::Decode<'de> for InteractionMetadata {
                 }
                 let tag = field_5
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    2 => 0u16,
-                    3 => 1u16,
-                    5 => 2u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             InteractionMetadata::ApplicationCommand(crate::interaction::ApplicationCommandInteractionMetadata {
                                 authorizing_integration_owners: field_0
@@ -5657,6 +5771,22 @@ impl<'de> crate::de::Decode<'de> for SubcommandOption {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::interaction::ApplicationCommandOptionType) -> u16 {
+            match tag.value() {
+                11 => 0u16,
+                5 => 1u16,
+                7 => 2u16,
+                4 => 3u16,
+                9 => 4u16,
+                10 => 5u16,
+                8 => 6u16,
+                3 => 7u16,
+                6 => 8u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = SubcommandOption;
@@ -5686,10 +5816,24 @@ impl<'de> crate::de::Decode<'de> for SubcommandOption {
                 let mut field_9: Option<Vec<crate::channel::ChannelType>> = None;
                 let mut field_10: Option<bool> = None;
                 let mut field_11: Option<crate::raw::RawValue> = None;
+                let mut field_11_0: Option<
+                    Vec<crate::interaction::ApplicationCommandOptionIntegerChoice>,
+                > = None;
+                let mut field_11_1: Option<
+                    Vec<crate::interaction::ApplicationCommandOptionNumberChoice>,
+                > = None;
+                let mut field_11_2: Option<
+                    Vec<crate::interaction::ApplicationCommandOptionStringChoice>,
+                > = None;
                 let mut field_12: Option<crate::raw::RawValue> = None;
+                let mut field_12_0: Option<i64> = None;
+                let mut field_12_1: Option<f64> = None;
                 let mut field_13: Option<crate::raw::RawValue> = None;
+                let mut field_13_0: Option<i64> = None;
+                let mut field_13_1: Option<f64> = None;
                 let mut field_14: Option<i64> = None;
                 let mut field_15: Option<i64> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -5719,7 +5863,11 @@ impl<'de> crate::de::Decode<'de> for SubcommandOption {
                             field_7 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(8u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_8 = crate::de::next(&mut map, cx)?;
+                            variant = field_8.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(9u16) => {
                             field_9 = crate::de::next(&mut map, cx)?;
@@ -5728,13 +5876,41 @@ impl<'de> crate::de::Decode<'de> for SubcommandOption {
                             field_10 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(11u16) => {
-                            field_11 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(3) => field_11_0 = crate::de::next(&mut map, cx)?,
+                                Some(5) => field_11_1 = crate::de::next(&mut map, cx)?,
+                                Some(7) => field_11_2 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_11 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(12u16) => {
-                            field_12 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(3) => field_12_0 = crate::de::next(&mut map, cx)?,
+                                Some(5) => field_12_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_12 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(13u16) => {
-                            field_13 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(3) => field_13_0 = crate::de::next(&mut map, cx)?,
+                                Some(5) => field_13_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_13 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(14u16) => {
                             field_14 = crate::de::next(&mut map, cx)?;
@@ -5752,20 +5928,8 @@ impl<'de> crate::de::Decode<'de> for SubcommandOption {
                 }
                 let tag = field_8
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    11 => 0u16,
-                    5 => 1u16,
-                    7 => 2u16,
-                    4 => 3u16,
-                    9 => 4u16,
-                    10 => 5u16,
-                    8 => 6u16,
-                    3 => 7u16,
-                    6 => 8u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             SubcommandOption::Attachment(crate::interaction::ApplicationCommandAttachmentOption {
                                 description: field_0
@@ -5828,26 +5992,35 @@ impl<'de> crate::de::Decode<'de> for SubcommandOption {
                         3u16 => {
                             SubcommandOption::Integer(crate::interaction::ApplicationCommandIntegerOption {
                                 autocomplete: field_10,
-                                choices: crate::de::from_raw_in::<
-                                    Vec<
-                                        crate::interaction::ApplicationCommandOptionIntegerChoice,
-                                    >,
-                                    A::Error,
-                                >(field_11, cx)?,
+                                choices: match field_11_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<
+                                                crate::interaction::ApplicationCommandOptionIntegerChoice,
+                                            >,
+                                            A::Error,
+                                        >(field_11, cx)?
+                                    }
+                                },
                                 description: field_0
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "description",
                                     ))?,
                                 description_localizations: field_1,
                                 description_localized: field_2,
-                                max_value: crate::de::from_raw_in::<
-                                    i64,
-                                    A::Error,
-                                >(field_12, cx)?,
-                                min_value: crate::de::from_raw_in::<
-                                    i64,
-                                    A::Error,
-                                >(field_13, cx)?,
+                                max_value: match field_12_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<i64, A::Error>(field_12, cx)?
+                                    }
+                                },
+                                min_value: match field_13_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<i64, A::Error>(field_13, cx)?
+                                    }
+                                },
                                 name: field_4
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
@@ -5881,26 +6054,35 @@ impl<'de> crate::de::Decode<'de> for SubcommandOption {
                         5u16 => {
                             SubcommandOption::Number(crate::interaction::ApplicationCommandNumberOption {
                                 autocomplete: field_10,
-                                choices: crate::de::from_raw_in::<
-                                    Vec<
-                                        crate::interaction::ApplicationCommandOptionNumberChoice,
-                                    >,
-                                    A::Error,
-                                >(field_11, cx)?,
+                                choices: match field_11_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<
+                                                crate::interaction::ApplicationCommandOptionNumberChoice,
+                                            >,
+                                            A::Error,
+                                        >(field_11, cx)?
+                                    }
+                                },
                                 description: field_0
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "description",
                                     ))?,
                                 description_localizations: field_1,
                                 description_localized: field_2,
-                                max_value: crate::de::from_raw_in::<
-                                    f64,
-                                    A::Error,
-                                >(field_12, cx)?,
-                                min_value: crate::de::from_raw_in::<
-                                    f64,
-                                    A::Error,
-                                >(field_13, cx)?,
+                                max_value: match field_12_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<f64, A::Error>(field_12, cx)?
+                                    }
+                                },
+                                min_value: match field_13_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<f64, A::Error>(field_13, cx)?
+                                    }
+                                },
                                 name: field_4
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
@@ -5934,12 +6116,17 @@ impl<'de> crate::de::Decode<'de> for SubcommandOption {
                         7u16 => {
                             SubcommandOption::String(crate::interaction::ApplicationCommandStringOption {
                                 autocomplete: field_10,
-                                choices: crate::de::from_raw_in::<
-                                    Vec<
-                                        crate::interaction::ApplicationCommandOptionStringChoice,
-                                    >,
-                                    A::Error,
-                                >(field_11, cx)?,
+                                choices: match field_11_2 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            Vec<
+                                                crate::interaction::ApplicationCommandOptionStringChoice,
+                                            >,
+                                            A::Error,
+                                        >(field_11, cx)?
+                                    }
+                                },
                                 description: field_0
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "description",
@@ -6165,6 +6352,15 @@ impl<'de> crate::de::Decode<'de> for TriggeringInteractionMetadata {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::interaction::InteractionType) -> u16 {
+            match tag.value() {
+                2 => 0u16,
+                3 => 1u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = TriggeringInteractionMetadata;
@@ -6194,6 +6390,7 @@ impl<'de> crate::de::Decode<'de> for TriggeringInteractionMetadata {
                 let mut field_7: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -6214,7 +6411,11 @@ impl<'de> crate::de::Decode<'de> for TriggeringInteractionMetadata {
                             field_4 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(5u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_5 = crate::de::next(&mut map, cx)?;
+                            variant = field_5.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(6u16) => {
                             field_6 = crate::de::next(&mut map, cx)?;
@@ -6232,13 +6433,8 @@ impl<'de> crate::de::Decode<'de> for TriggeringInteractionMetadata {
                 }
                 let tag = field_5
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    2 => 0u16,
-                    3 => 1u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             TriggeringInteractionMetadata::ApplicationCommand(crate::interaction::ApplicationCommandInteractionMetadata {
                                 authorizing_integration_owners: field_0

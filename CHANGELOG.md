@@ -4375,6 +4375,18 @@ All crates in the workspace share one version and one changelog.
   stage no longer slices the frame for known events. A rich 2.8 KB
   `MESSAGE_CREATE` takes 24 allocations instead of 31 and 17 KB
   instead of 21 KB.
+- Objects told apart by a kind field (`type`, or `trigger_type` for
+  auto moderation rules: message components, auto moderation rules and
+  actions, integrations, application command options, scheduled events,
+  membership screening fields and the other generated unions) no longer
+  buffer a field whose type depends on the kind, such as an action
+  row's or a container's `components`, once the kind has been read:
+  with the kind first, as Discord sends it, the field is parsed directly
+  as that kind's type. Fields before the kind are still buffered, so any
+  key order parses to the same value. A second kind key in one object
+  is now an error instead of the last one winning. A rich
+  `MESSAGE_CREATE` with a row of three buttons takes 20 allocations
+  instead of 24.
 - `Error::reference` inside an event or interaction handler is now the
   trace's correlation ID, the first six hex digits of the trace ID the
   handler's span records as `trace_id`, so the reference shown to a user

@@ -1939,6 +1939,16 @@ impl<'de> crate::de::Decode<'de> for Invite {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::invite::InviteType) -> u16 {
+            match tag.value() {
+                2 => 0u16,
+                1 => 1u16,
+                0 => 2u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Invite;
@@ -1981,6 +1991,7 @@ impl<'de> crate::de::Decode<'de> for Invite {
                 let mut field_22: Option<crate::invite::InviteTargetType> = None;
                 let mut field_23: Option<crate::user::User> = None;
                 let mut field_24: Option<bool> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -2016,7 +2027,11 @@ impl<'de> crate::de::Decode<'de> for Invite {
                             field_9 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(10u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_10 = crate::de::next(&mut map, cx)?;
+                            variant = field_10.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(11u16) => {
                             field_11 = crate::de::next(&mut map, cx)?;
@@ -2070,14 +2085,8 @@ impl<'de> crate::de::Decode<'de> for Invite {
                 }
                 let tag = field_10
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    2 => 0u16,
-                    1 => 1u16,
-                    0 => 2u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             Invite::Friend(crate::invite::FriendInvite {
                                 channel: field_0,

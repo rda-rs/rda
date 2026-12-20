@@ -89,6 +89,20 @@ pub(crate) fn dispatch(event: &str, seq: u64, data: &[u8]) -> Vec<u8> {
     message
 }
 
+/// Placeholder for [`splice`]: a string no payload contains.
+const RAW: &str = "@raw@";
+
+/// The JSON text of `value` with the placeholder string [`RAW`] replaced
+/// by `raw`. `json!` sorts object keys, which puts `type` last in a
+/// component; Discord sends it first, so parts whose key order matters
+/// are written as text and spliced in.
+fn splice(value: &Value, raw: &str) -> Vec<u8> {
+    let text = value.to_string();
+    let placeholder = format!("\"{RAW}\"");
+    assert_eq!(text.matches(&placeholder).count(), 1, "one placeholder");
+    text.replacen(&placeholder, raw, 1).into_bytes()
+}
+
 /// A dispatch with `d` first, which makes the peek scanner step over the
 /// whole payload (its slow path).
 pub(crate) fn dispatch_data_first(event: &str, seq: u64, data: &[u8]) -> Vec<u8> {
@@ -329,7 +343,7 @@ pub(crate) fn message_create() -> Vec<u8> {
         "roles": [], "joined_at": TIMESTAMP, "deaf": false, "mute": false, "pending": false,
         "flags": 0,
     });
-    json!({
+    let message = json!({
         "id": "1150000000123456789",
         "channel_id": CHANNEL_ID.to_string(),
         "guild_id": GUILD_ID.to_string(),
@@ -373,22 +387,20 @@ pub(crate) fn message_create() -> Vec<u8> {
             {"count": 3, "count_details": {"burst": 0, "normal": 3}, "me": false,
              "me_burst": false, "burst_colors": [], "emoji": {"id": null, "name": "\u{1F389}"}},
         ],
-        "components": [{
-            "type": 1, "id": 1, "components": [
-                {"type": 2, "id": 2, "style": 1, "custom_id": "release:notes", "label": "Notes"},
-                {"type": 2, "id": 3, "style": 2, "custom_id": "release:subscribe", "label": "Subscribe"},
-                {"type": 2, "id": 4, "style": 5, "label": "Download", "url": "https://example.com/download"},
-            ],
-        }],
+        // With `type` first, as Discord sends components.
+        // discord: developers/components/reference.mdx, "Action Row", "Message Example".
+        "components": RAW,
         "timestamp": TIMESTAMP,
         "edited_timestamp": null,
         "tts": false,
         "pinned": false,
         "flags": 0,
         "nonce": "1150000000123456788",
-    })
-    .to_string()
-    .into_bytes()
+    });
+    splice(
+        &message,
+        r#"[{"type":1,"id":1,"components":[{"type":2,"id":2,"style":1,"custom_id":"release:notes","label":"Notes"},{"type":2,"id":3,"style":2,"custom_id":"release:subscribe","label":"Subscribe"},{"type":2,"id":4,"style":5,"label":"Download","url":"https://example.com/download"}]}]"#,
+    )
 }
 
 /// The `d` payload of a `MESSAGE_CREATE` of a short message, about 1 KB.

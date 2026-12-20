@@ -51,6 +51,13 @@ fn payloads_parse_and_have_their_sizes() {
 }
 
 #[test]
+fn components_send_their_type_first() {
+    // As Discord sends them; `json!` alone would sort `type` last.
+    let message = String::from_utf8(message_create()).unwrap();
+    assert!(message.contains(r#""components":[{"type":1,"id":1,"components":[{"type":2,"#));
+}
+
+#[test]
 fn envelopes_wrap_the_payload() {
     let data = br#"{"a":1}"#;
     assert_eq!(

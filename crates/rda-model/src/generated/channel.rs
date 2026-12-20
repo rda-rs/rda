@@ -3137,6 +3137,17 @@ impl<'de> crate::de::Decode<'de> for Channel {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::channel::ChannelType) -> u16 {
+            match tag.value() {
+                0 | 2 | 4..=5 | 13..=16 => 0u16,
+                1 => 1u16,
+                3 => 2u16,
+                10..=12 => 3u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Channel;
@@ -3196,6 +3207,7 @@ impl<'de> crate::de::Decode<'de> for Channel {
                 let mut field_33: Option<i64> = None;
                 let mut field_34: Option<crate::channel::ThreadMetadata> = None;
                 let mut field_35: Option<i64> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -3267,7 +3279,11 @@ impl<'de> crate::de::Decode<'de> for Channel {
                             field_21 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(22u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_22 = crate::de::next(&mut map, cx)?;
+                            variant = field_22.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(23u16) => {
                             field_23 = crate::de::next(&mut map, cx)?;
@@ -3322,15 +3338,8 @@ impl<'de> crate::de::Decode<'de> for Channel {
                 }
                 let tag = field_22
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    0 | 2 | 4..=5 | 13..=16 => 0u16,
-                    1 => 1u16,
-                    3 => 2u16,
-                    10..=12 => 3u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             Channel::Guild(crate::guild::GuildChannel {
                                 available_tags: field_0,
@@ -3820,6 +3829,15 @@ impl<'de> crate::de::Decode<'de> for DmChannel {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::channel::ChannelType) -> u16 {
+            match tag.value() {
+                1 => 0u16,
+                3 => 1u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = DmChannel;
@@ -3848,6 +3866,7 @@ impl<'de> crate::de::Decode<'de> for DmChannel {
                 let mut field_8: Option<bool> = None;
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -3872,7 +3891,11 @@ impl<'de> crate::de::Decode<'de> for DmChannel {
                                 .map(|list| list.0);
                         }
                         crate::de::UnionKey::Field(5u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_5 = crate::de::next(&mut map, cx)?;
+                            variant = field_5.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(6u16) => {
                             field_6 = crate::de::next(&mut map, cx)?;
@@ -3899,13 +3922,8 @@ impl<'de> crate::de::Decode<'de> for DmChannel {
                 }
                 let tag = field_5
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    1 => 0u16,
-                    3 => 1u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             DmChannel::Dm(crate::channel::PrivateChannel {
                                 flags: crate::de::or_default(

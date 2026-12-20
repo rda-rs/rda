@@ -6,6 +6,8 @@
 //! by a superset visitor: every field any variant has is read into a local, and
 //! the variant is chosen at the end from the discriminator, which may arrive
 //! anywhere in the object. A field whose type differs between variants is
+//! read directly as the chosen variant's type once the discriminator has been
+//! seen (Discord normally sends it first); one that comes before it is
 //! buffered as raw JSON and parsed once the variant is known. For an unknown
 //! variant, the parsed locals are encoded back so `raw` holds the whole object.
 
@@ -399,6 +401,24 @@ pub fn emit_union(
         return Err(format!("union `{}`: too many fields", def.name));
     }
     let local = |index: usize| format_ident!("field_{}", index);
+    // For each field, the variants that have it grouped by its type there:
+    // a field whose type differs gets one typed local per group, filled
+    // when the discriminator came first.
+    let mut groups: Vec<Vec<(RustType, Vec<u16>)>> = vec![Vec::new(); keys.len()];
+    for (variant_index, variant) in def.variants.iter().enumerate() {
+        let variant_index = u16::try_from(variant_index).map_err(|e| e.to_string())?;
+        for field in &variant.fields {
+            let key = keys
+                .iter()
+                .position(|k| k == &field.json)
+                .unwrap_or_default();
+            match groups[key].iter_mut().find(|(ty, _)| ty == &field.ty) {
+                Some((_, members)) => members.push(variant_index),
+                None => groups[key].push((field.ty.clone(), vec![variant_index])),
+            }
+        }
+    }
+    let typed_local = |key: usize, group: usize| format_ident!("field_{}_{}", key, group);
     // A field with one type in every variant is parsed directly; otherwise it
     // is buffered as raw JSON until the variant is known.
     let shared: Vec<Option<&RustType>> = types
@@ -459,8 +479,28 @@ pub fn emit_union(
                 let value = if shared[key].is_some() {
                     quote! { #var }
                 } else {
-                    let inner = field.ty.tokens();
-                    quote! { crate::de::from_raw_in::<#inner, A::Error>(#var, cx)? }
+                    let group = groups[key]
+                        .iter()
+                        .position(|(ty, _)| ty == &field.ty)
+                        .unwrap_or_default();
+                    let typed = typed_local(key, group);
+                    // Buffered when it came before the discriminator.
+                    let buffered = match crate::emit::tolerant_element(&field.ty, tolerant) {
+                        Some(element) => quote! {
+                            crate::de::from_raw_in::<crate::de::Tolerant<#element>, A::Error>(#var, cx)?
+                                .map(|list| list.0)
+                        },
+                        None => {
+                            let inner = field.ty.tokens();
+                            quote! { crate::de::from_raw_in::<#inner, A::Error>(#var, cx)? }
+                        }
+                    };
+                    quote! {
+                        match #typed {
+                            Some(value) => Some(value),
+                            None => #buffered,
+                        }
+                    }
                 };
                 if field.optional {
                     value
@@ -491,11 +531,46 @@ pub fn emit_union(
         let ty = shared[index].map_or_else(|| quote! { crate::raw::RawValue }, RustType::tokens);
         locals.push(quote! { let mut #var: Option<#ty> = None; });
         lookups.push(quote! { #key => #position, });
-        let read = match shared[index] {
-            Some(shared) => crate::emit::read_value(shared, true, tolerant),
-            None => quote! { map.next_value::<Option<#ty>>()? },
+        let read = if index == discriminator_index {
+            // A second discriminator could switch the variant after fields
+            // were read as the first one's types.
+            let read = crate::emit::read_value(&types[index][0], true, tolerant);
+            quote! {
+                {
+                    if variant.is_some() {
+                        return Err(serde_core::de::Error::duplicate_field(#discriminator));
+                    }
+                    #var = #read;
+                    variant = #var.as_ref().map(variant_of);
+                }
+            }
+        } else if let Some(shared) = shared[index] {
+            let read = crate::emit::read_value(shared, true, tolerant);
+            quote! { #var = #read }
+        } else {
+            let mut arms = Vec::new();
+            for (group, (group_ty, members)) in groups[index].iter().enumerate() {
+                let typed = typed_local(index, group);
+                let typed_ty = group_ty.tokens();
+                locals.push(quote! { let mut #typed: Option<#typed_ty> = None; });
+                let read = crate::emit::read_value(group_ty, true, tolerant);
+                let members: Vec<Value> = members.iter().map(|m| Value::from(*m)).collect();
+                let members = value_patterns(&members)?;
+                arms.push(quote! { Some( #( #members )|* ) => #typed = #read, });
+            }
+            quote! {
+                match variant {
+                    #( #arms )*
+                    // Not known yet, or a kind this version does not know.
+                    None | Some(u16::MAX) => #var = map.next_value::<Option<#ty>>()?,
+                    // A known variant without this field.
+                    Some(_) => {
+                        map.next_value::<serde_core::de::IgnoredAny>()?;
+                    }
+                }
+            }
         };
-        read_arms.push(quote! { crate::de::UnionKey::Field(#position) => #var = #read, });
+        read_arms.push(quote! { crate::de::UnionKey::Field(#position) => #read, });
         if index != discriminator_index {
             raw_pushes.push(quote! {
                 if let Some(value) = &#var {
@@ -608,6 +683,15 @@ pub fn emit_union(
                     }
                 }
 
+                /// The variant index for a discriminator value; `u16::MAX`
+                /// for a value no variant has.
+                fn variant_of(tag: &#kind_ty) -> u16 {
+                    match tag.value() {
+                        #( #dispatch_arms )*
+                        _ => u16::MAX,
+                    }
+                }
+
                 struct Visitor<'c>(&'c mut crate::decode::Context);
 
                 impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
@@ -620,6 +704,8 @@ pub fn emit_union(
                     fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<#name, A::Error> {
                         let cx = self.0;
                         #( #locals )*
+                        // The variant, once the discriminator has been read.
+                        let mut variant: Option<u16> = None;
                         let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                         while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))? {
                             match key {
@@ -631,11 +717,7 @@ pub fn emit_union(
                             }
                         }
                         let tag = #kind_var.ok_or_else(|| serde_core::de::Error::missing_field(#discriminator))?;
-                        let variant: u16 = match tag.value() {
-                            #( #dispatch_arms )*
-                            _ => u16::MAX,
-                        };
-                        Ok(match variant {
+                        Ok(match variant_of(&tag) {
                             #( #build_arms )*
                             _ => {
                                 let mut entries = Vec::with_capacity(#capacity + other.len());
@@ -778,6 +860,77 @@ mod tests {
 
     fn json(n: i64) -> Value {
         Value::from(n)
+    }
+
+    fn field(json: &str, ty: RustType) -> FieldDef {
+        FieldDef {
+            json: json.to_owned(),
+            rust: json.to_owned(),
+            ty,
+            optional: false,
+            description: None,
+            zero_is_none: false,
+            secret: false,
+        }
+    }
+
+    #[test]
+    fn fields_whose_type_differs_are_read_directly_after_the_discriminator() {
+        let kind = RustType::Named {
+            module: "m".to_owned(),
+            name: "ShapeType".to_owned(),
+        };
+        let variant = |name: &str, value: i64, items: RustType| UnionVariant {
+            name: name.to_owned(),
+            ty: RustType::Named {
+                module: "m".to_owned(),
+                name: name.to_owned(),
+            },
+            values: vec![json(value)],
+            fields: vec![
+                field("type", kind.clone()),
+                field("items", RustType::Vec(Box::new(items))),
+            ],
+            tolerant: false,
+            boxed: false,
+        };
+        let def = UnionDef {
+            name: "Shape".to_owned(),
+            discriminator: "type".to_owned(),
+            kind: kind.clone(),
+            variants: vec![
+                variant("Circle", 1, RustType::Int),
+                variant("Square", 2, RustType::Str),
+                variant("Ring", 3, RustType::Int),
+            ],
+            description: None,
+        };
+        let code = emit_union(&def, &[], &crate::emit::Tolerant::new())
+            .unwrap()
+            .to_string();
+        // One typed local per distinct type of `items`, chosen by the
+        // variant once `type` has been read; the raw local stays for keys
+        // before it and for unknown kinds.
+        assert!(
+            code.contains("let mut field_1_0 : Option < Vec < i64 > >"),
+            "{code}"
+        );
+        assert!(
+            code.contains("let mut field_1_1 : Option < Vec < crate :: str :: Str > >"),
+            "{code}"
+        );
+        assert!(
+            code.contains("let mut field_1 : Option < crate :: raw :: RawValue >"),
+            "{code}"
+        );
+        assert!(code.contains("Some (0 | 2) => field_1_0 ="), "{code}");
+        assert!(code.contains("Some (1) => field_1_1 ="), "{code}");
+        assert!(
+            code.contains("None | Some (u16 :: MAX) => field_1 ="),
+            "{code}"
+        );
+        assert!(code.contains("duplicate_field (\"type\")"), "{code}");
+        assert!(code.contains("fn variant_of"), "{code}");
     }
 
     #[test]

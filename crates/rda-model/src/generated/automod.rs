@@ -2200,6 +2200,17 @@ impl<'de> crate::de::Decode<'de> for AutoModerationAction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::automod::AutomodActionType) -> u16 {
+            match tag.value() {
+                1 => 0u16,
+                2 => 1u16,
+                4 => 2u16,
+                3 => 3u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = AutoModerationAction;
@@ -2212,16 +2223,40 @@ impl<'de> crate::de::Decode<'de> for AutoModerationAction {
             ) -> Result<AutoModerationAction, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_0_0: Option<crate::automod::BlockMessageActionMetadata> = None;
+                let mut field_0_1: Option<crate::automod::FlagToChannelActionMetadata> = None;
+                let mut field_0_2: Option<
+                    crate::automod::QuarantineUserActionMetadata,
+                > = None;
+                let mut field_0_3: Option<
+                    crate::user::UserCommunicationDisabledActionMetadata,
+                > = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
                     match key {
                         crate::de::UnionKey::Field(0u16) => {
-                            field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(0) => field_0_0 = crate::de::next(&mut map, cx)?,
+                                Some(1) => field_0_1 = crate::de::next(&mut map, cx)?,
+                                Some(2) => field_0_2 = crate::de::next(&mut map, cx)?,
+                                Some(3) => field_0_3 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(1u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
                             field_1 = crate::de::next(&mut map, cx)?;
+                            variant = field_1.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -2233,21 +2268,19 @@ impl<'de> crate::de::Decode<'de> for AutoModerationAction {
                 }
                 let tag = field_1
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    1 => 0u16,
-                    2 => 1u16,
-                    4 => 2u16,
-                    3 => 3u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             AutoModerationAction::BlockMessage(crate::automod::BlockMessageAction {
-                                metadata: crate::de::from_raw_in::<
-                                    crate::automod::BlockMessageActionMetadata,
-                                    A::Error,
-                                >(field_0, cx)?
+                                metadata: match field_0_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::automod::BlockMessageActionMetadata,
+                                            A::Error,
+                                        >(field_0, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "metadata",
                                     ))?,
@@ -2257,10 +2290,15 @@ impl<'de> crate::de::Decode<'de> for AutoModerationAction {
                         }
                         1u16 => {
                             AutoModerationAction::FlagToChannel(crate::automod::FlagToChannelAction {
-                                metadata: crate::de::from_raw_in::<
-                                    crate::automod::FlagToChannelActionMetadata,
-                                    A::Error,
-                                >(field_0, cx)?
+                                metadata: match field_0_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::automod::FlagToChannelActionMetadata,
+                                            A::Error,
+                                        >(field_0, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "metadata",
                                     ))?,
@@ -2270,10 +2308,15 @@ impl<'de> crate::de::Decode<'de> for AutoModerationAction {
                         }
                         2u16 => {
                             AutoModerationAction::QuarantineUser(crate::automod::QuarantineUserAction {
-                                metadata: crate::de::from_raw_in::<
-                                    crate::automod::QuarantineUserActionMetadata,
-                                    A::Error,
-                                >(field_0, cx)?
+                                metadata: match field_0_2 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::automod::QuarantineUserActionMetadata,
+                                            A::Error,
+                                        >(field_0, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "metadata",
                                     ))?,
@@ -2283,10 +2326,15 @@ impl<'de> crate::de::Decode<'de> for AutoModerationAction {
                         }
                         3u16 => {
                             AutoModerationAction::UserCommunicationDisabled(crate::automod::UserCommunicationDisabledAction {
-                                metadata: crate::de::from_raw_in::<
-                                    crate::user::UserCommunicationDisabledActionMetadata,
-                                    A::Error,
-                                >(field_0, cx)?
+                                metadata: match field_0_3 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::user::UserCommunicationDisabledActionMetadata,
+                                            A::Error,
+                                        >(field_0, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "metadata",
                                     ))?,
@@ -2398,6 +2446,18 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(tag: &crate::automod::AutomodTriggerType) -> u16 {
+            match tag.value() {
+                4 => 0u16,
+                1 => 1u16,
+                3 => 2u16,
+                5 => 3u16,
+                6 => 4u16,
+                _ => u16::MAX,
+            }
+        }
         struct Visitor<'c>(&'c mut crate::decode::Context);
         impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = AutoModerationRule;
@@ -2421,9 +2481,23 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                 > = None;
                 let mut field_6: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_7: Option<crate::raw::RawValue> = None;
+                let mut field_7_0: Option<
+                    crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                > = None;
+                let mut field_7_1: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::raw::RawValue> = None;
+                let mut field_9_0: Option<
+                    crate::automod::DefaultKeywordListTriggerMetadata,
+                > = None;
+                let mut field_9_1: Option<crate::automod::KeywordTriggerMetadata> = None;
+                let mut field_9_2: Option<crate::automod::MlSpamTriggerMetadata> = None;
+                let mut field_9_3: Option<crate::automod::MentionSpamTriggerMetadata> = None;
+                let mut field_9_4: Option<crate::user::UserProfileMetadata> = None;
                 let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
+                let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -2450,16 +2524,43 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                             field_6 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(7u16) => {
-                            field_7 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(0..=3) => field_7_0 = crate::de::next(&mut map, cx)?,
+                                Some(4) => field_7_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_7 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(8u16) => {
                             field_8 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(9u16) => {
-                            field_9 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            match variant {
+                                Some(0) => field_9_0 = crate::de::next(&mut map, cx)?,
+                                Some(1) => field_9_1 = crate::de::next(&mut map, cx)?,
+                                Some(2) => field_9_2 = crate::de::next(&mut map, cx)?,
+                                Some(3) => field_9_3 = crate::de::next(&mut map, cx)?,
+                                Some(4) => field_9_4 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_9 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(10u16) => {
+                            if variant.is_some() {
+                                return Err(
+                                    serde_core::de::Error::duplicate_field("trigger_type"),
+                                );
+                            }
                             field_10 = crate::de::next(&mut map, cx)?;
+                            variant = field_10.as_ref().map(variant_of);
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -2473,16 +2574,8 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                     .ok_or_else(|| serde_core::de::Error::missing_field(
                         "trigger_type",
                     ))?;
-                let variant: u16 = match tag.value() {
-                    4 => 0u16,
-                    1 => 1u16,
-                    3 => 2u16,
-                    5 => 3u16,
-                    6 => 4u16,
-                    _ => u16::MAX,
-                };
                 Ok(
-                    match variant {
+                    match variant_of(&tag) {
                         0u16 => {
                             AutoModerationRule::DefaultKeywordList(crate::automod::DefaultKeywordRule {
                                 actions: field_0
@@ -2513,19 +2606,29 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
-                                id: crate::de::from_raw_in::<
-                                    crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                    A::Error,
-                                >(field_7, cx)?
+                                id: match field_7_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                                            A::Error,
+                                        >(field_7, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_8
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
                                     ))?,
-                                trigger_metadata: crate::de::from_raw_in::<
-                                    crate::automod::DefaultKeywordListTriggerMetadata,
-                                    A::Error,
-                                >(field_9, cx)?
+                                trigger_metadata: match field_9_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::automod::DefaultKeywordListTriggerMetadata,
+                                            A::Error,
+                                        >(field_9, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "trigger_metadata",
                                     ))?,
@@ -2563,19 +2666,29 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
-                                id: crate::de::from_raw_in::<
-                                    crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                    A::Error,
-                                >(field_7, cx)?
+                                id: match field_7_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                                            A::Error,
+                                        >(field_7, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_8
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
                                     ))?,
-                                trigger_metadata: crate::de::from_raw_in::<
-                                    crate::automod::KeywordTriggerMetadata,
-                                    A::Error,
-                                >(field_9, cx)?
+                                trigger_metadata: match field_9_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::automod::KeywordTriggerMetadata,
+                                            A::Error,
+                                        >(field_9, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "trigger_metadata",
                                     ))?,
@@ -2613,19 +2726,29 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
-                                id: crate::de::from_raw_in::<
-                                    crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                    A::Error,
-                                >(field_7, cx)?
+                                id: match field_7_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                                            A::Error,
+                                        >(field_7, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_8
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
                                     ))?,
-                                trigger_metadata: crate::de::from_raw_in::<
-                                    crate::automod::MlSpamTriggerMetadata,
-                                    A::Error,
-                                >(field_9, cx)?
+                                trigger_metadata: match field_9_2 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::automod::MlSpamTriggerMetadata,
+                                            A::Error,
+                                        >(field_9, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "trigger_metadata",
                                     ))?,
@@ -2663,19 +2786,29 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
-                                id: crate::de::from_raw_in::<
-                                    crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                    A::Error,
-                                >(field_7, cx)?
+                                id: match field_7_0 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                                            A::Error,
+                                        >(field_7, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_8
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
                                     ))?,
-                                trigger_metadata: crate::de::from_raw_in::<
-                                    crate::automod::MentionSpamTriggerMetadata,
-                                    A::Error,
-                                >(field_9, cx)?
+                                trigger_metadata: match field_9_3 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::automod::MentionSpamTriggerMetadata,
+                                            A::Error,
+                                        >(field_9, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "trigger_metadata",
                                     ))?,
@@ -2713,19 +2846,29 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
-                                id: crate::de::from_raw_in::<
-                                    crate::id::Id<crate::id::marker::GenericMarker>,
-                                    A::Error,
-                                >(field_7, cx)?
+                                id: match field_7_1 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::id::Id<crate::id::marker::GenericMarker>,
+                                            A::Error,
+                                        >(field_7, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_8
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
                                     ))?,
-                                trigger_metadata: crate::de::from_raw_in::<
-                                    crate::user::UserProfileMetadata,
-                                    A::Error,
-                                >(field_9, cx)?
+                                trigger_metadata: match field_9_4 {
+                                    Some(value) => Some(value),
+                                    None => {
+                                        crate::de::from_raw_in::<
+                                            crate::user::UserProfileMetadata,
+                                            A::Error,
+                                        >(field_9, cx)?
+                                    }
+                                }
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "trigger_metadata",
                                     ))?,
