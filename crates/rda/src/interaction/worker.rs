@@ -11,6 +11,7 @@ use std::time::Duration;
 use crate::sync::{Either, Semaphore, TaskTracker, first, oneshot};
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
+use rda_base::trace::TraceContext;
 #[cfg(feature = "gateway")]
 use rda_gateway::shard::interaction::InteractionFrame;
 #[cfg(feature = "gateway")]
@@ -807,6 +808,7 @@ impl InteractionWorker {
             frame: bytes,
             received_at,
             seq,
+            trace,
             ..
         } = frame;
         let parsed = peek(&bytes)
@@ -821,7 +823,7 @@ impl InteractionWorker {
             inner.malformed.fetch_add(1, Ordering::Relaxed);
             return;
         };
-        let _ = self.start(shard, core, token, payload, received_at, false);
+        let _ = self.start(shard, core, token, payload, received_at, trace, false);
     }
 
     /// Starts the handler for an interaction received over HTTP, whose
@@ -839,12 +841,13 @@ impl InteractionWorker {
             self.inner.malformed.fetch_add(1, Ordering::Relaxed);
             return None;
         };
-        self.start(0, core, token, payload, received_at, true)
+        self.start(0, core, token, payload, received_at, None, true)
     }
 
     /// Builds the interaction, arms its automatic defer and starts its
     /// handler. With `in_http_body`, the initial response goes to the
     /// returned channel instead of a REST callback.
+    #[allow(clippy::too_many_arguments)] // internal; each argument is distinct
     fn start(
         &self,
         shard: u32,
@@ -852,6 +855,7 @@ impl InteractionWorker {
         token: String,
         payload: RawValue,
         received_at: Mono,
+        trace: Option<TraceContext>,
         in_http_body: bool,
     ) -> Option<HttpBodyHandle> {
         let inner = &self.inner;
@@ -1010,7 +1014,11 @@ impl InteractionWorker {
                 shard = interaction.shard,
                 guild = interaction.core.guild_id.map(|id| id.get()),
                 interaction = interaction.core.id.get(),
+                trace_id = tracing::field::Empty,
             );
+            // The interaction continues the trace its source carried, if
+            // any; its errors take their reference from the trace.
+            let trace = crate::traces::begin(&span, trace);
             let to_view = interaction
                 .core
                 .custom_id
@@ -1020,7 +1028,7 @@ impl InteractionWorker {
                 Some(views) if to_view => inner.handler.handle_view(interaction, views.clone()),
                 _ => inner.handler.handle(interaction),
             };
-            let handler = CatchUnwind(Box::pin(work.instrument(span)));
+            let handler = CatchUnwind(Box::pin(trace.scope(work).instrument(span)));
             let (failed, timed_out) = match first(handler, inner.clock.sleep_until(cutoff)).await {
                 Either::Left(result) => {
                     let panicked = result.is_err();

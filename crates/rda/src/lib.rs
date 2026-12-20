@@ -201,6 +201,8 @@ pub mod telemetry;
 #[cfg(all(test, feature = "redis", not(target_arch = "wasm32")))]
 mod test_redis;
 pub mod texts;
+#[cfg(feature = "framework")]
+mod traces;
 #[cfg(any(
     feature = "framework",
     all(feature = "webhook-events", not(target_arch = "wasm32"))

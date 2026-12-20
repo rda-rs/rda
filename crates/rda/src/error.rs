@@ -767,7 +767,19 @@ impl Error {
     /// A short reference for this error, six hex digits, shown to the user
     /// with an internal error and written to the log with it, so the two
     /// can be matched.
+    ///
+    /// Inside the handling of an event or interaction it is the trace's
+    /// correlation ID ([`TraceContext::correlation_id`]): the first six hex
+    /// digits of the trace ID, which the handler's span also carries as
+    /// `trace_id` in the logs and in exported traces, so the reference
+    /// finds every log line and span of the failed work. Outside any trace
+    /// it is derived from the error itself.
+    ///
+    /// [`TraceContext::correlation_id`]: rda_base::trace::TraceContext::correlation_id
     pub fn reference(&self) -> String {
+        if let Some(trace) = rda_base::trace::current() {
+            return trace.correlation_id();
+        }
         // The error's heap address is unique among live errors; mixing it
         // spreads nearby addresses over the six digits.
         let address = std::ptr::from_ref::<Inner>(&self.inner) as usize as u64;
@@ -1239,6 +1251,13 @@ mod tests {
         assert!(error.downcast_ref::<std::num::ParseIntError>().is_some());
         assert!(error.to_string().starts_with("reading the age: "));
         assert_eq!(error.reference().len(), 6);
+        // Inside a trace, the reference is the trace's correlation ID.
+        let trace = rda_base::trace::TraceContext::from_traceparent(
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        )
+        .unwrap();
+        let traced = rda_base::trace::with_current(trace, || error.reference());
+        assert_eq!(traced, "4bf92f");
 
         let missing: Option<u8> = None;
         assert_eq!(

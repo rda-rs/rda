@@ -96,7 +96,9 @@ impl TraceContext {
     ///
     /// The IDs come from the standard library's per-process random hash
     /// keys: unique enough to tell traces apart, but not suitable as
-    /// secrets.
+    /// secrets. On targets without a random source (such as
+    /// `wasm32-unknown-unknown`) the keys are fixed, so the IDs are unique
+    /// within one process only.
     pub fn new_root() -> Self {
         Self {
             trace_id: [random_id().get(), random_id().get()],

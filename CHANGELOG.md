@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Event handlers and interaction handlers run in a trace: the one
+  their event carried from the gateway proxy (a child span of it), or a
+  new one. The `event.dispatch` and `handler` spans record it as
+  `trace_id`, and `rda_base::trace::current` returns it inside the
+  handler.
 - Trace context from the gateway proxy to the worker: `rda-proxy
   gateway` starts a trace for every event it publishes and sends it in
   the envelope's `traceparent`; the log broker also hands it to the log
@@ -4284,6 +4289,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `Error::reference` inside an event or interaction handler is now the
+  trace's correlation ID, the first six hex digits of the trace ID the
+  handler's span records as `trace_id`, so the reference shown to a user
+  finds every log line of the failed work. Outside a handler it is
+  derived from the error as before.
 - When the startup check finds privileged intents that are not enabled
   for the application, `Client::run` now fails with a configuration error
   (`Culprit::Config`, exit code 78 under `#[rda::main]`) instead of an
