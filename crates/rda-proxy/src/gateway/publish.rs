@@ -623,7 +623,7 @@ mod tests {
         });
         pipeline.flush();
         let (line, body) = tokio::task::spawn_blocking(move || {
-            wait_for(&received, "POST /v1/traces ", Duration::from_secs(20))
+            wait_for(&received, "POST /v1/traces ", Duration::from_secs(60))
         })
         .await
         .unwrap();

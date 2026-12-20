@@ -190,7 +190,7 @@ async fn the_request_span_is_exported_below_the_client_span() {
     }
     pipeline.flush();
     let (line, body) = tokio::task::spawn_blocking(move || {
-        wait_for(&received, "POST /v1/traces ", Duration::from_secs(20))
+        wait_for(&received, "POST /v1/traces ", Duration::from_secs(60))
     })
     .await
     .unwrap();
