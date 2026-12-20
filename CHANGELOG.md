@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Every REST pager (`guild_members`, `guild_bans`, `channel_messages`,
+  the archived thread lists, `entitlements`, `scheduled_event_users`,
+  `answer_voters`, `reaction_users`, `pins` and the audit log) takes
+  `max_pages(n)`: the walk ends after `n` pages and its checkpoint stays
+  resumable, so a job can walk a long list a few pages per run. The
+  engine exposes it as `Paginator::set_max_pages`, `max_pages` and
+  `pages_fetched`.
 - `ClientBuilder::chunk_guilds(true)` requests the full member list of
   every guild whose `GUILD_CREATE` holds fewer members than its member
   count, and of every guild restored over REST, so the
@@ -4445,6 +4452,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- A REST pager without a priority of its own sends its first page with
+  the default priority and the pages after it as
+  `Priority::Background` (outside of a `Priority::scope`), so a long
+  walk no longer competes with the bot's replies at the same weight
+  under a contended rate limit; `.priority(Priority::Realtime)` keeps
+  every page realtime.
 - `FromJson::from_json` and `from_json_reported` of a single object (not
   a list) parse it straight into a box and move it out once at the end,
   instead of moving it by value through every layer of the parse.

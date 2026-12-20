@@ -368,3 +368,67 @@ async fn scheduled_event_users_are_walked_by_user_id() {
     );
     assert_eq!(calls.len(), 3, "the empty page ends the walk");
 }
+
+#[tokio::test(start_paused = true)]
+async fn page_bounds_end_a_walk_resumably_and_later_pages_go_in_the_background() {
+    use rda_http::client::Priority;
+    use rda_http::proxy::{PRIORITY_HEADER, RestProxy};
+
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, MEMBERS, members(1..=2));
+    discord.respond(Method::Get, MEMBERS, members(3..=4));
+    discord.respond(Method::Get, MEMBERS, members(5..=5));
+    discord.respond(Method::Get, MEMBERS, members(6..=6));
+    // Through a REST proxy, which is told each request's priority.
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .rest_proxy(RestProxy::new("http://127.0.0.1:9/api/v10/"))
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let guild = GuildId::new(1).unwrap();
+
+    let mut first = http.guild_members(guild).page_size(2).max_pages(2);
+    let mut ids = Vec::new();
+    while let Some(member) = first.next().await {
+        ids.push(member.unwrap().user.id.get());
+    }
+    assert_eq!(ids, [1, 2, 3, 4], "the last allowed page is still given");
+    let cursor = first.checkpoint();
+    assert!(!cursor.is_finished(), "{cursor}");
+
+    let rest = http
+        .guild_members(guild)
+        .page_size(2)
+        .resume(cursor)
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(rest.len(), 1);
+    let realtime = http
+        .guild_members(guild)
+        .priority(Priority::Realtime)
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(realtime.len(), 1);
+
+    let calls = discord.calls_to(Method::Get, MEMBERS);
+    let priorities: Vec<&str> = calls
+        .iter()
+        .map(|call| call.headers[PRIORITY_HEADER].to_str().unwrap())
+        .collect();
+    assert_eq!(
+        priorities,
+        ["realtime", "background", "realtime", "realtime"],
+        "only a pager's later pages go in the background by default"
+    );
+    assert_eq!(
+        calls[2].path_and_query,
+        "/api/v10/guilds/1/members?limit=2&after=4"
+    );
+}

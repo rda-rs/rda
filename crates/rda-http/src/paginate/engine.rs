@@ -32,7 +32,11 @@ pub struct PageRequest {
     /// without a start bound.
     pub from: Option<Key>,
     /// The priority to send the request with; `None` keeps the request's
-    /// default.
+    /// default (the priority of the enclosing
+    /// [`Priority::scope`], or
+    /// `Realtime`). Without a priority set on the pager, pages after the
+    /// first go as [`Priority::Background`] outside of a scope; see
+    /// [`Paginator::set_priority`].
     pub priority: Option<Priority>,
 }
 
@@ -65,6 +69,9 @@ pub struct PageRequest {
 ///   otherwise at a page shorter than asked for, at a page that does not
 ///   move the position (which would repeat forever), at the far bound, or
 ///   when the `limit` is reached.
+/// - The walk also ends after [`set_max_pages`](Self::set_max_pages)
+///   pages; the [`cursor`](Self::cursor) then points after the last item
+///   given, so the walk can be resumed later.
 /// - After [`fail`](Self::fail) nothing more is given, but the
 ///   [`cursor`](Self::cursor) still points after the last item given, so
 ///   a new pager can resume there.
@@ -103,6 +110,10 @@ pub struct Paginator<T> {
     max_page_size: u16,
     left: Option<usize>,
     priority: Option<Priority>,
+    /// How many more pages may be fetched; `None` without a bound.
+    pages_left: Option<u32>,
+    /// How many pages were fetched.
+    fetched: u32,
     buffered: VecDeque<T>,
     /// The list has no more pages to fetch.
     exhausted: bool,
@@ -130,6 +141,8 @@ impl<T> Paginator<T> {
             max_page_size,
             left: None,
             priority: None,
+            pages_left: None,
+            fetched: 0,
             buffered: VecDeque::new(),
             exhausted: false,
             failed: false,
@@ -164,6 +177,17 @@ impl<T> Paginator<T> {
     }
 
     /// Sets the priority of the page requests.
+    ///
+    /// With `None` (the default) the first page goes with the request's
+    /// default priority: that of the enclosing
+    /// [`Priority::scope`], or `Realtime`
+    /// outside of one, since a user may be waiting for it. The pages after
+    /// it go as [`Priority::Background`] when no scope is set: a long walk
+    /// then takes a smaller share of a contended global rate limit than
+    /// the bot's replies, waits up to 60 seconds for its turn instead of
+    /// 10, and slows down near the invalid request limit instead of
+    /// adding to it. Set [`Priority::Realtime`] to send every page as
+    /// realtime work.
     pub fn set_priority(&mut self, priority: Option<Priority>) {
         self.priority = priority;
     }
@@ -171,6 +195,27 @@ impl<T> Paginator<T> {
     /// The priority of the page requests, if one was set.
     pub fn priority(&self) -> Option<Priority> {
         self.priority
+    }
+
+    /// Fetches at most `pages` more pages; `None` (the default) fetches
+    /// until the list, the `limit` or the far bound ends the walk. The
+    /// items of the last page allowed are still given. A walk ended by
+    /// this bound is not finished: its [`cursor`](Self::cursor) points
+    /// after the last item given, so a later walk can go on from there,
+    /// for example a job that walks a long list a few pages per run.
+    pub fn set_max_pages(&mut self, pages: Option<u32>) {
+        self.pages_left = pages;
+    }
+
+    /// How many more pages the walk fetches at most; `None` without a
+    /// bound.
+    pub fn max_pages(&self) -> Option<u32> {
+        self.pages_left
+    }
+
+    /// How many pages the walk has fetched so far.
+    pub fn pages_fetched(&self) -> u32 {
+        self.fetched
     }
 
     /// Starts the walk past `key` (exclusive): `after` it for an ascending
@@ -237,7 +282,9 @@ impl<T> Paginator<T> {
 
     /// Whether nothing more will be given.
     pub fn is_done(&self) -> bool {
-        self.left == Some(0) || (self.buffered.is_empty() && (self.exhausted || self.failed))
+        self.left == Some(0)
+            || (self.buffered.is_empty()
+                && (self.exhausted || self.failed || self.pages_left == Some(0)))
     }
 
     /// The next page to fetch, or `None` when no request is needed: items
@@ -249,8 +296,14 @@ impl<T> Paginator<T> {
         Some(PageRequest {
             size: self.wanted(),
             from: self.from,
-            priority: self.priority,
+            priority: self.priority.or_else(|| self.follow_up_priority()),
         })
+    }
+
+    /// The priority of a page after the first when none was set:
+    /// `Background`, unless a [`Priority::scope`] chose one.
+    fn follow_up_priority(&self) -> Option<Priority> {
+        (self.fetched > 0 && Priority::current().is_none()).then_some(Priority::Background)
     }
 
     fn wanted(&self) -> u16 {
@@ -265,6 +318,10 @@ impl<T> Paginator<T> {
     /// `has_more` is Discord's own "more pages" flag for lists that have
     /// one; with `None` a page shorter than asked for is the last.
     pub fn accept(&mut self, page: impl IntoIterator<Item = T>, has_more: Option<bool>) {
+        self.fetched = self.fetched.saturating_add(1);
+        if let Some(left) = &mut self.pages_left {
+            *left = left.saturating_sub(1);
+        }
         let asked = usize::from(self.wanted());
         let start = self.from;
         let mut received = 0;
@@ -357,6 +414,7 @@ impl<T> fmt::Debug for Paginator<T> {
             .field("page_size", &self.page_size)
             .field("left", &self.left)
             .field("priority", &self.priority)
+            .field("pages_left", &self.pages_left)
             .field("buffered", &self.buffered.len())
             .field("exhausted", &self.exhausted)
             .field("failed", &self.failed)
@@ -483,5 +541,62 @@ mod tests {
             Cursor::start(),
             "a resumed walk fetches them again"
         );
+    }
+
+    #[test]
+    fn max_pages_ends_the_walk_resumably() {
+        let mut pages = ascending(2);
+        pages.set_max_pages(Some(2));
+        pages.accept([1, 2].map(id), None);
+        assert_eq!(pages.max_pages(), Some(1));
+        pages.pop();
+        pages.pop();
+        pages.accept([3, 4].map(id), None);
+        assert_eq!(pages.pages_fetched(), 2);
+        assert!(!pages.is_done(), "the last page's items are still given");
+        assert_eq!(pages.pop(), Some(id(3)));
+        assert_eq!(pages.pop(), Some(id(4)));
+        assert!(pages.is_done());
+        assert_eq!(pages.next_request(), None);
+        assert_eq!(pages.cursor(), Cursor::at(id(4)), "not finished");
+
+        let mut next = ascending(2);
+        next.resume(pages.cursor(), KeyKind::Id).unwrap();
+        assert_eq!(next.next_request().unwrap().from, Some(Key::from(id(4))));
+    }
+
+    #[test]
+    fn pages_after_the_first_go_in_the_background_unless_chosen() {
+        let mut pages = ascending(2);
+        assert_eq!(pages.next_request().unwrap().priority, None);
+        pages.accept([1, 2].map(id), None);
+        pages.pop();
+        pages.pop();
+        assert_eq!(
+            pages.next_request().unwrap().priority,
+            Some(Priority::Background)
+        );
+        // A scope keeps its own priority for every page.
+        let scoped =
+            poll_once(Priority::Bulk.scope(async { pages.next_request().unwrap().priority }));
+        assert_eq!(scoped, None);
+        pages.set_priority(Some(Priority::Realtime));
+        assert_eq!(
+            pages.next_request().unwrap().priority,
+            Some(Priority::Realtime)
+        );
+    }
+
+    /// Polls `future` once; it must be ready.
+    fn poll_once<F: std::future::Future>(future: F) -> F::Output {
+        let mut future = std::pin::pin!(future);
+        let waker = std::task::Waker::noop();
+        match future
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(waker))
+        {
+            std::task::Poll::Ready(output) => output,
+            std::task::Poll::Pending => panic!("the future is not ready"),
+        }
     }
 }

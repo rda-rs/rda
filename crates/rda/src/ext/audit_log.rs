@@ -145,10 +145,26 @@ impl AuditLog {
     }
 
     /// The priority of the page requests (see
-    /// [`Priority`]); a long walk nobody waits on can use
-    /// [`Priority::Background`]. Without it requests keep their default.
+    /// [`Request::priority`](rda_http::request::Request::priority)).
+    ///
+    /// Without one, the first page goes with the default priority (that of
+    /// the enclosing [`Priority::scope`], or `Realtime`) and the pages after
+    /// it as [`Priority::Background`], so a long walk does not hold up the
+    /// bot's replies under a contended rate limit; see
+    /// [`Paginator::set_priority`](rda_http::paginate::Paginator::set_priority). Set
+    /// [`Priority::Realtime`] to send every page as realtime work, or
+    /// [`Priority::Bulk`] for a mass export.
     pub fn priority(mut self, priority: Priority) -> Self {
         self.pages.set_priority(Some(priority));
+        self
+    }
+
+    /// Fetches at most `pages` pages, then ends the walk (the items of the
+    /// last page are still given). A walk ended this way can go on later
+    /// from its checkpoint, so a job can walk a long list a few pages per
+    /// run. Without it the walk fetches until the list ends.
+    pub fn max_pages(mut self, pages: u32) -> Self {
+        self.pages.set_max_pages(Some(pages));
         self
     }
 
