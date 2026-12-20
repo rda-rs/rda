@@ -260,3 +260,88 @@ async fn member_requests_collect_their_chunks() {
     );
     running.stop_within(LIMIT).await;
 }
+
+#[cfg(feature = "cache")]
+#[tokio::test]
+async fn guilds_without_all_members_are_requested_automatically() {
+    use rda_cache::{CachePolicy, MemberPolicy};
+    use rda_model::gateway::Intents;
+    use rda_model::id::UserId;
+
+    // Without the members intent the build fails.
+    let error = Client::builder(Token::new("test.token").unwrap())
+        .chunk_guilds(true)
+        .build()
+        .unwrap_err();
+    assert!(error.to_string().contains("GUILD_MEMBERS"), "{error}");
+
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .intents(Intents::GUILDS | Intents::GUILD_MEMBERS)
+        .cache(CachePolicy::default().members(MemberPolicy::all()))
+        .chunk_guilds(true)
+        .listen::<Ready>()
+        .build()
+        .unwrap();
+    let mut ready = client.events::<Ready>();
+    // discord: discord-api-docs resources/application.mdx, "Application
+    // Flags": 1 << 15 is GATEWAY_GUILD_MEMBERS_LIMITED.
+    let mut running = support::connected_with_flags(&client, 1 << 15).await;
+    timeout(LIMIT, ready.next()).await.unwrap().unwrap();
+
+    let guild_create = |id: u64, member_count: u32| {
+        let mut json: serde_json::Value = serde_json::from_str(include_str!(
+            "../../rda-model/tests/fixtures/guild_create.json"
+        ))
+        .unwrap();
+        json["id"] = id.to_string().into();
+        json["member_count"] = member_count.into();
+        json.to_string()
+    };
+    // Every member arrived: nothing to request.
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild_create(40, 1))
+        .await
+        .unwrap();
+    // Two members are missing.
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild_create(41, 3))
+        .await
+        .unwrap();
+    let command = timeout(LIMIT, running.connection.expect_op(8))
+        .await
+        .unwrap()
+        .unwrap();
+    let request: serde_json::Value = serde_json::from_str(&command).unwrap();
+    assert_eq!(request["d"]["guild_id"], "41", "{command}");
+    assert_eq!(request["d"]["query"], "", "{command}");
+    assert_eq!(request["d"]["limit"], 0, "{command}");
+    let nonce = nonce_of(&command);
+    let chunk = format!(
+        r#"{{"guild_id": "41", "members": [{},{}], "chunk_index": 0, "chunk_count": 1,
+        "nonce": "{nonce}"}}"#,
+        member(5),
+        member(6)
+    );
+    running
+        .connection
+        .dispatch("GUILD_MEMBERS_CHUNK", &chunk)
+        .await
+        .unwrap();
+    let cache = client.cache().unwrap();
+    let guild = GuildId::new(41).unwrap();
+    timeout(LIMIT, async {
+        while cache.member(guild, UserId::new(6).unwrap()).is_none() {
+            rda_base::time::Clock::sleep(
+                &rda_rt::tokio::RealClock::new(),
+                std::time::Duration::from_millis(10),
+            )
+            .await;
+        }
+    })
+    .await
+    .expect("the chunk fills the cache");
+    assert!(cache.member(guild, UserId::new(5).unwrap()).is_some());
+    running.stop_within(LIMIT).await;
+}

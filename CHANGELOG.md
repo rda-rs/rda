@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::chunk_guilds(true)` requests the full member list of
+  every guild whose `GUILD_CREATE` holds fewer members than its member
+  count, and of every guild restored over REST, so the
+  `GUILD_MEMBERS_CHUNK` answers fill the cache. Each shard sends one
+  request at a time, at most one a second, respects the per-guild limit
+  on full member lists (waiting out local and Discord rate limits),
+  pauses while disconnected, cancels its requests and queue on a new
+  session and drops guilds the bot leaves. `build()` fails when the
+  client lacks the `GUILD_MEMBERS` intent.
 - `rda_test::flow::FlowHarness` (feature `flows` of rda-test, on by
   default) drives a flow end to end: it starts the flow from a slash
   command, answers its prompts by button action or label, select or

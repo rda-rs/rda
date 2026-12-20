@@ -6,7 +6,12 @@
 //! large guild (Discord only sends some of them in `GUILD_CREATE`) or a
 //! username lookup. Fetching one known member is cheaper over REST.
 //!
+//! To load every guild's members into the cache without code, turn on
+//! [`ClientBuilder::chunk_guilds`]: the client then requests the member
+//! list of each guild whose `GUILD_CREATE` lacks members by itself.
+//!
 //! [`Client::request_members`]: crate::client::Client::request_members
+//! [`ClientBuilder::chunk_guilds`]: crate::client::ClientBuilder::chunk_guilds
 
 use std::collections::HashMap;
 use std::fmt;
@@ -23,6 +28,8 @@ use rda_model::id::{GuildId, UserId};
 pub use rda_gateway::shard::command::{MemberRequest, MemberRequestError};
 
 use crate::error::Result;
+
+pub(crate) mod auto;
 use crate::interaction::ctx::States;
 
 /// The longest gap between two chunks of one answer.

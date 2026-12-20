@@ -26,7 +26,8 @@ use tokio::time::timeout;
 pub(crate) const LIMIT: Duration = Duration::from_secs(60);
 pub(crate) const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
 pub(crate) const GUILD_COMMANDS: &str = "/applications/{application_id}/guilds/{guild_id}/commands";
-const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flags": 0,
+/// The application, with `{flags}` in place of its flags.
+const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flags": {flags},
     "flags_new": "0", "interactions_endpoint_url": "", "verify_key": "k", "redirect_uris": [],
     "owner": {"id": "1", "username": "o", "discriminator": "0"},
     "approximate_guild_count": 1, "approximate_user_install_count": 0,
@@ -97,8 +98,14 @@ impl Running {
 /// first interaction callback returns message 900 (as Discord does for
 /// `with_response`); later ones return nothing.
 pub(crate) async fn connected(client: &Client) -> Running {
+    connected_with_flags(client, 0).await
+}
+
+/// Like [`connected`], for an application with `flags` (such as the
+/// approval of a privileged intent).
+pub(crate) async fn connected_with_flags(client: &Client, flags: u64) -> Running {
     let gateway = FakeGateway::start().await.unwrap();
-    let mut running = start(client, gateway).await;
+    let mut running = start_with_flags(client, gateway, flags).await;
     running.connection.hello(45_000).await.unwrap();
     timeout(LIMIT, running.connection.expect_op(2))
         .await
@@ -115,11 +122,16 @@ pub(crate) async fn connected(client: &Client) -> Running {
 /// Starts `client` against a new mock Discord and `gateway`, and accepts
 /// its first connection without any handshake.
 pub(crate) async fn start(client: &Client, gateway: FakeGateway) -> Running {
+    start_with_flags(client, gateway, 0).await
+}
+
+/// Like [`start`], for an application with `flags`.
+pub(crate) async fn start_with_flags(client: &Client, gateway: FakeGateway, flags: u64) -> Running {
     let discord = MockDiscord::new();
     discord.respond_always(
         Method::Get,
         "/applications/@me",
-        MockResponse::json(200, APPLICATION),
+        MockResponse::json(200, APPLICATION.replace("{flags}", &flags.to_string())),
     );
     discord.respond_always(Method::Get, GUILD_COMMANDS, MockResponse::json(200, "[]"));
     discord.respond_always(Method::Put, GUILD_COMMANDS, MockResponse::json(200, "[]"));

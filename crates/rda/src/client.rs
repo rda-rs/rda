@@ -134,6 +134,8 @@ pub struct ClientBuilder {
     locales: Option<crate::i18n::Locales>,
     /// The presence every shard identifies with.
     presence: Option<BotPresence>,
+    /// Whether guilds with missing members are requested automatically.
+    chunk_guilds: bool,
     /// How messages invoke prefix commands.
     prefix: Option<crate::interaction::prefix::PrefixConfig>,
     /// The process configuration, re-read on reload.
@@ -1055,6 +1057,70 @@ impl ClientBuilder {
         self
     }
 
+    /// Requests the full member list of every guild that arrives without
+    /// all of its members (off by default).
+    ///
+    /// Discord sends only some members in a guild's `GUILD_CREATE`: for a
+    /// large guild only those online, with a role, a nickname or in voice;
+    /// without the `GUILD_PRESENCES` intent only those in voice and the
+    /// bot. With this on, the client sends a request for all members
+    /// ([`MemberRequest::all`](crate::members::MemberRequest::all), with
+    /// presences when the client has `GUILD_PRESENCES`) for each guild whose
+    /// `GUILD_CREATE` holds fewer members than its member count, and for
+    /// each guild restored over REST after its `GUILD_CREATE` was lost. The
+    /// answers arrive as [`GuildMembersChunk`](crate::event::GuildMembersChunk)
+    /// events and fill the cache, as far as its
+    /// [member policy](rda_cache::CachePolicy::members) keeps members.
+    ///
+    /// The requests are paced so they never crowd out other gateway
+    /// commands:
+    ///
+    /// - Each shard sends one request at a time, waits for its whole
+    ///   answer (or its 10 second idle timeout), and starts the next one at
+    ///   least a second later: at most half of the connection's outgoing
+    ///   limit of 120 commands a minute, leaving the rest to presence,
+    ///   voice and the bot's own member requests.
+    /// - The full member list of a guild may be requested once every 30
+    ///   seconds. A guild that is rate limited (by the client's own
+    ///   limiter, or by a `RATE_LIMITED` event from Discord) waits and is
+    ///   asked again when the wait is over; a guild whose full list the bot
+    ///   requested itself is skipped.
+    /// - A guild is asked for once per session. A request that fails or
+    ///   times out is tried once more, then left until the next session.
+    /// - While a shard is disconnected nothing is sent; a resumed session
+    ///   goes on where it stopped (Discord replays the chunks that were
+    ///   missed). A new session (`READY`) cancels the shard's requests and
+    ///   empties its queue, because each guild's `GUILD_CREATE` arrives
+    ///   again. A guild the bot leaves is dropped from the queue.
+    ///
+    /// Loading every member costs memory and startup time: a bot in many
+    /// large guilds needs one answer per guild, each up to 1,000 members a
+    /// chunk. Turn it on only when the bot needs every member cached (a
+    /// member list, a search by name); for single members,
+    /// [`Client::request_members`] or REST is cheaper. A worker that takes
+    /// its events from a [`source`](Self::source) runs no shards and sends
+    /// nothing.
+    ///
+    /// [`build`](Self::build) fails when this is on but the client lacks
+    /// the privileged `GUILD_MEMBERS` intent, which every full member list
+    /// request needs.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::client::Client;
+    /// use rda_model::gateway::Intents;
+    /// use rda_model::secret::Token;
+    ///
+    /// let builder = Client::builder(Token::new("token").unwrap())
+    ///     .intents(Intents::GUILDS | Intents::GUILD_MEMBERS)
+    ///     .chunk_guilds(true);
+    /// ```
+    pub fn chunk_guilds(mut self, enabled: bool) -> Self {
+        self.chunk_guilds = enabled;
+        self
+    }
+
     /// Saves the gateway sessions on shutdown and resumes them at the next
     /// start, for deploys without lost events (feature `persist`). Needs a
     /// durable [`store`](Self::store); for one machine, a `LocalStore`
@@ -1583,6 +1649,14 @@ impl ClientBuilder {
             &router,
         )?;
         let intents = self.intents | self.listened | self.events.intents() | cache_intents;
+        if self.chunk_guilds && !intents.contains(Intents::GUILD_MEMBERS) {
+            return Err(BuildError::new(vec![
+                "`chunk_guilds` requests every guild's full member list, which needs the \
+                 privileged GUILD_MEMBERS intent; add it with `intents(..)` (and enable it in \
+                 the Developer Portal) or turn `chunk_guilds` off"
+                    .to_owned(),
+            ]));
+        }
         if let Ok(waiters) = router.states().get::<crate::event::EventWaiters>() {
             waiters.set_intents(intents);
         }
@@ -1639,6 +1713,7 @@ impl ClientBuilder {
                 shards: shard_handles,
                 presence: self.presence,
                 member_requests: crate::members::MemberRequests::default(),
+                chunk_guilds: self.chunk_guilds,
                 shutdown: Cancellation::new(),
                 reloads: tokio::sync::watch::Sender::new(0),
                 #[cfg(feature = "persist")]
@@ -1651,6 +1726,46 @@ impl ClientBuilder {
             }),
         })
     }
+}
+
+/// Starts the automatic member requests of
+/// [`ClientBuilder::chunk_guilds`]: returns `inner_dispatch` behind the
+/// observer that feeds them.
+fn start_chunking(
+    inner: &Arc<Inner>,
+    inner_dispatch: Arc<dyn rda_gateway::dispatch::Dispatch>,
+    tracker: &TaskTracker,
+    cancel: &Cancellation,
+) -> Arc<dyn rda_gateway::dispatch::Dispatch> {
+    use crate::members::auto;
+
+    let (notices, received) = mpsc::unbounded_channel();
+    let client = Arc::downgrade(inner);
+    let fetch: auto::Fetch = Arc::new(move |guild| {
+        let client = client.clone();
+        Box::pin(async move {
+            let Some(inner) = client.upgrade() else {
+                return auto::Attempt::Skip;
+            };
+            let presences = inner.intents.contains(Intents::GUILD_PRESENCES);
+            let request = crate::members::MemberRequest::all(guild).presences(presences);
+            auto::Attempt::of(Client { inner }.request_members(request).await)
+        })
+    });
+    let spawner = tracker.clone();
+    let stop = cancel.clone();
+    let clock = Arc::clone(&inner.clock);
+    let _ = tracker.spawn(async move {
+        let workers = spawner.clone();
+        let spawn = move |worker: std::pin::Pin<Box<dyn Future<Output = ()> + Send>>| {
+            let _ = workers.spawn(worker);
+        };
+        auto::coordinate(received, fetch, clock, spawn, stop.cancelled()).await;
+    });
+    Arc::new(auto::Observed {
+        notices,
+        inner: inner_dispatch,
+    })
 }
 
 /// The intents the cache `policy` needs that the client adds: all but the
@@ -2023,6 +2138,8 @@ struct Inner {
     presence: Option<BotPresence>,
     /// Nonces and limits of `request_members`.
     member_requests: crate::members::MemberRequests,
+    /// Whether guilds with missing members are requested automatically.
+    chunk_guilds: bool,
     /// Whether and how sessions are saved for the next process.
     #[cfg(feature = "persist")]
     persistence: Option<crate::persist::Persistence>,
@@ -2126,6 +2243,7 @@ impl Client {
             #[cfg(feature = "i18n")]
             locales: None,
             presence: None,
+            chunk_guilds: false,
             prefix: None,
             config: None,
             #[cfg(feature = "persist")]
@@ -3254,6 +3372,14 @@ impl Client {
                 }
             },
         );
+        // Guilds that arrive without all their members are requested, one
+        // at a time per shard.
+        let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = match executor {
+            Some(inner_dispatch) if inner.chunk_guilds && source.is_none() => {
+                Some(start_chunking(inner, inner_dispatch, &tracker, &cancel))
+            }
+            other => other,
+        };
         // Guilds, channels and threads the resolver fetched over REST are
         // forgotten when an event changes them.
         #[cfg(feature = "cache")]
