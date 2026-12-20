@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Log export from `rda-proxy rest` and `rda-proxy gateway`:
+  `--otlp-endpoint` now turns on logs next to spans and metrics. The log
+  lines (same `RUST_LOG` filter) go to `{endpoint}/v1/logs` as OTLP
+  records carrying the trace and span ID of the `gateway.receive` or
+  `proxy.request` span they are written in, and the records left are
+  sent on shutdown. `OTEL_LOGS_EXPORTER=none` turns log export off and
+  `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` sends the records elsewhere.
 - Log export over OTLP in `rda::telemetry` (`otel-033`): with
   `Telemetry::otlp`, every event the log filter passes is also exported
   as an OTLP log record carrying the trace and span ID of its exported

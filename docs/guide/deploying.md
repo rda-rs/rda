@@ -1514,9 +1514,9 @@ exported.
 
 ### Export from the proxies
 
-`rda-proxy rest` and `rda-proxy gateway` export their spans and metrics
-too, with `--otlp-endpoint` or the same `OTEL_EXPORTER_OTLP_ENDPOINT`
-variable:
+`rda-proxy rest` and `rda-proxy gateway` export their spans, metrics and
+logs too, with `--otlp-endpoint` or the same `OTEL_EXPORTER_OTLP_ENDPOINT`
+variable; the one endpoint turns on all three signals:
 
 ```sh
 OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
@@ -1540,9 +1540,15 @@ OTEL_TRACES_SAMPLER=parentbased_traceidratio OTEL_TRACES_SAMPLER_ARG=0.1 \
   (`OTEL_METRIC_EXPORT_INTERVAL`, in milliseconds, changes the interval).
   `/metrics` keeps serving them; scrape one or the other, not both into
   the same Prometheus, or each value is stored twice.
-- A wrong endpoint or sampler stops the proxy at start-up with exit code
-  78. The spans and metric values left are sent when the proxy shuts
-  down.
+- Logs: the log lines (the same `RUST_LOG` filter) as OTLP log records
+  to `{endpoint}/v1/logs`, each written inside a `gateway.receive` or
+  `proxy.request` span carrying that span's trace and span ID.
+  `OTEL_LOGS_EXPORTER=none` turns log export off (when a log shipper
+  already collects standard error), and `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`
+  sends the records to another full URL.
+- A wrong endpoint, sampler or `OTEL_LOGS_EXPORTER` value stops the
+  proxy at start-up with exit code 78. The spans, metric values and log
+  records left are sent when the proxy shuts down.
 - The OpenTelemetry support is the binary's default `otel-033` feature;
   a proxy built without it refuses `--otlp-endpoint`.
 

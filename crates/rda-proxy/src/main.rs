@@ -208,7 +208,7 @@ fn rest_usage() -> String {
     }
     text.push_str(
         "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.\n\
-         With --otlp-endpoint, spans and metrics also go to that OpenTelemetry collector,\n\
+         With --otlp-endpoint, spans, metrics and logs also go to that OpenTelemetry collector,\n\
          as service OTEL_SERVICE_NAME (default `rda-proxy-rest`).",
     );
     text
@@ -229,7 +229,7 @@ fn gateway_usage() -> String {
     }
     text.push_str(
         "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.\n\
-         With --otlp-endpoint, spans and metrics also go to that OpenTelemetry collector,\n\
+         With --otlp-endpoint, spans, metrics and logs also go to that OpenTelemetry collector,\n\
          as service OTEL_SERVICE_NAME (default `rda-proxy-gateway`).\n\n\
          Exit codes: 0 after a clean shutdown, 1 when it failed, 2 for a wrong command line,\n\
          75 when the daily session start limit does not allow the shards to start before it\n\
@@ -326,8 +326,8 @@ fn gateway(args: &[String]) -> u8 {
             }
         }
     });
-    // The spans and metric values of the last events, before the process
-    // ends.
+    // The spans, metric values and log records of the last events,
+    // before the process ends.
     logs.finish();
     code
 }
@@ -355,8 +355,8 @@ fn load_gateway_config(args: &[String]) -> Result<gateway::GatewayConfig, u8> {
     })
 }
 
-/// Sends logs to standard error, filtered by `RUST_LOG`, and spans and
-/// metrics to the collector of `otlp`, if set; `None` (after logging why)
+/// Sends logs to standard error, filtered by `RUST_LOG`, and spans,
+/// metrics and log records to the collector of `otlp`, if set; `None` (after logging why)
 /// when the export cannot be set up.
 fn init_logs(otlp: Option<&telemetry::Otlp>) -> Option<telemetry::Logs> {
     let (logs, failed) = telemetry::init(otlp);
@@ -406,7 +406,7 @@ fn rest(args: &[String]) -> u8 {
         }
     };
     let code = runtime.block_on(run(config, logs.metrics_sink()));
-    // The spans and metric values of the last requests.
+    // The spans, metric values and log records of the last requests.
     logs.finish();
     code
 }
