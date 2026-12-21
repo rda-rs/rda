@@ -54,6 +54,9 @@ const BREAKER_PANICS: usize = 20;
 const BREAKER_WINDOW: Duration = Duration::from_secs(60);
 const BREAKER_BASE: Duration = Duration::from_secs(30);
 const BREAKER_MAX: Duration = Duration::from_secs(15 * 60);
+/// How long after a trip the breaker remembers it: a handler that ran an
+/// hour without tripping starts again from the shortest cooldown.
+const BREAKER_MEMORY: Duration = Duration::from_secs(60 * 60);
 
 /// A handler the [`Router`] calls. Implemented for async closures taking an
 /// [`IncomingInteraction`] and returning [`Result`].
@@ -464,6 +467,8 @@ struct Breaker {
     panics: VecDeque<Mono>,
     open_until: Option<Mono>,
     trips: u32,
+    /// When the breaker last opened.
+    last_trip: Option<Mono>,
     /// The handler's `handler` metric label, from the first trip on: the
     /// breaker reports `rda_handler_circuit_open` under it.
     label: Option<String>,
@@ -497,6 +502,16 @@ impl Breaker {
         self.panics.push_back(now);
         if self.panics.len() >= BREAKER_PANICS {
             self.panics.clear();
+            // Each trip doubles the cooldown, but not for ever: one burst
+            // of panics long ago must not keep a command off for the
+            // longest cooldown for the rest of the process's life.
+            if self
+                .last_trip
+                .is_some_and(|at| now.saturating_duration_since(at) >= BREAKER_MEMORY)
+            {
+                self.trips = 0;
+            }
+            self.last_trip = Some(now);
             let cooldown = BREAKER_BASE
                 .saturating_mul(1 << self.trips.min(10))
                 .min(BREAKER_MAX);
@@ -1667,6 +1682,24 @@ mod tests {
         assert!(breaker.close_if_over(at(31)));
         assert!(!breaker.close_if_over(at(32)), "closed once");
         assert_eq!(breaker.label.as_deref(), Some("crash"));
+    }
+
+    #[test]
+    fn a_breaker_forgets_its_trips_after_a_quiet_hour() {
+        let mut breaker = Breaker::default();
+        let mut trip = |now: u64| {
+            for _ in 0..BREAKER_PANICS {
+                breaker.record_panic(at(now), "crash");
+            }
+            breaker.open_until
+        };
+        assert_eq!(trip(0), Some(at(30)));
+        assert_eq!(trip(100), Some(at(160)), "the second trip doubles it");
+        assert_eq!(
+            trip(100 + 3600),
+            Some(at(100 + 3600 + 30)),
+            "an hour later it starts from the shortest cooldown again"
+        );
     }
 
     /// A subscriber that drops everything, to stand for an installed one.
