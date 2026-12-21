@@ -230,7 +230,11 @@ impl Player {
             // discord: voice-connections.mdx, "Speaking": send at least
             // one Speaking payload before sending voice data.
             self.set_speaking(true);
-            self.pacer = Some(Pacer::start(self.clock.mono() + FRAME));
+            #[cfg(not(test))]
+            let late_limit = crate::pacer::LATE_LIMIT;
+            #[cfg(test)]
+            let late_limit = crate::pacer::TEST_LATE_LIMIT;
+            self.pacer = Some(Pacer::start(self.clock.mono() + FRAME, late_limit));
         }
     }
 

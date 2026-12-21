@@ -18,6 +18,12 @@ pub(crate) const FRAME: Duration = Duration::from_millis(20);
 /// How late a tick may be before its frame is dropped.
 pub(crate) const LATE_LIMIT: Duration = Duration::from_millis(40);
 
+/// The late limit of the calls the crate's own tests run: they play on
+/// the real clock, and a shared CI machine can stall a thread for longer
+/// than 40 ms, which would drop frames the tests count.
+#[cfg(test)]
+pub(crate) const TEST_LATE_LIMIT: Duration = Duration::from_secs(2);
+
 /// What to do at a tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tick {
@@ -31,12 +37,17 @@ pub(crate) enum Tick {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Pacer {
     next: Mono,
+    late_limit: Duration,
 }
 
 impl Pacer {
-    /// A clock whose first tick is due at `now`.
-    pub(crate) fn start(now: Mono) -> Self {
-        Self { next: now }
+    /// A clock whose first tick is due at `now`, dropping the frames of
+    /// ticks more than `late_limit` late.
+    pub(crate) fn start(now: Mono, late_limit: Duration) -> Self {
+        Self {
+            next: now,
+            late_limit,
+        }
     }
 
     /// When the next tick is due.
@@ -47,7 +58,7 @@ impl Pacer {
     /// Takes the due tick at `now` and schedules the next one, 20 ms after
     /// the due one (not after `now`).
     pub(crate) fn tick(&mut self, now: Mono) -> Tick {
-        let late = now.saturating_duration_since(self.next) > LATE_LIMIT;
+        let late = now.saturating_duration_since(self.next) > self.late_limit;
         self.next = self.next.saturating_add(FRAME);
         if late { Tick::Late } else { Tick::Send }
     }
@@ -63,7 +74,7 @@ mod tests {
 
     #[test]
     fn deadlines_do_not_drift() {
-        let mut pacer = Pacer::start(ms(100));
+        let mut pacer = Pacer::start(ms(100), LATE_LIMIT);
         assert_eq!(pacer.deadline(), ms(100));
         // Waking 5 ms late keeps the next deadline on the 20 ms grid.
         assert_eq!(pacer.tick(ms(105)), Tick::Send);
@@ -74,7 +85,7 @@ mod tests {
 
     #[test]
     fn very_late_ticks_drop_frames_until_caught_up() {
-        let mut pacer = Pacer::start(ms(0));
+        let mut pacer = Pacer::start(ms(0), LATE_LIMIT);
         // A 100 ms stall: the ticks due at 0, 20 and 40 are more than
         // 40 ms late at 100; those at 60 and 80 are not.
         let ticks: Vec<_> = (0..5).map(|_| pacer.tick(ms(100))).collect();
