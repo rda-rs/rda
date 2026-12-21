@@ -5526,6 +5526,27 @@ All crates in the workspace share one version and one changelog.
   longer reads back as corrupt. On Redis Cluster, an enqueue the client
   sent again after a lost reply reports its job created instead of an
   error.
+- The OAuth2 redirect decoder kept `%+1` as the byte 0x01: a percent
+  escape is now decoded only when both characters are hex digits.
+- A prefix command's channel argument no longer resolves a channel the
+  member may not see while the cache cannot yet tell their permissions
+  (roles or overwrites not cached, a message without its member); it
+  counts as not found. Without a cache the channel is resolved as
+  Discord returns it.
+- `timestamp_window` of `HttpBot` and the webhook events listener is
+  capped at five minutes, so a captured request cannot stay valid for
+  days and the replay record no longer grows with an absurd window.
+- A handler's panic breaker forgets its trips after an hour without
+  one, so a single early burst of panics no longer keeps later trips at
+  the longest cooldown.
+- Redis broker: the overview now says that a partition is handed over
+  after half a lease TTL even with events in flight, which the new
+  owner then handles again; clones of a consumer with an explicit name
+  share its partitions.
+- The built-in HTTP server (interactions, webhook events) stops keeping
+  connections alive once three quarters of its 256 connection slots are
+  taken, so idle keep-alive connections cannot leave no room for
+  Discord's requests.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

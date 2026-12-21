@@ -15,7 +15,9 @@
 //!    it), and must arrive within [`BODY_TIMEOUT`].
 //!
 //! At most [`MAX_CONNECTIONS`] connections are served at once; further
-//! ones are closed at once. When the server shuts down, idle connections
+//! ones are closed at once. Once three quarters of them are taken, each
+//! connection closes after its response, so idle keep-alive connections
+//! cannot crowd out new ones. When the server shuts down, idle connections
 //! close at once and the requests in flight are answered first. Connections stay open between requests
 //! (HTTP/1.1 keep-alive) unless the client asks to close or a request was
 //! refused before its body was read. Nothing a client sends is echoed back.
@@ -184,11 +186,11 @@ pub(crate) async fn run(
         let (routes, clock, cancel) = (Arc::clone(&routes), Arc::clone(&clock), cancel.clone());
         // Tracked: shutdown waits for it, and it ends with `cancel`.
         let _ = tracker.spawn(async move {
-            // Given back however the task ends, a panic included.
-            let _slot = slot;
             let mut connection = Connection {
                 stream,
                 buffer: Vec::new(),
+                // Given back however the task ends, a panic included.
+                slot,
             };
             let serving = connection.serve(&routes, &*clock, &cancel);
             let cut_off = async {
@@ -214,6 +216,12 @@ impl Slot {
         let slot = Self(Arc::clone(open));
         // Dropping the slot gives the count back when it was too high.
         (open.fetch_add(1, Ordering::AcqRel) < MAX_CONNECTIONS).then_some(slot)
+    }
+
+    /// Whether three quarters of the slots are taken: then connections
+    /// close after their response instead of waiting idle for the next.
+    fn crowded(&self) -> bool {
+        self.0.load(Ordering::Acquire) >= MAX_CONNECTIONS / 4 * 3
     }
 }
 
@@ -250,6 +258,7 @@ enum ReadError {
 struct Connection {
     stream: TcpStream,
     buffer: Vec<u8>,
+    slot: Slot,
 }
 
 impl Connection {
@@ -268,7 +277,7 @@ impl Connection {
                 }
             };
             let mut response = answer(endpoint, request).await;
-            let keep_alive = keep_alive && !cancel.is_cancelled();
+            let keep_alive = keep_alive && !cancel.is_cancelled() && !self.slot.crowded();
             if self
                 .write(&response.encode(keep_alive), clock)
                 .await
@@ -762,6 +771,55 @@ mod tests {
         }
         let response = post(address, "/fine", "").await;
         assert!(response.starts_with("HTTP/1.1 200 OK"), "{response:?}");
+        cancel.cancel();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_crowded_server_closes_connections_after_their_response() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let tracker = TaskTracker::new();
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+        let cancel = tracker.cancellation().child();
+        let server = tokio::spawn(run(
+            listener,
+            routes(),
+            Arc::clone(&clock),
+            tracker.clone(),
+            cancel.clone(),
+        ));
+        let keep_alive = async || {
+            let mut stream = TcpStream::connect(address).await.unwrap();
+            let request = "POST /fine HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut response = vec![0; 4096];
+            let read = stream.read(&mut response).await.unwrap();
+            (
+                stream,
+                String::from_utf8_lossy(&response[..read]).into_owned(),
+            )
+        };
+        let (_open, response) = keep_alive().await;
+        assert!(!response.contains("Connection: close"), "{response}");
+        // Idle connections that hold three quarters of the slots.
+        let mut idle = Vec::new();
+        for _ in 0..MAX_CONNECTIONS / 4 * 3 {
+            idle.push(TcpStream::connect(address).await.unwrap());
+        }
+        // Let the server accept them all.
+        let (_, response) = keep_alive().await;
+        let mut crowded = response.contains("Connection: close");
+        for _ in 0..50 {
+            if crowded {
+                break;
+            }
+            clock.sleep(Duration::from_millis(20)).await;
+            crowded = keep_alive().await.1.contains("Connection: close");
+        }
+        assert!(crowded, "a crowded server keeps connections alive");
+        drop(idle);
         cancel.cancel();
         server.await.unwrap();
     }
