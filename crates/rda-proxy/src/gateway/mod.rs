@@ -341,7 +341,7 @@ async fn serve(
         )
         .await;
     for (shard, ..) in &current.slots {
-        stats.add_shard(shard.number);
+        stats.add_shard(shard.number());
     }
     let mut current = Running {
         number,
@@ -409,7 +409,7 @@ async fn serve(
                 watch.release();
             }
             // The new shards all received READY before the cut-over.
-            stats.replace_shards(new.taken.slots.iter().map(|(shard, ..)| shard.number));
+            stats.replace_shards(new.taken.slots.iter().map(|(shard, ..)| shard.number()));
             // Workers route their commands by the new count from now on.
             forwarding.cancel();
             forwarding = cancel.child();
@@ -729,9 +729,15 @@ impl Leasing {
                     return None;
                 };
                 leases.push(lease.clone(), asked);
-                let shard = ShardId {
-                    number: shard,
-                    total: shards.total,
+                // The range was checked against its total when parsed.
+                let Some(shard) = ShardId::new(shard, shards.total) else {
+                    tracing::error!(
+                        shard,
+                        total = shards.total,
+                        "a shard outside the shard count"
+                    );
+                    leases.release().await;
+                    return None;
                 };
                 let stored = if resume {
                     resumable(
@@ -739,7 +745,7 @@ impl Leasing {
                     )
                     .await
                 } else {
-                    discard(&sessions, &snapshots, shard.number, &lease).await;
+                    discard(&sessions, &snapshots, shard.number(), &lease).await;
                     None
                 };
                 slots.push((shard, stored, SessionPark::new()));
@@ -791,7 +797,7 @@ impl Launcher {
         for (shard, stored, park) in slots {
             let mut session =
                 SessionConfig::new(self.config.token.clone(), *shard, self.config.intents);
-            session.presence = last_presence(&self.broker, shard.number).await;
+            session.presence = last_presence(&self.broker, shard.number()).await;
             let mut options = ShardOptions::new(session, self.url.clone());
             let (handle, control) = control::channel();
             options.control = Some(control);
@@ -801,7 +807,7 @@ impl Launcher {
             // The generations' session epochs never meet, so the positions
             // workers see do not repeat across a reshard.
             options.epoch_base = number * GENERATION_EPOCHS;
-            handles.insert(shard.number, handle);
+            handles.insert(shard.number(), handle);
             let session_id = stored.as_ref().map(|stored| stored.session_id.clone());
             options.resume = stored.take();
             options.park = Some(park.clone());
@@ -818,7 +824,7 @@ impl Launcher {
                 let _ = exits.send((number, run.await));
             });
             let _ = self.publishers.spawn(publish::run(
-                (shard.number, shard.total),
+                (shard.number(), shard.total()),
                 received,
                 self.broker.clone(),
                 publish::Caches {
@@ -1089,16 +1095,16 @@ async fn resumable(
     config: &GatewayConfig,
     clock: &dyn Clock,
 ) -> Option<StoredSession> {
-    let record = match sessions.load(shard.number).await {
+    let record = match sessions.load(shard.number()).await {
         Ok(record) => record?,
         Err(error) => {
-            tracing::warn!(%error, shard = shard.number, "cannot read the saved session; identifying");
+            tracing::warn!(%error, shard = shard.number(), "cannot read the saved session; identifying");
             return None;
         }
     };
-    let removed = sessions.delete(shard.number, lease).await;
+    let removed = sessions.delete(shard.number(), lease).await;
     if let Err(error) = &removed {
-        tracing::warn!(%error, shard = shard.number, "cannot remove the saved session");
+        tracing::warn!(%error, shard = shard.number(), "cannot remove the saved session");
     }
     let eligible = match removed {
         Ok(_) => resume_from(
@@ -1118,21 +1124,21 @@ async fn resumable(
         (Ok(_), Some(id)) => restore(snapshots, cache, shard, id).await,
     };
     if let Some(id) = record.snapshot
-        && let Err(error) = snapshots.delete(shard.number, id).await
+        && let Err(error) = snapshots.delete(shard.number(), id).await
     {
-        tracing::warn!(%error, shard = shard.number, "cannot delete the used cache snapshot");
+        tracing::warn!(%error, shard = shard.number(), "cannot delete the used cache snapshot");
     }
     match eligible.and_then(|stored| restored.map(|()| stored)) {
         Ok(stored) => {
             tracing::info!(
-                shard = shard.number,
+                shard = shard.number(),
                 seq = stored.seq,
                 "resuming the saved session"
             );
             Some(stored)
         }
         Err(reason) => {
-            tracing::info!(shard = shard.number, %reason, "the saved session cannot be resumed; identifying");
+            tracing::info!(shard = shard.number(), %reason, "the saved session cannot be resumed; identifying");
             None
         }
     }
@@ -1145,19 +1151,19 @@ async fn restore(
     shard: ShardId,
     id: u64,
 ) -> Result<(), String> {
-    let bytes = match snapshots.get(shard.number, id).await {
+    let bytes = match snapshots.get(shard.number(), id).await {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return Err("the cache snapshot is gone".to_owned()),
         Err(error) => return Err(format!("the cache snapshot is unreadable: {error}")),
     };
     let cache = Arc::clone(cache);
     let report =
-        tokio::task::spawn_blocking(move || cache.restore(&bytes, shard.number, shard.total))
+        tokio::task::spawn_blocking(move || cache.restore(&bytes, shard.number(), shard.total()))
             .await
             .map_err(|error| format!("restoring the cache snapshot failed: {error}"))?
             .map_err(|error| error.to_string())?;
     tracing::info!(
-        shard = shard.number,
+        shard = shard.number(),
         guilds = report.guilds,
         "restored the cache from the snapshot"
     );
@@ -1188,22 +1194,22 @@ async fn save(
             continue;
         };
         let mut record = parked.record(*shard, config.intents, &config.token, clock.mono());
-        let snapshot = cache.snapshot(shard.number, shard.total);
+        let snapshot = cache.snapshot(shard.number(), shard.total());
         let bytes = match tokio::task::spawn_blocking(move || snapshot.encode()).await {
             Ok(bytes) => bytes,
             Err(error) => {
-                tracing::warn!(%error, shard = shard.number, "cannot encode the cache snapshot; not saving the session");
+                tracing::warn!(%error, shard = shard.number(), "cannot encode the cache snapshot; not saving the session");
                 continue;
             }
         };
         match snapshots
-            .put(shard.number, &bytes, DEFAULT_MAX_SESSION_AGE)
+            .put(shard.number(), &bytes, DEFAULT_MAX_SESSION_AGE)
             .await
         {
             Ok(id) => record.snapshot = Some(id),
             Err(error) => {
                 // Without its snapshot the session cannot be resumed.
-                tracing::warn!(%error, shard = shard.number, "cannot save the cache snapshot; not saving the session");
+                tracing::warn!(%error, shard = shard.number(), "cannot save the cache snapshot; not saving the session");
                 continue;
             }
         }
@@ -1212,18 +1218,18 @@ async fn save(
             .await
         {
             Ok(()) => tracing::info!(
-                shard = shard.number,
+                shard = shard.number(),
                 watermark = record.watermark_seq,
                 "saved the session for the next start"
             ),
             Err(error) => {
-                tracing::warn!(%error, shard = shard.number, "cannot save the session");
+                tracing::warn!(%error, shard = shard.number(), "cannot save the session");
                 // No record points at the snapshot: nothing would read or
                 // delete it before it expires.
                 if let Some(id) = record.snapshot
-                    && let Err(error) = snapshots.delete(shard.number, id).await
+                    && let Err(error) = snapshots.delete(shard.number(), id).await
                 {
-                    tracing::warn!(%error, shard = shard.number, "cannot delete the unused cache snapshot");
+                    tracing::warn!(%error, shard = shard.number(), "cannot delete the unused cache snapshot");
                 }
             }
         }

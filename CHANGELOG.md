@@ -4519,6 +4519,11 @@ All crates in the workspace share one version and one changelog.
   release. Patterns that name their fields need `..`
   (`HttpError::RateLimited { retry_after, .. }`); the variants can no
   longer be built outside `rda-http`.
+- **Breaking:** `ShardId` keeps its fields private and is always valid
+  (`total` at least 1, `number` below it). Build it with
+  `ShardId::new(number, total)`, which returns `None` for a pair Discord
+  would refuse, or use `ShardId::SINGLE`; read it with `number()` and
+  `total()`.
 - A REST pager without a priority of its own sends its first page with
   the default priority and the pages after it as
   `Priority::Background` (outside of a `Priority::scope`), so a long

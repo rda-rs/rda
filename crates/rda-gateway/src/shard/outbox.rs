@@ -159,10 +159,7 @@ mod tests {
     /// A session that is connected, with a 41.25 s heartbeat interval.
     fn connected() -> Session {
         let token = Token::new("abc.def").unwrap();
-        let shard = ShardId {
-            number: 0,
-            total: 1,
-        };
+        let shard = ShardId::SINGLE;
         let mut session = Session::new(SessionConfig::new(token, shard, Intents::GUILDS));
         session.on_open(at(0));
         feed(
@@ -191,10 +188,7 @@ mod tests {
         let mut outbox = Outbox::default();
         let mut session = Session::new(SessionConfig::new(
             Token::new("abc.def").unwrap(),
-            ShardId {
-                number: 0,
-                total: 1,
-            },
+            ShardId::SINGLE,
             Intents::GUILDS,
         ));
         let (reply, mut first) = oneshot::channel();

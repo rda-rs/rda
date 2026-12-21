@@ -39,14 +39,7 @@ fn spawn_with(gateway: &FakeGateway, control: Option<ShardControl>) -> Shard {
 
 fn spawn_options(gateway: &FakeGateway, change: impl FnOnce(&mut ShardOptions)) -> Shard {
     let token = Token::new("test-token").unwrap();
-    let session = SessionConfig::new(
-        token,
-        ShardId {
-            number: 0,
-            total: 1,
-        },
-        Intents::GUILDS,
-    );
+    let session = SessionConfig::new(token, ShardId::SINGLE, Intents::GUILDS);
     // Default options: zlib-stream compression.
     let mut options = ShardOptions::new(session, gateway.url());
     change(&mut options);
@@ -279,14 +272,7 @@ async fn a_forward_clock_jump_makes_the_shard_resume_at_once() {
         jumps: std::sync::Mutex::new(Some(receiver)),
     });
     let token = Token::new("test-token").unwrap();
-    let session = SessionConfig::new(
-        token,
-        ShardId {
-            number: 0,
-            total: 1,
-        },
-        Intents::GUILDS,
-    );
+    let session = SessionConfig::new(token, ShardId::SINGLE, Intents::GUILDS);
     let options = ShardOptions::new(session, gateway.url());
     let shared: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
     let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&shared), 1));
@@ -456,10 +442,7 @@ async fn a_parked_session_resumes_in_a_new_shard_from_its_watermark() {
         ("session-1", 3)
     );
     let token = Token::new("test-token").unwrap();
-    let shard_id = ShardId {
-        number: 0,
-        total: 1,
-    };
+    let shard_id = ShardId::SINGLE;
     let record = parked.record(shard_id, Intents::GUILDS, &token, RealClock::new().mono());
     assert_eq!(record.watermark_seq, 2, "event 3 is unfinished");
     drop(three);

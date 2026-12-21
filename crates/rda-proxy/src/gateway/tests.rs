@@ -397,10 +397,7 @@ struct Saving {
     config: GatewayConfig,
 }
 
-const SHARD: ShardId = ShardId {
-    number: 0,
-    total: 1,
-};
+const SHARD: ShardId = ShardId::SINGLE;
 
 fn saving() -> Saving {
     let clock =
@@ -427,7 +424,7 @@ impl Saving {
         );
         let lease = self
             .sessions
-            .acquire(SHARD.number, "proxy", SESSION_LEASE)
+            .acquire(SHARD.number(), "proxy", SESSION_LEASE)
             .await
             .unwrap()
             .unwrap();

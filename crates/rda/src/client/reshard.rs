@@ -227,10 +227,8 @@ impl Launcher {
         let inner = &self.inner;
         let mut session = SessionConfig::new(
             inner.token.clone(),
-            ShardId {
-                number: shard,
-                total,
-            },
+            // Shards are started from their range, so below its total.
+            ShardId::new(shard, total).unwrap_or(ShardId::SINGLE),
             inner.intents,
         );
         session.presence = inner.presence.clone();

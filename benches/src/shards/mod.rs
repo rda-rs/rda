@@ -487,10 +487,7 @@ async fn start(config: &Config) -> Sim {
         world.borrow_mut().hit(number, 1);
         let session = Session::new(SessionConfig::new(
             token.clone(),
-            ShardId {
-                number,
-                total: config.shards,
-            },
+            ShardId::new(number, config.shards).unwrap(),
             Intents::GUILDS,
         ));
         drop(tokio::task::spawn_local(shard::run(

@@ -452,10 +452,7 @@ mod tests {
         let parked_at = Wall::from_unix_millis(1_000_000);
         let mut parked =
             ParkedSession::new("s".into(), Some("wss://r".into()), 5, watermark, parked_at);
-        let shard = ShardId {
-            number: 1,
-            total: 2,
-        };
+        let shard = ShardId::new(1, 2).unwrap();
         let record = parked.record(shard, Intents::GUILDS, &token("a.b"), Mono::ZERO);
         assert_eq!((record.watermark_seq, record.received_seq), (3, 5));
         assert_eq!(record.saved_at, parked_at, "the age counts from the park");
@@ -466,10 +463,7 @@ mod tests {
             resume_from(&record, shard, Intents::GUILDS, &token("a.b"), later, max),
             Ok(StoredSession::new("s", Some("wss://r".into()), 3, 1))
         );
-        let other = ShardId {
-            number: 1,
-            total: 4,
-        };
+        let other = ShardId::new(1, 4).unwrap();
         let fail = |shard, intents, text: &str, now| {
             resume_from(&record, shard, intents, &token(text), now, max).unwrap_err()
         };
@@ -501,10 +495,7 @@ mod tests {
 
     #[test]
     fn a_watermark_past_the_last_received_event_is_not_resumed() {
-        let shard = ShardId {
-            number: 0,
-            total: 1,
-        };
+        let shard = ShardId::SINGLE;
         let mut record = SessionRecord::new("s", 0, 1);
         record.intents_bits = Intents::GUILDS.bits();
         record.token_hash = token_fingerprint(&token("a.b"));

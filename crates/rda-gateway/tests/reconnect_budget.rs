@@ -141,10 +141,7 @@ async fn start() -> Harness {
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let session = SessionConfig::new(
         Token::new("test-token").unwrap(),
-        ShardId {
-            number: 0,
-            total: 1,
-        },
+        ShardId::SINGLE,
         Intents::GUILDS,
     );
     let mut options = ShardOptions::new(session, url);

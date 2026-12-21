@@ -463,7 +463,8 @@ impl Persister {
             tracing::warn!(shard = number, %error, "could not remove the saved session; identifying");
             return None;
         }
-        let shard = ShardId { number, total };
+        // A shard of the client's range, so below its total.
+        let shard = ShardId::new(number, total)?;
         let eligible = persist::resume_from(
             &record,
             shard,
@@ -519,18 +520,18 @@ impl Persister {
         };
         let Some(cache) = &self.cache else {
             // Written by a run with a cache; nothing will read it now.
-            if let Err(error) = self.snapshots.delete(shard.number, id).await {
-                tracing::warn!(shard = shard.number, %error, "could not delete an unused cache snapshot");
+            if let Err(error) = self.snapshots.delete(shard.number(), id).await {
+                tracing::warn!(shard = shard.number(), %error, "could not delete an unused cache snapshot");
             }
             return Ok(());
         };
         let loaded = if wanted {
-            self.snapshots.get(shard.number, id).await
+            self.snapshots.get(shard.number(), id).await
         } else {
             Ok(None)
         };
-        if let Err(error) = self.snapshots.delete(shard.number, id).await {
-            tracing::warn!(shard = shard.number, %error, "could not delete the used cache snapshot");
+        if let Err(error) = self.snapshots.delete(shard.number(), id).await {
+            tracing::warn!(shard = shard.number(), %error, "could not delete the used cache snapshot");
         }
         let bytes = match loaded {
             Ok(Some(bytes)) => bytes,
@@ -538,7 +539,7 @@ impl Persister {
             Err(error) => return Err(format!("the cache snapshot is unreadable: {error}")),
         };
         let cache = Arc::clone(cache);
-        let (number, total) = (shard.number, shard.total);
+        let (number, total) = (shard.number(), shard.total());
         let report = tokio::task::spawn_blocking(move || cache.restore(&bytes, number, total))
             .await
             .map_err(|error| format!("restoring the cache snapshot failed: {error}"))?
@@ -560,12 +561,12 @@ impl Persister {
             return Ok(None);
         };
         // The processing tasks have stopped: no event is half applied.
-        let snapshot = cache.snapshot(shard.number, shard.total);
+        let snapshot = cache.snapshot(shard.number(), shard.total());
         let bytes = tokio::task::spawn_blocking(move || snapshot.encode())
             .await
             .map_err(|error| format!("encoding the cache snapshot failed: {error}"))?;
         self.snapshots
-            .put(shard.number, &bytes, self.options.max_snapshot_age)
+            .put(shard.number(), &bytes, self.options.max_snapshot_age)
             .await
             .map(Some)
             .map_err(|error| format!("writing the cache snapshot failed: {error}"))
@@ -589,9 +590,9 @@ impl Persister {
             };
             let parked = started.parks[index].take();
             if let (true, Some(mut parked)) = (save, parked) {
-                let id = ShardId {
-                    number: shard,
-                    total: started.range.total(),
+                // A shard of the started range, so below its total.
+                let Some(id) = ShardId::new(shard, started.range.total()) else {
+                    continue;
                 };
                 let mut record = parked.record(id, self.intents, &self.token, self.clock.mono());
                 // The snapshot first: the record must only ever point at a

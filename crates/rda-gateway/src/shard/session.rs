@@ -29,13 +29,61 @@ const READY_TIMEOUT: Duration = Duration::from_secs(15);
 /// After RESUME: how long the connection may stay completely silent.
 const RESUME_SILENCE: Duration = Duration::from_secs(15);
 
-/// A shard's position: its ID and the total shard count.
+/// A shard's position: its number and the total shard count.
+///
+/// Always valid: `total` is at least 1 and `number` is below it, as
+/// Discord requires (it closes a connection that identifies with another
+/// pair with close code 4010, "Invalid shard"). Build one with
+/// [`ShardId::new`], or use [`ShardId::SINGLE`] for a bot that runs one
+/// shard.
+// discord: developers/events/gateway.mdx, "Sharding": `shard_id` is in
+// `0..num_shards`; close code 4010 for an invalid shard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ShardId {
-    /// The shard number, `0..total`.
-    pub number: u32,
-    /// The total number of shards.
-    pub total: u32,
+    pub(crate) number: u32,
+    pub(crate) total: u32,
+}
+
+impl ShardId {
+    /// The only shard of a bot that runs one shard: number 0 of 1.
+    pub const SINGLE: Self = Self {
+        number: 0,
+        total: 1,
+    };
+
+    /// Shard `number` of `total`; `None` when `total` is 0 or `number`
+    /// is not below it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_gateway::shard::session::ShardId;
+    ///
+    /// let shard = ShardId::new(2, 4).unwrap();
+    /// assert_eq!((shard.number(), shard.total()), (2, 4));
+    /// assert_eq!(ShardId::new(4, 4), None);
+    /// assert_eq!(ShardId::new(0, 0), None);
+    /// ```
+    #[must_use]
+    pub const fn new(number: u32, total: u32) -> Option<Self> {
+        if number < total {
+            Some(Self { number, total })
+        } else {
+            None
+        }
+    }
+
+    /// The shard's number, below [`total`](Self::total).
+    #[must_use]
+    pub const fn number(self) -> u32 {
+        self.number
+    }
+
+    /// How many shards the bot runs, at least 1.
+    #[must_use]
+    pub const fn total(self) -> u32 {
+        self.total
+    }
 }
 
 /// What a session needs to identify.
@@ -531,10 +579,7 @@ mod tests {
         let token = Token::new("abc.def").unwrap();
         Session::new(SessionConfig::new(
             token,
-            ShardId {
-                number: 1,
-                total: 4,
-            },
+            ShardId::new(1, 4).unwrap(),
             Intents::GUILDS,
         ))
     }
