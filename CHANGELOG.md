@@ -5570,6 +5570,9 @@ All crates in the workspace share one version and one changelog.
 - `rda-proxy` remembers a Cloudflare ban: until it ends, requests other
   than interaction responses are refused with `x-rda-proxy: ratelimited`
   and the time left, instead of being sent on and prolonging the ban.
+- An interaction still waiting for a free handler slot when the bot
+  shuts down gets the short "something went wrong" note instead of
+  failing without a word in Discord.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

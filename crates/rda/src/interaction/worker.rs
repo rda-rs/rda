@@ -994,15 +994,19 @@ impl InteractionWorker {
         let cancel = inner.tracker.cancellation().clone();
         drop(inner.tracker.spawn(async move {
             let inner = task;
+            let responder = interaction.responder.clone();
+            let translator =
+                crate::texts::Translator::new(&interaction.states, &interaction.payload);
             let Some(_permit) = cancel
                 .run_until_cancelled(inner.permits.acquire_arc())
                 .await
             else {
+                // The bot shuts down before a handler slot came free: the
+                // handler never runs, so tell the user rather than leave
+                // the interaction to fail without a word.
+                responder.answer_failure(&translator).await;
                 return;
             };
-            let responder = interaction.responder.clone();
-            let translator =
-                crate::texts::Translator::new(&interaction.states, &interaction.payload);
             let handler_deadline = interaction.deadline.clone();
             // The command name, never the custom ID: custom IDs can carry
             // data the bot put there.
