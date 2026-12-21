@@ -162,7 +162,7 @@ fn clean_name(name: &str) -> String {
 }
 
 /// Boundaries to choose from; one that occurs in no part is used.
-const BOUNDARIES: [(&str, &str); 3] = [
+const BOUNDARIES: [(&str, &str); 8] = [
     (
         "rda-5b1f0c7e9d2a4836",
         "multipart/form-data; boundary=rda-5b1f0c7e9d2a4836",
@@ -175,23 +175,52 @@ const BOUNDARIES: [(&str, &str); 3] = [
         "rda-0e9a7d3c5f81b264",
         "multipart/form-data; boundary=rda-0e9a7d3c5f81b264",
     ),
+    (
+        "rda-9d3e51a8c02f7b64",
+        "multipart/form-data; boundary=rda-9d3e51a8c02f7b64",
+    ),
+    (
+        "rda-71f4b0c6e83a2d95",
+        "multipart/form-data; boundary=rda-71f4b0c6e83a2d95",
+    ),
+    (
+        "rda-e2a85d197c4b0f36",
+        "multipart/form-data; boundary=rda-e2a85d197c4b0f36",
+    ),
+    (
+        "rda-46c0f9e3b7182ad5",
+        "multipart/form-data; boundary=rda-46c0f9e3b7182ad5",
+    ),
+    (
+        "rda-b8072c5ad9e1f643",
+        "multipart/form-data; boundary=rda-b8072c5ad9e1f643",
+    ),
 ];
 
 /// Wraps the JSON message `payload` and `files` into a multipart body:
 /// `payload_json` with an `attachments` list (`id` = the file's index),
 /// then `files[n]`. With `inside`, the list goes into that object of the
 /// payload (created if missing) instead of the top level: an interaction
-/// callback carries its message in `data`. `None` when `payload` (or the
-/// `inside` member) is not a JSON object, or every boundary occurs in the
-/// data (practically never).
+/// callback carries its message in `data`.
+///
+/// # Errors
+///
+/// [`MultipartError::NotAnObject`] when `payload` (or the `inside`
+/// member) is not a JSON object; [`MultipartError::Boundary`] when every
+/// boundary occurs in the data (only for data made to contain them all).
 ///
 /// The output depends only on the input, so encoding the same message
 /// twice (a retried request) gives the same bytes.
-pub(crate) fn multipart(payload: &[u8], files: &[Upload], inside: Option<&str>) -> Option<Body> {
+pub(crate) fn multipart(
+    payload: &[u8],
+    files: &[Upload],
+    inside: Option<&str>,
+) -> Result<Body, MultipartError> {
+    use MultipartError::NotAnObject;
     let mut json: serde_json::Value = if payload.is_empty() {
         serde_json::Value::Object(serde_json::Map::new())
     } else {
-        serde_json::from_slice(payload).ok()?
+        serde_json::from_slice(payload).map_err(|_| NotAnObject)?
     };
     let attachments = files
         .iter()
@@ -212,19 +241,23 @@ pub(crate) fn multipart(payload: &[u8], files: &[Upload], inside: Option<&str>) 
             attachment
         })
         .collect::<Vec<_>>();
-    let mut message = json.as_object_mut()?;
+    let mut message = json.as_object_mut().ok_or(NotAnObject)?;
     if let Some(key) = inside {
         message = message
             .entry(key)
             .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()))
-            .as_object_mut()?;
+            .as_object_mut()
+            .ok_or(NotAnObject)?;
     }
     message.insert("attachments".to_owned(), attachments.into());
-    let payload = serde_json::to_vec(&json).ok()?;
-    let (boundary, content_type) = BOUNDARIES.into_iter().find(|(boundary, _)| {
-        let needle = boundary.as_bytes();
-        !contains(&payload, needle) && files.iter().all(|file| !contains(&file.data, needle))
-    })?;
+    let payload = serde_json::to_vec(&json).map_err(|_| NotAnObject)?;
+    let (boundary, content_type) = BOUNDARIES
+        .into_iter()
+        .find(|(boundary, _)| {
+            let needle = boundary.as_bytes();
+            !contains(&payload, needle) && files.iter().all(|file| !contains(&file.data, needle))
+        })
+        .ok_or(MultipartError::Boundary)?;
     let mut body =
         Vec::with_capacity(payload.len() + files.iter().map(Upload::len).sum::<usize>() + 512);
     part(
@@ -251,10 +284,33 @@ pub(crate) fn multipart(payload: &[u8], files: &[Upload], inside: Option<&str>) 
     body.extend_from_slice(b"--");
     body.extend_from_slice(boundary.as_bytes());
     body.extend_from_slice(b"--\r\n");
-    Some(Body {
+    Ok(Body {
         bytes: body.into(),
         content_type,
     })
+}
+
+/// Why a message and its files could not be made into a multipart body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MultipartError {
+    /// The message is not a JSON object.
+    NotAnObject,
+    /// The message or a file contains every boundary there is to choose
+    /// from.
+    Boundary,
+}
+
+impl MultipartError {
+    /// What went wrong, for an invalid-request error.
+    pub(crate) fn message(self) -> &'static str {
+        match self {
+            Self::NotAnObject => "the message body cannot carry files",
+            Self::Boundary => {
+                "a file or the message contains every multipart boundary the client can use, so \
+                 it cannot be sent as an attachment; change the file's bytes"
+            }
+        }
+    }
 }
 
 fn part(
@@ -309,6 +365,20 @@ mod tests {
     }
 
     #[test]
+    fn data_with_every_boundary_is_refused_with_a_reason() {
+        let all: Vec<u8> = BOUNDARIES
+            .iter()
+            .flat_map(|(boundary, _)| boundary.bytes())
+            .collect();
+        let error = multipart(b"{}", &[Upload::bytes("all.bin", all)], None).unwrap_err();
+        assert_eq!(error, MultipartError::Boundary);
+        assert_eq!(
+            multipart(b"[1]", &[Upload::bytes("a.txt", "a")], None).unwrap_err(),
+            MultipartError::NotAnObject
+        );
+    }
+
+    #[test]
     fn multipart_carries_the_payload_and_each_file() {
         let files = [
             Upload::bytes("a.txt", "first").description("The first"),
@@ -353,6 +423,6 @@ mod tests {
         assert!(
             text.contains(r#"{"data":{"attachments":[{"filename":"chart.png","id":0}]},"type":7}"#)
         );
-        assert!(multipart(br#"{"data":1}"#, &files, Some("data")).is_none());
+        assert!(multipart(br#"{"data":1}"#, &files, Some("data")).is_err());
     }
 }

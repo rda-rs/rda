@@ -383,10 +383,10 @@ impl<'a, T> Request<'a, T> {
             .map(|body| body.bytes.clone())
             .unwrap_or_default();
         match crate::builders::upload::multipart(&payload, files, inside) {
-            Some(body) => self.body = Some(body),
-            None => {
+            Ok(body) => self.body = Some(body),
+            Err(error) => {
                 self.invalid
-                    .get_or_insert_with(|| "the message body cannot carry files".to_owned());
+                    .get_or_insert_with(|| error.message().to_owned());
             }
         }
         self

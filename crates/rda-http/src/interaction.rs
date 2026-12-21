@@ -129,7 +129,7 @@ impl InteractionResponse {
         if files.is_empty() {
             return Some(Body::json(json));
         }
-        crate::builders::upload::multipart(&json, files, Some("data"))
+        crate::builders::upload::multipart(&json, files, Some("data")).ok()
     }
 }
 
