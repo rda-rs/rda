@@ -216,7 +216,9 @@ impl ConsumerStats {
 /// once.
 ///
 /// Clones share their counters; each clone joins as a consumer of its own
-/// when run.
+/// when run, unless it was given a [name](Self::name): clones with one
+/// name are one consumer to the group, and both would hold its
+/// partitions.
 #[derive(Clone)]
 pub struct RedisConsumer {
     broker: RedisBroker,
@@ -293,7 +295,9 @@ impl RedisConsumer {
     /// Names the consumer in the group (by default `consumer-<n>` with a
     /// number unique on the server). Names must be unique among the live
     /// consumers of a group; a restarted worker gets a new name by default,
-    /// which is what you want.
+    /// which is what you want. Do not run two clones of a named consumer:
+    /// a lease belongs to its owner's name, so both would hold the same
+    /// partitions and deliver their events twice.
     ///
     /// # Panics
     ///

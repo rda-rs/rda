@@ -34,11 +34,16 @@
 //! handlers again.
 //!
 //! A partition's events are delivered in stream order, also when the
-//! partition moves to another worker: a worker gives a partition up only
-//! once no read of it is outstanding and its events were acknowledged,
+//! partition moves to another worker: a worker gives a partition up once
+//! no read of it is outstanding and its events were acknowledged, or
+//! after half a lease TTL so a stuck handler cannot hold the handover up,
 //! and the new owner delivers what the old one left pending before what
-//! it reads itself. See [`RedisConsumer`'s order section](RedisConsumer#order)
-//! for how, and for the one case left.
+//! it reads itself. An event still being handled when half a TTL has
+//! passed is handled again by the new owner, at the same time: keep
+//! handlers idempotent, or set a [lease TTL](RedisConsumer::lease_ttl) of
+//! more than twice the longest handler. See
+//! [`RedisConsumer`'s handover](RedisConsumer#handing-a-partition-over)
+//! and [order](RedisConsumer#order) sections for the details.
 //!
 //! # Trace context
 //!
