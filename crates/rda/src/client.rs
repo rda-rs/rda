@@ -59,6 +59,7 @@ use rda_gateway::shard::task::ShardExit;
 use rda_http::client::Http;
 use rda_http::commands::CommandSync;
 use rda_http::dry_run::DryRun;
+use rda_http::proxy::RestProxy;
 use rda_model::command::{CommandKind, CommandSpec};
 use rda_model::gateway::Intents;
 use rda_model::id::{GuildId, UserId};
@@ -168,6 +169,8 @@ pub struct ClientBuilder {
     recorder: Option<crate::record::Recorder>,
     /// Refuses changing REST calls, when asked for in code.
     dry_run: Option<DryRun>,
+    /// The REST proxy the client's own REST client sends through.
+    rest_proxy: Option<RestProxy>,
     /// The custom ID signing key read by `views_secret_from_env`, or why
     /// it could not be read; made into a signer with the final clock.
     #[cfg(any(feature = "gateway", feature = "flows"))]
@@ -1159,6 +1162,41 @@ impl ClientBuilder {
         self
     }
 
+    /// Sends the client's REST requests through a REST proxy
+    /// (`rda-proxy rest`), which owns the rate limits of every process
+    /// that uses the bot token: the usual setup when several processes run
+    /// one bot.
+    ///
+    /// The REST client [`run`](Client::run) builds then sends every request
+    /// made with the bot token to the proxy, and does not rate limit them
+    /// itself. Interaction callbacks and follow-ups still go straight to
+    /// Discord, so replies keep working while the proxy is down. See
+    /// [`HttpBuilder::rest_proxy`](rda_http::client::HttpBuilder::rest_proxy)
+    /// for the details, and [`RestProxy`] for the proxy's secret and TLS.
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    /// use rda_http::proxy::{ProxySecret, RestProxy};
+    ///
+    /// # async fn run() -> rda::Result {
+    /// let secret = std::fs::read_to_string("/run/secrets/rda-proxy").expect("the proxy secret");
+    /// let secret = ProxySecret::new(secret).expect("a long enough secret");
+    /// Client::from_env()?
+    ///     .rest_proxy(RestProxy::new("http://rest-proxy:8080/api/v10").secret(secret))
+    ///     .run()
+    ///     .await
+    /// # }
+    /// ```
+    ///
+    /// With [`Client::run_with_http`] you build the REST client yourself;
+    /// set the proxy on that [`HttpBuilder`](rda_http::client::HttpBuilder)
+    /// instead (`run_with_http` refuses a client that has this setting, so
+    /// the proxy is never silently skipped).
+    pub fn rest_proxy(mut self, proxy: RestProxy) -> Self {
+        self.rest_proxy = Some(proxy);
+        self
+    }
+
     /// Records the client's traffic with `recorder` (feature `record`):
     /// every gateway dispatch the shards receive and, when the client
     /// builds its own REST client ([`Client::run`] and
@@ -1693,6 +1731,7 @@ impl ClientBuilder {
                 #[cfg(feature = "record")]
                 recorder: self.recorder,
                 dry_run,
+                rest_proxy: self.rest_proxy,
                 config,
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
@@ -2114,6 +2153,8 @@ struct Inner {
     recorder: Option<crate::record::Recorder>,
     /// Refuses changing REST calls, in a dry run.
     dry_run: Option<DryRun>,
+    /// The REST proxy of the REST client `run` builds.
+    rest_proxy: Option<RestProxy>,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
     /// The registry the subsystems report to, and the `/metrics` settings.
@@ -2262,6 +2303,7 @@ impl Client {
             #[cfg(feature = "record")]
             recorder: None,
             dry_run: None,
+            rest_proxy: None,
             #[cfg(any(feature = "gateway", feature = "flows"))]
             views_secret: None,
         }
@@ -2705,6 +2747,9 @@ impl Client {
         if let Some(dry_run) = inner.dry_run {
             builder = builder.dry_run(dry_run);
         }
+        if let Some(proxy) = &inner.rest_proxy {
+            builder = builder.rest_proxy(proxy.clone());
+        }
         #[cfg(feature = "record")]
         if let Some(recorder) = &inner.recorder {
             let transport = rda_http::transport::ReqwestTransport::new(
@@ -2725,8 +2770,7 @@ impl Client {
     /// Use it to send the client's own requests (the startup reads, the
     /// command sync, interaction responses and the REST calls of handlers)
     /// through a custom [`Transport`](rda_http::transport::Transport), a
-    /// REST proxy ([`base_url`](rda_http::client::HttpBuilder::base_url)),
-    /// a recording or mock transport, or with other
+    /// recording or mock transport, or with other
     /// [`HttpBuilder`](rda_http::client::HttpBuilder) settings. Build `http`
     /// with the same bot token as the client: the shards identify with the
     /// client's token, so another token would answer for a different bot.
@@ -2759,8 +2803,15 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// As for [`run`](Self::run).
+    /// As for [`run`](Self::run), and at once when the client was built with
+    /// [`ClientBuilder::rest_proxy`]: the proxy belongs on `http` then.
     pub async fn run_with_http(&self, http: Http, signal: impl Future<Output = ()>) -> Result {
+        if self.inner.rest_proxy.is_some() {
+            return Err(Error::internal(
+                "the client has `rest_proxy(..)`, but `run_with_http` uses the REST client it is \
+                 given: set the proxy with `HttpBuilder::rest_proxy` on that client instead",
+            ));
+        }
         self.run_on(http, TaskTracker::new(), signal).await
     }
 

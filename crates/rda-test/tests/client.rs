@@ -1435,6 +1435,39 @@ async fn run_with_http_sends_the_clients_requests_through_the_given_client() {
     assert!(client.capabilities().is_some());
 }
 
+#[tokio::test]
+async fn run_with_http_refuses_a_client_with_a_rest_proxy() {
+    use rda_http::proxy::RestProxy;
+
+    let discord = MockDiscord::new();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .rest_proxy(RestProxy::new("http://rest-proxy:8080/api/v10"))
+        .build()
+        .unwrap();
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let error = timeout(LIMIT, client.run_with_http(http, std::future::pending()))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("HttpBuilder::rest_proxy"),
+        "{error}"
+    );
+    // Refused before the client sent anything.
+    assert!(
+        discord
+            .calls_to(Method::Get, "/applications/@me")
+            .is_empty()
+    );
+}
+
 #[test]
 fn listening_adds_the_intents_of_an_event_without_a_handler() {
     use rda::event::GuildMemberAdd;

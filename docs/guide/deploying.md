@@ -729,21 +729,20 @@ Security rules, all on by default:
 - **Nothing secret in logs.** Logs name requests by their route template
   and bots by a short hash of the token (`bot=1a2b3c4d`).
 
-Point each bot's `Http` client at the proxy and run the client with it:
+Point each bot at the proxy with `rest_proxy` on its client builder:
 
 ```rust
-# let (token, client): (Token, Client) = any();
-# let (runtime, clock): (rda_rt::tokio::TokioRuntime, std::sync::Arc<dyn rda_base::time::Clock>) = any();
-# let shutdown_signal = std::future::pending::<()>();
-use rda_http::client::Http;
 use rda_http::proxy::{ProxySecret, RestProxy};
 
 let secret = ProxySecret::new(std::fs::read_to_string("/run/secrets/rda-proxy")?)?;
-let (http, _limiter) = Http::builder(token.clone())
+Client::from_env()?
     .rest_proxy(RestProxy::new("http://rest-proxy:8080/api/v10").secret(secret))
-    .build(&runtime, clock)?;
-client.run_with_http(http, shutdown_signal).await?;
+    .run()
+    .await?;
 ```
+
+A bot that builds its own REST client for `run_with_http` sets the proxy
+with `HttpBuilder::rest_proxy` on that client instead.
 
 The client then sends every request made with the bot token to the
 proxy and does not rate limit them itself. Interaction responses
@@ -835,8 +834,7 @@ to load renewed ones.
 The client needs `https://` and the matching settings:
 
 ```rust
-# let token: Token = any();
-# let (runtime, clock): (rda_rt::tokio::TokioRuntime, std::sync::Arc<dyn rda_base::time::Clock>) = any();
+# let builder: ClientBuilder = any();
 use rda_http::proxy::{Identity, ProxyTls, RestProxy, TrustRoots};
 
 let tls = ProxyTls::new()
@@ -845,9 +843,8 @@ let tls = ProxyTls::new()
         &std::fs::read("/run/certs/bot.pem")?,
         &std::fs::read("/run/certs/bot-key.pem")?,
     )?);
-let (http, _limiter) = Http::builder(token.clone())
-    .rest_proxy(RestProxy::new("https://rest-proxy:8443/api/v10").tls(tls))
-    .build(&runtime, clock)?;
+let builder = builder.rest_proxy(RestProxy::new("https://rest-proxy:8443/api/v10").tls(tls));
+# let _ = builder;
 ```
 
 `trust` replaces the operating system's certificate store for the proxy
