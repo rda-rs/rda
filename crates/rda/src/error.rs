@@ -544,8 +544,11 @@ impl Error {
     /// A known cause wins over the [kind](Self::kind): the error
     /// `Client::run` returns after a shard stopped for good has the code
     /// of its reason (the gateway's `FatalReason`, for example
-    /// `token-invalid`), and missing privileged intents found before
-    /// connecting have `disallowed-intents`. Every other error has its
+    /// `token-invalid`). The same mistakes found before connecting have
+    /// the same codes (with the `gateway` feature): a bot token that is
+    /// missing from the environment, malformed there or rejected by the
+    /// REST API is `token-invalid`, and missing privileged intents are
+    /// `disallowed-intents`. Every other error has its
     /// kind's code ([`ErrorKind::code`]).
     ///
     /// Codes never change once released; use them in log filters, metrics
@@ -588,6 +591,19 @@ impl Error {
     fn fatal_reason(&self) -> Option<FatalReason> {
         if let Some(crate::client::ShardStopped(reason)) = self.downcast_ref() {
             return Some(*reason);
+        }
+        // A bad token usually fails the first REST request or is never
+        // found at all, so no shard gets to report close code 4004.
+        let rejected = matches!(
+            self.downcast_ref(),
+            Some(rda_http::error::HttpError::Unauthorized)
+        );
+        if rejected
+            || self
+                .downcast_ref::<rda_model::secret::TokenFromEnvError>()
+                .is_some()
+        {
+            return Some(FatalReason::TokenInvalid);
         }
         self.downcast_ref::<crate::client::MissingIntents>()
             .map(|_| FatalReason::DisallowedIntents)
@@ -1248,6 +1264,21 @@ mod tests {
             "(see {})",
             FatalReason::DisallowedIntents.docs_url()
         )));
+    }
+
+    #[test]
+    #[cfg(feature = "gateway")]
+    fn a_bad_token_has_one_code_wherever_it_is_found() {
+        let missing =
+            rda_model::secret::Token::from_env_var("RDA_TEST_TOKEN_THAT_IS_NEVER_SET").unwrap_err();
+        for error in [
+            Error::from(HttpError::Unauthorized),
+            Error::from(HttpError::Unauthorized).context("reading the application"),
+            Error::from(missing),
+        ] {
+            assert_eq!(error.code(), "token-invalid", "{error}");
+            assert_eq!(error.docs_url(), FatalReason::TokenInvalid.docs_url());
+        }
     }
 
     #[test]

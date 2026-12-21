@@ -8,6 +8,14 @@ All crates in the workspace share one version and one changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- A bot token that is missing, malformed or rejected at start-up has the
+  error code `token-invalid`, like one refused by the gateway, instead of
+  `internal` or `http`.
+- The error an `#[rda::main]` bot stops with is printed with a link to the
+  page that explains it, and logged with its `error_code` and `docs`.
+
 ## [0.1.0] - 2026-12-21
 
 ### Highlights

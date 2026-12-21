@@ -75,8 +75,27 @@ where
     reason = "the error that ends the process goes where `main`'s own error would"
 )]
 fn report(error: &Error) {
-    tracing::error!(error = %error, reference = %error.reference(), "the bot stopped with an error");
-    eprintln!("Error: {error}");
+    tracing::error!(
+        error = %error,
+        reference = %error.reference(),
+        error_code = error.code(),
+        docs = %error.docs_url(),
+        "the bot stopped with an error"
+    );
+    eprintln!("{}", stderr_report(error));
+}
+
+/// The text [`report`] writes to standard error: the error, then the page
+/// that explains it unless the message links to it already (a stopped
+/// shard's does).
+fn stderr_report(error: &Error) -> String {
+    let text = format!("Error: {error}");
+    let docs = error.docs_url();
+    if text.contains(&docs) {
+        text
+    } else {
+        format!("{text}\n  what to do: {docs}")
+    }
 }
 
 /// The exit code for `error`: [`EX_CONFIG`] when the configuration is at
@@ -126,6 +145,25 @@ mod tests {
         }));
         assert_eq!(exit_code(&starts), EX_TEMPFAIL);
         assert!(starts.to_string().starts_with("a shard stopped for good: "));
+    }
+
+    #[test]
+    fn the_report_links_the_page_of_the_error_once() {
+        let error = Error::internal("bug");
+        assert_eq!(
+            stderr_report(&error),
+            format!("Error: {error}\n  what to do: {}", error.docs_url())
+        );
+    }
+
+    #[cfg(feature = "gateway")]
+    #[test]
+    fn the_report_does_not_repeat_a_link_in_the_message() {
+        use rda_gateway::shard::close::FatalReason;
+
+        let stopped = Error::from(crate::client::ShardStopped(FatalReason::TokenInvalid));
+        let report = stderr_report(&stopped);
+        assert_eq!(report.matches(&stopped.docs_url()).count(), 1, "{report}");
     }
 
     #[test]
