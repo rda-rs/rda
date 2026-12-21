@@ -4513,6 +4513,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the struct variants of `rda_http::error::HttpError`
+  (`RateLimited`, `Status`, `CircuitOpen` and the others) are
+  `#[non_exhaustive]`, so fields can be added later without a breaking
+  release. Patterns that name their fields need `..`
+  (`HttpError::RateLimited { retry_after, .. }`); the variants can no
+  longer be built outside `rda-http`.
 - A REST pager without a priority of its own sends its first page with
   the default priority and the pages after it as
   `Priority::Background` (outside of a `Priority::scope`), so a long

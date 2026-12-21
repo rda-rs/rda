@@ -1205,10 +1205,10 @@ mod tests {
         let from_http = Error::from(HttpError::Unauthorized);
         assert_eq!(from_http.retry_class(), RetryClass::Never);
         assert_eq!(from_http.culprit(), Culprit::Config);
-        let rate_limited = Error::from(HttpError::RateLimited {
-            route: "GET /users/@me".to_owned(),
-            retry_after: Duration::from_secs(3),
-        });
+        let rate_limited = Error::from(HttpError::__rate_limited(
+            "GET /users/@me",
+            Duration::from_secs(3),
+        ));
         assert_eq!(
             rate_limited.retry_class(),
             RetryClass::After(Duration::from_secs(3))
@@ -1273,13 +1273,15 @@ mod tests {
     fn discord_codes_and_not_found_are_read_from_rest_errors() {
         use rda_http::error::codes;
 
-        let answer = |status: u16, code: u32| HttpError::Status {
-            route: "GET /x".into(),
-            status,
-            error: rda_http::error::DiscordError::parse(
-                format!(r#"{{"code": {code}, "message": "m"}}"#).as_bytes(),
-            ),
-            body: bytes_body(),
+        let answer = |status: u16, code: u32| {
+            HttpError::__status(
+                "GET /x",
+                status,
+                rda_http::error::DiscordError::parse(
+                    format!(r#"{{"code": {code}, "message": "m"}}"#).as_bytes(),
+                ),
+                bytes_body(),
+            )
         };
         let gone = Error::from(answer(404, codes::UNKNOWN_MESSAGE));
         assert_eq!(gone.discord_code(), Some(10008));
@@ -1301,14 +1303,15 @@ mod tests {
 
     #[test]
     fn discord_codes_become_kinds() {
-        let status = |code: u32| HttpError::Status {
-            route: "POST /x".into(),
-            status: 403,
-            error: Some(rda_http::error::DiscordError::parse(
-                format!(r#"{{"code": {code}, "message": "m"}}"#).as_bytes(),
-            ))
-            .flatten(),
-            body: bytes_body(),
+        let status = |code: u32| {
+            HttpError::__status(
+                "POST /x",
+                403,
+                rda_http::error::DiscordError::parse(
+                    format!(r#"{{"code": {code}, "message": "m"}}"#).as_bytes(),
+                ),
+                bytes_body(),
+            )
         };
         let lacking = rda_model::permissions::Permissions::BAN_MEMBERS;
         assert_eq!(

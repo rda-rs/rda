@@ -149,7 +149,7 @@ mod http {
             HttpError::Unauthorized => RestErrorKind::Unauthorized,
             HttpError::RateLimited { retry_after, .. }
             | HttpError::CircuitOpen { retry_after, .. }
-            | HttpError::CloudflareBan { retry_after } => RestErrorKind::Retryable {
+            | HttpError::CloudflareBan { retry_after, .. } => RestErrorKind::Retryable {
                 retry_after: Some(*retry_after),
             },
             HttpError::Transport { .. }

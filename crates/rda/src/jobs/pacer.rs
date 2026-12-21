@@ -435,12 +435,10 @@ mod tests {
             "a wait up to the threshold is normal pacing"
         );
 
-        let refused: Result<Response<()>, _> = Err(HttpError::RateLimited {
-            route: "PUT /x".to_owned(),
-            retry_after: Duration::from_secs(5),
-        });
+        let refused: Result<Response<()>, _> =
+            Err(HttpError::__rate_limited("PUT /x", Duration::from_secs(5)));
         assert_eq!(feedback(&refused, quiet), Feedback::Limited);
-        let failed: Result<Response<()>, _> = Err(HttpError::InvalidRequestBrake { count: 1 });
+        let failed: Result<Response<()>, _> = Err(HttpError::__invalid_request_brake(1));
         assert_eq!(feedback(&failed, quiet), Feedback::Neutral);
         assert_eq!(
             feedback(&failed, answered_429),

@@ -75,7 +75,7 @@ async fn a_dry_run_client_reads_but_does_not_change() {
         .create_message(channel, MessageCreateRequest::new().content("hi"))
         .await
         .unwrap_err();
-    assert!(matches!(&error, HttpError::DryRun { route } if route.contains(MESSAGES)));
+    assert!(matches!(&error, HttpError::DryRun { route, .. } if route.contains(MESSAGES)));
     assert!(error.to_string().contains("dry run"), "{error}");
     assert_eq!(discord.calls().len(), 1, "the change was not sent");
     assert_eq!(

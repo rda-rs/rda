@@ -286,7 +286,7 @@ async fn cloudflare_bans_and_discord_errors_are_reported() {
         .await
         .unwrap_err();
     assert!(
-        matches!(ban, HttpError::CloudflareBan { retry_after } if retry_after == Duration::from_secs(600))
+        matches!(ban, HttpError::CloudflareBan { retry_after, .. } if retry_after == Duration::from_secs(600))
     );
     // During the ban, only interaction responses are sent.
     clock.advance(secs(100)).await;
@@ -296,7 +296,7 @@ async fn cloudflare_bans_and_discord_errors_are_reported() {
             .await
             .unwrap_err();
         assert!(
-            matches!(refused, HttpError::CloudflareBan { retry_after } if retry_after == secs(500)),
+            matches!(refused, HttpError::CloudflareBan { retry_after, .. } if retry_after == secs(500)),
             "{refused}"
         );
     }
@@ -435,7 +435,7 @@ async fn the_brake_stops_requests_near_the_invalid_request_limit() {
         .await
         .unwrap_err();
     assert!(
-        matches!(braked, HttpError::InvalidRequestBrake { count: 19 }),
+        matches!(braked, HttpError::InvalidRequestBrake { count: 19, .. }),
         "{braked}"
     );
     assert_eq!(http.brake_level(), rda_http::ratelimit::BrakeLevel::Brake);
@@ -946,7 +946,7 @@ async fn the_warning_level_halves_background_requests_and_stops_bulk_ones() {
 
     let bulk = send(Priority::Bulk).await.unwrap_err();
     assert!(
-        matches!(bulk, HttpError::InvalidRequestBrake { count: 16 }),
+        matches!(bulk, HttpError::InvalidRequestBrake { count: 16, .. }),
         "{bulk}"
     );
     assert_eq!(script.seen.lock().unwrap().len(), 26);

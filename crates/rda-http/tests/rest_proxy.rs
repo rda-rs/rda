@@ -224,7 +224,7 @@ async fn proxy_rate_limits_and_brakes_become_the_usual_errors() {
         .unwrap_err();
     assert!(matches!(
         braked,
-        HttpError::InvalidRequestBrake { count: 9600 }
+        HttpError::InvalidRequestBrake { count: 9600, .. }
     ));
 }
 

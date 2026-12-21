@@ -70,6 +70,7 @@ impl DiscordError {
 pub enum HttpError {
     /// The request would have waited longer than its `max_wait` for the rate
     /// limit, or kept hitting 429s.
+    #[non_exhaustive]
     RateLimited {
         /// The route, as `METHOD /template`.
         route: String,
@@ -82,6 +83,7 @@ pub enum HttpError {
     /// The client returns it for the refused request and then, until the
     /// block is over, for every request except interaction responses,
     /// without sending them; `retry_after` is then the time left.
+    #[non_exhaustive]
     CloudflareBan {
         /// How long the block lasts.
         retry_after: Duration,
@@ -96,6 +98,7 @@ pub enum HttpError {
     /// gets it only after waiting for the breakers up to its `max_wait`
     /// (at most 30 seconds), or at once when 1,000 such requests already
     /// wait; see the [circuit module](crate::circuit#gateway-only-mode).
+    #[non_exhaustive]
     CircuitOpen {
         /// The route, as `METHOD /template`.
         route: String,
@@ -109,6 +112,7 @@ pub enum HttpError {
     /// minutes and this one was not sent: every 403 counts toward
     /// Discord's invalid request limit. Usually the bot lost a permission
     /// in that guild; fix it there, then retry after `retry_after`.
+    #[non_exhaustive]
     GuildForbidden {
         /// The route, as `METHOD /template`.
         route: String,
@@ -125,11 +129,13 @@ pub enum HttpError {
     /// So many requests failed with 401, 403 or 429 in the last ten minutes
     /// that only interaction responses are sent, to stay clear of a
     /// Cloudflare ban.
+    #[non_exhaustive]
     InvalidRequestBrake {
         /// Invalid requests in the last ten minutes.
         count: u32,
     },
     /// The request could not be exchanged with Discord.
+    #[non_exhaustive]
     Transport {
         /// The route, as `METHOD /template`.
         route: String,
@@ -137,6 +143,7 @@ pub enum HttpError {
         source: TransportError,
     },
     /// The request body could not be built, so nothing was sent.
+    #[non_exhaustive]
     InvalidBody {
         /// The route, as `METHOD /template`.
         route: String,
@@ -146,6 +153,7 @@ pub enum HttpError {
     /// The request could not be built because of its path or headers (a
     /// [raw request](crate::client::Http::raw) on a malformed path, or a
     /// header the client sets itself), so nothing was sent.
+    #[non_exhaustive]
     InvalidRequest {
         /// The route, as `METHOD /template`.
         route: String,
@@ -154,6 +162,7 @@ pub enum HttpError {
     },
     /// Discord's successful response did not match the expected model (a
     /// schema change or a bug); the raw body is kept.
+    #[non_exhaustive]
     Json {
         /// The route, as `METHOD /template`.
         route: String,
@@ -169,6 +178,7 @@ pub enum HttpError {
     /// bearer tokens can be sent, and a client must not use a token type
     /// it does not know (RFC 6749, section 7.1). Discord always issues
     /// bearer tokens, so this means a proxy or a changed API.
+    #[non_exhaustive]
     UnsupportedTokenType {
         /// The route, as `METHOD /template`.
         route: String,
@@ -179,6 +189,7 @@ pub enum HttpError {
     /// earlier (error 10015 or 50027), so the request was not sent. Discord
     /// restricts clients that keep using such a webhook. Create a new
     /// webhook and use its URL.
+    #[non_exhaustive]
     WebhookGone {
         /// The route, as `METHOD /template`.
         route: String,
@@ -186,6 +197,7 @@ pub enum HttpError {
     /// The request needs an OAuth2 scope the user's access token was not
     /// granted, so it was not sent (Discord would answer 401 or 403, which
     /// count as invalid requests). Ask the user to authorize the scope.
+    #[non_exhaustive]
     MissingScope {
         /// The route, as `METHOD /template`.
         route: String,
@@ -196,6 +208,7 @@ pub enum HttpError {
     /// user revoked the authorization. The
     /// [`OAuthHttp`](crate::oauth::OAuthHttp) client sends nothing more with
     /// it; refresh the token or have the user authorize again.
+    #[non_exhaustive]
     Reauthorize {
         /// The route, as `METHOD /template`.
         route: String,
@@ -209,6 +222,7 @@ pub enum HttpError {
     /// path is not a Discord API route the proxy knows;
     /// [`ProxyRefusal::Unavailable`] that the proxy cannot take requests
     /// now (it is shutting down, or is a standby).
+    #[non_exhaustive]
     Proxy {
         /// The route, as `METHOD /template`.
         route: String,
@@ -219,11 +233,13 @@ pub enum HttpError {
     },
     /// The client runs a [dry run](crate::dry_run::DryRun) and this
     /// request would change something on Discord, so it was not sent.
+    #[non_exhaustive]
     DryRun {
         /// The route, as `METHOD /template`.
         route: String,
     },
     /// Discord answered with an error status.
+    #[non_exhaustive]
     Status {
         /// The route, as `METHOD /template`.
         route: String,
@@ -235,6 +251,40 @@ pub enum HttpError {
         /// the [`Debug`] output; see [`HttpError::body`].
         body: Bytes,
     },
+}
+
+/// Builders for errors whose variants cannot be written outside this
+/// crate (they are `#[non_exhaustive]`), for tests of code that handles
+/// them, in this workspace and elsewhere. Not part of the stable API.
+#[doc(hidden)]
+impl HttpError {
+    #[doc(hidden)]
+    pub fn __rate_limited(route: impl Into<String>, retry_after: Duration) -> Self {
+        Self::RateLimited {
+            route: route.into(),
+            retry_after,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn __invalid_request_brake(count: u32) -> Self {
+        Self::InvalidRequestBrake { count }
+    }
+
+    #[doc(hidden)]
+    pub fn __status(
+        route: impl Into<String>,
+        status: u16,
+        error: Option<DiscordError>,
+        body: Bytes,
+    ) -> Self {
+        Self::Status {
+            route: route.into(),
+            status,
+            error,
+            body,
+        }
+    }
 }
 
 impl HttpError {
@@ -414,9 +464,17 @@ impl HttpError {
     /// use rda_base::error::{Culprit, RetryClass};
     /// use rda_http::error::HttpError;
     ///
-    /// let error = HttpError::CloudflareBan { retry_after: Duration::from_secs(60) };
-    /// assert_eq!(error.retry_class(), RetryClass::After(Duration::from_secs(60)));
-    /// assert_eq!(error.culprit(), Culprit::Developer);
+    /// /// How long a job queue waits before it runs a failed job again;
+    /// /// `None` when another attempt cannot help.
+    /// fn retry_in(error: &HttpError) -> Option<Duration> {
+    ///     match error.retry_class() {
+    ///         RetryClass::After(wait) => Some(wait),
+    ///         RetryClass::Never => None,
+    ///         _ => Some(Duration::from_secs(30)),
+    ///     }
+    /// }
+    ///
+    /// assert_eq!(retry_in(&HttpError::Unauthorized), None);
     /// assert_eq!(HttpError::Unauthorized.retry_class(), RetryClass::Never);
     /// assert_eq!(HttpError::Unauthorized.culprit(), Culprit::Config);
     /// ```

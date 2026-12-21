@@ -311,7 +311,7 @@ async fn the_warning_level_refuses_bulk_requests_first() {
         .await
         .unwrap_err();
     assert!(
-        matches!(bulk, HttpError::InvalidRequestBrake { count: 16 }),
+        matches!(bulk, HttpError::InvalidRequestBrake { count: 16, .. }),
         "{bulk}"
     );
     let realtime = http.api().get_channel(channel).await.unwrap_err();
