@@ -1,6 +1,8 @@
 //! Gateway events over Redis Streams (feature `unstable-broker`; may change
 //! in a minor release, as it builds on the unstable event source API of
-//! `rda-gateway`).
+//! `rda-gateway`). Workers use it through the stable `broker` feature of
+//! `rda` (`rda::broker::Broker::redis`), whose API hides this module; what
+//! it writes to Redis is covered by RDA's stored data promise.
 //!
 //! In a split deployment, gateway processes run the shards and
 //! [publish](RedisBroker::publish) every dispatch; worker processes

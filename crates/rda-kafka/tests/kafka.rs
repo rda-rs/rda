@@ -15,7 +15,8 @@ use rda_base::time::Clock;
 use rda_gateway::source::conformance::{
     self, BrokerFactory, LogTestBroker, PARTITIONS, TestBroker,
 };
-use rda_kafka::{KafkaLog, LogBroker};
+use rda_gateway::source::log::LogBroker;
+use rda_kafka::KafkaLog;
 use rda_rt::tokio::RealClock;
 use rda_store::Memory;
 

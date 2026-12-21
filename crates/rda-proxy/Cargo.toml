@@ -48,7 +48,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["std", "fmt", "ansi", "env-filter", "registry"] }
 
 [dev-dependencies]
-rda = { path = "../rda", features = ["unstable-broker", "test-util", "tls-aws-lc"] }
+rda = { path = "../rda", features = ["broker", "unstable-event-source", "test-util", "tls-aws-lc"] }
 redis = { workspace = true }
 rda-rt = { path = "../rda-rt", features = ["crypto", "test-util"] }
 rda-test = { path = "../rda-test" }

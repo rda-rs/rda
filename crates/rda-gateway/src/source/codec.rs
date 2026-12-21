@@ -104,9 +104,17 @@ fn checked(secret: &[u8]) -> Result<Box<[u8]>, KeyError> {
     Ok(secret.into())
 }
 
-/// A MAC secret that is too short; the value is the length given.
+/// A MAC secret that is too short for [`EnvelopeKeys`]: it needs at least
+/// [`MIN_SECRET_BYTES`] bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeyError(pub usize);
+pub struct KeyError(usize);
+
+impl KeyError {
+    /// The length of the secret that was given, in bytes.
+    pub fn secret_len(&self) -> usize {
+        self.0
+    }
+}
 
 impl fmt::Display for KeyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -383,7 +391,7 @@ mod tests {
         let mut newer = plain;
         newer[0] = 9;
         assert_eq!(decode(&newer, None), Err(DecodeError::Version(9)));
-        assert_eq!(EnvelopeKeys::new(1, [0; 16]).unwrap_err(), KeyError(16));
+        assert_eq!(EnvelopeKeys::new(1, [0; 16]).unwrap_err().secret_len(), 16);
         assert_eq!(
             format!("{:?}", keys(5, 7)),
             "EnvelopeKeys { ids: [5], .. }",

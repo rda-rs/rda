@@ -77,8 +77,8 @@ Fields Discord adds later do not break parsing.
 | `postgres` | no | `Store::postgres` and `rda::postgres`: PostgreSQL as the bot's store (state, leases and queues shared by several processes; `sslmode=require` URLs use TLS). |
 | `tokio-postgres-07` | no | Adds a job inside a `tokio_postgres` 0.7 transaction of your own in one call (`TransactionalJob::execute`). Implies `postgres`. See [Jobs in your own Postgres transaction](jobs.md#jobs-in-your-own-postgres-transaction). |
 | `record` | no | `rda::record` and `ClientBuilder::record`: write a redacted recording of the bot's gateway dispatches and REST calls, for replay with the `replay` feature of `rda-test`. See [Recording, replay and dry runs](debugging.md). |
-| `unstable-event-source` | no | `ClientBuilder::source`: events from an external source instead of the client's own shards (workers of a split deployment). Unstable: may change in a minor release. |
-| `unstable-broker`, `unstable-nats`, `unstable-kafka` | no | `rda::broker`: workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`. Unstable like `unstable-event-source`. See [Deploying](deploying.md#several-processes-the-gateway-proxy-and-workers). |
+| `broker`, `nats`, `kafka` | no | `rda::broker`, `ClientBuilder::source`: workers of a split deployment, fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`. See [Deploying](deploying.md#several-processes-the-gateway-proxy-and-workers). |
+| `unstable-event-source` | no | `Broker::custom`, `Broker::log`: workers on an event source or log of your own (the gateway's event source API). Unstable: may change in a minor release. |
 | `anyhow` | no | Interop with `anyhow` 1.x: `rda::Error::downcast_ref` sees through an `anyhow::Error` to the error it was made from, and `From<rda::Error> for anyhow::Error` lets helpers returning `anyhow::Result` use `?` on RDA's results, keeping user errors user errors. An `anyhow::Error` converts into `rda::Error` with `?` without this feature. |
 | `full` | no | Every stable feature above with the preferred backends: everything except `tls-ring`, `compress-zstd`, `worker-09` (wasm32 only), the `unstable-*` features and `test-util`. Needs a C toolchain and CMake. |
 | `test-util` | no | Test helpers such as a controllable clock. Never enable it in production builds. |
@@ -101,10 +101,11 @@ together and pin each other's exact versions, so always upgrade them
 together (depending only on `rda` does this for you).
 
 Features whose names start with `unstable-` (on `rda` and the lower-level
-crates), and the `rda-nats` and `rda-kafka` crates, are outside this
-promise: they may change in any release, including a patch or minor one
-after 1.0, until they are stabilized under a name without the prefix. A
-stable feature never exposes an unstable API.
+crates) are outside this promise: they may change in any release,
+including a patch or minor one after 1.0, until they are stabilized under
+a name without the prefix. A stable feature of `rda` never exposes an
+unstable API in `rda`'s own items, even when it turns an unstable feature
+of a lower-level crate on internally.
 
 [Stability and support](stability.md) has the full promise: what 1.0
 covers and what it does not, how Discord's changes and deprecations are

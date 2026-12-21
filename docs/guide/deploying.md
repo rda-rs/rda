@@ -870,11 +870,12 @@ RDA_TOKEN_FILE=/run/secrets/bot-token rda-proxy gateway \
 ```
 
 A worker is an ordinary client with an event source instead of shards
-(feature `unstable-broker` of `rda`). The worker API and the broker
-features (`unstable-broker`, `unstable-nats`, `unstable-kafka`) and the
-`rda-nats` and `rda-kafka` crates are unstable: they are outside the
-semver promise and may change in a minor release until they are
-stabilized, so pin an exact version when you use them.
+(feature `broker` of `rda` for Redis, `nats` for NATS JetStream, `kafka`
+for Kafka). The worker API (`rda::broker`, `ClientBuilder::source`) follows
+the semver promise, and what workers and the gateway proxy write to the
+broker and the store is covered like other stored data, so workers and
+proxies of different 1.x releases work together during a rolling
+upgrade.
 
 ```rust,ignore
 use rda::broker::Broker;
@@ -1115,7 +1116,7 @@ after three failed deliveries, signed envelopes and gateway commands.
 
 | | Redis Streams | NATS JetStream | Kafka |
 |---|---|---|---|
-| Worker | `Broker::redis(url)` (feature `unstable-broker`) | `Broker::nats(url, &store)` (feature `unstable-nats`) | `Broker::kafka(brokers, &store)` (feature `unstable-kafka`) |
+| Worker | `Broker::redis(url)` (feature `broker`) | `Broker::nats(url, &store)` (feature `nats`) | `Broker::kafka(brokers, &store)` (feature `kafka`) |
 | Proxy | `--redis` only | `--broker nats://...` (or `--broker-file`), plus `--redis` | `--broker kafka://host:9092,...` (or `--broker-file`), plus `--redis` |
 | Events stored in | one Redis stream per partition | three JetStream streams (`RDA_EVENTS`, `RDA_QUARANTINE`, `RDA_COMMANDS`) | three topics (`rda.events`, `rda.quarantine`, `rda.commands`) |
 | Republished events | dropped by the workers' dedup records | dropped by JetStream (`Nats-Msg-Id`, 2-minute window) | stored twice, dropped by the workers' recent-event window |

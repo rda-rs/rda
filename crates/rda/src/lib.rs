@@ -76,8 +76,8 @@
 //! | `tls-ring` | The same through ring; with `tls-aws-lc` also on, aws-lc-rs is used |
 //! | `full` | Every stable feature with the preferred backends (not `tls-ring`, `compress-zstd`, `worker-09`, `unstable-*`, `test-util`) |
 //! | `record` | Recording a running bot's traffic for replay in tests |
-//! | `unstable-event-source` | Events from an external source (workers of a split deployment); may change in a minor release |
-//! | `unstable-broker`, `unstable-nats`, `unstable-kafka` | Workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`; may change in a minor release |
+//! | `broker`, `nats`, `kafka` | Workers of a split deployment, fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway` |
+//! | `unstable-event-source` | Workers on an event source or log of your own; may change in a minor release |
 //! | `anyhow` | Downcasting through `anyhow::Error`, and `From<rda::Error> for anyhow::Error` |
 //! | `test-util` | Test helpers (never in production builds) |
 //!
@@ -125,7 +125,7 @@ use rda_store as _;
     not(target_arch = "wasm32")
 ))]
 mod base64url;
-#[cfg(all(feature = "unstable-event-source", not(target_arch = "wasm32")))]
+#[cfg(all(rda_worker, not(target_arch = "wasm32")))]
 pub mod broker;
 #[cfg(feature = "framework")]
 pub mod builtins;
@@ -369,15 +369,18 @@ pub use rda_lavalink as lavalink;
 #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
 pub use rda_redis as redis;
 
-/// The NATS JetStream event broker (feature `unstable-nats`; the
-/// `rda-nats` crate; unstable, may change in a minor release). Most workers only need
-/// [`Broker::nats`](crate::broker::Broker::nats).
-#[cfg(all(feature = "unstable-nats", not(target_arch = "wasm32")))]
+/// The NATS JetStream event broker (feature `nats`; the `rda-nats`
+/// crate): its settings, for
+/// [`Broker::nats_with`](crate::broker::Broker::nats_with). Most workers only
+/// need [`Broker::nats`](crate::broker::Broker::nats).
+#[cfg(all(feature = "nats", not(target_arch = "wasm32")))]
 pub use rda_nats as nats;
 
-/// The Apache Kafka event broker (feature `unstable-kafka`; the
-/// `rda-kafka` crate; unstable, may change in a minor release). Most workers only need `Broker::kafka`.
-#[cfg(all(feature = "unstable-kafka", not(target_arch = "wasm32")))]
+/// The Apache Kafka event broker (feature `kafka`; the `rda-kafka`
+/// crate): its settings, for
+/// [`Broker::kafka_with`](crate::broker::Broker::kafka_with). Most workers
+/// only need [`Broker::kafka`](crate::broker::Broker::kafka).
+#[cfg(all(feature = "kafka", not(target_arch = "wasm32")))]
 pub use rda_kafka as kafka;
 
 /// Postgres backends (feature `postgres`): the store of bots that keep

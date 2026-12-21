@@ -645,13 +645,13 @@ pub struct Router {
     /// Every route with the settings all of its uses share, or `None`
     /// when they may differ (a group whose subcommands set their own):
     /// what a gateway proxy may defer for the workers.
-    #[cfg_attr(not(feature = "unstable-broker"), allow(dead_code))]
+    #[cfg_attr(not(feature = "broker"), allow(dead_code))]
     defer_hints: Vec<(DeferTarget, Option<ResponseSettings>)>,
 }
 
 /// The interactions a route answers, for [`Router::defer_hints`].
 #[derive(Clone, Debug)]
-#[cfg_attr(not(feature = "unstable-broker"), allow(dead_code))]
+#[cfg_attr(not(feature = "broker"), allow(dead_code))]
 enum DeferTarget {
     /// The command of this name, of this command type or of all.
     Command(Option<u8>, String),
@@ -925,7 +925,7 @@ impl Router {
     /// with `fallback` for the settings no route sets: each route's
     /// automatic defer, as the worker would send it. A group whose
     /// subcommands may set their own is never deferred by the proxy.
-    #[cfg(feature = "unstable-broker")]
+    #[cfg(feature = "broker")]
     pub(crate) fn defer_registry(
         &self,
         fallback: ResponseSettings,
@@ -1629,7 +1629,7 @@ mod tests {
         Mono::from_nanos(secs * 1_000_000_000)
     }
 
-    #[cfg(feature = "unstable-broker")]
+    #[cfg(feature = "broker")]
     #[test]
     fn the_defer_registry_mirrors_each_routes_automatic_defer() {
         use super::super::builder::{CommandBuilder, GroupBuilder};

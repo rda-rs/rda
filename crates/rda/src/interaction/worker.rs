@@ -474,7 +474,7 @@ fn fallback_settings(config: &WorkerConfig) -> ResponseSettings {
 /// What a gateway proxy may defer for `handler`, with `fallback` for what
 /// no route sets, if it is a router; nothing is known about other
 /// handlers.
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 fn router_defer_registry(
     handler: &dyn std::any::Any,
     fallback: ResponseSettings,
@@ -688,11 +688,11 @@ struct Inner {
     parse_partial: AtomicU64,
     /// The claim each responder takes before its initial response, on a
     /// worker whose gateway proxy may defer interactions.
-    #[cfg(feature = "unstable-broker")]
+    #[cfg(feature = "broker")]
     claim: std::sync::OnceLock<super::responder::ClaimHook>,
     /// What a gateway proxy may defer for this worker, when the handler is
     /// a router.
-    #[cfg(feature = "unstable-broker")]
+    #[cfg(feature = "broker")]
     defer_registry: Option<rda_redis::broker::claims::DeferRegistry>,
 }
 
@@ -732,13 +732,13 @@ impl InteractionWorker {
             ));
         }
         let states = router_states(&handler).unwrap_or_default();
-        #[cfg(feature = "unstable-broker")]
+        #[cfg(feature = "broker")]
         let defer_registry = router_defer_registry(&handler, fallback_settings(&config));
         Self {
             inner: Arc::new(Inner {
-                #[cfg(feature = "unstable-broker")]
+                #[cfg(feature = "broker")]
                 claim: std::sync::OnceLock::new(),
-                #[cfg(feature = "unstable-broker")]
+                #[cfg(feature = "broker")]
                 defer_registry,
                 http,
                 states,
@@ -762,7 +762,7 @@ impl InteractionWorker {
     /// responder takes the interaction's claim before its initial
     /// response, and the source publishes the worker's defer registry for
     /// the gateway proxy. Only the first call counts.
-    #[cfg(feature = "unstable-broker")]
+    #[cfg(feature = "broker")]
     pub(crate) fn link_claims(&self, link: &crate::broker::ClaimLink) {
         if self.inner.claim.set(link.hook()).is_ok() {
             link.set_registry(self.inner.defer_registry.clone());
@@ -892,7 +892,7 @@ impl InteractionWorker {
             Arc::clone(&inner.clock),
             inner.tracker.clone(),
         );
-        #[cfg(feature = "unstable-broker")]
+        #[cfg(feature = "broker")]
         if let Some(claim) = inner.claim.get() {
             responder.set_claim(Arc::clone(claim));
         }

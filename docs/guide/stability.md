@@ -47,23 +47,28 @@ instead of reaching you.
 - The command-line interfaces of the `rda` and `rda-proxy` tools:
   subcommands, flags, environment variables and exit codes.
 - Data RDA writes to a store (Redis and Postgres keys and tables, the
-  `LocalStore` file, job records, session snapshots): a 1.x release reads
-  what earlier 1.x releases wrote.
+  `LocalStore` file, job records, session snapshots) and to an event
+  broker (event envelopes; Redis stream, NATS stream and subject, and
+  Kafka topic names): a 1.x release reads what earlier 1.x releases wrote,
+  so workers and gateway proxies of different 1.x releases work together
+  during a rolling upgrade.
 
 ## What is not covered
 
 These may change in any release, including a patch release:
 
 - **`unstable-*` features** and everything they enable, on `rda` and on the
-  lower-level crates: today `unstable-event-source`, `unstable-broker`,
-  `unstable-nats` and `unstable-kafka` on `rda`, `unstable-broker` on
-  `rda-redis`, and `unstable-event-source` and `unstable-conformance` on
-  `rda-gateway`. They are stabilized under a name without the prefix when
-  they are ready; the old name then stays as an alias until the next major
-  release. A stable feature never exposes an unstable API.
-- **The `rda-nats` and `rda-kafka` crates**, which exist for the unstable
-  event source. They are released with the others but may change in a
-  minor release.
+  lower-level crates: today `unstable-event-source` on `rda`,
+  `unstable-broker` on `rda-redis`, and `unstable-event-source` and
+  `unstable-conformance` on `rda-gateway`. They are stabilized under a
+  name without the prefix when they are ready; the old name then stays as
+  an alias until the next major release. A stable feature of `rda` never
+  exposes an unstable API in `rda`'s own items. The worker features
+  (`broker`, `nats`, `kafka`) turn the gateway's event source layer on
+  internally; what that makes reachable in the lower-level crates (for
+  example `rda::redis::broker`, or `rda-nats` and `rda-kafka` used through
+  the gateway's log trait) stays unstable, while `rda::broker` and the
+  settings of `rda-nats` and `rda-kafka` are covered.
 - **`rda-test`**: the testing toolkit (`TestBot`, the fake gateway, mock
   Discord, replay). It follows the workspace version, but its API may
   change in a minor release while it grows; breaking changes are listed in

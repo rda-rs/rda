@@ -3,36 +3,32 @@
 //! In a split deployment, gateway processes (`rda-proxy gateway`) run the
 //! shards and publish every dispatch; worker processes consume them and run
 //! the handlers. This crate provides the log that carries the events:
-//! [`NatsLog`], a [`PartitionLog`] on JetStream streams. The broker logic
-//! itself (partition ownership, progress, redelivery, quarantine, worker
-//! commands) is RDA's log broker, [`LogBroker`] and [`LogConsumer`],
-//! coordinated through any `rda-store` backend:
+//! [`NatsLog`], on JetStream streams. The broker logic itself (partition
+//! ownership, progress, redelivery, quarantine, worker commands) is RDA's
+//! log broker, coordinated through the bot's store.
 //!
-//! ```no_run
-//! # async fn demo(store: rda_store::Memory) -> Result<(), rda_store::StoreError> {
-//! use std::sync::Arc;
+//! Bots use it through `rda`: a worker takes
+//! `rda::broker::Broker::nats(..)` (feature `nats` of `rda`), or
+//! `Broker::nats_with(..)` with the settings of a [`NatsLogBuilder`], and the
+//! gateway process runs `rda-proxy gateway --broker nats://...`:
 //!
-//! use rda_nats::{LogBroker, NatsLog};
-//!
-//! let log = NatsLog::builder("nats://127.0.0.1:4222").connect().await?;
-//! let broker = LogBroker::new(Arc::new(log), Arc::new(store.clone()), Arc::new(store))
-//!     .partitions(256);
-//! let consumer = broker.consumer("bot"); // an `EventSource` for a worker
-//! # let _ = consumer;
-//! # Ok(()) }
 //! ```
+//! use rda_nats::NatsLog;
 //!
-//! Most bots do not use this crate directly: a worker takes
-//! `rda::broker::Broker::nats(..)` (feature `unstable-nats` of `rda`) and the
-//! gateway process runs `rda-proxy gateway --broker nats://...`.
+//! let settings = NatsLog::builder("nats://127.0.0.1:4222")
+//!     .stream("BOT")
+//!     .subject("bot");
+//! # let _ = settings;
+//! ```
 //!
 //! # Stability
 //!
-//! This crate is unstable: it builds on the unstable event source API of
-//! `rda-gateway` (feature `unstable-event-source`) and is outside the
-//! semver promise until it is stabilized. Any release, a minor one
-//! included, may change it; pin an exact version (`=x.y.z`) if you depend
-//! on it directly.
+//! The settings ([`NatsLog::builder`], [`NatsLogBuilder`] and its methods, the
+//! constants) and [`NatsLog`]'s own methods follow RDA's semver promise and
+//! version, like the `rda` crate. [`NatsLog`] also implements the gateway's
+//! log trait (`PartitionLog` of `rda-gateway`, feature
+//! `unstable-event-source`); using it through that trait is unstable, as
+//! that trait is.
 //!
 //! # Layout in JetStream
 //!
@@ -100,13 +96,10 @@ use rda_base::rt::BoxFuture;
 use rda_base::trace::TRACEPARENT;
 use rda_store::StoreError;
 
-pub use rda_gateway::source::log::{
-    Append, LogBroker, LogCommandReader, LogCommands, LogConsumer, LogConsumerStats, LogEntry,
-    LogReader, PartitionLog, Topic,
-};
+use rda_gateway::source::log::{Append, LogEntry, LogReader, PartitionLog, Topic};
 
 /// How many events each partition keeps by default.
-pub const DEFAULT_MAX_LEN: i64 = 10_000;
+pub const DEFAULT_MAX_LEN: u64 = 10_000;
 /// How many commands each shard keeps.
 const COMMAND_MAX_LEN: i64 = 1_000;
 
@@ -152,7 +145,7 @@ impl NatsLog {
             url: url.to_owned(),
             stream: "RDA".to_owned(),
             subject: "rda".to_owned(),
-            max_len: DEFAULT_MAX_LEN,
+            max_len: i64::try_from(DEFAULT_MAX_LEN).unwrap_or(i64::MAX),
             replicas: 1,
             duplicate_window: Duration::from_secs(120),
             credentials: None,

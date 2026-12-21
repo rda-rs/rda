@@ -37,7 +37,7 @@ mod refresh;
 mod reshard;
 mod reshard_tool;
 mod tooling;
-#[cfg(feature = "unstable-event-source")]
+#[cfg(rda_worker)]
 mod worker;
 
 pub use self::leader::CommandSyncPolicy;
@@ -161,7 +161,7 @@ pub struct ClientBuilder {
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
     /// The interaction claims of a worker on the Redis broker.
-    #[cfg(feature = "unstable-broker")]
+    #[cfg(feature = "broker")]
     claim_link: Option<crate::broker::ClaimLink>,
     /// Records the gateway dispatches and REST exchanges.
     #[cfg(feature = "record")]
@@ -175,10 +175,10 @@ pub struct ClientBuilder {
 }
 
 /// Makes the event source of a worker's run.
-#[cfg(feature = "unstable-event-source")]
+#[cfg(rda_worker)]
 type SourceFactory = worker::SourceFactory;
 /// Without the feature there is no source.
-#[cfg(not(feature = "unstable-event-source"))]
+#[cfg(not(rda_worker))]
 type SourceFactory = std::convert::Infallible;
 
 /// Makes the identify queue of a run from the bot's `max_concurrency`.
@@ -1099,7 +1099,7 @@ impl ClientBuilder {
     /// member list, a search by name); for single members,
     /// [`Client::request_members`] or REST is cheaper. A worker that takes
     /// its events from an external source (`ClientBuilder::source`, with
-    /// the `unstable-event-source` feature) runs no shards and sends
+    /// a broker feature) runs no shards and sends
     /// nothing.
     ///
     /// [`build`](Self::build) fails when this is on but the client lacks
@@ -1688,7 +1688,7 @@ impl ClientBuilder {
                 session_start_reserve: self.session_start_reserve,
                 identify_queue: self.identify_queue,
                 source: self.source,
-                #[cfg(feature = "unstable-broker")]
+                #[cfg(feature = "broker")]
                 claim_link: self.claim_link,
                 #[cfg(feature = "record")]
                 recorder: self.recorder,
@@ -2107,7 +2107,7 @@ struct Inner {
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
     /// The interaction claims of a worker on the Redis broker.
-    #[cfg(feature = "unstable-broker")]
+    #[cfg(feature = "broker")]
     claim_link: Option<crate::broker::ClaimLink>,
     /// Records the gateway dispatches and REST exchanges.
     #[cfg(feature = "record")]
@@ -2257,7 +2257,7 @@ impl Client {
             session_start_reserve: None,
             identify_queue: None,
             source: None,
-            #[cfg(feature = "unstable-broker")]
+            #[cfg(feature = "broker")]
             claim_link: None,
             #[cfg(feature = "record")]
             recorder: None,
@@ -3469,7 +3469,7 @@ impl Client {
                 ..WorkerConfig::default()
             },
         );
-        #[cfg(feature = "unstable-broker")]
+        #[cfg(feature = "broker")]
         if let Some(link) = &inner.claim_link {
             worker.link_claims(link);
         }
@@ -3569,7 +3569,7 @@ impl Client {
         // The processing tasks hold the executor now. Keeping it here would
         // keep its REST client, and so the client's own task, alive through
         // shutdown.
-        #[cfg(feature = "unstable-event-source")]
+        #[cfg(rda_worker)]
         let mut source_stopped = source.map(|make| {
             let stages = Arc::clone(inner);
             let target = Arc::downgrade(inner);
@@ -3594,7 +3594,7 @@ impl Client {
                 &cancel,
             )
         });
-        #[cfg(not(feature = "unstable-event-source"))]
+        #[cfg(not(rda_worker))]
         let mut source_stopped: Option<tokio::sync::oneshot::Receiver<Result>> = None;
         drop((sender, exits, executor));
         // A worker's handles come from its source once the shard count is

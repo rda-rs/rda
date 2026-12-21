@@ -20,8 +20,9 @@ show up as compile errors are listed in
 
 ## Checklist
 
-1. Rename the features in `Cargo.toml`: `broker`, `nats` and `kafka` are
-   now `unstable-broker`, `unstable-nats` and `unstable-kafka`
+1. Workers on a source of your own: wrap it in `Broker::custom(..)`;
+   `rda-redis`'s `broker` and `rda-gateway`'s `conformance` features are
+   now `unstable-broker` and `unstable-conformance`
    ([Cargo features](#cargo-features)).
 2. Update all RDA crates together: `cargo update -p rda` (every `rda-*`
    crate shares the version).
@@ -47,26 +48,33 @@ show up as compile errors are listed in
 
 ## Cargo features
 
-The features that expose the event source API carry the `unstable-`
-prefix, so it is visible in your `Cargo.toml` that they are outside the
-semver promise:
+The worker features of `rda`, `broker`, `nats` and `kafka`, keep their
+names and are stable: `rda::broker` follows the semver promise. The
+features of the lower-level crates that expose the gateway's event source
+API carry the `unstable-` prefix, so it is visible in your `Cargo.toml`
+that they are outside the promise:
 
 | Crate | Before | After |
 |---|---|---|
-| `rda` | `broker` | `unstable-broker` |
-| `rda` | `nats` | `unstable-nats` |
-| `rda` | `kafka` | `unstable-kafka` |
 | `rda-redis` | `broker` | `unstable-broker` |
 | `rda-gateway` | `conformance` | `unstable-conformance` |
 
-```toml
-# Before
-rda = { version = "0.x", features = ["broker"] }
-# After
-rda = { version = "1", features = ["unstable-broker"] }
+`unstable-event-source` and `rda-test`'s `replay` keep their names.
+
+`ClientBuilder::source` takes the sources of `rda::broker::Broker`
+(`Broker::redis`, `Broker::nats`, `Broker::kafka`). An event source of
+your own goes through `Broker::custom` (feature `unstable-event-source`):
+
+```rust,ignore
+// Before
+Client::builder(token).source(my_source)
+// After
+Client::builder(token).source(Broker::custom(my_source))
 ```
 
-`unstable-event-source` and `rda-test`'s `replay` keep their names.
+`rda-nats` and `rda-kafka` no longer re-export the gateway's log types
+(`LogBroker`, `LogConsumer`, `PartitionLog`, ...); import them from
+`rda_gateway::source::log` (feature `unstable-event-source`).
 
 `http-mode` no longer turns on `gateway`. The command and component
 framework moved to a new `framework` feature, which `gateway`, `http-mode`

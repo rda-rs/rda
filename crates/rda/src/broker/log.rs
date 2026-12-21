@@ -10,12 +10,12 @@ use rda_base::time::Clock;
 use rda_gateway::source::command::CommandSink;
 use rda_gateway::source::log::{LogBroker, PartitionLog};
 use rda_gateway::source::partition::DEFAULT_PARTITIONS;
-use rda_gateway::source::{Deliveries, EnvelopeKeys, EventSource, SourceError};
+use rda_gateway::source::{Deliveries, EventSource, SourceError};
 use rda_http::proxy::{ProxySecret, ProxyTls};
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::StoreError;
 
-use super::{Broker, LazyCommands, RECONNECT, Shared};
+use super::{Broker, EnvelopeKeys, LazyCommands, RECONNECT, Shared};
 use crate::store::Store;
 
 /// Opens the log; called again after a failure.
@@ -28,6 +28,10 @@ impl Broker {
     /// count): a worker's event source on a log of your own, such as the
     /// in-process [`MemoryLog`](rda_gateway::source::log::MemoryLog).
     /// Consumer group `bot` and 256 partitions unless changed.
+    ///
+    /// Needs the feature `unstable-event-source`: [`PartitionLog`] is the
+    /// gateway's unstable log API.
+    #[cfg(feature = "unstable-event-source")]
     pub fn log(log: Arc<dyn PartitionLog>, store: &Store) -> LogSource {
         LogSource::new(
             Arc::new(move || {
@@ -46,11 +50,11 @@ impl Broker {
     /// changed; see [`nats_with`](Self::nats_with) for other stream
     /// settings. Give it a store on the proxy's Redis server with the
     /// proxy's `--redis-prefix` (`rda:` by default, as
-    /// [`Store::redis`](crate::store::Store::redis) uses).
+    /// `Store::redis` uses).
     ///
     /// Nothing connects until the client runs; while NATS cannot be
     /// reached, the worker keeps retrying and receives no events.
-    #[cfg(feature = "unstable-nats")]
+    #[cfg(feature = "nats")]
     pub fn nats(url: &str, store: &Store) -> LogSource {
         Self::nats_with(rda_nats::NatsLog::builder(url), store)
     }
@@ -58,7 +62,7 @@ impl Broker {
     /// The NATS JetStream broker with the settings of `log` (stream and
     /// subject prefixes, credentials file), coordinated through `store`;
     /// see [`nats`](Self::nats).
-    #[cfg(feature = "unstable-nats")]
+    #[cfg(feature = "nats")]
     pub fn nats_with(log: rda_nats::NatsLogBuilder, store: &Store) -> LogSource {
         LogSource::new(
             Arc::new(move || {
@@ -82,7 +86,7 @@ impl Broker {
     ///
     /// Nothing connects until the client runs; while Kafka cannot be
     /// reached, the worker keeps retrying and receives no events.
-    #[cfg(feature = "unstable-kafka")]
+    #[cfg(feature = "kafka")]
     pub fn kafka<I, S>(bootstrap: I, store: &Store) -> LogSource
     where
         I: IntoIterator<Item = S>,
@@ -94,7 +98,7 @@ impl Broker {
     /// The Kafka broker with the settings of `log` (topic prefix, Kafka
     /// partitions, SASL), coordinated through `store`; see
     /// [`kafka`](Self::kafka).
-    #[cfg(feature = "unstable-kafka")]
+    #[cfg(feature = "kafka")]
     pub fn kafka_with(log: rda_kafka::KafkaLogBuilder, store: &Store) -> LogSource {
         LogSource::new(
             Arc::new(move || {
@@ -109,8 +113,9 @@ impl Broker {
     }
 }
 
-/// A worker's source on a log broker; see [`Broker::nats`],
-/// `Broker::kafka` (feature `unstable-kafka`) and [`Broker::log`].
+/// A worker's source on a log broker: NATS JetStream (`Broker::nats`,
+/// feature `nats`), Kafka (`Broker::kafka`, feature `kafka`) or a log of
+/// your own (`Broker::log`, feature `unstable-event-source`).
 #[derive(Clone)]
 #[must_use = "a source does nothing until it is given to `ClientBuilder::source`"]
 pub struct LogSource {
@@ -248,6 +253,12 @@ impl fmt::Debug for LogSource {
     }
 }
 
+impl super::sealed::Sealed for LogSource {
+    fn event_source(&self) -> Box<dyn EventSource> {
+        Box::new(self.clone())
+    }
+}
+
 impl EventSource for LogSource {
     fn run(
         self: Box<Self>,
@@ -330,7 +341,8 @@ impl EventSource for LogSource {
     }
 }
 
-#[cfg(test)]
+// The tests run on the in-memory log, through `Broker::log`.
+#[cfg(all(test, feature = "unstable-event-source"))]
 mod tests {
     use bytes::Bytes;
     use rda_base::time::Wall;

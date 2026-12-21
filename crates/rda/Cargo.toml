@@ -136,23 +136,28 @@ postgres = ["dep:rda-postgres", "rda-postgres/tls"]
 # `TransactionalJob::execute` (`rda::postgres`): add a job in a
 # `tokio_postgres` 0.7 transaction of your own, in one call.
 tokio-postgres-07 = ["postgres", "rda-postgres/tokio-postgres-07"]
-# Events from an external source instead of the client's own shards
-# (`ClientBuilder::source`): workers of a split deployment. Unstable: may
-# change in a minor release.
-# Also `rda::broker::Broker::log` (workers on a log of your own); with
-# `cache`, a worker loads the guilds of a partition it takes over from the
-# gateway proxy's snapshot endpoint.
-unstable-event-source = ["gateway", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
-# The broker features expose the event source API, so they are unstable
-# too: they may change in a minor release.
-# Workers fed by the Redis broker of `rda-proxy gateway` (`rda::broker`).
-unstable-broker = ["unstable-event-source", "redis", "rda-redis/unstable-broker"]
-# Workers fed by the NATS JetStream broker of `rda-proxy gateway`
-# (`rda::broker::Broker::nats`, `rda::nats`).
-unstable-nats = ["unstable-event-source", "dep:rda-nats"]
-# Workers fed by the Kafka broker of `rda-proxy gateway`
+# Workers of a split deployment: the client takes its events from the
+# broker `rda-proxy gateway` publishes to (`ClientBuilder::source`,
+# `rda::broker`) instead of running shards. With `cache`, a worker loads the
+# guilds of a partition it takes over from the gateway proxy's snapshot
+# endpoint.
+#
+# Each broker feature builds on the gateway's event source layer
+# (`rda-gateway/unstable-event-source`) internally; the API of `rda::broker`
+# exposes none of it. build.rs sets `cfg(rda_worker)` when any of the four
+# features below is on.
+# Workers fed by the Redis Streams broker (`rda::broker::Broker::redis`).
+broker = ["gateway", "redis", "rda-redis/unstable-broker", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
+# Workers fed by the NATS JetStream broker (`rda::broker::Broker::nats`,
+# `rda::nats`).
+nats = ["gateway", "dep:rda-nats", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
+# Workers fed by the Apache Kafka or Redpanda broker
 # (`rda::broker::Broker::kafka`, `rda::kafka`).
-unstable-kafka = ["unstable-event-source", "dep:rda-kafka"]
+kafka = ["gateway", "dep:rda-kafka", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
+# Workers on an event source or log of your own (`Broker::custom`,
+# `Broker::log`, `rda::broker::PartitionLog`): the gateway's event source
+# API itself. Unstable: may change in a minor release.
+unstable-event-source = ["gateway", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
 # Record a running bot's gateway dispatches and REST exchanges, redacted,
 # to a file (`rda::record`, `ClientBuilder::record`), for replay in tests.
 record = ["gateway", "dep:serde_json", "dep:bytes", "dep:http"]
@@ -191,6 +196,9 @@ full = [
     "tokio-postgres-07",
     "record",
     "anyhow",
+    "broker",
+    "nats",
+    "kafka",
 ]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
@@ -200,7 +208,7 @@ anyhow = { workspace = true, optional = true }
 # The framework's locks and notifications (`framework`), on every target.
 async-lock = { workspace = true, optional = true }
 event-listener = { workspace = true, optional = true }
-# The snapshot requests of broker workers (`unstable-event-source`) and the
+# The snapshot requests of broker workers (`broker`, `nats`, `kafka`) and the
 # shared rate limits of Workers (`worker-09`), through rda-http's transport,
 # whose interface uses these types.
 bytes = { workspace = true, optional = true }

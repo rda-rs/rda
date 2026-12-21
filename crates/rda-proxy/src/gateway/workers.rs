@@ -57,7 +57,7 @@ fn worker(
             }
         })
         .without_cache()
-        .source(source)
+        .source(rda::broker::Broker::custom(source))
         .build()
         .unwrap()
 }
@@ -207,7 +207,7 @@ fn commander(source: rda_redis::broker::RedisConsumer) -> Client {
     Client::builder(Token::new("test.token").unwrap())
         .on(|_: MessageCreate| async { Ok(()) })
         .without_cache()
-        .source(source)
+        .source(rda::broker::Broker::custom(source))
         .build()
         .unwrap()
 }

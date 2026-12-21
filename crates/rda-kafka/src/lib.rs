@@ -4,40 +4,34 @@
 //! In a split deployment, gateway processes (`rda-proxy gateway`) run the
 //! shards and publish every dispatch; worker processes consume them and run
 //! the handlers. This crate provides the log that carries the events:
-//! [`KafkaLog`], a [`PartitionLog`] on Kafka topics, through the pure-Rust
-//! client `rskafka` (no librdkafka, no C toolchain). The broker logic itself
-//! (partition ownership, progress, redelivery, quarantine, worker commands)
-//! is RDA's log broker, [`LogBroker`] and [`LogConsumer`], coordinated
-//! through any `rda-store` backend, so Kafka consumer groups are not used:
+//! [`KafkaLog`], on Kafka topics, through the pure-Rust
+//! client `rskafka` (no librdkafka, no C toolchain). The broker logic itself (partition
+//! ownership, progress, redelivery, quarantine, worker commands) is RDA's
+//! log broker, coordinated through the bot's store. Kafka consumer groups are not
+//! used.
 //!
-//! ```no_run
-//! # async fn demo(store: rda_store::Memory) -> Result<(), rda_store::StoreError> {
-//! use std::sync::Arc;
+//! Bots use it through `rda`: a worker takes
+//! `rda::broker::Broker::kafka(..)` (feature `kafka` of `rda`), or
+//! `Broker::kafka_with(..)` with the settings of a [`KafkaLogBuilder`], and the
+//! gateway process runs `rda-proxy gateway --broker kafka://...`:
 //!
-//! use rda_kafka::{KafkaLog, LogBroker};
-//!
-//! let log = KafkaLog::builder(["kafka-0:9092", "kafka-1:9092"])
-//!     .partitions(256)
-//!     .connect()
-//!     .await?;
-//! let broker = LogBroker::new(Arc::new(log), Arc::new(store.clone()), Arc::new(store))
-//!     .partitions(256);
-//! let consumer = broker.consumer("bot"); // an `EventSource` for a worker
-//! # let _ = consumer;
-//! # Ok(()) }
 //! ```
+//! use rda_kafka::KafkaLog;
 //!
-//! Most bots do not use this crate directly: a worker takes
-//! `rda::broker::Broker::kafka(..)` (feature `unstable-kafka` of `rda`) and the
-//! gateway process runs `rda-proxy gateway --broker kafka://...`.
+//! let settings = KafkaLog::builder(["kafka-0:9092", "kafka-1:9092"])
+//!     .partitions(256)
+//!     .prefix("bot");
+//! # let _ = settings;
+//! ```
 //!
 //! # Stability
 //!
-//! This crate is unstable: it builds on the unstable event source API of
-//! `rda-gateway` (feature `unstable-event-source`) and is outside the
-//! semver promise until it is stabilized. Any release, a minor one
-//! included, may change it; pin an exact version (`=x.y.z`) if you depend
-//! on it directly.
+//! The settings ([`KafkaLog::builder`], [`KafkaLogBuilder`] and its methods, the
+//! constants) and [`KafkaLog`]'s own methods follow RDA's semver promise and
+//! version, like the `rda` crate. [`KafkaLog`] also implements the gateway's
+//! log trait (`PartitionLog` of `rda-gateway`, feature
+//! `unstable-event-source`); using it through that trait is unstable, as
+//! that trait is.
 //!
 //! # Layout in Kafka
 //!
@@ -112,10 +106,7 @@ use rskafka::client::partition::{Compression, OffsetAt, PartitionClient, Unknown
 use rskafka::client::{Client, ClientBuilder, Credentials, SaslConfig};
 use rskafka::record::Record;
 
-pub use rda_gateway::source::log::{
-    Append, LogBroker, LogCommandReader, LogCommands, LogConsumer, LogConsumerStats, LogEntry,
-    LogReader, PartitionLog, Topic,
-};
+use rda_gateway::source::log::{Append, LogEntry, LogReader, PartitionLog, Topic};
 
 /// The Kafka partitions of the events and quarantine topics by default:
 /// the log broker's default partition count.

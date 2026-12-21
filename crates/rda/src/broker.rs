@@ -1,9 +1,10 @@
-//! Workers fed by an event broker (feature `unstable-event-source`, with
-//! `unstable-broker` for Redis, `unstable-nats` for NATS JetStream and
-//! `unstable-kafka` for Kafka).
+//! Workers fed by an event broker (features `broker` for Redis, `nats` for
+//! NATS JetStream and `kafka` for Kafka).
 //!
-//! The whole module is unstable: it is outside the semver promise and may
-//! change in a minor release until it is stabilized.
+//! The module follows the semver promise, except `Broker::custom`,
+//! `Broker::log` and `PartitionLog` (feature `unstable-event-source`):
+//! they are the gateway's event source API itself, for brokers of your
+//! own, and may change in a minor release.
 //!
 //! In a split deployment, `rda-proxy gateway` runs the shards and publishes
 //! every event to a broker; any number of worker processes run the bot's
@@ -14,7 +15,7 @@
 //! use rda::broker::Broker;
 //! use rda::prelude::*;
 //!
-//! # #[cfg(feature = "unstable-broker")]
+//! # #[cfg(feature = "broker")]
 //! # async fn run(token: rda::model::secret::Token) -> rda::Result {
 //! Client::builder(token)
 //!     .source(Broker::redis("redis://127.0.0.1:6379").group("bot"))
@@ -25,22 +26,28 @@
 //!
 //! The brokers:
 //!
-//! - [`Broker::redis`] (feature `unstable-broker`): Redis Streams, one stream per
+//! - `Broker::redis` (feature `broker`): Redis Streams, one stream per
 //!   partition, consumer groups. The simplest choice when Redis is already
 //!   the bot's store.
-//! - [`Broker::nats`] (feature `unstable-nats`): NATS JetStream, coordinated
+//! - `Broker::nats` (feature `nats`): NATS JetStream, coordinated
 //!   through the bot's [`Store`](crate::store::Store) (Redis, Postgres).
-//! - `Broker::kafka` (feature `unstable-kafka`): Apache Kafka or Redpanda, through
+//! - `Broker::kafka` (feature `kafka`): Apache Kafka or Redpanda, through
 //!   a pure-Rust client, coordinated through the bot's store.
-//! - [`Broker::log`]: any [`PartitionLog`] of your own, such as the
-//!   in-process [`MemoryLog`](rda_gateway::source::log::MemoryLog).
+//! - `Broker::custom` and `Broker::log` (feature `unstable-event-source`):
+//!   an event source or log of your own.
 //!
 //! Workers of one bot share a consumer group and split the partitions
 //! between them; each guild's events go to one worker at a time, in order.
 //! Gateway commands (presence updates, member requests, voice joins) go the
 //! other way, through each shard's command channel to the gateway proxy.
 //! Every worker and the gateway proxy must use the same broker, prefix,
-//! partition count and envelope keys.
+//! partition count and envelope keys ([`EnvelopeKeys`]).
+//!
+//! What workers and the gateway proxy write to the broker and the store
+//! (the event envelope, stream, subject and topic names, progress and
+//! lease keys) is covered like other stored data: a 1.x release reads what
+//! earlier 1.x releases wrote, so workers and proxies of different 1.x
+//! releases work together during a rolling upgrade.
 //!
 //! # Warming the cache
 //!
@@ -62,7 +69,7 @@
 //! A worker that falls behind may read an interaction too late to answer
 //! it within Discord's 3 seconds. `rda-proxy gateway --auto-defer-after 2s`
 //! (Redis broker only) then defers interactions that no worker has read
-//! that long after they were published. A worker on [`Broker::redis`]
+//! that long after they were published. A worker on `Broker::redis`
 //! takes part on its own, nothing to configure:
 //!
 //! - Before its initial response, each interaction's responder takes the
@@ -82,36 +89,42 @@
 //!   autocomplete, in-memory Views and handlers that are not a router are
 //!   never deferred by the proxy.
 //!
-//! See [`rda_gateway::source::log`] and, with `unstable-broker`, the Redis broker
-//! module of `rda-redis` for how delivery, failover and deduplication work.
+//! The deployment guide (<https://rda.rs/guide/deploying.html>) describes
+//! how delivery, failover and deduplication work.
 
+#[cfg(any(feature = "nats", feature = "kafka", feature = "unstable-event-source"))]
 mod log;
 
+#[cfg(any(feature = "nats", feature = "kafka", feature = "unstable-event-source"))]
 pub use log::LogSource;
+pub use rda_gateway::source::codec::{EnvelopeKeys, KeyError, MIN_SECRET_BYTES};
+#[cfg(feature = "unstable-event-source")]
 pub use rda_gateway::source::log::PartitionLog;
 
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 use std::fmt;
 use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 use rda_base::time::Clock;
 use rda_gateway::shard::outbound::GatewayCommandError;
+#[cfg(any(feature = "broker", feature = "unstable-event-source"))]
+use rda_gateway::source::EventSource;
 use rda_gateway::source::command::{CommandSink, ShardCommand};
-#[cfg(feature = "unstable-broker")]
-use rda_gateway::source::{Deliveries, EventSource, SourceError};
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
+use rda_gateway::source::{Deliveries, SourceError};
+#[cfg(feature = "broker")]
 use rda_http::proxy::{ProxySecret, ProxyTls};
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 use rda_redis::RedisStore;
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 use rda_redis::broker::claims::{ClaimHolder, ClaimOutcome, DeferRegistry};
-#[cfg(feature = "unstable-broker")]
-use rda_redis::broker::{DEFAULT_PARTITIONS, EnvelopeKeys, InteractionClaims, RedisBroker};
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
+use rda_redis::broker::{DEFAULT_PARTITIONS, InteractionClaims, RedisBroker};
+#[cfg(feature = "broker")]
 use rda_rt::tokio::{Cancellation, RealClock};
 
 /// How long to wait before connecting to the broker again.
@@ -122,6 +135,53 @@ const RECONNECT: Duration = Duration::from_secs(2);
 #[non_exhaustive]
 pub struct Broker;
 
+/// A worker's event source, as [`ClientBuilder::source`] takes it: the
+/// sources [`Broker`] makes (`RedisSource`, `LogSource`).
+///
+/// The trait is sealed: only RDA implements it. A source of your own goes
+/// through `Broker::custom` (feature `unstable-event-source`).
+///
+/// [`ClientBuilder::source`]: crate::client::ClientBuilder::source
+pub trait Source: sealed::Sealed + Clone + Send + Sync + 'static {}
+
+impl<S: sealed::Sealed + Clone + Send + Sync + 'static> Source for S {}
+
+pub(crate) mod sealed {
+    use rda_gateway::source::EventSource;
+
+    /// Makes the source of one run; not nameable outside the crate, so
+    /// [`Source`](super::Source) cannot be implemented elsewhere.
+    #[allow(unreachable_pub)]
+    pub trait Sealed {
+        /// The event source of one run of the client.
+        fn event_source(&self) -> Box<dyn EventSource>;
+    }
+}
+
+/// A source of your own as a worker's event source; see
+/// [`Broker::custom`].
+#[cfg(feature = "unstable-event-source")]
+#[derive(Clone, Debug)]
+#[must_use = "a source does nothing until it is given to `ClientBuilder::source`"]
+pub struct CustomSource<S>(S);
+
+#[cfg(feature = "unstable-event-source")]
+impl<S: EventSource + Clone + Sync> sealed::Sealed for CustomSource<S> {
+    fn event_source(&self) -> Box<dyn EventSource> {
+        Box::new(self.0.clone())
+    }
+}
+
+#[cfg(feature = "unstable-event-source")]
+impl Broker {
+    /// Any [`EventSource`] as a worker's source (feature
+    /// `unstable-event-source`), for example a broker RDA does not ship.
+    /// Each run of the client takes a fresh clone of `source`.
+    pub fn custom<S: EventSource + Clone + Sync>(source: S) -> CustomSource<S> {
+        CustomSource(source)
+    }
+}
+
 impl Broker {
     /// The Redis broker at `url` (`redis://host:port/db`, with
     /// `user:password@` when the server needs it, or `rediss://` for TLS),
@@ -130,7 +190,7 @@ impl Broker {
     ///
     /// Nothing connects until the client runs; while Redis cannot be
     /// reached, the worker keeps retrying and receives no events.
-    #[cfg(feature = "unstable-broker")]
+    #[cfg(feature = "broker")]
     pub fn redis(url: &str) -> RedisSource {
         RedisSource {
             url: url.into(),
@@ -152,7 +212,7 @@ impl Broker {
 }
 
 /// A worker's source on the Redis broker; see [`Broker::redis`].
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 #[derive(Clone)]
 #[must_use = "a source does nothing until it is given to `ClientBuilder::source`"]
 pub struct RedisSource {
@@ -178,7 +238,7 @@ pub struct RedisSource {
     cache: Option<Arc<rda_cache::Cache>>,
 }
 
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 impl RedisSource {
     /// The link the client's interaction worker takes interaction claims
     /// through and hands its defer registry over.
@@ -287,7 +347,7 @@ impl RedisSource {
     }
 }
 
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 impl fmt::Debug for RedisSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // The URL may hold a password.
@@ -302,7 +362,14 @@ impl fmt::Debug for RedisSource {
     }
 }
 
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
+impl sealed::Sealed for RedisSource {
+    fn event_source(&self) -> Box<dyn EventSource> {
+        Box::new(self.clone())
+    }
+}
+
+#[cfg(feature = "broker")]
 impl EventSource for RedisSource {
     fn run(
         self: Box<Self>,
@@ -573,10 +640,10 @@ mod warm {
 
 /// How long the published defer registry lasts without being published
 /// again.
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 const REGISTRY_TTL: Duration = Duration::from_secs(5 * 60);
 /// How often a running worker publishes its defer registry again.
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 const REGISTRY_REFRESH: Duration = Duration::from_secs(60);
 
 /// What a worker's Redis source shares with the client's interaction
@@ -585,18 +652,18 @@ const REGISTRY_REFRESH: Duration = Duration::from_secs(60);
 /// (`rda-proxy gateway --auto-defer-after`) never answers next to the
 /// worker, and the defer registry that tells the proxy which interactions
 /// it may defer. Cheap to clone: clones share the state.
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 #[derive(Clone, Default)]
 pub(crate) struct ClaimLink(Arc<LinkState>);
 
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 #[derive(Default)]
 struct LinkState {
     claims: Mutex<Option<InteractionClaims>>,
     registry: Mutex<Option<DeferRegistry>>,
 }
 
-#[cfg(feature = "unstable-broker")]
+#[cfg(feature = "broker")]
 impl ClaimLink {
     /// The claim hook for the worker's responders. Until the source is
     /// connected, and when Redis fails, it lets the worker answer: the

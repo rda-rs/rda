@@ -140,7 +140,7 @@ impl Replay {
         let (source, deliveries) = ReplaySource::new();
         let client = builder
             .clock(Arc::clone(&clock_arc))
-            .source(source)
+            .source(rda::broker::Broker::custom(source))
             .build()
             .unwrap_or_else(|error| panic!("the client under replay does not build: {error}"));
         let stop = Cancellation::new();

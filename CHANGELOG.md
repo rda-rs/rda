@@ -4528,6 +4528,19 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The worker API is stable: the features `broker`, `nats` and `kafka` of
+  `rda` (replacing `unstable-broker`, `unstable-nats` and
+  `unstable-kafka`), `rda::broker` and the settings of `rda-nats` and
+  `rda-kafka` follow the semver promise, and what workers and the gateway
+  proxy write to the broker is covered like stored data. The gateway's
+  event source API stays unstable: `ClientBuilder::source` takes the
+  sealed `rda::broker::Source` (the sources of `Broker`), and a source of
+  your own goes through `Broker::custom` (feature
+  `unstable-event-source`), as does `Broker::log`. `rda::broker` re-exports
+  `EnvelopeKeys`, `KeyError` and `MIN_SECRET_BYTES`; `KeyError`'s length
+  is read with `secret_len()`. `rda-nats` and `rda-kafka` no longer
+  re-export the gateway's log types, and `rda_nats::DEFAULT_MAX_LEN` is a
+  `u64` like `NatsLogBuilder::max_len`.
 - The `kind` label of `rda_handler_errors_total` is the error code:
   `rate-limited`, `handler-timeout`, `wait-timed-out` and so on, instead
   of `rate_limited`, `timeout` and `timed_out`.
