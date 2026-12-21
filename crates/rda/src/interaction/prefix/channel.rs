@@ -72,13 +72,23 @@ fn user_permissions(ctx: &Ctx, guild: GuildId, channel: ChannelId) -> Option<Per
 
 /// `channel` with the permissions the cache knows, or `None` when the
 /// user cannot see it (an administrator sees everything).
+///
+/// With a cache that cannot tell the user's permissions (roles or
+/// overwrites not cached yet, a message without its member), the channel
+/// counts as hidden: a channel ID typed by a member must not reveal a
+/// staff-only channel. Without a cache at all nothing can be checked and
+/// the channel is resolved as Discord returns it.
 fn visible(ctx: &Ctx, guild: GuildId, mut channel: ResolvedChannel) -> Option<ResolvedChannel> {
     channel.permissions = user_permissions(ctx, guild, channel.id);
-    if let Some(granted) = channel.permissions
-        && !granted.contains(Permissions::ADMINISTRATOR)
-        && !granted.contains(Permissions::VIEW_CHANNEL)
-    {
-        return None;
+    match channel.permissions {
+        Some(granted)
+            if !granted.contains(Permissions::ADMINISTRATOR)
+                && !granted.contains(Permissions::VIEW_CHANNEL) =>
+        {
+            return None;
+        }
+        None if cache_from(ctx.states()).is_ok() => return None,
+        _ => {}
     }
     channel.app_permissions = cache_from(ctx.states()).ok().and_then(|cache| {
         cache

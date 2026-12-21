@@ -1604,6 +1604,35 @@ async fn channels_are_read_by_mention_id_or_name() {
 }
 
 #[tokio::test]
+async fn a_channel_counts_as_hidden_while_the_cache_cannot_tell() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(channel_info)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    // No roles are cached yet, so the member's permissions are unknown.
+    running
+        .connection
+        .dispatch("GUILD_CREATE", FIXTURE)
+        .await
+        .unwrap();
+    let here = in_guild(&[]);
+    send(
+        &mut running,
+        130,
+        40,
+        &format!("!channel_info {TEXT}"),
+        &here,
+    )
+    .await;
+    let bodies = posted(&running, 1).await;
+    let reply = reply_to(&bodies, "130");
+    assert!(reply.starts_with("❌"), "{reply}");
+    assert!(!reply.contains("general"), "{reply}");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
 async fn messages_are_read_by_link_or_id() {
     const VOICE: u64 = 41_771_983_423_143_938;
     const QUOTED: u64 = 80_351_110_224_678_955;
