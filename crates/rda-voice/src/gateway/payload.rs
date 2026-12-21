@@ -64,8 +64,9 @@ pub(crate) enum Reply {
     Binary(Vec<u8>),
 }
 
-/// What the client needs to identify or resume.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What the client needs to identify or resume. Its `Debug` leaves the
+/// voice token out.
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Credentials {
     /// The guild ID (`server_id`).
     pub(crate) server_id: String,
@@ -75,6 +76,17 @@ pub(crate) struct Credentials {
     pub(crate) session_id: String,
     /// The voice token, from `VOICE_SERVER_UPDATE`.
     pub(crate) token: String,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("server_id", &self.server_id)
+            .field("user_id", &self.user_id)
+            .field("session_id", &self.session_id)
+            .field("token", &"<redacted>")
+            .finish()
+    }
 }
 
 /// Opcode 0, Identify.

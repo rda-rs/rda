@@ -5499,6 +5499,14 @@ All crates in the workspace share one version and one changelog.
   shard: the event tracker stepped over the skipped numbers one at a
   time, so a jump of billions kept the task busy long enough to miss
   heartbeats. A gap is now passed in one step.
+- Lavalink nodes: opening the websocket times out after 10 seconds, a
+  connection silent for two and a half minutes (a node sends stats every
+  minute) counts as dead and is reopened, so players move to another
+  node instead of going quiet, and the reconnect backoff is reset only
+  once a session is ready. Messages over 4 MiB are refused.
+- Voice connections: sends time out after 5 seconds and closing after 2,
+  so a stalled TCP stream no longer blocks heartbeats or keeps a left
+  call's task alive. Messages over 4 MiB are refused.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

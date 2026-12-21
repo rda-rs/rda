@@ -16,7 +16,7 @@
 //! "Establishing a Voice Websocket Connection", "Heartbeating",
 //! "Establishing a Voice UDP Connection", "Resuming Voice Connection".
 
-use std::future::poll_fn;
+use std::future::{Future, poll_fn};
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -31,7 +31,7 @@ use rda_rt::tokio::Cancellation;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio_websockets::{
-    ClientBuilder, CloseCode, Connector, MaybeTlsStream, Message, WebSocketStream,
+    ClientBuilder, CloseCode, Connector, Limits, MaybeTlsStream, Message, WebSocketStream,
 };
 
 use super::close::{CloseAction, classify};
@@ -47,6 +47,17 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// How long a new websocket may take to reach Ready or Resumed.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long sending one message may take. A send blocked longer means the
+/// connection is dead (a stalled TCP stream with a full send buffer).
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long closing the websocket may take.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The largest websocket message accepted from the voice server. Its
+/// messages are small JSON payloads and DAVE's binary MLS messages.
+const MAX_MESSAGE: usize = 4 * 1024 * 1024;
 /// How long a described session waits for a DAVE key before it is
 /// reported as ready anyway. Joining a call with other members takes a
 /// round trip through one of them (proposal, commit, welcome); a bot alone
@@ -265,7 +276,10 @@ impl Task {
                     return;
                 }
             };
-            let Ok(mut builder) = ClientBuilder::new().uri(&url) else {
+            let Ok(mut builder) = ClientBuilder::new()
+                .limits(Limits::default().max_payload_len(Some(MAX_MESSAGE)))
+                .uri(&url)
+            else {
                 let _ = self.events.send(Event::Closed(CloseAction::End(
                     DisconnectReason::Unreachable,
                 )));
@@ -282,7 +296,7 @@ impl Task {
             let outcome = match connected {
                 Some(Ok((mut socket, _))) => {
                     let outcome = self.drive(&mut socket).await;
-                    close(&mut socket).await;
+                    close(&*self.clock, &mut socket).await;
                     outcome
                 }
                 Some(Err(error)) => {
@@ -338,7 +352,7 @@ impl Task {
             Some(_) => payload::resume(&self.target.credentials, self.seq_ack),
             None => payload::identify(&self.target.credentials),
         };
-        if send(socket, first).await.is_err() {
+        if send(&*self.clock, socket, first).await.is_err() {
             return Outcome::Closed(None);
         }
         let mut handshake = Some(self.clock.mono() + HANDSHAKE_TIMEOUT);
@@ -376,7 +390,7 @@ impl Task {
                             return Outcome::Closed(None);
                         }
                         let nonce = now.as_nanos() / 1_000_000;
-                        if send(socket, payload::heartbeat(nonce, self.seq_ack)).await.is_err() {
+                        if send(&*self.clock, socket, payload::heartbeat(nonce, self.seq_ack)).await.is_err() {
                             return Outcome::Closed(None);
                         }
                         awaiting_ack = true;
@@ -388,14 +402,14 @@ impl Task {
                     match command {
                         Some(Command::Speaking(flags)) => {
                             if let Some(ssrc) = self.ssrc
-                                && send(socket, payload::speaking(flags, ssrc)).await.is_err()
+                                && send(&*self.clock, socket, payload::speaking(flags, ssrc)).await.is_err()
                             {
                                 return Outcome::Closed(None);
                             }
                         }
                         #[cfg(feature = "receive")]
                         Some(Command::MediaSinkWants(wants)) => {
-                            if send(socket, wants).await.is_err() {
+                            if send(&*self.clock, socket, wants).await.is_err() {
                                 return Outcome::Closed(None);
                             }
                         }
@@ -507,7 +521,7 @@ impl Task {
                         },
                     };
                     let select = payload::select_protocol(&address.to_string(), port, mode.name());
-                    if send(socket, select).await.is_err() {
+                    if send(&*self.clock, socket, select).await.is_err() {
                         return Outcome::Closed(None);
                     }
                     pending = Some((ready.ssrc, Arc::new(sender)));
@@ -559,9 +573,13 @@ impl Task {
                 } => {
                     // A downgrade to transport encryption only: nothing to
                     // prepare.
-                    if send(socket, payload::dave_transition_ready(transition_id))
-                        .await
-                        .is_err()
+                    if send(
+                        &*self.clock,
+                        socket,
+                        payload::dave_transition_ready(transition_id),
+                    )
+                    .await
+                    .is_err()
                     {
                         return Outcome::Closed(None);
                     }
@@ -652,7 +670,7 @@ impl Task {
                 Reply::Text(text) => Message::text(text),
                 Reply::Binary(data) => Message::binary(data),
             };
-            send_message(socket, message).await?;
+            send_message(&*self.clock, socket, message).await?;
         }
         #[cfg(feature = "dave")]
         let ready = self
@@ -671,30 +689,58 @@ impl Task {
 }
 
 /// Sends a text message.
-async fn send(socket: &mut Socket, text: String) -> Result<(), tokio_websockets::Error> {
-    send_message(socket, Message::text(text)).await
+async fn send(
+    clock: &dyn Clock,
+    socket: &mut Socket,
+    text: String,
+) -> Result<(), tokio_websockets::Error> {
+    send_message(clock, socket, Message::text(text)).await
 }
 
-/// Sends a message.
+/// Sends a message, within [`WRITE_TIMEOUT`]; a send that takes longer
+/// fails as timed out, and the connection is then dropped.
 async fn send_message(
+    clock: &dyn Clock,
     socket: &mut Socket,
     message: Message,
 ) -> Result<(), tokio_websockets::Error> {
-    poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx)).await?;
-    Pin::new(&mut *socket).start_send(message)?;
-    poll_fn(|cx| Pin::new(&mut *socket).poll_flush(cx)).await
+    let write = async {
+        poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx)).await?;
+        Pin::new(&mut *socket).start_send(message)?;
+        poll_fn(|cx| Pin::new(&mut *socket).poll_flush(cx)).await
+    };
+    timeout(clock, WRITE_TIMEOUT, write)
+        .await
+        .unwrap_or_else(|| {
+            Err(tokio_websockets::Error::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "sending to the voice server timed out",
+            )))
+        })
 }
 
-/// Closes the websocket with 1000, ignoring errors (it may be gone).
-async fn close(socket: &mut Socket) {
-    if poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx))
-        .await
-        .is_ok()
-        && let Ok(code) = CloseCode::try_from(1000)
-    {
-        let _ = Pin::new(&mut *socket).start_send(Message::close(Some(code), ""));
+/// Closes the websocket with 1000 within [`CLOSE_TIMEOUT`], ignoring
+/// errors (it may be gone).
+async fn close(clock: &dyn Clock, socket: &mut Socket) {
+    let _ = timeout(clock, CLOSE_TIMEOUT, async {
+        if poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx))
+            .await
+            .is_ok()
+            && let Ok(code) = CloseCode::try_from(1000)
+        {
+            let _ = Pin::new(&mut *socket).start_send(Message::close(Some(code), ""));
+        }
+        let _ = poll_fn(|cx| Pin::new(&mut *socket).poll_flush(cx)).await;
+    })
+    .await;
+}
+
+/// Runs `future` until it finishes or `duration` passes on `clock`.
+async fn timeout<F: Future>(clock: &dyn Clock, duration: Duration, future: F) -> Option<F::Output> {
+    tokio::select! {
+        output = future => Some(output),
+        () = clock.sleep(duration) => None,
     }
-    let _ = poll_fn(|cx| Pin::new(&mut *socket).poll_flush(cx)).await;
 }
 
 /// The TLS connector for `url`: RDA's own rustls configuration

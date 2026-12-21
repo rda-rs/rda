@@ -9,7 +9,7 @@
 //! go to the [`Lavalink`](crate::Lavalink) client, which owns the players.
 
 use std::fmt;
-use std::future::poll_fn;
+use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -22,7 +22,7 @@ use rda_rt::tokio::Cancellation;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio_websockets::{
-    ClientBuilder, CloseCode, Connector, MaybeTlsStream, Message, WebSocketStream,
+    ClientBuilder, CloseCode, Connector, Limits, MaybeTlsStream, Message, WebSocketStream,
 };
 
 use crate::model::message::{Incoming, Stats};
@@ -274,6 +274,23 @@ impl Node {
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+/// How long opening the websocket (TCP, TLS and the upgrade) may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long the connection may stay silent before it counts as dead. A
+/// node sends its stats every minute, so silence this long means the node
+/// or the network path is gone even though the socket looks open.
+// lavalink: lavalink.dev/api/websocket, "Stats OP" (sent every minute).
+const SILENCE_TIMEOUT: Duration = Duration::from_secs(150);
+
+/// How long closing the connection may take on shutdown.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The largest websocket message accepted from a node. Lavalink's
+/// websocket carries events and player updates; track lists come over
+/// REST.
+const MAX_MESSAGE: usize = 4 * 1024 * 1024;
+
 /// The identity a node's connection announces.
 #[derive(Clone)]
 pub(crate) struct Identity {
@@ -294,23 +311,37 @@ pub(crate) async fn run(
         let session = node.shared().session.clone();
         let connected = tokio::select! {
             () = cancel.cancelled() => return,
-            connected = connect(&node.config, &identity, session.as_deref()) => connected,
+            connected = timeout(
+                &*clock,
+                CONNECT_TIMEOUT,
+                connect(&node.config, &identity, session.as_deref()),
+            ) => connected.unwrap_or_else(|| {
+                Err(tokio_websockets::Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "opening the Lavalink websocket timed out",
+                )))
+            }),
         };
         match connected {
             Ok(mut socket) => {
-                failures = 0;
-                let closed = read(&node, &mut socket, &signals, &cancel).await;
-                {
-                    let mut shared = node.shared();
-                    shared.connected = false;
+                let closed = read(&node, &mut socket, &*clock, &signals, &cancel).await;
+                let was_ready = std::mem::replace(&mut node.shared().connected, false);
+                // Only a session that got as far as Ready resets the
+                // backoff: a node that accepts the upgrade and then drops
+                // the connection at once is retried ever more slowly.
+                if was_ready {
+                    failures = 0;
                 }
                 let _ = signals.send(Signal::Down { node: node.index });
                 if !closed {
-                    let _ = poll_fn(|cx| Pin::new(&mut socket).poll_ready(cx)).await;
-                    if let Ok(code) = CloseCode::try_from(1000) {
-                        let _ = Pin::new(&mut socket).start_send(Message::close(Some(code), ""));
-                    }
-                    let _ = poll_fn(|cx| Pin::new(&mut socket).poll_flush(cx)).await;
+                    let _ = timeout(&*clock, CLOSE_TIMEOUT, async {
+                        poll_fn(|cx| Pin::new(&mut socket).poll_ready(cx)).await?;
+                        if let Ok(code) = CloseCode::try_from(1000) {
+                            Pin::new(&mut socket).start_send(Message::close(Some(code), ""))?;
+                        }
+                        poll_fn(|cx| Pin::new(&mut socket).poll_flush(cx)).await
+                    })
+                    .await;
                     return;
                 }
                 tracing::info!(
@@ -370,6 +401,7 @@ async fn connect(
     let connector = tls_connector(&url)
         .map_err(|error| tokio_websockets::Error::Io(std::io::Error::other(error)))?;
     let mut builder = ClientBuilder::new()
+        .limits(Limits::default().max_payload_len(Some(MAX_MESSAGE)))
         .uri(&url)
         .map_err(|_| {
             tokio_websockets::Error::Io(std::io::Error::new(
@@ -397,9 +429,11 @@ async fn connect(
 }
 
 /// Reads messages until the connection ends (`true`) or `cancel` (`false`).
+/// A connection silent for [`SILENCE_TIMEOUT`] counts as ended.
 async fn read(
     node: &Node,
     socket: &mut Socket,
+    clock: &dyn Clock,
     signals: &mpsc::UnboundedSender<Signal>,
     cancel: &Cancellation,
 ) -> bool {
@@ -407,6 +441,13 @@ async fn read(
         let message = tokio::select! {
             () = cancel.cancelled() => return false,
             message = poll_fn(|cx| Pin::new(&mut *socket).poll_next(cx)) => message,
+            () = clock.sleep(SILENCE_TIMEOUT) => {
+                tracing::warn!(
+                    node = node.config.name,
+                    "the Lavalink node sent nothing for too long; reconnecting"
+                );
+                return true;
+            }
         };
         let Some(Ok(message)) = message else {
             return true;
@@ -455,6 +496,14 @@ async fn read(
                 });
             }
         }
+    }
+}
+
+/// Runs `future` until it finishes or `duration` passes on `clock`.
+async fn timeout<F: Future>(clock: &dyn Clock, duration: Duration, future: F) -> Option<F::Output> {
+    tokio::select! {
+        output = future => Some(output),
+        () = clock.sleep(duration) => None,
     }
 }
 
