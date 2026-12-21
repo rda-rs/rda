@@ -36,17 +36,33 @@ python -I -m http.server 8765 --bind 127.0.0.1 --directory site/build/dist
 The guide stays readable on GitHub as plain Markdown; the site build does
 not change `docs/guide`.
 
-## Deploying on Cloudflare Pages
+## Deploying
 
-Create a Pages project connected to this repository with:
+The site is deployed to **GitHub Pages** by
+[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push
+to `main` that touches `site/`, `docs/guide/` or `assets/brand/`, and by hand
+from the Actions tab. The workflow downloads a pinned mdBook release, checks
+its SHA-256 and runs `build.py`.
 
-| Setting | Value |
-|---|---|
-| Production branch | `main` |
-| Build command | `curl -sSfL https://github.com/rust-lang/mdBook/releases/download/v0.5.4/mdbook-v0.5.4-x86_64-unknown-linux-gnu.tar.gz \| tar -xz && python3 site/build.py --mdbook ./mdbook` |
-| Build output directory | `site/build/dist` |
-| Root directory | (empty: the repository root) |
+One-time setup:
 
-Then add `rda.rs` as a custom domain of the project. While the site should
-not be public, protect it with Cloudflare Access (Zero Trust → Access →
-Applications → Self-hosted, domain `rda.rs`, policy: allow your own email).
+1. Repository Settings → Pages → Build and deployment → Source:
+   **GitHub Actions**.
+2. Organization Settings → Pages → Verified domains: verify `rda.rs` (a TXT
+   record), so no other account can use the domain on GitHub Pages.
+3. DNS at the domain's provider, for the apex `rda.rs`:
+   - `A` records: `185.199.108.153`, `185.199.109.153`, `185.199.110.153`,
+     `185.199.111.153`
+   - `AAAA` records: `2606:50c0:8000::153`, `2606:50c0:8001::153`,
+     `2606:50c0:8002::153`, `2606:50c0:8003::153`
+   - `CNAME` `www` → `rda-rs.github.io`
+   On Cloudflare, keep these records **DNS only** (grey cloud) so GitHub can
+   issue the HTTPS certificate.
+4. Repository Settings → Pages → Custom domain: `rda.rs`, then tick
+   **Enforce HTTPS** once the certificate is ready.
+
+GitHub Pages ignores `_redirects` and `_headers`; `/api` works there through
+`api/index.html`, a redirect page to docs.rs. The same build output also
+deploys unchanged to Cloudflare Pages (build command: download mdBook as in
+the workflow, then `python3 site/build.py --mdbook ./mdbook`; output
+directory `site/build/dist`).

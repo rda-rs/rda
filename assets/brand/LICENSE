@@ -21,7 +21,8 @@ Logo, wordmark and name
 All other files in this directory (the marks, icons, favicons, avatars,
 lockups, wordmarks and the social card) and the name "rda" identify the
 project. They are not covered by CC BY 4.0 or by the code licences of this
-repository. See "Using the logo and name" in README.md for what is allowed.
+repository. See .github/TRADEMARKS.md in the repository for what is
+allowed.
 
 Source code
 -----------

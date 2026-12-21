@@ -12,7 +12,9 @@ The site has three parts:
   chapter list in docs/guide/README.md);
 - the brand files from assets/brand/ and the fonts from site/fonts/.
 
-It also writes Cloudflare Pages' _redirects and _headers files.
+It also writes the files the hosts need: CNAME and api/index.html (a
+redirect page to docs.rs) for GitHub Pages, and _redirects and _headers for
+Cloudflare Pages, which GitHub Pages simply serves as ignored files.
 """
 import argparse
 import os
@@ -32,6 +34,19 @@ REPO = "https://github.com/rda-rs/rda"
 REDIRECTS = """\
 /api        https://docs.rs/rda  302
 /api/*      https://docs.rs/rda  302
+"""
+
+API_PAGE = """\
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rda API reference</title>
+<meta http-equiv="refresh" content="0; url=https://docs.rs/rda">
+<link rel="canonical" href="https://docs.rs/rda">
+</head>
+<body><p>The API reference is on <a href="https://docs.rs/rda">docs.rs</a>.</p></body>
+</html>
 """
 
 HEADERS = """\
@@ -111,6 +126,11 @@ def copy_static():
         f.write(REDIRECTS)
     with open(os.path.join(DIST, "_headers"), "w", newline="\n") as f:
         f.write(HEADERS)
+    with open(os.path.join(DIST, "CNAME"), "w", newline="\n") as f:
+        f.write("rda.rs\n")
+    os.makedirs(os.path.join(DIST, "api"))
+    with open(os.path.join(DIST, "api", "index.html"), "w", newline="\n") as f:
+        f.write(API_PAGE)
 
 
 def main():

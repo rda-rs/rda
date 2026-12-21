@@ -79,27 +79,18 @@ See [`LICENSE`](LICENSE) for the exact file lists.
   stickers, posts, talks, fan art or anything else, and change them if you
   like; credit "rda axolotl by the rda project".
 - **The logo, the wordmark and the name "rda"** identify the project and are
-  not under an open licence. See below.
+  not under an open licence. See the
+  [name and logo policy](../../.github/TRADEMARKS.md).
 - **The generator code** in `tools/brand/` is under the repository's MIT or
   Apache-2.0 licence, like all other code.
 
 ## Using the logo and name
 
-You may use the logo, wordmark and name to refer to rda, for example:
-
-- in articles, videos, talks and course material about rda;
-- in "built with rda" badges and lists of libraries;
-- on community pages and servers about rda, as long as they don't look
-  official.
-
-Please don't:
-
-- suggest that your project, bot, service or fork is official or endorsed by
-  the rda project;
-- publish a fork, crate or product under the rda name or with the rda logo;
-- modify the logo and use it as the logo of something else.
-
-If you are unsure, open an issue and ask.
+The logo, the wordmark and the name follow the project's
+[name and logo policy](../../.github/TRADEMARKS.md). In short: referring to
+rda, "built with rda" badges, articles, talks and tutorials are fine; please
+don't suggest that something is official when it isn't, and give forks and
+other products a different name and logo.
 
 ## Please don't
 
