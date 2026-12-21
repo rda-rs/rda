@@ -8,6 +8,43 @@ All crates in the workspace share one version and one changelog.
 
 ## [Unreleased]
 
+### Highlights
+
+The first release of RDA, an easy and reliable Discord library for Rust.
+
+- **Commands:** slash commands from plain `async fn`s with typed options,
+  choices, autocomplete, subcommand groups and context menus; prefix
+  commands from the same function; checks, cooldowns, a built-in help, and
+  command syncing that only sends changes (`commands.lock`).
+- **Components and modals:** buttons, select menus and forms routed by
+  custom ID, signed Views that keep working after a restart, Components V2
+  layouts, pagination and confirmation prompts.
+- **Messages and servers:** embeds, files, polls, stickers, threads,
+  webhooks, scheduled events, auto moderation and more, with permission and
+  role hierarchy checks before a request is sent. Types and endpoints are
+  generated from Discord's OpenAPI schema.
+- **Reliable core:** rate limits respected before sending, gateway
+  sessions protected from reconnect storms, interactions always answered
+  in time, a cache with per-resource policies, graceful shutdown.
+- **Background work:** recurring tasks (fixed rate, cron with time
+  zones), retried background jobs and multi-step flows that survive
+  restarts.
+- **Scaling out:** Redis and Postgres stores, a REST proxy, a gateway
+  proxy with workers on Redis Streams, NATS JetStream or Kafka, coordinated
+  resharding across processes, HTTP-mode bots and Cloudflare Workers.
+- **Voice:** music through Lavalink, or voice with DAVE end-to-end
+  encryption without it.
+- **Operations:** metrics and OpenTelemetry adapters, stable error codes
+  with an explanation page each (`rda.rs/e/<code>`), recording and replay
+  of production traffic.
+- **Testing:** `rda-test` runs bots against a fake Discord with a
+  controllable clock.
+- **Tooling:** the `rda` command-line tool (`rda new`, `rda dev`, command
+  diffs and syncs, invite links) and `rda-proxy`.
+
+The sections below list everything in detail, as it was built before
+this first release.
+
 ### Added
 
 - Error codes. Every `rda::error::ErrorKind` and

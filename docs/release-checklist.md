@@ -85,7 +85,8 @@ reports anything that is missing.
       `docs/guide/compatibility.md`: Rust version, Tokio, Discord API version,
       compression modes, platforms and wasm32 crates, features.
 - [ ] **README status** matches the release (for 0.1.0: remove the "not
-      released yet, don't depend on it" note).
+      released yet, don't depend on it" note, and depend on `rda = "0.1"`
+      instead of the git repository in "A first bot").
 - [ ] **Local checks pass**:
 
       ```sh
@@ -124,7 +125,9 @@ All steps run from **Actions > Release > Run workflow** on `main`.
 
 - [ ] Every crate shows the new version on crates.io and its docs.rs build
       succeeded.
-- [ ] Publish the draft GitHub release with the CHANGELOG section as notes.
+- [ ] Paste the version's "Highlights" from CHANGELOG.md into the draft GitHub
+      release (its generated body only links the changelog, since the full
+      section is longer than GitHub allows) and publish it.
 - [ ] After the first release: remove `continue-on-error` from the semver job
       in `.github/workflows/ci.yml`, so breaking changes fail CI from now on.
 - [ ] If a token was used, it is revoked and Trusted Publishing is configured.
