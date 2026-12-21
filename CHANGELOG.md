@@ -5483,6 +5483,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The REST rate limiter no longer keeps an entry for every route and
+  bucket it has seen. Each interaction token, webhook token and OAuth2
+  user is a bucket of its own, so a long-running bot's memory grew
+  without bound; buckets whose window has ended are now dropped once
+  there are a few thousand, and their routes are learned again.
+- A global 429 on a webhook or OAuth2 bearer route no longer holds the
+  bot's own requests: those routes are limited separately from the
+  bot token, so only the route that got the 429 waits.
+- A 429's wait is capped at one hour, so a broken proxy reporting an
+  absurd `retry_after` can no longer close a bucket or the global gate
+  until the process restarts.
 - A failing or panicking component or modal handler is logged and
   reported under its route label (the registered custom ID prefix), no
   longer under the full custom ID, which can carry signed flow state and

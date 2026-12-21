@@ -16,6 +16,12 @@ use crate::route::{Major, RouteKey, RouteKind};
 /// The length of the global limit's window.
 const GLOBAL_WINDOW: Duration = Duration::from_secs(1);
 
+/// How many learned routes and buckets are kept before expired ones are
+/// dropped. Every channel, guild, webhook token, interaction token and
+/// OAuth2 user is a major parameter of its own, so without pruning a
+/// long-running bot would keep one entry for each forever.
+const PRUNE_FLOOR: usize = 4096;
+
 /// What a request has to do before it is sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Decision {
@@ -72,6 +78,10 @@ pub(crate) struct Limiter {
     /// Routes whose bucket is unknown and that have a request in flight.
     learning: HashMap<RouteKey, ()>,
     global: Global,
+    /// The number of routes and buckets past which [`prune`](Self::prune)
+    /// runs; twice the size left after the last prune, at least
+    /// [`PRUNE_FLOOR`], so pruning costs amortised constant time.
+    prune_at: usize,
 }
 
 impl Limiter {
@@ -87,6 +97,7 @@ impl Limiter {
                 used: 0,
                 closed_until: Mono::ZERO,
             },
+            prune_at: PRUNE_FLOOR,
         }
     }
 
@@ -157,6 +168,7 @@ impl Limiter {
     pub(crate) fn update(
         &mut self,
         key: RouteKey,
+        kind: RouteKind,
         headers: Option<&RateLimitHeaders>,
         too_many: Option<TooMany>,
         now: Mono,
@@ -193,14 +205,43 @@ impl Limiter {
         if let Some(too_many) = too_many {
             let until = now + too_many.retry_after;
             match too_many.kind {
-                TooManyKind::Global => {
+                // Only bot-authorized requests share the bot's global
+                // limit. A global 429 on a webhook or bearer route is
+                // another limit (requests without the bot token are
+                // limited per IP or per user), so it closes only its route.
+                // discord: discord-api-docs topics/rate-limits.mdx
+                // (Global Rate Limit).
+                TooManyKind::Global if kind == RouteKind::Standard => {
                     self.global.closed_until = self.global.closed_until.max(until)
                 }
+                TooManyKind::Global => self.close_bucket(key, until),
                 TooManyKind::Bucket | TooManyKind::Shared => self.close_bucket(key, until),
                 _ => {}
             }
         }
+        if self.routes.len() + self.buckets.len() > self.prune_at {
+            self.prune(now);
+        }
         changed
+    }
+
+    /// Drops the buckets whose window has ended and the routes that no
+    /// longer lead to a kept bucket.
+    ///
+    /// A bucket past its reset holds nothing a fresh response would not
+    /// teach again, and a dropped route goes back to being learned: one
+    /// request at a time until its response names the bucket. So pruning
+    /// never lets more requests through than Discord allows; it only costs
+    /// the first request on a forgotten route a round trip of waiting.
+    /// Buckets closed by a 429 stay until the 429 has run out.
+    fn prune(&mut self, now: Mono) {
+        self.buckets.retain(|_, bucket| now < bucket.reset_at);
+        let buckets = &self.buckets;
+        self.routes.retain(|key, hash| {
+            hash.as_ref()
+                .is_some_and(|hash| buckets.contains_key(&(hash.clone(), key.major)))
+        });
+        self.prune_at = ((self.routes.len() + self.buckets.len()) * 2).max(PRUNE_FLOOR);
     }
 
     fn close_bucket(&mut self, key: RouteKey, until: Mono) {
@@ -274,6 +315,101 @@ mod tests {
         .unwrap()
     }
 
+    fn webhook_route(token: u64) -> RouteKey {
+        RouteKey {
+            method: Method::Patch,
+            template: "/webhooks/{application_id}/{interaction_token}/messages/@original",
+            major: Major::Webhook(1, token),
+        }
+    }
+
+    #[test]
+    fn expired_routes_and_buckets_are_pruned() {
+        let mut limiter = Limiter::new(50);
+        for token in 0..(PRUNE_FLOOR as u64 * 4) {
+            let key = webhook_route(token);
+            limiter.check(key, RouteKind::Interaction, at(token));
+            limiter.update(
+                key,
+                RouteKind::Interaction,
+                Some(&headers("hook", 5, 4, 1000)),
+                None,
+                at(token),
+            );
+        }
+        let kept = limiter.routes.len() + limiter.buckets.len();
+        assert!(
+            kept <= PRUNE_FLOOR * 2 + 2,
+            "{kept} entries kept for interactions whose buckets expired"
+        );
+    }
+
+    #[test]
+    fn a_pruned_route_is_learned_again_one_request_at_a_time() {
+        let mut limiter = Limiter::new(50);
+        let first = webhook_route(u64::MAX);
+        limiter.check(first, RouteKind::Interaction, at(0));
+        limiter.update(
+            first,
+            RouteKind::Interaction,
+            Some(&headers("hook", 5, 4, 1000)),
+            None,
+            at(0),
+        );
+        limiter.prune(at(5000));
+        assert!(limiter.routes.is_empty() && limiter.buckets.is_empty());
+        assert_eq!(
+            limiter.check(first, RouteKind::Interaction, at(5000)),
+            Decision::Go
+        );
+        assert_eq!(
+            limiter.check(first, RouteKind::Interaction, at(5000)),
+            Decision::AfterResponse
+        );
+    }
+
+    #[test]
+    fn a_global_429_on_a_webhook_route_leaves_the_bot_gate_open() {
+        let mut limiter = Limiter::new(50);
+        let hook = RouteKey {
+            method: Method::Post,
+            template: "/webhooks/{webhook_id}/{webhook_token}",
+            major: Major::Webhook(7, 9),
+        };
+        limiter.check(hook, RouteKind::Webhook, at(0));
+        let too_many = TooMany::new(TooManyKind::Global, Duration::from_secs(10));
+        limiter.update(hook, RouteKind::Webhook, None, Some(too_many), at(0));
+        assert_eq!(
+            limiter.check(MESSAGES, RouteKind::Standard, at(1)),
+            Decision::Go,
+            "the bot's own requests are not held by the webhook's limit"
+        );
+        limiter.update(MESSAGES, RouteKind::Standard, None, Some(too_many), at(1));
+        assert_eq!(
+            limiter.check(MESSAGES, RouteKind::Standard, at(2)),
+            Decision::Until(at(10_001))
+        );
+    }
+
+    #[test]
+    fn a_bucket_closed_by_a_429_survives_pruning() {
+        let mut limiter = Limiter::new(50);
+        limiter.check(MESSAGES, RouteKind::Standard, at(0));
+        limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abc", 5, 4, 1000)),
+            None,
+            at(0),
+        );
+        limiter.close_bucket(MESSAGES, at(60_000));
+        limiter.prune(at(5000));
+        assert_eq!(
+            limiter.check(MESSAGES, RouteKind::Standard, at(5000)),
+            Decision::Until(at(60_000))
+        );
+    }
+
     #[test]
     fn unknown_routes_allow_one_request_until_the_bucket_is_learned() {
         let mut limiter = Limiter::new(50);
@@ -285,7 +421,13 @@ mod tests {
             limiter.check(MESSAGES, RouteKind::Standard, at(0)),
             Decision::AfterResponse
         );
-        assert!(limiter.update(MESSAGES, Some(&headers("abc", 5, 4, 5000)), None, at(10)));
+        assert!(limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abc", 5, 4, 5000)),
+            None,
+            at(10)
+        ));
         for _ in 0..4 {
             assert_eq!(
                 limiter.check(MESSAGES, RouteKind::Standard, at(20)),
@@ -307,7 +449,13 @@ mod tests {
     fn a_refilled_bucket_allows_only_its_limit_until_a_response_arrives() {
         let mut limiter = Limiter::new(1000);
         limiter.check(MESSAGES, RouteKind::Standard, at(0));
-        limiter.update(MESSAGES, Some(&headers("abc", 5, 0, 1000)), None, at(0));
+        limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abc", 5, 0, 1000)),
+            None,
+            at(0),
+        );
         let granted = (0..40)
             .filter(|_| limiter.check(MESSAGES, RouteKind::Standard, at(1000)) == Decision::Go)
             .count();
@@ -319,7 +467,13 @@ mod tests {
         );
         // A response of the new window reports a later real reset, which
         // moves the estimate.
-        limiter.update(MESSAGES, Some(&headers("abc", 5, 4, 1000)), None, at(1050));
+        limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abc", 5, 4, 1000)),
+            None,
+            at(1050),
+        );
         assert_eq!(
             limiter.check(MESSAGES, RouteKind::Standard, at(2000)),
             Decision::Until(at(2050))
@@ -337,7 +491,7 @@ mod tests {
             limiter.check(MESSAGES, RouteKind::Standard, at(0)),
             Decision::Go
         );
-        assert!(!limiter.update(MESSAGES, None, None, at(5)));
+        assert!(!limiter.update(MESSAGES, RouteKind::Standard, None, None, at(5)));
         assert_eq!(
             limiter.check(MESSAGES, RouteKind::Standard, at(6)),
             Decision::Go
@@ -356,7 +510,13 @@ mod tests {
             ..MESSAGES
         };
         limiter.check(MESSAGES, RouteKind::Standard, at(0));
-        limiter.update(MESSAGES, Some(&headers("abc", 1, 0, 1000)), None, at(1));
+        limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abc", 1, 0, 1000)),
+            None,
+            at(1),
+        );
         assert_eq!(
             limiter.check(MESSAGES, RouteKind::Standard, at(2)),
             Decision::Until(at(1001))
@@ -372,8 +532,20 @@ mod tests {
     fn out_of_order_responses_keep_the_pessimistic_view() {
         let mut limiter = Limiter::new(50);
         limiter.check(MESSAGES, RouteKind::Standard, at(0));
-        limiter.update(MESSAGES, Some(&headers("abc", 5, 2, 1000)), None, at(1));
-        limiter.update(MESSAGES, Some(&headers("abc", 5, 4, 900)), None, at(2));
+        limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abc", 5, 2, 1000)),
+            None,
+            at(1),
+        );
+        limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abc", 5, 4, 900)),
+            None,
+            at(2),
+        );
         assert_eq!(
             limiter.check(MESSAGES, RouteKind::Standard, at(3)),
             Decision::Go
@@ -392,7 +564,13 @@ mod tests {
     fn refunds_return_slots_of_unsent_requests() {
         let mut limiter = Limiter::new(1);
         limiter.check(MESSAGES, RouteKind::Standard, at(0));
-        limiter.update(MESSAGES, Some(&headers("abc", 1, 1, 1000)), None, at(1));
+        limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abc", 1, 1, 1000)),
+            None,
+            at(1),
+        );
         assert_eq!(
             limiter.check(MESSAGES, RouteKind::Standard, at(1100)),
             Decision::Go
@@ -418,7 +596,13 @@ mod tests {
             major: Major::None,
         };
         limiter.check(me, RouteKind::Standard, at(0));
-        limiter.update(me, Some(&headers("me", 100, 99, 1000)), None, at(0));
+        limiter.update(
+            me,
+            RouteKind::Standard,
+            Some(&headers("me", 100, 99, 1000)),
+            None,
+            at(0),
+        );
         assert_eq!(limiter.check(me, RouteKind::Standard, at(0)), Decision::Go);
         assert_eq!(
             limiter.check(me, RouteKind::Standard, at(0)),
@@ -437,7 +621,7 @@ mod tests {
             kind: TooManyKind::Global,
             retry_after: Duration::from_secs(3),
         };
-        limiter.update(me, None, Some(global), at(1000));
+        limiter.update(me, RouteKind::Standard, None, Some(global), at(1000));
         assert_eq!(
             limiter.check(me, RouteKind::Standard, at(1500)),
             Decision::Until(at(4000))
@@ -448,13 +632,20 @@ mod tests {
     fn a_bucket_429_closes_the_bucket_and_hash_changes_are_reported() {
         let mut limiter = Limiter::new(50);
         limiter.check(MESSAGES, RouteKind::Standard, at(0));
-        limiter.update(MESSAGES, Some(&headers("abc", 5, 3, 1000)), None, at(0));
+        limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abc", 5, 3, 1000)),
+            None,
+            at(0),
+        );
         let bucket = TooMany {
             kind: TooManyKind::Bucket,
             retry_after: Duration::from_secs(2),
         };
         assert!(!limiter.update(
             MESSAGES,
+            RouteKind::Standard,
             Some(&headers("abc", 5, 3, 1000)),
             Some(bucket),
             at(10)
@@ -463,7 +654,13 @@ mod tests {
             limiter.check(MESSAGES, RouteKind::Standard, at(20)),
             Decision::Until(at(2010))
         );
-        assert!(limiter.update(MESSAGES, Some(&headers("xyz", 5, 4, 1000)), None, at(30)));
+        assert!(limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("xyz", 5, 4, 1000)),
+            None,
+            at(30)
+        ));
         assert_eq!(
             limiter.check(MESSAGES, RouteKind::Standard, at(40)),
             Decision::Go

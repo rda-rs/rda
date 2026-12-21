@@ -94,6 +94,7 @@ enum Message {
     },
     Complete {
         key: RouteKey,
+        kind: RouteKind,
         headers: Option<RateLimitHeaders>,
         too_many: Option<TooMany>,
     },
@@ -172,6 +173,7 @@ impl RateLimiter {
                 grant.accept();
                 Ok(Permit {
                     key: Some(route.key()),
+                    kind: route.kind(),
                     mailbox: self.mailbox.clone(),
                 })
             }
@@ -196,6 +198,7 @@ impl fmt::Debug for RateLimiter {
 #[must_use = "a permit is for sending a request and reporting its response"]
 pub struct Permit {
     key: Option<RouteKey>,
+    kind: RouteKind,
     mailbox: Mailbox<Message>,
 }
 
@@ -207,6 +210,7 @@ impl Permit {
             // A closed mailbox means the limiter is gone; nothing to tell.
             let _ = self.mailbox.push(Message::Complete {
                 key,
+                kind: self.kind,
                 headers,
                 too_many,
             });
@@ -219,6 +223,7 @@ impl Drop for Permit {
         if let Some(key) = self.key.take() {
             let _ = self.mailbox.push(Message::Complete {
                 key,
+                kind: self.kind,
                 headers: None,
                 too_many: None,
             });
@@ -330,10 +335,12 @@ impl Actor {
                 }
                 Some(Message::Complete {
                     key,
+                    kind,
                     headers,
                     too_many,
                 }) => {
-                    self.limiter.update(key, headers.as_ref(), too_many, now);
+                    self.limiter
+                        .update(key, kind, headers.as_ref(), too_many, now);
                     // A response can open the route, its bucket or the global gate.
                     due.extend(self.queues.keys().copied());
                 }

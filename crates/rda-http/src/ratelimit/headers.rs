@@ -84,6 +84,12 @@ const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(5);
 /// The wait when a Cloudflare ban gives no `Retry-After`.
 const DEFAULT_BAN: Duration = Duration::from_secs(3600);
 
+/// The longest wait a 429 is trusted with. Discord's waits are seconds to
+/// minutes and a Cloudflare ban lasts about an hour; a larger value (from
+/// a broken proxy, say) would otherwise close a bucket or the global gate
+/// until the process restarts.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(3600);
+
 /// What kind of 429 a response is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -147,7 +153,7 @@ impl TooMany {
 /// `header` returns a header by lowercase name; `body` is the response body.
 /// The wait comes, in order, from the body's `retry_after` (fractional
 /// seconds), the `Retry-After` header (whole seconds), `X-RateLimit-Reset-After`,
-/// or 5 seconds.
+/// or 5 seconds, and is capped at an hour.
 pub fn classify_429<'a>(header: impl Fn(&str) -> Option<&'a str> + Copy, body: &[u8]) -> TooMany {
     let json = body_retry_after(body);
     let headers = RateLimitHeaders::parse(header);
@@ -156,7 +162,8 @@ pub fn classify_429<'a>(header: impl Fn(&str) -> Option<&'a str> + Copy, body: &
         .and_then(|value| value.retry_after)
         .or(retry_header.map(Duration::from_secs))
         .or(headers.as_ref().map(|headers| headers.reset_after))
-        .unwrap_or(DEFAULT_RETRY_AFTER);
+        .unwrap_or(DEFAULT_RETRY_AFTER)
+        .min(MAX_RETRY_AFTER);
     let global = json.is_some_and(|value| value.global);
     let kind = match &headers {
         Some(headers) if headers.global || headers.scope == Scope::Global => TooManyKind::Global,
@@ -166,7 +173,9 @@ pub fn classify_429<'a>(header: impl Fn(&str) -> Option<&'a str> + Copy, body: &
         None if json.is_none() || (header("cf-ray").is_some() && header("via").is_none()) => {
             return TooMany {
                 kind: TooManyKind::Cloudflare,
-                retry_after: retry_header.map_or(DEFAULT_BAN, Duration::from_secs),
+                retry_after: retry_header
+                    .map_or(DEFAULT_BAN, Duration::from_secs)
+                    .min(MAX_RETRY_AFTER),
             };
         }
         None => TooManyKind::Sublimit,
@@ -225,6 +234,13 @@ mod tests {
         ("via", "1.1 google"),
         ("cf-ray", "1"),
     ];
+
+    #[test]
+    fn an_absurd_wait_is_capped_at_an_hour() {
+        let too_many = classify_429(|_| None, br#"{"retry_after": 1e12, "global": true}"#);
+        assert_eq!(too_many.kind, TooManyKind::Global);
+        assert_eq!(too_many.retry_after, MAX_RETRY_AFTER);
+    }
 
     #[test]
     fn bucket_headers_round_reset_after_up_to_milliseconds() {
