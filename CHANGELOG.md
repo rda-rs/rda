@@ -5578,6 +5578,10 @@ All crates in the workspace share one version and one changelog.
   `ShardOptions::max_message`. The shard used to wait for the READY it
   had dropped, time out and identify again, spending a session start on
   every round.
+- A compressed gateway message that decompresses to more than 16 times
+  the message limit (at least 512 MiB) counts as a broken stream and the
+  connection is replaced, instead of keeping the shard's task busy
+  decompressing bytes it then drops.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

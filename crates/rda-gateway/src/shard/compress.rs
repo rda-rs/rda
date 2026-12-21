@@ -114,6 +114,8 @@ pub struct Decompressor {
     backend: Backend,
     out: BytesMut,
     limit: usize,
+    /// See [`ceiling`].
+    ceiling: usize,
     /// What was read from the last message dropped as oversized.
     dropped: Option<StreamPeek>,
 }
@@ -147,6 +149,7 @@ impl Decompressor {
             backend,
             out: BytesMut::new(),
             limit,
+            ceiling: ceiling(limit),
             dropped: None,
         })
     }
@@ -185,6 +188,7 @@ impl Decompressor {
                 let size = drain(
                     &mut self.out,
                     self.limit,
+                    self.ceiling,
                     input,
                     |input, output| {
                         let (before_in, before_out) = (stream.total_in(), stream.total_out());
@@ -207,6 +211,7 @@ impl Decompressor {
                 drain(
                     &mut self.out,
                     self.limit,
+                    self.ceiling,
                     message,
                     |input, output| {
                         let mut input = InBuffer::around(input);
@@ -281,6 +286,17 @@ impl std::fmt::Debug for Decompressor {
     }
 }
 
+/// The decompressed size past which a message counts as a broken stream:
+/// 16 times the limit, and at least 512 MiB. Past the limit the bytes are
+/// dropped, but the stream has to be decompressed to its end to stay
+/// usable; a message that expands far beyond any real one would keep the
+/// shard's task busy, so the connection is replaced instead. The floor
+/// keeps a large real message (a big guild's `GUILD_CREATE`) a dropped
+/// message when the limit was lowered.
+fn ceiling(limit: usize) -> usize {
+    limit.max(32 * 1024 * 1024).saturating_mul(16)
+}
+
 /// Runs `step` until all of `input` is consumed and a step no longer fills
 /// the output space it was given, appending output to `out` (beyond `limit`
 /// it is counted and dropped). Returns the decompressed size.
@@ -291,6 +307,7 @@ impl std::fmt::Debug for Decompressor {
 fn drain(
     out: &mut BytesMut,
     limit: usize,
+    ceiling: usize,
     input: &[u8],
     mut step: impl FnMut(&[u8], &mut [u8]) -> Result<(usize, usize), DecompressError>,
     dropped: &mut dyn FnMut(&[u8]),
@@ -311,6 +328,12 @@ fn drain(
         consumed += read;
         let before = size;
         size += written;
+        if size > ceiling {
+            out.truncate(start);
+            return Err(boxed(std::io::Error::other(format!(
+                "a message decompressed to more than {ceiling} bytes"
+            ))));
+        }
         if size > limit {
             // The message's bytes kept so far go too when it first passes
             // the limit; after that `out` holds only the new ones.
@@ -411,6 +434,19 @@ mod tests {
             decompressor.push(&part).unwrap(),
             Inflated::Message(Bytes::from(big))
         );
+    }
+
+    #[test]
+    fn a_message_far_beyond_the_limit_breaks_the_stream() {
+        assert_eq!(ceiling(1000), 512 * 1024 * 1024);
+        assert_eq!(ceiling(64 * 1024 * 1024), 1024 * 1024 * 1024);
+        let bomb = vec![b'x'; 2001];
+        let parts = zlib_stream(&[&bomb]);
+        let mut decompressor = Decompressor::new(Scheme::Zlib, 100).unwrap();
+        // A small ceiling stands in for the real one, which takes half a
+        // gigabyte to reach.
+        decompressor.ceiling = 2000;
+        assert!(decompressor.push(&parts[0]).is_err());
     }
 
     #[test]
