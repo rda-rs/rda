@@ -74,18 +74,25 @@ def lockup(font, uid, fg):
     return svg((0, 0, round(end + 6), h), mark + f'<path d="{text}" fill="{fg}"/>')
 
 
+TAGLINE = ("An easy, reliable", "Discord library for Rust.")
+
+
 def social_card(font):
     w, h = 1280, 640
-    body = f'<rect width="{w}" height="{h}" fill="{ax.INK}"/><circle cx="972" cy="350" r="300" fill="#23242A"/>'
-    mark, _ = placed(MASCOT_BOX, ax.mascot("card", **ax.POSES["default"][2]), 676, 120, 410)
-    body += mark
-    for text, size, y, color in (("rda", 150, 290, ax.LIGHT),
-                                 ("Discord bots in Rust", 44, 372, ax.LIGHT),
-                                 ("that stay up.", 44, 426, ax.LIGHT),
-                                 ("rda.rs", 26, 492, "#9A9A94")):
-        d, _ = glyphs.text_path(font, text, size, 96, y, -0.05 if size > 100 else -0.01)
+    cx, cy, r = 940, 320, 260
+    # The mascot (without its ground shadow) is centred on the disc the same
+    # way round_badge centres it: (200, 165) is the middle of its extent.
+    scale = (r - 22) / 195
+    body = (f'<rect width="{w}" height="{h}" fill="{ax.INK}"/><circle cx="{cx}" cy="{cy}" r="{r}" fill="#23242A"/>'
+            f'<g transform="translate({cx} {cy + 6}) scale({scale:.4f}) translate(-200 -165)">'
+            f'{ax.mascot("card", ground=False, **ax.POSES["default"][2])}</g>')
+    lines = [("rda", 150, 268, ax.LIGHT, -0.05)]
+    lines += [(t, 46, 352 + 58 * i, ax.LIGHT, -0.015) for i, t in enumerate(TAGLINE)]
+    lines += [("rda.rs", 26, 482, "#9A9A94", 0.0)]
+    for text, size, y, color, tracking in lines:
+        d, _ = glyphs.text_path(font, text, size, 96, y, tracking)
         body += f'<path d="{d}" fill="{color}"/>'
-    return svg((0, 0, w, h), body, label="rda: Discord bots in Rust that stay up.")
+    return svg((0, 0, w, h), body, label="rda: " + " ".join(TAGLINE))
 
 
 def build_svgs(font):
