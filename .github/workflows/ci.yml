@@ -5,13 +5,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Windows, macOS and the full MSRV test run nightly instead of on every
+  # push; see the `test` and `msrv` jobs.
+  schedule:
+    - cron: "23 1 * * *"
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push supersedes the run of an older one: its result covers the
+  # older commits too.
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -85,9 +91,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows and macOS runners are expensive on private repositories:
-        # they run on public repositories and on manual runs only.
-        os: ${{ (github.event.repository.private && github.event_name != 'workflow_dispatch') && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        # Windows and macOS take the longest and wait the longest for a
+        # runner: they run nightly and on manual runs (before a release),
+        # pushes and pull requests test on Linux.
+        os: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -181,8 +188,12 @@ jobs:
       # Keep in sync with `rust-version` in Cargo.toml.
       - run: rustup toolchain install 1.95 --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo +1.95 build --workspace $EXCLUDE --all-targets --all-features
-      - run: cargo +1.95 test --workspace $EXCLUDE --all-features
+      # Pushes check that everything compiles on the minimum version; the
+      # tests themselves run on stable. The nightly and manual runs also run
+      # the tests on it.
+      - run: cargo +1.95 check --workspace $EXCLUDE --all-targets --all-features
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: cargo +1.95 test --workspace $EXCLUDE --all-features
 
   docs:
     name: Documentation

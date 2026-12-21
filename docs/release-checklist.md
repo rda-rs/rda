@@ -67,7 +67,9 @@ reports anything that is missing.
 ## Before every release
 
 - [ ] **CI is green on `main`**, including the MSRV, wasm32, packaging and
-      publish-check jobs.
+      publish-check jobs. Pushes test on Linux only: start **Actions > CI >
+      Run workflow** on `main` for the Windows, macOS and full MSRV tests
+      (they also run nightly), and wait for it to pass.
 - [ ] **Canary**: the canary bot has run the release commit for at least
       24 hours without new errors, disconnect loops or unexpected rate limits.
 - [ ] **No benchmark regression** against the previous release (once
