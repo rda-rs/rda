@@ -542,9 +542,8 @@ impl Error {
     /// `rate-limited` or `token-invalid`.
     ///
     /// A known cause wins over the [kind](Self::kind): the error
-    /// [`Client::run`](crate::client::Client::run) returns after a shard
-    /// stopped for good has the code of its
-    /// [`FatalReason`] (for example
+    /// `Client::run` returns after a shard stopped for good has the code
+    /// of its reason (the gateway's `FatalReason`, for example
     /// `token-invalid`), and missing privileged intents found before
     /// connecting have `disallowed-intents`. Every other error has its
     /// kind's code ([`ErrorKind::code`]).
