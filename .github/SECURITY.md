@@ -14,7 +14,7 @@ version to get them.
 
 From 1.0 on, the latest two minor releases receive security fixes, and the
 last 1.x minor keeps receiving them for six months after 2.0; see
-[Stability and support](../docs/guide/stability.md#supported-releases).
+[Stability and support](https://rda.rs/guide/stability.html#supported-releases).
 
 ## Reporting a vulnerability
 

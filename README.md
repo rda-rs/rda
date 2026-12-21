@@ -1,10 +1,12 @@
 <p align="center">
-  <img src="assets/brand/poses/round/coding.svg" alt="The rda axolotl coding on a laptop" width="220">
+  <img src="https://rda.rs/brand/poses/round/coding.svg" alt="The rda axolotl coding on a laptop" width="220">
 </p>
 
 # RDA — Rust Discord API
 
 An easy, reliable Discord library for Rust.
+
+**[Website](https://rda.rs)** · **[Guide](https://rda.rs/guide/)** · **[API reference](https://docs.rs/rda)** · **[Examples](https://github.com/rda-rs/rda/tree/main/examples/examples)**
 
 RDA aims to pair a developer experience close to discord.js with a core built
 for production: correct rate limiting, careful gateway session handling,
@@ -64,7 +66,7 @@ async fn main() -> Result {
 Run it with the bot token in `RDA_TOKEN` and type `/hello` in a server the
 bot is in. The doc comment becomes the command's description, commands are
 synced to Discord at startup (only changes are sent), and Ctrl-C shuts the
-bot down cleanly. [Getting started](docs/guide/getting-started.md) walks
+bot down cleanly. [Getting started](https://rda.rs/guide/getting-started.html) walks
 through creating the application and inviting the bot; `rda new` sets up a
 project for you.
 
@@ -115,13 +117,15 @@ project for you.
 
 ## Documentation
 
-- [The guide](docs/guide/README.md): getting started, commands, components
+- [The guide](https://rda.rs/guide/) on rda.rs: getting started, commands, components
   and modals, events, deploying.
-- [Coming from another library](docs/guide/coming-from.md): discord.js,
+- [The API reference](https://docs.rs/rda) on docs.rs: every type and
+  method, with examples.
+- [Coming from another library](https://rda.rs/guide/coming-from.html): discord.js,
   discord.py, Serenity and Poise concepts mapped to RDA's.
-- [Examples](examples/examples): small bots, one topic each. Run one with
+- [Examples](https://github.com/rda-rs/rda/tree/main/examples/examples): small bots, one topic each. Run one with
   `RDA_TOKEN=... cargo run -p rda-examples --example hello`.
-- [The `rda` tool](docs/guide/cli.md): `rda new` creates a bot project,
+- [The `rda` tool](https://rda.rs/guide/cli.html): `rda new` creates a bot project,
   `rda dev` rebuilds and restarts the bot on every change (resuming its
   gateway sessions), `rda commands diff|sync` previews and applies
   command changes, and `rda invite --from-commands` prints a
@@ -158,9 +162,9 @@ Commonly used feature flags of the `rda` crate:
 | `full` | no | Every stable feature with the preferred backends |
 
 The full list, including build requirements and the features of the
-lower-level crates: [docs/guide/compatibility.md](docs/guide/compatibility.md).
+lower-level crates: [Compatibility](https://rda.rs/guide/compatibility.html).
 What the semver promise covers, how Discord's deprecations reach you and
-which releases receive fixes: [docs/guide/stability.md](docs/guide/stability.md).
+which releases receive fixes: [Stability and support](https://rda.rs/guide/stability.html).
 
 ## Security
 
@@ -181,7 +185,7 @@ Licensed under either of
 at your option.
 
 The rda axolotl mascot is licensed under CC BY 4.0. The logo and the name
-"rda" are not under an open licence; see [assets/brand](assets/brand) for
+"rda" are not under an open licence; see [assets/brand](https://github.com/rda-rs/rda/tree/main/assets/brand) for
 how they may be used.
 
 Parts of the generated code are derived from Discord's OpenAPI specification,
