@@ -5547,6 +5547,12 @@ All crates in the workspace share one version and one changelog.
   connections alive once three quarters of its 256 connection slots are
   taken, so idle keep-alive connections cannot leave no room for
   Discord's requests.
+- `rda-postgres`: a URL that names `sslmode=prefer` fails to connect
+  with an error that says to use `require` or `disable`, instead of
+  connecting without TLS.
+- Command macros refuse names with combining marks of the generic
+  combining blocks (such as U+0345), which Discord refuses at
+  registration.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

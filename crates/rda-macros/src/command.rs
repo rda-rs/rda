@@ -1228,9 +1228,20 @@ pub(crate) fn slash_name_problem(name: &str) -> Option<&'static str> {
     }
     // `\p{L}` and `\p{N}` approximated by the Alphabetic and Numeric
     // properties (std has no General_Category), plus the Devanagari and
-    // Thai scripts by their ranges.
+    // Thai scripts by their ranges. Alphabetic also takes some combining
+    // marks, which are no letters: those of the generic combining blocks
+    // are left out; the vowel signs inside other scripts' blocks still
+    // pass here, and Discord refuses them when the command is registered.
+    let combining = |c: char| {
+        matches!(c,
+            '\u{0300}'..='\u{036F}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{FE20}'..='\u{FE2F}')
+    };
     let allowed = |c: char| {
-        c.is_alphanumeric()
+        (c.is_alphanumeric() && !combining(c))
             || matches!(c,
                 '-' | '_' | '\u{02BC}'
                 | '\u{0900}'..='\u{0950}'
@@ -1312,6 +1323,8 @@ mod tests {
         assert_eq!(slash_name_problem("\u{0928}\u{0947}"), None);
         assert!(slash_name_problem("\u{0E3F}").is_some());
         assert!(slash_name_problem("a b").is_some());
+        // U+0345 is Alphabetic, but a combining mark, not a letter.
+        assert!(slash_name_problem("a\u{0345}").is_some());
     }
 
     #[test]
