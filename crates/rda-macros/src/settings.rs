@@ -287,7 +287,11 @@ impl TopLevel {
         let checks = self.checks.iter().map(|check| check.tokens(private));
         let cooldown = self.cooldown.as_ref().map(|expr| {
             quote! {
-                #private::command_cooldown(&__ctx, ::core::any::TypeId::of::<Self>(), || {
+                #private::command_cooldown(
+                    &__ctx,
+                    ::core::any::TypeId::of::<Self>(),
+                    ::core::any::type_name::<Self>(),
+                    || {
                     #[allow(unused_imports)]
                     use #private::{hours, ms, mins, secs};
                     #private::Cooldown::#expr

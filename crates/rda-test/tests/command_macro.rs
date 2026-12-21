@@ -1152,18 +1152,16 @@ async fn shared_cooldowns_hold_across_processes() {
     let out = two.slash("spin").user(1).send().await;
     assert!(content(&out).contains("Slow down"), "{}", content(&out));
     assert_eq!(content(&two.slash("spin").user(2).send().await), "Spun");
-    // The entry is named after the command and expires with the cooldown.
-    let entry = store.kv().get("rda:cooldown:spin:u:1").await.unwrap();
+    // The entry is named after the command and its type, and expires
+    // with the cooldown.
+    let key = format!(
+        "rda:cooldown:spin/{}:u:1",
+        std::any::type_name_of_val(&spin)
+    );
+    let entry = store.kv().get(&key).await.unwrap();
     assert!(entry.is_some());
     clock.advance(mins(1)).await;
-    assert!(
-        store
-            .kv()
-            .get("rda:cooldown:spin:u:1")
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(store.kv().get(&key).await.unwrap().is_none());
     assert_eq!(content(&two.slash("spin").user(1).send().await), "Spun");
 
     // Without a store the cooldown still holds in the process.
@@ -1222,8 +1220,62 @@ async fn a_user_menu_keeps_its_own_shared_cooldown() {
     // The slash command's use does not count against the menu entry.
     let out = bot.user_menu("spin", 42).user(1).send().await;
     assert_eq!(out.reply().unwrap().content(), Some("Spun the member"));
-    let entry = store.kv().get("rda:cooldown:user/spin:u:1").await.unwrap();
+    let key = format!(
+        "rda:cooldown:user/spin/{}:u:1",
+        std::any::type_name_of_val(&spin_member)
+    );
+    let entry = store.kv().get(&key).await.unwrap();
     assert!(entry.is_some());
+}
+
+/// Claims the daily reward
+#[rda::command(name = "claim", cooldown = per_user(mins(60)).shared())]
+async fn daily_claim(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Claimed").await?;
+    Ok(())
+}
+
+/// Shows the daily reward
+#[rda::command(name = "info", cooldown = per_user(secs(5)).shared())]
+async fn daily_info(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Info").await?;
+    Ok(())
+}
+
+/// Daily rewards
+#[rda::group(name = "daily", subcommands(daily_claim, daily_info), cooldown = per_user(secs(1)).shared())]
+pub struct rewards;
+
+#[tokio::test(start_paused = true)]
+async fn a_group_and_its_subcommands_keep_their_own_shared_cooldowns() {
+    use std::sync::Arc;
+
+    use rda::store::Store;
+    use rda_base::time::{Wall, secs};
+    use rda_rt::test::TestClock;
+
+    let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+    let store = Store::memory(Arc::new(clock.clone()));
+    let bot = TestBot::new(|router| router.register(rewards).state(store.clone()));
+    let content = |out: &rda_test::bot::TestOutcome| {
+        out.reply()
+            .and_then(|reply| reply.content().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        content(&bot.subcommand("daily", &["claim"]).user(1).send().await),
+        "Claimed"
+    );
+    clock.advance(secs(2)).await;
+    // The hour-long cooldown of `claim` does not hold `info`, and the
+    // group's own one-second cooldown has passed.
+    assert_eq!(
+        content(&bot.subcommand("daily", &["info"]).user(1).send().await),
+        "Info"
+    );
+    clock.advance(secs(2)).await;
+    let out = bot.subcommand("daily", &["claim"]).user(1).send().await;
+    assert!(content(&out).contains("Slow down"), "{}", content(&out));
 }
 
 #[rda::command(user_menu = "weather")]

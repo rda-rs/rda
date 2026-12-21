@@ -5507,6 +5507,12 @@ All crates in the workspace share one version and one changelog.
 - Voice connections: sends time out after 5 seconds and closing after 2,
   so a stalled TCP stream no longer blocks heartbeats or keeps a left
   call's task alive. Messages over 4 MiB are refused.
+- Shared cooldowns declared on a group and on its subcommands no longer
+  share one count. They were all stored under the top-level command's
+  name, so a group's short cooldown refused its subcommands and one
+  subcommand's long cooldown held its siblings. An unnamed shared
+  command cooldown is now named after the command and its Rust type;
+  renaming or moving the command's function starts its counts afresh.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

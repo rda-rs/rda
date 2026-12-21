@@ -1277,7 +1277,11 @@ impl Ctx {
     /// [name](super::cooldown::Cooldown::named), or the command's name
     /// when it has none (`user/` or `message/` before the name of a
     /// context menu command, so it does not share the count of a slash
-    /// command with the same name). Without a store, or when the store
+    /// command with the same name). A cooldown declared on a command
+    /// (`#[command(cooldown = ..)]`) is also named after the command's
+    /// Rust type, so a group and its subcommands are counted apart; that
+    /// name changes when the command's function is renamed or moved to
+    /// another module, which starts its counts afresh. Without a store, or when the store
     /// fails, the use is counted in this process and a warning is logged.
     ///
     /// # Errors
@@ -1354,13 +1358,28 @@ impl Ctx {
 
     /// [`check_cooldown`](Self::check_cooldown) for the cooldown a command
     /// declared with the `cooldown` key; `id` names the command.
+    ///
+    /// An unnamed shared cooldown is named after the command and its type
+    /// (`type_name`), so a group and each of its subcommands keep counts
+    /// of their own even though they share the top-level command's name.
     pub(crate) async fn command_cooldown(
         &self,
         id: std::any::TypeId,
+        type_name: &'static str,
         make: impl FnOnce() -> super::cooldown::Cooldown,
     ) -> Result {
         let cooldowns = self.states().get::<super::cooldown::CommandCooldowns>()?;
-        let cooldown = cooldowns.get(id, make);
+        let cooldown = cooldowns.get(id, || {
+            let cooldown = make();
+            if cooldown.name().is_none()
+                && cooldown.cooldown_store() == super::cooldown::CooldownStore::Shared
+            {
+                let name = format!("{}/{type_name}", self.cooldown_name());
+                cooldown.named(name)
+            } else {
+                cooldown
+            }
+        });
         self.check_cooldown(&cooldown).await
     }
 

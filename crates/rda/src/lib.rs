@@ -1525,9 +1525,10 @@ pub mod __private {
     pub async fn command_cooldown(
         ctx: &Ctx,
         id: core::any::TypeId,
+        type_name: &'static str,
         make: impl FnOnce() -> Cooldown,
     ) -> Result {
-        ctx.command_cooldown(id, make).await
+        ctx.command_cooldown(id, type_name, make).await
     }
 
     /// Takes a slot of the concurrency limit command `id` declared.
