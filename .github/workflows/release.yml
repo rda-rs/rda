@@ -103,6 +103,7 @@ jobs:
       contents: write # the release tag and the draft GitHub release
       id-token: write # crates.io Trusted Publishing
       pull-requests: read
+      actions: write # starts the site build for the new tag
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,3 +122,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CARGO_REGISTRY_TOKEN: ${{ inputs.use-api-token && secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+      # A tag pushed with the workflow's token does not trigger other
+      # workflows, so the site would keep describing the new version as
+      # unreleased. Start its build explicitly; a manual dispatch is allowed.
+      - name: Rebuild the site
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
