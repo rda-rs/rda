@@ -21,9 +21,7 @@ name: Release
 # `use-api-token`, then delete the token and configure Trusted Publishing.
 # Full steps: docs/release-checklist.md.
 #
-# Third-party actions not used elsewhere in this repository
-# (release-plz/action, rust-lang/crates-io-auth-action) are referenced by
-# version tag; pin them to a full commit SHA before the first run.
+# Every action is pinned to a full commit SHA; the comment names its version.
 
 on:
   workflow_dispatch:
@@ -55,7 +53,7 @@ env:
 jobs:
   release-pr:
     name: Release pull request
-    if: inputs.mode == 'release-pr'
+    if: inputs.mode == 'release-pr' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
