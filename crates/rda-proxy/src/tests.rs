@@ -333,6 +333,36 @@ async fn the_brake_stops_all_but_interactions_near_the_invalid_limit() {
     assert_eq!(callback.status(), 204);
 }
 
+#[tokio::test]
+async fn a_cloudflare_ban_holds_all_but_interactions_until_it_ends() {
+    // A 429 from Cloudflare's edge: no rate limit headers, a `cf-ray` and
+    // no `via` from Discord's servers.
+    let discord = Discord::new(|request, _| {
+        Ok(if request.uri().path().contains("interactions") {
+            (204, Vec::new(), Duration::ZERO)
+        } else {
+            (
+                429,
+                vec![("retry-after", "600"), ("cf-ray", "8f0e1d2c3b4a5968-FRA")],
+                Duration::ZERO,
+            )
+        })
+    });
+    let proxy = proxy(&discord, 10_000);
+    let banned = send(&proxy, request("GET", "/api/v10/guilds/1")).await;
+    assert_eq!(banned.status(), 429);
+    let held = send(&proxy, request("GET", "/api/v10/channels/9")).await;
+    assert_eq!(refusal(&held), Some("ratelimited"));
+    assert_eq!(discord.seen().len(), 1, "the held request never left");
+    let callback = send(
+        &proxy,
+        request("POST", "/api/v10/interactions/5/interaction-token/callback"),
+    )
+    .await;
+    assert_eq!(callback.status(), 204);
+    assert_eq!(discord.seen().len(), 2);
+}
+
 /// A shared counter in memory that starts near the limit.
 struct Shared(Mutex<u32>);
 

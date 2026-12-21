@@ -5567,6 +5567,9 @@ All crates in the workspace share one version and one changelog.
 - A file that contains every multipart boundary the client can choose
   from (there are now eight) fails with an error that says so, instead
   of "the message body cannot carry files".
+- `rda-proxy` remembers a Cloudflare ban: until it ends, requests other
+  than interaction responses are refused with `x-rda-proxy: ratelimited`
+  and the time left, instead of being sent on and prolonging the ban.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

@@ -11,7 +11,7 @@ use bytes::Bytes;
 use http::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, PROXY_AUTHORIZATION, RETRY_AFTER};
 use http::{Request, Response, StatusCode};
 use rda_base::rt::{Runtime, TaskHandle};
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Mono};
 use rda_base::trace::{TRACEPARENT, TraceContext};
 use rda_http::client::Priority;
 use rda_http::proxy::{
@@ -77,6 +77,10 @@ pub(crate) struct Proxy {
     clock: Arc<dyn Clock>,
     /// Invalid requests from this IP address (per IP, not per bot).
     invalid: Mutex<InvalidRequests>,
+    /// Until when Cloudflare blocks this IP address after a ban: requests
+    /// other than interaction responses are refused here meanwhile, as
+    /// sending them would only prolong the block.
+    banned_until: Mutex<Option<Mono>>,
     /// The count across processes, when a shared counter is configured.
     shared: Option<Arc<dyn SharedCounters>>,
     shared_total: AtomicU32,
@@ -138,6 +142,7 @@ impl Proxy {
             transport,
             clock,
             invalid: Mutex::new(InvalidRequests::new(invalid_request_limit)),
+            banned_until: Mutex::new(None),
             shared: None,
             shared_total: AtomicU32::new(0),
             global_limit,
@@ -344,10 +349,18 @@ impl Proxy {
                 self.record_invalid().await;
             }
             match too_many.kind {
-                TooManyKind::Cloudflare => tracing::error!(
-                    retry_after = ?too_many.retry_after,
-                    "Cloudflare refused the request: too many invalid requests from this IP"
-                ),
+                TooManyKind::Cloudflare => {
+                    tracing::error!(
+                        retry_after = ?too_many.retry_after,
+                        "Cloudflare refused the request: too many invalid requests from this IP"
+                    );
+                    let until = self.clock.mono().saturating_add(too_many.retry_after);
+                    let mut banned = self
+                        .banned_until
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    *banned = Some(banned.map_or(until, |at| at.max(until)));
+                }
                 TooManyKind::Shared => tracing::debug!("hit a shared rate limit"),
                 kind => tracing::warn!(?kind, "hit a rate limit the limiter did not predict"),
             }
@@ -405,6 +418,17 @@ impl Proxy {
     /// Refuses non-interaction requests near the invalid request limit:
     /// bulk work from 80 %, everything but interactions from 95 %.
     fn brake(&self, interaction: bool, priority: Priority) -> Result<(), Refusal> {
+        if !interaction {
+            let now = self.clock.mono();
+            let banned = *self
+                .banned_until
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(until) = banned.filter(|until| now < *until) {
+                return Err(Refusal::new(ProxyRefusal::RateLimited)
+                    .retry_after(until.saturating_duration_since(now)));
+            }
+        }
         let (count, limit) = {
             let mut invalid = self.invalid.lock().unwrap_or_else(PoisonError::into_inner);
             (invalid.count(self.clock.mono()), invalid.limit())
