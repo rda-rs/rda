@@ -312,6 +312,9 @@ fn decode(text: &str) -> String {
         let escaped = (byte == b'%')
             .then(|| bytes.get(index + 1..index + 3))
             .flatten()
+            // Two hex digits exactly: `from_str_radix` alone would also
+            // take a sign (`%+1`).
+            .filter(|hex| hex.iter().all(u8::is_ascii_hexdigit))
             .and_then(|hex| std::str::from_utf8(hex).ok())
             .and_then(|hex| u8::from_str_radix(hex, 16).ok());
         match (byte, escaped) {
@@ -356,6 +359,7 @@ mod tests {
         assert_eq!(decode("%E2%9C%93"), "\u{2713}");
         assert_eq!(decode("100%"), "100%");
         assert_eq!(decode("%zz"), "%zz");
+        assert_eq!(decode("%+1"), "% 1", "a sign is not a hex digit");
     }
 
     #[test]
