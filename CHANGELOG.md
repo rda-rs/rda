@@ -5491,6 +5491,10 @@ All crates in the workspace share one version and one changelog.
 - A global 429 on a webhook or OAuth2 bearer route no longer holds the
   bot's own requests: those routes are limited separately from the
   bot token, so only the route that got the 429 waits.
+- A request whose string path parameter is empty (an emoji name, a
+  webhook or interaction token) now fails with `HttpError::InvalidBody`
+  before it is sent, instead of reaching another endpoint than meant:
+  an empty emoji turned `/reactions/{emoji}` into `/reactions/`.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

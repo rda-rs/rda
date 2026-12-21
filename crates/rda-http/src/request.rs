@@ -152,13 +152,19 @@ impl<'a, T> Request<'a, T> {
     /// # Ok(()) }
     /// ```
     pub fn new(http: &'a Http, route: Route) -> Self {
+        let invalid = empty_segment(route.path()).then(|| {
+            format!(
+                "a path parameter of `{}` is empty; pass the ID, name or token it stands for",
+                route.key().template
+            )
+        });
         Self {
             http,
             route,
             query: String::new(),
             body: None,
             headers: ExtraHeaders::default(),
-            invalid: None,
+            invalid,
             refused: None,
             priority: None,
             max_wait: None,
@@ -549,6 +555,14 @@ pub(crate) fn encode(out: &mut String, text: &str) {
     }
 }
 
+/// Whether `path` has an empty segment (`//`, or a `/` at the end), which
+/// only an empty string parameter produces: no route ends in `/`. Sent, it
+/// would reach another endpoint than meant (`/reactions/` instead of
+/// `/reactions/{emoji}`) or a webhook route without its token.
+fn empty_segment(path: &str) -> bool {
+    path.contains("//") || (path.len() > 1 && path.ends_with('/'))
+}
+
 /// A percent-encoded path segment, used by generated endpoint methods.
 ///
 /// `.` and `..` are encoded too, so a value can never step out of its place in
@@ -565,6 +579,18 @@ pub(crate) fn segment(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_path_parameters_are_detected() {
+        assert!(empty_segment("/channels/1/messages/2/reactions/"));
+        assert!(empty_segment("/channels/1/messages/2/reactions//3"));
+        assert!(empty_segment("/webhooks/1/"));
+        assert!(!empty_segment(
+            "/channels/1/messages/2/reactions/%F0%9F%91%8D"
+        ));
+        assert!(!empty_segment("/users/@me"));
+        assert!(!empty_segment("/"));
+    }
 
     #[test]
     fn segments_are_percent_encoded() {
