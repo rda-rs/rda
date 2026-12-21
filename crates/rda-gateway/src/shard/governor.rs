@@ -276,7 +276,11 @@ impl Governor {
             Failure::InvalidSession { resumable: true } => resume_or_identify,
             Failure::InvalidSession { resumable: false } => {
                 // discord: discord-api-docs developers/events/gateway.mdx,
-                // "Invalid Session": wait a random 1-5 seconds, then identify.
+                // "Resuming": on Invalid Session with `d: false`, disconnect
+                // and identify on a new connection. The docs name no wait
+                // (older versions asked for a random 1-5 seconds); the
+                // random 1-5 seconds stay, so shards whose sessions ended
+                // together do not identify at the same moment.
                 let delay = Duration::from_secs(1) + Duration::from_secs(4).mul_f64(jitter);
                 return self.escalated(CloseAction::Identify, repeats, delay);
             }

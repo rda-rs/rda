@@ -24,8 +24,13 @@ pub enum Beat {
 /// rest every interval after the previous one was sent. Any frame received
 /// counts as proof that the connection is alive: on a slow link the
 /// heartbeat ACK can queue behind large payloads, so a missing ACK alone only
-/// counts as late. A heartbeat Discord asks for (opcode 1) is sent at once
-/// and does not affect zombie detection.
+/// counts as late. Discord's docs call a connection without an ACK since
+/// the last heartbeat a zombie; this is deliberately more lenient, as a
+/// connection still delivering events is not dead, and a truly silent
+/// one is still closed one interval later. A heartbeat Discord asks for
+/// (opcode 1) is sent at once and does not affect zombie detection.
+// discord: developers/events/gateway.mdx, "Sending Heartbeats": no
+// Heartbeat ACK between heartbeats means a failed or zombied connection.
 #[derive(Clone, Debug)]
 pub struct Heartbeat {
     interval: Duration,
