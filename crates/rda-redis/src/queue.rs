@@ -50,6 +50,10 @@ use crate::{RedisStore, corrupt, millis, reply, script, unavailable};
 /// How many jobs one script of [`QueueStore::stats`] looks at.
 const STATS_PAGE: usize = 1000;
 
+/// How many dead jobs one script of [`QueueStore::purge_dead`] deletes, so
+/// a long dead set does not block Redis for the whole purge.
+const PURGE_PAGE: usize = 1000;
+
 /// Helpers shared by the queue scripts. `KEYS[1]` is the queue base.
 const COMMON: &str = r"
 local b = KEYS[1]
@@ -205,6 +209,11 @@ if ARGV[4] ~= '' then
 end
 local id = ARGV[8]
 if redis.call('EXISTS', job(id)) == 1 or redis.call('EXISTS', b .. ':dead:' .. id) == 1 then
+  -- The same script sent again (a cluster client resends a command whose
+  -- reply was lost) finds the job it created: the ID is fresh from the
+  -- counter for each enqueue, so a job with it and this payload is ours.
+  local h = redis.call('HMGET', job(id), 'd', 'p')
+  if h[1] == ARGV[2] and h[2] == ARGV[5] then return {1, tonumber(id)} end
   return redis.error_reply('the job ID counter is behind the queue')
 end
 local run = ARGV[3]
@@ -536,8 +545,9 @@ redis.call('PUBLISH', ARGV[4], ARGV[5])
 return {1, tonumber(id)}
 ";
 
-/// `ARGV[2]` 'id' with `[3]` an ID, or 'before' with `[3]` a time.
-/// Deletes those dead jobs and returns how many there were.
+/// `ARGV[2]` 'id' with `[3]` an ID, or 'before' with `[3]` a time and
+/// `[4]` the most to delete. Deletes those dead jobs and returns how many
+/// there were.
 static DELETE_DEAD: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
@@ -545,7 +555,7 @@ local ids
 if ARGV[2] == 'id' then
   ids = redis.call('ZRANGEBYSCORE', b .. ':dead', ARGV[3], ARGV[3])
 else
-  ids = redis.call('ZRANGEBYSCORE', b .. ':died', '-inf', '(' .. ARGV[3])
+  ids = redis.call('ZRANGEBYSCORE', b .. ':died', '-inf', '(' .. ARGV[3], 'LIMIT', 0, ARGV[4])
 end
 for _, id in ipairs(ids) do
   local n = tonumber(id)
@@ -1049,10 +1059,24 @@ impl QueueStore for RedisStore {
         queue: &'a str,
         before: Wall,
     ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        // Deletes in pages of `PURGE_PAGE` jobs, one script each, so a
+        // dead set of a million jobs does not stall every client of the
+        // server (leases, rate limits, the broker) for seconds.
         Box::pin(async move {
-            let args = vec![b"before".to_vec(), arg(before.as_unix_millis())];
-            let purged = self.run(&DELETE_DEAD, queue, args).await?;
-            number(&purged, "purge_dead")
+            let mut total = 0;
+            loop {
+                let args = vec![
+                    b"before".to_vec(),
+                    arg(before.as_unix_millis()),
+                    limit(PURGE_PAGE),
+                ];
+                let purged: u64 =
+                    number(&self.run(&DELETE_DEAD, queue, args).await?, "purge_dead")?;
+                total += purged;
+                if purged < PURGE_PAGE as u64 {
+                    return Ok(total);
+                }
+            }
         })
     }
 

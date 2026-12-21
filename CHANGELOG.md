@@ -5519,6 +5519,13 @@ All crates in the workspace share one version and one changelog.
   now show the length instead of the bytes) and `InteractionTarget`
   print `<redacted>` in their place. Recordings also replace the token
   in webhook URLs.
+- Redis store: purging dead jobs deletes them in pages of 1,000 instead
+  of one script over the whole dead set, which could block the server
+  (and every lease, rate limit and broker read on it) for seconds. A
+  key-value entry or lease with a very long TTL (`Duration::MAX`) no
+  longer reads back as corrupt. On Redis Cluster, an enqueue the client
+  sent again after a lost reply reports its job created instead of an
+  error.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

@@ -300,6 +300,62 @@ async fn stats_count_queues_longer_than_one_page() {
 }
 
 #[tokio::test]
+async fn a_ttl_of_any_length_reads_back() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("long-ttl");
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    store
+        .put(
+            "k",
+            b"v".to_vec(),
+            Some(std::time::Duration::MAX),
+            Expect::Any,
+        )
+        .await
+        .unwrap();
+    let entry = store.get("k").await.unwrap().unwrap();
+    assert_eq!(entry.value, b"v");
+    let lease = LeaseStore::acquire(&store, "l", "a", std::time::Duration::MAX)
+        .await
+        .unwrap()
+        .unwrap();
+    LeaseStore::release(&store, &lease).await.unwrap();
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test]
+async fn purging_a_long_dead_set_deletes_every_job() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("purge");
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    for _ in 0..2500 {
+        store.enqueue("q", NewJob::new(vec![1])).await.unwrap();
+    }
+    loop {
+        let jobs = store.claim("q", "w", 500, secs(10)).await.unwrap();
+        if jobs.is_empty() {
+            break;
+        }
+        for job in jobs {
+            store.bury(&job, "gave_up", None).await.unwrap();
+        }
+    }
+    let later = Kv::now(&store).await.unwrap().saturating_add(secs(1));
+    assert_eq!(store.purge_dead("q", later).await.unwrap(), 2500);
+    let stats = store.stats("q", later).await.unwrap();
+    assert_eq!(stats.dead, 0);
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test]
 async fn uses_the_server_time() {
     let Some(url) = url() else { return };
     let prefix = prefix("server-time");

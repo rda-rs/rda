@@ -798,7 +798,7 @@ mod tests {
         assert_eq!(claims.registry().await.unwrap(), Some(registry));
         // An empty registry replaces it and still says "nothing".
         claims
-            .publish_registry(&DeferRegistry::new(), Duration::from_millis(50))
+            .publish_registry(&DeferRegistry::new(), Duration::from_secs(60))
             .await
             .unwrap();
         assert_eq!(claims.registry().await.unwrap(), Some(DeferRegistry::new()));

@@ -107,6 +107,13 @@
 //!   than on one server.
 //! - Scripts take the time from the node that runs them, so the nodes'
 //!   clocks should agree (NTP), as with the processes of one server.
+//! - The cluster client sends a command again when the connection drops
+//!   before its reply arrives, so a command may run twice. An enqueue
+//!   recognises its own job and reports it created; a claim run twice
+//!   leaves the first batch claimed until its visibility timeout runs
+//!   out, and a completion or release run twice reports the claim as
+//!   lost although the job was settled. Jobs are delivered at least once
+//!   in any case: keep handlers idempotent.
 //! - Only database 0 exists on a cluster; a `redis+cluster://` URL that
 //!   names another database fails to connect.
 //! - The account also needs `CLUSTER SLOTS`, from which the store learns
@@ -613,6 +620,19 @@ fn corrupt(what: &str) -> StoreError {
 /// The milliseconds of a duration, for script arguments.
 fn millis(duration: Duration) -> i64 {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// The longest TTL given to a key-value or lease script: about a hundred
+/// years. Those scripts add the TTL to the server time as a Lua number,
+/// which is exact and printed as a whole number only below 10^14; a
+/// longer TTL (`Duration::MAX`) would store an expiry like
+/// `9.2233720368548e+18` that no later read can parse.
+const MAX_SCRIPT_TTL: i64 = 100 * 365 * 24 * 60 * 60 * 1000;
+
+/// `duration` in whole milliseconds for a key-value or lease script: at
+/// least 1, at most [`MAX_SCRIPT_TTL`].
+fn script_ttl(duration: Duration) -> i64 {
+    millis(duration).clamp(1, MAX_SCRIPT_TTL)
 }
 
 /// Reads script replies.

@@ -9,7 +9,7 @@ use rda_base::time::Wall;
 use rda_store::{Expect, Kv, KvEntry, StoreError};
 use redis::{Script, Value};
 
-use crate::{RedisStore, SLACK, corrupt, millis, reply, script, unavailable};
+use crate::{RedisStore, SLACK, corrupt, millis, reply, script, script_ttl, unavailable};
 
 /// `KEYS[1]` entry. Returns nil, or `{value, version, expiry or ''}`.
 static GET: LazyLock<Script> = LazyLock::new(|| {
@@ -139,7 +139,7 @@ impl Kv for RedisStore {
         Box::pin(async move {
             let (kind, version) = expect_args(expect);
             let ttl = ttl
-                .map(|ttl| millis(ttl).max(1).to_string())
+                .map(|ttl| script_ttl(ttl).to_string())
                 .unwrap_or_default();
             let written: i64 = PUT
                 .key(self.kv_key(key))

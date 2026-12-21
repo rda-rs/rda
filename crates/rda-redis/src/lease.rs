@@ -10,7 +10,7 @@ use rda_base::time::Wall;
 use rda_store::{Lease, LeaseStore, StoreError};
 use redis::{Script, Value};
 
-use crate::{RedisStore, SLACK, corrupt, millis, reply, script, unavailable};
+use crate::{RedisStore, SLACK, corrupt, millis, reply, script, script_ttl, unavailable};
 
 /// `KEYS[1]` lease, `KEYS[2]` fence counter; `ARGV[2]` owner, `ARGV[3]`
 /// TTL in ms, `ARGV[4]` slack in ms. Returns nil when another owner holds
@@ -114,7 +114,7 @@ impl LeaseStore for RedisStore {
                 .key(self.fence_key(key))
                 .arg(self.now_arg())
                 .arg(owner)
-                .arg(millis(ttl).max(1))
+                .arg(script_ttl(ttl))
                 .arg(millis(SLACK))
                 .invoke_async(&mut self.connection())
                 .await
@@ -137,7 +137,7 @@ impl LeaseStore for RedisStore {
                 .arg(self.now_arg())
                 .arg(&*lease.owner)
                 .arg(lease.fence)
-                .arg(millis(ttl).max(1))
+                .arg(script_ttl(ttl))
                 .arg(millis(SLACK))
                 .invoke_async(&mut self.connection())
                 .await
