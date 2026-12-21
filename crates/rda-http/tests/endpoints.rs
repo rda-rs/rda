@@ -318,3 +318,14 @@ async fn the_warning_level_refuses_bulk_requests_first() {
     assert_eq!(realtime.code(), Some(50001), "realtime requests still go");
     assert_eq!(transport.seen.lock().unwrap().len(), 17);
 }
+
+#[test]
+fn request_bodies_with_credentials_leave_them_out_of_debug() {
+    let body = rda_http::api::BotAddGuildMemberRequest::new("user-access-token").nick("Moderator");
+    let printed = format!("{body:?}");
+    assert!(!printed.contains("user-access-token"), "{printed}");
+    assert!(
+        printed.contains("<redacted>") && printed.contains("Moderator"),
+        "{printed}"
+    );
+}

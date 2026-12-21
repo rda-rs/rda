@@ -167,11 +167,19 @@ impl serde_core::Serialize for ActionRowComponentForModalRequest {
     }
 }
 ///The `add_group_dm_user` request body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[must_use]
 pub struct AddGroupDmUserRequest {
     access_token: Option<rda_model::str::Str>,
     nick: Option<rda_model::str::Str>,
+}
+impl core::fmt::Debug for AddGroupDmUserRequest {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("AddGroupDmUserRequest")
+            .field("access_token", &format_args!("<redacted>"))
+            .field("nick", &self.nick)
+            .finish()
+    }
 }
 impl AddGroupDmUserRequest {
     /// An empty body; set fields with the setters.
@@ -3267,7 +3275,7 @@ impl serde_core::Serialize for BotAccountPatchRequest {
     }
 }
 ///The `BotAddGuildMemberRequest` request body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[must_use]
 pub struct BotAddGuildMemberRequest {
     access_token: rda_model::str::Str,
@@ -3276,6 +3284,18 @@ pub struct BotAddGuildMemberRequest {
     mute: Option<bool>,
     nick: Option<rda_model::str::Str>,
     roles: Option<Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
+}
+impl core::fmt::Debug for BotAddGuildMemberRequest {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("BotAddGuildMemberRequest")
+            .field("access_token", &format_args!("<redacted>"))
+            .field("deaf", &self.deaf)
+            .field("flags", &self.flags)
+            .field("mute", &self.mute)
+            .field("nick", &self.nick)
+            .field("roles", &self.roles)
+            .finish()
+    }
 }
 impl BotAddGuildMemberRequest {
     /// A body with the required fields; set the others with the setters.
@@ -5475,7 +5495,7 @@ impl serde_core::Serialize for CreateMessageInteractionCallbackRequest {
     }
 }
 ///The `create_or_join_lobby` request body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[must_use]
 pub struct CreateOrJoinLobbyRequest {
     flags: Option<i64>,
@@ -5488,6 +5508,18 @@ pub struct CreateOrJoinLobbyRequest {
     >,
     name: Option<rda_model::str::Str>,
     secret: rda_model::str::Str,
+}
+impl core::fmt::Debug for CreateOrJoinLobbyRequest {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("CreateOrJoinLobbyRequest")
+            .field("flags", &self.flags)
+            .field("idle_timeout_seconds", &self.idle_timeout_seconds)
+            .field("lobby_metadata", &self.lobby_metadata)
+            .field("member_metadata", &self.member_metadata)
+            .field("name", &self.name)
+            .field("secret", &format_args!("<redacted>"))
+            .finish()
+    }
 }
 impl CreateOrJoinLobbyRequest {
     /// A body with the required fields; set the others with the setters.
@@ -5643,7 +5675,7 @@ impl serde_core::Serialize for CreateOrUpdateThreadTagRequest {
     }
 }
 ///The `CreatePrivateChannelRequest` request body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[must_use]
 pub struct CreatePrivateChannelRequest {
     access_tokens: Option<Vec<rda_model::str::Str>>,
@@ -5651,6 +5683,15 @@ pub struct CreatePrivateChannelRequest {
         std::collections::BTreeMap<rda_model::str::Str, Option<rda_model::str::Str>>,
     >,
     recipient_id: Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
+}
+impl core::fmt::Debug for CreatePrivateChannelRequest {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("CreatePrivateChannelRequest")
+            .field("access_tokens", &format_args!("<redacted>"))
+            .field("nicks", &self.nicks)
+            .field("recipient_id", &self.recipient_id)
+            .finish()
+    }
 }
 impl CreatePrivateChannelRequest {
     /// An empty body; set fields with the setters.
@@ -11858,13 +11899,23 @@ impl serde_core::Serialize for OnboardingPromptOptionRequest {
     }
 }
 ///The `partner_sdk_token` request body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[must_use]
 pub struct PartnerSdkTokenRequest {
     client_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
     client_secret: Option<rda_model::str::Str>,
     external_auth_token: rda_model::str::Str,
     external_auth_type: rda_model::application::ApplicationIdentityProviderAuthType,
+}
+impl core::fmt::Debug for PartnerSdkTokenRequest {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PartnerSdkTokenRequest")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &format_args!("<redacted>"))
+            .field("external_auth_token", &format_args!("<redacted>"))
+            .field("external_auth_type", &self.external_auth_type)
+            .finish()
+    }
 }
 impl PartnerSdkTokenRequest {
     /// A body with the required fields; set the others with the setters.
@@ -11917,13 +11968,23 @@ impl serde_core::Serialize for PartnerSdkTokenRequest {
     }
 }
 ///The `partner_sdk_unmerge_provisional_account` request body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[must_use]
 pub struct PartnerSdkUnmergeProvisionalAccountRequest {
     client_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
     client_secret: Option<rda_model::str::Str>,
     external_auth_token: rda_model::str::Str,
     external_auth_type: rda_model::application::ApplicationIdentityProviderAuthType,
+}
+impl core::fmt::Debug for PartnerSdkUnmergeProvisionalAccountRequest {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PartnerSdkUnmergeProvisionalAccountRequest")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &format_args!("<redacted>"))
+            .field("external_auth_token", &format_args!("<redacted>"))
+            .field("external_auth_type", &self.external_auth_type)
+            .finish()
+    }
 }
 impl PartnerSdkUnmergeProvisionalAccountRequest {
     /// A body with the required fields; set the others with the setters.

@@ -392,6 +392,9 @@ fn emit_one(
     let mut notes = Vec::new();
     let http = quote! { http };
     let mut idents = BTreeSet::new();
+    // The `Debug` output, field by field, with credentials left out.
+    let mut debug_fields = Vec::new();
+    let mut has_secret = false;
     for (json, schema) in &def.properties {
         let schema = deref_aliases(schema, spec, 0);
         let ctx = Context {
@@ -408,6 +411,12 @@ fn emit_one(
             return Err(format!("{}: two fields map to `{rust}`", def.source));
         }
         let field = format_ident!("{rust}");
+        if is_secret_field(json) {
+            has_secret = true;
+            debug_fields.push(quote! { .field(#rust, &format_args!("<redacted>")) });
+        } else {
+            debug_fields.push(quote! { .field(#rust, &self.#field) });
+        }
         let inner = http_tokens(&ty);
         let item = format!("{}.{json}", def.source);
         let Some(text) = overrides.field_doc.get(&item).map(|text| text.trim()) else {
@@ -532,13 +541,35 @@ fn emit_one(
             }
         }
     });
+    // A body carrying a credential (an OAuth2 access token, a client
+    // secret) gets a `Debug` that leaves it out, so logging a request
+    // never logs the credential.
+    let (derives, debug_impl) = if has_secret {
+        let label = name.to_string();
+        (
+            quote! { #[derive(Clone, PartialEq)] },
+            quote! {
+                impl core::fmt::Debug for #name {
+                    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                        f.debug_struct(#label)
+                            #( #debug_fields )*
+                            .finish()
+                    }
+                }
+            },
+        )
+    } else {
+        (quote! { #[derive(Clone, Debug, PartialEq)] }, quote! {})
+    };
     Ok(quote! {
         #[doc = #summary]
-        #[derive(Clone, Debug, PartialEq)]
+        #derives
         #[must_use]
         pub struct #name {
             #( #fields )*
         }
+
+        #debug_impl
 
         impl #name {
             #new_doc
@@ -577,6 +608,15 @@ fn argument_doc(rust: &str, text: &str) -> String {
         item.push_str(line);
     }
     item
+}
+
+/// Whether a request body field holds a credential, by its JSON name:
+/// `token`, `*_token`, `*_tokens` or anything with `secret` in it.
+fn is_secret_field(json: &str) -> bool {
+    json == "token"
+        || json.ends_with("_token")
+        || json.ends_with("_tokens")
+        || json.contains("secret")
 }
 
 /// The properties of an operation's inline JSON body, or of one entry when

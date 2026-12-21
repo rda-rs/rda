@@ -235,13 +235,15 @@ impl Token {
             };
             let variable = (*name).to_owned();
             let text = if name.ends_with("_FILE") {
+                // The variable holds a path, not the token.
                 read(value.trim()).map_err(|error| TokenFromEnvError {
                     problem: Problem::File(variable.clone(), error.to_string()),
                 })?
             } else {
                 value
             };
-            return Self::new(&text).map_err(|error| TokenFromEnvError {
+            // Moved in, so `new` wipes the only copy of the token text.
+            return Self::new(text).map_err(|error| TokenFromEnvError {
                 problem: Problem::Invalid(variable, error),
             });
         }

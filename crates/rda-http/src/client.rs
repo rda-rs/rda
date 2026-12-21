@@ -105,13 +105,25 @@ struct Guard {
 }
 
 /// A request body with its content type.
-#[derive(Clone, Debug)]
+///
+/// Its `Debug` output shows the content type and the length, not the
+/// bytes, which may hold credentials (an OAuth2 token request's form).
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct Body {
     /// The bytes sent.
     pub bytes: Bytes,
     /// The `Content-Type` header value.
     pub content_type: &'static str,
+}
+
+impl fmt::Debug for Body {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Body")
+            .field("content_type", &self.content_type)
+            .field("len", &self.bytes.len())
+            .finish()
+    }
 }
 
 /// How urgent a request is, which decides who goes first when requests
@@ -242,7 +254,10 @@ impl Body {
 }
 
 /// A successful response, parsed only when asked.
-#[derive(Clone, Debug)]
+///
+/// Its `Debug` output shows the status, the headers and the body's length,
+/// not the body, which may hold credentials (a token or a webhook URL).
+#[derive(Clone)]
 pub struct RawResponse {
     status: u16,
     headers: http::HeaderMap,
@@ -250,6 +265,17 @@ pub struct RawResponse {
     rate_limit: RateLimitStats,
     /// The client's metrics sink, for what parsing the body tolerated.
     metrics: Option<Arc<dyn MetricsSink>>,
+}
+
+impl fmt::Debug for RawResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RawResponse")
+            .field("status", &self.status)
+            .field("headers", &self.headers)
+            .field("body_len", &self.body.len())
+            .field("rate_limit", &self.rate_limit)
+            .finish_non_exhaustive()
+    }
 }
 
 impl RawResponse {

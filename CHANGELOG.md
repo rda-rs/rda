@@ -5513,6 +5513,12 @@ All crates in the workspace share one version and one changelog.
   subcommand's long cooldown held its siblings. An unnamed shared
   command cooldown is now named after the command and its Rust type;
   renaming or moving the command's function starts its counts afresh.
+- Credentials stay out of `Debug` output: request bodies with an OAuth2
+  access token or a client secret (`BotAddGuildMemberRequest`,
+  `PartnerSdkTokenRequest` and others), `Body` and `RawResponse` (which
+  now show the length instead of the bytes) and `InteractionTarget`
+  print `<redacted>` in their place. Recordings also replace the token
+  in webhook URLs.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

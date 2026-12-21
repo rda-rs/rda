@@ -201,7 +201,10 @@ impl std::error::Error for ResponseError {
 }
 
 /// The identity of the interaction a [`Responder`] answers.
-#[derive(Clone, Debug)]
+///
+/// Its `Debug` output leaves the token out: the token lets anyone answer
+/// the interaction for 15 minutes.
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct InteractionTarget {
     /// The interaction's ID.
@@ -222,6 +225,20 @@ pub struct InteractionTarget {
     /// that is unknown. The automatic defer comes that much earlier (see
     /// [`auto_defer_after`]).
     pub age_at_receipt: Option<Duration>,
+}
+
+impl std::fmt::Debug for InteractionTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InteractionTarget")
+            .field("id", &self.id)
+            .field("application_id", &self.application_id)
+            .field("token", &format_args!("<redacted>"))
+            .field("kind", &self.kind)
+            .field("source_message", &self.source_message)
+            .field("received_at", &self.received_at)
+            .field("age_at_receipt", &self.age_at_receipt)
+            .finish()
+    }
 }
 
 impl InteractionTarget {

@@ -252,12 +252,40 @@ fn scrub(text: &str) -> Option<String> {
         if is_token(word) || is_email(word) || is_ipv4(word) || is_phone(word) {
             out.push_str(REDACTED);
             changed = true;
+        } else if let Some(url) = strip_webhook_token(word) {
+            out.push_str(&url);
+            changed = true;
         } else {
             out.push_str(word);
         }
         rest = &rest[end..];
     }
     changed.then_some(out)
+}
+
+/// `word` with the token of a webhook URL (`.../webhooks/{id}/{token}`)
+/// replaced; `None` when it holds no webhook token. A webhook object's
+/// `url` carries the token, which lets anyone post through the webhook.
+fn strip_webhook_token(word: &str) -> Option<String> {
+    let marker = "/webhooks/";
+    let at = word.find(marker)? + marker.len();
+    let rest = &word[at..];
+    let id_end = rest.find('/')?;
+    if id_end == 0 || !rest[..id_end].bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let token_start = at + id_end + 1;
+    let token_len = word[token_start..]
+        .find(['/', '?', '#'])
+        .unwrap_or(word.len() - token_start);
+    if token_len == 0 {
+        return None;
+    }
+    Some(format!(
+        "{}{REDACTED}{}",
+        &word[..token_start],
+        &word[token_start + token_len..]
+    ))
 }
 
 fn is_separator(c: char) -> bool {
@@ -366,6 +394,20 @@ mod tests {
         assert_eq!(value["d"]["client_secret"], REDACTED);
         assert_eq!(value["d"]["topic"], "mine: redacted");
         assert!(!value.to_string().contains("GaBcDe"));
+    }
+
+    #[test]
+    fn webhook_urls_lose_their_token() {
+        let value = redacted(json!({
+            "webhook": {"url": "https://discord.com/api/webhooks/123/abc-DEF_token?wait=true"},
+        }));
+        let url = value["webhook"]["url"].as_str().unwrap();
+        assert!(!url.contains("abc-DEF_token"), "{url}");
+        assert!(url.ends_with("/redacted?wait=true"), "{url}");
+        assert_eq!(
+            strip_webhook_token("https://discord.com/api/webhooks/123"),
+            None
+        );
     }
 
     #[test]
