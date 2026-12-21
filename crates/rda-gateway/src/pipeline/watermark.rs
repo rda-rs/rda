@@ -374,11 +374,19 @@ impl Watermark {
         let capacity = self.ring.len() as u64;
         while seq - self.done > capacity {
             let next = self.done + 1;
-            let missing = self
+            let gap = self
                 .gaps
                 .front()
-                .is_some_and(|gap| gap.first <= next && next <= gap.last);
-            if !missing {
+                .copied()
+                .filter(|gap| gap.first <= next && next <= gap.last);
+            if let Some(gap) = gap {
+                // A gap has no events: step over it at once, not one number
+                // at a time, so a sequence number that jumps far ahead
+                // costs no more than a small one.
+                let to = gap.last.min(seq - capacity);
+                self.abandoned += to - self.done;
+                self.done = to;
+            } else {
                 if let Ring::Slots { horizon, .. } = &*self.ring {
                     // Raised before the slot is read; see `SeqToken::drop`.
                     horizon.fetch_max(encode(self.epoch, next), Ordering::SeqCst);
@@ -386,12 +394,12 @@ impl Watermark {
                 if !self.is_complete(next) {
                     self.stuck.insert(next);
                 }
+                self.done = next;
+                self.abandoned += 1;
             }
-            self.done = next;
             while self.gaps.front().is_some_and(|gap| gap.last <= self.done) {
                 self.gaps.pop_front();
             }
-            self.abandoned += 1;
             self.advance(now);
         }
         Some(SeqToken {
@@ -464,6 +472,19 @@ mod tests {
 
     fn at(ms: u64) -> Mono {
         Mono::from_nanos(ms * 1_000_000)
+    }
+
+    #[test]
+    fn a_far_jump_in_the_sequence_is_stepped_over_at_once() {
+        let mut watermark = Watermark::new(64);
+        let one = watermark.issue(1, at(0)).unwrap();
+        // One iteration per skipped number would take minutes here.
+        let far = watermark.issue(100_000_000_000, at(0)).unwrap();
+        assert_eq!(watermark.issued(), 100_000_000_000);
+        assert_eq!(watermark.watermark(), 0, "event 1 is still unfinished");
+        drop(one);
+        drop(far);
+        assert_eq!(watermark.advance(at(1)), 100_000_000_000);
     }
 
     #[test]

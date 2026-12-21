@@ -5495,6 +5495,10 @@ All crates in the workspace share one version and one changelog.
   webhook or interaction token) now fails with `HttpError::InvalidBody`
   before it is sent, instead of reaching another endpoint than meant:
   an empty emoji turned `/reactions/{emoji}` into `/reactions/`.
+- A dispatch whose sequence number jumps far ahead no longer stalls the
+  shard: the event tracker stepped over the skipped numbers one at a
+  time, so a jump of billions kept the task busy long enough to miss
+  heartbeats. A gap is now passed in one step.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.
