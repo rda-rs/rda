@@ -26,5 +26,20 @@
     <a class="button" href="/guide/">Read the guide</a>
   </div>
 </main>
+<script>
+// Addresses that no longer exist but have a better page than this one:
+// an unknown error code goes to the error index of its guide, a page of a
+// release line that is not built goes to the same page of the latest guide.
+(function () {
+  var path = location.pathname;
+  var error = path.match(/^\/((?:v\/\d+\.\d+\/|dev\/)?)e\/[^\/]+\/?$/);
+  if (error) {
+    location.replace("/" + error[1] + "guide/errors/");
+    return;
+  }
+  var old = path.match(/^\/v\/\d+\.\d+\/(guide\/.*|e\/.*)$/);
+  if (old) location.replace("/" + old[1] + location.hash);
+})();
+</script>
 </body>
 </html>

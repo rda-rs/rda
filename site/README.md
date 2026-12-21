@@ -7,31 +7,62 @@ guide, built with [mdBook](https://github.com/rust-lang/mdBook) from
 | Path | What it is |
 |---|---|
 | `landing/` | `index.html`, `404.html` and `style.css` for the site root |
-| `theme/` | Guide styling on top of mdBook's light and coal themes, and a script that links the title home |
+| `theme/` | Guide styling on top of mdBook's light and coal themes, and a script that links the title home and adds the version menu and banners |
 | `fonts/` | Geist and Geist Mono (SIL Open Font License, see `fonts/OFL.txt`), served by the site itself |
 | `book.toml` | mdBook configuration |
 | `build.py` | Builds everything into `site/build/dist` |
 
+## Addresses
+
+Everything is generated from the repository: no page lists versions,
+chapters or error codes by hand.
+
+| Address | Content |
+|---|---|
+| `/` | landing page |
+| `/guide/`, `/e/<code>` | the latest release (before the first release: `main`) |
+| `/v/X.Y/guide/`, `/v/X.Y/e/<code>` | release line X.Y, from its `release/X.Y` branch, else its newest `vX.Y.*` tag |
+| `/dev/guide/`, `/dev/e/<code>` | `main` |
+| `/dev/api/` | the API reference of `main` (rustdoc) |
+| `/api` | docs.rs after the first release, `/dev/api/` before |
+| `/changelog` | `CHANGELOG.md` of the latest release |
+| `/versions.json` | the release lines, read by the version menu and banners |
+
+The links in error messages (`Error::docs_url()`) point at
+`/v/X.Y/e/<code>` of the release that produced them. The line of
+`Cargo.toml`'s version is built from `main` until it is tagged. Unknown
+error codes and pages of lines that are not built are sent on by
+`404.html`.
+
 ## Build
 
-Needs Python 3.10+ and mdBook 0.5
+Needs Python 3.12+, git and mdBook 0.5
 ([prebuilt binaries](https://github.com/rust-lang/mdBook/releases)).
 
 ```sh
-python -I site/build.py --mdbook path/to/mdbook
+python -I site/build.py --mdbook path/to/mdbook               # every line
+python -I site/build.py --mdbook path/to/mdbook --worktree-only # main only
 python -I -m http.server 8765 --bind 127.0.0.1 --directory site/build/dist
 ```
 
-`build.py`:
+`--api-dir target/doc` adds the API reference of `main`.
 
-- copies `docs/guide` and turns links to repository files (`../../examples/...`)
-  into GitHub links, because the site only contains the guide;
+For each guide, `build.py`:
+
+- exports `docs/guide` and `CHANGELOG.md` from the source (the working tree
+  for `main`) and turns links to repository files (`../../examples/...`)
+  into GitHub links at that source;
 - writes `SUMMARY.md` from the chapter and reference lists in
   `docs/guide/README.md`, and fails if a guide page is not listed there;
-- builds the guide into `/guide/`, copies the landing page, the fonts and
-  `assets/brand` (served under `/brand/`);
-- writes Cloudflare Pages' `_redirects` (`/api` goes to docs.rs) and
-  `_headers`.
+- generates the error index and its sidebar entries from the pages in
+  `docs/guide/errors` and a redirect page `/e/<code>` per page.
+
+Pages that are not the latest release's get `noindex` and a canonical link
+to the latest one; `sitemap.xml` and `robots.txt` cover the rest. Finally
+every internal link and anchor of the result is checked (a broken one fails
+the build; on release lines older than the latest it is only reported,
+since their sources no longer change), and the build warns when the site
+grows past 800 MB.
 
 The guide stays readable on GitHub as plain Markdown; the site build does
 not change `docs/guide`.
@@ -40,9 +71,11 @@ not change `docs/guide`.
 
 The site is deployed to **GitHub Pages** by
 [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push
-to `main` that touches `site/`, `docs/guide/` or `assets/brand/`, and by hand
-from the Actions tab. The workflow downloads a pinned mdBook release, checks
-its SHA-256 and runs `build.py`.
+to `main` or a `release/*` branch, on every `v*` tag, and by hand from the
+Actions tab; it always runs `main`'s `build.py`. Pull requests that touch the
+site or the guide build and check it without deploying. The workflow builds
+the API reference, downloads a pinned mdBook release, checks its SHA-256 and
+runs `build.py`.
 
 One-time setup:
 
@@ -62,7 +95,7 @@ One-time setup:
    **Enforce HTTPS** once the certificate is ready.
 
 GitHub Pages ignores `_redirects` and `_headers`; `/api` works there through
-`api/index.html`, a redirect page to docs.rs. The same build output also
+`api/index.html`, a redirect page. The same build output also
 deploys unchanged to Cloudflare Pages (build command: download mdBook as in
-the workflow, then `python3 site/build.py --mdbook ./mdbook`; output
+the workflow, then `python3 site/build.py --mdbook ./mdbook` in a full clone; output
 directory `site/build/dist`).

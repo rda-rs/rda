@@ -2,16 +2,18 @@
 title = "The rda guide"
 authors = ["The rda project"]
 language = "en"
-# build.py copies docs/guide here, rewrites links and writes SUMMARY.md.
-src = "build/guide-src"
+# build.py builds every guide (each release line, the latest, main) in a
+# scratch folder and sets src, build-dir, theme, site-url and the edit URL's
+# branch for it; the values here are the ones of a build of main.
+src = "src"
 
 [build]
-build-dir = "build/dist/guide"
+build-dir = "out"
 create-missing = false
 
 [output.html]
-# Only the favicons: build.py copies them from assets/brand.
-theme = "build/theme"
+# site/theme plus the favicons, which build.py copies from assets/brand.
+theme = "theme"
 site-url = "/guide/"
 git-repository-url = "https://github.com/rda-rs/rda"
 edit-url-template = "https://github.com/rda-rs/rda/edit/main/docs/guide/{path}"
