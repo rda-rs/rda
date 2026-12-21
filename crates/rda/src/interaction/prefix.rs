@@ -50,7 +50,7 @@
 //!   [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction).
 //!   Components on the bot's answers work as for slash commands: a click
 //!   is an interaction, so Views, persistent Views, waits for a
-//!   component, [`Ctx::paginate`] and [`Ctx::confirm`] answer it (and a
+//!   component, `Ctx::paginate` and `Ctx::confirm` (feature `gateway`) answer it (and a
 //!   click may open a modal). "Only the invoker" means the message's
 //!   author. Their waits end before the event handler time limit below.
 //! - Permissions come from the cache, since a message carries none: see
@@ -392,8 +392,8 @@ pub(crate) type AsyncPrefixes = Arc<
         >,
 >;
 
-/// How long [`PrefixConfig::dynamic_async`] and
-/// [`PrefixConfig::guild_config`] may take per message unless set with
+/// How long `PrefixConfig::dynamic_async` and
+/// `PrefixConfig::guild_config` (feature `gateway`) may take per message unless set with
 /// [`PrefixConfig::lookup_timeout`]: two seconds. A lookup that takes
 /// longer is given up, and the message is matched against the static
 /// prefixes and the mention only.
@@ -644,9 +644,9 @@ impl PrefixConfig {
         )
     }
 
-    /// How long a [`dynamic_async`](Self::dynamic_async) or
-    /// [`guild_config`](Self::guild_config) lookup may take per message
-    /// before the message is matched without its prefixes; default
+    /// How long a `dynamic_async` or `guild_config` lookup (feature
+    /// `gateway`) may take per message before the message is matched
+    /// without its prefixes; default
     /// [`DEFAULT_PREFIX_LOOKUP_TIMEOUT`] (two seconds).
     #[must_use]
     pub fn lookup_timeout(mut self, timeout: std::time::Duration) -> Self {

@@ -1503,7 +1503,7 @@ pub trait UserIdExt {
     /// Fetches the user from Discord, always with a request: their
     /// username, display name, avatar and banner as they are now. To take
     /// a cached copy when there is one, use the context's resolver,
-    /// `ctx.resolve().user(id)` ([`Resolver::user`](crate::resolve::Resolver::user)).
+    /// `ctx.resolve().user(id)` (`Resolver::user`, feature `cache`).
     ///
     /// Lower-level equivalent: [`Api::get_user`](rda_http::client::Api::get_user).
     ///

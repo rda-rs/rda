@@ -213,6 +213,10 @@ impl Deliveries {
     /// The delivery back when the pipeline has stopped; it has not been
     /// acknowledged, so drop it with
     /// [`leave_unfinished`](Delivery::leave_unfinished) and stop.
+    // The delivery comes back as it was sent, so the caller can leave it
+    // unfinished; the error only happens once, at shutdown, so its size
+    // does not matter.
+    #[allow(clippy::result_large_err)]
     pub async fn send(&self, delivery: Delivery) -> Result<(), Delivery> {
         self.sender.send(delivery).await.map_err(|error| error.0)
     }

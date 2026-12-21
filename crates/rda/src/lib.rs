@@ -797,7 +797,7 @@ pub use rda_macros::component;
 /// with an internal error that names it.
 ///
 /// Keys: `persistent` also implements
-/// [`PersistentView`](crate::interaction::persistent::PersistentView)
+/// `interaction::persistent::PersistentView`
 /// (feature `gateway`; the type must implement serde's
 /// `Serialize` and `Deserialize`), with `name = ".."` (default: the type
 /// name; changing it ends the open Views of the type), `version = N`,

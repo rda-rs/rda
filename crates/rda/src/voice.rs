@@ -294,14 +294,20 @@ mod tests {
 
     impl Dispatch for Full {
         fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
-            let refuse = self
-                .full
-                .fetch_update(
-                    std::sync::atomic::Ordering::SeqCst,
-                    std::sync::atomic::Ordering::SeqCst,
-                    |left| left.checked_sub(1),
-                )
-                .is_ok();
+            use std::sync::atomic::Ordering::SeqCst;
+            let mut left = self.full.load(SeqCst);
+            let refuse = loop {
+                if left == 0 {
+                    break false;
+                }
+                match self
+                    .full
+                    .compare_exchange_weak(left, left - 1, SeqCst, SeqCst)
+                {
+                    Ok(_) => break true,
+                    Err(actual) => left = actual,
+                }
+            };
             if refuse {
                 Err(Overflow(envelope))
             } else {

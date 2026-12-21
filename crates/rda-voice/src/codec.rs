@@ -154,7 +154,8 @@ pub(crate) mod tests {
     /// `offset` (per channel).
     pub(crate) fn sine(amplitude: f32, offset: usize) -> [f32; FRAME_LEN] {
         let mut frame = [0.0; FRAME_LEN];
-        for (index, pair) in frame.chunks_exact_mut(CHANNELS).enumerate() {
+        let (pairs, _) = frame.as_chunks_mut::<CHANNELS>();
+        for (index, pair) in pairs.iter_mut().enumerate() {
             let t = (offset + index) as f32 / SAMPLE_RATE as f32;
             let value = amplitude * (t * 440.0 * std::f32::consts::TAU).sin();
             pair.fill(value);

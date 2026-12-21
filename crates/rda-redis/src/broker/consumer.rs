@@ -1778,15 +1778,20 @@ impl Run {
 
     async fn send_acks(&self, batch: &[Ack]) -> Result<(), StoreError> {
         #[cfg(test)]
-        if self
-            .config
-            .fail_acks
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| {
-                left.checked_sub(1)
-            })
-            .is_ok()
         {
-            return Err(StoreError::unavailable("redis: injected failure"));
+            let fail = &self.config.fail_acks;
+            let mut left = fail.load(Ordering::Acquire);
+            while left > 0 {
+                match fail.compare_exchange_weak(
+                    left,
+                    left - 1,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                ) {
+                    Ok(_) => return Err(StoreError::unavailable("redis: injected failure")),
+                    Err(actual) => left = actual,
+                }
+            }
         }
         let broker = &self.config.broker;
         let mut pipe = redis::pipe();

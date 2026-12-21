@@ -314,7 +314,8 @@ impl PcmSource for Wav {
             Encoding::F32 => 4,
         };
         let mut written = 0;
-        for pair in samples.chunks_exact_mut(CHANNELS) {
+        let (pairs, _) = samples.as_chunks_mut::<CHANNELS>();
+        for pair in pairs {
             if self.position + self.block > self.end {
                 break;
             }

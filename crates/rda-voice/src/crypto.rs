@@ -226,11 +226,13 @@ fn hchacha20(key: &[u8; KEY_LEN], input: &[u8; 16]) -> [u8; KEY_LEN] {
     // "expand 32-byte k", as four little-endian words.
     let mut state = [0u32; 16];
     state[..4].copy_from_slice(&[0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574]);
-    for (word, bytes) in state[4..12].iter_mut().zip(key.chunks_exact(4)) {
-        *word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    let (key_words, _) = key.as_chunks::<4>();
+    for (word, bytes) in state[4..12].iter_mut().zip(key_words) {
+        *word = u32::from_le_bytes(*bytes);
     }
-    for (word, bytes) in state[12..].iter_mut().zip(input.chunks_exact(4)) {
-        *word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    let (input_words, _) = input.as_chunks::<4>();
+    for (word, bytes) in state[12..].iter_mut().zip(input_words) {
+        *word = u32::from_le_bytes(*bytes);
     }
     for _ in 0..10 {
         // A column round, then a diagonal round.
@@ -244,8 +246,9 @@ fn hchacha20(key: &[u8; KEY_LEN], input: &[u8; 16]) -> [u8; KEY_LEN] {
         quarter_round(&mut state, 3, 4, 9, 14);
     }
     let mut out = [0; KEY_LEN];
-    for (bytes, word) in out
-        .chunks_exact_mut(4)
+    let (out_words, _) = out.as_chunks_mut::<4>();
+    for (bytes, word) in out_words
+        .iter_mut()
         .zip(state[..4].iter().chain(&state[12..]))
     {
         bytes.copy_from_slice(&word.to_le_bytes());

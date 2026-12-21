@@ -199,10 +199,12 @@ pub(crate) fn sha256(message: &[u8]) -> [u8; 32] {
     let bits = (message.len() as u64).wrapping_mul(8);
     padded.extend_from_slice(&bits.to_be_bytes());
 
-    for block in padded.chunks_exact(64) {
+    let (blocks, _) = padded.as_chunks::<64>();
+    for block in blocks {
         let mut w = [0u32; 64];
-        for (word, bytes) in w.iter_mut().zip(block.chunks_exact(4)) {
-            *word = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        let (words, _) = block.as_chunks::<4>();
+        for (word, bytes) in w.iter_mut().zip(words) {
+            *word = u32::from_be_bytes(*bytes);
         }
         for t in 16..64 {
             let s0 = w[t - 15].rotate_right(7) ^ w[t - 15].rotate_right(18) ^ (w[t - 15] >> 3);
@@ -239,7 +241,8 @@ pub(crate) fn sha256(message: &[u8]) -> [u8; 32] {
     }
 
     let mut digest = [0u8; 32];
-    for (bytes, word) in digest.chunks_exact_mut(4).zip(state) {
+    let (chunks, _) = digest.as_chunks_mut::<4>();
+    for (bytes, word) in chunks.iter_mut().zip(state) {
         bytes.copy_from_slice(&word.to_be_bytes());
     }
     digest

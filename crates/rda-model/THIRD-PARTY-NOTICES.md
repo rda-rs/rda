@@ -1,8 +1,8 @@
 # Third-party notices
 
-RDA contains material from the following third-party project. It is
-distributed under the license reproduced below, which applies to that
-material only; the rest of RDA is licensed as described in the README.
+RDA contains material from the following third-party projects. Each is
+distributed under the license given for it, which applies to that material
+only; the rest of RDA is licensed as described in the README.
 
 ## Discord OpenAPI specification (discord-api-spec)
 
@@ -23,3 +23,10 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+## Geist and Geist Mono fonts
+
+- Source: <https://github.com/vercel/geist-font>
+- Used in: `site/fonts/` (the rda.rs website) and, converted to outlines,
+  the wordmark in `assets/brand/`.
+- License: SIL Open Font License 1.1, reproduced in `site/fonts/OFL.txt`.
