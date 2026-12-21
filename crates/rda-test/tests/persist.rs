@@ -117,13 +117,21 @@ async fn a_restarted_client_resumes_and_gets_the_missed_events_once() {
             .unwrap();
     }
     running.connection.dispatch("RESUMED", "{}").await.unwrap();
+    // A live event after RESUMED: once it is handled, the shard has
+    // read RESUMED too, so stopping cannot race the sequence number.
+    running
+        .connection
+        .dispatch("MESSAGE_CREATE", &message(5))
+        .await
+        .unwrap();
     assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(3));
     assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(4));
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(5));
     let (gateway, _) = stop(running).await;
     assert!(handled.try_recv().is_err(), "nothing twice");
 
     // The saved session was used once: a third start resumes after the
-    // second run (RESUMED was 5).
+    // second run (RESUMED was 5, the live event 6).
     let third = client(&store, mpsc::unbounded_channel().0);
     let mut running = start(&third, gateway).await;
     running.connection.hello(45_000).await.unwrap();
@@ -131,7 +139,7 @@ async fn a_restarted_client_resumes_and_gets_the_missed_events_once() {
         .await
         .unwrap()
         .unwrap();
-    assert!(resume.contains(r#""seq":5"#), "{resume}");
+    assert!(resume.contains(r#""seq":6"#), "{resume}");
     running.stop.send(()).unwrap();
     let _ = timeout(LIMIT, running.running).await;
 }
