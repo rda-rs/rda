@@ -23,6 +23,10 @@
 //!
 //! The health endpoint follows. Bot authors normally use these
 //! through the `rda` crate.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod jumps;

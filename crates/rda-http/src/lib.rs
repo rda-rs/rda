@@ -38,6 +38,10 @@
 //!   one request, and the default `ReqwestTransport`.
 //! - [`webhook`]: [`WebhookHttp`](webhook::WebhookHttp), sending messages
 //!   through a webhook with its URL, without a bot token.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 /// The request bodies of the endpoint methods, and the request builders that

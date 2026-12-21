@@ -79,6 +79,10 @@
 //! processes publish to `<subject>.events.>` and read `<subject>.commands.>`,
 //! workers read `<subject>.events.>` and publish to `<subject>.commands.>`
 //! and `<subject>.quarantine.>`.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 use std::fmt;

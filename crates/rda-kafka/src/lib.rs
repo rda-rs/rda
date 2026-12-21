@@ -88,6 +88,10 @@
 //! (the client's TLS feature needs `ring`), so run Kafka on a private
 //! network or behind a TLS-terminating sidecar, and prefer SCRAM over
 //! `PLAIN`.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 use std::collections::{BTreeMap, HashMap};

@@ -20,6 +20,11 @@ All crates in the workspace share one version and one changelog.
   of stopped shards carry the fields `error_code` and `docs`; start-up
   errors, the proxy's exit message and the report printed without a
   `tracing` subscriber end with the link.
+- The guide at [rda.rs](https://rda.rs) is published per release line
+  (`/v/X.Y/guide/`, plus `/dev/` for `main`) with a version menu, has a
+  troubleshooting chapter and a page for every error code, and all its
+  Rust examples are compiled in CI. The crates' metadata and API
+  documentation link to the site.
 - `#[derive(RoleConnectionMetadata)]` and `rda::linked_roles`: a struct
   whose fields are an application's linked role values. Each field is
   one role connection metadata record, marked with its comparison

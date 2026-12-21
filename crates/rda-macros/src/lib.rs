@@ -3,6 +3,10 @@
 //! The macros are documented where the `rda` crate re-exports them; the
 //! code they generate refers to `rda`, so depend on `rda`, not on this
 //! crate.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod args;

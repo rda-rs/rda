@@ -58,6 +58,10 @@
 //!   ([`node::penalty`]).
 //! - Parsing tolerates newer servers and plugins: unknown fields, load
 //!   types, messages and events never cause errors.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod client;

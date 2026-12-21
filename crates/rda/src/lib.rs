@@ -6,6 +6,10 @@
 //! re-exports the lower-level RDA crates (such as [`model`] and
 //! [`builders`]) so most bots depend on `rda` alone.
 //!
+//! [The guide](https://rda.rs/guide/) walks through building a bot step by
+//! step; every error code has [a page](https://rda.rs/e/) that explains it
+//! ([`Error::docs_url`] links to it).
+//!
 //! # A first bot
 //!
 //! ```no_run
@@ -77,6 +81,10 @@
 //! | `anyhow` | Downcasting through `anyhow::Error`, and `From<rda::Error> for anyhow::Error` |
 //! | `test-util` | Test helpers (never in production builds) |
 //!
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(feature = "gateway", doc = "[`Client`]: client::Client")]
 #![cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
 #![cfg_attr(not(feature = "cache"), doc = "[`cache`]: crate#feature-flags")]

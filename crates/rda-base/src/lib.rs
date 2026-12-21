@@ -23,6 +23,10 @@
 //! Bot authors normally reach these types through the `rda` crate. Depend on
 //! `rda-base` directly when implementing a runtime, a clock or a library that must
 //! not pull in an executor.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod error;

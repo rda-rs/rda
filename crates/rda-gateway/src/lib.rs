@@ -10,6 +10,10 @@
 //! [`rest`]; [`persist`], which carries a session across a process
 //! restart; and, with the feature `unstable-event-source`, `source`: events
 //! from a broker instead of the process's own shards.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod dispatch;

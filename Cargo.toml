@@ -10,6 +10,7 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/rda-rs/rda"
+homepage = "https://rda.rs"
 readme = "README.md"
 
 # Internal crates are pinned exactly: all crates are released together with the

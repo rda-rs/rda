@@ -143,6 +143,10 @@
 //! to the keys `~rda:*` and to the channel `&rda:queues`.
 //! `INFO` is optional: with it, [`connect`](RedisStoreBuilder::connect)
 //! refuses a plain URL that names a node of a Redis Cluster.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(feature = "unstable-broker")]

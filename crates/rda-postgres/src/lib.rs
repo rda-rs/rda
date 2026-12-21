@@ -129,6 +129,10 @@
 //! server offers it", fails to connect instead of silently using none.
 //! Without a backend such a URL fails to connect with an error that says
 //! so.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod identify;

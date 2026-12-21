@@ -31,6 +31,10 @@
 //!   processes of a bot agree on its shard count and reshard together.
 //! - [`session`]: gateway session records and cache snapshots, so a
 //!   restarted bot resumes its sessions instead of identifying.
+#![doc(
+    html_logo_url = "https://rda.rs/brand/mark.svg",
+    html_favicon_url = "https://rda.rs/brand/favicon.svg"
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod conformance;
