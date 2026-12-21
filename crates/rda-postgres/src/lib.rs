@@ -124,7 +124,9 @@
 //! with `sslmode=require` connects with TLS (rustls with that backend's
 //! provider, named explicitly, see `rda_rt::tls`) and checks the server's
 //! certificate with the operating system's verifier, like `verify-full`
-//! in libpq. Without `sslmode=require` the connection is not encrypted.
+//! in libpq. Without `sslmode=require` the connection is not encrypted;
+//! a URL that names `sslmode=prefer`, which in libpq means "TLS when the
+//! server offers it", fails to connect instead of silently using none.
 //! Without a backend such a URL fails to connect with an error that says
 //! so.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -479,6 +481,13 @@ impl PostgresStoreBuilder {
         if let Some(timeout) = self.statement_timeout {
             statement_timeout(&mut config, timeout);
         }
+        if names_prefer(&self.url) {
+            return Err(StoreError::unavailable(
+                "postgres: `sslmode=prefer` is not supported, as it would fall back to an \
+                 unencrypted connection without saying so; use `sslmode=require` (feature `tls`) \
+                 for TLS or `sslmode=disable` for a plain connection",
+            ));
+        }
         let tls = tls(&mut config)?;
         let mut first = pool::connect(&config, &tls).await?;
         let quoted = format!("\"{}\"", self.schema);
@@ -544,6 +553,19 @@ fn statement_timeout(config: &mut tokio_postgres::Config, timeout: Duration) {
         format!("{options} {setting}")
     };
     config.options(options);
+}
+
+/// Whether `url` names `sslmode=prefer` itself (tokio-postgres reports
+/// `prefer` for a URL without any `sslmode` too, which stays allowed).
+/// Both the URL form (`?sslmode=prefer`) and the key-value form
+/// (`sslmode = 'prefer'`) count.
+fn names_prefer(url: &str) -> bool {
+    let compact: String = url
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '\'')
+        .collect::<String>()
+        .to_ascii_lowercase();
+    compact.contains("sslmode=prefer")
 }
 
 /// How to secure connections with `config`: TLS for `sslmode=require`
@@ -768,6 +790,19 @@ mod tests {
             .unwrap()
             .get(0);
         assert_eq!(settings(&store, &schema).await, [server.as_str(); 4]);
+    }
+
+    #[tokio::test]
+    async fn an_explicit_prefer_is_refused() {
+        for url in [
+            "postgres://localhost/db?sslmode=prefer",
+            "host=localhost dbname=db sslmode = 'prefer'",
+        ] {
+            let error = PostgresStore::connect(url).await.unwrap_err();
+            assert!(error.to_string().contains("sslmode=prefer"), "{error}");
+        }
+        assert!(!names_prefer("postgres://localhost/db"));
+        assert!(!names_prefer("postgres://localhost/db?sslmode=disable"));
     }
 
     #[cfg(not(feature = "tls"))]
