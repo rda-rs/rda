@@ -321,6 +321,14 @@ impl RedisConsumer {
 
     /// How long a handled event is remembered, to drop repeats (default 15
     /// minutes, at least 1 s).
+    ///
+    /// Each handled event is one key with this TTL
+    /// (`<prefix>{broker:<partition>}:seen:<group>:<shard>:<session>:<seq>`),
+    /// on the order of 150 bytes of Redis memory with the key's overhead:
+    /// a group handling 1,000 events a second keeps about 900,000 such keys
+    /// with the default window, roughly 130 MB. Size the window, and the
+    /// server's memory, for the event rate; a shorter window only drops
+    /// fewer late repeats.
     #[must_use]
     pub fn dedup_window(mut self, window: Duration) -> Self {
         self.dedup_window = window.max(Duration::from_secs(1));
