@@ -93,7 +93,10 @@ details.
   [Stability and support](https://rda.rs/guide/stability.html) says what counts as
   a breaking change; a change to a covered item needs a deprecation with a
   replacement first, and anything new that may still change goes behind an
-  `unstable-*` feature.
+  `unstable-*` feature. CI compares every published crate with its latest
+  release (`cargo semver-checks`); a breaking change only passes together
+  with the version bump that allows it (`0.1.x` to `0.2.0` in the workspace
+  `Cargo.toml`), and gets a migration note in the changelog.
 
 ## Scope
 

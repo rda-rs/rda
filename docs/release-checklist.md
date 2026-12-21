@@ -127,8 +127,6 @@ All steps run from **Actions > Release > Run workflow** on `main`.
 - [ ] Paste the version's "Highlights" from CHANGELOG.md into the draft GitHub
       release (its generated body only links the changelog, since the full
       section is longer than GitHub allows) and publish it.
-- [ ] After the first release: remove `continue-on-error` from the semver job
-      in `.github/workflows/ci.yml`, so breaking changes fail CI from now on.
 - [ ] If a token was used, it is revoked and Trusted Publishing is configured.
 
 ## If a publish fails halfway

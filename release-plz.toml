@@ -63,6 +63,7 @@ git_release_enable = true
 # The GitHub release is created as a draft; the maintainer reviews the notes
 # and publishes it.
 git_release_draft = true
+git_release_name = "RDA {{ version }}"
 # A fixed body that points to the curated notes. The generated changelog of
 # the first release (every commit so far) would exceed GitHub's limit for a
 # release body; paste the version's "Highlights" from CHANGELOG.md before

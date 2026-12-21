@@ -357,13 +357,12 @@ jobs:
           done
 
   semver:
-    name: Semver checks (informational)
+    name: Semver checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Informational until the first release exists on crates.io: without a
-    # published baseline there is nothing to compare against, so the job
-    # fails. Remove `continue-on-error` after v0.1.0 is published.
-    continue-on-error: true
+    # A breaking change fails unless the workspace version in Cargo.toml
+    # already allows it (0.1.x -> 0.2.0 before 1.0), so every breaking
+    # change is marked by the version bump in the same pull request.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
