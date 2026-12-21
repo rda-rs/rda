@@ -219,20 +219,21 @@ def error_index(readme, pages):
 
 
 def summary(readme, pages, changelog):
-    """SUMMARY.md from the chapter list and the Reference list of README.md.
+    """SUMMARY.md from the chapter list and the Reference list of README.md
+    (index.md by then).
 
-    The error index (errors/README.md) gets every error page nested under it,
+    The error index (errors/index.md) gets every error page nested under it,
     and the changelog closes the Reference part.
     """
     chapters = re.findall(r"^\s*\d+\.\s+\[([^\]]+)\]\(([^)]+\.md)\)", readme, re.M)
     ref_block = readme.split("Reference:", 1)[1].split("\n## ", 1)[0] if "Reference:" in readme else ""
     reference = re.findall(r"^-\s+\[([^\]]+)\]\(([^)]+\.md)\)", ref_block, re.M)
-    lines = ["# Summary", "", "[Introduction](README.md)", "", "# Chapters", ""]
+    lines = ["# Summary", "", "[Introduction](index.md)", "", "# Chapters", ""]
     lines += [f"- [{t}]({f})" for t, f in chapters]
     lines += ["", "# Reference", ""]
     for t, f in reference:
         lines.append(f"- [{t}]({f})")
-        if f == "errors/README.md":
+        if f == "errors/index.md":
             lines += [f"  - [{title}](errors/{code}.md)" for _, code, title in pages]
     if changelog:
         lines.append("- [Changelog](changelog.md)")
@@ -259,7 +260,10 @@ def book_toml(site_url, link_ref):
 def prepare_source(guide, src, link_ref):
     """Copies a docs/guide folder to `src` and prepares it for mdBook.
 
-    Returns the error codes that have pages.
+    mdBook writes a folder's README.md as index.html but leaves links to it
+    as README.html, so every README.md becomes index.md and links follow.
+
+    Returns the error pages, as error_pages() gives them.
     """
     shutil.copytree(guide, src)
     for folder, _, names in os.walk(src):
@@ -269,8 +273,10 @@ def prepare_source(guide, src, link_ref):
                 path = os.path.join(folder, name)
                 with open(path, encoding="utf-8") as f:
                     text = f.read()
+                text = rewrite_links(text, page_dir, guide, link_ref)
+                text = re.sub(r"\]\(((?:[^)\s#:]*/)?)README\.md", r"](\1index.md", text)
                 with open(path, "w", encoding="utf-8", newline="\n") as f:
-                    f.write(rewrite_links(text, page_dir, guide, link_ref))
+                    f.write(text)
     errors = os.path.join(src, "errors")
     pages = error_pages(errors)
     index = os.path.join(errors, "README.md")
@@ -282,6 +288,9 @@ def prepare_source(guide, src, link_ref):
     template = os.path.join(errors, "_template.md")
     if os.path.exists(template):
         os.remove(template)
+    for folder, _, names in os.walk(src):
+        if "README.md" in names:
+            os.replace(os.path.join(folder, "README.md"), os.path.join(folder, "index.md"))
     return pages
 
 
@@ -294,9 +303,9 @@ def build_guide(mdbook, source, out, site_url, link_ref):
         changelog = os.path.join(source, "CHANGELOG.md")
         if os.path.isfile(changelog):
             shutil.copy2(changelog, os.path.join(src, "changelog.md"))
-        with open(os.path.join(src, "README.md"), encoding="utf-8") as f:
+        with open(os.path.join(src, "index.md"), encoding="utf-8") as f:
             text, listed = summary(f.read(), pages, os.path.isfile(changelog))
-        top = {n for n in os.listdir(src) if n.endswith(".md")} - {"README.md", "SUMMARY.md", "changelog.md"}
+        top = {n for n in os.listdir(src) if n.endswith(".md")} - {"index.md", "SUMMARY.md", "changelog.md"}
         missing = sorted(top - listed)
         if missing:
             sys.exit(f"docs/guide pages not listed in docs/guide/README.md: {', '.join(missing)}")
