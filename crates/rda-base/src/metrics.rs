@@ -332,7 +332,8 @@ metrics! {
     EXECUTOR_KEY_STUCK_TOTAL = "executor_key_stuck_total", Counter, [];
     /// How long a handler ran.
     HANDLER_DURATION_SECONDS = "handler_duration_seconds", Histogram, ["handler"];
-    /// Errors handlers returned, by handler and error kind.
+    /// Errors handlers returned, by handler and error kind (`kind` is the
+    /// error's stable code, such as `rate-limited`).
     HANDLER_ERRORS_TOTAL = "handler_errors_total", Counter, ["handler", "kind"];
     /// Handlers that panicked.
     HANDLER_PANICS_TOTAL = "handler_panics_total", Counter, ["handler"];

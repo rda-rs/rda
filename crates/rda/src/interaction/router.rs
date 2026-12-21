@@ -388,13 +388,32 @@ pub(crate) fn log_handler_error(handler: Option<&str>, error: &Error) {
     let reference = error.reference();
     match error.kind() {
         ErrorKind::Cooldown { .. } | ErrorKind::InteractionExpired => {
-            tracing::debug!(handler, %reference, %error, "the handler did not run to the end");
+            tracing::debug!(
+                handler,
+                %reference,
+                error_code = error.code(),
+                %error,
+                "the handler did not run to the end"
+            );
         }
         _ if error.is_user() => {
-            tracing::info!(handler, %reference, %error, "the handler answered with an error");
+            tracing::info!(
+                handler,
+                %reference,
+                error_code = error.code(),
+                %error,
+                "the handler answered with an error"
+            );
         }
         _ => {
-            tracing::warn!(handler, %reference, error = ?error, "the handler failed");
+            tracing::warn!(
+                handler,
+                %reference,
+                error_code = error.code(),
+                docs = %error.docs_url(),
+                error = ?error,
+                "the handler failed"
+            );
             if !logging_installed() {
                 report_to_stderr(handler, &reference, error);
             }
@@ -427,13 +446,14 @@ fn report_to_stderr(handler: &str, reference: &str, error: &Error) {
 
 /// The text [`report_to_stderr`] writes: one line with the handler, the
 /// reference and the error, then one indented line per underlying cause,
-/// and a hint to set up logging.
+/// the page that explains the error, and a hint to set up logging.
 fn stderr_report(handler: &str, reference: &str, error: &Error) -> String {
     use std::fmt::Write as _;
     let mut text = format!("rda: the handler `{handler}` failed (ref {reference}): {error}");
     for cause in error.causes() {
         let _ = write!(text, "\n  caused by: {cause}");
     }
+    let _ = write!(text, "\n  what to do: {}", error.docs_url());
     text.push_str(
         "\n  (no tracing subscriber is installed: call `rda::telemetry::init()` \
          (feature `telemetry`) or install your own to get the full log)",
@@ -1743,6 +1763,10 @@ mod tests {
                 .as_str()
             )
         );
+        assert_eq!(
+            lines.next(),
+            Some(format!("  what to do: {}", error.docs_url()).as_str())
+        );
         assert!(lines.next().unwrap().contains("rda::telemetry::init()"));
         assert_eq!(lines.next(), None);
 
@@ -1761,7 +1785,7 @@ mod tests {
         let error = Error::from(Outer(std::io::Error::other("timed out")));
         let text = stderr_report("stats", &error.reference(), &error);
         assert!(
-            text.contains("): the query failed\n  caused by: timed out\n"),
+            text.contains("): the query failed\n  caused by: timed out\n  what to do: "),
             "{text}"
         );
     }

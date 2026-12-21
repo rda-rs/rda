@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Error codes. Every `rda::error::ErrorKind` and
+  `rda_gateway::shard::close::FatalReason` variant has a stable code
+  (`code()`, such as `rate-limited` or `token-invalid`) and a link to a
+  page that explains it (`docs_url()`, `https://rda.rs/v/0.1/e/<code>`,
+  for the release line in use). `Error::code()` and `Error::docs_url()`
+  give the most specific ones: a start-up error after a shard stopped
+  for good reports the shard's reason. Log lines of failed handlers and
+  of stopped shards carry the fields `error_code` and `docs`; start-up
+  errors, the proxy's exit message and the report printed without a
+  `tracing` subscriber end with the link.
 - `#[derive(RoleConnectionMetadata)]` and `rda::linked_roles`: a struct
   whose fields are an application's linked role values. Each field is
   one role connection metadata record, marked with its comparison
@@ -4513,6 +4523,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The `kind` label of `rda_handler_errors_total` is the error code:
+  `rate-limited`, `handler-timeout`, `wait-timed-out` and so on, instead
+  of `rate_limited`, `timeout` and `timed_out`.
 - **Breaking:** the struct variants of `rda_http::error::HttpError`
   (`RateLimited`, `Status`, `CircuitOpen` and the others) are
   `#[non_exhaustive]`, so fields can be added later without a breaking

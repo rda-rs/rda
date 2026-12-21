@@ -10,34 +10,12 @@ use std::time::Duration;
 use rda_base::metrics::{self, MetricsSink};
 use rda_http::client::Http;
 
-use crate::error::{Error, ErrorKind};
+use crate::error::Error;
 use crate::interaction::InteractionKind;
 
 /// The sink of `http`, if it has one.
 fn sink(http: &Http) -> Option<&dyn MetricsSink> {
     http.metrics().map(|sink| &**sink)
-}
-
-/// The `kind` label of a handler error.
-pub(crate) fn error_kind(error: &Error) -> &'static str {
-    match error.kind() {
-        ErrorKind::User => "user",
-        ErrorKind::Internal => "internal",
-        ErrorKind::Http => "http",
-        ErrorKind::RateLimited { .. } => "rate_limited",
-        ErrorKind::MissingPermissions { .. } => "missing_permissions",
-        ErrorKind::MissingAccess => "missing_access",
-        ErrorKind::PermissionsUnknown { .. } => "permissions_unknown",
-        ErrorKind::InteractionExpired => "interaction_expired",
-        ErrorKind::HandlerTimeout { .. } => "timeout",
-        ErrorKind::ModalTooLate { .. } => "modal_too_late",
-        ErrorKind::InvalidMessage => "invalid_message",
-        ErrorKind::CapacityExceeded => "capacity_exceeded",
-        ErrorKind::WaitTimedOut => "timed_out",
-        ErrorKind::Cooldown { .. } => "cooldown",
-        ErrorKind::MissingSku { .. } => "missing_sku",
-        ErrorKind::NeedsInteraction => "needs_interaction",
-    }
 }
 
 /// The `kind` label of an interaction.
@@ -54,7 +32,7 @@ pub(crate) fn interaction_kind(kind: InteractionKind) -> &'static str {
 /// or an event name) returned `error`.
 pub(crate) fn handler_error(http: &Http, handler: &str, error: &Error) {
     if let Some(sink) = sink(http) {
-        sink.increment(metrics::HANDLER_ERRORS_TOTAL, &[handler, error_kind(error)]);
+        sink.increment(metrics::HANDLER_ERRORS_TOTAL, &[handler, error.code()]);
     }
 }
 

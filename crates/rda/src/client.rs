@@ -4189,7 +4189,12 @@ pub(crate) struct ShardStopped(pub(crate) FatalReason);
 
 impl std::fmt::Display for ShardStopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "a shard stopped for good: {}", self.0)
+        write!(
+            f,
+            "a shard stopped for good: {} (see {})",
+            self.0,
+            self.0.docs_url()
+        )
     }
 }
 
@@ -4209,8 +4214,9 @@ impl std::fmt::Display for MissingIntents {
             f,
             "the privileged intent(s) {} are not enabled for this bot; enable them in the \
              Developer Portal under Bot > Privileged Gateway Intents, or remove them from \
-             `intents`",
-            self.0.join(", ")
+             `intents` (see {})",
+            self.0.join(", "),
+            FatalReason::DisallowedIntents.docs_url()
         )
     }
 }

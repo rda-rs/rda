@@ -65,11 +65,15 @@ pub(super) fn check_startup(gate: &SessionStartGate, identifying: u32) -> Result
 pub(super) fn stopped_by(exit: Option<ShardExit>) -> Stopped {
     match exit {
         Some(ShardExit::Fatal(reason @ FatalReason::SessionStartsExhausted { .. })) => {
-            Stopped::RetryLater(format!("a shard stopped for good: {reason}"))
+            Stopped::RetryLater(format!(
+                "a shard stopped for good: {reason} (see {})",
+                reason.docs_url()
+            ))
         }
-        Some(ShardExit::Fatal(reason)) => {
-            Stopped::Config(format!("a shard stopped for good: {reason}"))
-        }
+        Some(ShardExit::Fatal(reason)) => Stopped::Config(format!(
+            "a shard stopped for good: {reason} (see {})",
+            reason.docs_url()
+        )),
         _ => Stopped::Failed("a shard stopped unexpectedly".to_owned()),
     }
 }

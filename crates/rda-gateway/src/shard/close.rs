@@ -16,37 +16,43 @@ pub enum CloseAction {
     Fatal(FatalReason),
 }
 
-/// Why a shard stopped for good.
-///
-/// Only problems a retry cannot fix stop a shard. A failure that merely
-/// keeps repeating (the network, Discord, a close code RDA does not know)
-/// makes the shard pause for half an hour instead; see
-/// [`Plan::budget_exhausted`](super::governor::Plan::budget_exhausted).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum FatalReason {
-    /// 4004: the bot token is invalid (reset or revoked).
-    TokenInvalid,
-    /// 4010: the shard ID or count sent in IDENTIFY is invalid.
-    InvalidShard,
-    /// 4011: the bot is in too many guilds for its shard count.
-    ShardingRequired,
-    /// 4012: the gateway rejected the API version.
-    InvalidApiVersion,
-    /// 4013: the intents are not valid bits.
-    InvalidIntents,
-    /// 4014: a privileged intent is not enabled for the application.
-    DisallowedIntents,
-    /// Only the reserve of the daily session start limit is left, and a
-    /// multi-shard identify would use it; the limit resets in `reset_after`.
-    SessionStartsExhausted {
-        /// Time until the limit resets.
-        reset_after: std::time::Duration,
-    },
-    /// READY was larger than the gateway message limit, so it was
-    /// dropped. Identifying again would get the same READY and use up
-    /// session starts, so the shard stops instead.
-    ReadyTooLarge,
+rda_base::__error_codes! {
+    /// Why a shard stopped for good.
+    ///
+    /// Only problems a retry cannot fix stop a shard. A failure that merely
+    /// keeps repeating (the network, Discord, a close code RDA does not know)
+    /// makes the shard pause for half an hour instead; see
+    /// [`Plan::budget_exhausted`](super::governor::Plan::budget_exhausted).
+    ///
+    /// Every reason has a stable [code](Self::code) and a page that says
+    /// what to do about it ([`docs_url`](Self::docs_url)); the shard's log
+    /// line carries both.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum FatalReason {
+        /// 4004: the bot token is invalid (reset or revoked).
+        TokenInvalid => "token-invalid",
+        /// 4010: the shard ID or count sent in IDENTIFY is invalid.
+        InvalidShard => "invalid-shard",
+        /// 4011: the bot is in too many guilds for its shard count.
+        ShardingRequired => "sharding-required",
+        /// 4012: the gateway rejected the API version.
+        InvalidApiVersion => "invalid-api-version",
+        /// 4013: the intents are not valid bits.
+        InvalidIntents => "invalid-intents",
+        /// 4014: a privileged intent is not enabled for the application.
+        DisallowedIntents => "disallowed-intents",
+        /// Only the reserve of the daily session start limit is left, and a
+        /// multi-shard identify would use it; the limit resets in `reset_after`.
+        SessionStartsExhausted {
+            /// Time until the limit resets.
+            reset_after: std::time::Duration,
+        } => "session-starts-exhausted",
+        /// READY was larger than the gateway message limit, so it was
+        /// dropped. Identifying again would get the same READY and use up
+        /// session starts, so the shard stops instead.
+        ReadyTooLarge => "ready-too-large",
+    }
 }
 
 impl FatalReason {
@@ -136,6 +142,29 @@ pub const fn is_our_bug(code: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_reason_has_its_released_code() {
+        let reasons = [
+            FatalReason::TokenInvalid,
+            FatalReason::InvalidShard,
+            FatalReason::ShardingRequired,
+            FatalReason::InvalidApiVersion,
+            FatalReason::InvalidIntents,
+            FatalReason::DisallowedIntents,
+            FatalReason::SessionStartsExhausted {
+                reset_after: std::time::Duration::ZERO,
+            },
+            FatalReason::ReadyTooLarge,
+        ];
+        let codes: Vec<_> = reasons.iter().map(FatalReason::code).collect();
+        assert_eq!(codes, FatalReason::ERROR_CODES);
+        assert!(
+            FatalReason::TokenInvalid
+                .docs_url()
+                .ends_with("/e/token-invalid")
+        );
+    }
 
     #[test]
     fn every_documented_code_has_an_action() {

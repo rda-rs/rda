@@ -83,9 +83,125 @@ pub enum Culprit {
     Infra,
 }
 
+/// Defines an error enum whose variants carry stable error codes.
+///
+/// Internal to RDA (hidden, not covered by semver). Write the enum as usual
+/// and end each variant with `=> "code"`; the macro emits the enum and, from
+/// that one list:
+///
+/// - `code()`: the variant's code, from an exhaustive `match`, so a variant
+///   without a code does not compile;
+/// - `docs_url()`: `https://rda.rs/v/{major}.{minor}/e/{code}`, with the
+///   version of the crate that invokes the macro, so the link describes
+///   the release line in use;
+/// - a line on every variant's documentation naming its code and linking
+///   to its page;
+/// - `ERROR_CODES`, every code in declaration order (hidden; read by the
+///   tests that tie codes to their pages).
+///
+/// Codes are kebab-case ASCII and unique across all RDA crates. A released
+/// code never changes: a variant that goes away leaves its code retired,
+/// with its page kept.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __error_codes {
+    (
+        $(#[$enum_meta:meta])*
+        $vis:vis enum $name:ident {
+            $(
+                $(#[$variant_meta:meta])*
+                $variant:ident $({ $($fields:tt)* })? => $code:literal
+            ),* $(,)?
+        }
+    ) => {
+        $(#[$enum_meta])*
+        $vis enum $name {
+            $(
+                $(#[$variant_meta])*
+                #[doc = ""]
+                #[doc = concat!(
+                    "Error code `", $code, "`: [what it means and what to do](https://rda.rs/v/",
+                    env!("CARGO_PKG_VERSION_MAJOR"), ".", env!("CARGO_PKG_VERSION_MINOR"),
+                    "/e/", $code, ")."
+                )]
+                $variant $({ $($fields)* })?,
+            )*
+        }
+
+        impl $name {
+            /// Every error code of this type, in declaration order.
+            #[doc(hidden)]
+            pub const ERROR_CODES: &'static [&'static str] = &[$($code),*];
+
+            /// The stable error code of this variant, such as
+            /// `rate-limited`: kebab-case, unique across RDA and never
+            /// changed once released, so it suits log filters, metrics and
+            /// alert rules. Each variant's documentation names its code.
+            pub const fn code(&self) -> &'static str {
+                match self {
+                    $(Self::$variant { .. } => $code,)*
+                }
+            }
+
+            /// The page that explains this variant and what to do about
+            /// it: `https://rda.rs/v/{major}.{minor}/e/{code}`, for the
+            /// release line of this crate, so it always describes the code
+            /// that runs. The link holds nothing but the version and the
+            /// code.
+            pub fn docs_url(&self) -> String {
+                format!(
+                    concat!(
+                        "https://rda.rs/v/",
+                        env!("CARGO_PKG_VERSION_MAJOR"),
+                        ".",
+                        env!("CARGO_PKG_VERSION_MINOR"),
+                        "/e/{}"
+                    ),
+                    self.code()
+                )
+            }
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The generated methods are `pub`, as on the real error types.
+    #[allow(unreachable_pub)]
+    mod sample {
+        crate::__error_codes! {
+            /// A test enum.
+            #[derive(Debug)]
+            #[allow(dead_code)]
+            pub enum Sample {
+                /// A unit variant.
+                Plain => "plain-one",
+                /// A struct variant.
+                WithFields {
+                    /// A field.
+                    value: u8,
+                } => "with-fields",
+            }
+        }
+    }
+    use sample::Sample;
+
+    #[test]
+    fn codes_and_links_come_from_one_list() {
+        assert_eq!(Sample::Plain.code(), "plain-one");
+        assert_eq!(Sample::WithFields { value: 1 }.code(), "with-fields");
+        assert_eq!(Sample::ERROR_CODES, ["plain-one", "with-fields"]);
+        assert_eq!(
+            Sample::Plain.docs_url(),
+            format!(
+                "https://rda.rs/v/{}.{}/e/plain-one",
+                env!("CARGO_PKG_VERSION_MAJOR"),
+                env!("CARGO_PKG_VERSION_MINOR")
+            )
+        );
+    }
 
     #[test]
     fn retry_rules() {

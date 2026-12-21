@@ -79,105 +79,112 @@ pub enum PermissionHolder {
     Bot,
 }
 
-/// What kind of error an [`Error`] is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ErrorKind {
-    /// A message for the user (see the [module docs](self)).
-    User,
-    /// An internal error with no finer kind.
-    Internal,
-    /// A REST request failed.
-    Http,
-    /// A REST request would have waited too long for a rate limit.
-    RateLimited {
-        /// When it could go.
-        retry_after: Duration,
-    },
-    /// The bot lacks a permission for what it tried: Discord refused with
-    /// error 50013, or a permission preflight found the request certain
-    /// to fail and did not send it. A preflight error is a
-    /// [user error](Error::is_user) whose message says what is missing
-    /// (see [`Error::missing_permissions`]).
-    MissingPermissions {
-        /// What is missing; empty when Discord refused (error 50013),
-        /// which does not say.
-        missing: rda_model::permissions::Permissions,
-        /// Who lacks them.
-        holder: PermissionHolder,
-    },
-    /// The bot cannot see the resource (Discord error 50001).
-    MissingAccess,
-    /// A permission or role hierarchy question, such as whether the bot
-    /// may ban a member, could not be answered reliably because the
-    /// cache lacks the data: the guild is not loaded yet, the bot's
-    /// membership or one of the roles involved is not cached.
+rda_base::__error_codes! {
+    /// What kind of error an [`Error`] is.
     ///
-    /// A [user error](Error::is_user): the cache usually fills within
-    /// moments, so the user is asked to try again ("The server is not
-    /// loaded yet; try again in a moment.", translatable under
-    /// `rda-permissions-unknown`, see [`texts`](crate::texts)). The
-    /// reason is kept in the kind and in the log line.
-    PermissionsUnknown {
-        /// What is missing.
-        reason: rda_model::permissions::UnknownReason,
-    },
-    /// The interaction expired: nothing can be sent for it, or a
-    /// `ReplyHandle` (with the `framework` feature) was used after its
-    /// token expired and its message cannot be reached otherwise.
-    InteractionExpired,
-    /// An interaction handler ran longer than its time limit and was
-    /// cancelled. An internal error: the user sees the generic message
-    /// unless an error handler answers differently. Not to be confused
-    /// with [`WaitTimedOut`](Self::WaitTimedOut), where the user did not
-    /// answer in time.
-    HandlerTimeout {
-        /// The time limit it ran past.
-        limit: Duration,
-    },
-    /// A modal was requested after the interaction was already answered.
-    ModalTooLate {
-        /// How long after receipt.
-        elapsed: Duration,
-    },
-    /// A message or modal broke one of Discord's limits; it was not sent.
-    InvalidMessage,
-    /// Too many collectors, menus or modals are open.
-    CapacityExceeded,
-    /// Waiting for the user timed out, for example for a modal they closed
-    /// without sending. Nothing is shown to them. Not to be confused with
-    /// [`HandlerTimeout`](Self::HandlerTimeout), where the bot's own
-    /// handler ran too long.
-    WaitTimedOut,
-    /// A command was used again before its cooldown ran out. A user
-    /// error: the user is told how long to wait.
-    Cooldown {
-        /// How long until it can be used.
-        remaining: Duration,
-    },
-    /// The user (or their server) has no entitlement to a SKU a command
-    /// requires (`requires_sku`). A user error: the answer carries a
-    /// premium button for the SKU.
-    MissingSku {
-        /// The SKU that is required.
-        sku: rda_model::id::SkuId,
-    },
-    /// Something only an interaction can do was asked of a prefix command
-    /// (a message): opening a modal, a View, waiting for a component, an
-    /// ephemeral answer under
-    /// [`EphemeralFallback::Error`],
-    /// or a check that needs interaction data (`requires_sku`, `nsfw`). A
-    /// user error asking to use the slash command instead.
-    ///
-    #[cfg_attr(
-        feature = "gateway",
-        doc = "[`EphemeralFallback::Error`]: crate::interaction::prefix::EphemeralFallback::Error"
-    )]
-    #[cfg_attr(
-        not(feature = "gateway"),
-        doc = "[`EphemeralFallback::Error`]: crate#feature-flags"
-    )]
-    NeedsInteraction,
+    /// Every kind has a stable [code](Self::code) and a page that says what to
+    /// do about it ([`docs_url`](Self::docs_url)); [`Error::code`] and
+    /// [`Error::docs_url`] give the most specific ones for an error, and the
+    /// log line of a failed handler carries both.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum ErrorKind {
+        /// A message for the user (see the [module docs](self)).
+        User => "user",
+        /// An internal error with no finer kind.
+        Internal => "internal",
+        /// A REST request failed.
+        Http => "http",
+        /// A REST request would have waited too long for a rate limit.
+        RateLimited {
+            /// When it could go.
+            retry_after: Duration,
+        } => "rate-limited",
+        /// The bot lacks a permission for what it tried: Discord refused with
+        /// error 50013, or a permission preflight found the request certain
+        /// to fail and did not send it. A preflight error is a
+        /// [user error](Error::is_user) whose message says what is missing
+        /// (see [`Error::missing_permissions`]).
+        MissingPermissions {
+            /// What is missing; empty when Discord refused (error 50013),
+            /// which does not say.
+            missing: rda_model::permissions::Permissions,
+            /// Who lacks them.
+            holder: PermissionHolder,
+        } => "missing-permissions",
+        /// The bot cannot see the resource (Discord error 50001).
+        MissingAccess => "missing-access",
+        /// A permission or role hierarchy question, such as whether the bot
+        /// may ban a member, could not be answered reliably because the
+        /// cache lacks the data: the guild is not loaded yet, the bot's
+        /// membership or one of the roles involved is not cached.
+        ///
+        /// A [user error](Error::is_user): the cache usually fills within
+        /// moments, so the user is asked to try again ("The server is not
+        /// loaded yet; try again in a moment.", translatable under
+        /// `rda-permissions-unknown`, see [`texts`](crate::texts)). The
+        /// reason is kept in the kind and in the log line.
+        PermissionsUnknown {
+            /// What is missing.
+            reason: rda_model::permissions::UnknownReason,
+        } => "permissions-unknown",
+        /// The interaction expired: nothing can be sent for it, or a
+        /// `ReplyHandle` (with the `framework` feature) was used after its
+        /// token expired and its message cannot be reached otherwise.
+        InteractionExpired => "interaction-expired",
+        /// An interaction handler ran longer than its time limit and was
+        /// cancelled. An internal error: the user sees the generic message
+        /// unless an error handler answers differently. Not to be confused
+        /// with [`WaitTimedOut`](Self::WaitTimedOut), where the user did not
+        /// answer in time.
+        HandlerTimeout {
+            /// The time limit it ran past.
+            limit: Duration,
+        } => "handler-timeout",
+        /// A modal was requested after the interaction was already answered.
+        ModalTooLate {
+            /// How long after receipt.
+            elapsed: Duration,
+        } => "modal-too-late",
+        /// A message or modal broke one of Discord's limits; it was not sent.
+        InvalidMessage => "invalid-message",
+        /// Too many collectors, menus or modals are open.
+        CapacityExceeded => "capacity-exceeded",
+        /// Waiting for the user timed out, for example for a modal they closed
+        /// without sending. Nothing is shown to them. Not to be confused with
+        /// [`HandlerTimeout`](Self::HandlerTimeout), where the bot's own
+        /// handler ran too long.
+        WaitTimedOut => "wait-timed-out",
+        /// A command was used again before its cooldown ran out. A user
+        /// error: the user is told how long to wait.
+        Cooldown {
+            /// How long until it can be used.
+            remaining: Duration,
+        } => "cooldown",
+        /// The user (or their server) has no entitlement to a SKU a command
+        /// requires (`requires_sku`). A user error: the answer carries a
+        /// premium button for the SKU.
+        MissingSku {
+            /// The SKU that is required.
+            sku: rda_model::id::SkuId,
+        } => "missing-sku",
+        /// Something only an interaction can do was asked of a prefix command
+        /// (a message): opening a modal, a View, waiting for a component, an
+        /// ephemeral answer under
+        /// [`EphemeralFallback::Error`],
+        /// or a check that needs interaction data (`requires_sku`, `nsfw`). A
+        /// user error asking to use the slash command instead.
+        ///
+        #[cfg_attr(
+            feature = "gateway",
+            doc = "[`EphemeralFallback::Error`]: crate::interaction::prefix::EphemeralFallback::Error"
+        )]
+        #[cfg_attr(
+            not(feature = "gateway"),
+            doc = "[`EphemeralFallback::Error`]: crate#feature-flags"
+        )]
+        NeedsInteraction => "needs-interaction",
+    }
 }
 
 /// The underlying error an [`Error`] can carry: any
@@ -529,6 +536,62 @@ impl Error {
     /// The error's kind.
     pub fn kind(&self) -> &ErrorKind {
         &self.inner.kind
+    }
+
+    /// The most specific stable error code of the error, such as
+    /// `rate-limited` or `token-invalid`.
+    ///
+    /// A known cause wins over the [kind](Self::kind): the error
+    /// [`Client::run`](crate::client::Client::run) returns after a shard
+    /// stopped for good has the code of its
+    /// [`FatalReason`] (for example
+    /// `token-invalid`), and missing privileged intents found before
+    /// connecting have `disallowed-intents`. Every other error has its
+    /// kind's code ([`ErrorKind::code`]).
+    ///
+    /// Codes never change once released; use them in log filters, metrics
+    /// and alert rules. The log line of a failed handler carries the code
+    /// in its `error_code` field.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::Error;
+    ///
+    /// assert_eq!(Error::user("No such tag.").code(), "user");
+    /// assert_eq!(Error::internal("broken").code(), "internal");
+    /// ```
+    pub fn code(&self) -> &'static str {
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        if let Some(reason) = self.fatal_reason() {
+            return reason.code();
+        }
+        self.inner.kind.code()
+    }
+
+    /// The page that explains the error's [code](Self::code) and what to
+    /// do about it, on rda.rs, for the release line in use (for example
+    /// `https://rda.rs/v/0.1/e/rate-limited`). The link holds nothing but
+    /// the version and the code. The log line of a failed handler carries
+    /// it in its `docs` field.
+    pub fn docs_url(&self) -> String {
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        if let Some(reason) = self.fatal_reason() {
+            return reason.docs_url();
+        }
+        self.inner.kind.docs_url()
+    }
+
+    /// The gateway reason behind a start-up error, if there is one: the
+    /// reason a shard stopped for good, or the close code missing
+    /// privileged intents would have caused.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    fn fatal_reason(&self) -> Option<FatalReason> {
+        if let Some(crate::client::ShardStopped(reason)) = self.downcast_ref() {
+            return Some(*reason);
+        }
+        self.downcast_ref::<crate::client::MissingIntents>()
+            .map(|_| FatalReason::DisallowedIntents)
     }
 
     /// Whether, and when, what failed may be tried again: the
@@ -1120,6 +1183,73 @@ macro_rules! ensure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_kind_has_its_released_code() {
+        let kinds = [
+            ErrorKind::User,
+            ErrorKind::Internal,
+            ErrorKind::Http,
+            ErrorKind::RateLimited {
+                retry_after: Duration::ZERO,
+            },
+            ErrorKind::MissingPermissions {
+                missing: rda_model::permissions::Permissions::empty(),
+                holder: PermissionHolder::Bot,
+            },
+            ErrorKind::MissingAccess,
+            ErrorKind::PermissionsUnknown {
+                reason: rda_model::permissions::UnknownReason::ChannelMissing,
+            },
+            ErrorKind::InteractionExpired,
+            ErrorKind::HandlerTimeout {
+                limit: Duration::ZERO,
+            },
+            ErrorKind::ModalTooLate {
+                elapsed: Duration::ZERO,
+            },
+            ErrorKind::InvalidMessage,
+            ErrorKind::CapacityExceeded,
+            ErrorKind::WaitTimedOut,
+            ErrorKind::Cooldown {
+                remaining: Duration::ZERO,
+            },
+            ErrorKind::MissingSku {
+                sku: rda_model::id::SkuId::new(1).unwrap(),
+            },
+            ErrorKind::NeedsInteraction,
+        ];
+        let codes: Vec<_> = kinds.iter().map(ErrorKind::code).collect();
+        assert_eq!(codes, ErrorKind::ERROR_CODES);
+    }
+
+    #[test]
+    fn an_error_links_to_the_page_of_its_code_and_nothing_else() {
+        let error = Error::cooldown(Duration::from_secs(3));
+        assert_eq!(error.code(), "cooldown");
+        assert_eq!(
+            error.docs_url(),
+            format!(
+                "https://rda.rs/v/{}.{}/e/cooldown",
+                env!("CARGO_PKG_VERSION_MAJOR"),
+                env!("CARGO_PKG_VERSION_MINOR")
+            )
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "gateway")]
+    fn a_start_up_error_reports_its_gateway_code() {
+        let stopped = Error::from(crate::client::ShardStopped(FatalReason::TokenInvalid));
+        assert_eq!(stopped.code(), "token-invalid");
+        assert_eq!(stopped.docs_url(), FatalReason::TokenInvalid.docs_url());
+        let intents = Error::from(crate::client::MissingIntents(vec!["GUILD_MEMBERS"]));
+        assert_eq!(intents.code(), "disallowed-intents");
+        assert!(intents.to_string().ends_with(&format!(
+            "(see {})",
+            FatalReason::DisallowedIntents.docs_url()
+        )));
+    }
 
     #[test]
     fn text_and_boxed_errors_convert_into_internal_errors() {

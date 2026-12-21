@@ -898,7 +898,12 @@ impl Shard {
                         },
                         Err(IdentifyBlocked::Queue) => Step::Reconnect { code: 4000, failure: Failure::Connect },
                         Err(IdentifyBlocked::Refused(reason)) => {
-                            tracing::error!(shard = self.number, "the shard stops: {reason}");
+                            tracing::error!(
+                                shard = self.number,
+                                error_code = reason.code(),
+                                docs = %reason.docs_url(),
+                                "the shard stops: {reason}"
+                            );
                             // No session was started; end the connection.
                             close(&*self.clock, &mut socket, 1000).await;
                             return Err(ShardExit::Fatal(reason));
@@ -1307,6 +1312,8 @@ fn log_disconnect(shard: u32, failure: Failure, code: Option<u16>, plan: &Plan, 
                 ?failure,
                 ?code,
                 ?reason,
+                error_code = reason.code(),
+                docs = %reason.docs_url(),
                 "the shard stopped for good"
             );
         }
