@@ -119,6 +119,54 @@ jobs:
         shell: bash
         run: cargo +stable test -p rda --no-default-features --features gateway,framework,cache,compress-zlib,tls-ring
 
+  brokers:
+    # The broker backends against real servers: the shared broker
+    # conformance suite on Redis Streams, NATS JetStream and Apache Kafka,
+    # and the gateway proxy's end-to-end tests with worker clients. Without
+    # the RDA_TEST_* variables these tests pass without running.
+    name: Brokers (Redis, NATS, Kafka)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+    env:
+      RDA_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+      RDA_TEST_NATS_URL: nats://127.0.0.1:4222
+      RDA_TEST_KAFKA_BROKERS: 127.0.0.1:9092
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Started by hand: service containers cannot pass arguments, and
+      # NATS needs `-js` for JetStream.
+      - name: Start NATS and Kafka
+        run: |
+          docker run -d --name nats -p 4222:4222 nats:2.15-alpine -js
+          docker run -d --name kafka -p 9092:9092 apache/kafka:4.4.0
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build the tests
+        run: cargo +stable test --no-run -p rda-redis -p rda-nats -p rda-kafka -p rda-proxy --all-features
+      - name: Wait for NATS and Kafka
+        run: |
+          for i in $(seq 1 60); do
+            if nc -z 127.0.0.1 4222 && docker exec kafka /opt/kafka/bin/kafka-topics.sh \
+                --bootstrap-server localhost:9092 --list >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs nats; docker logs kafka
+          exit 1
+      - name: Test against the brokers
+        run: cargo +stable test -p rda-redis -p rda-nats -p rda-kafka -p rda-proxy --all-features
+      - name: Broker logs
+        if: failure()
+        run: docker logs nats; docker logs kafka
+
   msrv:
     name: Minimum Rust version
     runs-on: ubuntu-latest
