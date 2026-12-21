@@ -1,8 +1,9 @@
-//! Turns every ```` ```rust ```` block of `docs/guide/*.md` into a function
-//! that `src/lib.rs` compiles.
+//! Turns every ```` ```rust ```` block of `docs/guide/*.md` and of the error
+//! pages `docs/guide/errors/*.md` into a function that `src/lib.rs`
+//! compiles.
 //!
 //! Each block becomes one file in `OUT_DIR`, named after its page and line
-//! (`commands_l120.rs`, where 120 is the page line of the block's first
+//! (`commands_l120.rs`, or `errors_cooldown_l12.rs` for an error page, where 120 is the page line of the block's first
 //! code line), so a compiler error names the block it is in. The wrapper
 //! adds `HEADER_LINES` lines before the code: line `n` of the file is line
 //! `120 + n - HEADER_LINES - 1` of the page.
@@ -32,37 +33,61 @@ const HEADER_LINES: usize = 7;
 fn main() {
     let guide = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
-    println!("cargo::rerun-if-changed={}", guide.display());
-
-    let mut pages: Vec<PathBuf> = fs::read_dir(&guide)
-        .expect("docs/guide exists")
-        .map(|entry| entry.expect("docs/guide is readable").path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
-        .collect();
-    pages.sort();
 
     let mut modules = String::new();
-    for page in pages {
-        let text = fs::read_to_string(&page)
-            .expect("guide pages are UTF-8")
-            .replace("\r\n", "\n");
-        let stem = page
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .expect("guide page names are UTF-8")
-            .replace('-', "_");
-        println!("cargo::rerun-if-changed={}", page.display());
-        for (line, code) in blocks(&text) {
-            let name = format!("{stem}_l{line}");
-            let file = out.join(format!("{name}.rs"));
-            fs::write(&file, wrap(&page, line, &code)).expect("OUT_DIR is writable");
-            let _ = writeln!(
-                modules,
-                "mod {name} {{ include!(concat!(env!(\"OUT_DIR\"), \"/{name}.rs\")); }}"
-            );
+    for (folder, prefix) in [("", ""), ("errors", "errors_")] {
+        let dir = guide.join(folder);
+        println!("cargo::rerun-if-changed={}", dir.display());
+        for page in pages(&dir) {
+            add_page(&page, folder, prefix, &out, &mut modules);
         }
     }
     fs::write(out.join("guide.rs"), modules).expect("OUT_DIR is writable");
+}
+
+/// The Markdown files of a folder, sorted.
+fn pages(dir: &Path) -> Vec<PathBuf> {
+    let mut pages: Vec<PathBuf> = fs::read_dir(dir)
+        .expect("the guide folder exists")
+        .map(|entry| entry.expect("the guide folder is readable").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .collect();
+    pages.sort();
+    pages
+}
+
+/// Writes the blocks of `page` (in `docs/guide/<folder>`) to `out` and
+/// their modules to `modules`.
+fn add_page(page: &Path, folder: &str, prefix: &str, out: &Path, modules: &mut String) {
+    let text = fs::read_to_string(page)
+        .expect("guide pages are UTF-8")
+        .replace("\r\n", "\n");
+    let stem = page
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .expect("guide page names are UTF-8")
+        .replace('-', "_");
+    println!("cargo::rerun-if-changed={}", page.display());
+    let source = match folder {
+        "" => format!("docs/guide/{}", file_name(page)),
+        _ => format!("docs/guide/{folder}/{}", file_name(page)),
+    };
+    for (line, code) in blocks(&text) {
+        let name = format!("{prefix}{stem}_l{line}");
+        let file = out.join(format!("{name}.rs"));
+        fs::write(&file, wrap(&source, line, &code)).expect("OUT_DIR is writable");
+        let _ = writeln!(
+            modules,
+            "mod {name} {{ include!(concat!(env!(\"OUT_DIR\"), \"/{name}.rs\")); }}"
+        );
+    }
+}
+
+/// The file name of a page.
+fn file_name(page: &Path) -> &str {
+    page.file_name()
+        .and_then(|name| name.to_str())
+        .expect("guide page names are UTF-8")
 }
 
 /// The ```` ```rust ```` blocks of a page: the line of their first code line
@@ -110,13 +135,9 @@ fn blocks(text: &str) -> Vec<(usize, String)> {
 ///
 /// The `;` after the block ends a trailing expression (a client builder, a
 /// value), so the function can return `Ok(())` whatever the block ends with.
-fn wrap(page: &Path, line: usize, code: &str) -> String {
-    let name = page
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("?");
+fn wrap(source: &str, line: usize, code: &str) -> String {
     let wrapped = format!(
-        "// docs/guide/{name}:{line}\n\
+        "// {source}:{line}\n\
          #[allow(unused_imports)] use crate::any;\n\
          #[allow(warnings, clippy::all, clippy::pedantic, unused_must_use)]\n\
          pub(crate) async fn block()\n\

@@ -69,6 +69,10 @@ can run.
 
 Reference:
 
+- [Troubleshooting](troubleshooting.md): where to look first, error
+  codes, and the compiler errors around handlers.
+- [Error index](errors/README.md): every error code RDA reports, what it
+  means and what to do.
 - [Compatibility](compatibility.md): supported Rust versions, platforms,
   Discord API version and feature flags.
 - [Stability and support](stability.md): what the semver promise covers,

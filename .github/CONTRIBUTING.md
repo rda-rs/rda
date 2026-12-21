@@ -66,6 +66,17 @@ details.
   own terms for Discord concepts.
 - **Error messages** say what went wrong and, where possible, what to do about
   it (for example, which Developer Portal setting to enable).
+- **Error codes.** Every error kind has a stable code and a page in
+  `docs/guide/errors/` (published at `rda.rs/e/<code>`). A new variant of an
+  error enum gets its code in the enum definition (`Variant => "the-code"`),
+  a page made from `docs/guide/errors/_template.md`, and an entry in the
+  released list of `tools/guide-check/tests/error_pages.rs`; CI fails if one
+  is missing. Released codes never change: a code that is no longer
+  emitted is moved to the retired list and keeps its page.
+- **Guide examples are compiled.** Every ```` ```rust ```` block in
+  `docs/guide` builds in CI (`cargo test -p rda-guide-check`). Put setup a
+  reader does not need on lines starting with `# `: they are compiled but
+  hidden on the site.
 - **Changelog.** User-visible changes get an entry under "Unreleased" in
   [CHANGELOG.md](../CHANGELOG.md).
 - **One logical change per commit.** Commit messages follow the conventional

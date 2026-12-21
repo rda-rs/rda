@@ -79,15 +79,55 @@ def rewrite_links(text):
     return re.sub(r"\[([^\]]*)\]\((\.\./[^)\s]+)\)", fix, text)
 
 
+def error_pages():
+    """The error pages of docs/guide/errors: (group, code, title), sorted by group and title.
+
+    The group comes from the page's `Code:` line: errors of `ErrorKind` happen in
+    handlers, errors of `FatalReason` stop the bot or a shard.
+    """
+    found = []
+    folder = os.path.join(GUIDE, "errors")
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".md") or name.startswith("_") or name == "README.md":
+            continue
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            text = f.read()
+        title = text.split("\n", 1)[0].removeprefix("# ").strip()
+        code_line = next((l for l in text.splitlines() if l.startswith("Code: ")), "")
+        group = 1 if "`FatalReason::" in code_line else 0
+        found.append((group, name[:-3], title))
+    return sorted(found, key=lambda page: (page[0], page[2].lower()))
+
+
+ERROR_GROUPS = ["Errors in handlers", "Errors that stop the bot or a shard"]
+
+
+def error_index(readme, pages):
+    """errors/README.md for the site: its introduction, then the pages by group."""
+    intro = readme.split("\nThe site lists", 1)[0].rstrip()
+    lines = [intro, ""]
+    for number, heading in enumerate(ERROR_GROUPS):
+        lines += [f"## {heading}", ""]
+        lines += [f"- [{title}]({code}.md) (`{code}`)" for group, code, title in pages if group == number]
+        lines.append("")
+    return "\n".join(lines)
+
+
 def summary(readme):
-    """SUMMARY.md from the numbered chapter list and the Reference list in README.md."""
+    """SUMMARY.md from the numbered chapter list and the Reference list in README.md.
+
+    The error index (errors/README.md) gets every error page nested under it.
+    """
     chapters = re.findall(r"^\s*\d+\.\s+\[([^\]]+)\]\(([^)]+\.md)\)", readme, re.M)
     ref_block = readme.split("Reference:", 1)[1].split("\n## ", 1)[0] if "Reference:" in readme else ""
     reference = re.findall(r"^-\s+\[([^\]]+)\]\(([^)]+\.md)\)", ref_block, re.M)
     lines = ["# Summary", "", "[Introduction](README.md)", "", "# Chapters", ""]
     lines += [f"- [{t}]({f})" for t, f in chapters]
     lines += ["", "# Reference", ""]
-    lines += [f"- [{t}]({f})" for t, f in reference]
+    for t, f in reference:
+        lines.append(f"- [{t}]({f})")
+        if f == "errors/README.md":
+            lines += [f"  - [{title}](errors/{code}.md)" for _, code, title in error_pages()]
     listed = {f for _, f in chapters + reference}
     return "\n".join(lines) + "\n", listed
 
@@ -105,6 +145,12 @@ def build_guide(mdbook):
                 text = f.read()
             with open(p, "w", encoding="utf-8", newline="\n") as f:
                 f.write(rewrite_links(text))
+    index = os.path.join(SRC, "errors", "README.md")
+    with open(index, encoding="utf-8") as f:
+        readme = f.read()
+    with open(index, "w", encoding="utf-8", newline="\n") as f:
+        f.write(error_index(readme, error_pages()))
+    os.remove(os.path.join(SRC, "errors", "_template.md"))
     with open(os.path.join(SRC, "README.md"), encoding="utf-8") as f:
         text, listed = summary(f.read())
     pages = {n for n in os.listdir(SRC) if n.endswith(".md")} - {"README.md", "SUMMARY.md"}
