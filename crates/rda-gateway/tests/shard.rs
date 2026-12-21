@@ -494,6 +494,21 @@ async fn an_uncompressed_dispatch_over_the_limit_is_dropped_and_the_connection_g
 }
 
 #[tokio::test]
+async fn a_ready_over_the_limit_stops_the_shard_instead_of_identifying_again() {
+    let mut harness = start_with(|options| options.max_message = 1024).await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive(&mut server).await;
+    let ready = format!(
+        r#"{{"op":0,"s":1,"t":"READY","d":{{"session_id":"abc","resume_gateway_url":"","guilds":[],"pad":"{}"}}}}"#,
+        "a".repeat(1500)
+    );
+    send(&mut server, Message::text(ready)).await;
+    let exit = timeout(LIMIT, &mut harness.shard).await.unwrap().unwrap();
+    assert_eq!(exit, ShardExit::Fatal(FatalReason::ReadyTooLarge));
+}
+
+#[tokio::test]
 async fn a_dropped_uncompressed_guild_create_reports_its_guild() {
     use rda_gateway::shard::task::OversizedMessage;
     use rda_model::gateway::EventKind;

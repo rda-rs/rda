@@ -5573,6 +5573,11 @@ All crates in the workspace share one version and one changelog.
 - An interaction still waiting for a free handler slot when the bot
   shuts down gets the short "something went wrong" note instead of
   failing without a word in Discord.
+- A READY larger than the gateway message limit stops the shard with
+  the new `FatalReason::ReadyTooLarge`, which says to raise
+  `ShardOptions::max_message`. The shard used to wait for the READY it
+  had dropped, time out and identify again, spending a session start on
+  every round.
 - A 429's wait is capped at one hour, so a broken proxy reporting an
   absurd `retry_after` can no longer close a bucket or the global gate
   until the process restarts.

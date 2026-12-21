@@ -43,6 +43,10 @@ pub enum FatalReason {
         /// Time until the limit resets.
         reset_after: std::time::Duration,
     },
+    /// READY was larger than the gateway message limit, so it was
+    /// dropped. Identifying again would get the same READY and use up
+    /// session starts, so the shard stops instead.
+    ReadyTooLarge,
 }
 
 impl FatalReason {
@@ -62,6 +66,9 @@ impl FatalReason {
             Self::InvalidIntents => "the intents value is invalid; check the configured intents",
             Self::DisallowedIntents => {
                 "a privileged intent is not enabled; enable it in the Developer Portal under Bot > Privileged Gateway Intents, or stop requesting it"
+            }
+            Self::ReadyTooLarge => {
+                "READY is larger than the gateway message limit; raise `ShardOptions::max_message` (the limit counts decompressed bytes)"
             }
             Self::SessionStartsExhausted { .. } => {
                 "the daily session start limit is down to its reserve, and identifying several shards now could use it up (running out makes Discord end every session and reset the bot token); wait until it resets, or allow a mass identify explicitly"

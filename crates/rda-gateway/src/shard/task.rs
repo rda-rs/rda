@@ -992,6 +992,17 @@ impl Shard {
         }
     }
 
+    /// What follows a message dropped for its size: nothing, except while
+    /// the shard waits for READY, which is then the dropped message.
+    /// Identifying again would get the same READY and spend another
+    /// session start, so the shard stops.
+    fn after_dropped(&self) -> Result<Step, ShardExit> {
+        if self.session.phase() == Phase::Identifying {
+            return Err(ShardExit::Fatal(FatalReason::ReadyTooLarge));
+        }
+        Ok(Step::None)
+    }
+
     /// Copies an uncompressed message out of the socket's buffer, or drops
     /// it (logged and counted) when it is larger than the limit; the
     /// session never sees a dropped message, so the connection goes on.
@@ -1078,6 +1089,9 @@ impl Shard {
                     metrics.oversized(None);
                 }
                 self.report_oversized(None, None, len);
+                if self.session.phase() == Phase::Identifying {
+                    return self.after_dropped();
+                }
                 return Ok(Step::Reconnect {
                     code: 1000,
                     failure: Failure::Oversized,
@@ -1127,7 +1141,10 @@ impl Shard {
                         .filter(|_| event == Some(EventKind::GuildCreate))
                         .and_then(rda_model::id::GuildId::new);
                     self.report_oversized(event, guild_id, size);
-                    return Ok(Step::None);
+                    if event == Some(EventKind::Ready) {
+                        return Err(ShardExit::Fatal(FatalReason::ReadyTooLarge));
+                    }
+                    return self.after_dropped();
                 }
                 Some(Err(_)) => {
                     return Ok(Step::Reconnect {
@@ -1137,18 +1154,18 @@ impl Shard {
                 }
                 None => match self.copy_within_limit(message.as_payload()) {
                     Some(frame) => frame,
-                    None => return Ok(Step::None),
+                    None => return self.after_dropped(),
                 },
             }
             #[cfg(not(any(feature = "compress-zlib", feature = "compress-zstd")))]
             match self.copy_within_limit(message.as_payload()) {
                 Some(frame) => frame,
-                None => return Ok(Step::None),
+                None => return self.after_dropped(),
             }
         } else if message.is_text() {
             match self.copy_within_limit(message.as_payload()) {
                 Some(frame) => frame,
-                None => return Ok(Step::None),
+                None => return self.after_dropped(),
             }
         } else {
             return Ok(Step::None);
