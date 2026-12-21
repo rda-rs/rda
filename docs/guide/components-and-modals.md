@@ -14,6 +14,9 @@ All examples below assume `use rda::prelude::*;`.
 Put buttons in a row and add the row to a reply:
 
 ```rust
+# #[component("vote:{number}:{yes}")]
+# async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result { Ok(()) }
+# let (ctx, number, question): (Ctx, u64, String) = any();
 let buttons = Component::row([
     Button::success("Yes", vote::id(number, true)),
     Button::danger("No", vote::id(number, false)),
@@ -61,6 +64,13 @@ async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result {
 Register component handlers on the client:
 
 ```rust
+# /// Starts a poll
+# #[command]
+# async fn poll(ctx: Ctx) -> Result { Ok(()) }
+# #[component("vote:{number}:{yes}")]
+# async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result { Ok(()) }
+# #[component("colors")]
+# async fn pick_colors(ctx: ComponentCtx) -> Result { Ok(()) }
 Client::from_env()?
     .commands(poll)
     .components((vote, pick_colors))
@@ -84,6 +94,8 @@ then.
 A poll that shows live counts updates its own message:
 
 ```rust
+# fn poll_message(number: u64, question: &str, counts: (u32, u32)) -> Reply { Reply::new() }
+# let (ctx, number, question, counts): (ComponentCtx, u64, String, (u32, u32)) = any();
 ctx.update(poll_message(number, &question, counts)).await?;
 ```
 
@@ -97,6 +109,9 @@ A string select offers a list of options; `min` and `max` set how many
 can be chosen (both default to 1):
 
 ```rust
+# #[component("colors")]
+# async fn pick_colors(ctx: ComponentCtx) -> Result { Ok(()) }
+# let ctx: Ctx = any();
 let menu = Select::string(pick_colors::id())
     .options([
         SelectOption::new("Red", "red"),
@@ -162,6 +177,14 @@ Open the form with a custom ID built by a `#[modal]` handler, which
 receives the parsed form like a component handler:
 
 ```rust
+# #[derive(Modal)]
+# #[modal(title = "Feedback")]
+# struct Feedback {
+#     #[input(label = "Subject", max_length = 100)]
+#     subject: String,
+#     #[input(label = "Details", paragraph)]
+#     details: Option<String>,
+# }
 /// Sends feedback to the developers
 #[command]
 async fn feedback(ctx: Ctx) -> Result {
@@ -189,6 +212,12 @@ restarts while the user is typing.
 For a short exchange, open the form and wait for it in the same handler:
 
 ```rust
+# #[derive(Modal)]
+# #[modal(title = "Nickname")]
+# struct Nickname {
+#     #[input(label = "Nickname", max_length = 32)]
+#     name: String,
+# }
 /// Suggests a nickname for yourself
 #[command]
 async fn rename(ctx: Ctx) -> Result {
@@ -237,6 +266,7 @@ the invoking user a yes/no question with two buttons and waits for the
 answer; a question nobody answers in time counts as "no":
 
 ```rust
+/// Deletes the last 50 messages
 #[command]
 async fn purge(ctx: Ctx) -> Result {
     if !ctx.confirm("Delete the last 50 messages?").yes("Delete").danger().await? {
@@ -251,6 +281,7 @@ async fn purge(ctx: Ctx) -> Result {
 previous, next and last buttons and a "Page 1 of 3" indicator:
 
 ```rust
+# let ctx: Ctx = any();
 let pages = vec![
     Embed::new().title("Rule 1").description("Be kind."),
     Embed::new().title("Rule 2").description("No spam."),
@@ -309,6 +340,7 @@ impl Counter {
     }
 }
 
+/// Shows a counter
 #[command]
 async fn counter(ctx: Ctx) -> Result {
     ctx.reply_view(Counter { count: 0 }).await?;
@@ -349,6 +381,7 @@ memory, so its buttons keep working after a restart. It needs the
 and a signing key that stays the same across restarts:
 
 ```rust
+# let store: Store = any();
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Tally {
     count: i64,
@@ -368,6 +401,7 @@ impl Tally {
     }
 }
 
+/// Shows a tally
 #[command]
 async fn tally(ctx: Ctx) -> Result {
     ctx.reply_persistent_view(Tally { count: 0 }).await?;
@@ -456,6 +490,7 @@ Action rows with buttons and select menus work in V2 messages too, at the
 top or inside a container.
 
 ```rust
+# let (ctx, logo_url): (Ctx, String) = any();
 use rda::builders::component::{Separator, Thumbnail};
 
 let notes = Container::new([
@@ -490,6 +525,8 @@ message's rules, and RDA checks them before sending:
   `attachment://<filename>`:
 
   ```rust
+  # let text = String::new();
+  # use rda::builders::component::FileDisplay;
   Reply::new()
       .component(Component::text("Your report is ready:"))
       .component(FileDisplay::new("report.txt"))

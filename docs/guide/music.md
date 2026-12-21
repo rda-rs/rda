@@ -51,6 +51,9 @@ Build a `Lavalink` client with your nodes and give it to the client
 builder:
 
 ```rust
+# /// Plays a song
+# #[command]
+# async fn play(ctx: Ctx) -> Result { Ok(()) }
 use rda::lavalink::Lavalink;
 use rda::lavalink::node::NodeConfig;
 use rda::prelude::*;
@@ -143,6 +146,7 @@ for the song), which comes back in the track's events.
 a server where the bot is not in voice get no player:
 
 ```rust
+# let (ctx, lavalink): (Ctx, rda::lavalink::Lavalink) = any();
 let player = lavalink.player(ctx.guild_id()?).or_user("Nothing is playing.")?;
 ```
 
@@ -155,6 +159,7 @@ let player = lavalink.player(ctx.guild_id()?).or_user("Nothing is playing.")?;
 and `state()`. A command written against it works with either backend:
 
 ```rust
+# use rda::lavalink::Lavalink;
 use rda::playback::PlaybackControl;
 
 /// Skips ahead 30 seconds
@@ -210,6 +215,11 @@ To keep queues of your own instead (for example in a database), use
 `rda::lavalink::queue::Queue` directly and advance it when a track ends:
 
 ```rust
+# use rda::lavalink::LavalinkEvent;
+# use rda::lavalink::model::Event;
+# use rda::lavalink::queue::Queue;
+# let lavalink: rda::lavalink::Lavalink = any();
+# let queues: std::sync::Mutex<std::collections::HashMap<GuildId, Queue>> = any();
 let mut events = lavalink.events();
 while let Some(event) = events.recv().await {
     if let LavalinkEvent::Player(Event::TrackEnd { guild_id, track, reason, .. }) = event {
@@ -245,6 +255,7 @@ pitch, rate), tremolo, vibrato, rotation, distortion, channel mix, low pass,
 and plugin filters. `set_filters` replaces all filters at once:
 
 ```rust
+# let player: rda::lavalink::Player = any();
 use rda::lavalink::model::filters::{EqualizerBand, Filters, Timescale};
 
 // A bass boost and a faster, higher "nightcore" sound.
@@ -261,6 +272,8 @@ player.set_filters(Filters::default()).await?;
 Add more nodes to spread the load and survive a node going down:
 
 ```rust
+# use rda::lavalink::Lavalink;
+# use rda::lavalink::node::NodeConfig;
 Lavalink::builder()
     .node(NodeConfig::new("eu-1", "lavalink-1.internal:2333", "change-me"))
     .node(NodeConfig::new("eu-2", "lavalink-2.internal:2333", "change-me"))

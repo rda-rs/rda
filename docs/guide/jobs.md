@@ -44,8 +44,19 @@ version and keep the old payload types, each converting into the next
 with `From`:
 
 ```rust
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct ReminderV1 { text: String }
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct ReminderV2 { text: String }
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct Reminder { text: String }
+# impl From<ReminderV1> for ReminderV2 { fn from(v: ReminderV1) -> Self { Self { text: v.text } } }
+# impl From<ReminderV2> for Reminder { fn from(v: ReminderV2) -> Self { Self { text: v.text } } }
 #[job(version = 3, migrate_from = [ReminderV1, ReminderV2])]
-async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result { ... }
+async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+    // ..
+#     Ok(())
+}
 ```
 
 Here a job saved as version 1 is read as `ReminderV1`, converted into a
@@ -62,6 +73,14 @@ Give the bot a store and its jobs. The client saves the jobs in the
 store and starts a worker with the shards:
 
 ```rust
+# let url = "redis://127.0.0.1/";
+# #[job]
+# async fn remind(ctx: JobCtx, Job(text): Job<String>) -> Result { Ok(()) }
+# #[job]
+# async fn cleanup(ctx: JobCtx, Job(days): Job<u32>) -> Result { Ok(()) }
+# /// Reminds you of something
+# #[command]
+# async fn remindme(ctx: Ctx) -> Result { Ok(()) }
 use rda::store::Store;
 
 let client = Client::from_env()?
@@ -79,6 +98,9 @@ For settings of the whole registry (shard affinity, global limits), make
 a `Jobs` yourself and give that; its store is then used:
 
 ```rust
+# let store: Store = any();
+# #[job]
+# async fn remind(ctx: JobCtx, Job(text): Job<String>) -> Result { Ok(()) }
 use rda::jobs::Jobs;
 
 let jobs = Jobs::new(store).register(remind).global_limit("default", 4);
@@ -90,6 +112,11 @@ let client = Client::from_env()?.jobs(jobs).build()?;
 Any handler can enqueue with a `State<Jobs>` parameter:
 
 ```rust
+# use rda::jobs::Jobs;
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct Reminder { channel: ChannelId, text: String }
+# #[job]
+# async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result { Ok(()) }
 /// Reminds you of something
 #[command]
 async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String) -> Result {
@@ -136,6 +163,9 @@ every chunk, so a failure, a restart or a shutdown costs at most one
 chunk:
 
 ```rust
+# use rda::jobs::Chunk;
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct GrantRole { guild: GuildId, role: RoleId, members: Vec<UserId> }
 #[job(priority = Bulk, timeout = hours(1))]
 async fn grant_role(ctx: JobCtx, Job(task): Job<GrantRole>) -> Result {
     let total = task.members.len();
@@ -181,6 +211,10 @@ priority, so users' commands always go first, and never wait past the
 job's timeout. `each` runs a batch of items through it:
 
 ```rust
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct GrantRole { guild: GuildId, role: RoleId, members: Vec<UserId> }
+# let (ctx, task, guild, role): (JobCtx, GrantRole, GuildId, RoleId) = any();
+# let (start, end): (usize, usize) = any();
 let (http, pacer) = (ctx.http().clone(), ctx.pacer().clone());
 let done = ctx
     .pacer()
@@ -213,7 +247,10 @@ Every job type belongs to a queue, `default` unless it names another:
 
 ```rust
 #[job(queue = "mail")]
-async fn send_digest(ctx: JobCtx, Job(user): Job<UserId>) -> Result { /* .. */ }
+async fn send_digest(ctx: JobCtx, Job(user): Job<UserId>) -> Result {
+    // ..
+#     Ok(())
+}
 ```
 
 Each queue gets its own worker (the client starts one per queue), so a
@@ -229,6 +266,10 @@ with four processes runs four times as many. When an outside service
 allows only a few calls at a time, cap the queue for the whole bot:
 
 ```rust
+# use rda::jobs::Jobs;
+# let store: Store = any();
+# #[job]
+# async fn export_report(ctx: JobCtx, Job(guild): Job<GuildId>) -> Result { Ok(()) }
 let jobs = Jobs::new(store).register(export_report).global_limit("exports", 2);
 ```
 
@@ -245,6 +286,10 @@ connection can be sent there: make the jobs shard-affine and enqueue
 with the guild.
 
 ```rust
+# use rda::jobs::Jobs;
+# let (store, guild): (Store, GuildId) = any();
+# #[job]
+# async fn refresh_roles(ctx: JobCtx, Job(guild): Job<GuildId>) -> Result { Ok(()) }
 let jobs = Jobs::new(store).register(refresh_roles).shard_affine();
 // in a handler:
 jobs.enqueue(refresh_roles, guild).guild(guild).await?;
@@ -272,6 +317,8 @@ A job that is too late expires: it is removed without running and the
 expiry is logged. It does not count as a failure.
 
 ```rust
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct Reminder { channel: ChannelId, text: String }
 /// Reminds a channel of something; pointless when more than an hour late.
 #[job(misfire = fire_within(hours(1)))]
 async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
@@ -304,6 +351,11 @@ enqueue, `.partition(id)` sets any other 64-bit key (a user ID for DM
 reminders, say). Jobs without one share a partition.
 
 ```rust
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct Reminder { channel: ChannelId, text: String }
+# #[job]
+# async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result { Ok(()) }
+# let (jobs, reminder, guild): (rda::jobs::Jobs, Reminder, GuildId) = any();
 jobs.enqueue(remind, reminder).guild(guild).after(hours(2)).await?;
 ```
 
@@ -312,6 +364,8 @@ the mode. Change the pace, or turn it off for jobs that do not call
 Discord, with `CatchUp`:
 
 ```rust
+# use rda::jobs::{CatchUp, Jobs};
+# let (store, http): (Store, Http) = any();
 let jobs = Jobs::new(store)
     .catch_up(CatchUp::new().lag(mins(5)).rate(5, secs(1)));
 // For one worker you start yourself:
@@ -332,6 +386,7 @@ example after an incompatible change to the payload type), it moves to
 the dead jobs with its payload, the reason and its last ten errors:
 
 ```rust
+# let jobs: rda::jobs::Jobs = any();
 for job in jobs.dead(50).await? {
     println!("{} {:?}: {}", job.id, job.name, job.reason);
     for error in &job.errors {
@@ -359,6 +414,10 @@ and the page size (50 by default, at most 1000); each page's `next`
 continues the listing:
 
 ```rust
+# use rda::jobs::{JobFilter, JobState};
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct Reminder { channel: ChannelId, text: String }
+# let jobs: rda::jobs::Jobs = any();
 let mut filter = JobFilter::new().name("remind").state(JobState::Due);
 loop {
     let page = jobs.list(&filter).await?;
@@ -416,7 +475,7 @@ job becomes visible to the workers (and wakes them) when the transaction
 commits. `transactional` resolves the job like awaiting the schedule
 would, and the result runs in your transaction:
 
-```rust
+```rust,ignore
 // Cargo.toml: rda = { version = "...", features = ["tokio-postgres-07"] }
 let transaction = client.transaction().await?;
 transaction.execute("INSERT INTO orders (id) VALUES ($1)", &[&order]).await?;
@@ -442,6 +501,7 @@ with `outcome`.
 separate process or in a test:
 
 ```rust
+# let (jobs, http, stop): (rda::jobs::Jobs, Http, tokio::sync::oneshot::Receiver<()>) = any();
 let worker = jobs.worker(http).concurrency(8);
 tokio::spawn(worker.run(async move { stop.await.ok(); }));
 ```

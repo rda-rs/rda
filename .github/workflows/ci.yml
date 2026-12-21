@@ -21,8 +21,9 @@ env:
   # readable at a fraction of the size.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   # Packages that are checked in their own job: examples and benchmarks enable
-  # broad feature sets that would hide feature-gating mistakes in the library.
-  EXCLUDE: --exclude rda-examples --exclude rda-bench
+  # broad feature sets that would hide feature-gating mistakes in the library,
+  # and so does the guide check.
+  EXCLUDE: --exclude rda-examples --exclude rda-bench --exclude rda-guide-check
 
 jobs:
   fmt:
@@ -196,6 +197,9 @@ jobs:
       # The guide's cookbook shows the cookbook examples in full; this keeps
       # the copies in the page identical to the compiled files.
       - run: cargo +stable test -p rda-examples --test cookbook
+      # Every Rust block of the guide compiles (tests included, for the
+      # blocks that are test functions).
+      - run: cargo +stable clippy -p rda-guide-check --all-targets -- -D warnings
       # The small shard simulation, timer and job runs of rda-bench (a few
       # seconds); the full benchmarks run in the Benchmarks workflow.
       - run: cargo +stable test -p rda-bench

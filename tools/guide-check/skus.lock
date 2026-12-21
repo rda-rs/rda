@@ -1,0 +1,4 @@
+# The SKUs the guide refers to (`rda::include_skus!("skus.lock")` in
+# docs/guide/monetization.md). Sample IDs, not a real application.
+PRO = 1200000000000000001 subscription
+COINS = 1200000000000000002 consumable

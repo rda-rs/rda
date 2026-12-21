@@ -12,6 +12,10 @@ Write the task as an async function with `#[task]`. It gets a `TaskCtx`
 and, after it, any `State<T>` the bot has:
 
 ```rust
+# #[derive(Clone)]
+# struct Db;
+# impl Db { async fn active_users(&self) -> Result<u64> { Ok(0) } }
+# let db = Db;
 use rda::prelude::*;
 
 #[task(every = mins(5))]
@@ -80,6 +84,8 @@ tasks; `get("name")` or `of::<refresh_status>()` returns a `TaskControl`
 for one of them:
 
 ```rust
+# #[task(every = mins(5))]
+# async fn refresh_status(ctx: TaskCtx) -> Result { Ok(()) }
 /// Pauses or resumes the status updates
 #[command(prefix, owners_only)]
 async fn status_updates(ctx: Ctx, on: bool) -> Result {
@@ -156,6 +162,8 @@ place only, such as polling a feed and posting new items, make the task
 a **singleton**:
 
 ```rust
+# async fn fetch_new_items() -> Result<Vec<String>> { Ok(Vec::new()) }
+# async fn post(item: String) -> Result { Ok(()) }
 #[task(every = mins(1), singleton)]
 async fn poll_feed(ctx: TaskCtx) -> Result {
     for item in fetch_new_items().await? {
@@ -190,6 +198,9 @@ A weekly report or an hourly sync should run once per occurrence across
 all processes, in whichever of them is free. That is a **cluster task**:
 
 ```rust
+# use rda::tasks::Tasks;
+# async fn send_report<T>(at: T) -> Result { Ok(()) }
+# let store: Store = any();
 #[task(cron = "0 8 * * MON", tz = "Europe/Berlin", scope = cluster)]
 async fn weekly_report(ctx: TaskCtx) -> Result {
     send_report(ctx.scheduled_for()).await

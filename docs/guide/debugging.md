@@ -22,6 +22,7 @@ of `main`:
 async fn main() -> Result {
     rda::telemetry::init()?;
     // ...
+#     Ok(())
 }
 ```
 
@@ -128,6 +129,8 @@ Copy the recording into your tests and replay it with `rda-test` (feature
 `replay`) against the same bot setup:
 
 ```rust
+# mod my_bot { pub fn client_builder(token: rda::prelude::Token) -> rda::prelude::ClientBuilder { unimplemented!() } }
+# fn token() -> Token { unimplemented!() }
 use rda::record::Recording;
 use rda_test::replay::Replay;
 

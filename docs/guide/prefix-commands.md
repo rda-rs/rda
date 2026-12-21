@@ -33,6 +33,9 @@ async fn roll(ctx: Ctx, #[option(min = 2, max = 100)] sides: Option<i64>) -> Res
 Then tell the client which prefixes to accept:
 
 ```rust
+# /// Rolls a die
+# #[command(prefix)]
+# async fn roll(ctx: Ctx) -> Result { Ok(()) }
 use rda::prelude::*;
 
 Client::from_env()?
@@ -79,6 +82,10 @@ async fn config_set(ctx: Ctx, key: String, #[option(rest)] value: String) -> Res
     ctx.reply(format!("{key} = {value}")).await?;
     Ok(())
 }
+#
+# /// Shows a setting
+# #[command(name = "get", prefix)]
+# async fn config_get(ctx: Ctx, key: String) -> Result { Ok(()) }
 
 /// Changes the settings
 #[group(name = "config", prefix, aliases = ["cfg"], subcommands(config_set, config_get))]
@@ -149,6 +156,7 @@ without them the help falls back to the slash options. A `FromArg` type
 of your own can set `USAGE_HINT` to get a hint like `CodeBlock`'s.
 
 ```rust
+# let token: Token = any();
 use rda::builtins::{help, prefix_help};
 
 Client::builder(token)
@@ -191,6 +199,7 @@ Keep the prefix in the server's settings and let the config read it:
 
 ```rust
 use rda::config::{ConfigSection, GuildConfig};
+use rda::interaction::prefix::Prefixes;
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 struct PrefixSettings {
@@ -361,6 +370,7 @@ command. Extractors must implement `HybridExtract` (`State<T>`,
 Check where a use came from with `ctx.origin()`:
 
 ```rust
+# let ctx: Ctx = any();
 match ctx.origin() {
     Origin::Interaction(_) => { /* a slash command */ }
     Origin::Message(message) => { /* message.content, message.author, .. */ }
@@ -375,6 +385,7 @@ both. A slash-only helper that does need the interaction can turn the
 `None` into the user error "This only works with the slash command.":
 
 ```rust
+# let ctx: Ctx = any();
 let interaction = ctx.interaction().ok_or_else(Error::needs_interaction)?;
 ```
 
@@ -385,6 +396,7 @@ alias was used, `"/config set"` for the slash command. Use it in usage
 messages, so they show the form the user knows:
 
 ```rust
+# let ctx: Ctx = any();
 ctx.reply(format!("Usage: `{} <key> <value>`", ctx.invocation())).await?;
 ```
 
@@ -423,6 +435,7 @@ bot shuts down). `#[command(typing)]` does this for the whole run of a
 prefix command, from the moment its options are read:
 
 ```rust
+# async fn build_report() -> Result<String> { Ok(String::new()) }
 /// Builds the monthly report
 #[command(prefix, typing)]
 async fn report(ctx: Ctx) -> Result {

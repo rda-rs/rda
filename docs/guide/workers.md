@@ -46,7 +46,7 @@ worker = "0.9"
 Then hand every request to `rda::workers::handle` with a closure that
 builds the bot:
 
-```rust
+```rust,ignore
 use rda::http_mode::HttpBot;
 use rda::prelude::*;
 use rda_rt::crypto::PublicKey;
@@ -130,7 +130,7 @@ database_name = "my-bot"
 database_id = "<the ID `wrangler d1 create my-bot` printed>"
 ```
 
-```rust
+```rust,ignore
 use rda::workers::D1ReplayStore;
 
 rda::workers::handle(request, env, context, |env| {
@@ -165,7 +165,7 @@ gateway client's tasks and job workers. List the schedules in
 crons = ["0 * * * *", "30 4 * * *"]
 ```
 
-```rust
+```rust,ignore
 use rda::http_mode::{CronTriggers, ScheduledCtx};
 use worker::{Env, ScheduleContext, ScheduledEvent, event};
 
@@ -218,7 +218,7 @@ Declare the class in your crate (a Durable Object class must be exported
 by the Worker itself, with the `worker` crate's attribute) and let
 `rda::workers::JobQueue` do the work:
 
-```rust
+```rust,ignore
 use rda::jobs::{Job, JobCtx, Jobs};
 use rda::prelude::*;
 // `#[durable_object]` expands to code that names `wasm_bindgen`.
@@ -264,7 +264,7 @@ impl DurableObject for BotJobs {
 In the Worker, make the `Jobs` from `rda::workers::job_store` and hand
 it to the bot as state:
 
-```rust
+```rust,ignore
 rda::workers::handle(request, env, context, |env| {
     let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
     let jobs = register(Jobs::new(rda::workers::job_store(env, "JOBS")?));
@@ -328,7 +328,7 @@ new_sqlite_classes = ["BotJobs", "BotRateLimits"]
 (Add a new migration with a new tag instead when `v1` is already
 deployed.) Declare the class in your crate:
 
-```rust
+```rust,ignore
 use worker::wasm_bindgen;
 use worker::{DurableObject, Env, Request, Response, durable_object};
 

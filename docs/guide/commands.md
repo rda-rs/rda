@@ -34,6 +34,15 @@ async fn ping(ctx: Ctx) -> Result {
 Register commands on the client, one or a tuple of several:
 
 ```rust
+# /// Replies with Pong!
+# #[command]
+# async fn ping(ctx: Ctx) -> Result { Ok(()) }
+# /// Rolls a die
+# #[command]
+# async fn roll(ctx: Ctx) -> Result { Ok(()) }
+# /// Greets you
+# #[command]
+# async fn greet(ctx: Ctx) -> Result { Ok(()) }
 Client::from_env()?
     .commands((ping, roll, greet))
 ```
@@ -55,6 +64,7 @@ or parameter in that module may be called like a command (`ping`, `roll`,
 be chained before the `.await`. These two send the same message:
 
 ```rust
+# let ctx: Ctx = any();
 ctx.reply("Only you can see this.").ephemeral().await?;
 
 ctx.reply(Reply::new().content("Only you can see this.").ephemeral())
@@ -325,6 +335,7 @@ counters) with `.state(value)` on the client, and take it as a
 `State<T>` parameter. State parameters are not options:
 
 ```rust
+# use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Default)]
 struct Stats {
     polls: AtomicU64,
@@ -348,6 +359,9 @@ for saved settings) and is the user error "This only works in a server."
 in DMs, so take `Option<GuildState<T>>` for commands that run there too:
 
 ```rust
+# use std::sync::atomic::{AtomicU64, Ordering};
+# #[derive(Default)]
+# struct Stats { polls: AtomicU64 }
 /// Starts a poll, numbered per server
 #[command]
 async fn poll(ctx: Ctx, GuildState(stats): GuildState<Stats>) -> Result {
@@ -375,6 +389,8 @@ several of them, take one of the context traits from the prelude:
   `show_modal(..)`. A modal submission cannot answer with another modal.
 
 ```rust
+# struct Db;
+# impl Db { async fn greeting(&self, user: UserId) -> Result<String> { Ok(String::new()) } }
 /// Answers from a command, a button or a modal alike.
 async fn greet(ctx: &impl InteractionContext) -> Result {
     let db = ctx.state::<Db>()?;
@@ -513,6 +529,16 @@ and `GroupBuilder`.
 The bot's invite link can ask for exactly what the commands declare:
 
 ```rust
+# let application_id: rda::model::id::ApplicationId = any();
+# /// Bans a member
+# #[command]
+# async fn ban(ctx: Ctx) -> Result { Ok(()) }
+# /// Deletes messages
+# #[command]
+# async fn purge(ctx: Ctx) -> Result { Ok(()) }
+# /// Manages tags
+# #[command]
+# async fn tag(ctx: Ctx) -> Result { Ok(()) }
 use rda_http::oauth::AuthorizationUrl;
 
 let commands = (ban, purge, tag);
@@ -618,6 +644,16 @@ when clicked. It needs the ID Discord gave the command, which the client
 learns when it syncs the commands at start-up:
 
 ```rust
+# let ctx: Ctx = any();
+# /// Rolls a die
+# #[command]
+# async fn roll(ctx: Ctx) -> Result { Ok(()) }
+# /// Stores and shows tags
+# #[group(subcommands(tag_add))]
+# pub struct tag;
+# /// Adds a tag
+# #[command(name = "add")]
+# async fn tag_add(ctx: Ctx) -> Result { Ok(()) }
 ctx.reply(format!("Try {}!", ctx.mention_command(roll)?)).await?;
 ctx.reply(format!("Add one with {}.", ctx.mention_subcommand(tag, "add")?)).await?;
 ```
@@ -632,6 +668,15 @@ guild. Outside handlers, use `client.command_ids()`.
 you add them:
 
 ```rust
+# /// Rolls a die
+# #[command]
+# async fn roll(ctx: Ctx) -> Result { Ok(()) }
+# /// Stores and shows tags
+# #[group(subcommands(tag_add))]
+# pub struct tag;
+# /// Adds a tag
+# #[command(name = "add")]
+# async fn tag_add(ctx: Ctx) -> Result { Ok(()) }
 Client::from_env()?
     .commands((roll, tag, rda::builtins::help(), rda::builtins::ping()))
     .run()
@@ -860,6 +905,11 @@ async fn fruit(
 
   ```rust
   async fn complete_name(ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
+  # use rda::interaction::autocomplete::filter;
+  # #[derive(Choice)]
+  # enum Kind { Fruit, Vegetable }
+  # const FRUITS: &[&str] = &["Apple", "Banana"];
+  # const VEGETABLES: &[&str] = &["Carrot", "Leek"];
       let list = match ctx.option::<Kind>("kind") {
           Some(Kind::Vegetable) => VEGETABLES,
           _ => FRUITS,
@@ -889,8 +939,14 @@ from them. To skip them for one option, for suggestions that reveal
 nothing, add `checks = false`:
 
 ```rust
+# async fn complete_region(ctx: AutocompleteCtx, typed: String) -> Vec<String> { Vec::new() }
+# /// Shows the weather
+# #[command]
+# async fn weather(
+# ctx: Ctx,
 #[option(desc = "Region", autocomplete = complete_region, checks = false)]
 region: String,
+# ) -> Result { Ok(()) }
 ```
 
 The same key works on `#[derive(Args)]` fields. With the builders, use
@@ -962,7 +1018,11 @@ told how long to wait:
 
 ```rust
 #[command(cooldown = per_user(secs(10)))]           // once per 10 s per user
+# /// Daily
+# async fn daily(ctx: Ctx) -> Result { Ok(()) }
 #[command(cooldown = per_guild(mins(1)).uses(3))]   // 3 uses per minute per server
+# /// Stats
+# async fn stats(ctx: Ctx) -> Result { Ok(()) }
 ```
 
 Scopes: `per_user`, `per_member` (per user per server), `per_channel`,
@@ -977,6 +1037,8 @@ process:
 
 ```rust
 #[command(cooldown = per_user(hours(24)).shared())] // once a day, bot-wide
+# /// Daily
+# async fn daily(ctx: Ctx) -> Result { Ok(()) }
 ```
 
 A shared cooldown is one store entry per user (or server, channel...)
@@ -1004,6 +1066,7 @@ A handler returns `rda::Result`. There are two kinds of error:
   reference, and the details stay in your logs.
 
 ```rust
+# let (tags, name): (std::collections::HashMap<String, String>, String) = any();
 let text = tags
     .get(&name)
     .or_user(format!("There is no tag `{name}`."))?;
@@ -1246,6 +1309,12 @@ Implement `Plugin` and register everything on the `App` that `build`
 gets; `App` has the same registration methods as the client builder:
 
 ```rust
+# /// Shows your rank
+# #[command]
+# async fn rank(ctx: Ctx) -> Result { Ok(()) }
+# /// Shows the leaderboard
+# #[command]
+# async fn leaderboard(ctx: Ctx) -> Result { Ok(()) }
 pub struct Leveling {
     pub xp_per_message: u32,
 }
@@ -1292,6 +1361,9 @@ bot answered. `#[rda::test]` runs an async test on a paused clock, so
 cooldowns and timeouts finish at once:
 
 ```rust
+# /// Replies with Pong!
+# #[command]
+# async fn ping(ctx: Ctx) -> Result { Ok(()) }
 use rda_test::bot::TestBot;
 
 #[rda::test]
@@ -1320,13 +1392,17 @@ JSON:
 | `bot.discord().calls()` | Every request with its path, headers and body; `call.json()` and `call.message()` read the body |
 
 ```rust
+# use rda_test::bot::TestBot;
+# /// Starts a poll
+# #[command]
+# async fn poll(ctx: Ctx) -> Result { Ok(()) }
 #[rda::test]
 async fn the_poll_offers_two_buttons() -> rda::Result {
     let bot = TestBot::new(|router| router.register(poll));
     let out = bot.slash("poll").send().await;
-    let poll = out.last_reply().unwrap().sent().unwrap();
-    assert_eq!(poll.embeds[0].title.as_deref(), Some("Lunch?"));
-    assert_eq!(poll.button_labels(), ["Yes", "No"]);
+    let message = out.last_reply().unwrap().sent().unwrap();
+    assert_eq!(message.embeds[0].title.as_deref(), Some("Lunch?"));
+    assert_eq!(message.button_labels(), ["Yes", "No"]);
     assert_eq!(
         bot.discord().routes(),
         ["POST /interactions/{interaction_id}/{interaction_token}/callback"]
@@ -1390,6 +1466,9 @@ failing run:
 | `check_no_lost_events` | Every dispatch sent with `Sim::dispatch` is later reported with `sim.handled` or `sim.filtered`. Interactions are left out (their answer shows they arrived) unless the scenario calls `sim.expect_interaction_reports()`. |
 
 ```rust
+# use rda_test::sim::{Faults, Sim};
+# let seed: u64 = 7;
+# let scenario = async |sim: Sim| {};
 let trace = Sim::new(seed)
     .with_faults(Faults::chaos())
     .run(scenario)

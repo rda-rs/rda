@@ -3203,6 +3203,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "rda-guide-check"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rda",
+ "rda-base",
+ "rda-cache",
+ "rda-gateway",
+ "rda-http",
+ "rda-lavalink",
+ "rda-model",
+ "rda-redis",
+ "rda-rt",
+ "rda-test",
+ "redis",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "rda-http"
 version = "0.1.0"
 dependencies = [

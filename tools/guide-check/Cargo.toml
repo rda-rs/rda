@@ -1,0 +1,32 @@
+[package]
+name = "rda-guide-check"
+description = "Compiles the Rust code blocks of the guide (not published)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+# The crates the guide's code uses. Checked in its own CI job: the features
+# here must not leak into the workspace's regular test and clippy runs.
+[dependencies]
+rda = { workspace = true, features = ["full", "test-util", "unstable-event-source"] }
+rda-base = { workspace = true }
+rda-cache = { workspace = true }
+rda-gateway = { workspace = true }
+rda-http = { workspace = true }
+rda-lavalink = { workspace = true }
+rda-model = { workspace = true }
+rda-redis = { workspace = true }
+rda-rt = { workspace = true }
+rda-test = { path = "../../crates/rda-test", features = ["replay"] }
+anyhow = { workspace = true }
+redis = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

@@ -41,6 +41,8 @@ async fn movie_night(ctx: Ctx, channel: ChannelId) -> Result {
 An external event needs a place and an end time:
 
 ```rust
+# use rda::ext::EventLocation;
+# let (ctx, guild, start, end): (Ctx, GuildId, Timestamp, Timestamp) = any();
 guild
     .create_scheduled_event(&ctx, "Meetup", start, EventLocation::external("Town hall"))
     .end(end)
@@ -61,6 +63,7 @@ minutes after the last person left, and an event that never started is
 canceled a few hours after its start time.
 
 ```rust
+# let (ctx, guild, event_id): (Ctx, GuildId, rda::model::id::ScheduledEventId) = any();
 guild.edit_scheduled_event(&ctx, event_id).start().await?;
 ```
 
@@ -79,6 +82,8 @@ date. `count`, `end` and `by_year_day` cannot be set by bots.
 ```rust
 use rda::http::api::RecurrenceRule;
 use rda::model::scheduled_event::{RecurrenceRuleFrequency, RecurrenceRuleWeekday};
+# use rda::ext::EventLocation;
+# let (ctx, guild, lounge, start): (Ctx, GuildId, ChannelId, Timestamp) = any();
 
 guild
     .create_scheduled_event(&ctx, "Game night", start, EventLocation::Voice(lounge))
@@ -95,6 +100,7 @@ guild
 lazy pager over the subscribers, like the member and ban lists:
 
 ```rust
+# let (ctx, guild, event_id): (Ctx, GuildId, rda::model::id::ScheduledEventId) = any();
 let mut users = guild.scheduled_event_users(&ctx, event_id).with_member();
 while let Some(subscriber) = users.next().await {
     let subscriber = subscriber?;
@@ -119,6 +125,7 @@ five actions:
 
 ```rust
 use rda::ext::{AutoModAction, AutoModTrigger};
+# let (ctx, guild, mod_log, moderators): (Ctx, GuildId, ChannelId, RoleId) = any();
 
 guild
     .create_automod_rule(
@@ -166,6 +173,7 @@ A stage channel is live while it has a stage instance. The helpers are on
 the channel:
 
 ```rust
+# let (ctx, stage): (Ctx, ChannelId) = any();
 stage.create_stage_instance(&ctx, "Weekly Q&A").notify_everyone().await?;
 stage.edit_stage_instance(&ctx).topic("Open questions").await?;
 stage.delete_stage_instance(&ctx).await?;
@@ -184,6 +192,7 @@ A guild's own sounds are MP3 or Ogg files of up to 512 KiB and 5.2
 seconds. Pass the file's bytes; RDA reads the type from the file itself:
 
 ```rust
+# let (ctx, guild): (Ctx, GuildId) = any();
 let sound = guild
     .create_soundboard_sound(&ctx, "fanfare", std::fs::read("assets/fanfare.mp3")?)
     .volume(0.8)
@@ -203,6 +212,7 @@ To play a sound, the bot must be connected to the voice channel (see
 and have Speak and Use Soundboard:
 
 ```rust
+# let (ctx, voice_channel, sound): (Ctx, ChannelId, rda::model::guild::SoundboardSound) = any();
 voice_channel.send_soundboard_sound(&ctx, sound.sound_id).await?;
 ```
 
@@ -219,6 +229,7 @@ prompts and pass the ones to keep through `PromptDraft::from`:
 
 ```rust
 use rda::ext::{PromptDraft, PromptOptionDraft};
+# let (ctx, guild, dev_chat, gamer_role): (Ctx, GuildId, ChannelId, RoleId) = any();
 
 let current = guild.fetch_onboarding(&ctx).await?;
 let mut prompts: Vec<PromptDraft> = current.prompts.iter().map(PromptDraft::from).collect();
@@ -244,6 +255,7 @@ description and up to five channels:
 
 ```rust
 use rda::ext::WelcomeChannel;
+# let (ctx, guild, rules, help): (Ctx, GuildId, ChannelId, ChannelId) = any();
 
 guild
     .edit_welcome_screen(&ctx)
@@ -265,6 +277,7 @@ The description has up to 140 characters, each channel's up to 50.
 timeout in one request and returns the updated member:
 
 ```rust
+# let (ctx, guild, user, afk_channel): (Ctx, GuildId, UserId, ChannelId) = any();
 guild
     .edit_member(&ctx, user)
     .nick("Sleepy")
@@ -282,6 +295,8 @@ that change and the timeout. Voice changes only work while the member is
 in a voice channel. For one change, the shortcuts read better:
 
 ```rust
+# let (ctx, guild, user, stage): (Ctx, GuildId, UserId, ChannelId) = any();
+# let (member_role, verified): (RoleId, RoleId) = any();
 guild.move_member(&ctx, user, stage).await?;
 guild.disconnect_member(&ctx, user).await?;
 guild.server_mute(&ctx, user, true).await?;

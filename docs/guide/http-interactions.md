@@ -135,6 +135,8 @@ request handler), turn the bot into a handler instead and route the
 interactions path to it:
 
 ```rust
+# let (bot, http, clock): (rda::http_mode::HttpBot, Http, std::sync::Arc<dyn rda_base::time::Clock>) = any();
+# let (method, raw_body, signature, timestamp): (&str, Vec<u8>, String, String) = any();
 use rda::http_mode::{HttpBot, InteractionHandler, InteractionRequest};
 
 let handler: InteractionHandler = bot.into_handler(http);
@@ -176,6 +178,11 @@ the signature window; give every replica the same store to refuse it
 there too:
 
 ```rust
+# use rda::http_mode::HttpBot;
+# let key: rda_rt::crypto::PublicKey = any();
+# /// Answers with pong
+# #[command]
+# async fn ping(ctx: Ctx) -> Result { Ok(()) }
 let store = Store::redis("redis://cache.internal").await?;
 let bot = HttpBot::builder(key).commands(ping).replay_store(store.clone());
 ```
@@ -195,6 +202,8 @@ you want. A handler takes a typed event (`ApplicationAuthorized`,
 without a typed form:
 
 ```rust
+# let key: rda_rt::crypto::PublicKey = any();
+# let shutdown = std::future::pending::<()>();
 use rda::webhook_events::{ApplicationDeauthorized, EntitlementCreate, WebhookEvents};
 
 let events = WebhookEvents::new(key)

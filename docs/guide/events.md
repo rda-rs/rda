@@ -59,6 +59,9 @@ After the event, a handler can take up to six more values filled from the
 context: `EventCtx`, `State<T>`, `Arc<Cache>` and `Http`.
 
 ```rust
+# use std::sync::Arc;
+# fn system_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> { None }
+# Client::from_env()?
 .on(async |member: GuildMemberAdd, cache: Arc<Cache>, ctx: EventCtx| {
     let Some(channel) = system_channel(&cache, member.guild_id) else {
         return Ok(());
@@ -75,6 +78,7 @@ fall back to the IDs otherwise (messages need `.messages(Lru(..))` in the
 cache policy):
 
 ```rust
+# Client::from_env()?
 .on(async |deleted: MessageDelete| {
     match &deleted.old {
         Some(message) => println!("deleted: {}", message.content),
@@ -94,6 +98,7 @@ with the question, the vote totals and the winning answer (`None` for a
 tie):
 
 ```rust
+# Client::from_env()?
 .on(async |poll: PollEnded, ctx: EventCtx| {
     let text = match &poll.winner {
         Some(winner) => format!("\"{}\" won.", winner.text.as_deref().unwrap_or("?")),
@@ -179,6 +184,7 @@ that matches a filter, for at most the time you set. `.await` gives
 `None` when the time runs out:
 
 ```rust
+# let ctx: Ctx = any();
 let user = ctx.user_id();
 let channel = ctx.channel_id();
 // Start waiting before asking, so a quick answer is not missed.
@@ -208,6 +214,7 @@ naming the intent to add (`listen::<E>()` on the builder adds it).
 event. `.await` gives the events in arrival order (possibly none):
 
 ```rust
+# Client::from_env()?
 .on(async |message: MessageCreate, ctx: EventCtx| {
     if message.content == "!count" {
         let sent = message
@@ -239,6 +246,7 @@ kicked a member, deleted a channel or changed a role, and the reason they
 gave.
 
 ```rust
+# Client::from_env()?
 .on(async |ban: GuildBanAdd, ctx: EventCtx| {
     if let Some(entry) = ctx.audit_for(&ban).await? {
         tracing::info!(

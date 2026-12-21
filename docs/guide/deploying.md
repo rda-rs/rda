@@ -14,6 +14,9 @@ reads them from three layers, each overriding the one before:
 3. command-line arguments.
 
 ```rust
+# /// Replies with Pong!
+# #[command]
+# async fn ping(ctx: Ctx) -> Result { Ok(()) }
 use rda::config::Config;
 use rda::prelude::*;
 
@@ -85,6 +88,7 @@ fields with `#[serde(default)]` get their defaults. A value of the wrong
 type is reported with its line and column.
 
 ```rust
+# let config: rda::config::Config = any();
 #[derive(serde::Deserialize)]
 struct Database {
     url: rda::model::secret::Secret<String>,
@@ -103,6 +107,10 @@ configuration reads the file and the environment again, then runs the
 `Reload` handlers, which already see the new values:
 
 ```rust
+# use rda::config::ConfigWatch;
+# #[derive(serde::Deserialize)]
+# struct Music { volume: u8 }
+# Client::from_env()?
 .on(async |_: Reload, State(config): State<ConfigWatch>| {
     let music: Music = config.section("music")?;
     tracing::info!(volume = music.volume, "music settings reloaded");
@@ -159,6 +167,7 @@ same commands are also registered globally, that server shows both
 copies. Remove them once with `Http::clear_commands`:
 
 ```rust
+# let (http, application_id, test_guild): (Http, rda::model::id::ApplicationId, GuildId) = any();
 http.clear_commands(application_id, Some(test_guild)).await?;
 ```
 
@@ -178,6 +187,8 @@ ten seconds to finish before it returns.
 To stop on something else, pass your own future to `run_until`:
 
 ```rust
+# let client: Client = any();
+# let stop_requested = std::future::pending::<()>();
 client.run_until(async { stop_requested.await }).await?;
 ```
 
@@ -428,6 +439,7 @@ not from source code; error messages never show the URL. For another
 key prefix, connect the `RedisStore` yourself:
 
 ```rust
+# let (url, clock): (String, std::sync::Arc<dyn rda_base::time::Clock>) = any();
 use rda::redis::RedisStore;
 
 let redis = RedisStore::builder(&url).prefix("my-bot:").connect().await?;
@@ -452,6 +464,7 @@ operating system's verifier. For another schema or connection count,
 connect the `PostgresStore` yourself:
 
 ```rust
+# let (url, clock): (String, std::sync::Arc<dyn rda_base::time::Clock>) = any();
 use rda::postgres::PostgresStore;
 
 let postgres = PostgresStore::builder(&url)
@@ -595,6 +608,7 @@ and the processes together run all shards. Give every process the same
 total and its own part:
 
 ```rust
+# let (url, ordinal): (String, u32) = any();
 use rda::config::ShardRange;
 
 // 64 shards, 16 per process; `ordinal` is 0..4 (a StatefulSet pod's
@@ -718,6 +732,9 @@ Security rules, all on by default:
 Point each bot's `Http` client at the proxy and run the client with it:
 
 ```rust
+# let (token, client): (Token, Client) = any();
+# let (runtime, clock): (rda_rt::tokio::TokioRuntime, std::sync::Arc<dyn rda_base::time::Clock>) = any();
+# let shutdown_signal = std::future::pending::<()>();
 use rda_http::client::Http;
 use rda_http::proxy::{ProxySecret, RestProxy};
 
@@ -818,6 +835,8 @@ to load renewed ones.
 The client needs `https://` and the matching settings:
 
 ```rust
+# let token: Token = any();
+# let (runtime, clock): (rda_rt::tokio::TokioRuntime, std::sync::Arc<dyn rda_base::time::Clock>) = any();
 use rda_http::proxy::{Identity, ProxyTls, RestProxy, TrustRoots};
 
 let tls = ProxyTls::new()

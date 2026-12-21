@@ -232,6 +232,7 @@ Discord does:
 
 ```rust
 use rda::http::route::Method;
+# let http: Http = any();
 
 let response = http
     .raw(Method::Get, "/channels/80351110224678912/new-feature")

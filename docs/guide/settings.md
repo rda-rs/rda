@@ -67,6 +67,10 @@ server the command was used in and derefs to `Welcome`; outside a server
 the command answers that it only works in one.
 
 ```rust
+# use rda::config::ConfigSection;
+# #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+# struct Welcome { enabled: bool, text: String, channel: Option<ChannelId> }
+# impl ConfigSection for Welcome { const NAME: &'static str = "welcome"; }
 /// Sets the welcome message
 #[command(guild_only, default_permissions = MANAGE_GUILD)]
 async fn set_welcome(ctx: Ctx, mut welcome: GuildConfig<Welcome>, text: String) -> Result {
@@ -90,6 +94,11 @@ An event has no server of its own to read the settings for, so ask
 for the event's server with `EventCtx::guild_config`:
 
 ```rust
+# use rda::config::ConfigSection;
+# #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+# struct Welcome { enabled: bool, text: String, channel: Option<ChannelId> }
+# impl ConfigSection for Welcome { const NAME: &'static str = "welcome"; }
+# let client: ClientBuilder = any();
 client.on(async |member: GuildMemberAdd, ctx: EventCtx| {
     let welcome = ctx.guild_config::<Welcome>(member.guild_id).await?;
     if welcome.enabled
@@ -115,6 +124,12 @@ A plugin that calls `app.toggleable(Toggle::On)` in its `build` can be
 switched off in a server at run time, without a restart:
 
 ```rust
+# /// Plays a song
+# #[command]
+# async fn play(ctx: Ctx) -> Result { Ok(()) }
+# /// Skips the song
+# #[command]
+# async fn skip(ctx: Ctx) -> Result { Ok(()) }
 use rda::plugin::{PluginToggles, Toggle};
 
 struct Music;

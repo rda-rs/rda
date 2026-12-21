@@ -82,6 +82,7 @@ async fn intro(ctx: Ctx, State(voice): State<Voice>) -> Result {
 A call plays any number of tracks at once:
 
 ```rust
+# let call: rda::voice::Call = any();
 use rda::voice::input::Input;
 
 let music = call.play(Input::bytes(std::fs::read("music.opus")?)?);
@@ -252,6 +253,7 @@ no audio. Turn on the `voice-receive` feature of `rda` and build the
 manager with `receive()`:
 
 ```rust
+# use rda::voice::Voice;
 let client = Client::from_env()?
     .voice(Voice::builder().receive().build())
     .build()?;
@@ -265,6 +267,7 @@ The audio itself is only reachable through a `Recording`, and a
 recording only starts with a `Consent`:
 
 ```rust
+# let (http, channel_id, call): (Http, ChannelId, rda::voice::Call) = any();
 use rda_http::api::MessageCreateRequest;
 use rda::voice::receive::{Consent, Recording};
 
@@ -304,6 +307,7 @@ MLS group by itself.
 The `receive::writer` module turns frames into files, one per user:
 
 ```rust
+# let mut recording: rda::voice::receive::Recording = any();
 use std::fs::File;
 use std::io::BufWriter;
 use rda::voice::receive::writer::{OggOpusWriter, PerUser};

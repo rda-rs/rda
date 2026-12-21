@@ -134,6 +134,7 @@ pub(crate) const INTERNAL: &[&str] = &[
     "rda-example-workers",
     "rda-bench",
     "rda-contract-bot",
+    "rda-guide-check",
 ];
 
 /// Crates that must not pull in an async runtime with their default features.

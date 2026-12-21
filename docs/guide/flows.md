@@ -18,6 +18,8 @@ serde = { version = "1", features = ["derive"] }
 ## A flow
 
 ```rust
+# struct Db;
+# impl Db { async fn create_ticket(&self, plan: &str, text: &str) -> Result<u64> { Ok(1) } }
 use rda::prelude::*;
 
 #[derive(rda::Modal, serde::Serialize, serde::Deserialize)]
@@ -52,6 +54,12 @@ async fn open_ticket(ctx: Ctx) -> Result {
 Register the flow next to the command, with the store and the signer:
 
 ```rust
+# let store: Store = any();
+# #[flow(version = 1)]
+# async fn ticket(flow: Flow) -> Result { flow.finish("Done.").await }
+# /// Opens a support ticket
+# #[command(defer = off)]
+# async fn open_ticket(ctx: Ctx) -> Result { ctx.start_flow(ticket).await }
 let client = Client::from_env()?
     .store(store)
     // At least 32 random bytes in SIGNING_SECRET (or SIGNING_SECRET_FILE).
@@ -125,6 +133,8 @@ and replaying them takes microseconds.
   with the bot's [jobs](jobs.md):
 
   ```rust
+  # use rda::flow::FlowTimeouts;
+  # let store: Store = any();
   let client = Client::from_env()?.store(store).jobs(FlowTimeouts) /* .. */;
   ```
 
@@ -142,6 +152,11 @@ and replaying them takes microseconds.
 Start a flow with input when it needs something from the command:
 
 ```rust
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct TicketInput { topic: String }
+# #[flow(version = 1)]
+# async fn ticket(flow: Flow) -> Result { flow.finish("Done.").await }
+# let (ctx, topic): (Ctx, String) = any();
 ctx.start_flow_with(ticket, &TicketInput { topic }).await
 ```
 

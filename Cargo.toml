@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "codegen", "xtask", "examples", "examples/workers", "benches", "tools/contract-bot"]
+members = ["crates/*", "codegen", "xtask", "examples", "examples/workers", "benches", "tools/contract-bot", "tools/guide-check"]
 default-members = ["crates/*", "codegen", "xtask"]
 exclude = ["fuzz"]
 

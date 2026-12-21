@@ -17,6 +17,7 @@ message and a webhook message, so code that builds a message does not
 need to know where it goes:
 
 ```rust
+# let log_text: Vec<u8> = any();
 let message = Reply::new()
     .content("Deploy finished.")
     .embed(Embed::new().title("Build 42").inline_field("Duration", "3m 12s"))
@@ -62,6 +63,7 @@ Their first argument is anything that can reach Discord: a handler
 context (`ctx`) or the `Http` client.
 
 ```rust
+# let (ctx, channel, user): (Ctx, ChannelId, UserId) = any();
 // A message in a channel; awaiting gives the sent `Message`.
 let sent = channel.send(&ctx, "The server restarts in 5 minutes.").await?;
 
@@ -75,6 +77,7 @@ relying on them:
 
 ```rust
 use rda::http::error::codes;
+# async fn handler(ctx: Ctx) -> Result {
 
 if let Err(error) = ctx.user_id().send(&ctx, "Here is your invite code.").await {
     if error.discord_code() != Some(codes::CANNOT_SEND_TO_USER) {
@@ -82,6 +85,8 @@ if let Err(error) = ctx.user_id().send(&ctx, "Here is your invite code.").await 
     }
     ctx.reply("Your DMs are closed; open them and try again.").ephemeral().await?;
 }
+# Ok(())
+# }
 ```
 
 To answer a message the bot received, reply to it. The reply is linked
@@ -89,6 +94,7 @@ to the original and, unless you add `.ping_reply()`, does not ping its
 author:
 
 ```rust
+# Client::from_env()?
 .on(async |message: MessageCreate| {
     if message.content == "!rules" {
         message.reply("Please read the pinned message.").await?;
@@ -129,6 +135,7 @@ which in a channel message pings everyone written in the text.
 built from two IDs when you only stored the IDs.
 
 ```rust
+# let (ctx, channel, message_id): (Ctx, ChannelId, MessageId) = any();
 use rda::ext::MessageRef;
 
 let sent = channel.send(&ctx, "Counting votes...").await?;
@@ -156,6 +163,7 @@ stored.edit(&ctx, "Updated from a task.").await?;
 Reading messages:
 
 ```rust
+# let (ctx, channel, message_id): (Ctx, ChannelId, MessageId) = any();
 let message = channel.message(&ctx, message_id).await?;     // one message
 let last_50 = channel.messages(&ctx).limit(50).collect().await?;
 let pins = channel.pinned_messages(&ctx).collect().await?;
@@ -167,6 +175,7 @@ sends a reply's original along, and then no request is made; `None`
 means no reference, or the original was deleted:
 
 ```rust
+# let (ctx, message): (Ctx, Message) = any();
 if let Some(original) = message.fetch_reference(&ctx).await? {
     ctx.reply(format!("That replies to {}.", original.author.display_name())).await?;
 }
@@ -180,6 +189,8 @@ Channel and Read Message History permissions.
 Deleting many messages:
 
 ```rust
+# let (ctx, channel): (Ctx, ChannelId) = any();
+# let (first, second, third): (MessageId, MessageId, MessageId) = any();
 let deleted = channel.purge(&ctx, 50).reason("Spam wave").await?; // the last 50
 channel.bulk_delete(&ctx, [first, second, third]).await?;         // chosen ones
 ```
@@ -194,6 +205,7 @@ An `Embed` is the box with a colored stripe, a title, fields, a footer
 and images. Build it part by part:
 
 ```rust
+# let (ctx, other): (Ctx, Embed) = any();
 use rda::builders::embed::{EmbedAuthor, EmbedFooter};
 
 let embed = Embed::new()
@@ -236,6 +248,7 @@ An `Upload` is a file to send. Make one from bytes in memory or from a
 file on disk, and refer to it from an embed as `attachment://<name>`:
 
 ```rust
+# let (ctx, channel, text): (Ctx, ChannelId, String) = any();
 let chart = Upload::path("chart.png")?.description("Sign-ups per week");
 let embed = Embed::new()
     .title("Sign-ups")
@@ -260,6 +273,7 @@ Files that arrive, as an `Attachment` option or in a message's
 `attachments`, can be downloaded with `AttachmentExt` (in the prelude):
 
 ```rust
+# let (ctx, file): (Ctx, Attachment) = any();
 let bytes = file.bytes(&ctx).max_size(5 * 1024 * 1024).await?;
 file.save(&ctx, "uploads/report.pdf").await?;              // not on wasm32
 ```
@@ -276,6 +290,7 @@ new channel messages and forum posts take them; interaction responses
 and webhook messages leave them out, and an edit cannot add them.
 
 ```rust
+# let (ctx, channel, wave): (Ctx, ChannelId, rda::model::id::StickerId) = any();
 channel.send(&ctx, Reply::new().content("Welcome!").sticker(wave)).await?;
 ```
 
@@ -284,6 +299,7 @@ waveform. Build a `VoiceMessage` from the audio file's bytes, its length
 and its waveform, and send it with `Reply::voice_message`:
 
 ```rust
+# let (ctx, channel, ogg_bytes, samples): (Ctx, ChannelId, Vec<u8>, Vec<u8>) = any();
 use rda::builders::voice::VoiceMessage;
 
 // `samples`: one byte (0 to 255) per point of the waveform preview.
@@ -309,6 +325,7 @@ channel.send(&ctx, Reply::new().voice_message(voice)).await?;
 ## Reactions
 
 ```rust
+# let (ctx, message): (Ctx, Message) = any();
 message.react(&ctx, "👍").await?;                 // a Unicode emoji
 message.react(&ctx, "party:123456789012345678").await?; // a custom emoji
 message.unreact(&ctx, "👍").await?;               // the bot's own reaction
@@ -345,6 +362,7 @@ the IDs themselves, timestamps from `Timestamp::format` or its shortcuts
 helpers are plain functions returning a `String`:
 
 ```rust
+# let (ctx, user_input, next_round, config_text): (Ctx, String, Timestamp, String) = any();
 use rda::model::format::{bold, code_block, escape_markdown};
 
 let name = escape_markdown(&user_input);   // shown exactly as typed
@@ -380,6 +398,7 @@ other methods put their text in as given. It does not check Discord's
 2000-character limit; cut long results with `split_message`:
 
 ```rust
+# let (ctx, channel, winner, team_name, scores): (Ctx, ChannelId, UserId, String, String) = any();
 use rda::model::format::{MessageBuilder, escape_markdown, split_message};
 
 let text = MessageBuilder::new()
@@ -433,6 +452,7 @@ nobody by default**: no user, no role, no `@everyone`, and not the author
 of a message being replied to. Allow pings per message:
 
 ```rust
+# let (ctx, channel, winner_id, text): (Ctx, ChannelId, UserId, String) = any();
 // Ping one user written in the text.
 let winner = winner_id.mention();
 ctx.reply(format!("{winner} won the raffle!")).ping(winner).await?;
@@ -501,6 +521,7 @@ webhook.delete(message.id).await?;
 ## Threads and forum posts
 
 ```rust
+# let (ctx, channel, message): (Ctx, ChannelId, Message) = any();
 use rda::model::channel::ThreadAutoArchiveDuration;
 
 // A thread from a message.
@@ -532,6 +553,7 @@ The bot joins and leaves threads with `join_thread` and `leave_thread`
 a guild's active threads with the bot's memberships in them:
 
 ```rust
+# let (ctx, guild): (Ctx, GuildId) = any();
 let active = guild.active_threads(&ctx).await?;
 for thread in &active.threads {
     thread.id.join_thread(&ctx).await?;
@@ -543,6 +565,8 @@ message. `create_post` creates one, with the first message and the
 forum's tags:
 
 ```rust
+# use rda::model::channel::ThreadAutoArchiveDuration;
+# let (ctx, forum, question_tag): (Ctx, ChannelId, rda::model::id::TagId) = any();
 let post = forum
     .create_post(&ctx, "Bot does not answer")
     .content("Since the update the bot ignores slash commands.")
@@ -586,6 +610,7 @@ async fn can_read(ctx: Ctx, member: UserId, channel: ChannelId) -> Result {
 }
 
 // Elsewhere, with the guild given:
+# let (ctx, guild, user, channel): (Ctx, GuildId, UserId, ChannelId) = any();
 let permissions = ctx.resolve().permissions_in(guild, user, channel).await?;
 ```
 

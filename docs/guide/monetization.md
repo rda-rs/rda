@@ -54,6 +54,7 @@ time; a missing or malformed file is a compile error:
 ```rust
 rda::include_skus!("skus.lock");
 
+/// Exports the server's stats
 #[command(requires_sku = skus::PRO)]
 async fn export(ctx: Ctx) -> Result { /* .. */ Ok(()) }
 ```
@@ -63,6 +64,8 @@ at start-up, so a SKU deleted or changed in the Developer Portal stops
 the bot with a clear message instead of failing for customers:
 
 ```rust
+# rda::include_skus!("skus.lock");
+# let (http, application_id): (Http, rda::model::id::ApplicationId) = any();
 rda::monetization::verify_skus(&http, application_id, skus::LOCK).await?;
 ```
 
@@ -71,6 +74,7 @@ rda::monetization::verify_skus(&http, application_id, skus::LOCK).await?;
 To offer a SKU anywhere else, add a premium button to a reply:
 
 ```rust
+# let (ctx, PRO): (Ctx, rda::model::id::SkuId) = any();
 ctx.reply("Unlock exports with Pro.")
     .component(Component::row([Button::premium(PRO)]))
     .await?;
@@ -88,6 +92,7 @@ and, in a server, the server's entitlements, ended and consumed ones
 included. Check each with `is_active`:
 
 ```rust
+# let (ctx, PRO): (Ctx, rda::model::id::SkuId) = any();
 let now = ctx.http().clock().wall();
 let pro = ctx
     .entitlements()
@@ -106,6 +111,7 @@ Outside an interaction, list entitlements from Discord. The pager walks
 them oldest first and fetches pages as you read:
 
 ```rust
+# let (ctx, user): (Ctx, UserId) = any();
 let app = ctx
     .interaction()
     .ok_or_else(Error::needs_interaction)?
@@ -144,6 +150,8 @@ entitlement ID in the bot's store and runs your credit for the first
 sighting only, then consumes the entitlement:
 
 ```rust
+# async fn grant_coins(user: UserId, entitlement: rda::model::id::EntitlementId) -> Result { Ok(()) }
+# let (ctx, store, COINS): (Ctx, Store, rda::model::id::SkuId) = any();
 use rda::monetization::{ConsumableLedger, Redemption};
 
 let ledger = ConsumableLedger::new(store.clone());
@@ -213,6 +221,7 @@ ID, and `redeem_transactional` gives your credit the open transaction
 that holds the entitlement and has written its record:
 
 ```rust
+# let (ctx, ledger, entitlement): (Ctx, rda::monetization::ConsumableLedger, rda::monetization::Entitlement) = any();
 let outcome = ledger
     .redeem_transactional(&ctx, &entitlement, async |entitlement, credit| {
         if let Some(buyer) = entitlement.user_id {
@@ -261,6 +270,7 @@ a user or a server; Discord then treats the SKU as bought until you
 delete it. The user's Discord client must be reloaded to show it.
 
 ```rust
+# let (ctx, app, PRO): (Ctx, rda::model::id::ApplicationId, rda::model::id::SkuId) = any();
 let test = app.create_test_entitlement(&ctx, PRO, ctx.user_id()).await?;
 // ... try the premium paths ...
 app.delete_test_entitlement(&ctx, test.id).await?;
@@ -274,6 +284,7 @@ In automated tests, `TestBot` from `rda-test` adds an entitlement to a
 simulated interaction:
 
 ```rust
+# let (bot, PRO): (rda_test::bot::TestBot, rda::model::id::SkuId) = any();
 let out = bot.slash("export").entitlement(PRO.get()).send().await;
 assert_eq!(out.reply().unwrap().content(), Some("Exported"));
 ```
@@ -287,6 +298,7 @@ is what an `ENTITLEMENT_CREATE` event would carry; the test bot runs no
 gateway, so pass it to the code under test yourself:
 
 ```rust
+# let (bot, store, COINS): (rda_test::bot::TestBot, Store, rda::model::id::SkuId) = any();
 use rda::monetization::{ConsumableLedger, Redemption};
 
 let bought = bot.grant_entitlement(COINS.get(), rda_test::bot::DEFAULT_USER_ID);
@@ -320,6 +332,7 @@ Discord reports entitlement changes as events:
   expire; check `ends_at`.
 
 ```rust
+# Client::from_env()?
 .on(async |event: EntitlementCreate| {
     println!("SKU {} bought (entitlement {})", event.sku_id, event.id);
     Ok(())
@@ -339,6 +352,8 @@ events it thinks were lost. `EntitlementEvents` merges the sources and
 runs its handlers once per change:
 
 ```rust
+# use rda::webhook_events::WebhookEvents;
+# let (store, public_key): (Store, rda_rt::crypto::PublicKey) = any();
 use rda::monetization::{EntitlementChange, EntitlementEvents};
 
 let entitlements = EntitlementEvents::new(store.clone()).on(async |event| {
@@ -401,6 +416,9 @@ every change the stream has not seen, with
 it hourly by default; change the interval or turn it off:
 
 ```rust
+# use rda::monetization::{EntitlementEvent, EntitlementEvents};
+# let store: Store = any();
+# let handler = async |event: EntitlementEvent| -> Result { Ok(()) };
 use std::time::Duration;
 
 let entitlements = EntitlementEvents::new(store.clone())
