@@ -1,0 +1,112 @@
+/* rda guide theme: brand palette and Geist on top of mdBook's light/coal themes. */
+
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/Geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/GeistMono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --rda-rust: #e8622a;
+  --rda-rust-deep: #b8401c;
+  --rda-ink: #1b1c21;
+  --rda-light: #f4f4f2;
+  --mono-font: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --code-font-size: 0.875em;
+}
+
+html, body, .sidebar, .menu-bar, button, input {
+  font-family: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+code, pre, kbd { font-family: var(--mono-font); font-variant-ligatures: none; }
+
+.light, html:not(.js) {
+  --bg: #ffffff;
+  --fg: #1b1c21;
+  --sidebar-bg: #f4f4f2;
+  --sidebar-fg: #3a3b40;
+  --sidebar-active: #b8401c;
+  --sidebar-spacer: #e6e6e1;
+  --icons: #6a6a66;
+  --icons-hover: #1b1c21;
+  --links: #b8401c;
+  --inline-code-color: #8f3115;
+  --theme-popup-bg: #ffffff;
+  --theme-popup-border: #e0e0da;
+  --theme-hover: #f4f4f2;
+  --quote-bg: #fbf3ee;
+  --quote-border: #f2d5c4;
+  --table-border-color: #ececE7;
+  --table-header-bg: #f4f4f2;
+  --table-alternate-bg: #fafaf8;
+  --searchbar-border-color: #d6d6d0;
+  --searchbar-bg: #ffffff;
+  --searchresults-li-bg: #fbf3ee;
+  --search-mark-bg: #f6c9ae;
+  --sidebar-header-border-color: #e8622a;
+}
+
+.coal {
+  --bg: #1b1c21;
+  --fg: #e8e8e4;
+  --sidebar-bg: #15161a;
+  --sidebar-fg: #c4c4be;
+  --sidebar-active: #f2825c;
+  --sidebar-spacer: #2a2c33;
+  --icons: #8a8a84;
+  --icons-hover: #f4f4f2;
+  --links: #f2825c;
+  --inline-code-color: #f6b58c;
+  --theme-popup-bg: #23242a;
+  --theme-popup-border: #3a3d46;
+  --theme-hover: #2a2c33;
+  --quote-bg: #23242a;
+  --quote-border: #3a3d46;
+  --table-border-color: #2a2c33;
+  --table-header-bg: #2a2c33;
+  --table-alternate-bg: #202127;
+  --searchbar-border-color: #3a3d46;
+  --searchbar-bg: #23242a;
+  --searchbar-fg: #e8e8e4;
+  --searchresults-li-bg: #2a2c33;
+  --search-mark-bg: #8f3115;
+  --sidebar-header-border-color: #e8622a;
+}
+
+/* Title bar: the head mark before the book title, linking home. */
+.menu-title {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.rda-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg) !important;
+  text-decoration: none !important;
+}
+.rda-home img { height: 24px; width: auto; }
+
+.content main { max-width: 760px; }
+.content h1, .content h2, .content h3 { letter-spacing: -0.02em; font-weight: 600; }
+.content h1 { font-size: 2.2em; }
+.content a { text-underline-offset: 2px; }
+.content code { border-radius: 4px; }
+.content pre { border-radius: 10px; }
+.content blockquote { border-radius: 8px; border-left: 4px solid var(--rda-rust); }
+.content table { border-radius: 8px; overflow: hidden; }
+
+/* Hide themes we don't style. */
+#mdbook-theme-list #mdbook-theme-rust,
+#mdbook-theme-list #mdbook-theme-navy,
+#mdbook-theme-list #mdbook-theme-ayu,
+#theme-list #rust, #theme-list #navy, #theme-list #ayu { display: none; }
+
+.rda-chapter-art { display: block; margin: 0 auto 8px; width: 180px; height: auto; }

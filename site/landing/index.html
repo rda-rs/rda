@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rda: an easy, reliable Discord library for Rust</title>
+<meta name="description" content="rda is a Discord library for Rust with a developer experience close to discord.js and a core built for production: rate limits, gateway sessions, restart-safe components and a test kit.">
+<meta property="og:title" content="rda">
+<meta property="og:description" content="An easy, reliable Discord library for Rust.">
+<meta property="og:image" content="https://rda.rs/brand/png/social-card.png">
+<meta property="og:url" content="https://rda.rs/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1B1C21">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/brand/png/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/brand/png/favicon-180.png">
+<link rel="preload" href="/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="bar">
+  <a class="home" href="/"><img src="/brand/mark-flat.svg" alt="" width="40" height="25"><span>rda</span></a>
+  <nav>
+    <a href="/guide/">Guide</a>
+    <a href="/api">API</a>
+    <a href="https://github.com/rda-rs/rda">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-text">
+      <h1>An easy, reliable Discord library for Rust.</h1>
+      <p class="lead">Slash commands, buttons and events with little boilerplate, on a core built for production: rate limits respected before requests go out, gateway sessions that recover on their own, and components that survive restarts.</p>
+      <div class="install">
+        <code id="install">cargo add rda</code>
+        <button type="button" data-copy="install" aria-label="Copy the install command">Copy</button>
+      </div>
+      <div class="actions">
+        <a class="button primary" href="/guide/getting-started.html">Get started</a>
+        <a class="button" href="https://github.com/rda-rs/rda">View on GitHub</a>
+      </div>
+      <p class="status">Early development: rda has not been released yet and its API is still changing.</p>
+    </div>
+    <img class="hero-art" src="/brand/poses/wave.svg" alt="The rda axolotl waving" width="420" height="294">
+  </section>
+
+  <section class="code">
+    <h2>A first bot</h2>
+    <pre><code><span class="k">use</span> rda::prelude::*;
+
+<span class="c">/// Says hello</span>
+<span class="a">#[command]</span>
+<span class="k">async fn</span> <span class="f">hello</span>(ctx: Ctx) -&gt; Result {
+    ctx.<span class="f">reply</span>(<span class="m">format!</span>(<span class="s">"Hello, {}!"</span>, ctx.<span class="f">user_id</span>().<span class="f">mention</span>()))
+        .<span class="k">await</span>?;
+    Ok(())
+}
+
+<span class="a">#[rda::main]</span>
+<span class="k">async fn</span> <span class="f">main</span>() -&gt; Result {
+    Client::<span class="f">from_env</span>()?
+        .<span class="f">commands</span>(hello)
+        .<span class="f">on</span>(<span class="k">async</span> |ready: Ready| {
+            <span class="m">println!</span>(<span class="s">"Logged in as {}"</span>, ready.user.username);
+            Ok(())
+        })
+        .<span class="f">run</span>()
+        .<span class="k">await</span>
+}</code></pre>
+    <p>The doc comment becomes the command's description, commands are synced to Discord at startup, and Ctrl-C shuts the bot down cleanly.</p>
+  </section>
+
+  <section class="features">
+    <article>
+      <img src="/brand/poses/rate-limited.svg" alt="" width="210" height="147">
+      <h3>Rate limits, handled</h3>
+      <p>Every bucket and the global limit are respected before a request is sent, so your bot is not the one getting 429s.</p>
+    </article>
+    <article>
+      <img src="/brand/poses/reconnected.svg" alt="" width="210" height="147">
+      <h3>Stays connected</h3>
+      <p>Gateway sessions resume after drops, reconnect storms are prevented, and interactions are always acknowledged in time.</p>
+    </article>
+    <article>
+      <img src="/brand/poses/coding.svg" alt="" width="210" height="147">
+      <h3>Compile-time checks</h3>
+      <p>Command names, option limits and component IDs Discord would reject are caught when you build, not when you deploy.</p>
+    </article>
+    <article>
+      <img src="/brand/poses/debugging.svg" alt="" width="210" height="147">
+      <h3>Testable</h3>
+      <p>A test kit runs your bot against a fake Discord, with a fake clock, so commands and flows get real tests.</p>
+    </article>
+  </section>
+</main>
+
+<footer>
+  <div class="foot">
+    <a class="home" href="/"><img src="/brand/mark-flat.svg" alt="" width="32" height="20"><span>rda</span></a>
+    <nav>
+      <a href="/guide/">Guide</a>
+      <a href="/api">API reference</a>
+      <a href="https://github.com/rda-rs/rda">GitHub</a>
+      <a href="https://github.com/rda-rs/rda/tree/main/assets/brand">Brand</a>
+    </nav>
+  </div>
+  <p class="legal">Code under MIT or Apache-2.0. The axolotl mascot is CC BY 4.0. rda is not affiliated with or endorsed by Discord.</p>
+</footer>
+
+<script>
+document.querySelectorAll("[data-copy]").forEach(function (button) {
+  button.addEventListener("click", function () {
+    var text = document.getElementById(button.dataset.copy).textContent;
+    navigator.clipboard.writeText(text).then(function () {
+      button.textContent = "Copied";
+      setTimeout(function () { button.textContent = "Copy"; }, 1500);
+    });
+  });
+});
+</script>
+</body>
+</html>

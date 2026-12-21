@@ -9,3 +9,5 @@
 .vscode/
 .DS_Store
 Thumbs.db
+/site/build/
+__pycache__/

@@ -1,0 +1,29 @@
+[book]
+title = "The rda guide"
+authors = ["The rda project"]
+language = "en"
+# build.py copies docs/guide here, rewrites links and writes SUMMARY.md.
+src = "build/guide-src"
+
+[build]
+build-dir = "build/dist/guide"
+create-missing = false
+
+[output.html]
+# Only the favicons: build.py copies them from assets/brand.
+theme = "build/theme"
+site-url = "/guide/"
+git-repository-url = "https://github.com/rda-rs/rda"
+edit-url-template = "https://github.com/rda-rs/rda/edit/main/docs/guide/{path}"
+default-theme = "light"
+preferred-dark-theme = "coal"
+additional-css = ["theme/rda.css"]
+additional-js = ["theme/rda.js"]
+no-section-label = true
+
+[output.html.playground]
+runnable = false
+
+[output.html.search]
+enable = true
+limit-results = 20
