@@ -5,9 +5,9 @@ production. It explains the ideas; the API reference (rustdoc) has every
 detail, and the [examples](../../examples/examples) are complete bots you
 can run.
 
-> RDA is in early development and has not been released yet. The guide
-> describes the API as it is on the `main` branch today. Things may change
-> before the first release.
+> RDA is before 1.0: the API can still change between 0.x releases (0.1
+> to 0.2). This guide matches the release chosen in the version menu at
+> the top of the page; see [Stability and support](stability.md).
 
 ## Chapters
 

@@ -1882,7 +1882,7 @@ Plan around these limits:
 - **Voice is a separate crate with gaps.** The `rda` crate itself sends
   no audio. The `rda-voice` crate joins voice channels and plays Opus,
   Ogg Opus, WAV and PCM audio with Discord's end-to-end encryption, but
-  does not decode MP3, AAC or FLAC yet and is not on crates.io yet (see
+  does not decode MP3, AAC or FLAC yet (see
   [Voice without Lavalink](voice.md#what-works-and-what-does-not)).
   Music bots that need decoding or search use [Lavalink](music.md).
 

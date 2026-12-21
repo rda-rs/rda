@@ -12,9 +12,10 @@ RDA aims to pair a developer experience close to discord.js with a core built
 for production: correct rate limiting, careful gateway session handling,
 restart-safe components and a test kit for bots.
 
-> **Status: early development.** RDA has not been released yet and its API
-> is still changing. Features land milestone by milestone. Please don't
-> depend on it yet.
+> **Status: 0.1, before 1.0.** The API can still change between 0.x
+> releases (0.1 to 0.2); every change is listed in the
+> [changelog](https://rda.rs/changelog) with what to write instead. See
+> [Stability and support](https://rda.rs/guide/stability.html).
 
 ## Goals
 
@@ -36,7 +37,7 @@ automation (self-bots).
 
 ```toml
 [dependencies]
-rda = { git = "https://github.com/rda-rs/rda" }
+rda = "0.1"
 ```
 
 ```rust,no_run

@@ -57,9 +57,6 @@ reports anything that is missing.
       3. Run the publish step below with **use-api-token** checked.
       4. Delete the secret, revoke the token, then configure Trusted
          Publishing for every crate.
-- [ ] **Actions are pinned**: in `.github/workflows/release.yml`, replace the
-      version tags of `release-plz/action` and `rust-lang/crates-io-auth-action`
-      with full commit SHAs (keep the tag as a comment).
 - [ ] **A second owner** is added on crates.io after the first publish
       (`cargo owner --add github:rda-rs:owners <crate>` for every crate), so
       publishing never depends on one account.

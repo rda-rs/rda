@@ -8,12 +8,11 @@ translation checks, managing the bot's background jobs, resharding a
 bot that runs in several processes, clearing its crash-loop marker and
 inspecting recordings of its traffic.
 
-> `rda-cli` is not on crates.io yet. Until it is, install it from a
-> checkout of the repository:
->
-> ```sh
-> cargo install --path crates/rda-cli
-> ```
+Install it from crates.io; the command it installs is `rda`:
+
+```sh
+cargo install rda-cli
+```
 
 Every command prints its options with `--help`. Exit codes are the same
 everywhere: `0` for success, `1` when a check found problems (or a diff

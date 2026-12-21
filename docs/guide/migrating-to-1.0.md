@@ -13,10 +13,10 @@ changes below say what to write instead. Behaviour changes that do not
 show up as compile errors are listed in
 [Behaviour changes](#behaviour-changes); read them before you deploy.
 
-> RDA has not been released yet, so no 1.0 or 0.x version exists on
-> crates.io. This page collects the breaking changes made on the `main`
-> branch on the way to 1.0, for code written against an earlier state of
-> it.
+> This page collects the breaking changes made on the way to 1.0. The
+> ones listed so far were made on the `main` branch before the 0.1
+> release, for code written against an earlier state of it; code started
+> on 0.1 needs none of them.
 
 ## Checklist
 

@@ -53,12 +53,11 @@ cargo new my-bot
 cd my-bot
 ```
 
-Add RDA to `Cargo.toml`; it brings its own async runtime. RDA is not on
-crates.io yet, so depend on the repository:
+Add RDA to `Cargo.toml`; it brings its own async runtime:
 
 ```toml
 [dependencies]
-rda = { git = "https://github.com/rda-rs/rda", features = ["telemetry"] }
+rda = { version = "0.1", features = ["telemetry"] }
 ```
 
 The `telemetry` feature adds `rda::telemetry::init()`, which sets up
@@ -72,7 +71,7 @@ use ring instead: turn off the default features and list them with
 
 ```toml
 [dependencies]
-rda = { git = "https://github.com/rda-rs/rda", default-features = false, features = [
+rda = { version = "0.1", default-features = false, features = [
     "gateway", "framework", "cache", "compress-zlib", "tls-ring", "telemetry",
 ] }
 ```

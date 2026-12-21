@@ -1,7 +1,7 @@
 # Compatibility
 
-What RDA supports, and what it needs. RDA has not been released yet; this
-page describes the `main` branch.
+What RDA supports, and what it needs, for the release chosen in the
+version menu at the top of the page.
 
 ## Rust
 
