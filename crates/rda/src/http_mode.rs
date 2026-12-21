@@ -189,6 +189,11 @@ pub const REPLAY_STORE_TIMEOUT: Duration = Duration::from_millis(500);
 /// of its request: twice the default signature window.
 const MIN_REPLAY_WINDOW: Duration = Duration::from_secs(30);
 
+/// The widest timestamp window accepted: five minutes. A wider one would
+/// keep captured requests valid for longer than any clock is off, and
+/// make the in-memory replay record grow with it.
+const MAX_TIMESTAMP_WINDOW: Duration = Duration::from_secs(300);
+
 /// How long an interaction ID is remembered to refuse a replay of its
 /// request when signatures are accepted within `window` of the local
 /// clock: at least twice `window`, because a signed timestamp verifies for
@@ -335,9 +340,10 @@ impl HttpBotBuilder {
     /// A wider window tolerates a badly synchronised clock but keeps a
     /// captured request valid for longer. Replays stay refused either way:
     /// the bot remembers every interaction ID for twice the window (at
-    /// least 30 seconds), so the remembered IDs grow with the window.
+    /// least 30 seconds), so the remembered IDs grow with the window. A
+    /// window over five minutes is cut to five minutes.
     pub fn timestamp_window(mut self, window: Duration) -> Self {
-        self.window = Some(window);
+        self.window = Some(window.min(MAX_TIMESTAMP_WINDOW));
         self
     }
 

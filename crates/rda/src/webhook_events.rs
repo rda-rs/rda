@@ -96,6 +96,10 @@ use crate::server::{Endpoint, Request, Response};
 use crate::unwind::CatchUnwind;
 
 /// How long an event is remembered to recognize Discord's retries of it:
+/// The widest timestamp window accepted: five minutes, as for
+/// interactions.
+const MAX_TIMESTAMP_WINDOW: Duration = Duration::from_secs(300);
+
 /// longer than the 10 minutes Discord retries for.
 pub const DEDUP_WINDOW: Duration = Duration::from_secs(15 * 60);
 
@@ -499,9 +503,10 @@ impl WebhookEvents {
     /// badly synchronised clock but lets captured requests be replayed for
     /// longer. Event keys are remembered for at least twice this window
     /// (and at least [`DEDUP_WINDOW`]), so a replayed request that still
-    /// verifies is never delivered twice.
+    /// verifies is never delivered twice. A window over five minutes is
+    /// cut to five minutes.
     pub fn timestamp_window(mut self, window: Duration) -> Self {
-        self.window = Some(window);
+        self.window = Some(window.min(MAX_TIMESTAMP_WINDOW));
         self
     }
 
