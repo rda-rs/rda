@@ -3,7 +3,9 @@ name: Contract
 # Runs the contract bot against the live Discord API from the test guild and
 # uploads its report. Inert until the maintainer sets the repository variable
 # RDA_CONTRACT_ENABLED to `true` and adds the secrets RDA_CONTRACT_TOKEN,
-# RDA_CONTRACT_GUILD and RDA_CONTRACT_CHANNEL (see tools/contract-bot/README.md).
+# RDA_CONTRACT_GUILD and RDA_CONTRACT_CHANNEL to the `contract` environment
+# (see tools/contract-bot/README.md). The environment should only allow the
+# `main` branch, so no other branch's workflow can read the bot token.
 
 on:
   schedule:
@@ -27,6 +29,7 @@ jobs:
   contract:
     name: Contract bot
     if: vars.RDA_CONTRACT_ENABLED == 'true'
+    environment: contract
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

@@ -137,7 +137,9 @@ Listed unknown fields do not change the exit code.
 `.github/workflows/contract.yml` runs `run-once` nightly and on demand and
 uploads the report as the `contract-report` artifact. It does nothing until
 the repository variable `RDA_CONTRACT_ENABLED` is `true`; then it also needs
-the three variables above as repository secrets.
+the three variables above as secrets of the repository's `contract`
+environment. Limit that environment's deployment branches to `main`, so
+only workflows from `main` can read the bot token.
 
 `tests/mock_walk.rs` runs a whole walk against `rda-test`'s mock Discord and
 fake gateway, so the regular test suite covers the tool without a token.
