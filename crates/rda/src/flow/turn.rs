@@ -31,6 +31,11 @@ use crate::store::Store;
 /// getting a generic "invalid".
 pub(super) const LATE_CLICKS: Duration = Duration::from_secs(60 * 60);
 
+/// How long the run that took an answer holds the instance after each save
+/// (see [`Record::deadline`]). Within one process the instance's lock
+/// already keeps runs apart, so this only matters between processes.
+const HOLD: Duration = Duration::from_secs(60);
+
 /// The shortest idle time: a prompt must stay answerable for a while.
 const MIN_IDLE: Duration = Duration::from_secs(60);
 
@@ -93,6 +98,8 @@ pub(super) struct RunState {
     suspended: bool,
     /// Set once the record says the flow ended.
     ended: bool,
+    /// Set once a save found that another run moved the flow on.
+    overtaken: bool,
 }
 
 /// The store key of instance `id`.
@@ -130,6 +137,7 @@ impl Turn {
                 position: 0,
                 suspended: false,
                 ended: false,
+                overtaken: false,
             }),
         }))
     }
@@ -226,7 +234,7 @@ impl Turn {
     pub(super) async fn save(&self) -> Result {
         let (bytes, ttl) = self.encoded(self.now());
         let version = self.lock().version;
-        let version = self
+        let saved = self
             .store
             .kv()
             .put(
@@ -235,9 +243,33 @@ impl Turn {
                 Some(ttl),
                 Expect::Version(version),
             )
-            .await?;
-        self.lock().version = version;
-        Ok(())
+            .await;
+        let mut state = self.lock();
+        match saved {
+            Ok(version) => {
+                state.version = version;
+                Ok(())
+            }
+            Err(error) => {
+                state.overtaken |= error.kind() == StoreErrorKind::Conflict;
+                Err(error.into())
+            }
+        }
+    }
+
+    /// Whether a [`save`](Self::save) failed because another run moved the
+    /// flow on. The error itself does not tell: the flow's own work may use
+    /// the store and meet conflicts too.
+    pub(super) fn is_overtaken(&self) -> bool {
+        self.lock().overtaken
+    }
+
+    /// Holds the instance for this run from now on; saved with the next
+    /// [`save`](Self::save).
+    pub(super) fn hold(&self) {
+        let until = self.now().saturating_add(HOLD);
+        let mut state = self.lock();
+        state.record.deadline = until.min(state.record.expires);
     }
 
     pub(super) fn is_replay(&self) -> bool {
@@ -346,6 +378,7 @@ impl Turn {
             append(&mut state.record, key, kind, value)?;
             state.position += 1;
         }
+        self.hold();
         self.save().await
     }
 
@@ -590,7 +623,7 @@ pub(super) async fn drive(turn: Arc<Turn>) -> Result {
         None => Ok(()),
         Some(Ok(())) => turn.end(Status::Finished).await,
         // Another interaction moved the flow on meanwhile.
-        Some(Err(error)) if is_conflict(&error) => {
+        Some(Err(_)) if turn.is_overtaken() => {
             super::route::stale(&turn.interaction).await;
             Ok(())
         }
@@ -610,13 +643,6 @@ fn link_target(
     current: Option<TraceContext>,
 ) -> Option<TraceContext> {
     origin.filter(|origin| current.is_none_or(|current| current.trace_id() != origin.trace_id()))
-}
-
-/// Whether `error` is a lost compare-and-set on the record.
-pub(super) fn is_conflict(error: &Error) -> bool {
-    error
-        .downcast_ref::<rda_store::StoreError>()
-        .is_some_and(|error| error.kind() == StoreErrorKind::Conflict)
 }
 
 /// Locks per flow instance, so one process runs one turn of an instance

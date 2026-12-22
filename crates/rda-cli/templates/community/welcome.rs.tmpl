@@ -74,21 +74,29 @@ async fn welcome(
 
 async fn greet(member: GuildMemberAdd, ctx: EventCtx, cache: Arc<Cache>) -> Result {
     let settings = ctx.guild_config::<Settings>(member.guild_id).await?;
-    if let Some(channel) = settings.channel {
-        let text = settings.message.as_deref().unwrap_or(GREETING);
-        let text = fill(text, &member.user, &server_name(&cache, member.guild_id));
-        channel.send(&ctx, about(text, &member.user)).await?;
-    }
-    if let Some(role) = settings.role
-        && !member.user.is_bot()
-    {
-        member
-            .guild_id
-            .add_role(&ctx, member.user.id, role)
-            .reason("Role for new members")
-            .await?;
-    }
-    Ok(())
+    let role = async {
+        if let Some(role) = settings.role
+            && !member.user.is_bot()
+        {
+            member
+                .guild_id
+                .add_role(&ctx, member.user.id, role)
+                .reason("Role for new members")
+                .await?;
+        }
+        Ok(())
+    };
+    let greeting = async {
+        if let Some(channel) = settings.channel {
+            let text = settings.message.as_deref().unwrap_or(GREETING);
+            let text = fill(text, &member.user, &server_name(&cache, member.guild_id));
+            channel.send(&ctx, about(text, &member.user)).await?;
+        }
+        Ok(())
+    };
+    // One may fail, such as for a deleted channel, without the other.
+    let (role, greeting) = (role.await, greeting.await);
+    role.and(greeting)
 }
 
 async fn say_goodbye(member: GuildMemberRemove, ctx: EventCtx, cache: Arc<Cache>) -> Result {

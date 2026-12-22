@@ -4,7 +4,9 @@
 //!
 //! The custom IDs of the buttons hold everything a ticket needs, so old
 //! panels keep working after a restart. The bot needs Create Private
-//! Threads, Send Messages in Threads and Manage Threads.
+//! Threads, Send Messages in Threads and Manage Threads. To call the staff,
+//! their role must allow everyone to mention it, or the bot needs Mention
+//! Everyone.
 
 use rda::ext::transcript;
 use rda::interaction::resolved::TextChannel;
@@ -75,13 +77,13 @@ async fn open_ticket(ctx: ComponentCtx, staff: u64, log: u64) -> Result {
         .await?;
     thread.id.add_thread_member(&ctx, member).await?;
     // Mentioning the staff's role adds its members to the thread.
+    let close = Button::danger("Close", close_ticket::id(member, staff, log));
     let staff = RoleId::new(staff);
     let greeting = format!(
         "{}{} Tell us what you need; the team will be with you soon.",
         staff.map_or_else(String::new, |staff| format!("{} ", staff.mention())),
         member.mention(),
     );
-    let close = Button::danger("Close", close_ticket::id(member, log));
     thread
         .id
         .send(
@@ -99,14 +101,15 @@ async fn open_ticket(ctx: ComponentCtx, staff: u64, log: u64) -> Result {
 }
 
 /// A click on "Close", by the member who opened the ticket or the staff.
-#[component("ticket-close:{opener}:{log}")]
-async fn close_ticket(ctx: ComponentCtx, opener: UserId, log: u64) -> Result {
+#[component("ticket-close:{opener}:{staff}:{log}")]
+async fn close_ticket(ctx: ComponentCtx, opener: UserId, staff: u64, log: u64) -> Result {
     let closer = ctx.user_id();
-    let staff = ctx
-        .member()
-        .is_ok_and(|member| member.has_permission(Permissions::MANAGE_THREADS));
+    let is_staff = ctx.member().is_ok_and(|member| {
+        member.has_permission(Permissions::MANAGE_THREADS)
+            || member.roles().iter().any(|role| role.get() == staff)
+    });
     ensure!(
-        closer == opener || staff,
+        closer == opener || is_staff,
         "Only the member who opened this ticket or the staff can close it."
     );
     let thread = ctx.channel_id();

@@ -913,10 +913,10 @@ impl Router {
             .map(&mut change)
             .collect();
         if let Ok(catalog) = self.states.get::<Catalog>() {
-            // The catalog holds the registered commands in the order of
-            // `specs`, so the translated definitions line up.
-            for (listed, spec) in catalog.write().iter_mut().zip(&self.specs) {
-                listed.spec = spec.clone();
+            // The catalog also holds the prefix-only commands, which
+            // `specs` leaves out.
+            for listed in catalog.write().iter_mut() {
+                listed.spec = change(listed.spec.clone());
             }
         }
     }
@@ -1627,6 +1627,43 @@ mod tests {
 
     fn at(secs: u64) -> Mono {
         Mono::from_nanos(secs * 1_000_000_000)
+    }
+
+    #[test]
+    fn mapped_definitions_stay_with_their_commands() {
+        use super::super::builder::CommandBuilder;
+        use super::super::ctx::Ctx;
+
+        struct PrefixOnly;
+        impl Command for PrefixOnly {
+            fn spec(&self) -> CommandSpec {
+                CommandBuilder::slash("whisper", "Tells a secret")
+                    .handler(async |_: Ctx| Ok(()))
+                    .spec()
+            }
+            fn is_prefix_only(&self) -> bool {
+                true
+            }
+            fn call(&self, _: IncomingInteraction) -> BoxFuture<'static, Result> {
+                Box::pin(async { Ok(()) })
+            }
+        }
+
+        let roll = CommandBuilder::slash("roll", "Rolls a die").handler(async |_: Ctx| Ok(()));
+        let mut router = Router::new(Arc::new(rda_rt::tokio::RealClock::new()))
+            .state(Catalog::default())
+            .register(PrefixOnly)
+            .register(roll);
+        let mut mapped = Vec::new();
+        router.map_specs(|spec| {
+            mapped.push(spec.name().to_owned());
+            spec
+        });
+        assert!(mapped.contains(&"whisper".to_owned()), "help shows it");
+        let catalog = router.states.get::<Catalog>().unwrap();
+        for listed in catalog.read().iter() {
+            assert_eq!(listed.spec.name(), listed.command.spec().name());
+        }
     }
 
     #[cfg(feature = "broker")]

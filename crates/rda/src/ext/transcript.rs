@@ -6,8 +6,13 @@ use std::future::IntoFuture;
 use rda_base::rt::BoxFuture;
 use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
+use rda_model::component::{
+    ActionRowChild, ActionRowComponent, ButtonComponent, CollapsibleChild, CollapsibleComponent,
+    ContainerChild, ContainerComponent, MessageComponent, SectionAccessory, SectionComponent,
+};
 use rda_model::id::ChannelId;
-use rda_model::message::Message;
+use rda_model::message::{Message, MessageAttachment, MessageEmbed, MessageStickerItem, Poll};
+use rda_model::user::User;
 
 use super::AsHttp;
 use crate::error::Result;
@@ -104,8 +109,9 @@ impl Transcript {
         &self.messages
     }
 
-    /// The transcript as plain text: one line per message with its time and
-    /// author, then its text, files and embeds.
+    /// The transcript as plain text. Each message starts a line with its time
+    /// and author; the rest of its text, its files, embeds, components and
+    /// polls, and what it forwards, follow on indented lines.
     pub fn to_text(&self) -> String {
         let mut out = String::new();
         for message in &self.messages {
@@ -116,10 +122,12 @@ impl Transcript {
                 message.timestamp,
                 message.author.display_name(),
                 message.author.username,
-                readable(message)
+                indented(&readable(message), "    ")
             );
-            for (kind, text, link) in extras(message) {
-                let _ = writeln!(out, "    {kind}: {text} {link}");
+            for Extra { kind, text, link } in extras(message) {
+                let text = indented(&text, "        ");
+                let line = format!("    {kind}: {text} {link}");
+                let _ = writeln!(out, "{}", line.trim_end());
             }
         }
         out
@@ -138,14 +146,14 @@ impl Transcript {
                 message.timestamp,
                 escape(&readable(message))
             );
-            for (kind, text, link) in extras(message) {
-                let text = escape(text);
+            for Extra { kind, text, link } in extras(message) {
+                let text = escape(&text);
                 // Only web links become links.
                 if link.starts_with("https://") {
                     let _ = write!(
                         out,
                         "<p>{kind}: <a href=\"{}\" rel=\"noreferrer\">{text}</a></p>",
-                        escape(link)
+                        escape(&link)
                     );
                 } else {
                     let _ = write!(out, "<p>{kind}: {text}</p>");
@@ -181,11 +189,15 @@ small{color:#666}</style><main>\n";
 /// The message's text, with the users it mentions by name; for a system
 /// message, what it says.
 fn readable(message: &Message) -> String {
-    if let Some(text) = message.system_text() {
-        return text;
-    }
-    let mut text = message.content.to_string();
-    for user in &message.mentions {
+    message
+        .system_text()
+        .unwrap_or_else(|| with_names(&message.content, &message.mentions))
+}
+
+/// `text` with the mentions of `users` as their names.
+fn with_names(text: &str, users: &[User]) -> String {
+    let mut text = text.to_owned();
+    for user in users {
         let name = format!("@{}", user.display_name());
         text = text
             .replace(&user.id.mention().to_string(), &name)
@@ -195,23 +207,206 @@ fn readable(message: &Message) -> String {
     text
 }
 
-/// What a message has besides its text: the kind, a description and a link,
-/// which may be empty.
-fn extras(message: &Message) -> impl Iterator<Item = (&'static str, &str, &str)> {
-    let files = message
-        .attachments
-        .iter()
-        .map(|file| ("File", &*file.filename, &*file.url));
-    let stickers = message
-        .sticker_items
-        .iter()
-        .flatten()
-        .map(|sticker| ("Sticker", &*sticker.name, ""));
-    let embeds = message.embeds.iter().filter_map(|embed| {
-        let text = embed.title.as_deref().or(embed.description.as_deref())?;
-        Some(("Embed", text, embed.url.as_deref().unwrap_or_default()))
-    });
-    files.chain(stickers).chain(embeds)
+/// Something a message has besides its text.
+struct Extra {
+    kind: &'static str,
+    /// May have several lines.
+    text: String,
+    /// May be empty.
+    link: String,
+}
+
+/// What a message has besides its text, in the order Discord shows it.
+fn extras(message: &Message) -> Vec<Extra> {
+    let mut out = Extras {
+        mentions: &message.mentions,
+        found: Vec::new(),
+    };
+    for snapshot in message.message_snapshots.iter().flatten() {
+        let forwarded = &snapshot.message;
+        out.mentions = &forwarded.mentions;
+        out.add("Forwarded", &forwarded.content, "");
+        out.files(&forwarded.attachments, forwarded.sticker_items.as_deref());
+        out.embeds(&forwarded.embeds);
+        out.components(&forwarded.components);
+    }
+    out.mentions = &message.mentions;
+    out.files(&message.attachments, message.sticker_items.as_deref());
+    out.embeds(&message.embeds);
+    out.components(&message.components);
+    if let Some(poll) = &message.poll {
+        out.poll(poll);
+    }
+    out.found
+}
+
+struct Extras<'a> {
+    mentions: &'a [User],
+    found: Vec<Extra>,
+}
+
+/// Adds the content of the components of one of the enums that hold them:
+/// they differ in what they allow, not in the names.
+macro_rules! children {
+    ($out:ident, $kind:ident, $components:expr, $($more:ident),*) => {
+        for component in $components {
+            match component {
+                $kind::ActionRow(row) => $out.row(row),
+                $kind::File(file) => $out.add(
+                    "File",
+                    file.name.as_deref().unwrap_or("file"),
+                    &file.file.url,
+                ),
+                $kind::MediaGallery(gallery) => {
+                    for item in &gallery.items {
+                        $out.media(item.description.as_deref(), &item.media.url);
+                    }
+                }
+                $kind::Section(section) => $out.section(section),
+                $kind::TextDisplay(text) => $out.add("Text", &text.content, ""),
+                $($kind::$more(inner) => $out.nested(inner),)*
+                _ => {}
+            }
+        }
+    };
+}
+
+/// A component that holds others.
+trait Nested {
+    fn add_to(&self, out: &mut Extras<'_>);
+}
+
+impl Nested for ContainerComponent {
+    fn add_to(&self, out: &mut Extras<'_>) {
+        children!(out, ContainerChild, &self.components, Collapsible);
+    }
+}
+
+impl Nested for CollapsibleComponent {
+    fn add_to(&self, out: &mut Extras<'_>) {
+        for item in &self.items {
+            let label = match &item.description {
+                Some(description) => format!("{}\n{description}", item.label),
+                None => item.label.to_string(),
+            };
+            out.add("Text", &label, "");
+            children!(out, CollapsibleChild, &item.components,);
+        }
+    }
+}
+
+impl Extras<'_> {
+    /// Adds an extra, unless it says nothing.
+    fn add(&mut self, kind: &'static str, text: &str, link: &str) {
+        if !text.is_empty() || !link.is_empty() {
+            self.found.push(Extra {
+                kind,
+                text: with_names(text, self.mentions),
+                link: link.to_owned(),
+            });
+        }
+    }
+
+    fn media(&mut self, description: Option<&str>, link: &str) {
+        self.add("Media", description.unwrap_or("image or video"), link);
+    }
+
+    fn files(&mut self, files: &[MessageAttachment], stickers: Option<&[MessageStickerItem]>) {
+        for file in files {
+            self.add("File", &file.filename, &file.url);
+        }
+        for sticker in stickers.into_iter().flatten() {
+            self.add("Sticker", &sticker.name, "");
+        }
+    }
+
+    fn embeds(&mut self, embeds: &[MessageEmbed]) {
+        for embed in embeds {
+            let mut lines: Vec<String> = Vec::new();
+            lines.extend(embed.title.as_deref().map(str::to_owned));
+            lines.extend(embed.author.as_ref().map(|author| author.name.to_string()));
+            lines.extend(embed.description.as_deref().map(str::to_owned));
+            for field in embed.fields.iter().flatten() {
+                lines.push(format!("{}: {}", field.name, field.value));
+            }
+            lines.extend(embed.footer.as_ref().map(|footer| footer.text.to_string()));
+            self.add(
+                "Embed",
+                &lines.join("\n"),
+                embed.url.as_deref().unwrap_or_default(),
+            );
+            for image in [&embed.image, &embed.thumbnail].into_iter().flatten() {
+                if let Some(link) = &image.url {
+                    self.media(image.description.as_deref(), link);
+                }
+            }
+            for container in embed.components.iter().flatten() {
+                container.add_to(self);
+            }
+        }
+    }
+
+    fn components(&mut self, components: &[MessageComponent]) {
+        let out = self;
+        children!(out, MessageComponent, components, Container, Collapsible);
+    }
+
+    fn nested(&mut self, component: &impl Nested) {
+        component.add_to(self);
+    }
+
+    fn row(&mut self, row: &ActionRowComponent) {
+        for component in &row.components {
+            if let ActionRowChild::Button(button) = component {
+                self.button(button);
+            }
+        }
+    }
+
+    fn button(&mut self, button: &ButtonComponent) {
+        let emoji = button.emoji.as_ref().map(|emoji| &*emoji.name);
+        let label = button.label.as_deref().or(emoji).unwrap_or_default();
+        self.add("Button", label, button.url.as_deref().unwrap_or_default());
+    }
+
+    fn section(&mut self, section: &SectionComponent) {
+        for text in &section.components {
+            self.add("Text", &text.content, "");
+        }
+        match &section.accessory {
+            SectionAccessory::Button(button) => self.button(button),
+            SectionAccessory::Thumbnail(image) => {
+                self.media(image.description.as_deref(), &image.media.url);
+            }
+            _ => {}
+        }
+    }
+
+    fn poll(&mut self, poll: &Poll) {
+        let mut text = poll.question.text.as_deref().unwrap_or_default().to_owned();
+        for answer in &poll.answers {
+            let name = answer.poll_media.text.as_deref().unwrap_or_default();
+            let _ = write!(text, "\n- {name}");
+            if let Some(results) = &poll.results {
+                // Answers nobody chose are left out.
+                let votes = results
+                    .answer_counts
+                    .iter()
+                    .find(|entry| entry.id == answer.answer_id)
+                    .map_or(0, |entry| entry.count);
+                let _ = write!(text, " ({votes})");
+            }
+        }
+        self.add("Poll", &text, "");
+    }
+}
+
+/// `text` with every line after the first moved in by `indent`, so nobody
+/// can write what looks like another message.
+fn indented(text: &str, indent: &str) -> String {
+    text.lines()
+        .collect::<Vec<_>>()
+        .join(&format!("\n{indent}"))
 }
 
 /// `text` for HTML, in an element or a quoted attribute.
@@ -280,6 +475,48 @@ mod tests {
             text.ends_with("(sam): Sam <b> joined the server.\n"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn everything_readable_is_kept() {
+        let rest = r#", "attachments": [], "flags": 32768,
+            "embeds": [{"title": "Rules", "description": "Be nice",
+                "author": {"name": "Staff"}, "footer": {"text": "v2"},
+                "fields": [{"name": "First", "value": "No spam", "inline": false}],
+                "image": {"url": "https://x/i.png"}}],
+            "components": [{"type": 17, "id": 1, "accent_color": null, "spoiler": false,
+                "components": [{"type": 10, "id": 2, "content": "Hello <@8>"},
+                    {"type": 1, "id": 3, "components": [{"type": 2, "id": 4, "style": 5,
+                        "label": "Site", "url": "https://x/site"}]}]}],
+            "poll": {"allow_multiselect": false, "layout_type": 1, "expiry": null,
+                "question": {"text": "Lunch?"},
+                "answers": [{"answer_id": 1, "poll_media": {"text": "Soup"}},
+                    {"answer_id": 2, "poll_media": {"text": "Bread"}}],
+                "results": {"is_finalized": false,
+                    "answer_counts": [{"id": 2, "count": 3, "me_voted": false}]}},
+            "message_snapshots": [{"message": {"type": 0, "content": "from elsewhere",
+                "attachments": [], "components": [], "embeds": [], "flags": 0, "mentions": [],
+                "mention_roles": [], "timestamp": "2026-01-01T00:00:00Z",
+                "edited_timestamp": null}}]"#;
+        let text = Transcript::new(vec![message("a\nb", rest)]).to_text();
+        let (_, content) = text.split_once("(sam): ").unwrap();
+        let expected = [
+            "a",
+            "    b",
+            "    Forwarded: from elsewhere",
+            "    Embed: Rules",
+            "        Staff",
+            "        Be nice",
+            "        First: No spam",
+            "        v2",
+            "    Media: image or video https://x/i.png",
+            "    Text: Hello @kim",
+            "    Button: Site https://x/site",
+            "    Poll: Lunch?",
+            "        - Soup (0)",
+            "        - Bread (3)",
+        ];
+        assert_eq!(content.lines().collect::<Vec<_>>(), expected);
     }
 
     #[test]

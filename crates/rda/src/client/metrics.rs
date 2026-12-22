@@ -28,18 +28,15 @@ pub(super) struct ClientMetrics {
     /// The totals already added to the counters that follow counts kept
     /// elsewhere: the cache's evictions and the recorder's dropped
     /// entries.
-    #[cfg(any(feature = "cache", feature = "record"))]
     mirrored: Mirrored,
 }
 
 /// The totals already added to counters that follow a count kept
 /// elsewhere (such as the cache's eviction counts), so each render adds
 /// only what the count grew by.
-#[cfg(any(feature = "cache", feature = "record"))]
 #[derive(Debug, Default)]
 struct Mirrored(Mutex<std::collections::HashMap<(&'static str, &'static str), u64>>);
 
-#[cfg(any(feature = "cache", feature = "record"))]
 impl Mirrored {
     /// Adds to the counter `name` with `labels` (none or one) what
     /// `total` grew by since the last call for the same series. A total
@@ -82,7 +79,6 @@ impl ClientMetrics {
             http: Mutex::new(None),
             fatal: AtomicBool::new(false),
             executor: Mutex::new(None),
-            #[cfg(any(feature = "cache", feature = "record"))]
             mirrored: Mirrored::default(),
         }
     }
@@ -306,6 +302,7 @@ async fn collect(inner: &Inner) {
         #[allow(clippy::cast_precision_loss)]
         registry.set(metrics::EXECUTOR_ACTIVE_KEYS, &[], stats.active_keys as f64);
     }
+    collect_waits(inner);
     // A breaker closes when its cooldown is over, not on an event, so the
     // gauge is read from the routes.
     let circuits = inner.router.circuits(inner.clock.mono());
@@ -334,6 +331,34 @@ async fn collect(inner: &Inner) {
             }
         }
     }
+}
+
+/// The open waits (for components, modals and events) and Views, and the
+/// waits refused because too many were open.
+fn collect_waits(inner: &Inner) {
+    let (mut open, mut rejected) = inner
+        .router
+        .states()
+        .get::<crate::event::EventWaiters>()
+        .map_or((0, 0), |waiters| waiters.counts());
+    let mut views = 0;
+    if let Some(found) = crate::interaction::background::components_of(&inner.router.states()) {
+        open += found.waiters.len();
+        rejected += found.waiters.rejected();
+        views = found.views.len();
+    }
+    let registry = &inner.metrics.registry;
+    #[allow(clippy::cast_precision_loss)]
+    for (name, value) in [
+        (metrics::COLLECTORS_ACTIVE, open),
+        (metrics::VIEWS_ACTIVE, views),
+    ] {
+        registry.set(name, &[], value as f64);
+    }
+    inner
+        .metrics
+        .mirrored
+        .advance(registry, metrics::COLLECTORS_REJECTED_TOTAL, &[], rejected);
 }
 
 /// The `state` label of a shard's readiness.

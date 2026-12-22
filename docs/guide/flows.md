@@ -110,8 +110,9 @@ three rules:
 - **Side effects go into `once`.** Its result is saved, and every later
   run gets the saved result instead of running the work again. If the
   process dies after the work and before the result is saved, the work
-  runs again on the next answer, so make it idempotent where that
-  matters (a unique key in the database, a nonce on a message).
+  runs again when the user next clicks (a minute after the crash at the
+  earliest), so make it idempotent where that matters (a unique key in the
+  database, a nonce on a message).
 - **Step keys are unique and keep their order.** A run that meets another
   key where the record has a different one ends the flow with an error.
   When you change the steps, raise the `version`: running flows of the

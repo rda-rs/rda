@@ -238,23 +238,32 @@ async fn a_channel_is_copied_with_its_settings() {
     const CHANNELS: &str = "/guilds/{guild_id}/channels";
     let discord = MockDiscord::new();
     let original = json!({"id": "5", "guild_id": "9", "type": 15, "name": "help", "position": 3,
-        "flags": 0, "topic": "Ask here", "nsfw": false, "parent_id": "2",
+        "flags": 18, "topic": "Ask here", "nsfw": false, "parent_id": "2",
         "rate_limit_per_user": 10, "last_message_id": "77",
         "default_reaction_emoji": {"emoji_id": null, "emoji_name": "✅"},
         "available_tags": [{"id": "60", "name": "Solved", "moderated": true,
             "emoji_id": null, "emoji_name": null}],
         "permission_overwrites": [{"id": "9", "type": 0, "allow": "0", "deny": "1024"}]});
     discord.respond_always(Method::Get, CHANNEL, ok(&original));
-    discord.respond_always(Method::Post, CHANNELS, ok(&original));
+    let mut created = original.clone();
+    created["id"] = json!("6");
+    created["flags"] = json!(0);
+    discord.respond_always(Method::Post, CHANNELS, ok(&created));
+    created["flags"] = json!(16);
+    discord.respond_always(Method::Patch, CHANNEL, ok(&created));
     let http = client(&discord);
 
     let channel = ChannelId::new(5).unwrap();
-    channel
+    let copied = channel
         .clone_channel(&http)
         .name("help-2")
         .reason("Second one")
         .await
         .unwrap();
+    assert_eq!((copied.id.get(), copied.flags), (6, 16));
+    // Tags are required in the copy too; other flags stay behind.
+    let flags = &discord.calls_to(Method::Patch, CHANNEL)[0];
+    assert_eq!(flags.json(), json!({"flags": 16}));
     let copy = &discord.calls_to(Method::Post, CHANNELS)[0];
     assert_eq!(copy.headers["x-audit-log-reason"], "Second%20one");
     assert_eq!(

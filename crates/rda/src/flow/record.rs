@@ -78,7 +78,10 @@ pub(crate) struct Record {
     /// older prompt is recognized as stale.
     pub(crate) turn: u32,
     /// When the instance times out unless answered: the idle deadline,
-    /// never later than [`expires`](Self::expires).
+    /// never later than [`expires`](Self::expires). Without a pending
+    /// prompt a run is working on the answer, and this is how long it holds
+    /// the instance: afterwards it counts as dead (its process crashed), and
+    /// the next click takes the instance over.
     pub(crate) deadline: Wall,
     /// When the instance times out at the latest.
     pub(crate) expires: Wall,

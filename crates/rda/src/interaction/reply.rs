@@ -660,8 +660,8 @@ impl ReplyHandle {
     ///
     /// # Errors
     ///
-    /// An internal error for a message sent through a bare [`Responder`],
-    /// which belongs to no client that could wait.
+    /// An internal error when the context belongs to no client that could
+    /// wait.
     ///
     /// # Examples
     ///
@@ -674,14 +674,18 @@ impl ReplyHandle {
     /// # Ok(()) }
     /// ```
     pub fn delete_after(&self, after: Duration) -> Result {
-        let Some(ctx) = self.inner.context.get() else {
-            return Err(Error::internal(
-                "this reply was sent without a context, so there is nothing to delete it later; \
-                 answer with `ctx.reply(..)`",
-            ));
-        };
         let handle = self.clone();
-        crate::helpers::later::later(ctx, after, async move { handle.delete().await })
+        let work = async move { handle.delete().await };
+        match (self.inner.context.get(), &self.inner.origin) {
+            (Some(ctx), _) | (None, Origin::Prefix(ctx)) => {
+                crate::helpers::later::later(ctx, after, work)
+            }
+            // Sent by an error handler or through the responder itself.
+            (None, Origin::Interaction(responder)) => {
+                crate::helpers::later::later_in(responder.tracker(), responder.http(), after, work);
+                Ok(())
+            }
+        }
     }
 
     /// Sends another message after this one: a followup of the same

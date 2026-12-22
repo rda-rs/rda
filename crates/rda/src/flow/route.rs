@@ -8,7 +8,7 @@ use rda_model::raw::RawValue;
 use rda_rt::crypto::{CustomIdSigner, SignedIdError};
 
 use super::record::{Record, Status, StepKind};
-use super::turn::{FlowRegistry, Turn, append, context, drive, is_conflict, record_key};
+use super::turn::{FlowRegistry, Turn, append, context, drive, record_key};
 use super::{FLOW_PREFIX, IntoFlow};
 use crate::error::Result;
 use crate::interaction::IncomingInteraction;
@@ -187,8 +187,13 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         .as_ref()
         .is_some_and(|def| def.version() == record.version);
     let pending = record.pending.clone();
-    let turn_matches = record.turn == turn && pending.is_some();
-    let late = store.0.clock().wall() >= record.deadline;
+    let now = store.0.clock().wall();
+    let late = now
+        >= if pending.is_some() {
+            record.deadline
+        } else {
+            record.expires
+        };
     let Some(def) = def.filter(|_| fits && !late) else {
         // An unknown flow, an older version or a late answer: the flow
         // ends here.
@@ -206,10 +211,22 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         expired(&interaction).await;
         return Ok(());
     };
-    let Some(pending) = pending.filter(|_| turn_matches) else {
+    let Some(pending) = pending else {
+        // An answer was taken and no later prompt was shown: a run in
+        // another process is working on it, or its process died. The
+        // answer is recorded, so any click on the flow's messages may go on
+        // from there.
+        if turn > record.turn || now < record.deadline {
+            stale(&interaction).await;
+            return Ok(());
+        }
+        let turn = Turn::new(def, id, interaction, record, entry.version)?;
+        return claim(turn).await;
+    };
+    if record.turn != turn {
         stale(&interaction).await;
         return Ok(());
-    };
+    }
     let value = match (pending.kind, interaction.core.kind) {
         (StepKind::Ask, InteractionType::MessageComponent) => {
             let values = interaction
@@ -241,9 +258,15 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         record.message = turn.interaction.core.message_id.or(record.message);
         append(record, &pending.key, pending.kind, value)?;
     }
-    // Claims the answer: of two answers to one prompt, one wins here.
+    claim(turn).await
+}
+
+/// Saves that this run holds the instance, and runs it: of two answers to
+/// one prompt, one wins here.
+async fn claim(turn: std::sync::Arc<Turn>) -> Result {
+    turn.hold();
     if let Err(error) = turn.save().await {
-        if is_conflict(&error) {
+        if turn.is_overtaken() {
             stale(&turn.interaction).await;
             return Ok(());
         }

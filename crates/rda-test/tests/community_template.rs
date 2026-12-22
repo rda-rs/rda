@@ -288,6 +288,39 @@ async fn new_members_are_greeted_and_get_their_role() {
 }
 
 #[tokio::test]
+async fn new_members_get_their_role_when_the_greeting_cannot_be_sent() {
+    let client = builder()
+        .store(
+            store_with(welcome::Settings {
+                channel: Some(board()),
+                role: RoleId::new(30),
+                ..welcome::Settings::default()
+            })
+            .await,
+        )
+        .plugin_fn(welcome::plugin)
+        .build()
+        .unwrap();
+    let mut running = support::connected_with_flags(&client, APPROVED).await;
+    let discord = running.discord.clone();
+    const ROLE: &str = "/guilds/{guild_id}/members/{user_id}/roles/{role_id}";
+    discord.respond_always(Method::Put, ROLE, MockResponse::no_content());
+    let gone = r#"{"code": 10003, "message": "Unknown Channel"}"#.to_owned();
+    discord.respond_always(Method::Post, MESSAGES, MockResponse::json(404, gone));
+    let member = json!({"guild_id": GUILD.to_string(), "roles": [], "deaf": false,
+        "mute": false, "flags": 0, "pending": false, "joined_at": "2026-01-01T00:00:00Z",
+        "user": {"id": "7", "username": "sam", "discriminator": "0"}});
+    running
+        .connection
+        .dispatch("GUILD_MEMBER_ADD", &member.to_string())
+        .await
+        .unwrap();
+    calls(&discord, Method::Put, ROLE, 1).await;
+    calls(&discord, Method::Post, MESSAGES, 1).await;
+    running.stop_within(support::LIMIT).await;
+}
+
+#[tokio::test]
 async fn popular_messages_reach_the_starboard_once_and_private_ones_never() {
     let mut settings = starboard::Board::default();
     settings.channel = Some(board());
@@ -572,7 +605,11 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
     running.interaction(&other).await;
     running.callbacks(4).await;
     assert!(discord.calls_to(Method::Patch, CHANNEL).is_empty());
-    running.interaction(&click(5, 0, 903, &close)).await;
+    // The staff's role is enough.
+    let staff = click(5, 0, 903, &close)
+        .replace(r#""id":"7""#, r#""id":"8""#)
+        .replace(r#""roles":[]"#, r#""roles":["30"]"#);
+    running.interaction(&staff).await;
     let locked = calls(&discord, Method::Patch, CHANNEL, 1).await[0].json();
     assert_eq!(
         (&locked["archived"], &locked["locked"]),

@@ -76,7 +76,9 @@
 //! - **Side effects go into [`once`](Flow::once)**. Its result is
 //!   recorded and returned on every later run, so the work runs once. If
 //!   the process dies after the work and before the record is written,
-//!   it runs again: make it idempotent where that matters.
+//!   it runs again: make it idempotent where that matters. The flow goes
+//!   on from there with the user's next click on its message, a minute
+//!   after the crash at the earliest.
 //! - **Step keys are unique and stay in order.** A run that meets a
 //!   different key where the record has another one ends the flow with an
 //!   error. When a flow's steps change, raise its version: running

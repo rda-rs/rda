@@ -927,6 +927,10 @@ impl InteractionWorker {
             data.unparsed_fields() + details.unparsed_fields() + odd_entitlements + odd_invoker;
         if unparsed > 0 {
             inner.parse_partial.fetch_add(1, Ordering::Relaxed);
+            crate::observe::count(
+                &inner.http,
+                rda_base::metrics::INTERACTION_PARSE_PARTIAL_TOTAL,
+            );
             tracing::debug!(
                 kind = ?core.kind,
                 name = core.name.as_deref(),

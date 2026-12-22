@@ -78,6 +78,12 @@ impl fmt::Debug for CloneChannel {
     }
 }
 
+/// The channel flags a copy gets: `REQUIRE_TAG`,
+/// `HIDE_MEDIA_DOWNLOAD_OPTIONS` and `IS_SPOILER_CHANNEL`. The others are
+/// about one thread or set by Discord.
+// discord: developers/resources/channel.mdx, "Channel Flags".
+const COPIED_FLAGS: i64 = 1 << 4 | 1 << 15 | 1 << 21;
+
 /// The permission overwrites of `channel`, to send for another one.
 fn overwrites_of(
     channel: &GuildChannel,
@@ -188,7 +194,26 @@ impl IntoFuture for CloneChannel {
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
-            Ok(request.await?)
+            let copy = request.await?;
+            let flags = original.flags & COPIED_FLAGS;
+            if flags == 0 {
+                return Ok(copy);
+            }
+            // The endpoint that creates a channel takes no flags.
+            let body = UpdateGuildChannelRequestPartial::new().flags(copy.flags | flags);
+            let mut request = self.http.api().update_channel(copy.id, body.into());
+            if let Some(reason) = &self.reason {
+                request = request.reason(reason);
+            }
+            match request.await {
+                Ok(Channel::Guild(changed)) => Ok(changed),
+                Ok(_) => Ok(copy),
+                // An error would hide that the copy exists.
+                Err(error) => {
+                    tracing::warn!(channel = %copy.id, %error, "a copied channel did not get the flags of the original");
+                    Ok(copy)
+                }
+            }
         })
     }
 }

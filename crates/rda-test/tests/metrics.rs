@@ -262,6 +262,10 @@ async fn metrics_show_what_the_bot_did() {
         r#"rda_gateway_reconnects_total{shard="0",code="none",kind="resume"}"#,
         1.0,
     );
+    expect("rda_gateway_identify_queue_wait_seconds_count", 1.0);
+    expect("rda_collectors_active", 0.0);
+    expect("rda_collectors_rejected_total", 0.0);
+    expect("rda_views_active", 0.0);
     expect(r#"rda_degraded_mode{mode="shards_not_ready"}"#, 0.0);
     expect(
         r#"rda_degraded_mode{mode="reconnect_budget_exhausted"}"#,

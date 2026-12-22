@@ -293,6 +293,49 @@ async fn a_double_click_on_a_prompt_runs_the_next_step_once() {
     assert_eq!(effects.charged.load(Ordering::SeqCst), 1);
 }
 
+/// A flow whose work never comes back the first time, like that of a
+/// process that dies in the middle of it.
+#[tokio::test(start_paused = true)]
+async fn a_click_goes_on_with_a_flow_whose_process_died() {
+    let effects = Arc::<Effects>::default();
+    let hanging = FlowBuilder::new("order", 1)
+        .idle(mins(5))
+        .ttl(mins(60))
+        .run(async |flow: Flow| {
+            let effects = flow.state::<Arc<Effects>>()?;
+            if !flow.confirm("confirm", "Buy it?").await? {
+                return flow.finish("Cancelled.").await;
+            }
+            flow.once("charge", async || {
+                if effects.charged.fetch_add(1, Ordering::SeqCst) == 0 {
+                    std::future::pending::<()>().await;
+                }
+                Ok(())
+            })
+            .await?;
+            flow.finish("Bought.").await
+        });
+    let mut harness = FlowHarness::new(routes(&effects, hanging));
+    let started = harness.start("start_order").send().await;
+    let died = tokio::time::timeout(
+        Duration::from_secs(1),
+        harness.click(&started, "yes").send(),
+    );
+    assert!(died.await.is_err(), "the work hangs");
+    assert_eq!(effects.charged.load(Ordering::SeqCst), 1);
+    harness.restart();
+
+    // Another process may still be at it: nothing runs twice.
+    let early = harness.click(&started, "yes").send().await;
+    assert_eq!(early.responses()[0].callback_type(), Some(6));
+    assert_eq!(effects.charged.load(Ordering::SeqCst), 1);
+    harness.advance(mins(1)).await;
+    // The recorded answer counts, not the button clicked now.
+    let done = harness.click(&started, "no").send().await;
+    done.assert_replied_with("Bought.");
+    assert_eq!(effects.charged.load(Ordering::SeqCst), 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_older_prompt_of_a_running_flow_is_acknowledged_and_ignored() {
     let (harness, effects) = harness();

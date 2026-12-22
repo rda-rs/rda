@@ -68,6 +68,12 @@ async fn note(ctx: Ctx) -> Result {
     Ok(())
 }
 
+/// Always fails
+#[command]
+async fn refuse(_ctx: Ctx) -> Result {
+    Err(rda::Error::internal("broken"))
+}
+
 /// Posts a note in the channel for a moment
 #[command]
 async fn post(ctx: Ctx) -> Result {
@@ -81,7 +87,16 @@ async fn post(ctx: Ctx) -> Result {
 async fn a_message_is_deleted_after_its_time_without_holding_the_handler() {
     use rda_http::route::Method;
 
-    let bot = TestBot::new(|router| router.register(note).register(post));
+    let bot = TestBot::new(|router| {
+        router
+            .register(note)
+            .register(post)
+            .register(refuse)
+            .on_error(async |ctx: rda::interaction::router::ErrorCtx| {
+                ctx.reply("No.").delete_after(secs(5)).await?;
+                Ok(())
+            })
+    });
     let clock = bot.http().clock();
     let deletions = || {
         let calls = bot.discord().calls();
@@ -99,12 +114,18 @@ async fn a_message_is_deleted_after_its_time_without_holding_the_handler() {
     assert_eq!(deletions().len(), 1);
     assert!(deletions()[0].ends_with("/messages/@original"));
 
-    bot.slash("post").send().await;
+    bot.slash("refuse").send().await;
     clock.sleep(secs(4)).await;
     assert_eq!(deletions().len(), 1);
     clock.sleep(secs(2)).await;
+    assert!(deletions()[1].ends_with("/messages/@original"));
+
+    bot.slash("post").send().await;
+    clock.sleep(secs(4)).await;
+    assert_eq!(deletions().len(), 2);
+    clock.sleep(secs(2)).await;
     assert!(
-        deletions()[1].ends_with("/messages/77"),
+        deletions()[2].ends_with("/messages/77"),
         "{:?}",
         deletions()
     );

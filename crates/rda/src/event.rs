@@ -2163,6 +2163,8 @@ pub(crate) struct EventWaiters {
     recent_audit: audit::RecentEntries,
     /// The client's intents, once it is built: which events can arrive.
     intents: std::sync::OnceLock<Intents>,
+    /// Waits refused because too many were open.
+    rejected: std::sync::atomic::AtomicU64,
 }
 
 impl EventWaiters {
@@ -2173,7 +2175,21 @@ impl EventWaiters {
             clock,
             recent_audit: audit::RecentEntries::default(),
             intents: std::sync::OnceLock::new(),
+            rejected: std::sync::atomic::AtomicU64::new(0),
         }
+    }
+
+    /// How many waits are open, and how many were refused so far.
+    pub(crate) fn counts(&self) -> (usize, u64) {
+        let open = self
+            .waiters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len();
+        (
+            open,
+            self.rejected.load(std::sync::atomic::Ordering::Relaxed),
+        )
     }
 
     /// Records the client's intents, which decide the events that can
@@ -2387,6 +2403,8 @@ impl EventWaiters {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if waiters.len() >= MAX_WAITERS {
+            self.rejected
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return Err(Error::capacity_exceeded(format!(
                 "{MAX_WAITERS} waits for events are open already; give waits a timeout"
             )));

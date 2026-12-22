@@ -69,6 +69,7 @@
 //! | `cron` | Cron schedules for recurring tasks |
 //! | `local-store` | `Store::local`: the bot's store in one file on disk |
 //! | `redis` | Redis as the bot's store |
+//! | `redis-cluster` | `redis` with Redis Cluster |
 //! | `postgres` | Postgres as the bot's store |
 //! | `tokio-postgres-07` | Transactional jobs in a `tokio_postgres` 0.7 transaction of your own |
 //! | `memstats` | Estimated cache memory per resource |
