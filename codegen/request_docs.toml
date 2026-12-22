@@ -1458,13 +1458,13 @@ characters."""
 # "Radio Group", "Checkbox Group", "Checkbox", "Unfurled Media Item".
 # Layout and content components other than action rows need the
 # `IS_COMPONENTS_V2` message flag.
-"{ActionRowComponentForMessageRequest,ActionRowComponentForModalRequest,ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,ContainerComponentForMessageRequest,FileComponentForMessageRequest,FileUploadComponentForModalRequest,LabelComponentForModalRequest,MediaGalleryComponentForMessageRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,SectionComponentForMessageRequest,SeparatorComponentForMessageRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextDisplayComponentForMessageRequest,TextDisplayComponentForModalRequest,TextInputComponentForModalRequest,ThumbnailComponentForMessageRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.type" = """
+"{CollapsibleComponentForMessageRequest,ColorPickerComponentForModalRequest,MenuActionItemComponentForMessageRequest,OverflowMenuComponentForMessageRequest,ActionRowComponentForMessageRequest,ActionRowComponentForModalRequest,ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,ContainerComponentForMessageRequest,FileComponentForMessageRequest,FileUploadComponentForModalRequest,LabelComponentForModalRequest,MediaGalleryComponentForMessageRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,SectionComponentForMessageRequest,SeparatorComponentForMessageRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextDisplayComponentForMessageRequest,TextDisplayComponentForModalRequest,TextInputComponentForModalRequest,ThumbnailComponentForMessageRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.type" = """
 The component type. Each component struct accepts only its own type."""
-"{ActionRowComponentForMessageRequest,ActionRowComponentForModalRequest,ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,ContainerComponentForMessageRequest,FileComponentForMessageRequest,FileUploadComponentForModalRequest,LabelComponentForModalRequest,MediaGalleryComponentForMessageRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,SectionComponentForMessageRequest,SeparatorComponentForMessageRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextDisplayComponentForMessageRequest,TextDisplayComponentForModalRequest,TextInputComponentForModalRequest,ThumbnailComponentForMessageRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.id" = """
+"{CollapsibleComponentForMessageRequest,ColorPickerComponentForModalRequest,MenuActionItemComponentForMessageRequest,OverflowMenuComponentForMessageRequest,ActionRowComponentForMessageRequest,ActionRowComponentForModalRequest,ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,ContainerComponentForMessageRequest,FileComponentForMessageRequest,FileUploadComponentForModalRequest,LabelComponentForModalRequest,MediaGalleryComponentForMessageRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,SectionComponentForMessageRequest,SeparatorComponentForMessageRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextDisplayComponentForMessageRequest,TextDisplayComponentForModalRequest,TextInputComponentForModalRequest,ThumbnailComponentForMessageRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.id" = """
 A 32-bit number that identifies the component in interaction payloads.
 It must be unique within the message or modal. Unset (or 0) lets Discord
 number the components itself, skipping numbers already in use."""
-"{ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,FileUploadComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextInputComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.custom_id" = """
+"{ColorPickerComponentForModalRequest,ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,FileUploadComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextInputComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.custom_id" = """
 An ID of the bot's choice, 1 to 100 characters, sent back in the
 interaction when a user uses the component; handy for carrying state. No
 two components of one message or modal may share it."""
@@ -1492,6 +1492,51 @@ buttons."""
 "ButtonComponentForMessageRequest.disabled" = """
 Whether the button is shown greyed out and cannot be clicked. Off by
 default."""
+# discord: discord-api-docs developers/components/reference.mdx, "Collapsible",
+# "Overflow Menu", "Menu Action Item", "Color Picker" and "Thumbnail Sizes".
+"CollapsibleComponentForMessageRequest.items" = """
+The items users can expand, 1 to 10."""
+"CollapsibleItemRequest.label" = """
+The text that is always shown, 1 to 100 characters. Markdown is not
+rendered."""
+"CollapsibleItemRequest.description" = """
+Text below the label, 1 to 100 characters. Markdown is not rendered."""
+"CollapsibleItemRequest.expanded" = """
+Whether the item starts expanded. Off by default."""
+"CollapsibleItemRequest.components" = """
+What the item shows while expanded, at least one component: action rows,
+sections, text displays, media galleries, files and separators."""
+"OverflowMenuComponentForMessageRequest.groups" = """
+The groups of the menu, 1 to 8, with at most 8 items in all."""
+"OverflowMenuGroupRequest.label" = """
+A heading above the group, 1 to 80 characters."""
+"OverflowMenuGroupRequest.components" = """
+The items of the group, 1 to 8."""
+"MenuActionItemComponentForMessageRequest.custom_id" = """
+An ID of the bot's choice, 1 to 100 characters, sent back in the
+interaction when a user chooses the item. Required unless the item is a
+link, which cannot have one."""
+"MenuActionItemComponentForMessageRequest.label" = """
+The text of the item, 1 to 80 characters."""
+"MenuActionItemComponentForMessageRequest.style" = """
+How the item looks and acts; the default style when unset. Link items need
+a [`url`](Self::url), the others a [`custom_id`](Self::custom_id)."""
+"MenuActionItemComponentForMessageRequest.description" = """
+Text below the label, 1 to 100 characters."""
+"MenuActionItemComponentForMessageRequest.url" = """
+The link a link item opens, up to 512 characters. Only for link items."""
+"MenuActionItemComponentForMessageRequest.emoji" = """
+An emoji shown next to the label."""
+"MenuActionItemComponentForMessageRequest.disabled" = """
+Whether the item is shown greyed out and cannot be chosen. Off by
+default."""
+"ColorPickerComponentForModalRequest.required" = """
+Whether a color must be chosen to submit the modal. On by default."""
+"ColorPickerComponentForModalRequest.default" = """
+The color chosen when the modal opens, from `0x000000` to `0xFFFFFF`."""
+"ThumbnailComponentForMessageRequest.size" = """
+How large the image is shown; large, and smaller on narrow screens, when
+unset."""
 "{StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest}.options" = """
 The choices in the menu, 1 to 25."""
 "{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.placeholder" = """

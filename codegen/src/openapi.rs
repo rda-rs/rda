@@ -141,11 +141,21 @@ impl Spec {
     ///
     /// # Errors
     ///
-    /// Returns an error when the bytes are not JSON, when the document is not
-    /// OpenAPI 3.1, or when `paths` or `components.schemas` is missing.
+    /// Returns an error when the bytes are not JSON, or for a document
+    /// [`read_document`](Self::read_document) refuses.
     pub fn read(bytes: &[u8]) -> Result<Self, String> {
         let doc: Value = serde_json::from_slice(bytes)
             .map_err(|e| format!("the schema is not valid JSON: {e}"))?;
+        Self::read_document(&doc)
+    }
+
+    /// Reads an already parsed document, as [`read`](Self::read) does.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document is not OpenAPI 3.1, or when `paths`
+    /// or `components.schemas` is missing.
+    pub fn read_document(doc: &Value) -> Result<Self, String> {
         let version = doc["openapi"].as_str().unwrap_or_default();
         if !version.starts_with("3.1") {
             return Err(format!(

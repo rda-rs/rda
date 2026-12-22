@@ -2,7 +2,7 @@
 # verifies that the vendored file matches this hash; update all fields together
 # when moving to a newer schema.
 source = "https://github.com/discord/discord-api-spec"
-commit = "a69cfd5c2ff10f1f686c3cb7d5c5150dbe62b35d"
-date = "2026-12-11"
+commit = "1d9e9cc2ed937baa4d584a1d0fdc885979ea78cf"
+date = "2026-12-17"
 file = "spec/v10/openapi.json"
-sha256 = "9860da9add3e071889b172d524c92cd5bfdd7ffd1602944cd8e9323429d99f5d"
+sha256 = "4a9e152b0603f11a78c1fb7234f62718ca9b7a59baa01089c4c991306637cc9c"

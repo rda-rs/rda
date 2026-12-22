@@ -1,0 +1,94 @@
+//! `schema_fixes.json`: component schemas the published document gets wrong.
+//!
+//! Discord's schema sometimes ships a type without its fields, such as a
+//! response that only lists `id`. `overrides.toml` can add a single field, but
+//! not describe a whole object, so these schemas are replaced before the
+//! document is read, by ones written from Discord's documentation.
+//!
+//! Each entry repeats what the published document says today. When that
+//! changes, reading the schema fails, so a fix never hides a corrected or
+//! extended schema.
+
+use serde::Deserialize;
+use serde_json::Value;
+
+/// The file name of the fixes, next to `spec.lock`.
+pub const FILE: &str = "schema_fixes.json";
+
+/// One replaced or added component schema.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fix {
+    /// The component schema's name.
+    pub schema: String,
+    /// Where Discord documents the right shape.
+    pub source: String,
+    /// The schema as published, or `null` when the document has none.
+    pub published: Value,
+    /// The schema to use instead.
+    pub replacement: Value,
+}
+
+/// Applies the fixes in `text` to the OpenAPI `document`.
+///
+/// # Errors
+///
+/// Fails when `text` is not a list of fixes, a fix names no source, or the
+/// document no longer has the schema a fix expects.
+pub fn apply(document: &mut Value, text: &str) -> Result<(), String> {
+    let fixes: Vec<Fix> =
+        serde_json::from_str(text).map_err(|e| format!("cannot read {FILE}: {e}"))?;
+    let schemas = document["components"]["schemas"]
+        .as_object_mut()
+        .ok_or("the schema has no `components.schemas`")?;
+    for fix in fixes {
+        let name = &fix.schema;
+        if fix.source.trim().is_empty() {
+            return Err(format!("{FILE}: `{name}` names no source"));
+        }
+        if schemas.get(name).unwrap_or(&Value::Null) != &fix.published {
+            return Err(format!(
+                "{FILE}: Discord changed `{name}`; remove the fix if the published schema \
+                 is right now, or update its `published` value"
+            ));
+        }
+        schemas.insert(fix.schema, fix.replacement);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn document() -> Value {
+        json!({"components": {"schemas": {"A": {"type": "object"}}}})
+    }
+
+    fn fix(schema: &str, published: Value) -> String {
+        json!([{
+            "schema": schema,
+            "source": "docs",
+            "published": published,
+            "replacement": {"type": "string"},
+        }])
+        .to_string()
+    }
+
+    #[test]
+    fn replaces_and_adds_schemas() {
+        let mut document = document();
+        apply(&mut document, &fix("A", json!({"type": "object"}))).unwrap();
+        apply(&mut document, &fix("B", Value::Null)).unwrap();
+        let schemas = &document["components"]["schemas"];
+        assert_eq!(schemas["A"], json!({"type": "string"}));
+        assert_eq!(schemas["B"], json!({"type": "string"}));
+    }
+
+    #[test]
+    fn a_changed_schema_needs_a_new_decision() {
+        let error = apply(&mut document(), &fix("A", Value::Null)).unwrap_err();
+        assert!(error.contains("Discord changed `A`"), "{error}");
+    }
+}

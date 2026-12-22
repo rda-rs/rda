@@ -17,8 +17,8 @@ fn pinned_schema_has_the_expected_structure() {
 
     assert_eq!(report.paths, 157);
     assert_eq!(report.operations, 250);
-    assert_eq!(report.schemas, 542);
-    assert_eq!(report.enums.len(), 91);
+    assert_eq!(report.schemas, 555);
+    assert_eq!(report.enums.len(), 93);
     assert_eq!(report.warnings, Vec::<String>::new());
 
     let primitives: BTreeSet<&str> = report.primitives.iter().map(String::as_str).collect();
@@ -39,5 +39,5 @@ fn pinned_schema_has_the_expected_structure() {
         .map(String::as_str)
         .collect();
     assert_eq!(non_enum, BTreeSet::from(["Int53Type", "SnowflakeType"]));
-    assert_eq!(shared.len(), 51);
+    assert_eq!(shared.len(), 52);
 }

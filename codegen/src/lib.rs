@@ -8,6 +8,7 @@
 //!
 //! 1. [`lock`]: the schema file is pinned by commit and SHA-256 hash.
 //! 2. [`openapi`]: a tolerant reader for the OpenAPI 3.1 subset Discord uses.
+//!    [`fixes`] first replaces the schemas Discord publishes incomplete.
 //! 3. [`graph`]: the reference graph between schemas and a structural report.
 //! 4. [`overrides`] and [`naming`]: naming and placement decisions.
 //! 5. [`emit`] and [`generate`]: Rust code for the model crate, written to
@@ -20,6 +21,7 @@ pub mod emit;
 pub mod endpoint_emit;
 pub mod event_emit;
 pub mod events;
+pub mod fixes;
 pub mod generate;
 pub mod graph;
 pub mod limits;
@@ -46,17 +48,24 @@ pub fn workspace_root() -> PathBuf {
     dir.parent().map_or(dir.clone(), Path::to_path_buf)
 }
 
-/// Reads `spec.lock` from `dir`, verifies the pinned schema and parses it.
+/// Reads `spec.lock` from `dir`, verifies the pinned schema, applies
+/// `schema_fixes.json` and parses the result.
 ///
 /// # Errors
 ///
 /// Fails when the lock is missing or malformed, the schema does not match its
-/// hash, or the schema cannot be read.
+/// hash, a fix no longer applies (see [`fixes::apply`]), or the schema cannot be
+/// read.
 pub fn load_spec(dir: &Path) -> Result<(lock::SpecLock, openapi::Spec), String> {
     let text = std::fs::read_to_string(dir.join("spec.lock"))
         .map_err(|e| format!("cannot read spec.lock: {e}"))?;
     let lock = lock::SpecLock::parse(&text)?;
     let bytes = lock.read_verified(dir)?;
-    let spec = openapi::Spec::read(&bytes)?;
+    let mut document =
+        serde_json::from_slice(&bytes).map_err(|e| format!("the schema is not valid JSON: {e}"))?;
+    let fixes = std::fs::read_to_string(dir.join(fixes::FILE))
+        .map_err(|e| format!("cannot read {}: {e}", fixes::FILE))?;
+    fixes::apply(&mut document, &fixes)?;
+    let spec = openapi::Spec::read_document(&document)?;
     Ok((lock, spec))
 }
