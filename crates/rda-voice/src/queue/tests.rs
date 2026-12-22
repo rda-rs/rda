@@ -263,17 +263,19 @@ fn timed(title: &str, frames: u32) -> Song {
 async fn songs_blend_into_each_other() {
     let (_setup, call, mut events) = joined().await;
     let queue = call.queue();
-    queue.set_crossfade(Duration::from_millis(400));
-    assert_eq!(queue.crossfade(), Duration::from_millis(400));
+    // Slow enough that a busy machine still sees the songs overlap, and the
+    // second song keeps its whole volume for two seconds in between.
+    queue.set_crossfade(Duration::from_secs(1));
+    assert_eq!(queue.crossfade(), Duration::from_secs(1));
     queue.set_volume(0.5);
-    queue.extend([timed("a", 40), timed("b", 40), song("c", LONG)]);
+    queue.extend([timed("a", 100), timed("b", 200), song("c", LONG)]);
 
     assert_eq!(report(&mut events).await, "a");
     let first = queue.track().unwrap();
     assert_eq!(report(&mut events).await, "b");
     // The second song started before the end of the first, from silence.
     assert_eq!(first.end(), None);
-    assert!(first.position() >= Duration::from_millis(380));
+    assert!(first.position() >= Duration::from_millis(980));
     let second = queue.track().unwrap();
     assert_ne!(first.id(), second.id());
     assert!(second.volume() < 0.4, "{}", second.volume());
