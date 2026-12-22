@@ -500,6 +500,37 @@ impl GuildStructure {
             .max_by_key(|role| self.rank(role))
     }
 
+    /// The role that belongs to bot `bot`, which Discord manages; `None` for
+    /// a bot without one. For the bot's own, see
+    /// [`Cache::current_bot_role`](crate::Cache::current_bot_role).
+    ///
+    /// This looks at every role of the guild.
+    // discord: developers/topics/permissions.mdx, "Role Tags Structure".
+    pub fn bot_role(&self, bot: UserId) -> Option<&Arc<GuildRole>> {
+        self.roles.values().find(|role| role.bot_id() == Some(bot))
+    }
+
+    /// The role Discord gives to the members who boost the guild; `None`
+    /// when the guild has none.
+    ///
+    /// This looks at every role of the guild.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::{CachedMember, GuildStructure};
+    ///
+    /// fn boosts(guild: &GuildStructure, member: &CachedMember) -> bool {
+    ///     guild
+    ///         .booster_role()
+    ///         .is_some_and(|role| member.roles.contains(&role.id))
+    /// }
+    /// # let _ = boosts;
+    /// ```
+    pub fn booster_role(&self) -> Option<&Arc<GuildRole>> {
+        self.roles.values().find(|role| role.is_booster_role())
+    }
+
     /// The highest of a member's `roles`, as Discord orders roles for the
     /// role hierarchy: by position, the greatest first; among roles with
     /// the same position, the one with the lower ID ranks higher. The

@@ -367,6 +367,30 @@ fn bot_cache() -> Cache {
     cache
 }
 
+#[test]
+fn roles_with_an_owner_are_found_by_their_tags() {
+    let cache = bot_cache();
+    assert!(cache.current_bot_role(guild_id()).is_none());
+    assert!(structure(&cache).booster_role().is_none());
+    let tagged = |id: u64, tags: &str| {
+        let json = role(id, 0).replace(r#""flags":0"#, &format!(r#""flags":0,"tags":{tags}"#));
+        format!(r#"{{"guild_id":"{GUILD}","role":{json}}}"#)
+    };
+    for (id, tags) in [
+        (30, format!(r#"{{"bot_id":"{BOT}"}}"#)),
+        (31, r#"{"bot_id":"77"}"#.to_owned()),
+        (32, r#"{"premium_subscriber":null}"#.to_owned()),
+    ] {
+        cache.apply(&event(EventKind::GuildRoleCreate, &tagged(id, &tags)));
+    }
+    let guild = structure(&cache);
+    assert_eq!(cache.current_bot_role(guild_id()).unwrap().id.get(), 30);
+    let other = guild.bot_role(UserId::new(77).unwrap());
+    assert_eq!(other.unwrap().id.get(), 31);
+    assert!(guild.bot_role(UserId::new(78).unwrap()).is_none());
+    assert_eq!(guild.booster_role().unwrap().id.get(), 32);
+}
+
 fn bot_permissions(cache: &Cache, channel: u64) -> ChannelPermissions {
     cache.current_permissions_in(
         guild_id(),

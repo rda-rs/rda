@@ -15,7 +15,8 @@ without its guild, `cache.guild_ids()` lists the cached guilds, and
 `cache.mutual_guilds(user)` the guilds where the user is a cached member.
 On a guild's structure, `role_named`, `channel_named` and `emoji_named`
 find by exact name, and `display_color(&member.roles)` gives the color a
-member is shown in; `guild.member_named(name)` matches a cached member's
+member is shown in. `booster_role()` is the role of the members who boost,
+and `cache.current_bot_role(guild)` the bot's own. `guild.member_named(name)` matches a cached member's
 username, then nickname, then global name:
 
 ```rust

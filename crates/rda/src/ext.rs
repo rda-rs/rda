@@ -4372,7 +4372,9 @@ pub trait GuildIdExt {
     /// [`EditIncidentActions`], then await it. Needs the Manage Guild
     /// permission.
     ///
-    /// The guild's `incidents_data` tells what is paused now.
+    /// [`Guild::invites_paused`](rda_model::guild::Guild::invites_paused) and
+    /// [`Guild::dms_paused`](rda_model::guild::Guild::dms_paused) tell what is
+    /// paused now.
     ///
     /// Low-level equivalent: [`Api::update_guild_incident_actions`](rda_http::client::Api::update_guild_incident_actions).
     ///

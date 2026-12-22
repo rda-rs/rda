@@ -265,6 +265,12 @@ MPL-2.0, which covers its own files only, not your bot.
   function that picks the limit of each use (`CooldownLimit`), and
   `Cooldown::owners_exempt` leaves the bot's owners out. Both work in the
   `cooldown` key, also with `.shared()`.
+- `Cache::current_bot_role`, `GuildStructure::bot_role` and `booster_role`
+  find the bot's own role, another bot's and the role of the boosting
+  members; `GuildRole::bot_id` and `is_booster_role` tell what a role is.
+- `Guild::invites_paused`, `dms_paused`, `raid_detected_at` and
+  `dm_spam_detected_at` tell whether invites or direct messages are paused
+  and whether Discord saw a raid.
 
 ### Changed
 

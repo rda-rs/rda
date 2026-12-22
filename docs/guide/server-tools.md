@@ -49,6 +49,10 @@ guild.edit_incident_actions(&ctx).pause_invites(hours(2)).pause_dms(hours(2)).aw
 guild.edit_incident_actions(&ctx).resume_invites().resume_dms().await?;
 ```
 
+A `Guild`, fetched or from the cache, tells what is going on:
+`guild.invites_paused(now)`, `guild.dms_paused(now)` and
+`guild.raid_detected_at()`.
+
 ## Permissions of the category
 
 `sync_overwrites` replaces a channel's permissions with those of its

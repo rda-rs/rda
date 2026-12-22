@@ -106,6 +106,75 @@ impl Guild {
         }
         self.premium_tier.max_bitrate()
     }
+
+    /// Whether nobody can join with an invite at `now`: invites are paused
+    /// for a time ([`incidents_data`](Self::incidents_data)), or turned off
+    /// until somebody turns them on again
+    /// ([`GuildFeature::InvitesDisabled`]).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::time::Wall;
+    /// use rda_model::guild::Guild;
+    ///
+    /// fn status(guild: &Guild, now: Wall) -> &'static str {
+    ///     match (guild.invites_paused(now), guild.raid_detected_at()) {
+    ///         (true, _) => "Nobody can join right now.",
+    ///         (false, Some(_)) => "Discord saw a raid, but invites still work.",
+    ///         (false, None) => "All quiet.",
+    ///     }
+    /// }
+    /// # let _ = status;
+    /// ```
+    // discord: developers/resources/guild.mdx, "Guild Features"
+    // (INVITES_DISABLED) and "Incidents Data Object".
+    pub fn invites_paused(&self, now: impl Into<Wall>) -> bool {
+        self.features.contains(&GuildFeature::InvitesDisabled)
+            || self
+                .incidents_data
+                .as_ref()
+                .is_some_and(|incidents| incidents.invites_paused(now))
+    }
+
+    /// Whether direct messages between the guild's members are paused at
+    /// `now`.
+    pub fn dms_paused(&self, now: impl Into<Wall>) -> bool {
+        self.incidents_data
+            .as_ref()
+            .is_some_and(|incidents| incidents.dms_paused(now))
+    }
+
+    /// When Discord detected a raid on the guild; `None` when it reports
+    /// none.
+    pub fn raid_detected_at(&self) -> Option<Timestamp> {
+        self.incidents_data.as_ref()?.raid_detected_at
+    }
+
+    /// When Discord detected spam in direct messages between the guild's
+    /// members; `None` when it reports none.
+    pub fn dm_spam_detected_at(&self) -> Option<Timestamp> {
+        self.incidents_data.as_ref()?.dm_spam_detected_at
+    }
+}
+
+impl GuildIncidentsData {
+    /// Whether invites are paused at `now`. Discord leaves the time of a
+    /// pause that is over in place, so the time alone does not tell. A guild
+    /// can also turn invites off without an end, which only
+    /// [`Guild::invites_paused`] sees.
+    pub fn invites_paused(&self, now: impl Into<Wall>) -> bool {
+        let now = now.into();
+        self.invites_disabled_until
+            .is_some_and(|until| until.to_wall() > now)
+    }
+
+    /// Whether direct messages between members are paused at `now`.
+    pub fn dms_paused(&self, now: impl Into<Wall>) -> bool {
+        let now = now.into();
+        self.dms_disabled_until
+            .is_some_and(|until| until.to_wall() > now)
+    }
 }
 
 impl GuildMember {
@@ -194,6 +263,21 @@ impl GuildRole {
     /// ```
     pub fn is_everyone(&self, guild: GuildId) -> bool {
         self.id == guild.everyone_role()
+    }
+
+    /// Whether this is the role Discord gives to the members who boost the
+    /// guild.
+    // discord: developers/topics/permissions.mdx, "Role Tags Structure".
+    pub fn is_booster_role(&self) -> bool {
+        self.tags
+            .as_ref()
+            .is_some_and(|tags| tags.premium_subscriber)
+    }
+
+    /// The bot this role belongs to; `None` when it is not a bot's own
+    /// role. Such a role cannot be given to anyone else.
+    pub fn bot_id(&self) -> Option<UserId> {
+        self.tags.as_ref()?.bot_id
     }
 }
 
@@ -635,6 +719,40 @@ impl Mentionable for GuildRole {
 impl Mentionable for GuildChannel {
     fn to_mention(&self) -> Mention {
         self.mention()
+    }
+}
+
+#[cfg(test)]
+mod incident_and_role_tag_tests {
+    use super::*;
+
+    #[test]
+    fn a_pause_holds_until_its_end() {
+        let incidents: GuildIncidentsData = serde_json::from_str(
+            r#"{"invites_disabled_until": "2023-09-01T14:48:02.222000+00:00", "dms_disabled_until": null}"#,
+        )
+        .unwrap();
+        let end = incidents.invites_disabled_until.unwrap().as_unix_millis();
+        assert!(incidents.invites_paused(Wall::from_unix_millis(end - 1)));
+        assert!(!incidents.invites_paused(Wall::from_unix_millis(end)));
+        assert!(!incidents.dms_paused(Wall::from_unix_millis(end - 1)));
+    }
+
+    #[test]
+    fn role_tags_tell_whose_role_it_is() {
+        let role = |tags: &str| -> GuildRole {
+            serde_json::from_str(&format!(
+                r#"{{"id":"5","name":"r","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":1,"permissions":"0","managed":true,"mentionable":false,"flags":0{tags}}}"#
+            ))
+            .unwrap()
+        };
+        let bot = role(r#","tags":{"bot_id":"7"}"#);
+        assert_eq!(bot.bot_id(), UserId::new(7));
+        assert!(!bot.is_booster_role());
+        let booster = role(r#","tags":{"premium_subscriber":null}"#);
+        assert!(booster.is_booster_role());
+        assert_eq!(booster.bot_id(), None);
+        assert!(!role("").is_booster_role());
     }
 }
 

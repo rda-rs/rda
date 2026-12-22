@@ -83,6 +83,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rda_base::time::Wall;
+use rda_model::guild::GuildRole;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
 
@@ -325,6 +326,27 @@ impl Cache {
     /// The bot's own membership in guild `guild`, if cached.
     pub fn current_member(&self, guild: GuildId) -> Option<Arc<CachedMember>> {
         self.guild(guild)?.member(self.current_user_id()?)
+    }
+
+    /// The bot's own role in guild `guild`, which Discord manages and
+    /// nobody else can have: for example to tell an admin which role to move
+    /// up. `None` when the bot has none there, or the guild is not cached.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::Cache;
+    /// use rda_model::id::GuildId;
+    ///
+    /// fn hint(cache: &Cache, guild: GuildId) -> Option<String> {
+    ///     let role = cache.current_bot_role(guild)?;
+    ///     Some(format!("Move {} above the roles I should give.", role.mention()))
+    /// }
+    /// # let _ = hint;
+    /// ```
+    pub fn current_bot_role(&self, guild: GuildId) -> Option<Arc<GuildRole>> {
+        let bot = self.current_user_id()?;
+        self.guild(guild)?.structure().bot_role(bot).cloned()
     }
 
     /// Member `user` of guild `guild`, if cached: shorthand for
