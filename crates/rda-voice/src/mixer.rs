@@ -356,7 +356,8 @@ fn add(mix: &mut [f32; FRAME_LEN], samples: &[f32], start: f32, end: f32) {
     )]
     let step = (end - start) / (FRAME_LEN / 2) as f32;
     let mut volume = start;
-    for (mixed, pair) in mix.chunks_exact_mut(2).zip(samples.chunks_exact(2)) {
+    let mix = mix.as_chunks_mut::<2>().0;
+    for (mixed, pair) in mix.iter_mut().zip(samples.as_chunks::<2>().0) {
         mixed[0] += pair[0] * volume;
         mixed[1] += pair[1] * volume;
         volume += step;

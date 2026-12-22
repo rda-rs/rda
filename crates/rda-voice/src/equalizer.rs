@@ -184,7 +184,7 @@ impl Filters {
     pub(crate) fn run(&mut self, samples: &mut [f32]) {
         for filter in &mut self.filters {
             let ([b0, b1, b2], [a1, a2]) = (filter.b, filter.a);
-            for pair in samples.chunks_exact_mut(2) {
+            for pair in samples.as_chunks_mut::<2>().0 {
                 for (sample, state) in pair.iter_mut().zip(&mut filter.state) {
                     let input = f64::from(*sample);
                     let output = b0 * input + state[0];
