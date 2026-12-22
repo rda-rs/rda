@@ -10,7 +10,10 @@ use crate::client::Body;
 // discord: developers/reference.mdx, "Uploading Files": the default
 // per-file limit is 20 MiB (more with Nitro or a boosted server; an
 // interaction says its own limit in `attachment_size_limit`).
-/// The default size limit of one file.
+/// The size limit of one file in a server without boosts. A boosted server
+/// takes larger ones
+/// ([`max_upload_bytes`](rda_model::user::PremiumGuildTier::max_upload_bytes)),
+/// so this is not checked before sending.
 pub const DEFAULT_FILE_LIMIT: usize = 20 * 1024 * 1024;
 
 // discord: developers/resources/message.mdx, "Create Message",
@@ -20,6 +23,9 @@ pub const DEFAULT_FILE_LIMIT: usize = 20 * 1024 * 1024;
 pub const MAX_REQUEST_BYTES: usize = 25 * 1024 * 1024;
 /// The most files in one message.
 pub const MAX_FILES: usize = 10;
+// discord: discord-api-spec openapi.json, MessageAttachmentRequest.
+/// The longest description of a file, in characters.
+pub const MAX_DESCRIPTION_CHARS: usize = 1024;
 
 /// A file to send with a message, such as an image or a log.
 ///
@@ -27,8 +33,9 @@ pub const MAX_FILES: usize = 10;
 /// component, refer to it as `attachment://<name>` using
 /// [`name`](Self::name), which is the file name after cleaning.
 ///
-/// The bytes are held in memory; files larger than the size limit are
-/// refused before sending ([`Reply::validate`](super::Reply::validate)).
+/// The bytes are held in memory; a message whose files are larger than
+/// [`MAX_REQUEST_BYTES`] together is refused before sending
+/// ([`Reply::validate`](super::Reply::validate)).
 ///
 /// # Examples
 ///
@@ -82,7 +89,8 @@ impl Upload {
         Ok(Self::bytes(name, data))
     }
 
-    /// Sets the file's description (alt text), read by screen readers.
+    /// Sets the file's description (alt text), read by screen readers; at
+    /// most [`MAX_DESCRIPTION_CHARS`] characters.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self

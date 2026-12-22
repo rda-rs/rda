@@ -40,6 +40,7 @@ const MAX_TEXT_CHARS: usize = 100;
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Collapsible {
+    pub(super) id: Option<u32>,
     pub(super) items: Vec<CollapsibleItem>,
 }
 
@@ -47,6 +48,7 @@ impl Collapsible {
     /// A collapsible of `items` (one to ten).
     pub fn new(items: impl IntoIterator<Item = CollapsibleItem>) -> Self {
         Self {
+            id: None,
             items: items.into_iter().collect(),
         }
     }
@@ -137,9 +139,12 @@ impl CollapsibleItem {
 
 impl Serialize for Collapsible {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(2))?;
+        let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("type", &MessageComponentType::Collapsible)?;
         map.serialize_entry("items", &self.items)?;
+        if let Some(id) = self.id {
+            map.serialize_entry("id", &id)?;
+        }
         map.end()
     }
 }

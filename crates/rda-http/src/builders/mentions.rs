@@ -5,6 +5,10 @@ use rda_model::message::AllowedMentionType;
 
 use crate::api::MessageAllowedMentionsRequest;
 
+/// The most users, and the most roles, a message may list to ping.
+// discord: developers/resources/message.mdx, "Allowed Mentions Structure".
+pub(crate) const MAX_LISTED: usize = 100;
+
 /// Who a message may ping: the users, roles and `@everyone`/`@here`
 /// mentions in its text that notify someone.
 ///
@@ -17,7 +21,8 @@ use crate::api::MessageAllowedMentionsRequest;
 /// For users and for roles, either every mention pings
 /// ([`all_users`](Self::all_users), [`all_roles`](Self::all_roles)) or
 /// only the listed ones ([`users`](Self::users), [`roles`](Self::roles));
-/// the later call wins. Discord takes at most 100 IDs of each kind.
+/// the later call wins. Discord takes at most 100 IDs of each kind;
+/// [`Reply::validate`](crate::builders::Reply::validate) checks it.
 ///
 /// # Examples
 ///
@@ -136,6 +141,17 @@ impl AllowedMentions {
     pub fn replied_user_if(mut self, condition: bool) -> Self {
         self.replied_user = condition;
         self
+    }
+
+    /// How many users and how many roles are listed by ID.
+    pub(crate) fn listed(&self) -> (usize, usize) {
+        fn count<T>(targets: &Targets<T>) -> usize {
+            match targets {
+                Targets::Only(list) => list.len(),
+                Targets::None | Targets::All => 0,
+            }
+        }
+        (count(&self.users), count(&self.roles))
     }
 
     /// Whether this pings nobody at all.

@@ -239,13 +239,10 @@ impl Poll {
             }
         }
         if let Some(duration) = self.duration {
-            let past_hour = duration.as_secs() % HOUR;
-            if past_hour != 0 || duration.subsec_nanos() != 0 {
-                return Err(ValidationError::new(
+            if duration.as_secs() % HOUR != 0 || duration.subsec_nanos() != 0 {
+                return Err(ValidationError::invalid(
                     "poll.duration",
-                    "seconds past a whole hour (the duration must be whole hours)",
-                    0,
-                    usize::try_from(past_hour).unwrap_or(usize::MAX).max(1),
+                    "a poll lasts whole hours; round the duration",
                 ));
             }
             let hours = duration.as_secs() / HOUR;

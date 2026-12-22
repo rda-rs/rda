@@ -703,7 +703,7 @@ impl<'a, T> SendWebhookMessage<'a, T> {
         }
         let mut reply = self.reply;
         reply
-            .validate()
+            .validate_new()
             .map_err(|error| invalid_body(&route, error.to_string()))?;
         // discord: developers/resources/webhook.mdx, "Execute Webhook":
         // `username` is the overridden name (limit from the spec).

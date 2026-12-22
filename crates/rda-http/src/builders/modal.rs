@@ -425,6 +425,21 @@ impl ColorPicker {
     }
 }
 
+/// Refuses `min_values` 0 for an input that must be answered.
+// discord: developers/components/reference.mdx, "File Upload Structure" and
+// "Checkbox Group Structure": `min_values` must be left out or at least 1
+// unless `required` is false.
+fn check_required_min(path: &str, required: bool, min: Option<u8>) -> Result<(), ValidationError> {
+    if required && min == Some(0) {
+        return Err(ValidationError::invalid(
+            path,
+            "a required input needs min_values of at least 1; make it `optional()` to allow \
+             choosing nothing",
+        ));
+    }
+    Ok(())
+}
+
 /// Checks the options of a radio or checkbox group.
 fn check_options(
     path: &str,
@@ -441,6 +456,18 @@ fn check_options(
         ));
     }
     for (index, option) in options.iter().enumerate() {
+        if option.label.is_empty() || option.value.is_empty() {
+            return Err(ValidationError::invalid(
+                format!("{path}.options[{index}]"),
+                "an option needs a label and a value",
+            ));
+        }
+        if options[..index].iter().any(|o| o.value == option.value) {
+            return Err(ValidationError::invalid(
+                format!("{path}.options[{index}]"),
+                "another option of the input has the same value; values must differ",
+            ));
+        }
         let texts = [
             Some(&option.label),
             Some(&option.value),
@@ -734,6 +761,7 @@ impl Modal {
                         upload.min_values.unwrap_or(1),
                         upload.max_values.unwrap_or(1),
                     );
+                    check_required_min(&path, upload.required, upload.min_values)?;
                     if min > max {
                         return Err(ValidationError::new(
                             path,
@@ -753,6 +781,15 @@ impl Modal {
                 }
                 ModalInput::RadioGroup(group) => {
                     check_options(&path, &group.options, 2, "radio options (2 to 10)")?;
+                    let selected = group.options.iter().filter(|o| o.default).count();
+                    if selected > 1 {
+                        return Err(ValidationError::new(
+                            path,
+                            "selected radio options",
+                            1,
+                            selected,
+                        ));
+                    }
                 }
                 ModalInput::CheckboxGroup(group) => {
                     check_options(&path, &group.options, 1, "checkbox options (1 to 10)")?;
@@ -769,6 +806,7 @@ impl Modal {
                     // discord: developers/components/reference.mdx,
                     // "Checkbox Group Structure": min_values defaults to 1,
                     // max_values to the number of options.
+                    check_required_min(&path, group.required, group.min_values)?;
                     let min = usize::from(group.min_values.unwrap_or(1));
                     let max = group.max_values.map_or(group.options.len(), usize::from);
                     if min > max {

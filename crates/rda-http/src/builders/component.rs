@@ -85,6 +85,23 @@ impl Component {
         }
     }
 
+    /// The number set with the component's `id` method.
+    fn number(&self) -> Option<u32> {
+        match self {
+            Self::Button(button) => button.id,
+            Self::Select(select) => select.id,
+            Self::Section(section) => section.id,
+            Self::Container(container) => container.id,
+            Self::Separator(separator) => separator.id,
+            Self::Thumbnail(thumbnail) => thumbnail.id,
+            Self::MediaGallery(gallery) => gallery.id,
+            Self::File(file) => file.id,
+            Self::OverflowMenu(menu) => menu.id,
+            Self::Collapsible(collapsible) => collapsible.id,
+            Self::ActionRow(_) | Self::TextDisplay(_) | Self::Raw(_) => None,
+        }
+    }
+
     /// The custom ID of an interactive component.
     fn custom_id(&self) -> Option<&str> {
         match self {
@@ -94,6 +111,37 @@ impl Component {
         }
     }
 }
+
+// discord: developers/components/reference.mdx, "Anatomy of a Component":
+// `id` is an optional 32-bit integer, unique within the message, and 0
+// counts as empty.
+macro_rules! component_ids {
+    ($($name:ident),+ $(,)?) => {$(
+        impl $name {
+            /// Numbers the component, so that you can find it again when
+            /// Discord sends the message back. Discord numbers components
+            /// without an ID itself; 0 means the same as no ID. IDs must
+            /// be unique within a message. This is not the custom ID,
+            /// which names what a click means.
+            pub fn id(mut self, id: u32) -> Self {
+                self.id = Some(id);
+                self
+            }
+        }
+    )+};
+}
+component_ids!(
+    Button,
+    Select,
+    Section,
+    Container,
+    Separator,
+    Thumbnail,
+    MediaGallery,
+    FileDisplay,
+    OverflowMenu,
+    Collapsible,
+);
 
 // discord: developers/components/reference.mdx: up to 40 components in a
 // message (nested ones included), custom IDs of 1 to 100 characters unique
@@ -369,6 +417,7 @@ struct Check {
     count: usize,
     text_chars: usize,
     custom_ids: Vec<Str>,
+    numbers: Vec<u32>,
 }
 
 impl Check {
@@ -402,6 +451,15 @@ impl Check {
         self.count += 1;
         if let Some(id) = component.custom_id() {
             self.custom_id(path, id)?;
+        }
+        if let Some(number) = component.number().filter(|number| *number != 0) {
+            if self.numbers.contains(&number) {
+                return Err(ValidationError::invalid(
+                    path,
+                    "another component of the message has the same `id`",
+                ));
+            }
+            self.numbers.push(number);
         }
         match component {
             Component::ActionRow(children) => {
@@ -465,6 +523,13 @@ impl Check {
                     "a file component shows an attachment of the message; use an `attachment://<filename>` URL",
                 ));
             }
+            // discord: discord-api-spec openapi.json,
+            // TextDisplayComponentForMessageRequest: `content` has at least
+            // one character; ContainerComponentForMessageRequest:
+            // `components` at least one item.
+            Component::TextDisplay(text) if text.is_empty() => {
+                return Err(ValidationError::invalid(path, "a text display needs text"));
+            }
             Component::TextDisplay(text) => self.text_chars += text.chars().count(),
             Component::Section(section) => {
                 let texts = section.texts();
@@ -485,6 +550,12 @@ impl Check {
                 )?;
             }
             Component::Container(container) => {
+                if container.children.is_empty() {
+                    return Err(ValidationError::invalid(
+                        path,
+                        "a container needs at least one component inside",
+                    ));
+                }
                 for (index, child) in container.children.iter().enumerate() {
                     self.visit(
                         child,
@@ -566,6 +637,7 @@ into_component!(
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Button {
+    id: Option<u32>,
     style: ButtonStyleType,
     label: Option<Str>,
     custom_id: Option<Str>,
@@ -589,6 +661,7 @@ pub(super) enum Emoji {
 impl Button {
     fn with_id(style: ButtonStyleType, label: impl Into<Str>, custom_id: impl Into<Str>) -> Self {
         Self {
+            id: None,
             style,
             label: Some(label.into()),
             custom_id: Some(custom_id.into()),
@@ -623,6 +696,7 @@ impl Button {
     /// interaction.
     pub fn link(label: impl Into<Str>, url: impl Into<Str>) -> Self {
         Self {
+            id: None,
             style: ButtonStyleType::Link,
             label: Some(label.into()),
             custom_id: None,
@@ -638,6 +712,7 @@ impl Button {
     /// no label or emoji (setting one fails validation).
     pub fn premium(sku: SkuId) -> Self {
         Self {
+            id: None,
             style: ButtonStyleType::Premium,
             label: None,
             custom_id: None,
@@ -808,6 +883,7 @@ impl SelectOption {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Select {
+    id: Option<u32>,
     kind: SelectKind,
     custom_id: Str,
     placeholder: Option<Str>,
@@ -871,6 +947,7 @@ impl Select {
     /// that picks the kind at run time.
     pub fn new(custom_id: impl Into<Str>, kind: SelectKind) -> Self {
         Self {
+            id: None,
             kind,
             custom_id: custom_id.into(),
             placeholder: None,
@@ -1013,7 +1090,31 @@ impl Select {
                 options.len(),
             ));
         }
+        // Discord also refuses menus whose options cannot be told apart,
+        // and more preselected options than can be selected.
+        let preselected = options.iter().filter(|option| option.default).count();
+        if preselected > max {
+            return Err(ValidationError::new(
+                path,
+                "selected options (at most max_values, which defaults to 1)",
+                max,
+                preselected,
+            ));
+        }
         for (index, option) in options.iter().enumerate() {
+            let path = format!("{path}.options[{index}]");
+            if option.label.is_empty() || option.value.is_empty() {
+                return Err(ValidationError::invalid(
+                    path,
+                    "a select option needs a label and a value",
+                ));
+            }
+            if options[..index].iter().any(|o| o.value == option.value) {
+                return Err(ValidationError::invalid(
+                    path,
+                    "another option of the menu has the same value; values must differ",
+                ));
+            }
             let texts = [
                 ("option label characters", Some(&option.label)),
                 ("option value characters", Some(&option.value)),
@@ -1024,7 +1125,7 @@ impl Select {
                     && chars(text) > MAX_SELECT_OPTION_CHARS
                 {
                     return Err(ValidationError::new(
-                        format!("{path}.options[{index}]"),
+                        path,
                         what,
                         MAX_SELECT_OPTION_CHARS,
                         chars(text),
@@ -1173,6 +1274,7 @@ impl Select {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Section {
+    id: Option<u32>,
     texts: Vec<Str>,
     accessory: Box<Component>,
 }
@@ -1184,9 +1286,16 @@ impl Section {
         accessory: impl Into<Component>,
     ) -> Self {
         Self {
+            id: None,
             texts: texts.into_iter().map(Into::into).collect(),
             accessory: Box::new(accessory.into()),
         }
+    }
+
+    /// Adds a text below the others; a section holds up to three.
+    pub fn text(mut self, text: impl Into<Str>) -> Self {
+        self.texts.push(text.into());
+        self
     }
 
     pub(crate) fn texts(&self) -> &[Str] {
@@ -1198,15 +1307,42 @@ impl Section {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Container {
+    id: Option<u32>,
     children: Vec<Component>,
     accent_color: Option<Color>,
     spoiler: bool,
 }
 
 impl Container {
-    /// A container of `children`.
+    /// Adds a component at the end of the container. Unlike
+    /// [`new`](Self::new), which takes components of one type, calls can
+    /// add different ones.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::component::{Button, Component, Container};
+    ///
+    /// let card = Container::new([Component::text("## Rules")])
+    ///     .text("Be nice.")
+    ///     .component(Component::row([Button::primary("Accept", "accept")]));
+    /// # let _ = card;
+    /// ```
+    pub fn component(mut self, component: impl Into<Component>) -> Self {
+        self.children.push(component.into());
+        self
+    }
+
+    /// Adds a text at the end of the container; Markdown works in it.
+    pub fn text(self, text: impl Into<Str>) -> Self {
+        self.component(Component::text(text))
+    }
+
+    /// A container of `children`; add more with
+    /// [`component`](Self::component) and [`text`](Self::text).
     pub fn new(children: impl IntoIterator<Item = impl Into<Component>>) -> Self {
         Self {
+            id: None,
             children: children.into_iter().map(Into::into).collect(),
             accent_color: None,
             spoiler: false,
@@ -1239,6 +1375,7 @@ impl Container {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Separator {
+    id: Option<u32>,
     divider: bool,
     large: bool,
 }
@@ -1247,6 +1384,7 @@ impl Separator {
     /// Small space with a line.
     pub fn new() -> Self {
         Self {
+            id: None,
             divider: true,
             large: false,
         }
@@ -1287,6 +1425,7 @@ impl Default for Separator {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Thumbnail {
+    id: Option<u32>,
     url: Str,
     description: Option<Str>,
     spoiler: bool,
@@ -1297,6 +1436,7 @@ impl Thumbnail {
     /// A thumbnail of the image at `url`.
     pub fn new(url: impl Into<Str>) -> Self {
         Self {
+            id: None,
             url: url.into(),
             description: None,
             spoiler: false,
@@ -1350,6 +1490,7 @@ impl Thumbnail {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct MediaGallery {
+    id: Option<u32>,
     items: Vec<MediaItem>,
 }
 
@@ -1357,8 +1498,15 @@ impl MediaGallery {
     /// A gallery of `items` (one to ten).
     pub fn new(items: impl IntoIterator<Item = MediaItem>) -> Self {
         Self {
+            id: None,
             items: items.into_iter().collect(),
         }
+    }
+
+    /// Adds an image or video at the end of the gallery.
+    pub fn item(mut self, item: MediaItem) -> Self {
+        self.items.push(item);
+        self
     }
 }
 
@@ -1409,6 +1557,7 @@ impl MediaItem {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct FileDisplay {
+    id: Option<u32>,
     url: Str,
     spoiler: bool,
 }
@@ -1424,6 +1573,7 @@ impl FileDisplay {
             format!("attachment://{filename}").into()
         };
         Self {
+            id: None,
             url,
             spoiler: false,
         }
@@ -1579,6 +1729,9 @@ impl serde_core::Serialize for Component {
                 unreachable!("handled above")
             }
         }
+        if let Some(id) = self.number() {
+            map.serialize_entry("id", &id)?;
+        }
         map.end()
     }
 }
@@ -1667,6 +1820,21 @@ mod tests {
 
     fn json(value: &impl serde_core::Serialize) -> String {
         serde_json::to_string(value).unwrap()
+    }
+
+    #[test]
+    fn components_carry_their_number_once() {
+        let numbered = Component::from(Separator::new().id(7));
+        let json = serde_json::to_value(&numbered).unwrap();
+        assert_eq!(json["id"], 7);
+        let button = Component::row([Button::primary("Go", "go").id(8)]);
+        assert_eq!(
+            serde_json::to_value(&button).unwrap()["components"][0]["id"],
+            8
+        );
+        assert!(validate(&[numbered.clone(), button]).is_ok());
+        let error = validate(&[numbered.clone(), numbered]).unwrap_err();
+        assert!(error.to_string().contains("same `id`"), "{error}");
     }
 
     #[test]

@@ -74,7 +74,53 @@ pub struct ValidationError {
     rule: bool,
 }
 
+/// What kind of rule a message or component broke, from
+/// [`ValidationError::kind`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ValidationKind {
+    /// Too many or too long: [`actual`](ValidationError::actual) is over
+    /// [`limit`](ValidationError::limit).
+    TooMany,
+    /// Too few or too short, such as an empty title or a menu without
+    /// options.
+    TooFew,
+    /// Not a count: [`what`](ValidationError::what) says what to change.
+    Invalid,
+    /// A custom ID or value is used twice; see
+    /// [`duplicate`](field@ValidationError::duplicate).
+    Duplicate,
+    /// Refused by the strict accessibility check; see
+    /// [`accessibility`](field@ValidationError::accessibility).
+    Accessibility,
+}
+
 impl ValidationError {
+    /// What kind of rule was broken, to tell cases apart in code.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::{Reply, ValidationKind};
+    ///
+    /// let error = Reply::new().content("x".repeat(2001)).validate().unwrap_err();
+    /// assert_eq!(error.kind(), ValidationKind::TooMany);
+    /// assert_eq!((error.actual, error.limit), (2001, 2000));
+    /// ```
+    pub fn kind(&self) -> ValidationKind {
+        if self.accessibility.is_some() {
+            ValidationKind::Accessibility
+        } else if self.duplicate.is_some() {
+            ValidationKind::Duplicate
+        } else if self.rule {
+            ValidationKind::Invalid
+        } else if self.actual > self.limit {
+            ValidationKind::TooMany
+        } else {
+            ValidationKind::TooFew
+        }
+    }
+
     pub(crate) fn new(
         path: impl Into<String>,
         what: &'static str,
@@ -134,6 +180,12 @@ impl fmt::Display for ValidationError {
                 f,
                 "{}: custom_id `{id}` is used twice; custom IDs must be unique within a message",
                 self.path
+            ),
+            // The names of counts with a minimum tell it: "answers (1 to 10)".
+            None if self.kind() == ValidationKind::TooFew => write!(
+                f,
+                "{}: {} is {}, which is too few",
+                self.path, self.what, self.actual
             ),
             None => write!(
                 f,
@@ -400,6 +452,23 @@ impl Reply {
             && self.stickers.is_empty()
     }
 
+    /// Attaches every file of `files`, in order; see [`file`](Self::file).
+    pub fn attach_files(mut self, files: impl IntoIterator<Item = upload::Upload>) -> Self {
+        self.files.extend(files);
+        self
+    }
+
+    /// Adds every component of `components`, in order; see
+    /// [`component`](Self::component).
+    pub fn components<C: Into<Component>>(
+        mut self,
+        components: impl IntoIterator<Item = C>,
+    ) -> Self {
+        self.components
+            .extend(components.into_iter().map(Into::into));
+        self
+    }
+
     /// Adds an embed: an [`Embed`] built part by part, or a
     /// [`RichEmbed`] request body. A message holds up to [`MAX_EMBEDS`];
     /// see [`embed`] for the limits on their texts.
@@ -538,13 +607,22 @@ impl Reply {
     ///
     /// # Errors
     ///
-    /// The first rule broken: content over 2000 characters, more than 10
+    /// The first rule broken: content over 2000 characters, more than
+    /// [`MAX_FILES`](upload::MAX_FILES) files or more than
+    /// [`MAX_REQUEST_BYTES`](upload::MAX_REQUEST_BYTES) in them, a file
+    /// description over 1024 characters, more than 100 users or roles to
+    /// ping, more than 10
     /// embeds, an embed text over its limit or more than 6000 embed
     /// characters in all (see [`embed`]), more than [`MAX_STICKERS`]
     /// stickers, content, embeds, a poll or stickers in a Components V2
     /// message, a poll rule (see [`Poll::validate`](poll::Poll::validate)), a voice
     /// message rule (see [`VoiceMessage`](voice::VoiceMessage)), or a
     /// component rule (see [`component::validate_message`]).
+    ///
+    /// An empty message passes, since an edit may leave everything alone;
+    /// see [`validate_new`](Self::validate_new). How large one file may be
+    /// depends on the server's boosts or on the interaction, so Discord
+    /// checks that.
     pub fn validate(&self) -> Result<(), ValidationError> {
         if let Some(content) = &self.content {
             let chars = content.chars().count();
@@ -566,12 +644,16 @@ impl Reply {
             ));
         }
         for (index, file) in self.files.iter().enumerate() {
-            if file.len() > upload::DEFAULT_FILE_LIMIT {
+            // discord: discord-api-spec openapi.json,
+            // MessageAttachmentRequest: `description` has at most 1024
+            // characters.
+            let chars = file.description_text().map_or(0, |d| d.chars().count());
+            if chars > upload::MAX_DESCRIPTION_CHARS {
                 return Err(ValidationError::new(
-                    format!("attachments[{index}]"),
-                    "bytes",
-                    upload::DEFAULT_FILE_LIMIT,
-                    file.len(),
+                    format!("attachments[{index}].description"),
+                    "characters",
+                    upload::MAX_DESCRIPTION_CHARS,
+                    chars,
                 ));
             }
         }
@@ -593,6 +675,7 @@ impl Reply {
             ));
         }
         embed::validate_all(&self.embeds)?;
+        self.validate_mentions()?;
         self.validate_voice()?;
         if self.stickers.len() > MAX_STICKERS {
             return Err(ValidationError::new(
@@ -647,6 +730,65 @@ impl Reply {
         component::validate_message(&self.components, self.is_v2())
     }
 
+    /// Like [`validate`](Self::validate), for a new message, which must not
+    /// be [empty](Self::is_empty).
+    ///
+    /// # Errors
+    ///
+    /// What [`validate`](Self::validate) finds, and an empty message.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    ///
+    /// assert!(Reply::new().content("Hello").validate_new().is_ok());
+    /// assert!(Reply::new().content("").validate_new().is_err());
+    /// ```
+    pub fn validate_new(&self) -> Result<(), ValidationError> {
+        if self.is_empty() {
+            return Err(ValidationError::invalid(
+                "content",
+                "the message is empty; give it text, an embed, a component, a file, a sticker \
+                 or a poll",
+            ));
+        }
+        self.validate()
+    }
+
+    /// Checks how many users and roles the message may ping.
+    // discord: developers/resources/message.mdx, "Allowed Mentions
+    // Structure": `users` and `roles` hold at most 100 IDs.
+    fn validate_mentions(&self) -> Result<(), ValidationError> {
+        let (users, roles) = match &self.mentions {
+            Some(mentions) => mentions.listed(),
+            None => (
+                self.pings
+                    .iter()
+                    .filter(|ping| ping.user().is_some())
+                    .count(),
+                self.pings
+                    .iter()
+                    .filter(|ping| ping.role().is_some())
+                    .count(),
+            ),
+        };
+        for (path, what, count) in [
+            ("allowed_mentions.users", "users to ping", users),
+            ("allowed_mentions.roles", "roles to ping", roles),
+        ] {
+            if count > mentions::MAX_LISTED {
+                return Err(ValidationError::new(
+                    path,
+                    what,
+                    mentions::MAX_LISTED,
+                    count,
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Like [`validate`](Self::validate), for a reply that edits a message
     /// that was already sent: a channel message edit or a component
     /// update.
@@ -699,7 +841,7 @@ impl Reply {
     ///
     /// - attached image files without a description
     ///   ([`ImageFileWithoutDescription`](accessibility::AccessibilityProblem::ImageFileWithoutDescription),
-    ///   path `files[i]`),
+    ///   path `attachments[i]`),
     /// - embed images and thumbnails without alt text
     ///   ([`EmbedImageWithoutAlt`](accessibility::AccessibilityProblem::EmbedImageWithoutAlt)
     ///   and
@@ -733,7 +875,7 @@ impl Reply {
     ///     )
     ///     .component(Component::row([Button::primary("👍", "like")]));
     /// let issues = reply.accessibility_issues();
-    /// assert_eq!(issues[0].path, "files[0]");
+    /// assert_eq!(issues[0].path, "attachments[0]");
     /// assert_eq!(issues[0].problem, AccessibilityProblem::ImageFileWithoutDescription);
     /// assert_eq!(issues[1].path, "embeds[0].thumbnail");
     /// assert_eq!(issues[1].problem, AccessibilityProblem::EmbedThumbnailWithoutAlt);
@@ -747,7 +889,7 @@ impl Reply {
         for (index, file) in self.files.iter().enumerate() {
             if missing_alt(file.description_text()) && accessibility::is_image(file.name()) {
                 issues.push(AccessibilityIssue::new(
-                    format!("files[{index}]"),
+                    format!("attachments[{index}]"),
                     AccessibilityProblem::ImageFileWithoutDescription,
                 ));
             }
@@ -789,8 +931,6 @@ impl Reply {
     /// the first one refuses the message. Release builds without strict
     /// checks skip them.
     ///
-    /// This is what RDA's own send paths call before sending a reply.
-    ///
     /// # Errors
     ///
     /// As [`validate`](Self::validate); with strict accessibility checks,
@@ -799,6 +939,22 @@ impl Reply {
     /// wrong.
     pub fn validate_for(&self, http: &crate::client::Http) -> Result<(), ValidationError> {
         self.validate()?;
+        self.check_accessibility(http)
+    }
+
+    /// [`validate_new`](Self::validate_new), then the accessibility checks
+    /// of [`validate_for`](Self::validate_for). This is what RDA's own send
+    /// paths call before sending a new message.
+    ///
+    /// # Errors
+    ///
+    /// As [`validate_for`](Self::validate_for), and an empty message.
+    pub fn validate_new_for(&self, http: &crate::client::Http) -> Result<(), ValidationError> {
+        self.validate_new()?;
+        self.check_accessibility(http)
+    }
+
+    fn check_accessibility(&self, http: &crate::client::Http) -> Result<(), ValidationError> {
         let strict = http.strict_accessibility();
         if !strict && !cfg!(debug_assertions) {
             return Ok(());
@@ -1242,6 +1398,72 @@ mod tests {
     }
 
     #[test]
+    fn new_messages_need_content_and_fit_the_limits() {
+        assert_eq!(
+            Reply::new().validate_new().unwrap_err().kind(),
+            ValidationKind::Invalid
+        );
+        assert!(Reply::new().validate().is_ok());
+        let ids = (1..=101).map(|id| rda_model::id::UserId::new(id).unwrap());
+        let error = Reply::new()
+            .content("hi")
+            .mentions(AllowedMentions::none().users(ids))
+            .validate()
+            .unwrap_err();
+        assert_eq!(error.path, "allowed_mentions.users");
+        assert_eq!(error.kind(), ValidationKind::TooMany);
+        let file = |len: usize| {
+            Reply::new().file(upload::Upload::bytes("a.txt", "a").description("d".repeat(len)))
+        };
+        assert!(file(1024).validate().is_ok());
+        let error = file(1025).validate().unwrap_err();
+        assert_eq!(error.path, "attachments[0].description");
+        // Whether one large file fits depends on the server.
+        let large = upload::Upload::bytes("a.bin", vec![0; upload::DEFAULT_FILE_LIMIT + 1]);
+        assert!(Reply::new().file(large).validate().is_ok());
+        let empty = Reply::new().component(component::Component::row([component::Select::string(
+            "menu",
+        )]));
+        let error = empty.validate().unwrap_err();
+        assert_eq!(error.kind(), ValidationKind::TooFew);
+        assert!(error.to_string().contains("too few"), "{error}");
+    }
+
+    #[test]
+    fn components_that_say_nothing_are_refused() {
+        use component::{Component, Container, Select, SelectOption};
+        let menu = |options: Vec<SelectOption>| {
+            component::validate(&[Component::row([Select::string("menu").options(options)])])
+        };
+        assert!(
+            menu(vec![
+                SelectOption::new("A", "a"),
+                SelectOption::new("B", "b")
+            ])
+            .is_ok()
+        );
+        assert!(
+            menu(vec![
+                SelectOption::new("A", "a"),
+                SelectOption::new("B", "a")
+            ])
+            .is_err()
+        );
+        assert!(menu(vec![SelectOption::new("", "a")]).is_err());
+        assert!(
+            menu(vec![
+                SelectOption::new("A", "a").selected(),
+                SelectOption::new("B", "b").selected(),
+            ])
+            .is_err()
+        );
+        assert!(component::validate(&[Component::text("")]).is_err());
+        let empty = Container::new(Vec::<Component>::new());
+        assert!(component::validate(&[empty.clone().into()]).is_err());
+        assert!(component::validate(&[empty.text("Hello").into()]).is_ok());
+    }
+
+    #[test]
     fn stickers_are_checked_against_the_limits() {
         let sticker = |id| StickerId::new(id).unwrap();
         let three = Reply::new().stickers((1..=3).map(sticker));
@@ -1320,7 +1542,7 @@ mod tests {
             found,
             [
                 (
-                    "files[0]".to_owned(),
+                    "attachments[0]".to_owned(),
                     AccessibilityProblem::ImageFileWithoutDescription
                 ),
                 (

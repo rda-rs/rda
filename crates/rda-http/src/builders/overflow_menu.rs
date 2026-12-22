@@ -47,6 +47,7 @@ const MAX_URL_CHARS: usize = 512;
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct OverflowMenu {
+    pub(super) id: Option<u32>,
     pub(super) groups: Vec<Group>,
 }
 
@@ -62,6 +63,7 @@ impl OverflowMenu {
     /// with [`group`](Self::group).
     pub fn new(items: impl IntoIterator<Item = MenuItem>) -> Self {
         Self {
+            id: None,
             groups: vec![Group {
                 label: None,
                 items: items.into_iter().collect(),
@@ -87,7 +89,11 @@ impl OverflowMenu {
     /// A menu whose first group has the heading `label` (1 to 80
     /// characters).
     pub fn grouped(label: impl Into<Str>, items: impl IntoIterator<Item = MenuItem>) -> Self {
-        Self { groups: Vec::new() }.group(label, items)
+        Self {
+            id: None,
+            groups: Vec::new(),
+        }
+        .group(label, items)
     }
 
     /// Every item with its path below `path`.
@@ -261,9 +267,12 @@ impl MenuItem {
 
 impl Serialize for OverflowMenu {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(2))?;
+        let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("type", &MessageComponentType::OverflowMenu)?;
         map.serialize_entry("groups", &self.groups)?;
+        if let Some(id) = self.id {
+            map.serialize_entry("id", &id)?;
+        }
         map.end()
     }
 }

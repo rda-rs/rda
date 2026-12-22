@@ -917,6 +917,15 @@ impl<'a> Texts<'a> {
             ));
         }
         for (index, (name, value)) in self.fields.iter().enumerate() {
+            // discord: developers/resources/message.mdx, "Embed Field
+            // Structure": both are required; Discord refuses empty ones.
+            if name.trim().is_empty() || value.trim().is_empty() {
+                return Err(ValidationError::invalid(
+                    format!("{prefix}fields[{index}]"),
+                    "an embed field needs a name and a value; use a zero-width space \
+                     (`\\u{200b}`) for an empty one",
+                ));
+            }
             limit(
                 &format!("fields[{index}].name"),
                 Some(name),
