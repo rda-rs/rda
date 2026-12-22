@@ -721,6 +721,25 @@ async fn a_skip_the_node_refuses_changes_nothing() {
 }
 
 #[tokio::test]
+async fn a_node_that_is_busy_does_not_use_up_the_queue() {
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let mut events = setup.lavalink.events();
+    let player = join(&setup).await;
+    for title in ["A", "B", "C"] {
+        player.enqueue(load(&setup, title).await).await.unwrap();
+    }
+    fake.state().busy = 1;
+    fake.push(&track_end("A", "finished"));
+    next_player_event(&mut events).await;
+    until("the next track", || {
+        playing_on(fake).as_deref() == Some("enc-B")
+    })
+    .await;
+    assert_eq!(player.queue().len(), 1, "C still waits");
+}
+
+#[tokio::test]
 async fn a_replaced_track_does_not_stop_the_same_song() {
     let setup = setup(1).await;
     let fake = &setup.nodes[0];

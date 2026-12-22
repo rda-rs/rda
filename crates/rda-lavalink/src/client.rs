@@ -501,8 +501,13 @@ impl Lavalink {
         if joined {
             return Ok(Player::new(self.clone(), guild));
         }
-        self.remove_player(guild).await;
-        let _ = sender.update_voice_state(guild, None, false, false);
+        // The leave goes out before anything is awaited: sent later, it
+        // could undo another join that began in the meantime.
+        let slot = self.state().players.remove(&guild);
+        if let Some(slot) = slot {
+            let _ = sender.update_voice_state(guild, None, false, false);
+            self.destroy_on(slot.node, guild).await;
+        }
         Err(Error::VoiceTimeout { guild })
     }
 
@@ -530,11 +535,13 @@ impl Lavalink {
         let Some(slot) = slot else {
             return Ok(());
         };
-        self.destroy_on(slot.node, guild).await;
-        match sender {
-            Some(sender) => Ok(sender.update_voice_state(guild, None, false, false)?),
+        // Before the await, so it cannot undo a join that begins meanwhile.
+        let left = match sender {
+            Some(sender) => sender.update_voice_state(guild, None, false, false),
             None => Ok(()),
-        }
+        };
+        self.destroy_on(slot.node, guild).await;
+        Ok(left?)
     }
 
     async fn destroy_on(&self, node: usize, guild: GuildId) {
@@ -602,9 +609,14 @@ impl Lavalink {
                     return;
                 };
                 tracing::warn!(%guild, %error, "could not play the next queued track");
+                // Only an answer about the track itself: a node (or a proxy
+                // in front of it) that is overloaded or restarting would
+                // refuse every other track of the queue as well.
                 let refused = matches!(
                     error,
-                    Error::Status { status, .. } if !matches!(status, 401 | 403 | 404)
+                    Error::Status { status, .. }
+                        if (400..500).contains(&status)
+                            && !matches!(status, 401 | 403 | 404 | 408 | 429)
                 );
                 if !refused && attempts + 1 < PLAY_ATTEMPTS {
                     let wait = Duration::from_secs(1 << attempts);
@@ -619,11 +631,20 @@ impl Lavalink {
                     if !slot.plays(&next) {
                         return None;
                     }
-                    slot.track = refused.then(|| slot.queue.pop()).flatten();
+                    if refused {
+                        slot.track = slot.queue.pop();
+                    } else if let Some(track) = slot.track.take() {
+                        // Not lost: `skip` starts it.
+                        tracing::error!(%guild, "the node plays nothing; the queue waits until it is started again with `skip`");
+                        slot.queue.push_front(track);
+                    }
                     slot.track.clone()
                 });
                 match following.flatten() {
-                    Some(track) => next = track,
+                    Some(track) => {
+                        next = track;
+                        attempts = 0;
+                    }
                     None => return,
                 }
             }
