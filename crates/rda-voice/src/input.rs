@@ -19,6 +19,8 @@
 //! - [`Wav`] (feature `mixer`): a WAV file in memory.
 //! - [`Decoded`] (feature `decode`): an MP3, AAC, FLAC or Ogg Vorbis file
 //!   in memory, or a WAV file at any sample rate.
+//! - [`Ffmpeg`] (feature `mixer`): anything an installed FFmpeg can play,
+//!   with its filters.
 //!
 //! [`Input::bytes`] picks the reader for a file's bytes. Implement
 //! [`OpusSource`] or [`PcmSource`] for anything else, such as audio your
@@ -27,8 +29,14 @@
 use std::fmt;
 use std::time::Duration;
 
+#[cfg(feature = "mixer")]
+mod ahead;
 #[cfg(feature = "decode")]
 mod decode;
+#[cfg(feature = "mixer")]
+mod ffmpeg;
+#[cfg(all(feature = "decode", feature = "url"))]
+mod hls;
 #[cfg(all(feature = "decode", feature = "url"))]
 mod live;
 #[cfg(feature = "mixer")]
@@ -41,6 +49,10 @@ mod tags;
 pub use decode::Decoded;
 #[cfg(all(feature = "decode", any(test, fuzzing)))]
 pub(crate) use decode::exhaust;
+#[cfg(feature = "mixer")]
+pub use ffmpeg::Ffmpeg;
+#[cfg(all(feature = "decode", feature = "url", any(test, fuzzing)))]
+pub(crate) use hls::exhaust as exhaust_hls;
 #[cfg(feature = "mixer")]
 pub use pcm::{Pcm, PcmSource, Wav};
 #[cfg(feature = "decode")]
@@ -165,11 +177,16 @@ impl Input {
     /// its [`FetchPolicy`](rda_http::fetch::FetchPolicy). As for files, only
     /// `https` links on the standard port work; its size limit does not
     /// apply here, and its timeout is how long the server may be silent.
-    /// The link must lead to the audio itself, not to a page or a playlist
-    /// (`.m3u`, `.pls`, `.m3u8`).
+    /// The link must lead to the audio itself or to an HLS playlist
+    /// (`.m3u8`), not to a page or a list of stations (`.m3u`, `.pls`).
     ///
-    /// Plays MP3 and AAC (AAC-LC) streams. A broken connection is made again
-    /// up to three times; the track ends when that fails, or when the server
+    /// Plays MP3 and AAC (AAC-LC) streams. Of the qualities an HLS stream
+    /// offers, it takes the best one that is only sound. The policy must allow
+    /// every host the playlist names, often other ones than its own.
+    /// HLS streams that are encrypted, or whose pieces are parts of
+    /// one file, are refused; [`Ffmpeg`] plays the latter. A broken connection is made again
+    /// up to three times, and a live HLS stream may miss as many pieces in a
+    /// row; the track ends when that fails, or when the server
     /// ends the stream. It cannot seek, and it has no
     /// [`duration`](Self::duration). A paused track goes on a little behind
     /// the station.

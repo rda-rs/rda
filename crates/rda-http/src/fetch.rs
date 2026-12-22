@@ -450,6 +450,12 @@ impl FetchStream {
         header.to_str().ok()
     }
 
+    /// The link the data comes from: the one that was opened, or the last one
+    /// it redirected to. Relative links in the data start from here.
+    pub fn url(&self) -> &str {
+        self.response.url().as_str()
+    }
+
     /// How many bytes the server announced; `None` for something without an
     /// end, such as a radio stream.
     pub fn content_length(&self) -> Option<u64> {

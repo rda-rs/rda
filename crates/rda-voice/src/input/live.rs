@@ -4,20 +4,21 @@ use std::io::{self, Read};
 use std::time::Duration;
 
 use rda_base::time::Clock;
-use rda_http::fetch::{FetchStream, Fetcher};
+use rda_http::fetch::{FetchError, FetchStream, Fetcher};
 use rda_rt::tokio::RealClock;
 use symphonia::core::io::ReadOnlySource;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
+use super::hls::{self, Stream};
 use super::{Decoded, InputError};
 
 /// The audio kept ahead of the decoder: 32 pieces of at most 16 KiB, about
 /// half a minute of a usual station.
 const PIECES: usize = 32;
-const PIECE: usize = 16 * 1024;
+pub(super) const PIECE: usize = 16 * 1024;
 /// How often a broken connection is made again before the stream ends.
-const RECONNECTS: u32 = 3;
+pub(super) const RECONNECTS: u32 = 3;
 /// How long the first audio may take to arrive.
 const START: Duration = Duration::from_secs(15);
 
@@ -45,14 +46,36 @@ impl Read for Reader {
 
 /// Opens the stream at `url` and starts decoding it.
 pub(super) async fn open(fetcher: &Fetcher, url: &str) -> Result<Decoded, InputError> {
-    let stream = fetcher
-        .open(url)
-        .await
-        .map_err(|error| InputError::new(error.to_string()))?;
+    let failed = |error: FetchError| InputError::new(error.to_string());
+    let mut stream = fetcher.open(url).await.map_err(failed)?;
+    // Enough to tell a playlist from audio.
+    let mut start = Vec::new();
+    while start.len() < 16
+        && let Some(piece) = stream.next().await.map_err(failed)?
+    {
+        start.extend_from_slice(&piece);
+    }
     let (send, pieces) = mpsc::channel(PIECES);
     // Dropped with this future, it ends the download.
     let mut download = JoinSet::new();
-    download.spawn(receive(fetcher.clone(), url.to_owned(), stream, send));
+    if hls::is_playlist(&start) {
+        while let Some(piece) = stream.next().await.map_err(failed)? {
+            start.extend_from_slice(&piece);
+            if start.len() > hls::PLAYLIST {
+                return Err(InputError::new("the stream's playlist is too large"));
+            }
+        }
+        let list = Stream::open(fetcher.clone(), stream.url().to_owned(), &start).await?;
+        download.spawn(list.receive(send));
+    } else {
+        download.spawn(receive(
+            fetcher.clone(),
+            url.to_owned(),
+            start,
+            stream,
+            send,
+        ));
+    }
     let reader = Reader {
         pieces,
         piece: io::Cursor::default(),
@@ -73,6 +96,7 @@ pub(super) async fn open(fetcher: &Fetcher, url: &str) -> Result<Decoded, InputE
 async fn receive(
     fetcher: Fetcher,
     url: String,
+    start: Vec<u8>,
     mut stream: FetchStream,
     pieces: mpsc::Sender<io::Result<Vec<u8>>>,
 ) {
@@ -83,6 +107,11 @@ async fn receive(
     } else {
         0
     };
+    for piece in start.chunks(PIECE) {
+        if pieces.send(Ok(piece.to_vec())).await.is_err() {
+            return;
+        }
+    }
     loop {
         let next = tokio::select! {
             next = stream.next() => next,

@@ -4,8 +4,6 @@ use std::fmt;
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::time::Duration;
 
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
@@ -16,14 +14,11 @@ use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase, Timestamp};
 
+use super::ahead::{Ahead, Produce};
 use super::pcm::{CHANNELS, SAMPLE_RATE};
 use super::resample::Resampler;
 use super::{InputError, PcmSource, SeekError};
 
-/// Samples per block handed to the mixer: 20 ms of stereo.
-const BLOCK: usize = 1_920;
-/// Blocks decoded ahead: half a second.
-const AHEAD: usize = 25;
 /// Damaged packets in a row after which a file counts as broken. A few are
 /// normal, for example right after seeking in an MP3 file.
 const MAX_DAMAGED: u32 = 100;
@@ -63,51 +58,14 @@ const RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
 /// # Ok(()) }
 /// ```
 pub struct Decoded {
-    messages: Receiver<Message>,
-    /// Returns used blocks to the decoder. A message also wakes a decoder
-    /// that waits at the end of the file, and dropping it ends the thread.
-    used: SyncSender<Vec<f32>>,
-    jump: Arc<Jump>,
-    /// The number of the last jump; older messages are out of date.
-    number: u64,
-    block: Vec<f32>,
-    /// Samples of `block` already played.
-    played: usize,
-    ended: bool,
-    /// Whether the decoder is expected to need a moment: at the start and
-    /// after a jump.
-    starting: bool,
-    underruns: u64,
+    ahead: Ahead,
     duration: Option<Duration>,
-    /// Whether the audio arrives while it plays, so that there is no going
-    /// back.
-    live: bool,
-}
-
-/// Where the mixer wants to go on.
-#[derive(Default)]
-struct Jump {
-    /// Counts the jumps; written after `nanoseconds`.
-    number: AtomicU64,
-    nanoseconds: AtomicU64,
-}
-
-struct Message {
-    /// The jump this belongs to.
-    number: u64,
-    content: Content,
-}
-
-enum Content {
-    Samples(Vec<f32>),
-    End(Result<(), InputError>),
 }
 
 impl fmt::Debug for Decoded {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Decoded")
-            .field("duration", &self.duration)
-            .field("ended", &self.ended)
+            .field("duration", &self.duration())
             .finish_non_exhaustive()
     }
 }
@@ -122,41 +80,19 @@ impl Decoded {
     /// or more than two channels, its sample rate is out of range, or the
     /// decoder's thread could not be started.
     pub fn new(data: impl Into<Vec<u8>>) -> Result<Self, InputError> {
-        Self::start(Decoder::new(data.into().into())?)
+        let decoder = Decoder::new(data.into().into())?;
+        let duration = decoder.duration;
+        let ahead = Ahead::start(decoder, true)?;
+        Ok(Self { ahead, duration })
     }
 
     /// Starts decoding audio that arrives while it plays.
     #[cfg(feature = "url")]
     pub(super) fn live(source: Box<dyn MediaSource>) -> Result<Self, InputError> {
-        let mut decoder = Decoder::open(source, None)?;
-        // What the start of a stream says about a length means nothing.
-        decoder.duration = None;
-        Self::start(decoder)
-    }
-
-    fn start(decoder: Decoder) -> Result<Self, InputError> {
-        let live = decoder.data.is_none();
-        let duration = decoder.duration();
-        let (send, messages) = sync_channel(AHEAD);
-        let (used, returned) = sync_channel(AHEAD);
-        let jump = Arc::new(Jump::default());
-        let jumps = Arc::clone(&jump);
-        std::thread::Builder::new()
-            .name("rda-voice-decode".to_owned())
-            .spawn(move || run(decoder, &send, &returned, &jumps))
-            .map_err(|error| InputError::new(format!("cannot start the decoder: {error}")))?;
         Ok(Self {
-            messages,
-            used,
-            jump,
-            number: 0,
-            block: Vec::new(),
-            played: 0,
-            ended: false,
-            starting: true,
-            underruns: 0,
-            duration,
-            live,
+            ahead: Ahead::start(Decoder::open(source, None)?, false)?,
+            // What the start of a stream says about a length means nothing.
+            duration: None,
         })
     }
 
@@ -165,142 +101,28 @@ impl Decoded {
     pub fn duration(&self) -> Option<Duration> {
         self.duration
     }
-
-    fn give_back(&mut self, mut block: Vec<f32>) {
-        block.clear();
-        // When there is no room, the decoder has enough blocks.
-        let _ = self.used.try_send(block);
-    }
 }
 
 impl PcmSource for Decoded {
     fn read(&mut self, samples: &mut [f32]) -> Result<usize, InputError> {
-        let wanted = samples.len() / CHANNELS * CHANNELS;
-        while !self.ended && self.played == self.block.len() {
-            match self.messages.try_recv() {
-                Ok(message) if message.number != self.number => {
-                    if let Content::Samples(block) = message.content {
-                        self.give_back(block);
-                    }
-                }
-                Ok(message) => match message.content {
-                    Content::Samples(block) => {
-                        let old = std::mem::replace(&mut self.block, block);
-                        self.played = 0;
-                        self.give_back(old);
-                    }
-                    Content::End(result) => {
-                        self.ended = true;
-                        result?;
-                    }
-                },
-                Err(TryRecvError::Empty) => {
-                    // Not decoded yet. 0 would end the track.
-                    if !self.starting {
-                        self.underruns += 1;
-                    }
-                    samples[..wanted].fill(0.0);
-                    return Ok(wanted);
-                }
-                Err(TryRecvError::Disconnected) => {
-                    self.ended = true;
-                    return Err(InputError::new("the decoder failed on this file"));
-                }
-            }
-        }
-        let rest = &self.block[self.played..];
-        let count = rest.len().min(wanted);
-        samples[..count].copy_from_slice(&rest[..count]);
-        self.played += count;
-        self.starting = false;
-        Ok(count)
+        self.ahead.read(samples)
     }
 
     /// Continues at `position` as soon as the decoder is there, usually
     /// within one or two frames; until then the track is silent. If the
     /// file turns out to be damaged there, the track ends with that error.
     fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
-        if self.live {
-            return Err(SeekError::Unsupported);
-        }
-        let nanoseconds = u64::try_from(position.as_nanos()).unwrap_or(u64::MAX);
-        self.number += 1;
-        self.jump.nanoseconds.store(nanoseconds, Ordering::Release);
-        self.jump.number.store(self.number, Ordering::Release);
-        self.played = self.block.len();
-        self.ended = false;
-        self.starting = true;
-        // The decoder may be waiting for room or, at the end, for a block.
-        while let Ok(message) = self.messages.try_recv() {
-            if let Content::Samples(block) = message.content {
-                self.give_back(block);
-            }
-        }
-        self.give_back(Vec::new());
-        Ok(())
+        self.ahead.seek(position)
     }
 
     /// The silent frames since the start, without the moment the decoder
     /// needs at the start and after a jump.
     fn underruns(&self) -> u64 {
-        self.underruns
+        self.ahead.underruns()
     }
 
     fn duration(&self) -> Option<Duration> {
         self.duration
-    }
-}
-
-/// The decoder's thread: decodes ahead until the source is dropped.
-fn run(
-    mut decoder: Decoder,
-    messages: &SyncSender<Message>,
-    returned: &Receiver<Vec<f32>>,
-    jump: &Jump,
-) {
-    let mut number = 0;
-    let mut decoded = Vec::new();
-    let mut ended = false;
-    loop {
-        let wanted = jump.number.load(Ordering::Acquire);
-        let mut result = Ok(true);
-        if wanted != number {
-            number = wanted;
-            ended = false;
-            decoded.clear();
-            let nanoseconds = jump.nanoseconds.load(Ordering::Acquire);
-            result = decoder.seek(Duration::from_nanos(nanoseconds));
-        }
-        if ended {
-            // Nothing to do until the next jump, which sends a block.
-            if returned.recv().is_err() {
-                return;
-            }
-            continue;
-        }
-        while matches!(result, Ok(true)) && decoded.len() < BLOCK {
-            result = decoder.next(&mut decoded);
-        }
-        ended = !matches!(result, Ok(true));
-        let full = decoded.len() / BLOCK * BLOCK;
-        let ready = if ended { decoded.len() } else { full };
-        for samples in decoded[..ready].chunks(BLOCK) {
-            let mut block = returned
-                .try_recv()
-                .unwrap_or_else(|_| Vec::with_capacity(BLOCK));
-            block.extend_from_slice(samples);
-            let content = Content::Samples(block);
-            if messages.send(Message { number, content }).is_err() {
-                return;
-            }
-        }
-        decoded.drain(..ready);
-        if ended {
-            let content = Content::End(result.map(|_| ()));
-            if messages.send(Message { number, content }).is_err() {
-                return;
-            }
-        }
     }
 }
 
@@ -434,14 +256,21 @@ impl Decoder {
         })
     }
 
-    fn duration(&self) -> Option<Duration> {
-        self.duration
-    }
-
     fn time(&self, timestamp: Timestamp) -> Option<Duration> {
         since_start(self.time_base?.calc_time(timestamp)?)
     }
 
+    /// Ends the audio: always `false`.
+    fn end(&mut self, output: &mut Vec<f32>) -> bool {
+        if let Some(resampler) = &mut self.resampler {
+            resampler.finish(output);
+        }
+        self.at_end = true;
+        false
+    }
+}
+
+impl Produce for Decoder {
     /// Appends the samples of the next packet to `output`; `false` at the
     /// end of the file.
     fn next(&mut self, output: &mut Vec<f32>) -> Result<bool, InputError> {
@@ -517,15 +346,6 @@ impl Decoder {
         Ok(true)
     }
 
-    /// Ends the audio: always `false`.
-    fn end(&mut self, output: &mut Vec<f32>) -> bool {
-        if let Some(resampler) = &mut self.resampler {
-            resampler.finish(output);
-        }
-        self.at_end = true;
-        false
-    }
-
     /// Goes on at `position`; `false` when that is past the end.
     fn seek(&mut self, position: Duration) -> Result<bool, InputError> {
         if self.duration.is_some_and(|duration| position >= duration) {
@@ -593,6 +413,7 @@ fn since_start(time: Time) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::super::Input;
+    use super::super::ahead::BLOCK;
     use super::*;
 
     const MP3: &[u8] = include_bytes!("testdata/tone.mp3");

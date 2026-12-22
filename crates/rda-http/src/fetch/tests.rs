@@ -217,6 +217,7 @@ async fn a_stream_is_read_piece_by_piece_without_a_size_limit() {
     ]);
     let mut stream = local(10).open(&url).await.unwrap();
     assert_eq!(stream.content_type(), Some("audio/mpeg"));
+    assert!(stream.url().starts_with("http://"), "{}", stream.url());
     assert_eq!(stream.content_length(), None);
     let mut length = 0;
     while let Some(piece) = stream.next().await.unwrap() {

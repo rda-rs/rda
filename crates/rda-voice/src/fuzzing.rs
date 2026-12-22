@@ -96,6 +96,8 @@ pub fn file(data: &[u8]) {
     {
         let _ = crate::input::Metadata::read(data.to_vec());
         crate::input::exhaust(data);
+        #[cfg(feature = "url")]
+        crate::input::exhaust_hls(data);
     }
     // The choice between them.
     if let Ok(Input {
@@ -217,6 +219,17 @@ mod tests {
             60,
             1_200,
             file,
+        );
+        #[cfg(all(feature = "decode", feature = "url"))]
+        run(
+            &[
+                include_bytes!("input/testdata/hls/t0.ts"),
+                b"#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:7\n#EXT-X-MAP:URI=\"a,b\"\n#EXTINF:4.5,\n/a.ts\n#EXTINF:4,\nb.ts\n",
+                b"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"s\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\n//a/b\n",
+            ],
+            2_000,
+            600,
+            crate::input::exhaust_hls,
         );
     }
 }
