@@ -741,6 +741,43 @@ async fn daily(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
     Ok(())
 }
 
+/// Gives nothing the first time
+#[rda::command(cooldown = per_user(mins(1)).uses(2).shared())]
+async fn claim(ctx: rda::interaction::ctx::Ctx, empty: bool) -> rda::Result {
+    if empty {
+        ctx.reset_cooldowns().await?;
+    }
+    ctx.reply("Claimed").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_gives_a_use_back() {
+    let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
+    let store = rda::store::Store::memory(std::sync::Arc::new(clock));
+    // Counted in the store, then in the process.
+    for store in [Some(store), None] {
+        let bot = TestBot::new(|router| {
+            let router = router.register(claim);
+            match store.clone() {
+                Some(store) => router.state(store),
+                None => router,
+            }
+        });
+        for (empty, answer) in [
+            (false, "Claimed"),
+            (true, "Claimed"),
+            (false, "Claimed"),
+            (false, "Claimed"),
+            (true, "Slow down"),
+        ] {
+            let out = bot.slash("claim").option("empty", empty).send().await;
+            let content = out.reply().unwrap().content().unwrap().to_owned();
+            assert!(content.contains(answer), "{content}");
+        }
+    }
+}
+
 /// Busy server command
 #[rda::command(cooldown = per_guild(secs(10)).uses(2), check = in_guild)]
 async fn busy(ctx: rda::interaction::ctx::Ctx) -> rda::Result {

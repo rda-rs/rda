@@ -29,8 +29,8 @@ pub struct ObjectMarker;
             `FromArg` that is also a slash option (String, integers, f64, bool, UserId, \
             ChannelId, RoleId, MessageLink) or `Option` of one; `User`, `Member`, \
             `Role`, a channel type or `Message` (with the `cache` feature) or `Option` of \
-            one; or an extractor implementing `HybridExtract`; attachments, \
-            `#[derive(Args)]` groups, modals and interaction-only extractors need an \
+            one; `Attachment` for a file of the message; or an extractor implementing \
+            `HybridExtract`; `#[derive(Args)]` groups, modals and interaction-only extractors need an \
             interaction"
 )]
 pub trait PrefixParam<M>: Sized {

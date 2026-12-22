@@ -10,11 +10,12 @@ use std::sync::{Arc, Mutex};
 
 use rda::client::{Client, ClientBuilder};
 use rda::interaction::CleanContent;
-use rda::interaction::prefix::{EphemeralFallback, PrefixConfig, Prefixes};
+use rda::interaction::prefix::{EphemeralFallback, PrefixConfig, Prefixes, UnknownCommand};
 use rda::prelude::*;
 use rda_base::time::Clock as _;
 use rda_http::builders::modal::{Modal as ModalForm, TextInput};
 use rda_http::route::Method;
+use rda_model::message::Attachment;
 use rda_model::secret::Token;
 use rda_rt::tokio::RealClock;
 use rda_test::mock::MockResponse;
@@ -140,6 +141,26 @@ async fn tick(ctx: Ctx) -> Result {
     Ok(())
 }
 
+/// Names the files of the message
+#[command(prefix)]
+async fn upload(ctx: Ctx, first: Attachment, note: String, second: Option<Attachment>) -> Result {
+    let second = second.map_or("none".to_owned(), |file| file.filename.to_string());
+    ctx.reply(format!("{} {second} {note}", first.filename))
+        .await?;
+    Ok(())
+}
+
+/// Repeats the next message
+#[command(prefix)]
+async fn listen(ctx: Ctx) -> Result {
+    let next = ctx.wait_for_message();
+    ctx.reply("listening").await?;
+    if let Some(message) = next.await? {
+        ctx.reply(format!("heard {}", message.content)).await?;
+    }
+    Ok(())
+}
+
 fn client(config: PrefixConfig) -> Client {
     builder(config).build().unwrap()
 }
@@ -149,7 +170,7 @@ fn builder(config: PrefixConfig) -> ClientBuilder {
     Client::builder(Token::new("test.token").unwrap())
         .commands((
             roll, echo, repeat, secret, slow, form, source, ask, purge, shutdown, server, notes,
-            tick,
+            tick, upload, listen,
         ))
         .state(7_u32)
         .prefix(config)
@@ -258,6 +279,76 @@ async fn slash_and_prefix_uses_run_the_same_handler() {
     running.interaction(&slash(50, 40, "roll")).await;
     let callbacks = running.callbacks(1).await;
     assert!(callbacks[0].contains("interaction: d6"), "{}", callbacks[0]);
+    running.stop_within(LIMIT).await;
+}
+
+/// The message `id` with files named `names`.
+async fn send_files(running: &mut Running, id: u64, content: &str, names: &[&str]) {
+    let files: Vec<_> = names
+        .iter()
+        .map(|name| {
+            format!(
+                r#"{{"id": "70", "filename": "{name}", "size": 3, "url": "https://a.example/a",
+                    "proxy_url": "https://a.example/a"}}"#
+            )
+        })
+        .collect();
+    let files = format!(r#""attachments": [{}]"#, files.join(","));
+    let json = message(id, &user(40), content, "").replace(r#""attachments": []"#, &files);
+    running
+        .connection
+        .dispatch("MESSAGE_CREATE", &json)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn file_parameters_take_the_files_of_the_message_in_order() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    send_files(&mut running, 100, "!upload hello", &["a.png", "b.png"]).await;
+    assert_eq!(posted(&running, 1).await[0]["content"], "a.png b.png hello");
+    send_files(&mut running, 101, "!upload hello", &["a.png"]).await;
+    assert_eq!(posted(&running, 2).await[1]["content"], "a.png none hello");
+    send_files(&mut running, 102, "!upload hello", &[]).await;
+    let refusal = posted(&running, 3).await[2].to_string();
+    assert!(refusal.contains("missing an attached file"), "{refusal}");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn unknown_commands_reach_their_handler() {
+    let config = PrefixConfig::new().prefix("!").on_unknown(
+        |unknown: UnknownCommand, ctx: EventCtx| async move {
+            assert!(!ctx.is_mentioned(&unknown.message));
+            let UnknownCommand {
+                prefix,
+                name,
+                arguments,
+                ..
+            } = &unknown;
+            let text = format!("{prefix}|{name}|{arguments}");
+            unknown.message.channel_id.send(&ctx, text).await?;
+            Ok(())
+        },
+    );
+    let mut running = start(config).await;
+    // Not a command at all, a known one, then an unknown one.
+    send(&mut running, 100, 40, "hello", "").await;
+    send(&mut running, 101, 40, "!roll 8", "").await;
+    assert_eq!(posted(&running, 1).await[0]["content"], "message 101: d8");
+    send(&mut running, 102, 40, "!rules be kind", "").await;
+    assert_eq!(posted(&running, 2).await[1]["content"], "!|rules|be kind");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn a_command_waits_for_the_next_message_of_its_user() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    send(&mut running, 100, 40, "!listen", "").await;
+    assert_eq!(posted(&running, 1).await[0]["content"], "listening");
+    send(&mut running, 101, 41, "not me", "").await;
+    send(&mut running, 102, 40, "it is me", "").await;
+    assert_eq!(posted(&running, 2).await[1]["content"], "heard it is me");
     running.stop_within(LIMIT).await;
 }
 

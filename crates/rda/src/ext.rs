@@ -92,6 +92,7 @@ use crate::interaction::modal::ModalCtx;
 use crate::middleware::{Chain, OutgoingKind, point};
 use crate::setup::IntoCommands;
 
+mod application_edit;
 mod attachments;
 mod audit_log;
 mod automod;
@@ -123,6 +124,7 @@ mod templates;
 mod transcript;
 mod webhooks;
 
+pub use application_edit::{EditApplication, edit_application};
 #[cfg(not(target_arch = "wasm32"))]
 pub use attachments::SaveAttachment;
 pub use attachments::{AttachmentExt, DownloadAttachment};
@@ -165,7 +167,7 @@ pub use stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
 pub use stickers::{CreateSticker, DeleteSticker, EditSticker, fetch_sticker_packs};
 pub use templates::{CreateTemplate, EditTemplate, fetch_template};
 pub use transcript::{FetchTranscript, Transcript, transcript};
-pub use webhooks::CreateWebhook;
+pub use webhooks::{CreateWebhook, DeleteWebhook, EditWebhook, WebhookIdExt};
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects
 /// the `bot_permissions` of a set of commands.
@@ -1046,20 +1048,20 @@ pub trait ChannelIdExt {
     fn edit_thread(self, via: &impl AsHttp) -> EditThread;
 
     /// Adds `user` to the thread, which for a private thread lets them see
-    /// it. The bot needs to be able to send messages in the thread, and
-    /// the thread must not be archived. Adding a member twice changes
-    /// nothing.
+    /// it. The bot needs to be able to send messages in the thread. Adding
+    /// a member twice changes nothing. An archived thread stays archived;
+    /// Discord recommends to unarchive it first.
     ///
     /// # Errors
     ///
     /// A `MissingPermissions` user error when the preflight knows the bot
-    /// cannot send in the thread; otherwise when Discord rejects it, for
-    /// example for an archived thread.
-    // discord: developers/resources/channel.mdx, "Add Thread Member".
+    /// cannot send in the thread; otherwise when Discord rejects it.
+    // discord: developers/resources/channel.mdx, "Add Thread Member";
+    // developers/topics/threads.mdx, "Active & Archived Threads".
     fn add_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result>;
 
     /// Removes `user` from the thread. Needs the Manage Threads permission,
-    /// unless the bot created the private thread; the thread must not be
+    /// unless the bot created the private thread. An archived thread stays
     /// archived.
     ///
     /// # Errors
@@ -1069,25 +1071,24 @@ pub trait ChannelIdExt {
     fn remove_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result>;
 
     /// Makes the bot join the thread, so it receives the thread's member
-    /// events and shows in its member list. The thread must not be
-    /// archived. Joining a thread twice changes nothing.
+    /// events and shows in its member list. Joining a thread twice changes
+    /// nothing. An archived thread stays archived.
     ///
     /// Lower-level equivalent: [`Api::join_thread`](rda_http::client::Api::join_thread).
     ///
     /// # Errors
     ///
-    /// When Discord rejects it, for example for an archived thread or one
-    /// the bot cannot see.
+    /// When Discord rejects it, for example for a thread the bot cannot see.
     // discord: developers/resources/channel.mdx, "Join Thread".
     fn join_thread(self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
 
-    /// Makes the bot leave the thread. The thread must not be archived.
+    /// Makes the bot leave the thread. An archived thread stays archived.
     ///
     /// Lower-level equivalent: [`Api::leave_thread`](rda_http::client::Api::leave_thread).
     ///
     /// # Errors
     ///
-    /// When Discord rejects it, for example for an archived thread.
+    /// When Discord rejects it, for example for a thread the bot cannot see.
     // discord: developers/resources/channel.mdx, "Leave Thread".
     fn leave_thread(self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
 
@@ -1675,21 +1676,19 @@ impl ChannelIdExt for ChannelId {
 /// Methods on [`UserId`].
 pub trait UserIdExt {
     /// Sends the user a direct message, opening the DM channel first.
-    /// Fails when the user does not accept DMs from the bot (Discord's
-    /// error 50007, [`codes::CANNOT_SEND_TO_USER`]), which is common:
-    /// handle that error (see [`Error::discord_code`]) rather than relying
-    /// on DMs.
+    /// Fails when the user does not accept DMs from the bot or shares no
+    /// server with it, which is common: handle that error (see
+    /// [`Error::is_dm_closed`]) rather than relying on DMs.
     ///
     /// # Examples
     ///
     /// ```no_run
     /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
-    /// use rda::http::error::codes;
     /// use rda::prelude::*;
     ///
     /// let sent = ctx.user_id().send(&ctx, "Here is your invite code.").await;
     /// if let Err(error) = sent {
-    ///     if error.discord_code() != Some(codes::CANNOT_SEND_TO_USER) {
+    ///     if !error.is_dm_closed() {
     ///         return Err(error);
     ///     }
     ///     ctx.reply("Your DMs are closed; open them and try again.")
@@ -1698,8 +1697,6 @@ pub trait UserIdExt {
     /// }
     /// # Ok(()) }
     /// ```
-    ///
-    /// [`codes::CANNOT_SEND_TO_USER`]: rda_http::error::codes::CANNOT_SEND_TO_USER
     ///
     /// Sent through a context, the message passes the client's outgoing
     /// middleware first (as [`OutgoingKind::ChannelMessage`]), before the

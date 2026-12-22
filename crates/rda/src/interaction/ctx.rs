@@ -29,6 +29,7 @@ use std::fmt;
 use std::future::Future;
 use std::ops::Deref;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
@@ -272,6 +273,7 @@ impl Ctx {
         let invoker = Arc::new(Invoker {
             user: message.author.clone(),
             member,
+            cooldowns: std::sync::Mutex::default(),
         });
         Self {
             invoker,
@@ -1078,6 +1080,49 @@ impl Ctx {
         crate::event::wait_for(self.states(), filter)
     }
 
+    /// Waits for the next message the invoking user sends in this channel,
+    /// for a command that asks something in chat. `.await` gives the
+    /// message, or `None` when the time runs out (set it with
+    /// [`timeout`](crate::event::WaitFor::timeout)).
+    ///
+    /// The wait starts at the call, so call it before you ask. The client
+    /// needs the intent for messages (`GUILD_MESSAGES`, or
+    /// `DIRECT_MESSAGES` in DMs), and `MESSAGE_CONTENT` to read the text in
+    /// a server. To ask without that intent, open a
+    /// [modal](Self::show_modal).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Guess the number
+    /// #[command]
+    /// async fn guess(ctx: Ctx) -> Result {
+    ///     let answer = ctx.wait_for_message().timeout(secs(30));
+    ///     ctx.reply("I think of a number from 1 to 10. Which one?").await?;
+    ///     match answer.await? {
+    ///         Some(message) if message.content.trim() == "7" => {
+    ///             message.reply("Right!").await?;
+    ///         }
+    ///         Some(message) => {
+    ///             message.reply("No, it was 7.").await?;
+    ///         }
+    ///         None => {
+    ///             ctx.followup("Too slow!").await?;
+    ///         }
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    #[cfg(feature = "gateway")]
+    pub fn wait_for_message(&self) -> crate::event::WaitFor<crate::event::MessageCreate> {
+        let (user, channel) = (self.user_id(), self.channel_id());
+        self.wait_for(move |message: &crate::event::MessageCreate| {
+            message.author.id == user && message.channel_id == channel
+        })
+    }
+
     /// Collects every gateway event of type `E` that `filter` accepts
     /// until a limit is reached; see
     /// [`EventCtx::collect`](crate::event::EventCtx::collect).
@@ -1235,8 +1280,9 @@ impl Ctx {
     /// [`reply`](Self::reply) or a component's `update`. The View's
     /// actions see the same shared values as this handler.
     ///
-    /// The View closes after five minutes without clicks, and with the
-    /// process; a View whose render is never sent closes the same way.
+    /// The View closes after five minutes without clicks (or its own
+    /// [`timeout`](super::view::View::timeout)), and with the process; a
+    /// View whose render is never sent closes the same way.
     ///
     /// # Errors
     ///
@@ -1263,8 +1309,9 @@ impl Ctx {
         let (id, reply) =
             views.open_slot(view, Some(self.user_id()), Some(self.states().clone()))?;
         let sent = self.reply(reply).await;
-        if sent.is_err() {
-            views.close(id);
+        match &sent {
+            Ok(message) => views.sent(id, message),
+            Err(_) => views.close(id),
         }
         sent
     }
@@ -1290,31 +1337,153 @@ impl Ctx {
     /// [`ErrorKind::Cooldown`](crate::error::ErrorKind::Cooldown) when the
     /// allowance is used up.
     pub async fn check_cooldown(&self, cooldown: &super::cooldown::Cooldown) -> Result {
-        use super::cooldown::CooldownStore;
+        self.check_cooldown_for(cooldown, self.cooldown_key(cooldown))
+            .await
+    }
 
-        let key = cooldown.key(
-            self.user_id(),
-            self.maybe_guild_id(),
-            Some(self.channel_id()),
-        );
-        if cooldown.cooldown_store() == CooldownStore::Shared {
-            match self.states().get::<crate::store::Store>() {
-                Ok(store) => {
-                    let name = match cooldown.name() {
-                        Some(name) => name.to_owned(),
-                        None => self.cooldown_name(),
-                    };
-                    match cooldown.check_shared(&**store.kv(), &name, key).await {
-                        Ok(checked) => return checked.map_err(Error::cooldown),
-                        Err(error) => cooldown.fell_back(&error),
-                    }
-                }
-                Err(_) => cooldown.fell_back(&"the client has no store"),
+    /// [`check_cooldown`](Self::check_cooldown) against a key of your
+    /// choice instead of the one the cooldown's scope makes: another
+    /// user's, or [`CooldownKey::Custom`](super::cooldown::CooldownKey)
+    /// for a role, a category or anything else with a number.
+    ///
+    /// # Errors
+    ///
+    /// As for [`check_cooldown`](Self::check_cooldown).
+    pub async fn check_cooldown_for(
+        &self,
+        cooldown: &super::cooldown::Cooldown,
+        key: super::cooldown::CooldownKey,
+    ) -> Result {
+        if let Some((store, name)) = self.shared_cooldown(cooldown) {
+            match cooldown.check_shared(&**store.kv(), &name, key).await {
+                Ok(checked) => return checked.map_err(Error::cooldown),
+                Err(error) => cooldown.fell_back(&error),
             }
         }
         cooldown
             .check(key, self.http().clock().mono())
             .map_err(Error::cooldown)
+    }
+
+    /// How long this interaction's user has to wait before `cooldown`
+    /// allows another use; [`Duration::ZERO`] when it does now. Counts
+    /// nothing, so it can tell before anything is done.
+    ///
+    /// # Errors
+    ///
+    /// An error when a [shared](super::cooldown::Cooldown::shared)
+    /// cooldown cannot be read from the store.
+    pub async fn cooldown_left(&self, cooldown: &super::cooldown::Cooldown) -> Result<Duration> {
+        let key = self.cooldown_key(cooldown);
+        if let Some((store, name)) = self.shared_cooldown(cooldown) {
+            let left = cooldown.time_left_shared(&**store.kv(), &name, key).await;
+            return left.map_err(Error::from);
+        }
+        Ok(cooldown.time_left(key, self.http().clock().mono()))
+    }
+
+    /// Gives this interaction's user their whole allowance of `cooldown`
+    /// back, one checked with [`check_cooldown`](Self::check_cooldown).
+    /// For the cooldown a command declares, use
+    /// [`reset_cooldowns`](Self::reset_cooldowns).
+    ///
+    /// # Errors
+    ///
+    /// An error when a [shared](super::cooldown::Cooldown::shared)
+    /// cooldown cannot be reset in the store.
+    pub async fn reset_cooldown(&self, cooldown: &super::cooldown::Cooldown) -> Result {
+        let key = self.cooldown_key(cooldown);
+        cooldown.reset_key(key);
+        if let Some((store, name)) = self.shared_cooldown(cooldown) {
+            let reset = cooldown.reset_shared(&**store.kv(), &name, key).await;
+            reset.map_err(Error::from)?;
+        }
+        Ok(())
+    }
+
+    /// Resets the cooldowns this command declares (`cooldown = ..` on it
+    /// and on the group above it), so that the user may try again at once:
+    /// for a use that led to nothing, such as one with nothing to claim.
+    ///
+    /// The whole allowance comes back, also the uses before this one. The
+    /// key is that of the cooldown's scope: with `per_guild`, the whole
+    /// server may use the command again.
+    ///
+    /// # Errors
+    ///
+    /// As for [`reset_cooldown`](Self::reset_cooldown).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # async fn restock() -> Option<u32> { None }
+    /// use rda::prelude::*;
+    ///
+    /// /// Claims today's gift
+    /// #[command(cooldown = per_user(hours(24)))]
+    /// async fn gift(ctx: Ctx) -> Result {
+    ///     let Some(number) = restock().await else {
+    ///         ctx.reset_cooldowns().await?;
+    ///         ctx.reply("No gifts left, try again later.").ephemeral().await?;
+    ///         return Ok(());
+    ///     };
+    ///     ctx.reply(format!("You got gift {number}!")).await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub async fn reset_cooldowns(&self) -> Result {
+        let counted = self
+            .invoker
+            .cooldowns
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        for cooldown in counted {
+            self.reset_cooldown(&cooldown).await?;
+        }
+        Ok(())
+    }
+
+    /// Counts a use against a cooldown the command declares and remembers
+    /// it for [`reset_cooldowns`](Self::reset_cooldowns).
+    pub(crate) async fn count_use(&self, cooldown: &Arc<super::cooldown::Cooldown>) -> Result {
+        self.check_cooldown(cooldown).await?;
+        self.invoker
+            .cooldowns
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Arc::clone(cooldown));
+        Ok(())
+    }
+
+    /// What a use by this interaction counts against in `cooldown`.
+    fn cooldown_key(&self, cooldown: &super::cooldown::Cooldown) -> super::cooldown::CooldownKey {
+        cooldown.key(
+            self.user_id(),
+            self.maybe_guild_id(),
+            Some(self.channel_id()),
+        )
+    }
+
+    /// The store a shared cooldown is counted in and its name there;
+    /// `None` for one counted in this process, also because the client has
+    /// no store.
+    fn shared_cooldown(
+        &self,
+        cooldown: &super::cooldown::Cooldown,
+    ) -> Option<(State<crate::store::Store>, String)> {
+        if cooldown.cooldown_store() != super::cooldown::CooldownStore::Shared {
+            return None;
+        }
+        let Ok(store) = self.states().get::<crate::store::Store>() else {
+            cooldown.fell_back(&"the client has no store");
+            return None;
+        };
+        let name = match cooldown.name() {
+            Some(name) => name.to_owned(),
+            None => self.cooldown_name(),
+        };
+        Some((store, name))
     }
 
     /// Takes a slot in `limit` for this interaction's user, server and
@@ -1380,7 +1549,7 @@ impl Ctx {
                 cooldown
             }
         });
-        self.check_cooldown(&cooldown).await
+        self.count_use(&cooldown).await
     }
 
     /// The shared value of type `T`, provided with

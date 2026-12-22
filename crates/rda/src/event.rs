@@ -58,6 +58,7 @@ use rda_gateway::dispatch::{Envelope, Lifecycle, Payload};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::gateway::{DispatchEvent, EventKind, Intents};
+use rda_model::id::UserId;
 use std::time::Duration;
 
 use crate::error::{Error, Result};
@@ -1416,9 +1417,37 @@ pub struct EventCtx {
     states: States,
     shard: u32,
     outgoing: Chain<point::Outgoing>,
+    /// The bot's user ID, from `READY`.
+    bot: Option<UserId>,
 }
 
 impl EventCtx {
+    /// The bot's own user ID; `None` only before the first shard is ready.
+    pub fn bot_user_id(&self) -> Option<UserId> {
+        self.bot
+    }
+
+    /// Whether `message` mentions the bot: with its `@name`, or as a reply
+    /// to one of its messages that pings it. Mentions through a role,
+    /// `@everyone` or `@here` do not count.
+    ///
+    /// Discord fills in the text of a message that mentions the bot even
+    /// without the `MESSAGE_CONTENT` intent, so a bot can answer mentions
+    /// without that intent.
+    ///
+    /// ```ignore
+    /// .on(async |message: MessageCreate, ctx: EventCtx| {
+    ///     if ctx.is_mentioned(&message) && !message.author.is_bot() {
+    ///         message.reply("Try `/help`.").await?;
+    ///     }
+    ///     Ok(())
+    /// })
+    /// ```
+    // discord: developers/events/gateway.mdx, "Message Content Intent".
+    pub fn is_mentioned(&self, message: &rda_model::gateway::MessageCreate) -> bool {
+        self.bot.is_some_and(|bot| message.mentions_user(bot))
+    }
+
     /// The REST client, for Discord calls the context has no helper for.
     ///
     /// The client is the raw transport layer: it knows nothing of the
@@ -1883,6 +1912,7 @@ impl Dispatcher {
             states: self.states.clone(),
             shard: 0,
             outgoing: self.outgoing.clone(),
+            bot: UserId::new(self.bot_id.load(Ordering::Relaxed)),
         };
         let work: Vec<_> = self
             .handlers
@@ -1986,6 +2016,7 @@ impl EventHandler for Dispatcher {
                 states: self.states.clone(),
                 shard: envelope.shard,
                 outgoing: self.outgoing.clone(),
+                bot: UserId::new(self.bot_id.load(Ordering::Relaxed)),
             };
             let work: Vec<_> = self
                 .handlers
@@ -2007,6 +2038,7 @@ impl EventHandler for Dispatcher {
             states: self.states.clone(),
             shard: envelope.shard,
             outgoing: self.outgoing.clone(),
+            bot: UserId::new(self.bot_id.load(Ordering::Relaxed)),
         };
         let mut work: Vec<BoxFuture<'static, Result>> = Vec::new();
         if !self.is_own_message(dispatch) {
@@ -3110,6 +3142,7 @@ mod tests {
             states,
             shard: 0,
             outgoing: Chain::default(),
+            bot: None,
         };
         let (guild, user) = (GuildId::new(1).unwrap(), UserId::new(5).unwrap());
         let model = ctx.member_model::<MemberId>(guild, user).unwrap();
@@ -3139,6 +3172,7 @@ mod tests {
             states,
             shard: 0,
             outgoing: Chain::default(),
+            bot: None,
         };
         let guild = rda_model::id::GuildId::new(1).unwrap();
         let error = ctx(States::default())

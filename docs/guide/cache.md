@@ -26,7 +26,10 @@ fn rules_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
 ```
 
 `guild.members_with_role(role)` returns the cached members who have a role,
-and `guild.members()` all of them.
+`guild.members_who_can_view(channel, now)` those who can see a channel,
+and `guild.members()` all of them. `structure.channels_in(Some(category))`
+lists a category's channels in the order Discord shows them, and
+`channels_in(None)` those without one.
 
 Names change and are not unique, so keep IDs in configuration. Member
 lookups only see the members the cache keeps (see the policy below):

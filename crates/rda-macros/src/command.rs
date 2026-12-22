@@ -749,6 +749,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         });
     let scope = args.top.scope(&quote!(#krate::__private));
     let is_hidden = args.top.is_hidden();
+    let category = args.top.category();
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {
         let OptionParam {
@@ -831,6 +832,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             #scope
 
             #is_hidden
+
+            #category
 
             #autocomplete
 
@@ -1763,6 +1766,24 @@ mod tests {
         )
         .to_string();
         assert!(!plain.contains("fn scope"), "{plain}");
+    }
+
+    #[test]
+    fn the_category_key_overrides_category() {
+        let item = || {
+            quote!(
+                /** Bans someone */
+                async fn ban(ctx: Ctx) -> Result {
+                    Ok(())
+                }
+            )
+        };
+        let output = expand(quote!(category = "Moderation"), item()).to_string();
+        assert!(output.contains("fn category"), "{output}");
+        let plain = expand(quote!(), item()).to_string();
+        assert!(!plain.contains("fn category"), "{plain}");
+        let empty = expand(quote!(category = " "), item()).to_string();
+        assert!(empty.contains("a category cannot be empty"), "{empty}");
     }
 
     #[test]

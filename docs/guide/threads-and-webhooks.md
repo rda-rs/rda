@@ -120,8 +120,11 @@ webhook.delete(message.id).await?;
   message. `thread(id)` posts in a thread of the webhook's channel;
   in a forum or media channel `thread_name(..)` with `applied_tags(..)`
   starts a new post instead.
-- A bot that creates webhooks itself (`http.api().create_webhook(..)`,
-  which needs the Manage Webhooks permission) can share its connection
+- A bot with the Manage Webhooks permission creates webhooks with
+  `channel.create_webhook(&ctx, "Alerts")`, changes one with
+  `webhook_id.edit(&ctx).name("News").channel(other)` and removes it with
+  `webhook_id.delete(&ctx)`.
+- A bot that creates webhooks itself can share its connection
   pool and rate limiter with `WebhookHttp::with_http(&http, credentials)`,
   where `WebhookCredentials::new(webhook.id, token)` holds the ID and the
   token Discord returned. The bot token is still not sent with webhook

@@ -10,6 +10,7 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_http::api::UpdateGuildMemberRequest;
 use rda_http::client::Http;
+use rda_model::flags::MemberFlags;
 use rda_model::guild::GuildMember;
 use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 use rda_model::permissions::Permissions;
@@ -88,6 +89,7 @@ pub struct EditMember {
     channel: Option<Option<ChannelId>>,
     /// `Some(None)` ends the timeout.
     timeout: Option<Option<TimeoutEnd>>,
+    flags: Option<MemberFlags>,
     reason: Option<String>,
 }
 
@@ -104,6 +106,7 @@ impl EditMember {
             deaf: None,
             channel: None,
             timeout: None,
+            flags: None,
             reason: None,
         }
     }
@@ -193,6 +196,29 @@ impl EditMember {
         self
     }
 
+    /// Sets the member's flags. A bot can only change
+    /// [`MemberFlags::BYPASSES_VERIFICATION`], which lets the member write
+    /// before they meet the server's verification requirements; take the
+    /// other flags over from the member:
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, member: rda::model::guild::GuildMember) -> rda::Result {
+    /// use rda::model::flags::MemberFlags;
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .edit_member(&ctx, member.user.id)
+    ///     .flags(member.flag_set() | MemberFlags::BYPASSES_VERIFICATION)
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Guild Member Flags" (the
+    // "Editable" column).
+    pub fn flags(mut self, flags: MemberFlags) -> Self {
+        self.flags = Some(flags);
+        self
+    }
+
     /// The reason shown in the guild's audit log, up to 512 characters.
     pub fn reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
@@ -212,6 +238,7 @@ impl EditMember {
             deaf,
             channel,
             timeout,
+            flags,
             reason,
         } = self;
         if nick.is_none()
@@ -220,12 +247,18 @@ impl EditMember {
             && deaf.is_none()
             && channel.is_none()
             && timeout.is_none()
+            && flags.is_none()
         {
             return Err(Error::internal(
                 "a member edit has nothing to change; set a field before awaiting it",
             ));
         }
         let mut body = UpdateGuildMemberRequest::new();
+        if let Some(flags) = flags {
+            // Discord accepts any of several permissions for it, so the
+            // preflight leaves the check to Discord.
+            body = body.flags(flags.into());
+        }
 
         if let Some(nick) = &nick {
             body = match checked_nickname(nick.as_deref())? {

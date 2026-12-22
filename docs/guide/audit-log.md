@@ -34,6 +34,22 @@ It works with member removals (kicks), bans and unbans, member updates
 deletion. For anything else, build an `AuditQuery` with the guild, the
 target ID and the action types, and pass that instead.
 
+An entry's `changes` say what became of each field. `change(key)` finds
+one by the name Discord's documentation gives the field, `old_as` and
+`new_as` read its values as the type you name, and `roles_added()` and
+`roles_removed()` list the roles of a member update:
+
+```rust
+# let entry: rda::model::gateway::GuildAuditLogEntryCreate = any();
+if let Some(name) = entry.change("name") {
+    let (old, new) = (name.old_as::<String>(), name.new_as::<String>());
+    tracing::info!(?old, ?new, "renamed");
+}
+for role in entry.roles_added() {
+    tracing::info!(id = %role.id, name = %role.name, "role given");
+}
+```
+
 The client must receive audit log events: add `Intents::GUILD_MODERATION`
 (a ban handler adds it already). Without it, `audit_for` fails with an
 error that says so. To read older entries, page through the audit log

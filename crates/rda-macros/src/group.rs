@@ -160,6 +160,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         .required_permissions(&private)
         .unwrap_or_else(|| quote!(#private::RequiredPermissions::new()));
     let scope = top.scope(&private);
+    let category = top.category();
     // A hidden group hides every subcommand; otherwise the subcommand
     // named first on the path decides.
     let is_hidden = if top.hidden {
@@ -447,6 +448,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
 
             #is_hidden
+
+            #category
             #is_owners_only
             #prefix_methods
         }

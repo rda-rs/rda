@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rda::interaction::component::ComponentCtx;
-use rda::interaction::view::{Ui, View, Views};
+use rda::interaction::view::{Ui, View, ViewTimeout, Views};
 use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
@@ -123,6 +123,72 @@ async fn a_view_updates_its_message_checks_its_owner_and_expires() {
     worker.accept(click(&*clock, &custom_id, 42));
     RealClock::new().sleep(Duration::from_millis(10)).await;
     assert!(bodies(&discord)[3].contains("expired"));
+}
+
+/// A View with a timeout of its own that grays out its button.
+struct Brief(Arc<std::sync::Mutex<String>>);
+
+impl View for Brief {
+    type Action = String;
+
+    fn render(&self, ui: &mut Ui<Self>) {
+        *self.0.lock().unwrap() = ui.custom_id("go");
+        ui.content("Quick!");
+        ui.buttons([("Go", "go")]);
+    }
+
+    async fn on_action(&mut self, _: ComponentCtx, _: String) -> rda::Result {
+        Ok(())
+    }
+
+    fn timeout(&self) -> Option<Duration> {
+        Some(Duration::from_secs(10))
+    }
+
+    async fn on_timeout(&mut self, ctx: ViewTimeout) -> rda::Result {
+        assert!(ctx.message().is_some());
+        ctx.disable(self).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_view_with_its_own_timeout_grays_out_its_buttons() {
+    const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(&runtime, Arc::clone(&clock))
+        .unwrap();
+    let views = Views::new(Arc::clone(&clock), tracker.clone(), Duration::from_secs(60));
+    let mut config = WorkerConfig::default();
+    config.views = Some(views.clone());
+    config.auto_defer = false;
+    let worker = InteractionWorker::new(
+        http,
+        |_: IncomingInteraction| Box::pin(async {}) as BoxFuture<'static, ()>,
+        Arc::clone(&clock),
+        tracker,
+        config,
+    );
+    let seen = Arc::new(std::sync::Mutex::new(String::new()));
+    let _first = views.open(Brief(Arc::clone(&seen)), None).unwrap();
+    let custom_id = seen.lock().unwrap().clone();
+    worker.accept(click(&*clock, &custom_id, 42));
+    RealClock::new().sleep(Duration::from_secs(9)).await;
+    assert_eq!(views.len(), 1);
+    assert!(discord.calls_to(Method::Patch, ORIGINAL).is_empty());
+    RealClock::new().sleep(Duration::from_secs(3)).await;
+    assert!(views.is_empty());
+    let edits = discord.calls_to(Method::Patch, ORIGINAL);
+    let body = String::from_utf8(edits[0].body.to_vec()).unwrap();
+    assert!(
+        body.contains(r#""disabled":true"#) && body.contains("Quick!"),
+        "{body}"
+    );
 }
 
 #[tokio::test(start_paused = true)]

@@ -64,6 +64,7 @@ pub struct CommandBuilder {
     completers: Vec<Completion>,
     scope: Scope,
     hidden: bool,
+    category: Option<String>,
 }
 
 impl fmt::Debug for CommandBuilder {
@@ -123,7 +124,7 @@ impl Guards {
             check(ctx.clone()).await?;
         }
         if let Some(cooldown) = &self.cooldown {
-            ctx.check_cooldown(cooldown).await?;
+            ctx.count_use(cooldown).await?;
         }
         match &self.concurrency {
             Some(limit) => Ok(Some(ctx.acquire(limit).await?)),
@@ -169,6 +170,7 @@ impl CommandBuilder {
             completers: Vec::new(),
             scope: Scope::new(),
             hidden: false,
+            category: None,
         }
     }
 
@@ -271,6 +273,13 @@ impl CommandBuilder {
     /// marks admin commands.
     pub fn owners_only_if(mut self, condition: bool) -> Self {
         self.permissions = self.permissions.owners_only_if(condition);
+        self
+    }
+
+    /// Shows the command under the heading `category` in help listings (the
+    /// `category` key); see [`Command::category`].
+    pub fn category(mut self, category: impl Into<String>) -> Self {
+        self.category = Some(category.into());
         self
     }
 
@@ -425,6 +434,7 @@ impl CommandBuilder {
             handler: Arc::new(Erase(Arc::new(handler), std::marker::PhantomData)),
             scope: self.scope,
             hidden: self.hidden,
+            category: self.category,
         }
     }
 }
@@ -441,6 +451,7 @@ pub struct BuiltCommand {
     handler: Arc<dyn Run>,
     scope: Scope,
     hidden: bool,
+    category: Option<String>,
 }
 
 impl fmt::Debug for BuiltCommand {
@@ -515,6 +526,10 @@ impl Command for BuiltCommand {
 
     fn is_hidden(&self) -> bool {
         self.hidden
+    }
+
+    fn category(&self) -> Option<String> {
+        self.category.clone()
     }
 }
 
@@ -685,6 +700,7 @@ pub struct GroupBuilder {
     children: Vec<(String, Arc<dyn Command>)>,
     scope: Scope,
     hidden: bool,
+    category: Option<String>,
 }
 
 impl fmt::Debug for GroupBuilder {
@@ -715,6 +731,7 @@ impl GroupBuilder {
             children: Vec::new(),
             scope: Scope::new(),
             hidden: false,
+            category: None,
         }
     }
 
@@ -827,6 +844,13 @@ impl GroupBuilder {
         self
     }
 
+    /// Shows the group under the heading `category` in help listings (the
+    /// `category` key); see [`Command::category`].
+    pub fn category(mut self, category: impl Into<String>) -> Self {
+        self.category = Some(category.into());
+        self
+    }
+
     /// Leaves the group and all of its subcommands out of help listings
     /// such as the built-in [`help`](crate::builtins::help) (the `hidden`
     /// key on a group). The group is still registered and works as
@@ -893,6 +917,7 @@ impl GroupBuilder {
             children: Arc::new(self.children),
             scope: self.scope,
             hidden: self.hidden,
+            category: self.category,
         }
     }
 }
@@ -907,6 +932,7 @@ pub struct BuiltGroup {
     children: Arc<Vec<(String, Arc<dyn Command>)>>,
     scope: Scope,
     hidden: bool,
+    category: Option<String>,
 }
 
 impl fmt::Debug for BuiltGroup {
@@ -1036,6 +1062,10 @@ impl Command for BuiltGroup {
 
     fn is_hidden(&self) -> bool {
         self.hidden
+    }
+
+    fn category(&self) -> Option<String> {
+        self.category.clone()
     }
 
     fn is_hidden_at(&self, path: &[&str]) -> bool {

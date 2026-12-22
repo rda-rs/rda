@@ -8,6 +8,8 @@
 //! - `impl View`, with `render` moved into it, a dispatch that extracts
 //!   each action's extra parameters and calls the method, and the table
 //!   that maps a method item (`Self::inc`) to its variant by `TypeId`;
+//! - with `timeout = ..`, `disable_on_timeout` or an `#[on_timeout]` method,
+//!   the matching functions of `impl View`;
 //! - with `persistent`, `impl PersistentView`, with `ttl` moved into it.
 //!
 //! `#[derive(ViewAction)]` makes the same custom ID text for a fieldless
@@ -17,8 +19,8 @@ use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
 use syn::spanned::Spanned;
 use syn::{
-    Attribute, Data, DeriveInput, Fields, FnArg, Ident, ImplItem, ImplItemFn, ItemImpl, LitInt,
-    LitStr, Path, ReceiverKind, Type,
+    Attribute, Data, DeriveInput, Expr, Fields, FnArg, Ident, ImplItem, ImplItemFn, ItemImpl,
+    LitInt, LitStr, Path, ReceiverKind, Type,
 };
 
 use crate::choice::snake_case;
@@ -31,6 +33,10 @@ struct Args {
     version: Option<LitInt>,
     state_in_kv: bool,
     remove_on_expiry: bool,
+    /// `timeout = <Duration>`: how long the View stays open without clicks.
+    timeout: Option<Expr>,
+    /// `disable_on_timeout`: gray out the components when it closes.
+    disable_on_timeout: Option<Span>,
     krate: Path,
 }
 
@@ -41,6 +47,8 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
         version: None,
         state_in_kv: false,
         remove_on_expiry: false,
+        timeout: None,
+        disable_on_timeout: None,
         krate: syn::parse_quote!(::rda),
     };
     let parser = syn::meta::parser(|meta| {
@@ -54,12 +62,16 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
             args.state_in_kv = true;
         } else if meta.path.is_ident("remove_on_expiry") {
             args.remove_on_expiry = true;
+        } else if meta.path.is_ident("timeout") {
+            args.timeout = Some(meta.value()?.parse()?);
+        } else if meta.path.is_ident("disable_on_timeout") {
+            args.disable_on_timeout = Some(meta.path.span());
         } else if meta.path.is_ident("crate") {
             args.krate = meta.value()?.parse()?;
         } else {
             return Err(meta.error(
-                "unknown `#[view]` key; expected persistent, name, version, state_in_kv, \
-                 remove_on_expiry or crate",
+                "unknown `#[view]` key; expected timeout, disable_on_timeout, persistent, name, \
+                 version, state_in_kv, remove_on_expiry or crate",
             ));
         }
         Ok(())
@@ -67,7 +79,16 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
     if let Err(error) = syn::parse::Parser::parse2(parser, attr) {
         errors.push(error);
     }
-    if !args.persistent {
+    if args.persistent {
+        let span = args.timeout.as_ref().map(Spanned::span);
+        if let Some(span) = span.or(args.disable_on_timeout) {
+            errors.at(
+                span,
+                "a persistent View has no timeout; give it a `fn ttl(&self) -> Duration` and \
+                 `remove_on_expiry`",
+            );
+        }
+    } else {
         let only_persistent = [
             (args.name.as_ref().map(Spanned::span), "name"),
             (args.version.as_ref().map(Spanned::span), "version"),
@@ -166,6 +187,27 @@ fn read_action(method: &mut ImplItemFn, errors: &mut Errors) -> Option<Action> {
     })
 }
 
+/// Whether `method` is the `#[on_timeout]` one; removes the attribute.
+fn take_on_timeout(method: &mut ImplItemFn, errors: &mut Errors) -> bool {
+    let is_attr = |attr: &Attribute| attr.path().is_ident("on_timeout");
+    let Some(attr) = method.attrs.iter().find(|attr| is_attr(attr)) else {
+        return false;
+    };
+    let sig = &method.sig;
+    if !matches!(attr.meta, syn::Meta::Path(_)) {
+        errors.at(attr.span(), "`#[on_timeout]` takes no arguments");
+    }
+    let takes_self = matches!(sig.inputs.first(), Some(FnArg::Receiver(_)));
+    if sig.asyncness.is_none() || !takes_self || sig.inputs.len() != 2 {
+        errors.at(
+            sig.span(),
+            "`#[on_timeout]` goes on an `async fn(&mut self, ctx: ViewTimeout) -> Result`",
+        );
+    }
+    method.attrs.retain(|attr| !is_attr(attr));
+    true
+}
+
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut errors = Errors::default();
     let args = parse_args(attr, &mut errors);
@@ -211,6 +253,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut actions = Vec::new();
     let mut render = None;
     let mut ttl = None;
+    let mut on_timeout: Option<Ident> = None;
     let mut kept = Vec::new();
     for item in std::mem::take(&mut block.items) {
         let ImplItem::Fn(mut method) = item else {
@@ -221,6 +264,22 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             render = Some(method);
         } else if method.sig.ident == "ttl" && args.persistent {
             ttl = Some(method);
+        } else if take_on_timeout(&mut method, &mut errors) {
+            if args.persistent {
+                errors.at(
+                    method.sig.ident.span(),
+                    "a persistent View has no timeout; use `fn ttl(&self)` and `remove_on_expiry`",
+                );
+            }
+            if on_timeout.is_some() || args.disable_on_timeout.is_some() {
+                errors.at(
+                    method.sig.ident.span(),
+                    "a View has one `#[on_timeout]` method; without `disable_on_timeout`, call \
+                     `ctx.disable(self).await` in it",
+                );
+            }
+            on_timeout = Some(method.sig.ident.clone());
+            kept.push(ImplItem::Fn(method));
         } else {
             if let Some(action) = read_action(&mut method, &mut errors) {
                 actions.push(action);
@@ -352,6 +411,27 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
     });
 
+    let timeout = args.timeout.as_ref().map(|timeout| {
+        quote! {
+            fn timeout(&self) -> ::core::option::Option<::core::time::Duration> {
+                ::core::option::Option::Some(#timeout)
+            }
+        }
+    });
+    let closed = match &on_timeout {
+        Some(method) => Some(quote!(<#self_ty>::#method(self, __ctx).await)),
+        None => args
+            .disable_on_timeout
+            .map(|_| quote!(__ctx.disable(self).await)),
+    };
+    let on_timeout = closed.map(|closed| {
+        quote! {
+            async fn on_timeout(&mut self, __ctx: #private::ViewTimeout) -> #private::Result {
+                #closed
+            }
+        }
+    });
+
     quote! {
         #[doc = #enum_doc]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -384,6 +464,10 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 #(#table)*
                 ::core::option::Option::None
             }
+
+            #timeout
+
+            #on_timeout
         }
 
         #persistent
@@ -562,6 +646,38 @@ mod tests {
         assert!(output.contains("needs `#[view(persistent)]`"), "{output}");
         assert!(output.contains("must be an `async fn`"), "{output}");
         assert!(output.contains("`&mut self` first"), "{output}");
+    }
+
+    #[test]
+    fn timeouts_go_into_the_view_impl() {
+        let view = |attr: TokenStream, hook: TokenStream| {
+            let output = expand(
+                attr,
+                quote! {
+                    impl Counter {
+                        fn render(&self, ui: &mut Ui<Self>) {}
+                        #[action]
+                        async fn inc(&mut self, ctx: ComponentCtx) -> Result { Ok(()) }
+                        #hook
+                    }
+                },
+            );
+            output.to_string()
+        };
+        let hook = quote! {
+            #[on_timeout]
+            async fn closed(&mut self, ctx: ViewTimeout) -> Result { Ok(()) }
+        };
+        let output = view(quote!(timeout = mins(2), disable_on_timeout), quote!());
+        assert!(output.contains("Some (mins (2))"), "{output}");
+        assert!(output.contains("__ctx . disable (self)"), "{output}");
+        let output = view(quote!(), hook.clone());
+        assert!(output.contains(":: closed (self , __ctx)"), "{output}");
+        assert!(!output.contains("# [on_timeout]"), "{output}");
+        let output = view(quote!(disable_on_timeout), hook.clone());
+        assert!(output.contains("one `#[on_timeout]` method"), "{output}");
+        let output = view(quote!(persistent, timeout = mins(2)), hook);
+        assert!(output.contains("has no timeout"), "{output}");
     }
 
     #[test]

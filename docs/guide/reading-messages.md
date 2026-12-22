@@ -56,6 +56,10 @@ per request while you read it; bound it with `limit`, `before` and
 `after`, or walk it with `oldest_first`. Reading history needs the View
 Channel and Read Message History permissions.
 
+In a message handler, `ctx.is_mentioned(&message)` tells whether the
+message names the bot, which works without the Message Content intent
+(Discord sends the text of such messages anyway).
+
 Some messages are notices of Discord itself, such as "Nelly pinned a
 message.", and arrive without a text. `message.system_text()` says in
 English what they mean, for logs and exports; it is `None` for messages

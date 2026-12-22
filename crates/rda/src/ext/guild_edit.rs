@@ -6,7 +6,10 @@ use std::future::IntoFuture;
 use rda_base::rt::BoxFuture;
 use rda_http::api::GuildPatchRequestPartial;
 use rda_http::client::Http;
-use rda_model::guild::{AfkTimeout, Guild, GuildExplicitContentFilterType, VerificationLevel};
+use rda_model::flags::SystemChannelFlags;
+use rda_model::guild::{
+    AfkTimeout, Guild, GuildExplicitContentFilterType, GuildFeature, VerificationLevel,
+};
 use rda_model::id::{ChannelId, GuildId};
 use rda_model::permissions::Permissions;
 use rda_model::user::{Locale, UserNotificationSettings};
@@ -19,9 +22,7 @@ use crate::error::{Error, Result};
 /// [`GuildIdExt::edit`](super::GuildIdExt::edit); await it for the guild as
 /// it is afterwards. Only what is set changes.
 ///
-/// For the settings that are not here (the guild's features, the kinds of
-/// system messages and the discovery image), use
-/// [`Api::update_guild`](rda_http::client::Api::update_guild).
+/// Low-level equivalent: [`Api::update_guild`](rda_http::client::Api::update_guild).
 #[must_use = "nothing changes until it is awaited"]
 pub struct EditGuild {
     http: Http,
@@ -33,6 +34,7 @@ pub struct EditGuild {
     icon: Option<Vec<u8>>,
     banner: Option<Vec<u8>>,
     splash: Option<Vec<u8>>,
+    discovery_splash: Option<Vec<u8>>,
     reason: Option<String>,
 }
 
@@ -47,6 +49,7 @@ impl EditGuild {
             icon: None,
             banner: None,
             splash: None,
+            discovery_splash: None,
             reason: None,
         }
     }
@@ -112,6 +115,48 @@ impl EditGuild {
         self
     }
 
+    /// Sets the guild's image in Server Discovery: a 16:9 PNG or JPEG.
+    /// Needs the `DISCOVERABLE` feature.
+    pub fn discovery_splash(mut self, image: impl Into<Vec<u8>>) -> Self {
+        self.discovery_splash = Some(image.into());
+        self
+    }
+
+    /// Removes the image in Server Discovery.
+    pub fn clear_discovery_splash(mut self) -> Self {
+        self.discovery_splash = None;
+        self.body = self.body.clear_discovery_splash();
+        self
+    }
+
+    /// Replaces the guild's features. Only a few can be turned on and off,
+    /// [`GuildFeature::Community`], [`GuildFeature::Discoverable`],
+    /// [`GuildFeature::InvitesDisabled`] and
+    /// [`GuildFeature::RaidAlertsDisabled`]; the first two need the
+    /// Administrator permission.
+    ///
+    /// The list is the whole set, so start from the guild's current
+    /// [`features`](Guild::features) and add or remove one:
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, guild: rda::model::guild::Guild) -> rda::Result {
+    /// use rda::model::guild::GuildFeature;
+    /// use rda::prelude::*;
+    ///
+    /// let mut features = guild.features.clone();
+    /// features.push(GuildFeature::InvitesDisabled);
+    /// guild.id.edit(&ctx).features(features).reason("Raid").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Mutable Guild Features".
+    pub fn features(mut self, features: impl IntoIterator<Item = GuildFeature>) -> Self {
+        let features = features
+            .into_iter()
+            .map(|feature| Some(feature.value().into()));
+        self.body = self.body.features(features);
+        self
+    }
+
     /// Chooses the voice channel idle members are moved to after
     /// [`afk_timeout`](Self::afk_timeout).
     pub fn afk_channel(mut self, channel: ChannelId) -> Self {
@@ -129,6 +174,27 @@ impl EditGuild {
     /// member joins and boosts.
     pub fn system_channel(mut self, channel: ChannelId) -> Self {
         self.body = self.body.system_channel_id(channel);
+        self
+    }
+
+    /// Chooses which of Discord's own messages the
+    /// [`system_channel`](Self::system_channel) does *not* get: each flag
+    /// turns one kind off, and an empty set turns all of them on.
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::model::flags::SystemChannelFlags;
+    /// use rda::prelude::*;
+    ///
+    /// // No tips; joins and boosts are still announced.
+    /// ctx.guild_id()?
+    ///     .edit(&ctx)
+    ///     .system_channel_flags(SystemChannelFlags::SUPPRESS_GUILD_REMINDER_NOTIFICATIONS)
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn system_channel_flags(mut self, off: SystemChannelFlags) -> Self {
+        self.body = self.body.system_channel_flags(off.into());
         self
     }
 
@@ -219,6 +285,10 @@ impl fmt::Debug for EditGuild {
             .field("icon", &self.icon.as_ref().map(Vec::len))
             .field("banner", &self.banner.as_ref().map(Vec::len))
             .field("splash", &self.splash.as_ref().map(Vec::len))
+            .field(
+                "discovery_splash",
+                &self.discovery_splash.as_ref().map(Vec::len),
+            )
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -258,6 +328,9 @@ impl IntoFuture for EditGuild {
             }
             if let Some(image) = self.splash {
                 body = body.splash(data_uri(&image, NO_LIMIT, "invite background")?);
+            }
+            if let Some(image) = self.discovery_splash {
+                body = body.discovery_splash(data_uri(&image, NO_LIMIT, "discovery image")?);
             }
             self.gate.guild(self.guild, Permissions::MANAGE_GUILD)?;
             let mut request = self.http.api().update_guild(self.guild, body);

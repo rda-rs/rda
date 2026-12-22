@@ -267,7 +267,8 @@ pub mod prelude {
     #[cfg(feature = "gateway")]
     pub use crate::event::*;
     pub use crate::ext::{
-        AsHttp as _, AttachmentExt, ChannelIdExt, GuildIdExt, MessageExt, PermissionsExt, UserIdExt,
+        AsHttp as _, AttachmentExt, ChannelIdExt, GuildIdExt, MessageExt, PermissionsExt,
+        UserIdExt, WebhookIdExt,
     };
     #[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
     pub use crate::flow::Flow;
@@ -285,7 +286,7 @@ pub mod prelude {
     pub use crate::interaction::prompt::Paginator;
     pub use crate::interaction::resolved::{Member, Mentionable, ResolvedChannel};
     pub use crate::interaction::router::ErrorCtx;
-    pub use crate::interaction::view::{Ui, View, ViewAction};
+    pub use crate::interaction::view::{Ui, View, ViewAction, ViewTimeout};
     // The derive; the trait of the same name comes from `interaction::view`.
     pub use crate::ViewAction;
     #[cfg(any(
@@ -503,7 +504,8 @@ pub use rda_base::metrics;
 /// [`builtins::help`]; the command is still
 /// registered and works, see
 /// [`Command::is_hidden`](crate::interaction::command::Command::is_hidden)),
-/// `cooldown = per_user(secs(5))` (also `per_member`,
+/// `category = "Moderation"` (the heading help listings show the command
+/// under; for a group, all its subcommands), `cooldown = per_user(secs(5))` (also `per_member`,
 /// `per_channel`, `per_guild`, `global`, and `.uses(3)` for 3 uses per
 /// period; see [`Cooldown`](crate::interaction::cooldown::Cooldown); on a
 /// group one count covers all its subcommands), `concurrency =
@@ -813,7 +815,13 @@ pub use rda_macros::component;
 /// while rendering; a method without `#[action]` makes the render fail
 /// with an internal error that names it.
 ///
-/// Keys: `persistent` also implements
+/// Keys: `timeout = mins(2)` closes the View after two minutes without
+/// clicks instead of five, and `disable_on_timeout` then grays out its
+/// buttons and selects; for anything else at that moment, mark an
+/// `async fn(&mut self, ctx: ViewTimeout) -> Result` of the block with
+/// `#[on_timeout]` (see
+/// [`View::on_timeout`](crate::interaction::view::View::on_timeout)).
+/// `persistent` also implements
 /// `interaction::persistent::PersistentView`
 /// (feature `gateway`; the type must implement serde's
 /// `Serialize` and `Deserialize`), with `name = ".."` (default: the type
@@ -1026,7 +1034,9 @@ pub use rda_macros::job;
 /// `scope = cluster` (once per occurrence across processes, see
 /// [cluster tasks](crate::tasks#cluster-tasks)) with `misfire = coalesce`,
 /// `skip` or `fire_all(max)` (see [`TaskOptions`](crate::tasks::TaskOptions));
-/// `count = n` (stop after `n` runs in this process); `before = path` and
+/// `count = n` (stop after `n` runs in this process); `retry(times, delay)`
+/// (repeat a failed run, see
+/// [`TaskOptions::retry`](crate::tasks::TaskOptions::retry)); `before = path` and
 /// `after = path`, each an `async fn(TaskCtx) -> Result` run once before
 /// the first run and after the last one (see
 /// [`TaskOptions::before`](crate::tasks::TaskOptions::before));
@@ -1397,7 +1407,7 @@ pub mod __private {
     };
     pub use crate::interaction::resolved::sealed::FileTypesImpl;
     pub use crate::interaction::scope::Scope;
-    pub use crate::interaction::view::{View, ViewAction};
+    pub use crate::interaction::view::{View, ViewAction, ViewTimeout};
     #[cfg(any(
         all(feature = "gateway", not(target_arch = "wasm32")),
         all(feature = "worker-09", target_arch = "wasm32")

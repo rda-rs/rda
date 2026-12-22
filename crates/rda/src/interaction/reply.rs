@@ -466,6 +466,21 @@ impl ReplyHandle {
         Self::new(Origin::Prefix(ctx), target, false, Some(message))
     }
 
+    /// A handle to the same message that does not keep the handler's
+    /// context (and with it the client's shared values) alive, where it can
+    /// do without.
+    pub(crate) fn detached(&self) -> Self {
+        match &self.inner.origin {
+            Origin::Interaction(responder) => Self::new(
+                Origin::Interaction(responder.clone()),
+                self.inner.target,
+                self.inner.ephemeral,
+                self.cached_message(),
+            ),
+            Origin::Prefix(_) => self.clone(),
+        }
+    }
+
     fn new(origin: Origin, target: Target, ephemeral: bool, message: Option<Message>) -> Self {
         let context = OnceLock::new();
         if let Origin::Prefix(ctx) = &origin {

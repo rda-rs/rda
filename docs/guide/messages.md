@@ -69,15 +69,13 @@ user.send(&ctx, Reply::new().content("Your report was received.")).await?;
 ```
 
 Direct messages often fail: the user may not share a server with the bot
-or may have closed their DMs. Handle Discord's error 50007 instead of
-relying on them:
+or may have closed their DMs. Handle that error instead of relying on
+them:
 
 ```rust
-use rda::http::error::codes;
 # async fn handler(ctx: Ctx) -> Result {
-
 if let Err(error) = ctx.user_id().send(&ctx, "Here is your invite code.").await {
-    if error.discord_code() != Some(codes::CANNOT_SEND_TO_USER) {
+    if !error.is_dm_closed() {
         return Err(error);
     }
     ctx.reply("Your DMs are closed; open them and try again.").ephemeral().await?;

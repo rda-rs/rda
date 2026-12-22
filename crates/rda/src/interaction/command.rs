@@ -632,6 +632,17 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
         false
     }
 
+    /// The heading under which help listings such as the built-in
+    /// [`help`](crate::builtins::help) show the command and, for a group,
+    /// all its subcommands (the `category` key of `#[command]` and
+    /// `#[group]`, or the builders' `category`). Discord knows nothing of
+    /// it. The category of a subcommand is not used: its group's is.
+    ///
+    /// Default: `None`, listed before every heading.
+    fn category(&self) -> Option<String> {
+        None
+    }
+
     /// Whether the subcommand at `path` below this command is hidden from
     /// help listings: `[]` is the command itself, `["add"]` its
     /// subcommand `add`, `["admin", "purge"]` the subcommand `purge` of

@@ -8,7 +8,7 @@ use rda_model::command::{CommandOption, CommandSpec};
 
 use super::{
     Entry, HELP_ALIASES, HELP_EMPTY_PREFIX, HELP_OPTIONS, HELP_PAGE, HELP_REQUIRED, HELP_TITLE,
-    HELP_UNKNOWN, HELP_USAGE, entries, paginate, remove_unlisted, text, translator,
+    HELP_UNKNOWN, HELP_USAGE, by_category, entries, paginate, remove_unlisted, text, translator,
 };
 use crate::error::{Error, Result};
 use crate::interaction::IncomingInteraction;
@@ -170,7 +170,7 @@ fn help_embed(ctx: &Ctx) -> Embed {
         let empty = translator.show_key(HELP_EMPTY_PREFIX, "This bot has no prefix commands.");
         return Embed::new().title(title).description(empty);
     }
-    let pages = paginate(all.iter().map(|entry| {
+    let pages = paginate(by_category(all, &listed, |entry| {
         if entry.description.is_empty() {
             format!("`{trigger}{}`", entry.path)
         } else {

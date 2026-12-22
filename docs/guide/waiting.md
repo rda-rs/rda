@@ -3,22 +3,16 @@
 A handler can also stop and wait: for the next message of a user, for a
 few reactions, or for a stream of events.
 
-## Waiting for an event
+## Waiting for an answer
 
-Inside a command or event handler, `wait_for` waits for the first event
-that matches a filter, for at most the time you set. `.await` gives
+`wait_for_message` waits for the next message the user of a command
+sends in its channel, for at most the time you set. `.await` gives
 `None` when the time runs out:
 
 ```rust
 # let ctx: Ctx = any();
-let user = ctx.user_id();
-let channel = ctx.channel_id();
 // Start waiting before asking, so a quick answer is not missed.
-let answer = ctx
-    .wait_for(move |message: &MessageCreate| {
-        message.author.id == user && message.channel_id == channel
-    })
-    .timeout(secs(30));
+let answer = ctx.wait_for_message().timeout(secs(30));
 ctx.reply("I am thinking of a number from 1 to 10. Type it!").await?;
 let Some(message) = answer.await? else {
     ctx.followup("Too slow!").await?;
@@ -27,9 +21,26 @@ let Some(message) = answer.await? else {
 message.reply(format!("You said {}.", message.content)).await?;
 ```
 
-The wait starts when `wait_for` is called, not at `.await`: create it
-before you prompt the user. Waits see events before handlers do. Reading
-another user's message text needs the Message Content intent. A wait for
+Reading another user's message text needs the Message Content intent.
+
+## Waiting for an event
+
+`wait_for` does the same for any event and any filter, in commands and
+event handlers:
+
+```rust
+# let (ctx, invited): (Ctx, UserId) = any();
+let joined = ctx
+    .wait_for(move |member: &GuildMemberAdd| member.user.id == invited)
+    .timeout(mins(5));
+ctx.reply("Send them the invite now.").await?;
+if joined.await?.is_some() {
+    ctx.followup("They are here!").await?;
+}
+```
+
+A wait starts at the call, not at `.await`: create it before you prompt
+the user. Waits see events before handlers do. A wait for
 an event the client's intents never deliver fails at once with an error
 naming the intent to add (`listen::<E>()` on the builder adds it).
 

@@ -93,6 +93,11 @@ pub enum CooldownKey {
     Channel(ChannelId),
     /// One server.
     Guild(GuildId),
+    /// Anything else with a number of its own, such as a role or a
+    /// category. No [`CooldownScope`] makes it: pass it to
+    /// [`Ctx::check_cooldown_for`](super::ctx::Ctx::check_cooldown_for) or
+    /// [`Cooldown::check`].
+    Custom(u64),
 }
 
 /// A limit of `uses` uses per `period` for each key. See the
@@ -249,8 +254,7 @@ impl Cooldown {
     /// The time left when `key` has used up its allowance.
     pub fn check(&self, key: CooldownKey, now: Mono) -> Result<(), Duration> {
         let interval = self.period / self.uses.get();
-        // How far ahead of `now` the next arrival may be: the burst.
-        let tolerance = self.period.saturating_sub(interval);
+        let tolerance = self.tolerance();
         let mut keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
         if now.saturating_duration_since(keys.last_sweep) >= SWEEP_EVERY {
             // A key whose arrival time has passed has its whole allowance
@@ -289,7 +293,7 @@ impl Cooldown {
     ) -> Result<Result<(), Duration>, StoreError> {
         const ATTEMPTS: usize = 8;
         let interval = self.period / self.uses.get();
-        let tolerance = self.period.saturating_sub(interval);
+        let tolerance = self.tolerance();
         let entry_key = store_key(name, key);
         for _ in 0..ATTEMPTS {
             // The entry's expiry is the key's theoretical arrival time.
@@ -330,7 +334,72 @@ impl Cooldown {
         }
     }
 
-    /// Forgets every use: all keys get their whole allowance back.
+    /// How long until `key` may be used again at `now`;
+    /// [`Duration::ZERO`] when it may be used right away. Counts nothing.
+    pub fn time_left(&self, key: CooldownKey, now: Mono) -> Duration {
+        let keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
+        let ahead = keys.arrivals.get(&key).map_or(Duration::ZERO, |arrival| {
+            arrival.saturating_duration_since(now)
+        });
+        ahead.saturating_sub(self.tolerance())
+    }
+
+    /// [`time_left`](Self::time_left) for uses counted in the store `kv`
+    /// under `name`, as by [`check_shared`](Self::check_shared).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the store fails.
+    pub async fn time_left_shared(
+        &self,
+        kv: &dyn Kv,
+        name: &str,
+        key: CooldownKey,
+    ) -> Result<Duration, StoreError> {
+        let Some(entry) = kv.get(&store_key(name, key)).await? else {
+            return Ok(Duration::ZERO);
+        };
+        let now = kv.now().await?;
+        let ahead = entry
+            .expires_at
+            .and_then(|at| at.checked_duration_since(now))
+            .unwrap_or_default();
+        Ok(ahead.saturating_sub(self.tolerance()))
+    }
+
+    /// How far ahead of now the next arrival may be: the burst.
+    fn tolerance(&self) -> Duration {
+        self.period.saturating_sub(self.period / self.uses.get())
+    }
+
+    /// Forgets the uses of `key` counted in this process: it gets its
+    /// whole allowance back.
+    pub fn reset_key(&self, key: CooldownKey) {
+        self.keys
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .arrivals
+            .remove(&key);
+    }
+
+    /// Forgets the uses of `key` counted in the store `kv` under `name`,
+    /// as by [`check_shared`](Self::check_shared).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the store fails; the uses still count then.
+    pub async fn reset_shared(
+        &self,
+        kv: &dyn Kv,
+        name: &str,
+        key: CooldownKey,
+    ) -> Result<(), StoreError> {
+        kv.delete(&store_key(name, key), Expect::Any).await?;
+        Ok(())
+    }
+
+    /// Forgets every use counted in this process: all keys get their whole
+    /// allowance back.
     pub fn reset(&self) {
         self.keys
             .lock()
@@ -360,6 +429,7 @@ fn store_key(name: &str, key: CooldownKey) -> String {
         CooldownKey::Member(guild, user) => format!("rda:cooldown:{name}:m:{guild}:{user}"),
         CooldownKey::Channel(channel) => format!("rda:cooldown:{name}:c:{channel}"),
         CooldownKey::Guild(guild) => format!("rda:cooldown:{name}:g:{guild}"),
+        CooldownKey::Custom(id) => format!("rda:cooldown:{name}:x:{id}"),
     }
 }
 
@@ -416,6 +486,21 @@ mod tests {
     }
 
     #[test]
+    fn one_key_can_be_asked_about_and_reset() {
+        let cooldown = Cooldown::per_user(Duration::from_secs(10)).uses(2);
+        let (key, other) = (CooldownKey::Custom(1), CooldownKey::Custom(2));
+        for key in [key, key, other, other] {
+            assert_eq!(cooldown.time_left(key, at(100)), Duration::ZERO);
+            assert_eq!(cooldown.check(key, at(100)), Ok(()));
+        }
+        assert_eq!(cooldown.time_left(key, at(101)), Duration::from_secs(4));
+        cooldown.reset_key(key);
+        assert_eq!(cooldown.time_left(key, at(101)), Duration::ZERO);
+        assert_eq!(cooldown.check(key, at(101)), Ok(()));
+        assert!(cooldown.check(other, at(101)).is_err(), "still counted");
+    }
+
+    #[test]
     fn keys_fall_back_to_the_user_outside_a_server() {
         let user = UserId::new(1).unwrap();
         let guild = GuildId::new(2);
@@ -454,9 +539,19 @@ mod tests {
             "one use per 5 s after the burst: {left:?}"
         );
         assert_eq!(one.check_shared(kv, name, other).await.unwrap(), Ok(()));
+        let left = one.time_left_shared(kv, name, key).await.unwrap();
+        assert!(left > Duration::ZERO && left <= Duration::from_secs(5));
         advance(Duration::from_secs(5)).await;
+        assert_eq!(
+            one.time_left_shared(kv, name, key).await.unwrap(),
+            Duration::ZERO
+        );
         assert_eq!(one.check_shared(kv, name, key).await.unwrap(), Ok(()));
         assert!(two.check_shared(kv, name, key).await.unwrap().is_err());
+        one.reset_shared(kv, name, key).await.unwrap();
+        assert_eq!(two.check_shared(kv, name, key).await.unwrap(), Ok(()));
+        assert_eq!(two.check_shared(kv, name, key).await.unwrap(), Ok(()));
+        assert!(one.check_shared(kv, name, key).await.unwrap().is_err());
         advance(Duration::from_secs(10)).await;
         // The allowance is full again: the entry has expired.
         assert!(kv.get(&store_key(name, key)).await.unwrap().is_none());

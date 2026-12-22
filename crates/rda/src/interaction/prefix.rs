@@ -80,14 +80,15 @@
 //! middleware and error handler apply to its subcommands as for slash
 //! uses.
 
-// Without the gateway no message reaches the dispatcher; its routes are
-// still built so commands register the same way in every build.
+mod attachment;
 #[cfg(feature = "cache")]
 mod channel;
 #[cfg(feature = "cache")]
 mod message;
 #[cfg(feature = "cache")]
 pub(crate) use message::read_message;
+// Without the gateway no message reaches the dispatcher; its routes are
+// still built so commands register the same way in every build.
 #[cfg_attr(not(feature = "gateway"), allow(dead_code, unused_imports))]
 mod dispatch;
 mod text;
@@ -392,6 +393,33 @@ pub(crate) type AsyncPrefixes = Arc<
         >,
 >;
 
+/// The handler of [`PrefixConfig::on_unknown`].
+#[cfg(feature = "gateway")]
+pub(crate) type OnUnknown = Arc<
+    dyn crate::sync::SharedFn2<
+            UnknownCommand,
+            crate::event::EventCtx,
+            rda_base::rt::BoxFuture<'static, Result>,
+        >,
+>;
+
+/// A message that starts with a prefix but names no command; see
+/// [`PrefixConfig::on_unknown`].
+#[cfg(feature = "gateway")]
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct UnknownCommand {
+    /// The message.
+    pub message: Arc<MessageCreate>,
+    /// The prefix as typed (`!`), with a space after a mention.
+    pub prefix: String,
+    /// The word after the prefix, as typed. Users can write anything here,
+    /// a mention too; RDA's answers ping nobody unless you allow it.
+    pub name: String,
+    /// The text after the name.
+    pub arguments: String,
+}
+
 /// How long `PrefixConfig::dynamic_async` and
 /// `PrefixConfig::guild_config` (feature `gateway`) may take per message unless set with
 /// [`PrefixConfig::lookup_timeout`]: two seconds. A lookup that takes
@@ -437,6 +465,8 @@ pub struct PrefixConfig {
     pub(crate) dynamic: Option<DynamicPrefixes>,
     #[cfg(feature = "gateway")]
     pub(crate) lookup: Option<AsyncPrefixes>,
+    #[cfg(feature = "gateway")]
+    pub(crate) on_unknown: Option<OnUnknown>,
     pub(crate) lookup_timeout: std::time::Duration,
     pub(crate) mention: bool,
     pub(crate) case_insensitive: bool,
@@ -477,6 +507,8 @@ impl PrefixConfig {
             dynamic: None,
             #[cfg(feature = "gateway")]
             lookup: None,
+            #[cfg(feature = "gateway")]
+            on_unknown: None,
             lookup_timeout: DEFAULT_PREFIX_LOOKUP_TIMEOUT,
             mention: true,
             case_insensitive: true,
@@ -571,6 +603,47 @@ impl PrefixConfig {
         self.lookup = Some(Arc::new(
             move |message: Arc<MessageCreate>, ctx: crate::event::EventCtx| {
                 Box::pin(prefixes(message, ctx)) as rda_base::rt::BoxFuture<'static, _>
+            },
+        ));
+        self
+    }
+
+    /// Calls `handler` for a message that starts with a prefix but names no
+    /// command, to answer "There is no such command." or to run commands
+    /// your users define themselves (custom tags). Without it such messages
+    /// are ignored. A later call replaces the handler.
+    ///
+    /// Short prefixes also start ordinary text (`!!!`, `?`), so answer only
+    /// names you know something about, or in places meant for commands. A
+    /// group with an unknown subcommand is not an unknown command: it lists
+    /// its subcommands. An error of the handler is logged.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::interaction::prefix::{PrefixConfig, UnknownCommand};
+    /// use rda::prelude::*;
+    ///
+    /// let config = PrefixConfig::new().prefix("!").on_unknown(
+    ///     |unknown: UnknownCommand, ctx: EventCtx| async move {
+    ///         if unknown.name == "rules" {
+    ///             unknown.message.channel_id.send(&ctx, "Be kind.").await?;
+    ///         }
+    ///         Ok(())
+    ///     },
+    /// );
+    /// # let _ = config;
+    /// ```
+    #[cfg(feature = "gateway")]
+    #[must_use]
+    pub fn on_unknown<F, Fut>(mut self, handler: F) -> Self
+    where
+        F: Fn(UnknownCommand, crate::event::EventCtx) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: std::future::Future<Output = Result> + MaybeSend + 'static,
+    {
+        self.on_unknown = Some(Arc::new(
+            move |unknown: UnknownCommand, ctx: crate::event::EventCtx| {
+                Box::pin(handler(unknown, ctx)) as rda_base::rt::BoxFuture<'static, _>
             },
         ));
         self
@@ -798,6 +871,8 @@ pub(crate) struct MessageSource {
     /// Whether the command answers ephemerally by default (its
     /// `ephemeral` key).
     pub(crate) ephemeral_by_default: bool,
+    /// How many of the message's files the parameters took so far.
+    pub(crate) files_taken: std::sync::atomic::AtomicUsize,
     /// The remembered invocation, with edit tracking.
     pub(crate) tracked: Option<Arc<edits::Tracked>>,
     /// Whether this run posted its first message.

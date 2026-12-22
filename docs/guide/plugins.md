@@ -38,6 +38,11 @@ Client::from_env()?
   would do. `servers` shows how many servers the bot is in and the
   largest ten.
 
+Both help commands show commands with a `category`
+(`#[command(category = "Moderation")]`, the same key on a group, or
+`.category(..)` on a builder) below that heading, after the commands
+without one.
+
 `/help` leaves out commands marked `hidden` (`#[command(hidden)]`,
 `#[group(hidden)]`, or `.hidden()` on a builder); `register` and
 `servers` are hidden by default, and `.hidden_if(false)` lists them.

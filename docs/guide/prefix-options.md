@@ -107,6 +107,11 @@ a `User` name matches only the author. An optional parameter whose name
 matches nothing reads as `None` and leaves the word for the next option,
 like other optional options.
 
+An `Attachment` parameter takes the next file of the message, in the
+order they were attached, and no word of the text; `Option<Attachment>`
+is `None` when no file is left. A command written for both forms gets the
+file option in its slash form.
+
 Channels work the same way: `ResolvedChannel` (any channel or thread),
 `TextChannel`, `VoiceChannel`, `Thread` and `ForumChannel` (and
 `Option` of them). A mention (`<#id>`) or an ID is looked up in the

@@ -96,6 +96,31 @@ to share one count between two commands. Without a store, or while the
 store is unreachable, the use is counted in the process and a warning is
 logged.
 
+When a use led to nothing, give it back with `ctx.reset_cooldowns()`: the
+user may try again at once.
+
+```rust
+# async fn next_gift() -> Option<String> { None }
+/// Claims today's gift
+#[command(cooldown = per_user(hours(24)))]
+async fn gift(ctx: Ctx) -> Result {
+    let Some(found) = next_gift().await else {
+        ctx.reset_cooldowns().await?;
+        ctx.reply("No gifts left, try again later.").ephemeral().await?;
+        return Ok(());
+    };
+    ctx.reply(found).await?;
+    Ok(())
+}
+```
+
+A `Cooldown` you keep yourself, as shared state, is checked with
+`ctx.check_cooldown(&cooldown)`; `ctx.cooldown_left(&cooldown)` tells the
+time left without counting a use, and `ctx.reset_cooldown(&cooldown)`
+resets it. That way premium users can get another limit than the rest, and
+`ctx.check_cooldown_for(&cooldown, CooldownKey::Custom(role.get()))` counts
+per role or anything else with a number.
+
 `concurrency = per_guild(1)` limits how many uses run at the
 same time; add `.queue()` to make extra uses wait instead of being
 rejected.

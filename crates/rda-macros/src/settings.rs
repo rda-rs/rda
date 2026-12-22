@@ -6,7 +6,7 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::meta::ParseNestedMeta;
 use syn::punctuated::Punctuated;
-use syn::{Expr, Ident, Token};
+use syn::{Expr, Ident, LitStr, Token};
 
 /// The parsed top-level keys.
 #[derive(Default)]
@@ -39,6 +39,8 @@ pub(crate) struct TopLevel {
     owners_only: bool,
     /// `hidden`: left out of help listings.
     pub(crate) hidden: bool,
+    /// `category = "..."`: the heading in help listings.
+    category: Option<LitStr>,
     /// `requires_sku = expr`: a `SkuId` the user must be entitled to.
     requires_sku: Option<Expr>,
     /// `on_error = path`: an `async fn(ErrorCtx) -> Result` that gets the
@@ -51,7 +53,7 @@ pub(crate) struct TopLevel {
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
 pub(crate) const KEYS: &str = "guild_only, nsfw, permissions, default_permissions, user_permissions, bot_permissions, owners_only, requires_sku, contexts, \
-     install, check, cooldown, concurrency, defer, ephemeral, hidden, on_error, middleware";
+     install, check, cooldown, concurrency, defer, ephemeral, hidden, category, on_error, middleware";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
 // Context Types" (GUILD 0, BOT_DM 1, PRIVATE_CHANNEL 2) and resources/
@@ -194,6 +196,13 @@ impl TopLevel {
             }
             "ephemeral" => self.ephemeral = true,
             "hidden" => self.hidden = true,
+            "category" => {
+                let text: LitStr = meta.value()?.parse()?;
+                if text.value().trim().is_empty() {
+                    return Err(syn::Error::new(text.span(), "a category cannot be empty"));
+                }
+                self.category = Some(text);
+            }
             "on_error" => {
                 if self.on_error.is_some() {
                     return Err(
@@ -381,6 +390,17 @@ impl TopLevel {
             quote! {
                 fn is_hidden(&self) -> bool {
                     true
+                }
+            }
+        })
+    }
+
+    /// A `fn category` for the `Command` impl when `category` is set.
+    pub(crate) fn category(&self) -> Option<TokenStream> {
+        self.category.as_ref().map(|category| {
+            quote! {
+                fn category(&self) -> ::core::option::Option<::std::string::String> {
+                    ::core::option::Option::Some(::std::string::String::from(#category))
                 }
             }
         })

@@ -21,6 +21,28 @@ not the intent, the client logs a warning at start-up.
 Messages from bots (your own bot included), webhooks and system messages
 never invoke a command.
 
+## Commands that do not exist
+
+A message that starts with a prefix but names no command is ignored.
+`on_unknown` gets it instead, to answer it or to run commands your users
+define themselves:
+
+```rust
+use rda::interaction::prefix::UnknownCommand;
+
+let config = PrefixConfig::new().prefix("!").on_unknown(
+    |unknown: UnknownCommand, ctx: EventCtx| async move {
+        if unknown.name == "rules" {
+            unknown.message.channel_id.send(&ctx, "Be kind.").await?;
+        }
+        Ok(())
+    },
+);
+```
+
+Text like `!!!` ends up there too, so answer only names you know
+something about.
+
 ## A prefix per server
 
 Keep the prefix in the server's settings and let the config read it:

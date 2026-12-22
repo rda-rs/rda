@@ -13,6 +13,8 @@ use rda_model::message::MessageType;
 use rda_model::permissions::Permissions;
 use rda_model::utils::args::find_trigger;
 
+#[cfg(feature = "gateway")]
+use super::UnknownCommand;
 use super::edits::{Edited, Tracked, Tracker};
 use super::overwrites::Overwrites;
 use super::{MessageSource, PrefixConfig, PrefixSpec};
@@ -446,7 +448,16 @@ impl PrefixDispatch {
             self.routes.get(&name)
         };
         let Some(resolved) = route.map(Arc::clone) else {
-            return Box::pin(async { Ok(()) });
+            let Some(handler) = &self.config.on_unknown else {
+                return Box::pin(async { Ok(()) });
+            };
+            let unknown = UnknownCommand {
+                message,
+                prefix: trigger,
+                name,
+                arguments,
+            };
+            return handler(unknown, event.clone());
         };
         let (path, arguments, usage) =
             match resolve_path(&resolved.tree, &arguments, self.config.case_insensitive) {
@@ -468,6 +479,7 @@ impl PrefixDispatch {
             arguments,
             ephemeral: self.config.ephemeral,
             ephemeral_by_default: used.ephemeral,
+            files_taken: std::sync::atomic::AtomicUsize::new(0),
             tracked,
             answered: std::sync::atomic::AtomicBool::new(false),
             // The executor's limit, counted from about when it starts the

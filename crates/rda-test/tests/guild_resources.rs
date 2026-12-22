@@ -5,15 +5,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda::ext::{ChannelIdExt as _, GuildIdExt as _};
+use rda::ext::{ChannelIdExt as _, GuildIdExt as _, WebhookIdExt as _};
 use rda::model::permissions::Permissions;
 use rda::monetization::ApplicationIdExt as _;
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::color::Color;
-use rda_model::id::{ApplicationId, ChannelId, EmojiId, GuildId, RoleId, UserId};
+use rda_model::id::{ApplicationId, ChannelId, EmojiId, GuildId, RoleId, UserId, WebhookId};
 use rda_model::secret::Token;
+use rda_model::webhook::Webhook;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
 use rda_test::mock::{MockCall, MockDiscord, MockResponse};
@@ -459,6 +460,74 @@ async fn invites_are_created_listed_and_deleted() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn webhooks_are_edited_and_deleted() {
+    const WEBHOOK: &str = "/webhooks/{webhook_id}";
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Patch,
+        WEBHOOK,
+        MockResponse::json(200, WEBHOOK_JSON),
+    );
+    discord.respond(Method::Delete, WEBHOOK, MockResponse::json(204, ""));
+    let http = client(&discord);
+    let webhook = WebhookId::new(7).unwrap();
+
+    let edited = webhook
+        .edit(&http)
+        .name("Alerts")
+        .channel(ChannelId::new(10).unwrap())
+        .clear_avatar()
+        .reason("Moved")
+        .await
+        .unwrap();
+    assert!(
+        matches!(edited, Webhook::GuildIncoming(edited) if edited.name.as_deref() == Some("Alerts"))
+    );
+    webhook.delete(&http).reason("Leaked").await.unwrap();
+    let refused = webhook.edit(&http).name("discord").await.unwrap_err();
+    assert!(refused.is_user(), "{refused}");
+
+    let calls = discord.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].path_and_query, "/api/v10/webhooks/7");
+    assert_eq!(
+        body(&calls[0]),
+        json!({"name": "Alerts", "channel_id": "10", "avatar": null})
+    );
+    assert_eq!(calls[0].headers["x-audit-log-reason"], "Moved");
+    assert_eq!(calls[1].headers["x-audit-log-reason"], "Leaked");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_application_is_edited_with_valid_tags_only() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let edit = || rda::ext::edit_application(&http);
+    // The mock has no answer: only the request matters here.
+    let _ = edit()
+        .description("Keeps order")
+        .tags(["moderation", "logs"])
+        .clear_icon()
+        .await;
+    for refused in [
+        edit().tags(["a", "b", "c", "d", "e", "f"]),
+        edit().tags(["a tag that is too long for it"]),
+        edit().tags([""]),
+        edit().icon(b"text".to_vec()),
+    ] {
+        let error = refused.await.unwrap_err();
+        assert!(error.is_user(), "{error}");
+    }
+    let calls = discord.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].template, Some("/applications/@me"));
+    assert_eq!(
+        body(&calls[0]),
+        json!({"description": "Keeps order", "tags": ["moderation", "logs"], "icon": null})
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn webhooks_are_created_and_listed() {
     let discord = MockDiscord::new();
     discord.respond(
@@ -594,6 +663,11 @@ async fn guild_settings_and_the_bots_profile_send_only_what_was_set() {
         .system_channel(channel)
         .clear_afk_channel()
         .afk_timeout(rda::model::guild::AfkTimeout::FiveMinutes)
+        .discovery_splash(PNG)
+        .features([rda::model::guild::GuildFeature::InvitesDisabled])
+        .system_channel_flags(
+            rda::model::flags::SystemChannelFlags::SUPPRESS_GUILD_REMINDER_NOTIFICATIONS,
+        )
         .reason("New season")
         .await;
     let _ = rda::ext::edit_profile(&http)
@@ -616,7 +690,9 @@ async fn guild_settings_and_the_bots_profile_send_only_what_was_set() {
         body(&calls[0]),
         json!({
             "name": "Crab Club", "icon": picture, "banner": null,
-            "system_channel_id": "10", "afk_channel_id": null, "afk_timeout": 300
+            "system_channel_id": "10", "afk_channel_id": null, "afk_timeout": 300,
+            "discovery_splash": picture, "features": ["INVITES_DISABLED"],
+            "system_channel_flags": 4
         })
     );
     assert!(calls[0].headers.contains_key("x-audit-log-reason"));

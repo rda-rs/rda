@@ -67,8 +67,44 @@ async fn counter(ctx: Ctx) -> Result {
 - A View is kept in memory: it closes after five minutes without clicks
   and with the process, and later clicks get "This menu expired.".
 
-Without the macro, implement `View` yourself: `type Action` (an enum
+## When the time is over
+
+`#[view(timeout = mins(2), disable_on_timeout)]` closes the View after two
+minutes without clicks and grays out its buttons and selects. To do
+something else, mark a method with `#[on_timeout]`:
+
+```rust
+struct Offer;
+
+#[view(timeout = secs(30))]
+impl Offer {
+    fn render(&self, ui: &mut Ui<Self>) {
+        ui.content("Who wants it?").button("Me", Self::take);
+    }
+
+    #[action]
+    async fn take(&mut self, _ctx: ComponentCtx) -> Result {
+        Ok(())
+    }
+
+    #[on_timeout]
+    async fn over(&mut self, ctx: ViewTimeout) -> Result {
+        if let Some(message) = ctx.message() {
+            message.edit(Reply::new().content("Too late.").clear_components()).await?;
+        }
+        Ok(())
+    }
+}
+```
+
+`ctx.message()` is the View's message, and `ctx.disable(self).await?` does
+what `disable_on_timeout` does. Neither runs when the bot shuts down.
+
+## Without the macro
+
+Implement `View` yourself: `type Action` (an enum
 with `#[derive(ViewAction)]`, a type of your own that implements
 `ViewAction` for actions that carry data, or `String`), `render` and an
 `async fn on_action(&mut self, ctx: ComponentCtx, action: Self::Action)
--> Result` that matches on the action.
+-> Result` that matches on the action. `timeout` and `on_timeout` are
+optional functions of the trait.

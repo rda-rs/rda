@@ -347,6 +347,9 @@ pub(crate) struct Invoker {
     pub(crate) user: User,
     /// The membership, in a server and when it could be read.
     pub(crate) member: Option<Member>,
+    /// The cooldowns this use of a command was counted against, for
+    /// [`Ctx::reset_cooldowns`](super::ctx::Ctx::reset_cooldowns).
+    pub(crate) cooldowns: std::sync::Mutex<Vec<Arc<super::cooldown::Cooldown>>>,
 }
 
 impl Invoker {
@@ -417,7 +420,14 @@ fn read_invoker(
             }
         }
     });
-    (Some(Arc::new(Invoker { user, member })), unparsed)
+    (
+        Some(Arc::new(Invoker {
+            user,
+            member,
+            cooldowns: std::sync::Mutex::default(),
+        })),
+        unparsed,
+    )
 }
 
 // discord: developers/interactions/receiving-and-responding.mdx,

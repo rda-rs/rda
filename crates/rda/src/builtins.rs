@@ -449,7 +449,7 @@ fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> Embed {
             .title(title)
             .description(translator.show_key(HELP_EMPTY, "This bot has no slash commands."));
     }
-    let pages = paginate(all.iter().map(|entry| {
+    let pages = paginate(by_category(all, &listed, |entry| {
         if entry.description.is_empty() {
             mention(entry)
         } else {
@@ -495,6 +495,42 @@ fn remove_unlisted(entries: &mut Vec<Entry>, listed: &[Listed], show_hidden: boo
         (show_hidden || !command.is_hidden_at(&path))
             && (owner || !command.is_owners_only_at(&path))
     });
+}
+
+/// The lines `line` makes of `entries`, ordered by category: commands
+/// without one first, then the categories by name, each below its heading.
+/// A heading is part of the line of its first command, so a page never
+/// ends with one.
+fn by_category(
+    mut entries: Vec<Entry>,
+    listed: &[Listed],
+    line: impl Fn(&Entry) -> String,
+) -> impl Iterator<Item = String> {
+    let category = |entry: &Entry| {
+        listed
+            .iter()
+            .filter(|listed| listed.spec.kind() == CommandKind::Slash)
+            .find(|listed| listed.spec.name() == entry.root)
+            .and_then(|listed| listed.command.category())
+    };
+    // Stable: the commands of a category keep their order.
+    entries.sort_by_cached_key(&category);
+    let mut current = None;
+    let lines: Vec<String> = entries
+        .iter()
+        .map(|entry| {
+            let category = category(entry);
+            let line = line(entry);
+            if category == current {
+                return line;
+            }
+            let heading = category.as_deref().unwrap_or_default();
+            let line = format!("**{heading}**\n{line}");
+            current = category;
+            line
+        })
+        .collect();
+    lines.into_iter()
 }
 
 /// Splits `lines` into pages of at most [`PAGE_LINES`] lines and
@@ -560,6 +596,43 @@ mod tests {
             [("name".to_owned(), "The tag's name".to_owned(), true)]
         );
         assert_eq!(listed[2].description, "Lists the tags");
+    }
+
+    #[test]
+    fn categories_come_after_commands_without_one_below_their_headings() {
+        use std::sync::Arc;
+
+        use crate::interaction::builder::GroupBuilder;
+        use crate::interaction::command::Command;
+
+        let handler = async |_: Ctx| Ok(());
+        let tag = GroupBuilder::new("tag", "Manages tags")
+            .category("Fun")
+            .subcommand(CommandBuilder::slash("add", "Adds a tag").handler(handler))
+            .subcommand(CommandBuilder::slash("list", "Lists the tags").handler(handler))
+            .build();
+        let commands: Vec<Arc<dyn Command>> = vec![
+            Arc::new(
+                CommandBuilder::slash("ban", "Bans a member")
+                    .category("Moderation")
+                    .handler(handler),
+            ),
+            Arc::new(tag),
+            Arc::new(CommandBuilder::slash("roll", "Rolls a die").handler(handler)),
+        ];
+        let listed: Vec<Listed> = commands.into_iter().map(Listed::new).collect();
+        let specs: Vec<CommandSpec> = listed.iter().map(|listed| listed.spec.clone()).collect();
+        let lines: Vec<String> =
+            by_category(entries(&specs, None), &listed, |entry| entry.path.clone()).collect();
+        assert_eq!(
+            lines,
+            [
+                "roll",
+                "**Fun**\ntag add",
+                "tag list",
+                "**Moderation**\nban"
+            ]
+        );
     }
 
     #[test]
