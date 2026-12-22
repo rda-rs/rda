@@ -147,8 +147,9 @@
 //! Every job type belongs to a queue: [`DEFAULT_QUEUE`] unless it names
 //! another with [`JobOptions::queue`] (`#[job(queue = "mail")]`). Each
 //! queue has workers of its own (the client starts one per queue, with
-//! its own [concurrency](Worker::concurrency)), so a flood of slow jobs
-//! in one queue does not hold up the jobs of the others. Management calls
+//! its own [concurrency](Worker::concurrency), which
+//! [`Jobs::configure_workers`] sets), so a flood of slow jobs in one queue
+//! does not hold up the jobs of the others. Management calls
 //! ([`Jobs::list`], [`Jobs::stats`], [`Jobs::cancel`], dead jobs) cover
 //! all queues; [`JobFilter::queue`] and [`Jobs::queue_stats`] look at
 //! one.
@@ -199,7 +200,10 @@
 //!
 //! A shard's part of a queue is only worked on while some process runs
 //! the shard, and a job's [unique](Schedule::unique) key is unique within
-//! the part it is saved in.
+//! the part it is saved in. A bot restarted with fewer shards still works
+//! on the parts of its former shards: the process that runs shard
+//! `part % shards` does, which is where those guilds are when the old count
+//! is a multiple of the new one.
 //!
 //! # Catch-up and fairness
 //!
@@ -355,7 +359,7 @@ mod store_time;
 mod worker;
 
 use std::collections::HashMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::future::IntoFuture;
 use std::hash::{BuildHasher, RandomState};
 use std::marker::PhantomData;
@@ -519,6 +523,20 @@ impl fmt::Display for Interrupted {
 }
 
 impl std::error::Error for Interrupted {}
+
+/// The error of a run that found out that this process does not know the
+/// thing named here: the job is treated like one of an unregistered type
+/// and waits for a runner that knows it.
+#[derive(Clone, Debug)]
+pub(crate) struct Unregistered(pub(crate) String);
+
+impl fmt::Display for Unregistered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "`{}` is not registered in this process", self.0)
+    }
+}
+
+impl std::error::Error for Unregistered {}
 
 /// Why a job moved to the dead set; see [`DeadJob`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -829,7 +847,7 @@ pub struct JobOptions {
     /// running. An explicit [`Schedule::unique`] key takes precedence.
     /// Default `false`.
     ///
-    /// The payload's JSON is the key, so keep the payload small, and use
+    /// The payload's JSON is the key (its hash when it is long), so use
     /// types whose JSON does not depend on chance: a `HashMap` lists its
     /// entries in random order, a `BTreeMap` does not.
     pub unique_args: bool,
@@ -1020,7 +1038,15 @@ struct Settings {
     limits: HashMap<&'static str, u32>,
     /// How the workers catch up when they fall behind, when set.
     catch_up: Option<CatchUp>,
+    /// Adjusts the workers the client runs, when set.
+    #[cfg(not(target_arch = "wasm32"))]
+    configure: Option<Arc<ConfigureWorker>>,
 }
+
+/// Adjusts the worker of the named queue
+/// ([`Jobs::configure_workers`]).
+#[cfg(not(target_arch = "wasm32"))]
+type ConfigureWorker = dyn Fn(&str, Worker) -> Worker + Send + Sync;
 
 struct Shared {
     store: Store,
@@ -1031,6 +1057,9 @@ struct Shared {
     wakes: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     /// The bot's number of shards, for shard routing; 0 until known.
     shard_total: AtomicU32,
+    /// The highest number of shards the bot was run with, as read from the
+    /// store; 0 until known.
+    shard_parts: AtomicU32,
     /// Where enqueues are recorded, once attached.
     metrics: std::sync::OnceLock<Arc<dyn rda_base::metrics::MetricsSink>>,
     /// How far the store's clock is from the local one.
@@ -1059,6 +1088,7 @@ impl Jobs {
                 #[cfg(not(target_arch = "wasm32"))]
                 wakes: Mutex::default(),
                 shard_total: AtomicU32::new(0),
+                shard_parts: AtomicU32::new(0),
                 metrics: std::sync::OnceLock::new(),
                 store_time: store_time::StoreTime::default(),
                 catching_up: Mutex::default(),
@@ -1127,6 +1157,10 @@ impl Jobs {
             settings.limits.entry(queue).or_insert(*limit);
         }
         settings.catch_up = settings.catch_up.or(other.settings.catch_up);
+        #[cfg(not(target_arch = "wasm32"))]
+        if settings.configure.is_none() {
+            settings.configure.clone_from(&other.settings.configure);
+        }
         base
     }
 
@@ -1250,6 +1284,46 @@ impl Jobs {
     #[must_use]
     pub fn catch_up(mut self, catch_up: CatchUp) -> Self {
         Arc::make_mut(&mut self.settings).catch_up = Some(catch_up);
+        self
+    }
+
+    /// Sets up the workers that the client starts for these jobs:
+    /// `configure` gets the name of a queue and the worker about to run it,
+    /// and returns the worker with your settings, such as its
+    /// [concurrency](Worker::concurrency), its
+    /// [visibility](Worker::visibility) or its
+    /// [shutdown grace](Worker::shutdown_grace). Without it they run with
+    /// the defaults of [`Worker`].
+    ///
+    /// It is called once per queue and, for
+    /// [shard-affine](Self::shard_affine) jobs, once more per queue and
+    /// shard of this process. Leave the worker's
+    /// [queue](Worker::queue) and [shard](Worker::shard) as they are. A
+    /// later call replaces an earlier one. Workers you make yourself with
+    /// [`worker`](Self::worker) are not changed. Not on wasm32, which has
+    /// no workers.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// # use rda::jobs::Jobs;
+    /// # fn demo(store: rda::store::Store) {
+    /// let jobs = Jobs::new(store).configure_workers(|queue, worker| match queue {
+    ///     // Rendering is heavy: one at a time, and it may finish at shutdown.
+    ///     "render" => worker.concurrency(1).shutdown_grace(Duration::from_secs(30)),
+    ///     _ => worker.concurrency(32),
+    /// });
+    /// # let _ = jobs; }
+    /// ```
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn configure_workers(
+        mut self,
+        configure: impl Fn(&str, Worker) -> Worker + Send + Sync + 'static,
+    ) -> Self {
+        Arc::make_mut(&mut self.settings).configure = Some(Arc::new(configure));
         self
     }
 
@@ -1469,6 +1543,33 @@ impl fmt::Debug for Jobs {
     }
 }
 
+/// The longest unique key that is saved as it is, in bytes.
+const MAX_UNIQUE_KEY: usize = 512;
+
+/// The key that makes a job of the type `name` unique by `key` in the
+/// store, where the jobs of every type share the keys.
+///
+/// A name may contain `:` too, so such a name is saved with its length:
+/// the job `a` with the key `b:c` and the job `a:b` with the key `c` must
+/// not look the same. (`#` is not valid in a name, so the two forms cannot
+/// meet.) A long key is saved as its hash, as a store may index only short
+/// ones: Postgres refuses keys of more than about 2.7 kB.
+fn unique_key(name: &str, key: &str) -> String {
+    let prefix = if name.contains(':') {
+        format!("{}#{name}", name.len())
+    } else {
+        name.to_owned()
+    };
+    if key.len() <= MAX_UNIQUE_KEY {
+        return format!("{prefix}:{key}");
+    }
+    let mut out = format!("{prefix}:sha256=");
+    for byte in rda_http::__private::sha256(key.as_bytes()) {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
 /// When a [`Schedule`]d job becomes due.
 enum When {
     Now,
@@ -1606,7 +1707,7 @@ impl<J: JobHandler> Schedule<'_, J> {
             When::At(at) => job = job.run_at(at),
         }
         if let Some(key) = unique {
-            job = job.unique(format!("{}:{key}", J::NAME));
+            job = job.unique(unique_key(J::NAME, &key));
         }
         let shard = match (self.shard, self.guild) {
             _ if !jobs.is_shard_affine() => None,

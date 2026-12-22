@@ -121,6 +121,7 @@ fn setup_faulty(act: Act, options: JobOptions) -> (Setup, Arc<Faulty>) {
         heartbeat_delay: Mutex::new(Duration::ZERO),
         heartbeat_fails: std::sync::atomic::AtomicBool::new(false),
         heartbeat_hangs: std::sync::atomic::AtomicBool::new(false),
+        claim_hangs: std::sync::atomic::AtomicBool::new(false),
     });
     let store = store.with_queues(Arc::clone(&faulty) as Arc<dyn rda_store::QueueStore>);
     (setup_on(store, clock, act, options), faulty)
@@ -147,6 +148,7 @@ struct Faulty {
     heartbeat_delay: Mutex<Duration>,
     heartbeat_fails: std::sync::atomic::AtomicBool,
     heartbeat_hangs: std::sync::atomic::AtomicBool,
+    claim_hangs: std::sync::atomic::AtomicBool,
 }
 
 mod faulty {
@@ -178,6 +180,9 @@ mod faulty {
             max: usize,
             visibility: Duration,
         ) -> BoxFuture<'a, Result<Vec<ClaimedJob>, StoreError>> {
+            if self.claim_hangs.load(Ordering::Relaxed) {
+                return Box::pin(std::future::pending());
+            }
             self.inner.claim(queue, worker, max, visibility)
         }
 
@@ -822,6 +827,45 @@ async fn a_job_whose_renewal_hangs_is_stopped_at_the_fence() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_claim_that_hangs_does_not_stop_renewals_or_the_shutdown() {
+    let (s, faulty) = setup_faulty(Act::Work(secs(20), false), fast());
+    let (stop, worker) = spawn(s.jobs.worker(test_http()).visibility(secs(9)));
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    // The store stops answering claims while the job runs, which holds the
+    // worker's loop in the call for the next job.
+    faulty
+        .claim_hangs
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    s.jobs.enqueue_as::<Probe>("y".into()).await.unwrap();
+    s.clock.sleep(secs(18)).await;
+    assert_eq!(s.jobs.counters().lost, 0, "the claim was renewed meanwhile");
+    s.clock.sleep(secs(4)).await;
+    assert_eq!(s.jobs.counters().done, 1, "the job finished");
+    stop.send(()).unwrap();
+    tokio::time::timeout(secs(10), worker)
+        .await
+        .expect("the worker stops")
+        .unwrap();
+    assert_eq!(s.runs().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_at_shutdown_is_kept_without_using_an_attempt() {
+    let s = setup(Act::Work(secs(60), true), fast());
+    let (stop, worker) = spawn(s.jobs.worker(test_http()));
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    assert_eq!(s.queued().await[0].attempt, 0);
+    let queues = Arc::clone(s.jobs.store().queues());
+    let claimed = queues.claim(QUEUE, "test", 1, secs(30)).await.unwrap();
+    let error = claimed[0].last_error.as_ref().expect("the error is kept");
+    assert!(error.message.contains("stopped"), "{error:?}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn shutdown_waits_for_running_jobs() {
     let s = setup(Act::Work(secs(3), false), fast());
     let (stop, worker) = spawn(s.jobs.worker(test_http()));
@@ -1414,8 +1458,11 @@ async fn shard_affine_jobs_run_where_their_shard_runs() {
     let jobs = s.jobs.clone().shard_affine();
     jobs.set_shard_total(2);
     assert_eq!(
-        jobs.workers(0..1, &test_http()).len(),
-        2,
+        (
+            jobs.queue_workers(&test_http()).len(),
+            jobs.part_workers(0, &test_http()).len()
+        ),
+        (1, 1),
         "the queue and shard 0's part"
     );
     let (_stop, _worker) = spawn(jobs.worker(test_http()));
@@ -2562,4 +2609,14 @@ async fn a_backlog_catches_up_on_redis() {
         .unwrap();
     a_backlog_catches_up_on(Store::from_redis(store, clock)).await;
     crate::test_redis::delete_keys(&url, &prefix).await;
+}
+
+#[test]
+fn unique_keys_stay_apart_and_short() {
+    assert_eq!(unique_key("mail", "42"), "mail:42");
+    assert_ne!(unique_key("a", "b:c"), unique_key("a:b", "c"));
+    let long = |end: &str| unique_key("mail", &format!("{}{end}", "x".repeat(5000)));
+    assert_eq!(long("a"), long("a"));
+    assert_ne!(long("a"), long("b"));
+    assert!(long("a").len() < 100, "{}", long("a"));
 }

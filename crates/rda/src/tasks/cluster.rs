@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_base::time::Wall;
+use rda_base::time::{Mono, Wall};
 use rda_rt::tokio::Cancellation;
 use rda_store::{Expect, Kv, StoreError};
 use tracing::Instrument as _;
@@ -14,7 +14,9 @@ use super::ctx::Run;
 use super::runner::{Common, jitter};
 use super::{Entry, TaskCtx, TaskMisfire, Tasks, Trigger};
 use crate::error::{Error, Result};
-use crate::jobs::{Backoff, JobCtx, JobHandler, JobOptions, Jobs, Misfire as JobMisfire};
+use crate::jobs::{
+    Backoff, JobCtx, JobHandler, JobOptions, Jobs, Misfire as JobMisfire, Unregistered,
+};
 
 /// How late an occurrence may be found before it counts as missed and the
 /// task's [`TaskMisfire`] policy applies.
@@ -25,9 +27,14 @@ const ON_TIME: Duration = Duration::from_secs(60);
 /// an occurrence.
 const POLL: Duration = Duration::from_secs(60);
 
-/// How long a claimed but not yet enqueued occurrence waits before
-/// another process enqueues it (its scheduler died in between).
+/// How long another process watches a claimed but not yet enqueued
+/// occurrence before it enqueues it itself (its scheduler died in
+/// between).
 const PENDING_GRACE: Duration = Duration::from_secs(30);
+
+/// The shortest wait between two looks at an occurrence that another
+/// process claimed.
+const PENDING_POLL: Duration = Duration::from_secs(1);
 
 /// The most missed occurrences a scheduler looks at one by one; beyond
 /// it, the older ones are only counted.
@@ -84,10 +91,10 @@ impl JobHandler for TaskOccurrences {
         let entry = self.tasks.entry(&name);
         Box::pin(async move {
             let Some(entry) = entry else {
-                return Err(Error::internal(format!(
-                    "cluster task `{name}` is not registered in this process; \
-                     the occurrence is retried (another process may know it)"
-                )));
+                // Another process, or a newer build of a rolling deploy,
+                // may know it: the occurrence waits for one like a job of
+                // an unregistered type.
+                return Err(Error::from(Unregistered(format!("rda:task ({name})"))));
             };
             entry.control.count_run();
             let scheduled_for = Wall::from_unix_millis(at);
@@ -225,8 +232,9 @@ pub(super) async fn run(entry: Arc<Entry>, common: Common, stop: Cancellation, j
     let clock = Arc::clone(&common.clock);
     let mut jumps = clock.subscribe_jumps();
     let mut failures = 0u32;
+    let mut pending = None;
     while !stop.is_cancelled() {
-        let wait = match step(&entry, &jobs).await {
+        let wait = match step(&entry, &jobs, &mut pending).await {
             Ok(wait) => {
                 failures = 0;
                 wait
@@ -246,10 +254,37 @@ pub(super) async fn run(entry: Arc<Entry>, common: Common, stop: Cancellation, j
     }
 }
 
-/// Looks at the store once: enqueues the due occurrences if this process
-/// wins them, and returns how long to wait for the next one.
-async fn step(entry: &Entry, jobs: &Jobs) -> Result<Duration, StoreError> {
+/// An occurrence that a scheduler claimed but whose job is not known to be
+/// enqueued yet, as this process last saw it.
+#[derive(Copy, Clone, Debug)]
+struct Pending {
+    /// The version of the record that holds the claim.
+    version: u64,
+    /// When this process first saw it.
+    seen: Mono,
+    /// Whether this process made the claim, and so may finish it at once.
+    mine: bool,
+    /// Whether the job is enqueued and only the record is behind.
+    enqueued: bool,
+}
+
+/// Looks at the store once: enqueues the oldest due occurrence that the
+/// misfire policy runs if this process wins it, and returns how long to
+/// wait before looking again.
+///
+/// An occurrence passes through two writes: the claim (a compare-and-set
+/// that picks one process) and, once its job is enqueued, the mark that it
+/// is done. Nothing newer is claimed before that mark, so an occurrence
+/// whose scheduler died in between, or whose enqueue failed, stays visible
+/// until some process finishes it: the claiming process on its next look,
+/// another one after [`PENDING_GRACE`].
+async fn step(
+    entry: &Entry,
+    jobs: &Jobs,
+    pending: &mut Option<Pending>,
+) -> Result<Duration, StoreError> {
     let kv = jobs.store().kv();
+    let clock = jobs.store().clock();
     let key = format!("rda:task:{}:last", entry.name);
     let trigger = &entry.options.trigger;
     let now = kv.now().await?;
@@ -258,44 +293,58 @@ async fn step(entry: &Entry, jobs: &Jobs) -> Result<Duration, StoreError> {
             .and_then(|next| next.checked_duration_since(now))
             .unwrap_or(POLL)
     };
+    let fresh = Record {
+        last: now.as_unix_millis(),
+        missed: 0,
+        enqueued: true,
+    };
     let Some(stored) = kv.get(&key).await? else {
         // The first process ever: count from now, nothing is missed.
-        let record = Record {
-            last: now.as_unix_millis(),
-            missed: 0,
-            enqueued: true,
-        };
-        put(kv, &key, record, Expect::Absent).await?;
+        put(kv, &key, fresh, Expect::Absent).await?;
         return Ok(until(now));
     };
     let Some(record) = Record::decode(&stored.value) else {
         tracing::warn!(task = %entry.name, key, "the cluster task's record cannot be read; starting from now");
-        let record = Record {
-            last: now.as_unix_millis(),
-            missed: 0,
-            enqueued: true,
-        };
-        put(kv, &key, record, Expect::Version(stored.version)).await?;
+        put(kv, &key, fresh, Expect::Version(stored.version)).await?;
         return Ok(until(now));
     };
     let last = Wall::from_unix_millis(record.last);
-    if !record.enqueued
-        && now.checked_duration_since(last).unwrap_or_default() > PENDING_GRACE
-        && put(
-            kv,
-            &key,
-            Record {
-                enqueued: true,
-                ..record
+    if !record.enqueued {
+        let seen = match *pending {
+            Some(seen) if seen.version == stored.version => seen,
+            _ => Pending {
+                version: stored.version,
+                seen: clock.mono(),
+                mine: false,
+                enqueued: false,
             },
-            Expect::Version(stored.version),
-        )
-        .await?
-    {
-        // The process that claimed it stopped before enqueueing it.
-        enqueue(entry, jobs, last, record.missed).await?;
+        };
+        *pending = Some(seen);
+        if !seen.mine {
+            let waited = clock.mono().saturating_duration_since(seen.seen);
+            let left = PENDING_GRACE.saturating_sub(waited);
+            if !left.is_zero() {
+                // Its scheduler is likely still at it. The next occurrence
+                // waits for it.
+                let next = until(last).max(PENDING_POLL);
+                return Ok(left.min(next));
+            }
+            // The process that claimed it stopped before finishing it:
+            // take the claim over, so only one process does.
+            let taken = put(kv, &key, record, Expect::Version(stored.version)).await?;
+            let Some(version) = taken else {
+                return Ok(Duration::ZERO);
+            };
+            *pending = Some(Pending {
+                version,
+                mine: true,
+                ..seen
+            });
+        }
+        settle(entry, jobs, &key, record, pending).await?;
         return Ok(Duration::ZERO);
     }
+    *pending = None;
     let (times, count) = due(trigger, last, now);
     if count == 0 {
         return Ok(until(last.max(now)));
@@ -303,42 +352,78 @@ async fn step(entry: &Entry, jobs: &Jobs) -> Result<Duration, StoreError> {
     let newest = times[times.len() - 1];
     let plan = plan(entry.options.misfire, &times, count, now);
     let skipped = count - plan.iter().map(|(_, missed)| missed + 1).sum::<u64>();
+    // One occurrence at a time: the record always names the one that is in
+    // progress, and the later ones of the plan are still due after it.
+    let (at, missed) = plan.first().copied().unwrap_or((newest, 0));
     let claimed = Record {
-        last: newest.as_unix_millis(),
-        missed: plan.last().map_or(0, |(_, missed)| *missed),
+        last: at.as_unix_millis(),
+        missed,
         enqueued: plan.is_empty(),
     };
     // The compare-and-set picks one process per occurrence.
-    if !put(kv, &key, claimed, Expect::Version(stored.version)).await? {
-        return Ok(until(newest.max(now)));
-    }
+    let Some(version) = put(kv, &key, claimed, Expect::Version(stored.version)).await? else {
+        return Ok(Duration::ZERO);
+    };
     if skipped > 0 {
         tracing::warn!(task = %entry.name, skipped, "cluster task occurrences were missed and skipped");
     }
-    for &(at, missed) in &plan {
-        enqueue(entry, jobs, at, missed).await?;
+    if plan.is_empty() {
+        return Ok(until(newest.max(now)));
     }
-    if !plan.is_empty() {
-        let done = Record {
-            enqueued: true,
-            ..claimed
-        };
-        // A lost race here only means another process saw it pending.
-        let _ = put(kv, &key, done, Expect::Any).await;
+    *pending = Some(Pending {
+        version,
+        seen: clock.mono(),
+        mine: true,
+        enqueued: false,
+    });
+    settle(entry, jobs, &key, claimed, pending).await?;
+    if plan.len() > 1 {
+        return Ok(Duration::ZERO);
     }
     Ok(until(newest.max(now)))
 }
 
-/// Writes `record` if `expect` holds; `false` when it did not.
+/// Finishes the occurrence this process claimed with `record`: enqueues its
+/// job, unless that is done already, and marks the record. After an error
+/// `pending` says where to go on.
+async fn settle(
+    entry: &Entry,
+    jobs: &Jobs,
+    key: &str,
+    record: Record,
+    pending: &mut Option<Pending>,
+) -> Result<(), StoreError> {
+    let Some(claim) = pending else {
+        return Ok(());
+    };
+    if !claim.enqueued {
+        let at = Wall::from_unix_millis(record.last);
+        enqueue(entry, jobs, at, record.missed).await?;
+        claim.enqueued = true;
+    }
+    let done = Record {
+        enqueued: true,
+        ..record
+    };
+    // Only over the claim itself: another process may have taken it over
+    // and gone on to a later occurrence, which must not be undone.
+    let expect = Expect::Version(claim.version);
+    put(jobs.store().kv(), key, done, expect).await?;
+    *pending = None;
+    Ok(())
+}
+
+/// Writes `record` if `expect` holds and returns its version; `None` when
+/// it did not hold.
 async fn put(
     kv: &Arc<dyn Kv>,
     key: &str,
     record: Record,
     expect: Expect,
-) -> Result<bool, StoreError> {
+) -> Result<Option<u64>, StoreError> {
     match kv.put(key, record.encode(), None, expect).await {
-        Ok(_) => Ok(true),
-        Err(error) if error.is_conflict() => Ok(false),
+        Ok(version) => Ok(Some(version)),
+        Err(error) if error.is_conflict() => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -360,7 +445,47 @@ async fn enqueue(entry: &Entry, jobs: &Jobs, at: Wall, missed: u64) -> Result<()
 
 #[cfg(test)]
 mod tests {
+    use rda_base::time::Clock as _;
+    use rda_rt::test::TestClock;
+
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn finishing_a_claim_does_not_undo_a_later_one() {
+        let clock = TestClock::new(wall(1_800_000_000));
+        let store = crate::store::Store::memory(Arc::new(clock.clone()));
+        let every = crate::tasks::TaskOptions::every(Duration::from_secs(1));
+        let tasks = Tasks::new().add("quick", every, |_ctx: TaskCtx| async { Ok(()) });
+        let jobs = Jobs::new(store.clone()).register(tasks.occurrences());
+        let entry = tasks.entry("quick").unwrap();
+        let record = |last, enqueued| Record {
+            last,
+            missed: 0,
+            enqueued,
+        };
+        let kv = store.kv();
+        let version = put(kv, "last", record(1000, false), Expect::Absent)
+            .await
+            .unwrap()
+            .unwrap();
+        // The enqueue took so long that another process finished this
+        // occurrence and the next one.
+        put(kv, "last", record(2000, true), Expect::Any)
+            .await
+            .unwrap();
+        let mut pending = Some(Pending {
+            version,
+            seen: clock.mono(),
+            mine: true,
+            enqueued: false,
+        });
+        settle(&entry, &jobs, "last", record(1000, false), &mut pending)
+            .await
+            .unwrap();
+        assert!(pending.is_none());
+        let stored = kv.get("last").await.unwrap().unwrap();
+        assert_eq!(Record::decode(&stored.value), Some(record(2000, true)));
+    }
 
     fn wall(seconds: i64) -> Wall {
         Wall::from_unix_millis(seconds * 1000)

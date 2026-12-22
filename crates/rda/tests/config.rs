@@ -170,6 +170,15 @@ fn unknown_and_forbidden_keys_in_the_file_are_refused() {
 }
 
 #[test]
+fn a_setting_given_as_a_list_or_table_is_refused() {
+    for text in ["shards = [\"0..2/4\"]\n", "[log_format]\nkind = \"json\"\n"] {
+        let (loader, _directory) = with_file(text, &[]);
+        let error = refused(&loader).to_string();
+        assert!(error.contains("expected a string"), "{error}");
+    }
+}
+
+#[test]
 fn the_token_follows_the_file_rule() {
     let directory = directory();
     let secret = directory.join("token");

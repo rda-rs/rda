@@ -218,15 +218,53 @@ impl<T: ConfigSection> GuildConfig<T> {
         ))))
     }
 
+    /// Deletes the saved settings of `guild`, so it gets `T::default()`
+    /// again, without reading them first. Returns whether the guild had
+    /// any.
+    ///
+    /// Use it where [`load`](Self::load) fails because the stored value no
+    /// longer matches `T` (the type changed in a way old values do not
+    /// parse as): a "reset settings" command that takes a `GuildConfig<T>`
+    /// parameter fails before it runs, one that calls this works. With
+    /// loaded settings, [`reset`](Self::reset) does the same.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::config::{ConfigSection, GuildConfig};
+    /// use rda::prelude::*;
+    /// use rda::store::Store;
+    ///
+    /// # #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+    /// # struct Welcome { text: String }
+    /// # impl ConfigSection for Welcome { const NAME: &'static str = "welcome"; }
+    /// /// Forgets the settings of this server
+    /// #[rda::command]
+    /// async fn reset_settings(ctx: Ctx, State(store): State<Store>) -> Result {
+    ///     GuildConfig::<Welcome>::delete(&store, ctx.guild_id()?).await?;
+    ///     ctx.reply("The settings are back to their defaults.").await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub async fn delete(store: &Store, guild: GuildId) -> Result<bool> {
+        let key = key::<T>(guild);
+        let deleted = store.kv().delete(&key, Expect::Any).await?;
+        store.forget(&key);
+        Ok(deleted)
+    }
+
     /// Deletes the guild's saved settings, so it gets `T::default()` again.
+    /// When they cannot even be read, use [`delete`](Self::delete).
     ///
     /// # Errors
     ///
     /// The store's error.
     pub async fn reset(&mut self) -> Result<()> {
-        let key = key::<T>(self.guild);
-        self.store.kv().delete(&key, Expect::Any).await?;
-        self.store.forget(&key);
+        Self::delete(&self.store, self.guild).await?;
         self.value = Arc::new(T::default());
         self.version = None;
         Ok(())

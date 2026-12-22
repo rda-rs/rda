@@ -7,14 +7,18 @@ use std::sync::atomic::Ordering;
 
 use rda_base::rt::BoxFuture;
 use rda_model::id::GuildId;
-use rda_store::StoreError;
 use rda_store::queue::JobId;
+use rda_store::{Expect, StoreError};
 
 use super::{Jobs, QUEUE};
 
 /// The queue of a job type that names none
 /// ([`JobOptions::queue`](super::JobOptions::queue)).
 pub const DEFAULT_QUEUE: &str = "default";
+
+/// The store key of the highest number of shards the queues were used with;
+/// see [`Jobs::recall_shard_parts`].
+const SHARD_PARTS: &str = "rda:jobs:shards";
 
 /// The store queue of the job queue `queue`, or of its part for `shard`.
 pub(crate) fn store_queue(queue: &str, shard: Option<u32>) -> String {
@@ -82,27 +86,88 @@ impl Jobs {
         Some(guild.shard_id(total))
     }
 
-    /// The workers the client runs: one per queue and, for shard-affine
-    /// jobs, one per queue and shard in `owned`.
-    #[cfg(not(target_arch = "wasm32"))]
-    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
-    pub(crate) fn workers(
-        &self,
-        owned: std::ops::Range<u32>,
-        http: &rda_http::client::Http,
-    ) -> Vec<super::Worker> {
-        let mut workers = Vec::new();
-        for queue in self.queue_names() {
-            workers.push(self.worker(http.clone()).queue(queue));
-            if self.is_shard_affine() {
-                workers.extend(
-                    owned
-                        .clone()
-                        .map(|shard| self.worker(http.clone()).queue(queue).shard(shard)),
-                );
+    /// How many shard parts the queues may have jobs in: the number of
+    /// shards, or the highest number the bot was ever run with when that
+    /// is higher and [known](Self::recall_shard_parts).
+    pub(crate) fn shard_parts(&self) -> u32 {
+        let highest = self.shared.shard_parts.load(Ordering::Relaxed);
+        self.shard_total().max(highest)
+    }
+
+    /// Reads from the store the highest number of shards the bot was ever
+    /// run with, and raises it to the current one. A bot started with fewer
+    /// shards than before would otherwise leave the jobs in the parts of
+    /// its former shards waiting for ever, unseen.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub(crate) async fn recall_shard_parts(&self) -> Result<(), StoreError> {
+        let kv = self.shared.store.kv();
+        loop {
+            let total = self.shard_total();
+            let stored = kv.get(SHARD_PARTS).await?;
+            let highest = stored
+                .as_ref()
+                .and_then(|entry| std::str::from_utf8(&entry.value).ok()?.parse::<u32>().ok())
+                .unwrap_or(0);
+            self.shared
+                .shard_parts
+                .fetch_max(highest, Ordering::Relaxed);
+            if highest >= total {
+                return Ok(());
+            }
+            let expect = stored.map_or(Expect::Absent, |entry| Expect::Version(entry.version));
+            match kv
+                .put(SHARD_PARTS, total.to_string().into_bytes(), None, expect)
+                .await
+            {
+                Ok(_) => return Ok(()),
+                // Another process was first; compare with its number.
+                Err(error) if error.is_conflict() => {}
+                Err(error) => return Err(error),
             }
         }
-        workers
+    }
+
+    /// `worker` of the queue `queue` as the client runs it
+    /// ([`configure_workers`](Self::configure_workers)).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    fn configured(&self, queue: &str, worker: super::Worker) -> super::Worker {
+        match &self.settings.configure {
+            Some(configure) => configure(queue, worker),
+            None => worker,
+        }
+    }
+
+    /// The workers of the queues themselves that the client runs, one per
+    /// queue.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) fn queue_workers(&self, http: &rda_http::client::Http) -> Vec<super::Worker> {
+        self.queue_names()
+            .into_iter()
+            .map(|queue| self.configured(queue, self.worker(http.clone()).queue(queue)))
+            .collect()
+    }
+
+    /// The workers of the queues' parts for `shard` that the client runs
+    /// for shard-affine jobs, one per queue.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) fn part_workers(
+        &self,
+        shard: u32,
+        http: &rda_http::client::Http,
+    ) -> Vec<super::Worker> {
+        self.queue_names()
+            .into_iter()
+            .map(|queue| {
+                let worker = self.worker(http.clone()).queue(queue).shard(shard);
+                self.configured(queue, worker)
+            })
+            .collect()
     }
 
     /// The store queues of the job queue `only`, or of every queue: each
@@ -113,7 +178,7 @@ impl Jobs {
             None => self.queue_names(),
         };
         let shards = if self.is_shard_affine() {
-            self.shard_total()
+            self.shard_parts()
         } else {
             0
         };

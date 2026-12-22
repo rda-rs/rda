@@ -94,3 +94,12 @@ pub mod webhook;
 
 // Not named by the library code yet; the tests use its test runtime.
 use rda_rt as _;
+
+/// Shared with the other RDA crates; not part of the public API.
+#[doc(hidden)]
+pub mod __private {
+    /// The SHA-256 hash of `message`.
+    pub fn sha256(message: &[u8]) -> [u8; 32] {
+        crate::oauth::sha256(message)
+    }
+}

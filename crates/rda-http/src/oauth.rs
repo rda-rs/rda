@@ -98,10 +98,10 @@ pub use linked_roles::{
     LinkedRolesError, RoleConnection, RoleConnectionMetadata, validate_records,
 };
 
-pub(crate) use pkce::base64;
 pub use pkce::{
     CODE_VERIFIER_RANDOM_BYTES, CodeVerifier, InvalidCodeVerifier, state_from_random_bytes,
 };
+pub(crate) use pkce::{base64, sha256};
 pub use redirect::{AuthorizationCode, ISSUER, Redirect, RedirectError};
 pub use token::{AccessToken, ClientSecret, RefreshToken, ScopeSet, TokenGrant};
 

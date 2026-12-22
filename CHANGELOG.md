@@ -132,6 +132,17 @@ All crates in the workspace share one version and one changelog.
 - `Registry::rejected` in `rda_gateway::waiter` counts refused waits.
 - `StoreErrorKind::TooLarge`: a store or message broker refuses something
   because of its size.
+- `Jobs::configure_workers` sets up the job workers the client starts
+  (concurrency, visibility, shutdown grace) per queue, and
+  `Tasks::shutdown_grace` sets how long running tasks may finish when the bot
+  stops.
+- `GuildConfig::delete` removes a guild's saved settings without reading
+  them, for settings that no longer parse.
+- `shard::overlap::Overlap::generation` (rda-gateway): the filter of one
+  generation of shards, which tells an event that happened twice from the
+  other generation's copy
+- `TaskTracker::child` (rda-rt, wasm): a tracker for a part of the tasks,
+  stopped without the rest
 
 ### Changed
 
@@ -215,6 +226,62 @@ All crates in the workspace share one version and one changelog.
 - Community template: `/welcome` only accepts a role below the member's own
   highest role and needs Manage Roles for it. Projects made with 0.1.0 do not
   have the template.
+- Cluster tasks: an occurrence whose scheduler died, or whose job could not
+  be enqueued, is no longer lost when the task's period is short or when
+  several missed occurrences run; one is no longer scheduled twice after a
+  slow enqueue; and an occurrence of a task that a process does not know
+  waits for one that does instead of using up its attempts.
+- Job worker: a store call that never answers no longer keeps the worker from
+  renewing its claims, which let a second worker run the same job, or from
+  stopping. Postgres connections notice a dropped network within 30 seconds
+  on Linux even while a query is on its way.
+- Live resharding no longer adds a second worker to every queue, and with
+  shards split across processes each process works on the jobs of its own
+  shards. A bot restarted with fewer shards works on the jobs left in the
+  parts of its former shards.
+- OAuth2: a refreshed user token is not lost when saving it fails or the
+  caller gives up, and a refresh that waits for a rate limit keeps its lease.
+- Jobs with long unique keys (`#[job(unique = args)]` with a large payload)
+  can be enqueued on Postgres, and unique keys of job types with `:` in their
+  names no longer collide with those of others.
+- Singleton tasks count their lease from when it was asked for, stop before
+  another process may take it even with a short `lease_ttl`, and stay
+  registered when their `before` hook fails because the lease was lost.
+- An error a job returns while the worker is stopping is kept with the job,
+  and `GiveUp` then moves it to the dead jobs.
+- Redis wakes waiting job workers when a job is put back, as at shutdown.
+- RDA settings given as a list or table in `rda.toml` are refused instead of
+  ignored.
+- The linked roles job gives up on errors another attempt cannot fix.
+- Lavalink: a node that answers with a 5xx, 408 or 429 no longer uses up the
+  whole queue; the track is tried again, and when the node stays away it goes
+  back to the front of the queue
+- Lavalink: leaving a channel tells Discord at once, so a `join` right after
+  it is not undone by the late leave
+- Flows: a `once` step that takes longer than a minute keeps its hold on the
+  flow; another process no longer runs it a second time
+- Flows: the timeout job no longer ends a flow whose prompt was answered and
+  whose next step still runs
+- Live streams: a server that sends a little and breaks off every time is
+  given up instead of being asked for ever, and one that hardly sends
+  anything is given up after 15 seconds
+- HLS: a segment or playlist that never arrives is given up after 30 seconds;
+  an old copy of the playlist from a cache no longer plays a part of the
+  stream again; a live stream whose segments are all missing ends
+- Resharding: an event that happens twice with the same content during the
+  overlap, such as a reaction added again, is delivered twice
+- REST: a request that waits for its rate limit no longer holds the circuit
+  breaker's one probe, which refused every other request meanwhile
+- REST: a wrong `X-RateLimit-Reset-After` header holds a bucket for an hour
+  at most
+- Cloudflare Workers: a bot kept between requests no longer stays cancelled
+  after one request that ran longer than 25 seconds
+- `Transcript::to_text`: files, embeds and components are marked with `*`, so
+  the text of a message cannot pass for one
+- `FlowHarness::restart` ends the handlers that still run, as the end of the
+  process would
+- `#[command]`: clippy no longer reports a command with many options for its
+  number of parameters
 
 ## [0.1.0] - 2026-12-21
 

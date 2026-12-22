@@ -648,6 +648,8 @@ task_tuples!(A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16);
 #[derive(Clone, Default)]
 pub struct Tasks {
     entries: Arc<Vec<Arc<Entry>>>,
+    /// The shutdown grace of the runners made from these tasks, when set.
+    grace: Option<Duration>,
 }
 
 impl Tasks {
@@ -719,6 +721,18 @@ impl Tasks {
             );
             Arc::make_mut(&mut self.entries).push(Arc::clone(entry));
         }
+        self.grace = self.grace.or(other.grace);
+        self
+    }
+
+    /// How long running tasks may take to finish once the bot stops
+    /// (default 5 seconds); runs still going then are dropped. It is the
+    /// [`Runner::shutdown_grace`] of the runner the client starts, and of
+    /// every other runner made from these tasks. A process manager must
+    /// give the bot longer than this before it kills it.
+    #[must_use]
+    pub fn shutdown_grace(mut self, grace: Duration) -> Self {
+        self.grace = Some(grace);
         self
     }
 

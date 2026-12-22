@@ -138,6 +138,9 @@ struct Inner {
     owner: String,
     /// The refresh lock of each user being refreshed in this process.
     locks: Mutex<HashMap<UserId, Weak<async_lock::Mutex<()>>>>,
+    /// Refreshed tokens that could not be saved yet, with the version of
+    /// the stored token each replaces.
+    kept: Mutex<HashMap<UserId, (u64, TokenGrant)>>,
 }
 
 impl OAuthManager {
@@ -297,6 +300,7 @@ impl OAuthManagerBuilder {
                 lease_ttl: self.lease_ttl,
                 owner,
                 locks: Mutex::default(),
+                kept: Mutex::default(),
             }),
         }
     }

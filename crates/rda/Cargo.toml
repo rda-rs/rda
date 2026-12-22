@@ -94,7 +94,7 @@ webhook-events = ["dep:tokio", "rda-rt/crypto"]
 # encrypted at rest (AES-256-GCM through the TLS backend's library) and
 # single-flight refresh guarded by a lease per user. The protocol itself
 # is `rda::http::oauth`, which needs no feature. Native targets only.
-oauth = ["rda-rt/crypto", "dep:async-lock"]
+oauth = ["rda-rt/crypto", "dep:async-lock", "dep:tokio"]
 # Flows (`rda::flow`): one `async fn` that spans several interactions,
 # resumed after a restart by replaying its recorded steps.
 flows = ["gateway", "rda-rt/crypto"]

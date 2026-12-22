@@ -50,14 +50,20 @@ impl<T: RoleMetadata + Send + Sync> JobHandler for PushJob<T> {
 
 /// Whether a push failed in a way another attempt cannot fix.
 pub(super) fn is_final(error: &crate::Error) -> bool {
-    if let Some(OAuthError::Reauthorize { .. } | OAuthError::Decrypt { .. }) =
-        error.downcast_ref::<OAuthError>()
+    if let Some(
+        OAuthError::Reauthorize { .. } | OAuthError::Decrypt { .. } | OAuthError::NoTokenStore,
+    ) = error.downcast_ref::<OAuthError>()
     {
         return true;
     }
     matches!(
         error.downcast_ref::<HttpError>(),
-        Some(HttpError::MissingScope { .. } | HttpError::Reauthorize { .. })
+        Some(
+            HttpError::MissingScope { .. }
+                | HttpError::Reauthorize { .. }
+                | HttpError::InvalidBody { .. }
+                | HttpError::InvalidRequest { .. }
+        )
     )
 }
 

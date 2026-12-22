@@ -8,9 +8,12 @@ use std::time::Duration;
 use rda_base::metrics::{self, MetricsSink};
 use rda_base::time::Wall;
 use rda_store::QueueStore;
-use rda_store::queue::{ClaimedJob, JobId, Retry};
+use rda_store::queue::{ClaimedJob, Retry};
 
-use super::{DeadReason, Erased, GiveUp, Interrupted, JobOptions, Jobs, Misfire, envelope, random};
+use super::{
+    DeadReason, Erased, GiveUp, Interrupted, JobOptions, Jobs, Misfire, Unregistered, envelope,
+    random,
+};
 use crate::error::Error;
 
 /// How long a job of an unregistered type, or of a payload version this
@@ -187,7 +190,7 @@ pub(super) fn unknown(claim: &ClaimedJob, name: &str, now: Wall) -> Write {
 
 /// A finished run, as [`finish`] needs it.
 pub(super) struct Finished<'a> {
-    pub(super) id: JobId,
+    pub(super) claim: &'a ClaimedJob,
     pub(super) name: &'static str,
     /// The attempt the run started as.
     pub(super) attempt: u32,
@@ -206,7 +209,7 @@ pub(super) struct Finished<'a> {
 /// after its backoff, put it back for a shutdown, or move it to the dead
 /// set. Logs the decision.
 pub(super) fn finish(outcome: Outcome, run: &Finished<'_>, now: Wall) -> Write {
-    let (id, name, attempt) = (run.id, run.name, run.attempt);
+    let (id, name, attempt) = (run.claim.id, run.name, run.attempt);
     let error = match outcome {
         Outcome::Done => {
             tracing::debug!(job = %id, name, attempt, "job done");
@@ -219,8 +222,18 @@ pub(super) fn finish(outcome: Outcome, run: &Finished<'_>, now: Wall) -> Write {
             run.options.timeout
         )),
     };
+    if let Some(Unregistered(kind)) = error.downcast_ref::<Unregistered>() {
+        return unknown(run.claim, kind, now);
+    }
     let interrupted = error.downcast_ref::<Interrupted>().is_some();
-    if run.stopping || (interrupted && run.stop_signalled) {
+    let gave_up = error.downcast_ref::<GiveUp>().is_some();
+    if run.stopping && !interrupted && !gave_up {
+        // The stop may have caused it, so it costs no attempt; the error is
+        // kept, for a job that would have failed anyway.
+        tracing::warn!(job = %id, name, attempt, %error, "job failed while the worker was stopping; it runs again later");
+        return Write::Note(Retry::at(now).refund(), error.to_string());
+    }
+    if interrupted && (run.stopping || run.stop_signalled) {
         tracing::info!(job = %id, name, attempt, %error, "job stopped for shutdown; it runs again later");
         return Write::Release(Retry::at(now).refund());
     }
@@ -230,7 +243,7 @@ pub(super) fn finish(outcome: Outcome, run: &Finished<'_>, now: Wall) -> Write {
         tracing::debug!(job = %id, name, attempt, retry_in = ?delay, "job interrupted itself; it continues later");
         return Write::Release(Retry::at(at).refund());
     }
-    let reason = if error.downcast_ref::<GiveUp>().is_some() {
+    let reason = if gave_up {
         Some(DeadReason::GaveUp)
     } else {
         (attempt >= run.options.max_attempts).then_some(DeadReason::AttemptsExhausted)

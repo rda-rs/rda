@@ -327,8 +327,12 @@ return 1
 
 /// `ARGV[2]` id, `[3]` claim, `[4]` 'complete' | 'release' | 'bury',
 /// `[5]` retry time or bury reason, `[6]` '1' to refund the attempt,
-/// `[7]` '1' when `[8]` is an error to record. Returns 1, or 0 when the
-/// claim was lost.
+/// `[7]` '1' when `[8]` is an error to record, `[9]` the signal channel,
+/// `[10]` the queue's name. Returns 1, or 0 when the claim was lost.
+///
+/// A job put back to run before its claim would have lapsed wakes the
+/// waiting workers, as one given up at shutdown otherwise waits for their
+/// next poll.
 static SETTLE: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
@@ -340,9 +344,11 @@ if ARGV[7] == '1' then push_error(id, h[1], t, ARGV[8]) end
 if ARGV[4] == 'release' then
   local attempt = tonumber(h[1])
   if ARGV[6] == '1' and attempt > 0 then attempt = attempt - 1 end
+  local lapse = tonumber(redis.call('HGET', job(id), 'l') or '0') or 0
   redis.call('HSET', job(id), 'a', attempt, 'r', ARGV[5], 'c', 0, 'w', '', 'l', 0)
   redis.call('ZADD', b .. ':due:' .. h[2], score(ARGV[5]), pad(id))
   redis.call('ZREM', b .. ':claimed', pad(id))
+  if tonumber(ARGV[5]) < lapse then redis.call('PUBLISH', ARGV[9], ARGV[10]) end
   return 1
 end
 free_unique(id)
@@ -619,6 +625,8 @@ impl RedisStore {
             arg(u8::from(refund)),
             arg(u8::from(error.is_some())),
             cut(error.unwrap_or_default()).into(),
+            self.signal_channel().into_bytes(),
+            job.queue.as_bytes().to_vec(),
         ];
         let settled = self.run(&SETTLE, &job.queue, args).await?;
         match reply::int(&settled, "settle")? {

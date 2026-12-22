@@ -302,7 +302,7 @@ impl Drain {
             Either::Right(()) => Outcome::TimedOut,
         };
         let finished = Finished {
-            id: claim.id,
+            claim: &claim,
             name,
             attempt: claim.attempt,
             options: &options,

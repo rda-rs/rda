@@ -37,12 +37,12 @@ impl Document {
         let mut values = Vec::new();
         for (key, value) in root.get_ref() {
             let name: &str = key.get_ref();
-            if matches!(value.get_ref(), DeValue::Table(_) | DeValue::Array(_)) {
+            let origin = document.origin(key.span());
+            let found = Key::ALL.into_iter().find(|known| known.name() == name);
+            if found.is_none() && matches!(value.get_ref(), DeValue::Table(_) | DeValue::Array(_)) {
                 // A section of the bot; read with `Config::section`.
                 continue;
             }
-            let origin = document.origin(key.span());
-            let found = Key::ALL.into_iter().find(|known| known.name() == name);
             let Some(found) = found else {
                 return Err(ConfigError::new(
                     Some(origin),

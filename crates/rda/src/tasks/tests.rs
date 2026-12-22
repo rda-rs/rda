@@ -482,6 +482,60 @@ async fn cluster_occurrences_run_once_across_processes() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_occurrence_whose_scheduler_died_is_not_lost() {
+    let clock = clock();
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    clock.sleep(secs(61)).await;
+    // A process claimed the occurrence at 60 s and died before it enqueued
+    // the job. The task's period is shorter than the time others wait
+    // before they step in.
+    let record = format!("{} 0 0", START + 60_000).into_bytes();
+    store
+        .kv()
+        .put(
+            "rda:task:report:last",
+            record,
+            None,
+            rda_store::Expect::Absent,
+        )
+        .await
+        .unwrap();
+    let occurred = Occurred::default();
+    let a = Process::start(&clock, &store, "a", cluster(secs(10)), &occurred);
+    let b = Process::start(&clock, &store, "b", cluster(secs(10)), &occurred);
+    clock.sleep(secs(45)).await;
+    let mut runs: Vec<(i64, u64)> = occurred
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|run| (run.1, run.2))
+        .collect();
+    runs.sort_unstable();
+    assert_eq!(runs, [(60, 0), (90, 2), (100, 0)], "nothing is lost");
+    a.stop().await;
+    b.stop().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_occurrence_of_a_task_unknown_here_waits_for_a_process_that_knows_it() {
+    let clock = clock();
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let jobs = crate::jobs::Jobs::new(store).register(Tasks::new().occurrences());
+    jobs.enqueue_as::<TaskOccurrences>(("newer".into(), START, 0))
+        .await
+        .unwrap();
+    let (_stop, stopped) = oneshot::channel::<()>();
+    let _worker = tokio::spawn(jobs.worker(test_http()).run(async move {
+        let _ = stopped.await;
+    }));
+    clock.sleep(secs(600)).await;
+    let filter = crate::jobs::JobFilter::new();
+    let waiting = jobs.list(&filter).await.unwrap().items;
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert!(jobs.dead(10).await.unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn missed_cluster_occurrences_follow_the_misfire_policy() {
     for (misfire, expected) in [
         (TaskMisfire::Coalesce, vec![(60, 0), (660, 9)]),

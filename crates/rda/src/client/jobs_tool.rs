@@ -121,6 +121,11 @@ async fn answer(
             .map_err(|_| format!("`shards` is not a number: {shards}"))?;
         if jobs.shard_total() == 0 {
             jobs.set_shard_total(shards);
+            if jobs.is_shard_affine()
+                && let Err(error) = jobs.recall_shard_parts().await
+            {
+                tracing::warn!(%error, "could not read the highest shard count; jobs of former shards are not shown");
+            }
         }
     }
     let id = || -> std::result::Result<JobId, String> {

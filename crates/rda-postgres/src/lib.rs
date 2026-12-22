@@ -168,6 +168,10 @@ use crate::pool::{Pool, Tls};
 /// [`PostgresStoreBuilder::statement_timeout`].
 pub const DEFAULT_STATEMENT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long sent data may stay unacknowledged before the connection counts
+/// as broken, where the system supports it (Linux).
+const TCP_USER_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// The idle time after which a connection's first TCP keepalive probe is
 /// sent, the time between probes and how many may go unanswered: a dead
 /// server or a dropped route is noticed within about a minute, instead of
@@ -461,7 +465,10 @@ impl PostgresStoreBuilder {
     /// closing the connection is noticed within about a minute rather than
     /// the system default of two hours, and the connection is replaced.
     /// The URL's own `keepalives_idle` (and `keepalives=0`) takes
-    /// precedence. Statements are limited by
+    /// precedence. Keepalives do not cover a query that is on its way when
+    /// the network drops, so on Linux a connection also ends when sent data
+    /// stays unacknowledged for 30 seconds, unless the URL sets
+    /// `tcp_user_timeout`. Statements are limited by
     /// [`statement_timeout`](Self::statement_timeout).
     ///
     /// # Errors
@@ -482,6 +489,9 @@ impl PostgresStoreBuilder {
             config.application_name("rda");
         }
         keepalive(&mut config);
+        if config.get_tcp_user_timeout().is_none() {
+            config.tcp_user_timeout(TCP_USER_TIMEOUT);
+        }
         if let Some(timeout) = self.statement_timeout {
             statement_timeout(&mut config, timeout);
         }

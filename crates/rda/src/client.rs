@@ -29,6 +29,7 @@ mod coordinate;
 mod fatal_tool;
 mod gateway_rest;
 pub(crate) mod intent_sources;
+mod job_workers;
 mod jobs_tool;
 mod leader;
 mod metrics;
@@ -3257,12 +3258,11 @@ impl Client {
             tracing::info!("no commands are registered; the commands on Discord stay as they are");
         }
         let cancel = inner.shutdown.child();
-        // A worker runs no shards: `total` is 0 and the range unused.
+        // A worker runs no shards: the range is unused.
         let source = inner.source.as_ref();
-        let (range, total, max_concurrency, gateway_url, starts) = match &source {
+        let (range, max_concurrency, gateway_url, starts) = match &source {
             Some(_) => (
                 crate::config::ShardRange::full(1).expect("one shard"),
-                0,
                 1,
                 String::new(),
                 None,
@@ -3295,20 +3295,14 @@ impl Client {
                     // starts so far.
                     starts.publish(&limit).await;
                 }
-                (
-                    range,
-                    total,
-                    max_concurrency,
-                    gateway_url,
-                    Some(Arc::new(starts)),
-                )
+                (range, max_concurrency, gateway_url, Some(Arc::new(starts)))
             }
         };
         // Shards split across processes that share a store reshard
         // together: the generation the processes run now decides this
         // process's shards.
         let mut coordinator = self.coordinator(range, source.is_none());
-        let (range, total, first_generation) = match &mut coordinator {
+        let (range, first_generation) = match &mut coordinator {
             Some(coordinator) => {
                 let record = coordinator.start().await.map_err(|error| {
                     Error::internal(format!(
@@ -3325,9 +3319,9 @@ impl Client {
                 if let Some(starts) = &starts {
                     starts.set_shard_total(record.total);
                 }
-                (range, record.total, record.generation)
+                (range, record.generation)
             }
-            None => (range, total, 0),
+            None => (range, 0),
         };
         let mut signal = std::pin::pin!(signal);
         // Leases the persister gave up, of any shard generation.
@@ -3376,16 +3370,22 @@ impl Client {
                 });
             }
         }
-        if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
-            jobs.set_shard_total(total);
-            jobs.attach_metrics(inner.metrics.registry.clone());
-            for worker in jobs.workers(range.shards(), &http) {
-                let worker = worker.states(inner.router.states());
-                let stop = cancel.clone();
-                // Tracked: shutdown waits for the running jobs.
-                let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });
-            }
-        }
+        let job_workers = inner
+            .router
+            .states()
+            .get::<crate::jobs::Jobs>()
+            .ok()
+            .map(|jobs| {
+                jobs.attach_metrics(inner.metrics.registry.clone());
+                job_workers::JobWorkers::start(
+                    crate::jobs::Jobs::clone(&jobs),
+                    http.clone(),
+                    inner.router.states(),
+                    tracker.clone(),
+                    cancel.clone(),
+                    range,
+                )
+            });
         // Started once the shards are installed, further down.
         let task_runner = inner
             .router
@@ -3600,6 +3600,7 @@ impl Client {
             starts: starts.clone(),
             current: Arc::new(std::sync::atomic::AtomicU64::new(first_generation)),
             exits: exits.clone(),
+            job_workers,
         });
         // Shards with a stored session resume and take no session start.
         #[cfg(feature = "persist")]
@@ -3628,7 +3629,7 @@ impl Client {
             launcher.launch(
                 first_generation,
                 range,
-                Arc::new(overlap.clone()),
+                Arc::new(overlap.generation()),
                 &mut |number, options| {
                     #[cfg(feature = "persist")]
                     if let Some((_, started)) = &mut persisted {
@@ -3773,9 +3774,6 @@ impl Client {
                 if let Some(watch) = &watch {
                     watch.release();
                 }
-                let old = active
-                    .as_ref()
-                    .map_or(0, |generation| generation.range.total());
                 // The old shards' handles, to stop them after the grace
                 // period; the new ones take their place now.
                 let retiring = inner
@@ -3783,7 +3781,7 @@ impl Client {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .clone();
-                launcher.install(&mut generation, old, &reshard_http);
+                launcher.install(&mut generation);
                 inner
                     .metrics
                     .registry
@@ -3956,7 +3954,7 @@ impl Client {
                             let handle = launcher.relaunch(
                                 generation,
                                 shard,
-                                Arc::new(overlap.clone()),
+                                Arc::new(overlap.generation()),
                                 &mut |_, options| {
                                     options.park = Some(park.clone());
                                     // Above the stopped shard's epochs, so
@@ -4149,8 +4147,7 @@ impl Client {
                         shards = range.total(),
                         "every shard of the new generation is connected: cutting over"
                     );
-                    let old = active.as_ref().map_or(0, |generation| generation.range.total());
-                    launcher.install(&mut generation, old, &reshard_http);
+                    launcher.install(&mut generation);
                     if let Some(old) = active.replace(generation) {
                         old.cancel.cancel();
                     }

@@ -11,20 +11,39 @@
 //! is written with a compare-and-set on the version that was refreshed,
 //! before anyone uses it, so a write from a process that lost its lease
 //! cannot replace a newer token.
+//!
+//! Once Discord answered, the new refresh token exists only in this
+//! process until it is saved. So a refresh runs in a task of its own, which
+//! a caller that gives up (a handler's timeout, a dropped future) does not
+//! stop; the holder renews its lease while it runs; and a save that fails
+//! is tried again, at last with the next call for the user.
 
+use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, Weak};
+use std::time::Duration;
 
 use rda_base::time::Clock;
+use rda_http::client::Priority;
 use rda_http::oauth::{OAuthHttp, TokenError, TokenGrant};
 use rda_model::id::UserId;
-use rda_store::Expect;
+use rda_store::{Expect, Lease};
+use tracing::Instrument as _;
 
 use super::tokens::{StoredToken, TokenStore};
 use super::{OAuthError, OAuthManager};
+use crate::sync::{Either, first};
 
 /// How often a process that waits for another process's refresh looks
 /// for its result.
-const POLL: std::time::Duration = std::time::Duration::from_millis(250);
+const POLL: Duration = Duration::from_millis(250);
+
+/// The waits before a refreshed token that could not be saved is saved
+/// again.
+const SAVE_RETRIES: [Duration; 3] = [
+    Duration::from_millis(250),
+    Duration::from_secs(1),
+    Duration::from_secs(4),
+];
 
 impl OAuthManager {
     /// A valid access token of `user`, refreshed first when it expires
@@ -33,6 +52,11 @@ impl OAuthManager {
     ///
     /// Concurrent calls for one user share one refresh, also across
     /// processes that share the store; see the module documentation.
+    ///
+    /// A token that was refreshed but could not be saved is returned all the
+    /// same (an error is logged): this process keeps it and saves it with a
+    /// later call for the user. Dropping the returned future does not stop a
+    /// refresh that was sent.
     ///
     /// # Errors
     ///
@@ -54,8 +78,38 @@ impl OAuthManager {
         if !self.is_due(&stored.token) {
             return Ok(stored.token);
         }
+        // In a task of its own: a caller that gives up must not drop a new
+        // refresh token between Discord's reply and the save.
+        let this = self.clone();
+        let refresh = async move { this.refreshed(user).await }.in_current_span();
+        let priority = Priority::current();
+        let refresh = async move {
+            match priority {
+                Some(priority) => priority.scope(refresh).await,
+                None => refresh.await,
+            }
+        };
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return refresh.await;
+        };
+        match runtime.spawn(refresh).await {
+            Ok(refreshed) => refreshed,
+            Err(error) => match error.try_into_panic() {
+                Ok(panic) => std::panic::resume_unwind(panic),
+                // The runtime is shutting down.
+                Err(_) => Err(OAuthError::RefreshBusy { user }),
+            },
+        }
+    }
+
+    /// The token of `user` after this process's or another one's refresh.
+    async fn refreshed(&self, user: UserId) -> Result<TokenGrant, OAuthError> {
+        let tokens = self.tokens()?;
         let lock = self.user_lock(user);
         let _held = lock.lock().await;
+        if let Some(token) = self.save_kept(tokens, user).await? {
+            return Ok(token);
+        }
         let clock = self.clock();
         let deadline = clock.mono().saturating_add(self.inner.lease_ttl);
         let lease_key = self.lease_key(user);
@@ -71,7 +125,14 @@ impl OAuthManager {
                 .acquire(&lease_key, &self.inner.owner, self.inner.lease_ttl)
                 .await?
             {
-                let refreshed = self.refresh(tokens, user).await;
+                let refreshed = {
+                    let refresh = std::pin::pin!(self.refresh(tokens, user));
+                    let keep = std::pin::pin!(self.keep(&lease));
+                    match first(refresh, keep).await {
+                        Either::Left(refreshed) => refreshed,
+                        Either::Right(never) => match never {},
+                    }
+                };
                 if let Err(error) = leases.release(&lease).await {
                     // The lease expires by itself; the result stands.
                     tracing::debug!(%error, "the OAuth2 refresh lease could not be released");
@@ -113,15 +174,14 @@ impl OAuthManager {
             return Ok(false);
         };
         let oauth = &self.inner.oauth;
+        // A refreshed token that could not be saved replaces the stored one.
+        let kept = self.kept().remove(&user);
+        let token = kept.map_or(stored.token, |(_, token)| token);
         // discord: developers/topics/oauth2.mdx, "Token Revocation
         // Example" (revoking either token revokes the whole authorization)
-        match stored.token.refresh_token() {
+        match token.refresh_token() {
             Some(refresh) => oauth.revoke_refresh_token(refresh).await?,
-            None => {
-                oauth
-                    .revoke_access_token(stored.token.access_token())
-                    .await?
-            }
+            None => oauth.revoke_access_token(token.access_token()).await?,
         }
         tokens.delete(user, Expect::Any).await
     }
@@ -142,15 +202,7 @@ impl OAuthManager {
             return self.give_up(tokens, user, stored.version).await;
         };
         match self.inner.oauth.refresh(refresh).await {
-            Ok(fresh) => match tokens
-                .save(user, &fresh, Expect::Version(stored.version))
-                .await
-            {
-                Ok(_) => Ok(fresh),
-                // Someone wrote a newer token: use theirs.
-                Err(error) if is_conflict(&error) => self.newer(tokens, user, error).await,
-                Err(error) => Err(error),
-            },
+            Ok(fresh) => self.store(tokens, user, fresh, stored.version).await,
             Err(error)
                 if TokenError::from_http_error(&error)
                     .is_some_and(|error| error.is_invalid_grant()) =>
@@ -158,6 +210,90 @@ impl OAuthManager {
                 self.give_up(tokens, user, stored.version).await
             }
             Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Saves the token `fresh` that replaces the one at `version`, trying
+    /// again when the store fails. If it keeps failing the token is still
+    /// returned, and kept for [`save_kept`](Self::save_kept).
+    async fn store(
+        &self,
+        tokens: &Arc<dyn TokenStore>,
+        user: UserId,
+        fresh: TokenGrant,
+        version: u64,
+    ) -> Result<TokenGrant, OAuthError> {
+        let mut waits = SAVE_RETRIES.iter();
+        loop {
+            let error = match tokens.save(user, &fresh, Expect::Version(version)).await {
+                Ok(_) => return Ok(fresh),
+                // Someone wrote a newer token: use theirs.
+                Err(error) if is_conflict(&error) => {
+                    return self.newer(tokens, user, error).await;
+                }
+                Err(error) => error,
+            };
+            let Some(wait) = waits.next() else {
+                tracing::error!(
+                    user = user.get(),
+                    %error,
+                    "a refreshed OAuth2 token could not be saved; this process keeps it and tries \
+                     again with the next request for the user"
+                );
+                self.kept().insert(user, (version, fresh.clone()));
+                return Ok(fresh);
+            };
+            tracing::warn!(user = user.get(), %error, "could not save a refreshed OAuth2 token; trying again");
+            self.clock().sleep(*wait).await;
+        }
+    }
+
+    /// Saves the token that an earlier refresh could not, if there is one
+    /// and nothing else was stored since. While the store still refuses it,
+    /// returns it if it is good for use.
+    async fn save_kept(
+        &self,
+        tokens: &Arc<dyn TokenStore>,
+        user: UserId,
+    ) -> Result<Option<TokenGrant>, OAuthError> {
+        let Some((version, token)) = self.kept().get(&user).cloned() else {
+            return Ok(None);
+        };
+        match tokens.save(user, &token, Expect::Version(version)).await {
+            Ok(_) => {}
+            Err(error) if is_conflict(&error) => {}
+            // Refreshing with the stored token would spend a dead refresh
+            // token, so nothing can be done before this one is saved.
+            Err(_) if !self.is_due(&token) => return Ok(Some(token)),
+            Err(error) => return Err(error),
+        }
+        self.kept().remove(&user);
+        Ok(None)
+    }
+
+    /// The refreshed tokens that could not be saved, by user, with the
+    /// version of the stored token each replaces.
+    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<UserId, (u64, TokenGrant)>> {
+        self.inner
+            .kept
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Renews `lease` while a refresh runs: a refresh that waits for a rate
+    /// limit can outlast it, and another process would then spend the same
+    /// refresh token.
+    async fn keep(&self, lease: &Lease) -> std::convert::Infallible {
+        let ttl = self.inner.lease_ttl;
+        let mut lease = lease.clone();
+        loop {
+            self.clock().sleep(ttl / 3).await;
+            match self.inner.leases.renew(&lease, ttl).await {
+                Ok(renewed) => lease = renewed,
+                Err(error) => {
+                    tracing::warn!(%error, "could not renew the lease of an OAuth2 token refresh");
+                }
+            }
         }
     }
 

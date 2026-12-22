@@ -93,6 +93,8 @@ pub(super) struct Launcher {
     /// The generation the health monitor follows.
     pub(super) current: Arc<AtomicU64>,
     pub(super) exits: mpsc::UnboundedSender<Exit>,
+    /// The workers of the bot's jobs, which follow its shards.
+    pub(super) job_workers: Option<Arc<super::job_workers::JobWorkers>>,
 }
 
 impl Launcher {
@@ -287,26 +289,17 @@ impl Launcher {
 
     /// Makes `generation` the one the client serves: commands and voice go
     /// to its shards, the health monitor follows them, and shard-affine
-    /// jobs follow its shard count (the old generation had `old_total`
-    /// shards; its job workers stay for jobs queued under its count). The
-    /// caller then stops the old generation.
-    pub(super) fn install(&self, generation: &mut Generation, old_total: u32, http: &Http) {
+    /// jobs follow its shard count. The caller then stops the old
+    /// generation.
+    pub(super) fn install(&self, generation: &mut Generation) {
         let inner = &self.inner;
         let range = generation.range;
         self.current.store(generation.number, Ordering::Release);
         inner.health.reshard(range.shards());
         *inner.shards.lock().unwrap_or_else(PoisonError::into_inner) =
             std::mem::take(&mut generation.handles);
-        if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
-            jobs.set_shard_total(range.total());
-            for worker in jobs.workers(old_total..range.total(), http) {
-                let worker = worker.states(inner.router.states());
-                let stop = self.stop.clone();
-                // Tracked: shutdown waits for the running jobs.
-                let _ = self
-                    .tracker
-                    .spawn(async move { worker.run(stop.cancelled()).await });
-            }
+        if let Some(workers) = &self.job_workers {
+            workers.follow(range);
         }
         inner.metrics.registry.set(
             rda_base::metrics::GATEWAY_SHARD_GENERATION,

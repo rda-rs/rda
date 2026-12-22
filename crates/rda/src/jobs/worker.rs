@@ -41,6 +41,9 @@ const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
 /// claim it.
 const FENCE_FIFTHS: u32 = 3;
 
+/// The least time a worker without jobs gives its store calls.
+const IDLE_LIMIT: Duration = Duration::from_secs(5);
+
 /// How long dead jobs are kept by default ([`Worker::dead_retention`]).
 const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
 
@@ -271,6 +274,7 @@ impl Worker {
             governor,
             runs: 0,
             stopping: false,
+            limit: clock.mono() + IDLE_LIMIT,
             slots: self.jobs.global_limit_of(&self.queue).map(|limit| {
                 cap::Slots::new(
                     Arc::clone(self.jobs.store().leases()),
@@ -295,15 +299,17 @@ impl Worker {
         // store signals them; otherwise it sees them at its next poll.
         let mut signals = pool.queues.listen(&pool.store_queue);
         loop {
+            pool.allow(next_beat);
             // Renew before claiming: a running job whose claim lapsed must
             // get it back now, before `claim` could hand it out again.
             if clock.mono() >= next_beat {
                 pool.renew().await;
                 next_beat = clock.mono() + beat;
+                pool.allow(next_beat);
             }
             if clock.mono() >= next_purge {
                 if housekeeper {
-                    match self.jobs.store().purge_expired().await {
+                    match pool.bounded(self.jobs.store().purge_expired()).await {
                         Ok(purged) => tracing::debug!(purged, "purged expired store entries"),
                         Err(error) => {
                             tracing::warn!(%error, "could not purge expired store entries");
@@ -344,7 +350,10 @@ impl Worker {
             tokio::select! {
                 biased;
                 () = &mut stop => break,
-                Some(done) = pool.tasks.join_next() => pool.finish(done).await,
+                Some(done) = pool.tasks.join_next() => {
+                    pool.allow(next_beat);
+                    pool.finish(done).await;
+                }
                 () = enqueued.notified() => {}
                 () = signalled(signals.as_mut()) => {}
                 Some(jump) = jumps.next() => {
@@ -355,6 +364,23 @@ impl Worker {
             }
         }
         pool.drain(beat).await;
+    }
+}
+
+/// Waits for the store call `call`, at most until `limit`.
+async fn within<T>(
+    clock: &dyn Clock,
+    limit: Mono,
+    call: impl Future<Output = Result<T, StoreError>>,
+) -> Result<T, StoreError> {
+    // Biased towards the store, so an answer that is ready when the limit
+    // has already passed still counts.
+    tokio::select! {
+        biased;
+        result = call => result,
+        () = clock.sleep_until(limit) => Err(StoreError::unavailable(
+            "the store did not answer in time",
+        )),
     }
 }
 
@@ -400,6 +426,9 @@ struct Pool<'a> {
     /// How many runs were started, for [`Running::run`].
     runs: u64,
     stopping: bool,
+    /// Until when the store calls between two renewals may take; see
+    /// [`bounded`](Pool::bounded).
+    limit: Mono,
     /// The slots held under the queue's global limit, if it has one.
     slots: Option<cap::Slots>,
 }
@@ -415,6 +444,36 @@ impl Pool<'_> {
     /// are compared with (see [`store_time`]).
     fn store_now(&self) -> Wall {
         self.worker.jobs.store_now()
+    }
+
+    /// Gives the store calls until the next renewal, due at `next_beat`,
+    /// their time ([`limit`](Self::limit)).
+    ///
+    /// While jobs run or wait to start, that is a little past the renewal:
+    /// half of what is then left until their fence (see [`FENCE_FIFTHS`]),
+    /// so the renewal itself has the other half.
+    fn allow(&mut self, next_beat: Mono) {
+        let visibility = self.worker.visibility;
+        let fence = visibility / 5 * FENCE_FIFTHS;
+        let now = self.clock.mono();
+        self.limit = if self.running.is_empty() && self.ready.is_empty() {
+            now + fence.max(IDLE_LIMIT)
+        } else {
+            now.max(next_beat) + fence.saturating_sub(visibility / 3) / 2
+        };
+    }
+
+    /// Waits for a store call, at most until [`limit`](Self::limit).
+    ///
+    /// The worker makes its store calls one after another, so one that
+    /// never answers (a connection that stalled without a timeout) would
+    /// keep it from renewing the claims of its running jobs, from stopping
+    /// them at their fence, and from seeing the stop signal.
+    async fn bounded<T>(
+        &self,
+        call: impl Future<Output = Result<T, StoreError>>,
+    ) -> Result<T, StoreError> {
+        within(&*self.clock, self.limit, call).await
     }
 
     /// Records the store time of a claim or renewal sent at `sent` that
@@ -461,7 +520,10 @@ impl Pool<'_> {
             // Due jobs wait for the catch-up pace.
             return Ok(Some(self.governor.next_token()));
         }
-        let Some(due) = self.queues.next_due(&self.store_queue).await? else {
+        let Some(due) = self
+            .bounded(self.queues.next_due(&self.store_queue))
+            .await?
+        else {
             return Ok(None);
         };
         // Due times are store times; the wait is measured on the local
@@ -476,10 +538,10 @@ impl Pool<'_> {
     /// still running here is adopted at once (see [`start`](Self::start)).
     async fn claim(&mut self, max: usize) -> Result<(), StoreError> {
         let sent = self.clock.mono();
-        let claimed = self
+        let claim = self
             .queues
-            .claim(&self.store_queue, &self.name, max, self.worker.visibility)
-            .await?;
+            .claim(&self.store_queue, &self.name, max, self.worker.visibility);
+        let claimed = self.bounded(claim).await?;
         if let Some(first) = claimed.first() {
             self.observe(sent, first.locked_until);
         }
@@ -548,7 +610,10 @@ impl Pool<'_> {
         // Claimed jobs waiting to start need slots whatever the store
         // holds.
         if self.ready.is_empty() {
-            match self.queues.next_due(&self.store_queue).await? {
+            match self
+                .bounded(self.queues.next_due(&self.store_queue))
+                .await?
+            {
                 None => return Ok(Err(None)),
                 Some(due) if due > now => {
                     let wait = due.checked_duration_since(now).unwrap_or_default();
@@ -562,9 +627,8 @@ impl Pool<'_> {
         let Some(slots) = self.slots.as_mut() else {
             return Ok(Ok(free));
         };
-        slots
-            .take(running + free, start, self.worker.visibility)
-            .await?;
+        let take = slots.take(running + free, start, self.worker.visibility);
+        within(&*self.clock, self.limit, take).await?;
         let free = slots.held().saturating_sub(running);
         if free == 0 {
             return Ok(Err(Some(self.clock.mono() + cap::RETRY)));
@@ -576,7 +640,14 @@ impl Pool<'_> {
     async fn trim_slots(&mut self) {
         let running = self.running.len();
         if let Some(slots) = self.slots.as_mut() {
-            slots.trim(running).await;
+            // A slot whose release does not answer lapses with its lease.
+            let trim = async {
+                slots.trim(running).await;
+                Ok(())
+            };
+            if let Err(error) = within(&*self.clock, self.limit, trim).await {
+                tracing::warn!(%error, "could not give back queue slots");
+            }
         }
     }
 
@@ -584,7 +655,8 @@ impl Pool<'_> {
     /// retention.
     async fn purge_dead(&self) -> Result<u64, StoreError> {
         let before = self.store_now().saturating_sub(self.worker.dead_retention);
-        self.queues.purge_dead(&self.store_queue, before).await
+        self.bounded(self.queues.purge_dead(&self.store_queue, before))
+            .await
     }
 
     /// Starts a claimed job in its own task, or settles it at once when it
@@ -697,7 +769,7 @@ impl Pool<'_> {
         };
         self.trim_slots().await;
         let finished = Finished {
-            id,
+            claim: &run.claim,
             name: run.name,
             attempt: run.attempt,
             options: &run.options,
@@ -867,6 +939,7 @@ impl Pool<'_> {
     /// period, then puts the rest back on the queue.
     async fn drain(&mut self, beat: Duration) {
         self.stopping = true;
+        self.limit = self.clock.mono() + self.worker.visibility / 5;
         // Claimed jobs that never started go back as they were, due at
         // the same time and without using an attempt.
         for waiting in self.ready.take_all() {
@@ -887,8 +960,14 @@ impl Pool<'_> {
         while !self.running.is_empty() && self.clock.mono() < deadline {
             let wake = deadline.min(self.clock.mono() + beat);
             tokio::select! {
-                Some(done) = self.tasks.join_next() => self.finish(done).await,
-                () = self.clock.sleep_until(wake) => self.renew().await,
+                Some(done) = self.tasks.join_next() => {
+                    self.limit = self.clock.mono() + self.worker.visibility / 5;
+                    self.finish(done).await;
+                }
+                () = self.clock.sleep_until(wake) => {
+                    self.limit = self.clock.mono() + self.worker.visibility / 5;
+                    self.renew().await;
+                }
             }
         }
         // Stop the tasks still running, then collect every task's end: a
@@ -898,6 +977,7 @@ impl Pool<'_> {
         for run in self.running.values() {
             run.abort.abort();
         }
+        self.limit = self.clock.mono() + self.worker.visibility / 5;
         while let Some(done) = self.tasks.join_next().await {
             self.finish(done).await;
         }
@@ -915,6 +995,12 @@ impl Pool<'_> {
     /// Records `write` for `claim`, logging failures: the job then runs
     /// again once its claim lapses.
     async fn write(&self, claim: &ClaimedJob, write: Write) {
-        settle::apply(&self.worker.jobs, &*self.queues, self.sink(), claim, write).await;
+        let apply = async {
+            settle::apply(&self.worker.jobs, &*self.queues, self.sink(), claim, write).await;
+            Ok(())
+        };
+        if let Err(error) = self.bounded(apply).await {
+            tracing::warn!(job = %claim.id, %error, "could not record a job's result; it runs again once its claim lapses");
+        }
     }
 }

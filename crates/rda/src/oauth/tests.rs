@@ -758,3 +758,82 @@ async fn two_processes_refreshing_one_user_send_one_request() {
     assert_eq!(b.unwrap().access_token().expose_secret(), "new-access");
     assert_eq!(setup.script.seen().len(), 1);
 }
+
+/// A token store whose saves can be made to fail.
+struct Flaky {
+    inner: KvTokenStore,
+    failures: Arc<std::sync::atomic::AtomicU32>,
+}
+
+impl TokenStore for Flaky {
+    fn load(&self, user: UserId) -> BoxFuture<'_, Result<Option<StoredToken>, OAuthError>> {
+        self.inner.load(user)
+    }
+
+    fn save<'a>(
+        &'a self,
+        user: UserId,
+        token: &'a TokenGrant,
+        expect: Expect,
+    ) -> BoxFuture<'a, Result<u64, OAuthError>> {
+        use std::sync::atomic::Ordering;
+        if self.failures.load(Ordering::Relaxed) > 0 {
+            self.failures.fetch_sub(1, Ordering::Relaxed);
+            let error = StoreError::unavailable("the store is unreachable");
+            return Box::pin(std::future::ready(Err(error.into())));
+        }
+        self.inner.save(user, token, expect)
+    }
+
+    fn delete(&self, user: UserId, expect: Expect) -> BoxFuture<'_, Result<bool, OAuthError>> {
+        self.inner.delete(user, expect)
+    }
+}
+
+/// A manager whose next saves fail as often as the counter says.
+fn flaky_manager(setup: &Setup) -> (OAuthManager, Arc<std::sync::atomic::AtomicU32>) {
+    let failures = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let manager = OAuthManager::builder(setup.oauth.clone(), &setup.store)
+        .tokens(Flaky {
+            inner: token_store(setup, key(1)),
+            failures: Arc::clone(&failures),
+        })
+        .build();
+    (manager, failures)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refreshed_token_survives_a_failing_store() {
+    let setup = Setup::new();
+    let (manager, failures) = flaky_manager(&setup);
+    setup.store_token(&manager, user(42), 10).await;
+    let fresh = |token: TokenGrant| assert_eq!(token.access_token().expose_secret(), "new-access");
+
+    // More failures than one refresh retries: the token is handed out and
+    // kept, and saved once the store works again.
+    failures.store(5, std::sync::atomic::Ordering::Relaxed);
+    setup.script.push(200, REFRESHED);
+    fresh(manager.token(user(42)).await.unwrap());
+    let stored = || async { manager.stored(user(42)).await.unwrap().unwrap() };
+    assert_eq!(stored().await.access_token().expose_secret(), "old-access");
+    fresh(manager.token(user(42)).await.unwrap());
+    fresh(manager.token(user(42)).await.unwrap());
+    fresh(stored().await);
+    assert_eq!(setup.script.seen().len(), 1, "one refresh is enough");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_caller_that_gives_up_does_not_lose_the_refreshed_token() {
+    let setup = Setup::new();
+    let manager = setup.token_manager();
+    setup.store_token(&manager, user(42), 10).await;
+    setup.script.push(200, REFRESHED);
+    // The reply takes 5 ms.
+    let limit = std::time::Duration::from_millis(2);
+    tokio::time::timeout(limit, manager.token(user(42)))
+        .await
+        .unwrap_err();
+    setup.clock.sleep(secs(1)).await;
+    let stored = manager.stored(user(42)).await.unwrap().unwrap();
+    assert_eq!(stored.access_token().expose_secret(), "new-access");
+}

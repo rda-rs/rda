@@ -60,13 +60,14 @@ pub(super) struct Common {
 
 impl Runner {
     pub(super) fn new(tasks: Tasks, clock: Arc<dyn Clock>, http: Http) -> Self {
+        let grace = tasks.grace.unwrap_or(Duration::from_secs(5));
         Self {
             tasks,
             common: Common {
                 clock,
                 http,
                 states: States::default(),
-                grace: Duration::from_secs(5),
+                grace,
             },
             store: None,
             jobs: None,
@@ -217,6 +218,12 @@ pub(super) async fn schedule(
         let ctx = make(Run::now(clock.wall()), stop.child());
         match hook(entry, common, Some(stop), before.call(ctx)).await {
             Some(Ok(())) => {}
+            // The stop (or a lost singleton lease) may have caused it: the
+            // task may run here again.
+            Some(Err(error)) if stop.is_cancelled() => {
+                tracing::warn!(task = %entry.name, %error, "the task's `before` hook failed while the task was stopping");
+                return;
+            }
             Some(Err(error)) => {
                 tracing::error!(task = %entry.name, %error, "the task's `before` hook failed; the task does not run in this process");
                 control.finish();
