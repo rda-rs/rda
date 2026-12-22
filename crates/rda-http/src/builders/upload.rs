@@ -201,7 +201,8 @@ const BOUNDARIES: [(&str, &str); 8] = [
 /// `payload_json` with an `attachments` list (`id` = the file's index),
 /// then `files[n]`. With `inside`, the list goes into that object of the
 /// payload (created if missing) instead of the top level: an interaction
-/// callback carries its message in `data`.
+/// callback carries its message in `data`. Attachments the payload lists
+/// already stay in it, such as those an edit keeps.
 ///
 /// # Errors
 ///
@@ -249,7 +250,33 @@ pub(crate) fn multipart(
             .as_object_mut()
             .ok_or(NotAnObject)?;
     }
-    message.insert("attachments".to_owned(), attachments.into());
+    // An edit may list the files of the message it keeps, and a raw body may
+    // describe the new ones itself.
+    let list = message
+        .entry("attachments")
+        .and_modify(|list| {
+            if list.is_null() {
+                *list = serde_json::Value::Array(Vec::new());
+            }
+        })
+        .or_insert_with(|| serde_json::Value::Array(Vec::new()))
+        .as_array_mut()
+        .ok_or(NotAnObject)?;
+    for attachment in attachments {
+        let index = attachment["id"].to_string();
+        let same = list.iter_mut().find(|listed| match &listed["id"] {
+            serde_json::Value::String(id) => *id == index,
+            id => *id == attachment["id"],
+        });
+        match same.and_then(serde_json::Value::as_object_mut) {
+            Some(listed) => {
+                for (key, value) in attachment.as_object().into_iter().flatten() {
+                    listed.entry(key).or_insert_with(|| value.clone());
+                }
+            }
+            None => list.push(attachment),
+        }
+    }
     let payload = serde_json::to_vec(&json).map_err(|_| NotAnObject)?;
     let (boundary, content_type) = BOUNDARIES
         .into_iter()
@@ -494,6 +521,15 @@ mod tests {
         ));
         let again = multipart(payload, &files, Some("data")).unwrap();
         assert_eq!(body.bytes, again.bytes, "a retry resends the same body");
+
+        // The kept file of an edit stays, and a file described already is
+        // not listed twice.
+        let kept = br#"{"attachments":[{"id":"900"},{"id":"0","description":"Mine"}]}"#;
+        let body = multipart(kept, &files, None).unwrap();
+        let text = String::from_utf8_lossy(&body.bytes).into_owned();
+        assert_eq!(text.matches(r#""filename":""#).count(), 1, "{text}");
+        assert!(text.contains(r#"{"id":"900"}"#), "{text}");
+        assert!(text.contains(r#""description":"Mine""#), "{text}");
 
         let without_data = multipart(br#"{"type":7}"#, &files, Some("data")).unwrap();
         let text = String::from_utf8(without_data.bytes.to_vec()).unwrap();

@@ -256,6 +256,8 @@ async fn archived_threads_page_by_archive_time_until_has_more_is_false() {
     discord.respond(Method::Get, PUBLIC_ARCHIVED, threads([9, 8], true));
     discord.respond(Method::Get, PUBLIC_ARCHIVED, threads([7], false));
     let http = client(&discord);
+    let metrics = Arc::new(rda_base::metrics::Registry::new());
+    assert!(http.attach_metrics(metrics.clone()));
 
     let names: Vec<String> = http
         .public_archived_threads(ChannelId::new(10).unwrap())
@@ -267,12 +269,32 @@ async fn archived_threads_page_by_archive_time_until_has_more_is_false() {
         .map(|thread| thread.name.to_string())
         .collect();
     assert_eq!(names, ["t9", "t8", "t7"]);
+    let pages = rda_base::metrics::REST_PAGINATION_PAGES_TOTAL;
+    assert_eq!(metrics.value(pages, &[PUBLIC_ARCHIVED]), Some(2.0));
     let calls = discord.calls_to(Method::Get, PUBLIC_ARCHIVED);
     assert_eq!(calls.len(), 2);
     let expected = Timestamp::parse("2026-01-08T00:00:00+00:00").unwrap();
     let query = calls[1].path_and_query.clone();
     assert!(query.starts_with("/api/v10/channels/10/threads/archived/public?limit=2&before="));
     assert!(query.ends_with(&percent(&expected.to_string())), "{query}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_archived_thread_is_asked_for_with_the_smallest_page_discord_takes() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, PUBLIC_ARCHIVED, threads([9, 8], true));
+    let http = client(&discord);
+    let found = http
+        .public_archived_threads(ChannelId::new(10).unwrap())
+        .limit(1)
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    let calls = discord.calls_to(Method::Get, PUBLIC_ARCHIVED);
+    assert_eq!(calls.len(), 1);
+    let query = &calls[0].path_and_query;
+    assert!(query.ends_with("?limit=2"), "{query}");
 }
 
 #[tokio::test(start_paused = true)]

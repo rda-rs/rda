@@ -478,7 +478,7 @@ impl WebhookHttp {
     /// `PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}`:
     /// edits a message this webhook sent and returns it.
     ///
-    /// Only what `message` sets changes; files in it are added to the
+    /// Only what `message` sets changes; files in it replace the
     /// message's attachments. Use [`Reply::clear_embeds`] and
     /// [`Reply::clear_components`] to remove those. A poll cannot be added
     /// to a sent message, so a reply with one fails before sending. For a

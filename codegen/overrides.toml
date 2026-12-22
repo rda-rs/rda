@@ -172,12 +172,22 @@ tolerant = [
     "UserResponse",
 ]
 
-# Edit bodies that reach their `PATCH` operation through a union, so the
-# generator cannot see that they are edits. Their nullable fields can be
-# cleared with `null`: a guild channel leaves its category with
+# Edit bodies that reach their `PATCH` operation through a union, or belong
+# to another method, so the generator cannot see that they are edits. Their
+# nullable fields can be cleared with `null`; an operation ID stands for a
+# body the spec writes out in place: a guild channel leaves its category with
 # `parent_id: null` (discord: developers/resources/channel.mdx, "Modify
 # Channel", "JSON Params (Guild channel)": `parent_id` is `?snowflake`).
-patch_body = ["UpdateGuildChannelRequestPartial"]
+patch_body = [
+    "ExternalScheduledEventPatchRequestPartial",
+    "GuildIncidentActionsRequest",
+    "IncomingWebhookUpdateForInteractionCallbackRequestPartial",
+    "StageScheduledEventPatchRequestPartial",
+    "UpdateGuildChannelRequestPartial",
+    "UpdateThreadRequestPartial",
+    "VoiceScheduledEventPatchRequestPartial",
+    "update_voice_channel_status",
+]
 
 # Union variants (`Union.Variant`) that hold their struct in a `Box`. A
 # value of a union is as large as its largest variant, so one large, rarely

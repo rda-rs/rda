@@ -197,7 +197,8 @@ pub fn collect(
                         description: None,
                         properties: properties.clone(),
                         required: required.clone(),
-                        patch: operation.method == "PATCH",
+                        patch: operation.method == "PATCH"
+                            || overrides.patch_body.contains(&operation.id),
                     },
                     &mut defs,
                     &mut names,

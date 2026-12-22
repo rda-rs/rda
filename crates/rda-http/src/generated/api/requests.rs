@@ -7017,34 +7017,40 @@ impl serde_core::Serialize for ExternalScheduledEventCreateRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ExternalScheduledEventPatchRequestPartial {
-    channel_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
-    description: Option<rda_model::str::Str>,
+    channel_id: rda_model::patch::Patch<
+        rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    >,
+    description: rda_model::patch::Patch<rda_model::str::Str>,
     entity_metadata: Option<crate::api::EntityMetadataExternal>,
-    entity_type: Option<rda_model::scheduled_event::GuildScheduledEventEntityType>,
-    image: Option<rda_model::str::Str>,
+    entity_type: rda_model::patch::Patch<
+        rda_model::scheduled_event::GuildScheduledEventEntityType,
+    >,
+    image: rda_model::patch::Patch<rda_model::str::Str>,
     name: Option<rda_model::str::Str>,
     privacy_level: Option<rda_model::scheduled_event::GuildScheduledEventPrivacyLevel>,
-    recurrence_rule: Option<crate::api::RecurrenceRule>,
-    scheduled_end_time: Option<rda_model::timestamp::Timestamp>,
+    recurrence_rule: rda_model::patch::Patch<crate::api::RecurrenceRule>,
+    scheduled_end_time: rda_model::patch::Patch<rda_model::timestamp::Timestamp>,
     scheduled_start_time: Option<rda_model::timestamp::Timestamp>,
-    status: Option<rda_model::scheduled_event::GuildScheduledEventStatus>,
+    status: rda_model::patch::Patch<
+        rda_model::scheduled_event::GuildScheduledEventStatus,
+    >,
 }
 impl ExternalScheduledEventPatchRequestPartial {
     /// An empty body; set fields with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new() -> Self {
         Self {
-            channel_id: None,
-            description: None,
+            channel_id: rda_model::patch::Patch::Absent,
+            description: rda_model::patch::Patch::Absent,
             entity_metadata: None,
-            entity_type: None,
-            image: None,
+            entity_type: rda_model::patch::Patch::Absent,
+            image: rda_model::patch::Patch::Absent,
             name: None,
             privacy_level: None,
-            recurrence_rule: None,
-            scheduled_end_time: None,
+            recurrence_rule: rda_model::patch::Patch::Absent,
+            scheduled_end_time: rda_model::patch::Patch::Absent,
             scheduled_start_time: None,
-            status: None,
+            status: rda_model::patch::Patch::Absent,
         }
     }
     /// The event's channel. When the event becomes external this must be sent
@@ -7053,12 +7059,24 @@ impl ExternalScheduledEventPatchRequestPartial {
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> Self {
-        self.channel_id = Some(channel_id);
+        self.channel_id = rda_model::patch::Patch::Set(channel_id);
+        self
+    }
+    /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
+    pub fn clear_channel_id(mut self) -> Self {
+        self.channel_id = rda_model::patch::Patch::Null;
         self
     }
     /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
-        self.description = Some(description.into());
+        self.description = rda_model::patch::Patch::Set(description.into());
+        self
+    }
+    /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
+    pub fn clear_description(mut self) -> Self {
+        self.description = rda_model::patch::Patch::Null;
         self
     }
     /// Where the event takes place.
@@ -7076,12 +7094,24 @@ impl ExternalScheduledEventPatchRequestPartial {
         mut self,
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
     ) -> Self {
-        self.entity_type = Some(entity_type);
+        self.entity_type = rda_model::patch::Patch::Set(entity_type);
+        self
+    }
+    /// Sends `entity_type` as `null`, which clears it.
+    /// See [`entity_type`](Self::entity_type) for what the field holds.
+    pub fn clear_entity_type(mut self) -> Self {
+        self.entity_type = rda_model::patch::Patch::Null;
         self
     }
     /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
-        self.image = Some(image.into());
+        self.image = rda_model::patch::Patch::Set(image.into());
+        self
+    }
+    /// Sends `image` as `null`, which clears it.
+    /// See [`image`](Self::image) for what the field holds.
+    pub fn clear_image(mut self) -> Self {
+        self.image = rda_model::patch::Patch::Null;
         self
     }
     /// The event's name, up to 100 characters.
@@ -7102,7 +7132,13 @@ impl ExternalScheduledEventPatchRequestPartial {
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
     ) -> Self {
-        self.recurrence_rule = Some(recurrence_rule);
+        self.recurrence_rule = rda_model::patch::Patch::Set(recurrence_rule);
+        self
+    }
+    /// Sends `recurrence_rule` as `null`, which clears it.
+    /// See [`recurrence_rule`](Self::recurrence_rule) for what the field holds.
+    pub fn clear_recurrence_rule(mut self) -> Self {
+        self.recurrence_rule = rda_model::patch::Patch::Null;
         self
     }
     /// When the event is planned to end. Required when the event is changed
@@ -7111,7 +7147,13 @@ impl ExternalScheduledEventPatchRequestPartial {
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
     ) -> Self {
-        self.scheduled_end_time = Some(scheduled_end_time);
+        self.scheduled_end_time = rda_model::patch::Patch::Set(scheduled_end_time);
+        self
+    }
+    /// Sends `scheduled_end_time` as `null`, which clears it.
+    /// See [`scheduled_end_time`](Self::scheduled_end_time) for what the field holds.
+    pub fn clear_scheduled_end_time(mut self) -> Self {
+        self.scheduled_end_time = rda_model::patch::Patch::Null;
         self
     }
     /// When the event is planned to start.
@@ -7129,7 +7171,13 @@ impl ExternalScheduledEventPatchRequestPartial {
         mut self,
         status: rda_model::scheduled_event::GuildScheduledEventStatus,
     ) -> Self {
-        self.status = Some(status);
+        self.status = rda_model::patch::Patch::Set(status);
+        self
+    }
+    /// Sends `status` as `null`, which clears it.
+    /// See [`status`](Self::status) for what the field holds.
+    pub fn clear_status(mut self) -> Self {
+        self.status = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -7145,20 +7193,20 @@ impl serde_core::Serialize for ExternalScheduledEventPatchRequestPartial {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.channel_id {
-            state.serialize_entry("channel_id", value)?;
+        if !self.channel_id.is_absent() {
+            state.serialize_entry("channel_id", &self.channel_id)?;
         }
-        if let Some(value) = &self.description {
-            state.serialize_entry("description", value)?;
+        if !self.description.is_absent() {
+            state.serialize_entry("description", &self.description)?;
         }
         if let Some(value) = &self.entity_metadata {
             state.serialize_entry("entity_metadata", value)?;
         }
-        if let Some(value) = &self.entity_type {
-            state.serialize_entry("entity_type", value)?;
+        if !self.entity_type.is_absent() {
+            state.serialize_entry("entity_type", &self.entity_type)?;
         }
-        if let Some(value) = &self.image {
-            state.serialize_entry("image", value)?;
+        if !self.image.is_absent() {
+            state.serialize_entry("image", &self.image)?;
         }
         if let Some(value) = &self.name {
             state.serialize_entry("name", value)?;
@@ -7166,17 +7214,17 @@ impl serde_core::Serialize for ExternalScheduledEventPatchRequestPartial {
         if let Some(value) = &self.privacy_level {
             state.serialize_entry("privacy_level", value)?;
         }
-        if let Some(value) = &self.recurrence_rule {
-            state.serialize_entry("recurrence_rule", value)?;
+        if !self.recurrence_rule.is_absent() {
+            state.serialize_entry("recurrence_rule", &self.recurrence_rule)?;
         }
-        if let Some(value) = &self.scheduled_end_time {
-            state.serialize_entry("scheduled_end_time", value)?;
+        if !self.scheduled_end_time.is_absent() {
+            state.serialize_entry("scheduled_end_time", &self.scheduled_end_time)?;
         }
         if let Some(value) = &self.scheduled_start_time {
             state.serialize_entry("scheduled_start_time", value)?;
         }
-        if let Some(value) = &self.status {
-            state.serialize_entry("status", value)?;
+        if !self.status.is_absent() {
+            state.serialize_entry("status", &self.status)?;
         }
         state.end()
     }
@@ -8397,16 +8445,16 @@ impl serde_core::Serialize for GithubWebhook {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct GuildIncidentActionsRequest {
-    dms_disabled_until: Option<rda_model::timestamp::Timestamp>,
-    invites_disabled_until: Option<rda_model::timestamp::Timestamp>,
+    dms_disabled_until: rda_model::patch::Patch<rda_model::timestamp::Timestamp>,
+    invites_disabled_until: rda_model::patch::Patch<rda_model::timestamp::Timestamp>,
 }
 impl GuildIncidentActionsRequest {
     /// An empty body; set fields with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new() -> Self {
         Self {
-            dms_disabled_until: None,
-            invites_disabled_until: None,
+            dms_disabled_until: rda_model::patch::Patch::Absent,
+            invites_disabled_until: rda_model::patch::Patch::Absent,
         }
     }
     /// Turns direct messages in the guild off until this time, at most 24 hours
@@ -8416,7 +8464,13 @@ impl GuildIncidentActionsRequest {
         mut self,
         dms_disabled_until: rda_model::timestamp::Timestamp,
     ) -> Self {
-        self.dms_disabled_until = Some(dms_disabled_until);
+        self.dms_disabled_until = rda_model::patch::Patch::Set(dms_disabled_until);
+        self
+    }
+    /// Sends `dms_disabled_until` as `null`, which clears it.
+    /// See [`dms_disabled_until`](Self::dms_disabled_until) for what the field holds.
+    pub fn clear_dms_disabled_until(mut self) -> Self {
+        self.dms_disabled_until = rda_model::patch::Patch::Null;
         self
     }
     /// Pauses invites to the guild until this time, at most 24 hours from now.
@@ -8426,7 +8480,15 @@ impl GuildIncidentActionsRequest {
         mut self,
         invites_disabled_until: rda_model::timestamp::Timestamp,
     ) -> Self {
-        self.invites_disabled_until = Some(invites_disabled_until);
+        self.invites_disabled_until = rda_model::patch::Patch::Set(
+            invites_disabled_until,
+        );
+        self
+    }
+    /// Sends `invites_disabled_until` as `null`, which clears it.
+    /// See [`invites_disabled_until`](Self::invites_disabled_until) for what the field holds.
+    pub fn clear_invites_disabled_until(mut self) -> Self {
+        self.invites_disabled_until = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -8442,11 +8504,15 @@ impl serde_core::Serialize for GuildIncidentActionsRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.dms_disabled_until {
-            state.serialize_entry("dms_disabled_until", value)?;
+        if !self.dms_disabled_until.is_absent() {
+            state.serialize_entry("dms_disabled_until", &self.dms_disabled_until)?;
         }
-        if let Some(value) = &self.invites_disabled_until {
-            state.serialize_entry("invites_disabled_until", value)?;
+        if !self.invites_disabled_until.is_absent() {
+            state
+                .serialize_entry(
+                    "invites_disabled_until",
+                    &self.invites_disabled_until,
+                )?;
         }
         state.end()
     }
@@ -9446,24 +9512,24 @@ impl serde_core::Serialize for IncomingWebhookRequestPartial {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct IncomingWebhookUpdateForInteractionCallbackRequestPartial {
-    allowed_mentions: Option<crate::api::MessageAllowedMentionsRequest>,
-    attachments: Option<Vec<crate::api::MessageAttachmentRequest>>,
-    components: Option<Vec<crate::builders::component::Component>>,
-    content: Option<rda_model::str::Str>,
-    embeds: Option<Vec<crate::api::RichEmbed>>,
-    flags: Option<rda_model::message::MessageFlags>,
+    allowed_mentions: rda_model::patch::Patch<crate::api::MessageAllowedMentionsRequest>,
+    attachments: rda_model::patch::Patch<Vec<crate::api::MessageAttachmentRequest>>,
+    components: rda_model::patch::Patch<Vec<crate::builders::component::Component>>,
+    content: rda_model::patch::Patch<rda_model::str::Str>,
+    embeds: rda_model::patch::Patch<Vec<crate::api::RichEmbed>>,
+    flags: rda_model::patch::Patch<rda_model::message::MessageFlags>,
 }
 impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     /// An empty body; set fields with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new() -> Self {
         Self {
-            allowed_mentions: None,
-            attachments: None,
-            components: None,
-            content: None,
-            embeds: None,
-            flags: None,
+            allowed_mentions: rda_model::patch::Patch::Absent,
+            attachments: rda_model::patch::Patch::Absent,
+            components: rda_model::patch::Patch::Absent,
+            content: rda_model::patch::Patch::Absent,
+            embeds: rda_model::patch::Patch::Absent,
+            flags: rda_model::patch::Patch::Absent,
         }
     }
     /// Which mentions in the content notify anyone. Unset means only user
@@ -9472,7 +9538,13 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
     ) -> Self {
-        self.allowed_mentions = Some(allowed_mentions);
+        self.allowed_mentions = rda_model::patch::Patch::Set(allowed_mentions);
+        self
+    }
+    /// Sends `allowed_mentions` as `null`, which clears it.
+    /// See [`allowed_mentions`](Self::allowed_mentions) for what the field holds.
+    pub fn clear_allowed_mentions(mut self) -> Self {
+        self.allowed_mentions = rda_model::patch::Patch::Null;
         self
     }
     /// Metadata for the uploaded files (file name and description), at most 10.
@@ -9480,7 +9552,15 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
     ) -> Self {
-        self.attachments = Some(attachments.into_iter().collect());
+        self.attachments = rda_model::patch::Patch::Set(
+            attachments.into_iter().collect(),
+        );
+        self
+    }
+    /// Sends `attachments` as `null`, which clears it.
+    /// See [`attachments`](Self::attachments) for what the field holds.
+    pub fn clear_attachments(mut self) -> Self {
+        self.attachments = rda_model::patch::Patch::Null;
         self
     }
     /// Components to show, up to 40 in total.
@@ -9490,12 +9570,26 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
             Item = impl Into<crate::builders::component::Component>,
         >,
     ) -> Self {
-        self.components = Some(components.into_iter().map(Into::into).collect());
+        self.components = rda_model::patch::Patch::Set(
+            components.into_iter().map(Into::into).collect(),
+        );
+        self
+    }
+    /// Sends `components` as `null`, which clears it.
+    /// See [`components`](Self::components) for what the field holds.
+    pub fn clear_components(mut self) -> Self {
+        self.components = rda_model::patch::Patch::Null;
         self
     }
     /// The message text, up to 2000 characters.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
-        self.content = Some(content.into());
+        self.content = rda_model::patch::Patch::Set(content.into());
+        self
+    }
+    /// Sends `content` as `null`, which clears it.
+    /// See [`content`](Self::content) for what the field holds.
+    pub fn clear_content(mut self) -> Self {
+        self.content = rda_model::patch::Patch::Null;
         self
     }
     /// Rich embeds to show, at most 10.
@@ -9503,12 +9597,24 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
     ) -> Self {
-        self.embeds = Some(embeds.into_iter().collect());
+        self.embeds = rda_model::patch::Patch::Set(embeds.into_iter().collect());
+        self
+    }
+    /// Sends `embeds` as `null`, which clears it.
+    /// See [`embeds`](Self::embeds) for what the field holds.
+    pub fn clear_embeds(mut self) -> Self {
+        self.embeds = rda_model::patch::Patch::Null;
         self
     }
     /// Message flags for the updated message.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
-        self.flags = Some(flags);
+        self.flags = rda_model::patch::Patch::Set(flags);
+        self
+    }
+    /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
+    pub fn clear_flags(mut self) -> Self {
+        self.flags = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -9525,23 +9631,23 @@ for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.allowed_mentions {
-            state.serialize_entry("allowed_mentions", value)?;
+        if !self.allowed_mentions.is_absent() {
+            state.serialize_entry("allowed_mentions", &self.allowed_mentions)?;
         }
-        if let Some(value) = &self.attachments {
-            state.serialize_entry("attachments", value)?;
+        if !self.attachments.is_absent() {
+            state.serialize_entry("attachments", &self.attachments)?;
         }
-        if let Some(value) = &self.components {
-            state.serialize_entry("components", value)?;
+        if !self.components.is_absent() {
+            state.serialize_entry("components", &self.components)?;
         }
-        if let Some(value) = &self.content {
-            state.serialize_entry("content", value)?;
+        if !self.content.is_absent() {
+            state.serialize_entry("content", &self.content)?;
         }
-        if let Some(value) = &self.embeds {
-            state.serialize_entry("embeds", value)?;
+        if !self.embeds.is_absent() {
+            state.serialize_entry("embeds", &self.embeds)?;
         }
-        if let Some(value) = &self.flags {
-            state.serialize_entry("flags", value)?;
+        if !self.flags.is_absent() {
+            state.serialize_entry("flags", &self.flags)?;
         }
         state.end()
     }
@@ -15100,34 +15206,40 @@ impl serde_core::Serialize for StageScheduledEventCreateRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct StageScheduledEventPatchRequestPartial {
-    channel_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
-    description: Option<rda_model::str::Str>,
-    entity_metadata: Option<rda_model::raw::RawValue>,
-    entity_type: Option<rda_model::scheduled_event::GuildScheduledEventEntityType>,
-    image: Option<rda_model::str::Str>,
+    channel_id: rda_model::patch::Patch<
+        rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    >,
+    description: rda_model::patch::Patch<rda_model::str::Str>,
+    entity_metadata: rda_model::patch::Patch<rda_model::raw::RawValue>,
+    entity_type: rda_model::patch::Patch<
+        rda_model::scheduled_event::GuildScheduledEventEntityType,
+    >,
+    image: rda_model::patch::Patch<rda_model::str::Str>,
     name: Option<rda_model::str::Str>,
     privacy_level: Option<rda_model::scheduled_event::GuildScheduledEventPrivacyLevel>,
-    recurrence_rule: Option<crate::api::RecurrenceRule>,
-    scheduled_end_time: Option<rda_model::timestamp::Timestamp>,
+    recurrence_rule: rda_model::patch::Patch<crate::api::RecurrenceRule>,
+    scheduled_end_time: rda_model::patch::Patch<rda_model::timestamp::Timestamp>,
     scheduled_start_time: Option<rda_model::timestamp::Timestamp>,
-    status: Option<rda_model::scheduled_event::GuildScheduledEventStatus>,
+    status: rda_model::patch::Patch<
+        rda_model::scheduled_event::GuildScheduledEventStatus,
+    >,
 }
 impl StageScheduledEventPatchRequestPartial {
     /// An empty body; set fields with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new() -> Self {
         Self {
-            channel_id: None,
-            description: None,
-            entity_metadata: None,
-            entity_type: None,
-            image: None,
+            channel_id: rda_model::patch::Patch::Absent,
+            description: rda_model::patch::Patch::Absent,
+            entity_metadata: rda_model::patch::Patch::Absent,
+            entity_type: rda_model::patch::Patch::Absent,
+            image: rda_model::patch::Patch::Absent,
             name: None,
             privacy_level: None,
-            recurrence_rule: None,
-            scheduled_end_time: None,
+            recurrence_rule: rda_model::patch::Patch::Absent,
+            scheduled_end_time: rda_model::patch::Patch::Absent,
             scheduled_start_time: None,
-            status: None,
+            status: rda_model::patch::Patch::Absent,
         }
     }
     /// The stage or voice channel the event takes place in.
@@ -15135,19 +15247,37 @@ impl StageScheduledEventPatchRequestPartial {
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> Self {
-        self.channel_id = Some(channel_id);
+        self.channel_id = rda_model::patch::Patch::Set(channel_id);
+        self
+    }
+    /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
+    pub fn clear_channel_id(mut self) -> Self {
+        self.channel_id = rda_model::patch::Patch::Null;
         self
     }
     /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
-        self.description = Some(description.into());
+        self.description = rda_model::patch::Patch::Set(description.into());
+        self
+    }
+    /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
+    pub fn clear_description(mut self) -> Self {
+        self.description = rda_model::patch::Patch::Null;
         self
     }
     /// Entity metadata, passed on as raw JSON. Discord expects none for stage
     /// and voice events and discards it on edits of events that are not
     /// external.
     pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
-        self.entity_metadata = Some(entity_metadata);
+        self.entity_metadata = rda_model::patch::Patch::Set(entity_metadata);
+        self
+    }
+    /// Sends `entity_metadata` as `null`, which clears it.
+    /// See [`entity_metadata`](Self::entity_metadata) for what the field holds.
+    pub fn clear_entity_metadata(mut self) -> Self {
+        self.entity_metadata = rda_model::patch::Patch::Null;
         self
     }
     /// Set to move the event into a channel of this kind; then
@@ -15156,12 +15286,24 @@ impl StageScheduledEventPatchRequestPartial {
         mut self,
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
     ) -> Self {
-        self.entity_type = Some(entity_type);
+        self.entity_type = rda_model::patch::Patch::Set(entity_type);
+        self
+    }
+    /// Sends `entity_type` as `null`, which clears it.
+    /// See [`entity_type`](Self::entity_type) for what the field holds.
+    pub fn clear_entity_type(mut self) -> Self {
+        self.entity_type = rda_model::patch::Patch::Null;
         self
     }
     /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
-        self.image = Some(image.into());
+        self.image = rda_model::patch::Patch::Set(image.into());
+        self
+    }
+    /// Sends `image` as `null`, which clears it.
+    /// See [`image`](Self::image) for what the field holds.
+    pub fn clear_image(mut self) -> Self {
+        self.image = rda_model::patch::Patch::Null;
         self
     }
     /// The event's name, up to 100 characters.
@@ -15182,7 +15324,13 @@ impl StageScheduledEventPatchRequestPartial {
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
     ) -> Self {
-        self.recurrence_rule = Some(recurrence_rule);
+        self.recurrence_rule = rda_model::patch::Patch::Set(recurrence_rule);
+        self
+    }
+    /// Sends `recurrence_rule` as `null`, which clears it.
+    /// See [`recurrence_rule`](Self::recurrence_rule) for what the field holds.
+    pub fn clear_recurrence_rule(mut self) -> Self {
+        self.recurrence_rule = rda_model::patch::Patch::Null;
         self
     }
     /// When the event is planned to end. Required when the event is changed
@@ -15191,7 +15339,13 @@ impl StageScheduledEventPatchRequestPartial {
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
     ) -> Self {
-        self.scheduled_end_time = Some(scheduled_end_time);
+        self.scheduled_end_time = rda_model::patch::Patch::Set(scheduled_end_time);
+        self
+    }
+    /// Sends `scheduled_end_time` as `null`, which clears it.
+    /// See [`scheduled_end_time`](Self::scheduled_end_time) for what the field holds.
+    pub fn clear_scheduled_end_time(mut self) -> Self {
+        self.scheduled_end_time = rda_model::patch::Patch::Null;
         self
     }
     /// When the event is planned to start.
@@ -15209,7 +15363,13 @@ impl StageScheduledEventPatchRequestPartial {
         mut self,
         status: rda_model::scheduled_event::GuildScheduledEventStatus,
     ) -> Self {
-        self.status = Some(status);
+        self.status = rda_model::patch::Patch::Set(status);
+        self
+    }
+    /// Sends `status` as `null`, which clears it.
+    /// See [`status`](Self::status) for what the field holds.
+    pub fn clear_status(mut self) -> Self {
+        self.status = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -15225,20 +15385,20 @@ impl serde_core::Serialize for StageScheduledEventPatchRequestPartial {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.channel_id {
-            state.serialize_entry("channel_id", value)?;
+        if !self.channel_id.is_absent() {
+            state.serialize_entry("channel_id", &self.channel_id)?;
         }
-        if let Some(value) = &self.description {
-            state.serialize_entry("description", value)?;
+        if !self.description.is_absent() {
+            state.serialize_entry("description", &self.description)?;
         }
-        if let Some(value) = &self.entity_metadata {
-            state.serialize_entry("entity_metadata", value)?;
+        if !self.entity_metadata.is_absent() {
+            state.serialize_entry("entity_metadata", &self.entity_metadata)?;
         }
-        if let Some(value) = &self.entity_type {
-            state.serialize_entry("entity_type", value)?;
+        if !self.entity_type.is_absent() {
+            state.serialize_entry("entity_type", &self.entity_type)?;
         }
-        if let Some(value) = &self.image {
-            state.serialize_entry("image", value)?;
+        if !self.image.is_absent() {
+            state.serialize_entry("image", &self.image)?;
         }
         if let Some(value) = &self.name {
             state.serialize_entry("name", value)?;
@@ -15246,17 +15406,17 @@ impl serde_core::Serialize for StageScheduledEventPatchRequestPartial {
         if let Some(value) = &self.privacy_level {
             state.serialize_entry("privacy_level", value)?;
         }
-        if let Some(value) = &self.recurrence_rule {
-            state.serialize_entry("recurrence_rule", value)?;
+        if !self.recurrence_rule.is_absent() {
+            state.serialize_entry("recurrence_rule", &self.recurrence_rule)?;
         }
-        if let Some(value) = &self.scheduled_end_time {
-            state.serialize_entry("scheduled_end_time", value)?;
+        if !self.scheduled_end_time.is_absent() {
+            state.serialize_entry("scheduled_end_time", &self.scheduled_end_time)?;
         }
         if let Some(value) = &self.scheduled_start_time {
             state.serialize_entry("scheduled_start_time", value)?;
         }
-        if let Some(value) = &self.status {
-            state.serialize_entry("status", value)?;
+        if !self.status.is_absent() {
+            state.serialize_entry("status", &self.status)?;
         }
         state.end()
     }
@@ -17682,36 +17842,40 @@ impl serde_core::Serialize for UpdateStageInstanceRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateThreadRequestPartial {
-    applied_tags: Option<Vec<rda_model::id::Id<rda_model::id::marker::TagMarker>>>,
-    archived: Option<bool>,
-    auto_archive_duration: Option<rda_model::channel::ThreadAutoArchiveDuration>,
-    bitrate: Option<i64>,
-    flags: Option<i64>,
-    invitable: Option<bool>,
-    locked: Option<bool>,
-    name: Option<rda_model::str::Str>,
-    rate_limit_per_user: Option<i64>,
-    rtc_region: Option<rda_model::str::Str>,
-    user_limit: Option<i64>,
-    video_quality_mode: Option<rda_model::channel::VideoQualityMode>,
+    applied_tags: rda_model::patch::Patch<
+        Vec<rda_model::id::Id<rda_model::id::marker::TagMarker>>,
+    >,
+    archived: rda_model::patch::Patch<bool>,
+    auto_archive_duration: rda_model::patch::Patch<
+        rda_model::channel::ThreadAutoArchiveDuration,
+    >,
+    bitrate: rda_model::patch::Patch<i64>,
+    flags: rda_model::patch::Patch<i64>,
+    invitable: rda_model::patch::Patch<bool>,
+    locked: rda_model::patch::Patch<bool>,
+    name: rda_model::patch::Patch<rda_model::str::Str>,
+    rate_limit_per_user: rda_model::patch::Patch<i64>,
+    rtc_region: rda_model::patch::Patch<rda_model::str::Str>,
+    user_limit: rda_model::patch::Patch<i64>,
+    video_quality_mode: rda_model::patch::Patch<rda_model::channel::VideoQualityMode>,
 }
 impl UpdateThreadRequestPartial {
     /// An empty body; set fields with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new() -> Self {
         Self {
-            applied_tags: None,
-            archived: None,
-            auto_archive_duration: None,
-            bitrate: None,
-            flags: None,
-            invitable: None,
-            locked: None,
-            name: None,
-            rate_limit_per_user: None,
-            rtc_region: None,
-            user_limit: None,
-            video_quality_mode: None,
+            applied_tags: rda_model::patch::Patch::Absent,
+            archived: rda_model::patch::Patch::Absent,
+            auto_archive_duration: rda_model::patch::Patch::Absent,
+            bitrate: rda_model::patch::Patch::Absent,
+            flags: rda_model::patch::Patch::Absent,
+            invitable: rda_model::patch::Patch::Absent,
+            locked: rda_model::patch::Patch::Absent,
+            name: rda_model::patch::Patch::Absent,
+            rate_limit_per_user: rda_model::patch::Patch::Absent,
+            rtc_region: rda_model::patch::Patch::Absent,
+            user_limit: rda_model::patch::Patch::Absent,
+            video_quality_mode: rda_model::patch::Patch::Absent,
         }
     }
     /// The parent channel's tags on a forum or media post, at most 5. The list
@@ -17722,13 +17886,27 @@ impl UpdateThreadRequestPartial {
             Item = rda_model::id::Id<rda_model::id::marker::TagMarker>,
         >,
     ) -> Self {
-        self.applied_tags = Some(applied_tags.into_iter().collect());
+        self.applied_tags = rda_model::patch::Patch::Set(
+            applied_tags.into_iter().collect(),
+        );
+        self
+    }
+    /// Sends `applied_tags` as `null`, which clears it.
+    /// See [`applied_tags`](Self::applied_tags) for what the field holds.
+    pub fn clear_applied_tags(mut self) -> Self {
+        self.applied_tags = rda_model::patch::Patch::Null;
         self
     }
     /// Whether the thread is archived. Other changes need the thread to be
     /// unarchived already or to be unarchived by this request.
     pub fn archived(mut self, archived: bool) -> Self {
-        self.archived = Some(archived);
+        self.archived = rda_model::patch::Patch::Set(archived);
+        self
+    }
+    /// Sends `archived` as `null`, which clears it.
+    /// See [`archived`](Self::archived) for what the field holds.
+    pub fn clear_archived(mut self) -> Self {
+        self.archived = rda_model::patch::Patch::Null;
         self
     }
     /// After how many minutes without activity the thread is archived: 60, 1440,
@@ -17737,55 +17915,109 @@ impl UpdateThreadRequestPartial {
         mut self,
         auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
     ) -> Self {
-        self.auto_archive_duration = Some(auto_archive_duration);
+        self.auto_archive_duration = rda_model::patch::Patch::Set(auto_archive_duration);
+        self
+    }
+    /// Sends `auto_archive_duration` as `null`, which clears it.
+    /// See [`auto_archive_duration`](Self::auto_archive_duration) for what the field holds.
+    pub fn clear_auto_archive_duration(mut self) -> Self {
+        self.auto_archive_duration = rda_model::patch::Patch::Null;
         self
     }
     /// An audio bitrate in bits per second, at least 8000. The request schema
     /// lists it for threads too; Discord's thread documentation does not.
     pub fn bitrate(mut self, bitrate: i64) -> Self {
-        self.bitrate = Some(bitrate);
+        self.bitrate = rda_model::patch::Patch::Set(bitrate);
+        self
+    }
+    /// Sends `bitrate` as `null`, which clears it.
+    /// See [`bitrate`](Self::bitrate) for what the field holds.
+    pub fn clear_bitrate(mut self) -> Self {
+        self.bitrate = rda_model::patch::Patch::Null;
         self
     }
     /// The thread's channel flags as a bit set. `PINNED` (`1 << 1`) pins a post
     /// to the top of its forum or media channel and is only allowed there.
     pub fn flags(mut self, flags: i64) -> Self {
-        self.flags = Some(flags);
+        self.flags = rda_model::patch::Patch::Set(flags);
+        self
+    }
+    /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
+    pub fn clear_flags(mut self) -> Self {
+        self.flags = rda_model::patch::Patch::Null;
         self
     }
     /// Whether members without `MANAGE_THREADS` may add others to the thread.
     /// Private threads only.
     pub fn invitable(mut self, invitable: bool) -> Self {
-        self.invitable = Some(invitable);
+        self.invitable = rda_model::patch::Patch::Set(invitable);
+        self
+    }
+    /// Sends `invitable` as `null`, which clears it.
+    /// See [`invitable`](Self::invitable) for what the field holds.
+    pub fn clear_invitable(mut self) -> Self {
+        self.invitable = rda_model::patch::Patch::Null;
         self
     }
     /// Whether the thread is locked; only members with `MANAGE_THREADS` can
     /// unarchive a locked thread. Unarchiving an unlocked thread needs only
     /// `SEND_MESSAGES_IN_THREADS`; other changes need `MANAGE_THREADS`.
     pub fn locked(mut self, locked: bool) -> Self {
-        self.locked = Some(locked);
+        self.locked = rda_model::patch::Patch::Set(locked);
+        self
+    }
+    /// Sends `locked` as `null`, which clears it.
+    /// See [`locked`](Self::locked) for what the field holds.
+    pub fn clear_locked(mut self) -> Self {
+        self.locked = rda_model::patch::Patch::Null;
         self
     }
     /// The thread name, 1 to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
-        self.name = Some(name.into());
+        self.name = rda_model::patch::Patch::Set(name.into());
+        self
+    }
+    /// Sends `name` as `null`, which clears it.
+    /// See [`name`](Self::name) for what the field holds.
+    pub fn clear_name(mut self) -> Self {
+        self.name = rda_model::patch::Patch::Null;
         self
     }
     /// Slowmode in the thread: seconds a member must wait between messages, 0 to
     /// 21600. Bots and members with `BYPASS_SLOWMODE` are not limited.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
-        self.rate_limit_per_user = Some(rate_limit_per_user);
+        self.rate_limit_per_user = rda_model::patch::Patch::Set(rate_limit_per_user);
+        self
+    }
+    /// Sends `rate_limit_per_user` as `null`, which clears it.
+    /// See [`rate_limit_per_user`](Self::rate_limit_per_user) for what the field holds.
+    pub fn clear_rate_limit_per_user(mut self) -> Self {
+        self.rate_limit_per_user = rda_model::patch::Patch::Null;
         self
     }
     /// A voice region ID. The request schema lists it for threads too; Discord's
     /// thread documentation does not.
     pub fn rtc_region(mut self, rtc_region: impl Into<rda_model::str::Str>) -> Self {
-        self.rtc_region = Some(rtc_region.into());
+        self.rtc_region = rda_model::patch::Patch::Set(rtc_region.into());
+        self
+    }
+    /// Sends `rtc_region` as `null`, which clears it.
+    /// See [`rtc_region`](Self::rtc_region) for what the field holds.
+    pub fn clear_rtc_region(mut self) -> Self {
+        self.rtc_region = rda_model::patch::Patch::Null;
         self
     }
     /// A user limit, 0 to 99. The request schema lists it for threads too;
     /// Discord's thread documentation does not.
     pub fn user_limit(mut self, user_limit: i64) -> Self {
-        self.user_limit = Some(user_limit);
+        self.user_limit = rda_model::patch::Patch::Set(user_limit);
+        self
+    }
+    /// Sends `user_limit` as `null`, which clears it.
+    /// See [`user_limit`](Self::user_limit) for what the field holds.
+    pub fn clear_user_limit(mut self) -> Self {
+        self.user_limit = rda_model::patch::Patch::Null;
         self
     }
     /// A camera quality mode. The request schema lists it for threads too;
@@ -17794,7 +18026,13 @@ impl UpdateThreadRequestPartial {
         mut self,
         video_quality_mode: rda_model::channel::VideoQualityMode,
     ) -> Self {
-        self.video_quality_mode = Some(video_quality_mode);
+        self.video_quality_mode = rda_model::patch::Patch::Set(video_quality_mode);
+        self
+    }
+    /// Sends `video_quality_mode` as `null`, which clears it.
+    /// See [`video_quality_mode`](Self::video_quality_mode) for what the field holds.
+    pub fn clear_video_quality_mode(mut self) -> Self {
+        self.video_quality_mode = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -17810,41 +18048,41 @@ impl serde_core::Serialize for UpdateThreadRequestPartial {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.applied_tags {
-            state.serialize_entry("applied_tags", value)?;
+        if !self.applied_tags.is_absent() {
+            state.serialize_entry("applied_tags", &self.applied_tags)?;
         }
-        if let Some(value) = &self.archived {
-            state.serialize_entry("archived", value)?;
+        if !self.archived.is_absent() {
+            state.serialize_entry("archived", &self.archived)?;
         }
-        if let Some(value) = &self.auto_archive_duration {
-            state.serialize_entry("auto_archive_duration", value)?;
+        if !self.auto_archive_duration.is_absent() {
+            state.serialize_entry("auto_archive_duration", &self.auto_archive_duration)?;
         }
-        if let Some(value) = &self.bitrate {
-            state.serialize_entry("bitrate", value)?;
+        if !self.bitrate.is_absent() {
+            state.serialize_entry("bitrate", &self.bitrate)?;
         }
-        if let Some(value) = &self.flags {
-            state.serialize_entry("flags", value)?;
+        if !self.flags.is_absent() {
+            state.serialize_entry("flags", &self.flags)?;
         }
-        if let Some(value) = &self.invitable {
-            state.serialize_entry("invitable", value)?;
+        if !self.invitable.is_absent() {
+            state.serialize_entry("invitable", &self.invitable)?;
         }
-        if let Some(value) = &self.locked {
-            state.serialize_entry("locked", value)?;
+        if !self.locked.is_absent() {
+            state.serialize_entry("locked", &self.locked)?;
         }
-        if let Some(value) = &self.name {
-            state.serialize_entry("name", value)?;
+        if !self.name.is_absent() {
+            state.serialize_entry("name", &self.name)?;
         }
-        if let Some(value) = &self.rate_limit_per_user {
-            state.serialize_entry("rate_limit_per_user", value)?;
+        if !self.rate_limit_per_user.is_absent() {
+            state.serialize_entry("rate_limit_per_user", &self.rate_limit_per_user)?;
         }
-        if let Some(value) = &self.rtc_region {
-            state.serialize_entry("rtc_region", value)?;
+        if !self.rtc_region.is_absent() {
+            state.serialize_entry("rtc_region", &self.rtc_region)?;
         }
-        if let Some(value) = &self.user_limit {
-            state.serialize_entry("user_limit", value)?;
+        if !self.user_limit.is_absent() {
+            state.serialize_entry("user_limit", &self.user_limit)?;
         }
-        if let Some(value) = &self.video_quality_mode {
-            state.serialize_entry("video_quality_mode", value)?;
+        if !self.video_quality_mode.is_absent() {
+            state.serialize_entry("video_quality_mode", &self.video_quality_mode)?;
         }
         state.end()
     }
@@ -17934,18 +18172,26 @@ impl serde_core::Serialize for UpdateThreadTagRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateVoiceChannelStatusRequest {
-    status: Option<rda_model::str::Str>,
+    status: rda_model::patch::Patch<rda_model::str::Str>,
 }
 impl UpdateVoiceChannelStatusRequest {
     /// An empty body; set fields with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new() -> Self {
-        Self { status: None }
+        Self {
+            status: rda_model::patch::Patch::Absent,
+        }
     }
     /// The status text of the voice channel, up to 500 characters. Needs `SET_VOICE_CHANNEL_STATUS`, plus
     /// `MANAGE_CHANNELS` when the bot is not connected to the channel.
     pub fn status(mut self, status: impl Into<rda_model::str::Str>) -> Self {
-        self.status = Some(status.into());
+        self.status = rda_model::patch::Patch::Set(status.into());
+        self
+    }
+    /// Sends `status` as `null`, which clears it.
+    /// See [`status`](Self::status) for what the field holds.
+    pub fn clear_status(mut self) -> Self {
+        self.status = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -17961,8 +18207,8 @@ impl serde_core::Serialize for UpdateVoiceChannelStatusRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.status {
-            state.serialize_entry("status", value)?;
+        if !self.status.is_absent() {
+            state.serialize_entry("status", &self.status)?;
         }
         state.end()
     }
@@ -18954,34 +19200,40 @@ impl serde_core::Serialize for VoiceScheduledEventCreateRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct VoiceScheduledEventPatchRequestPartial {
-    channel_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
-    description: Option<rda_model::str::Str>,
-    entity_metadata: Option<rda_model::raw::RawValue>,
-    entity_type: Option<rda_model::scheduled_event::GuildScheduledEventEntityType>,
-    image: Option<rda_model::str::Str>,
+    channel_id: rda_model::patch::Patch<
+        rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    >,
+    description: rda_model::patch::Patch<rda_model::str::Str>,
+    entity_metadata: rda_model::patch::Patch<rda_model::raw::RawValue>,
+    entity_type: rda_model::patch::Patch<
+        rda_model::scheduled_event::GuildScheduledEventEntityType,
+    >,
+    image: rda_model::patch::Patch<rda_model::str::Str>,
     name: Option<rda_model::str::Str>,
     privacy_level: Option<rda_model::scheduled_event::GuildScheduledEventPrivacyLevel>,
-    recurrence_rule: Option<crate::api::RecurrenceRule>,
-    scheduled_end_time: Option<rda_model::timestamp::Timestamp>,
+    recurrence_rule: rda_model::patch::Patch<crate::api::RecurrenceRule>,
+    scheduled_end_time: rda_model::patch::Patch<rda_model::timestamp::Timestamp>,
     scheduled_start_time: Option<rda_model::timestamp::Timestamp>,
-    status: Option<rda_model::scheduled_event::GuildScheduledEventStatus>,
+    status: rda_model::patch::Patch<
+        rda_model::scheduled_event::GuildScheduledEventStatus,
+    >,
 }
 impl VoiceScheduledEventPatchRequestPartial {
     /// An empty body; set fields with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new() -> Self {
         Self {
-            channel_id: None,
-            description: None,
-            entity_metadata: None,
-            entity_type: None,
-            image: None,
+            channel_id: rda_model::patch::Patch::Absent,
+            description: rda_model::patch::Patch::Absent,
+            entity_metadata: rda_model::patch::Patch::Absent,
+            entity_type: rda_model::patch::Patch::Absent,
+            image: rda_model::patch::Patch::Absent,
             name: None,
             privacy_level: None,
-            recurrence_rule: None,
-            scheduled_end_time: None,
+            recurrence_rule: rda_model::patch::Patch::Absent,
+            scheduled_end_time: rda_model::patch::Patch::Absent,
             scheduled_start_time: None,
-            status: None,
+            status: rda_model::patch::Patch::Absent,
         }
     }
     /// The stage or voice channel the event takes place in.
@@ -18989,19 +19241,37 @@ impl VoiceScheduledEventPatchRequestPartial {
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> Self {
-        self.channel_id = Some(channel_id);
+        self.channel_id = rda_model::patch::Patch::Set(channel_id);
+        self
+    }
+    /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
+    pub fn clear_channel_id(mut self) -> Self {
+        self.channel_id = rda_model::patch::Patch::Null;
         self
     }
     /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
-        self.description = Some(description.into());
+        self.description = rda_model::patch::Patch::Set(description.into());
+        self
+    }
+    /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
+    pub fn clear_description(mut self) -> Self {
+        self.description = rda_model::patch::Patch::Null;
         self
     }
     /// Entity metadata, passed on as raw JSON. Discord expects none for stage
     /// and voice events and discards it on edits of events that are not
     /// external.
     pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
-        self.entity_metadata = Some(entity_metadata);
+        self.entity_metadata = rda_model::patch::Patch::Set(entity_metadata);
+        self
+    }
+    /// Sends `entity_metadata` as `null`, which clears it.
+    /// See [`entity_metadata`](Self::entity_metadata) for what the field holds.
+    pub fn clear_entity_metadata(mut self) -> Self {
+        self.entity_metadata = rda_model::patch::Patch::Null;
         self
     }
     /// Set to move the event into a channel of this kind; then
@@ -19010,12 +19280,24 @@ impl VoiceScheduledEventPatchRequestPartial {
         mut self,
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
     ) -> Self {
-        self.entity_type = Some(entity_type);
+        self.entity_type = rda_model::patch::Patch::Set(entity_type);
+        self
+    }
+    /// Sends `entity_type` as `null`, which clears it.
+    /// See [`entity_type`](Self::entity_type) for what the field holds.
+    pub fn clear_entity_type(mut self) -> Self {
+        self.entity_type = rda_model::patch::Patch::Null;
         self
     }
     /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
-        self.image = Some(image.into());
+        self.image = rda_model::patch::Patch::Set(image.into());
+        self
+    }
+    /// Sends `image` as `null`, which clears it.
+    /// See [`image`](Self::image) for what the field holds.
+    pub fn clear_image(mut self) -> Self {
+        self.image = rda_model::patch::Patch::Null;
         self
     }
     /// The event's name, up to 100 characters.
@@ -19036,7 +19318,13 @@ impl VoiceScheduledEventPatchRequestPartial {
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
     ) -> Self {
-        self.recurrence_rule = Some(recurrence_rule);
+        self.recurrence_rule = rda_model::patch::Patch::Set(recurrence_rule);
+        self
+    }
+    /// Sends `recurrence_rule` as `null`, which clears it.
+    /// See [`recurrence_rule`](Self::recurrence_rule) for what the field holds.
+    pub fn clear_recurrence_rule(mut self) -> Self {
+        self.recurrence_rule = rda_model::patch::Patch::Null;
         self
     }
     /// When the event is planned to end. Required when the event is changed
@@ -19045,7 +19333,13 @@ impl VoiceScheduledEventPatchRequestPartial {
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
     ) -> Self {
-        self.scheduled_end_time = Some(scheduled_end_time);
+        self.scheduled_end_time = rda_model::patch::Patch::Set(scheduled_end_time);
+        self
+    }
+    /// Sends `scheduled_end_time` as `null`, which clears it.
+    /// See [`scheduled_end_time`](Self::scheduled_end_time) for what the field holds.
+    pub fn clear_scheduled_end_time(mut self) -> Self {
+        self.scheduled_end_time = rda_model::patch::Patch::Null;
         self
     }
     /// When the event is planned to start.
@@ -19063,7 +19357,13 @@ impl VoiceScheduledEventPatchRequestPartial {
         mut self,
         status: rda_model::scheduled_event::GuildScheduledEventStatus,
     ) -> Self {
-        self.status = Some(status);
+        self.status = rda_model::patch::Patch::Set(status);
+        self
+    }
+    /// Sends `status` as `null`, which clears it.
+    /// See [`status`](Self::status) for what the field holds.
+    pub fn clear_status(mut self) -> Self {
+        self.status = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -19079,20 +19379,20 @@ impl serde_core::Serialize for VoiceScheduledEventPatchRequestPartial {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.channel_id {
-            state.serialize_entry("channel_id", value)?;
+        if !self.channel_id.is_absent() {
+            state.serialize_entry("channel_id", &self.channel_id)?;
         }
-        if let Some(value) = &self.description {
-            state.serialize_entry("description", value)?;
+        if !self.description.is_absent() {
+            state.serialize_entry("description", &self.description)?;
         }
-        if let Some(value) = &self.entity_metadata {
-            state.serialize_entry("entity_metadata", value)?;
+        if !self.entity_metadata.is_absent() {
+            state.serialize_entry("entity_metadata", &self.entity_metadata)?;
         }
-        if let Some(value) = &self.entity_type {
-            state.serialize_entry("entity_type", value)?;
+        if !self.entity_type.is_absent() {
+            state.serialize_entry("entity_type", &self.entity_type)?;
         }
-        if let Some(value) = &self.image {
-            state.serialize_entry("image", value)?;
+        if !self.image.is_absent() {
+            state.serialize_entry("image", &self.image)?;
         }
         if let Some(value) = &self.name {
             state.serialize_entry("name", value)?;
@@ -19100,17 +19400,17 @@ impl serde_core::Serialize for VoiceScheduledEventPatchRequestPartial {
         if let Some(value) = &self.privacy_level {
             state.serialize_entry("privacy_level", value)?;
         }
-        if let Some(value) = &self.recurrence_rule {
-            state.serialize_entry("recurrence_rule", value)?;
+        if !self.recurrence_rule.is_absent() {
+            state.serialize_entry("recurrence_rule", &self.recurrence_rule)?;
         }
-        if let Some(value) = &self.scheduled_end_time {
-            state.serialize_entry("scheduled_end_time", value)?;
+        if !self.scheduled_end_time.is_absent() {
+            state.serialize_entry("scheduled_end_time", &self.scheduled_end_time)?;
         }
         if let Some(value) = &self.scheduled_start_time {
             state.serialize_entry("scheduled_start_time", value)?;
         }
-        if let Some(value) = &self.status {
-            state.serialize_entry("status", value)?;
+        if !self.status.is_absent() {
+            state.serialize_entry("status", &self.status)?;
         }
         state.end()
     }

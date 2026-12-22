@@ -588,9 +588,13 @@ fn check_entries(
         }
     }
     for entry in &overrides.patch_body {
-        if !matches!(spec.schemas.get(entry), Some(Schema::Object { .. })) {
+        let is_operation = spec
+            .operations
+            .iter()
+            .any(|operation| operation.id == *entry);
+        if !is_operation && !matches!(spec.schemas.get(entry), Some(Schema::Object { .. })) {
             return Err(format!(
-                "[patch_body] `{entry}` is not an object schema of the spec"
+                "[patch_body] `{entry}` is neither an object schema nor an operation of the spec"
             ));
         }
     }

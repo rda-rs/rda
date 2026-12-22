@@ -1172,6 +1172,11 @@ impl Http {
         self.0.global_share
     }
 
+    /// Counts a fetched page of the list at `route` (a route template).
+    pub(crate) fn count_page(&self, route: &'static str) {
+        self.0.metrics.page(route);
+    }
+
     /// The sink the client reports its metrics to, if it has one. Code
     /// that holds the REST client (handlers, jobs) can report its own
     /// metrics to the same place.

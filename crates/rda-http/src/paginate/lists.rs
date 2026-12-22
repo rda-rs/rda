@@ -31,8 +31,10 @@ pub const MAX_BANS_PAGE: u16 = 1000;
 // `limit` is 1 to 100 (default 50); `before` and `after` are message IDs.
 /// The most messages Discord returns in one page.
 pub const MAX_MESSAGES_PAGE: u16 = 100;
-/// The page size archived thread walks ask for. Discord sets no maximum
-/// for these lists; 100 matches its other lists.
+// discord: discord-api-spec openapi.json, "/channels/{channel_id}/threads/
+// archived/public" and its private and joined variants: `limit` is 2 to 100.
+/// The most archived threads Discord returns in one page, and the page size
+/// the walks ask for.
 pub const ARCHIVED_THREADS_PAGE: u16 = 100;
 // discord: developers/resources/entitlement.mdx, "List Entitlements":
 // `limit` is 1 to 100 (default 100); `before` and `after` are entitlement
@@ -44,6 +46,12 @@ pub const MAX_ENTITLEMENTS_PAGE: u16 = 100;
 // come in ascending user ID order.
 /// The most scheduled event subscribers Discord returns in one page.
 pub const MAX_EVENT_USERS_PAGE: u16 = 100;
+
+/// The `limit` of a page of archived threads: Discord refuses to give a
+/// single one. The pager drops what is more than its own limit.
+fn thread_limit(page: &PageRequest) -> u64 {
+    page.size.max(2).into()
+}
 
 /// The methods every pager here shares; `$item` names what it walks,
 /// `$kind` the [`KeyKind`] of its cursor.
@@ -147,6 +155,7 @@ macro_rules! pager_methods {
                             .unwrap_or(std::cmp::Ordering::Equal)
                         });
                         self.pages.accept(items, has_more);
+                        self.http.count_page(self.route());
                     }
                     Err(error) => {
                         self.pages.fail();
@@ -218,6 +227,10 @@ impl GuildMembers {
 
     pager_methods!("members", 1000, KeyKind::Id);
 
+    fn route(&self) -> &'static str {
+        "/guilds/{guild_id}/members"
+    }
+
     async fn fetch(
         &self,
         page: PageRequest,
@@ -275,6 +288,10 @@ impl GuildBans {
     }
 
     pager_methods!("bans", 1000, KeyKind::Id);
+
+    fn route(&self) -> &'static str {
+        "/guilds/{guild_id}/bans"
+    }
 
     async fn fetch(&self, page: PageRequest) -> Result<(Vec<GuildBan>, Option<bool>), HttpError> {
         let mut request = self
@@ -401,6 +418,10 @@ impl ChannelMessages {
 
     pager_methods!("messages", 100, KeyKind::Id);
 
+    fn route(&self) -> &'static str {
+        "/channels/{channel_id}/messages"
+    }
+
     async fn fetch(&self, page: PageRequest) -> Result<(Vec<Message>, Option<bool>), HttpError> {
         let mut request = self
             .http
@@ -477,6 +498,14 @@ impl ArchivedThreads {
 
     pager_methods!("threads", 100, KeyKind::Time);
 
+    fn route(&self) -> &'static str {
+        if self.private {
+            "/channels/{channel_id}/threads/archived/private"
+        } else {
+            "/channels/{channel_id}/threads/archived/public"
+        }
+    }
+
     async fn fetch(&self, page: PageRequest) -> Result<(Vec<Thread>, Option<bool>), HttpError> {
         let before = page.from.and_then(Key::time);
         let threads = if self.private {
@@ -484,7 +513,7 @@ impl ArchivedThreads {
                 .http
                 .api()
                 .list_private_archived_threads(self.channel)
-                .limit(page.size.into());
+                .limit(thread_limit(&page));
             if let Some(before) = before {
                 request = request.before(before);
             }
@@ -497,7 +526,7 @@ impl ArchivedThreads {
                 .http
                 .api()
                 .list_public_archived_threads(self.channel)
-                .limit(page.size.into());
+                .limit(thread_limit(&page));
             if let Some(before) = before {
                 request = request.before(before);
             }
@@ -560,6 +589,10 @@ impl JoinedPrivateArchivedThreads {
 
     pager_methods!("threads", 100, KeyKind::Id);
 
+    fn route(&self) -> &'static str {
+        "/channels/{channel_id}/users/@me/threads/archived/private"
+    }
+
     async fn fetch(&self, page: PageRequest) -> Result<(Vec<Thread>, Option<bool>), HttpError> {
         // discord: developers/resources/channel.mdx, "List Joined Private
         // Archived Threads": threads are ordered by `id` descending and
@@ -569,7 +602,7 @@ impl JoinedPrivateArchivedThreads {
             .http
             .api()
             .list_my_private_archived_threads(self.channel)
-            .limit(page.size.into());
+            .limit(thread_limit(&page));
         if let Some(before) = page.from.and_then(Key::id::<ChannelMarker>) {
             request = request.before(before);
         }
@@ -680,6 +713,10 @@ impl Entitlements {
 
     pager_methods!("entitlements", 100, KeyKind::Id);
 
+    fn route(&self) -> &'static str {
+        "/applications/{application_id}/entitlements"
+    }
+
     async fn fetch(
         &self,
         page: PageRequest,
@@ -782,6 +819,10 @@ impl ScheduledEventUsers {
     }
 
     pager_methods!("users", 100, KeyKind::Id);
+
+    fn route(&self) -> &'static str {
+        "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users"
+    }
 
     async fn fetch(
         &self,

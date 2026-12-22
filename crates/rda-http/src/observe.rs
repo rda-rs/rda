@@ -83,6 +83,13 @@ impl RestMetrics {
         }
     }
 
+    /// A page of the list at `route` (a route template) was fetched.
+    pub(crate) fn page(&self, route: &'static str) {
+        if let Some(sink) = self.sink() {
+            sink.increment(metrics::REST_PAGINATION_PAGES_TOTAL, &[route]);
+        }
+    }
+
     /// A request about to be sent again.
     pub(crate) fn retry(&self) {
         if let Some(sink) = self.sink() {

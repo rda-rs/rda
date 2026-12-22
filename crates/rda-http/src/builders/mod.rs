@@ -1173,10 +1173,15 @@ impl From<Reply> for crate::api::MessageEditRequestPartial {
 impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     /// The data of an update of the message a component is on. A poll
     /// cannot be added by an update and is left out; see
-    /// [`Reply::validate_edit`].
+    /// [`Reply::validate_edit`]. An update to Components V2 clears content
+    /// and embeds explicitly, which Discord requires.
     fn from(reply: Reply) -> Self {
         let flags = reply.effective_flags().difference(MessageFlags::EPHEMERAL);
+        let v2 = reply.is_v2();
         let mut body = fill!(Self::new(), reply);
+        if v2 {
+            body = body.clear_content().clear_embeds();
+        }
         if !flags.is_empty() {
             body = body.flags(flags);
         }
@@ -1187,6 +1192,20 @@ impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_to_components_v2_clears_the_old_content_and_embeds() {
+        let update = |reply: Reply| {
+            let body = IncomingWebhookUpdateForInteractionCallbackRequestPartial::from(reply);
+            serde_json::to_value(&body).unwrap()
+        };
+        let v2 = update(Reply::new().component(Component::TextDisplay("New".into())));
+        assert_eq!(v2.get("content"), Some(&serde_json::Value::Null));
+        assert_eq!(v2.get("embeds"), Some(&serde_json::Value::Null));
+        let plain = update(Reply::new().content("New"));
+        assert_eq!(plain["content"], "New");
+        assert!(plain.get("embeds").is_none());
+    }
 
     #[test]
     fn a_forum_post_message_keeps_only_the_flags_discord_takes_there() {

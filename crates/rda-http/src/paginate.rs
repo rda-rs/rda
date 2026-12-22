@@ -193,7 +193,12 @@ impl AnswerVoters {
     pub async fn next(&mut self) -> Option<Result<User, HttpError>> {
         while let Some(page) = self.pages.next_request() {
             match self.fetch(page).await {
-                Ok(users) => self.pages.accept(users, None),
+                Ok(users) => {
+                    self.pages.accept(users, None);
+                    self.http.count_page(
+                        "/channels/{channel_id}/polls/{message_id}/answers/{answer_id}",
+                    );
+                }
                 Err(error) => {
                     self.pages.fail();
                     return Some(Err(error));
@@ -385,7 +390,12 @@ impl ReactionUsers {
     pub async fn next(&mut self) -> Option<Result<User, HttpError>> {
         while let Some(page) = self.pages.next_request() {
             match self.fetch(page).await {
-                Ok(users) => self.pages.accept(users, None),
+                Ok(users) => {
+                    self.pages.accept(users, None);
+                    self.http.count_page(
+                        "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}",
+                    );
+                }
                 Err(error) => {
                     self.pages.fail();
                     return Some(Err(error));
@@ -534,7 +544,10 @@ impl Pins {
     pub async fn next(&mut self) -> Option<Result<PinnedMessage, HttpError>> {
         while let Some(page) = self.pages.next_request() {
             match self.fetch(page).await {
-                Ok(pins) => self.pages.accept(pins.items, Some(pins.has_more)),
+                Ok(pins) => {
+                    self.pages.accept(pins.items, Some(pins.has_more));
+                    self.http.count_page("/channels/{channel_id}/messages/pins");
+                }
                 Err(error) => {
                     self.pages.fail();
                     return Some(Err(error));
