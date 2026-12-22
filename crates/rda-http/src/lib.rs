@@ -36,6 +36,8 @@
 //!   headers and 429 classification.
 //! - [`transport`]: [`Transport`](transport::Transport), the layer that sends
 //!   one request, and the default `ReqwestTransport`.
+//! - [`uploads`]: the endpoints that take a file in a form
+//!   ([`Api::create_guild_sticker`](client::Api::create_guild_sticker)).
 //! - [`webhook`]: [`WebhookHttp`](webhook::WebhookHttp), sending messages
 //!   through a webhook with its URL, without a bot token.
 #![doc(
@@ -85,6 +87,7 @@ mod retry_budget;
 pub mod route;
 mod sync;
 pub mod transport;
+pub mod uploads;
 pub mod webhook;
 
 // Not named by the library code yet; the tests use its test runtime.

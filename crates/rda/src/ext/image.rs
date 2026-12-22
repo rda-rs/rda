@@ -11,7 +11,7 @@ const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 // discord: developers/resources/emoji.mdx, "Emoji Formats" (JPEG, PNG,
 // GIF, WebP and AVIF); developers/reference.mdx, "Image Data" (the
 // content type must match the data).
-fn content_type(bytes: &[u8]) -> Option<&'static str> {
+pub(super) fn content_type(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {

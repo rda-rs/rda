@@ -265,7 +265,7 @@ pub(crate) fn multipart(
         boundary,
         "payload_json",
         None,
-        "application/json",
+        Some("application/json"),
         &payload,
     );
     for (index, file) in files.iter().enumerate() {
@@ -275,20 +275,87 @@ pub(crate) fn multipart(
             boundary,
             &name,
             Some(&file.name),
-            file.voice
-                .as_ref()
-                .map_or("application/octet-stream", |voice| voice.content_type()),
+            Some(
+                file.voice
+                    .as_ref()
+                    .map_or("application/octet-stream", |voice| voice.content_type()),
+            ),
             &file.data,
         );
     }
-    body.extend_from_slice(b"--");
-    body.extend_from_slice(boundary.as_bytes());
-    body.extend_from_slice(b"--\r\n");
+    finish(&mut body, boundary);
     Ok(Body {
         bytes: body.into(),
         content_type,
     })
 }
+
+/// A multipart body of plain form `fields` followed by `file` in the field
+/// `file_field`, for the endpoints that take a form instead of JSON. The
+/// file's description and spoiler mark have no place in a form and are
+/// left out.
+///
+/// # Errors
+///
+/// [`MultipartError::Boundary`] when every boundary occurs in the data.
+pub(crate) fn form(
+    fields: &[(&str, &str)],
+    file_field: &str,
+    file: &Upload,
+) -> Result<Body, MultipartError> {
+    let (boundary, content_type) = BOUNDARIES
+        .into_iter()
+        .find(|(boundary, _)| {
+            let needle = boundary.as_bytes();
+            !contains(&file.data, needle)
+                && fields
+                    .iter()
+                    .all(|(_, value)| !contains(value.as_bytes(), needle))
+        })
+        .ok_or(MultipartError::Boundary)?;
+    let mut body = Vec::with_capacity(file.len() + 1024);
+    for (name, value) in fields {
+        part(&mut body, boundary, name, None, None, value.as_bytes());
+    }
+    part(
+        &mut body,
+        boundary,
+        file_field,
+        Some(&file.name),
+        Some(file_type(&file.data)),
+        &file.data,
+    );
+    finish(&mut body, boundary);
+    Ok(Body {
+        bytes: body.into(),
+        content_type,
+    })
+}
+
+/// The content type of a file in a form, from its first bytes: the image
+/// types Discord takes, or JSON (a Lottie sticker).
+fn file_type(data: &[u8]) -> &'static str {
+    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if data.starts_with(b"GIF8") {
+        "image/gif"
+    } else if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP") {
+        "image/webp"
+    } else if data.trim_ascii_start().starts_with(b"{") {
+        "application/json"
+    } else if data.starts_with(USER_ID_CSV_HEADER.as_bytes()) {
+        "text/csv"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// The first line of the user ID lists Discord reads and returns.
+// discord: developers/resources/invite.mdx, "Get Target Users": "a CSV file
+// with the header `user_id` and each user ID on its own line".
+pub(crate) const USER_ID_CSV_HEADER: &str = "user_id\n";
 
 /// Why a message and its files could not be made into a multipart body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -313,12 +380,19 @@ impl MultipartError {
     }
 }
 
+/// Writes the closing boundary.
+fn finish(body: &mut Vec<u8>, boundary: &str) {
+    body.extend_from_slice(b"--");
+    body.extend_from_slice(boundary.as_bytes());
+    body.extend_from_slice(b"--\r\n");
+}
+
 fn part(
     body: &mut Vec<u8>,
     boundary: &str,
     name: &str,
     filename: Option<&str>,
-    content_type: &str,
+    content_type: Option<&str>,
     data: &[u8],
 ) {
     body.extend_from_slice(b"--");
@@ -330,8 +404,11 @@ fn part(
         body.extend_from_slice(b"\"; filename=\"");
         body.extend_from_slice(filename.as_bytes());
     }
-    body.extend_from_slice(b"\"\r\nContent-Type: ");
-    body.extend_from_slice(content_type.as_bytes());
+    body.push(b'"');
+    if let Some(content_type) = content_type {
+        body.extend_from_slice(b"\r\nContent-Type: ");
+        body.extend_from_slice(content_type.as_bytes());
+    }
     body.extend_from_slice(b"\r\n\r\n");
     body.extend_from_slice(data);
     body.extend_from_slice(b"\r\n");

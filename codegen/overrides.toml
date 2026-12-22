@@ -194,12 +194,16 @@ boxed_variant = [
 # Operations rda-http implements by hand: the interaction callback takes the
 # hand-written `InteractionResponse` and also has a `with_response` form; the
 # role connection metadata update validates the records before sending; the
-# position updates take the typed entries of `positions.rs`.
+# position updates take the typed entries of `positions.rs`; the form uploads
+# (`uploads.rs`) have no JSON body.
 hand_written_endpoints = [
     "create_interaction_response",
     "update_application_role_connections_metadata",
     "bulk_update_guild_roles",
     "bulk_update_guild_channels",
+    "create_guild_sticker",
+    "update_invite_target_users",
+    "upload_application_attachment",
 ]
 
 # Published in 0.1.0 as plain requests, before the generator knew the types of

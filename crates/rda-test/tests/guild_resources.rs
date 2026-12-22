@@ -23,6 +23,7 @@ const ROLES: &str = "/guilds/{guild_id}/roles";
 const ROLE: &str = "/guilds/{guild_id}/roles/{role_id}";
 const EMOJIS: &str = "/guilds/{guild_id}/emojis";
 const EMOJI: &str = "/guilds/{guild_id}/emojis/{emoji_id}";
+const STICKERS: &str = "/guilds/{guild_id}/stickers";
 const APP_EMOJIS: &str = "/applications/{application_id}/emojis";
 const APP_EMOJI: &str = "/applications/{application_id}/emojis/{emoji_id}";
 /// The first bytes of a PNG file, enough for its type to be recognized.
@@ -446,6 +447,56 @@ async fn bad_invites_and_webhook_names_are_refused_before_sending() {
     for name in ["", "My Discord Bridge", "CLYDE", &"x".repeat(81)] {
         let error = channel.create_webhook(&http, name).await.unwrap_err();
         assert!(error.is_user(), "{name}: {error}");
+    }
+    assert!(discord.calls().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sticker_is_uploaded_as_a_form() {
+    let discord = MockDiscord::new();
+    let json = r#"{"id": "8", "name": "hello", "description": "A crab", "tags": "wave",
+        "type": 2, "format_type": 1, "available": true, "guild_id": "9"}"#;
+    discord.respond(Method::Post, STICKERS, MockResponse::json(201, json));
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+
+    let sticker = guild
+        .create_sticker(&http, "hello", "wave", PNG)
+        .description("A crab")
+        .reason("Event")
+        .await
+        .unwrap();
+    assert_eq!(sticker.id.get(), 8);
+    let calls = discord.calls_to(Method::Post, STICKERS);
+    let sent = String::from_utf8_lossy(&calls[0].body);
+    for part in [
+        "name=\"name\"\r\n\r\nhello\r\n",
+        "name=\"tags\"\r\n\r\nwave\r\n",
+        "name=\"description\"\r\n\r\nA crab\r\n",
+        "name=\"file\"; filename=\"sticker.png\"\r\nContent-Type: image/png\r\n\r\n",
+    ] {
+        assert!(sent.contains(part), "{part:?} is missing in {sent}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn stickers_discord_would_reject_are_refused_before_sending() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let mut large = PNG.to_vec();
+    large.resize(512 * 1024 + 1, 0);
+    for request in [
+        guild.create_sticker(&http, "x", "wave", PNG),
+        guild.create_sticker(&http, "hello", "", PNG),
+        guild
+            .create_sticker(&http, "hello", "wave", PNG)
+            .description("x"),
+        guild.create_sticker(&http, "hello", "wave", large),
+        guild.create_sticker(&http, "hello", "wave", b"plain text".as_slice()),
+    ] {
+        let error = request.await.unwrap_err();
+        assert!(error.is_user(), "{error}");
     }
     assert!(discord.calls().is_empty());
 }

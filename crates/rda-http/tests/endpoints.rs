@@ -371,3 +371,48 @@ fn request_bodies_with_credentials_leave_them_out_of_debug() {
         "{printed}"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_invites_users_are_sent_as_a_csv_file() {
+    let (http, transport) = client(204, "");
+    let users = [UserId::new(1).unwrap(), UserId::new(2).unwrap()];
+    http.api()
+        .update_invite_target_users("abc", users)
+        .await
+        .unwrap();
+    let seen = transport.seen.lock().unwrap();
+    let (method, uri, body) = &seen[0];
+    assert_eq!(method, "PUT");
+    assert!(uri.ends_with("/invites/abc/target-users"), "{uri}");
+    let body = std::str::from_utf8(body).unwrap();
+    assert!(
+        body.contains(
+            "name=\"target_users_file\"; filename=\"target_users.csv\"\r\n\
+             Content-Type: text/csv\r\n\r\nuser_id\n1\n2\n\r\n--"
+        ),
+        "{body}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_activity_attachment_is_uploaded_as_a_form() {
+    let (http, transport) = client(
+        200,
+        r#"{"attachment": {"id": "5", "filename": "a.bin", "size": 3,
+            "url": "https://cdn.discord.test/a.bin", "proxy_url": "https://media.discord.test/a.bin"}}"#,
+    );
+    let file = rda_http::builders::upload::Upload::bytes("a.bin", "abc");
+    let stored = http
+        .api()
+        .upload_application_attachment(rda_model::id::ApplicationId::new(3).unwrap(), &file)
+        .await
+        .unwrap();
+    assert_eq!(stored.attachment.id.get(), 5);
+    let seen = transport.seen.lock().unwrap();
+    assert!(seen[0].1.ends_with("/applications/3/attachment"));
+    assert!(
+        std::str::from_utf8(&seen[0].2)
+            .unwrap()
+            .contains("name=\"file\"; filename=\"a.bin\"")
+    );
+}

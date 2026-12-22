@@ -294,6 +294,13 @@ and webhook messages leave them out, and an edit cannot add them.
 channel.send(&ctx, Reply::new().content("Welcome!").sticker(wave)).await?;
 ```
 
+To add a sticker to a server, upload a PNG, APNG or GIF:
+
+```rust
+# let (ctx, png): (Ctx, Vec<u8>) = any();
+let sticker = ctx.guild_id()?.create_sticker(&ctx, "hello", "wave", png).await?;
+```
+
 A voice message is a recording Discord shows as a playable clip with a
 waveform. Build a `VoiceMessage` from the audio file's bytes, its length
 and its waveform, and send it with `Reply::voice_message`:

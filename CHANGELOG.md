@@ -15,6 +15,9 @@ All crates in the workspace share one version and one changelog.
   (`ColorPicker`, read with `ModalCtx::color`) and thumbnail sizes
   (`Thumbnail::size`). Menu items are handled by `#[component]` like
   buttons, and `rda-test` finds them in sent messages.
+- `GuildIdExt::create_sticker` uploads a sticker, and `rda-http` gained the
+  three endpoints that take a file in a form: `create_guild_sticker`,
+  `update_invite_target_users` and `upload_application_attachment`.
 - `http.api().guild_search(..)` takes every filter Discord offers: authors,
   author types, channels, mentions, replies, `has`, embeds, links,
   attachments and the sort order. `thread_search(..)` takes the sort order

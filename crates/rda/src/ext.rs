@@ -101,6 +101,7 @@ mod roles;
 mod scheduled_events;
 mod soundboard;
 mod stage;
+mod stickers;
 mod webhooks;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -131,6 +132,7 @@ pub use soundboard::{
     default_soundboard_sounds,
 };
 pub use stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
+pub use stickers::CreateSticker;
 pub use webhooks::CreateWebhook;
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects
@@ -2867,6 +2869,55 @@ pub trait GuildIdExt {
         name: impl Into<String>,
         image: impl Into<Vec<u8>>,
     ) -> CreateEmoji;
+
+    /// Uploads `file` as a sticker named `name` (2 to 30 characters). The
+    /// file is a PNG, APNG or GIF of at most 512 KiB, 320x320 pixels and 5
+    /// seconds; verified and partnered servers can also upload Lottie JSON
+    /// files. Add a description and an audit log reason on the returned
+    /// [`CreateSticker`], then await it for the sticker. Needs the Create
+    /// Expressions permission.
+    ///
+    /// `tags` is what Discord suggests the sticker for while someone
+    /// types: the name of a Unicode emoji, such as `wave`.
+    ///
+    /// Low-level equivalent: [`Api::create_guild_sticker`](rda_http::client::Api::create_guild_sticker).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let file = std::fs::read("assets/hello.png")?;
+    /// let sticker = ctx
+    ///     .guild_id()?
+    ///     .create_sticker(&ctx, "hello", "wave", file)
+    ///     .description("A waving crab")
+    ///     .await?;
+    /// ctx.reply(format!("Added the sticker {}", sticker.name)).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/sticker.mdx, "Create Guild Sticker".
+    // A default body keeps the trait open to implementations written
+    // before this method existed.
+    fn create_sticker(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        tags: impl Into<String>,
+        file: impl Into<Vec<u8>>,
+    ) -> CreateSticker
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        CreateSticker::new(
+            via.as_http().clone(),
+            self.into(),
+            name.into(),
+            tags.into(),
+            file.into(),
+        )
+    }
 
     /// Changes the custom emoji `emoji`: rename it or change which roles
     /// can use it on the returned [`EditEmoji`], with an audit log reason,
