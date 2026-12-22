@@ -135,36 +135,75 @@ jobs:
         run: cargo +stable test -p rda --no-default-features --features gateway,framework,cache,compress-zlib,tls-ring
 
   brokers:
-    # The broker backends against real servers: the shared broker
-    # conformance suite on Redis Streams, NATS JetStream and Apache Kafka,
-    # and the gateway proxy's end-to-end tests with worker clients. Without
-    # the RDA_TEST_* variables these tests pass without running.
-    name: Brokers (Redis, NATS, Kafka)
+    # Everything that needs a real server: the stores on Redis, Redis
+    # Cluster and Postgres, the shared broker conformance suite on Redis
+    # Streams, NATS JetStream and Apache Kafka, and the gateway proxy's
+    # end-to-end tests with worker clients. Without the RDA_TEST_* variables
+    # these tests pass without running, so the first step checks that every
+    # variable the tests read is set here.
+    name: Stores and brokers
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       redis:
         image: redis:8-alpine
         ports: ["6379:6379"]
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+      postgres:
+        image: postgres:18-alpine
+        ports: ["5432:5432"]
+        env:
+          POSTGRES_USER: rda_test
+          POSTGRES_PASSWORD: rda_test
+          POSTGRES_DB: rda_test
+        options: --health-cmd "pg_isready -U rda_test" --health-interval 5s --health-retries 10
     env:
       RDA_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+      RDA_TEST_POSTGRES_URL: postgres://rda_test:rda_test@127.0.0.1:5432/rda_test
       RDA_TEST_NATS_URL: nats://127.0.0.1:4222
       RDA_TEST_KAFKA_BROKERS: 127.0.0.1:9092
+      SERVER_CRATES: -p rda-redis -p rda-postgres -p rda-nats -p rda-kafka -p rda-proxy -p rda -p rda-test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # RDA_TEST_REDIS_CLUSTER_URLS is set by the cluster step only: it
+      # takes the place of RDA_TEST_REDIS_URL.
+      - name: Check that no test is skipped
+        run: |
+          missing=0
+          for name in $(grep -rhoE 'RDA_TEST_[A-Z_]+' crates --include='*.rs' | sort -u); do
+            case "$name" in
+              # The other two names belong to tests of unset variables.
+              RDA_TEST_REDIS_CLUSTER_URLS | *_NOT_SET | *_NEVER_SET) continue ;;
+            esac
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is read by tests but not set in this job"
+              missing=1
+            fi
+          done
+          exit $missing
       # Started by hand: service containers cannot pass arguments, and
       # NATS needs `-js` for JetStream.
       - name: Start NATS and Kafka
         run: |
           docker run -d --name nats -p 4222:4222 nats:2.15-alpine -js
           docker run -d --name kafka -p 9092:9092 apache/kafka:4.4.0
+      - name: Start a Redis Cluster
+        run: |
+          for port in 7001 7002 7003; do
+            docker run -d --network host redis:8-alpine \
+              redis-server --port $port --cluster-enabled yes --save ''
+          done
+          for port in 7001 7002 7003; do
+            timeout 30 sh -c "until nc -z 127.0.0.1 $port; do sleep 1; done"
+          done
+          docker run --rm --network host redis:8-alpine redis-cli --cluster create \
+            127.0.0.1:7001 127.0.0.1:7002 127.0.0.1:7003 --cluster-yes
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build the tests
-        run: cargo +stable test --no-run -p rda-redis -p rda-nats -p rda-kafka -p rda-proxy --all-features
+        run: cargo +stable test --no-run $SERVER_CRATES --all-features --lib --bins --tests
       - name: Wait for NATS and Kafka
         run: |
           for i in $(seq 1 60); do
@@ -176,8 +215,12 @@ jobs:
           done
           docker logs nats; docker logs kafka
           exit 1
-      - name: Test against the brokers
-        run: cargo +stable test -p rda-redis -p rda-nats -p rda-kafka -p rda-proxy --all-features
+      - name: Test against the servers
+        run: cargo +stable test $SERVER_CRATES --all-features --lib --bins --tests
+      - name: Test against the Redis Cluster
+        env:
+          RDA_TEST_REDIS_CLUSTER_URLS: redis://127.0.0.1:7001,redis://127.0.0.1:7002,redis://127.0.0.1:7003
+        run: cargo +stable test -p rda-redis --all-features --lib --tests
       - name: Broker logs
         if: failure()
         run: docker logs nats; docker logs kafka
@@ -396,7 +439,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo +stable test -p rda-cli --test new_project -- --ignored
 
