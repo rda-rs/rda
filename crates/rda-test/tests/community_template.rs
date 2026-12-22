@@ -288,6 +288,62 @@ async fn new_members_are_greeted_and_get_their_role() {
 }
 
 #[tokio::test]
+async fn a_member_can_only_choose_a_role_they_could_give_themselves() {
+    const MANAGE_GUILD: u64 = 1 << 5;
+    const MANAGE_ROLES: u64 = 1 << 28;
+    let client = builder()
+        .store(Store::in_memory())
+        .plugin_fn(welcome::plugin)
+        .build()
+        .unwrap();
+    let mut running = support::connected_with_flags(&client, APPROVED).await;
+    // Two roles besides @everyone: 30 below 40.
+    let mut guild: Value = serde_json::from_str(&guild_create()).unwrap();
+    let role = |id: u64, position: u64| {
+        let mut role = guild["roles"][0].clone();
+        role["id"] = json!(id.to_string());
+        role["name"] = json!(format!("role {id}"));
+        role["position"] = json!(position);
+        role
+    };
+    let (low, high) = (role(30, 1), role(40, 2));
+    guild["roles"]
+        .as_array_mut()
+        .unwrap()
+        .extend([low.clone(), high.clone()]);
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild.to_string())
+        .await
+        .unwrap();
+    let command = |id: u64, permissions: u64, own: &str, role: &Value| {
+        let chosen = role["id"].as_str().unwrap();
+        let data = json!({"id": "11", "name": "welcome", "type": 1,
+            "options": [{"name": "role", "type": 8, "value": chosen}],
+            "resolved": {"roles": {chosen: role}}});
+        let mut call: Value =
+            serde_json::from_str(&interaction(id, 2, permissions, &data, None)).unwrap();
+        call["member"]["roles"] = json!([own]);
+        call.to_string()
+    };
+    let both = MANAGE_GUILD | MANAGE_ROLES;
+    for (id, (permissions, own, role, expected)) in (1..).zip([
+        (MANAGE_GUILD, "40", &low, "Manage Roles"),
+        (both, "30", &high, "below your own"),
+        (both, "40", &high, "below your own"),
+        (both, "40", &low, "They get <@&30>"),
+    ]) {
+        running
+            .interaction(&command(id, permissions, own, role))
+            .await;
+        let count = usize::try_from(id).unwrap();
+        let text = &running.callbacks(count).await[count - 1];
+        assert!(text.contains(expected), "{text}");
+    }
+    running.stop_within(support::LIMIT).await;
+}
+
+#[tokio::test]
 async fn new_members_get_their_role_when_the_greeting_cannot_be_sent() {
     let client = builder()
         .store(

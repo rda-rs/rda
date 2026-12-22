@@ -46,9 +46,13 @@ async fn welcome(
     )]
     message: Option<String>,
     #[option(desc = "The text when a member leaves", max_length = 1000)] goodbye: Option<String>,
-    #[option(desc = "A role new members get")] role: Option<RoleId>,
+    #[option(desc = "A role new members get")] role: Option<Role>,
     #[option(desc = "Turns all of it off")] off: Option<bool>,
+    cache: Arc<Cache>,
 ) -> Result {
+    if let Some(role) = &role {
+        may_give(&ctx, &cache, role)?;
+    }
     settings
         .update(|settings| {
             if off == Some(true) {
@@ -58,7 +62,7 @@ async fn welcome(
             settings.channel = channel.as_ref().map(|c| c.id).or(settings.channel);
             settings.message = message.clone().or(settings.message.take());
             settings.goodbye = goodbye.clone().or(settings.goodbye.take());
-            settings.role = role.or(settings.role);
+            settings.role = role.as_ref().map(|role| role.id).or(settings.role);
         })
         .await?;
     let mut answer = match settings.channel {
@@ -69,6 +73,34 @@ async fn welcome(
         answer.push_str(&format!("\nThey get {}.", role.mention()));
     }
     ctx.reply(answer).await?;
+    Ok(())
+}
+
+/// Refuses a role the member could not give themselves. Without this, someone
+/// who may only change the settings could hand any role below the bot's to an
+/// account that joins next.
+fn may_give(ctx: &Ctx, cache: &Cache, role: &Role) -> Result {
+    let guild = ctx.guild_id()?;
+    // Roles of bots and boosters, and @everyone, cannot be given.
+    ensure!(
+        !role.managed && role.id.get() != guild.get(),
+        "Discord gives that role itself; choose another one."
+    );
+    let member = ctx.member()?;
+    ensure!(
+        member
+            .permissions
+            .is_some_and(|granted| granted.contains(Permissions::MANAGE_ROLES)),
+        "You need the Manage Roles permission to choose a role."
+    );
+    let outranks = cache.guild(guild).is_some_and(|cached| {
+        let guild = cached.structure();
+        guild.owner_id() == Some(member.user.id) || guild.outranks(member.roles(), &[role.id])
+    });
+    ensure!(
+        outranks,
+        "You can only choose a role below your own highest role."
+    );
     Ok(())
 }
 

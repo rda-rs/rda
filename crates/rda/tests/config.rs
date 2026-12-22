@@ -107,7 +107,19 @@ fn an_unknown_rda_variable_is_refused_with_a_suggestion() {
 
     // Variables of other programs, and of RDA's tools, are fine.
     let loader = without_file(
-        &[("DATABASE_URL", "x"), ("RDA_UPDATE_COMMANDS_LOCK", "1")],
+        &[
+            ("DATABASE_URL", "x"),
+            ("RDA_APPLICATION_ID", "1"),
+            ("RDA_EXPORT_COMMANDS", "commands.json"),
+            ("RDA_FATAL_REQUEST", "x"),
+            ("RDA_FATAL_RESPONSE", "x"),
+            ("RDA_JOBS_REQUEST", "x"),
+            ("RDA_JOBS_RESPONSE", "x"),
+            ("RDA_RESHARD_REQUEST", "x"),
+            ("RDA_RESHARD_RESPONSE", "x"),
+            ("RDA_STOP_ON_STDIN_EOF", "1"),
+            ("RDA_UPDATE_COMMANDS_LOCK", "1"),
+        ],
         &[],
     );
     assert!(loader.load().is_ok());

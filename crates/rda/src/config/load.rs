@@ -13,9 +13,22 @@ use rda_model::secret::Token;
 /// looked for in the current directory and may be missing.
 pub const DEFAULT_FILE: &str = "rda.toml";
 
-/// `RDA_*` variables that RDA's tools read and [`Config::load`] accepts
-/// without using them.
-const TOOL_VARIABLES: [&str; 1] = ["RDA_UPDATE_COMMANDS_LOCK"];
+/// `RDA_*` variables that RDA's tools read or set and [`Config::load`]
+/// accepts without using them. The CLI starts the bot with some of them
+/// (`rda dev`, `rda commands`, `rda jobs` and others), and passes on what
+/// the project's `.env` holds for itself.
+const TOOL_VARIABLES: [&str; 10] = [
+    "RDA_APPLICATION_ID",
+    "RDA_EXPORT_COMMANDS",
+    "RDA_FATAL_REQUEST",
+    "RDA_FATAL_RESPONSE",
+    "RDA_JOBS_REQUEST",
+    "RDA_JOBS_RESPONSE",
+    "RDA_RESHARD_REQUEST",
+    "RDA_RESHARD_RESPONSE",
+    "RDA_STOP_ON_STDIN_EOF",
+    "RDA_UPDATE_COMMANDS_LOCK",
+];
 
 /// One of RDA's own settings that may come from every layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -130,6 +130,8 @@ All crates in the workspace share one version and one changelog.
 - `clear_*` setters on more requests whose fields Discord lets you empty,
   such as scheduled events, incident actions and voice channel statuses.
 - `Registry::rejected` in `rda_gateway::waiter` counts refused waits.
+- `StoreErrorKind::TooLarge`: a store or message broker refuses something
+  because of its size.
 
 ### Changed
 
@@ -196,6 +198,23 @@ All crates in the workspace share one version and one changelog.
   read for ten minutes.
 - Templates: a failed greeting no longer stops the welcome role, the staff's
   role can close tickets, and the music bot announces each song once.
+- A shard whose IDENTIFY Discord never answers pauses after a few attempts.
+  It could use up the day's session starts before.
+- The gateway tells a client that is behind with its events when a shard goes
+  offline; health checks could show such a shard as ready.
+- `Config::load` accepts the variables the `rda` tool sets, so `rda dev` and
+  `rda commands` work for bots that use it.
+- `rda-proxy gateway`: a resharding that is given up no longer stops the
+  shards that serve, and one event larger than NATS or Kafka accepts no
+  longer blocks its shard for good. Such an event is dropped, counted and
+  logged.
+- Workers on NATS go on by themselves when the stream was deleted, commands
+  of workers survive a short failure of the store, events written by a newer
+  release go to the quarantine instead of being dropped, and reading a
+  backlog from Kafka no longer fetches the same records many times.
+- Community template: `/welcome` only accepts a role below the member's own
+  highest role and needs Manage Roles for it. Projects made with 0.1.0 do not
+  have the template.
 
 ## [0.1.0] - 2026-12-21
 
