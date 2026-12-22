@@ -1,10 +1,10 @@
 # The Cloudflare Workers configuration (see README.md).
-name = "{{name}}"
+name = "{{slug}}"
 main = "build/worker/shim.mjs"
 compatibility_date = "2026-12-01"
 
 [build]
-command = "cargo install -q worker-build && worker-build --release"
+command = "cargo install -q worker-build@^{{worker_version}} && worker-build --release"
 
 [vars]
 # The app's public key, from the Developer Portal's General Information

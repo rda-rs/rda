@@ -123,14 +123,14 @@ fn wrong_command_lines_are_explained() {
 
 #[test]
 fn ages_have_units() {
-    assert_eq!(age_secs("90s").unwrap(), 90);
-    assert_eq!(age_secs("30m").unwrap(), 1800);
-    assert_eq!(age_secs("12h").unwrap(), 43_200);
-    assert_eq!(age_secs("0d").unwrap(), 0);
-    assert!(age_secs("12").is_err());
-    assert!(age_secs("99999999999999999999d").is_err());
+    assert_eq!(age_secs("--older-than", "90s").unwrap(), 90);
+    assert_eq!(age_secs("--older-than", "30m").unwrap(), 1800);
+    assert_eq!(age_secs("--older-than", "12h").unwrap(), 43_200);
+    assert_eq!(age_secs("--older-than", "0d").unwrap(), 0);
+    assert!(age_secs("--older-than", "12").is_err());
+    assert!(age_secs("--older-than", "99999999999999999999d").is_err());
     assert!(
-        age_secs("999999999999999999d")
+        age_secs("--older-than", "999999999999999999d")
             .unwrap_err()
             .contains("too large")
     );

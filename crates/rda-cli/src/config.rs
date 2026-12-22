@@ -166,6 +166,8 @@ pub(crate) fn parse_id(source: &str, value: &str) -> Result<u64, String> {
 /// has an unterminated quote.
 pub(crate) fn parse_dotenv(text: &str) -> Result<Vec<(String, String)>, String> {
     let mut vars = Vec::new();
+    // Some Windows editors start a UTF-8 file with a byte order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for (index, line) in text.lines().enumerate() {
         let number = index + 1;
         let line = line.trim();
@@ -183,17 +185,15 @@ pub(crate) fn parse_dotenv(text: &str) -> Result<Vec<(String, String)>, String> 
         if !valid_name {
             return Err(format!("line {number}: `{name}` is not a variable name"));
         }
+        let spaced = value.starts_with(char::is_whitespace);
         let value = value.trim();
         let value = if let Some(rest) = value.strip_prefix('\'') {
-            rest.strip_suffix('\'')
-                .ok_or_else(|| format!("line {number}: missing the closing '"))?
-                .to_owned()
+            quoted(rest, '\'', number)?.to_owned()
         } else if let Some(rest) = value.strip_prefix('"') {
-            let inner = rest
-                .strip_suffix('"')
-                .filter(|inner| !inner.ends_with('\\') || inner.ends_with("\\\\"))
-                .ok_or_else(|| format!("line {number}: missing the closing \""))?;
-            unescape(inner)
+            unescape(quoted(rest, '"', number)?)
+        } else if spaced && value.starts_with('#') {
+            // `NAME= # note`: an empty value with a comment.
+            String::new()
         } else {
             match value.find(" #") {
                 Some(comment) => value[..comment].trim_end().to_owned(),
@@ -203,6 +203,28 @@ pub(crate) fn parse_dotenv(text: &str) -> Result<Vec<(String, String)>, String> 
         vars.push((name.to_owned(), value));
     }
     Ok(vars)
+}
+
+/// The part of `rest` before the closing `quote`, which only a comment may
+/// follow. In double quotes a backslash escapes the next character.
+fn quoted(rest: &str, quote: char, number: usize) -> Result<&str, String> {
+    let mut escaped = false;
+    let end = rest
+        .char_indices()
+        .find(|&(_, c)| {
+            let closes = c == quote && !escaped;
+            escaped = quote == '"' && c == '\\' && !escaped;
+            closes
+        })
+        .map(|(at, _)| at)
+        .ok_or_else(|| format!("line {number}: missing the closing {quote}"))?;
+    let after = rest[end + quote.len_utf8()..].trim_start();
+    if !after.is_empty() && !after.starts_with('#') {
+        return Err(format!(
+            "line {number}: unexpected text after the closing {quote}"
+        ));
+    }
+    Ok(&rest[..end])
 }
 
 /// Resolves the escapes of a double-quoted value.
@@ -238,6 +260,30 @@ mod tests {
                 .find(|(key, _)| *key == name)
                 .map(|(_, value)| (*value).to_owned())
         })
+    }
+
+    #[test]
+    fn dotenv_comments_and_byte_order_marks() {
+        let text = "\u{feff}A=\"x y\" # note\nB= # note\nC='it' # note\nD=#5865f2\nE=\"a\\\"b\"";
+        let vars = parse_dotenv(text).unwrap();
+        let vars: Vec<(&str, &str)> = vars
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        assert_eq!(
+            vars,
+            [
+                ("A", "x y"),
+                ("B", ""),
+                ("C", "it"),
+                ("D", "#5865f2"),
+                ("E", "a\"b"),
+            ]
+        );
+        assert_eq!(
+            parse_dotenv("A=\"x\" y").unwrap_err(),
+            "line 1: unexpected text after the closing \""
+        );
     }
 
     #[test]

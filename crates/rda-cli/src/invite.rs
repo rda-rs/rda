@@ -41,7 +41,8 @@ Options:
   --guild <ID>           Preselect this server
   --client-id <ID>       The application ID [default: RDA_APPLICATION_ID,
                          else asked from Discord with the bot token]
-  --from <FILE>          Read the commands from a saved manifest
+  --from <FILE>          Read the commands from a saved manifest; implies
+                         --from-commands
   --bin <NAME>           The bot's binary, if the package has several
   --package <NAME>       The bot's package, in a workspace
   -h, --help             Show this help";
@@ -95,7 +96,7 @@ fn link(args: &Args) -> Result<String, String> {
         .transpose()?
         .and_then(GuildId::new);
     let settings = Settings::load(Path::new("."))?;
-    let declared = if args.flag("--from-commands") {
+    let declared = if args.flag("--from-commands") || args.value("--from").is_some() {
         let target = Target {
             package: args.value("--package").map(str::to_owned),
             bin: args.value("--bin").map(str::to_owned),

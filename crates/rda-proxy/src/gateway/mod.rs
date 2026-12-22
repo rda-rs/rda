@@ -341,7 +341,7 @@ async fn serve(
         )
         .await;
     for (shard, ..) in &current.slots {
-        stats.add_shard(shard.number());
+        stats.add_shard((shard.number(), shard.total()));
     }
     let mut current = Running {
         number,
@@ -409,7 +409,10 @@ async fn serve(
                 watch.release();
             }
             // The new shards all received READY before the cut-over.
-            stats.replace_shards(new.taken.slots.iter().map(|(shard, ..)| shard.number()));
+            stats.replace_shards(
+                new.taken.slots.iter().map(|(shard, ..)| shard.number()),
+                new.taken.shards.total,
+            );
             // Workers route their commands by the new count from now on.
             forwarding.cancel();
             forwarding = cancel.child();

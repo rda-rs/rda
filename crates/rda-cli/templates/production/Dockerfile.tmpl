@@ -2,7 +2,7 @@
 # non-root user. Build it from the project folder (commit Cargo.lock first:
 # the build uses the locked versions):
 #
-#   docker build -t {{name}} .
+#   docker build -t {{slug}} .
 #
 # Give the bot its token as a file, never as a plain environment value
 # (those show up in `docker inspect`), and turn core dumps off so a crash
@@ -12,7 +12,7 @@
 #     -v /path/to/secrets:/run/secrets:ro \
 #     -e RDA_TOKEN_FILE=/run/secrets/token \
 #     -e BOT_REDIS_URL=redis://redis:6379 \
-#     {{name}}
+#     {{slug}}
 
 FROM rust:1.95-bookworm AS build
 # cmake builds the TLS library (aws-lc-rs).

@@ -202,7 +202,7 @@ pub(crate) async fn run(
                 continue;
             }
             if let ShardEvent::Disconnected { .. } = event {
-                stats.set_session(shard, false);
+                stats.set_session((shard, total), false);
             }
             // A guild whose GUILD_CREATE was too large was never filled.
             if let ShardEvent::Oversized(dropped) = &event
@@ -234,7 +234,7 @@ pub(crate) async fn run(
                     // discord: discord-api-docs developers/events/gateway.mdx:
                     // READY starts a session, RESUMED continues one.
                     if matches!(&*envelope.t, "READY" | "RESUMED") {
-                        stats.set_session(shard, true);
+                        stats.set_session((shard, total), true);
                     }
                     let controls = if &*envelope.t == "READY" {
                         controls(&envelope, total, broker.partition_count())

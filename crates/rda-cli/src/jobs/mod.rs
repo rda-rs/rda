@@ -214,10 +214,16 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
         let age = args
             .value("--older-than")
             .ok_or("`purge` needs --older-than <AGE>, such as 7d")?;
-        put("older_than_secs", &age_secs(age)?.to_string());
+        put(
+            "older_than_secs",
+            &age_secs("--older-than", age)?.to_string(),
+        );
     }
     if let Some(age) = args.value("--newer-than") {
-        put("died_within_secs", &age_secs(age)?.to_string());
+        put(
+            "died_within_secs",
+            &age_secs("--newer-than", age)?.to_string(),
+        );
     }
     if command == "progress" {
         // Marks the listing as a progress view for the output; the bot
@@ -242,8 +248,9 @@ fn number(what: &str, text: &str) -> Result<u64, String> {
         .map_err(|_| format!("{what}: `{text}` is not a whole number"))
 }
 
-/// Parses an age such as `90s`, `30m`, `12h` or `7d` into seconds.
-fn age_secs(text: &str) -> Result<u64, String> {
+/// Parses the age given to `option`, such as `90s`, `30m`, `12h` or `7d`,
+/// into seconds.
+fn age_secs(option: &str, text: &str) -> Result<u64, String> {
     let split = text
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(text.len());
@@ -255,13 +262,13 @@ fn age_secs(text: &str) -> Result<u64, String> {
         "d" => 86_400,
         _ => {
             return Err(format!(
-                "--older-than: `{text}` is not an age such as 90s, 30m, 12h or 7d"
+                "{option}: `{text}` is not an age such as 90s, 30m, 12h or 7d"
             ));
         }
     };
-    number("--older-than", count)?
+    number(option, count)?
         .checked_mul(unit)
-        .ok_or_else(|| format!("--older-than: `{text}` is too large"))
+        .ok_or_else(|| format!("{option}: `{text}` is too large"))
 }
 
 /// The bot binary a tool request goes to.
@@ -297,9 +304,7 @@ pub(crate) fn ask(
         format!("RDA_{upper}_REQUEST"),
         format!("RDA_{upper}_RESPONSE"),
     );
-    let dir = std::env::temp_dir().join(format!("rda-{}-{}", bot.tool, std::process::id()));
-    std::fs::create_dir_all(&dir)
-        .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+    let dir = private_dir(bot.tool)?;
     let request_path = dir.join("request.json");
     let response_path = dir.join("response.json");
     let result = (|| {
@@ -321,6 +326,33 @@ pub(crate) fn ask(
     })();
     let _ = std::fs::remove_dir_all(&dir);
     result
+}
+
+/// Creates a new folder for the files of one request, which can hold job
+/// payloads. The system's temporary folder is shared, so on Unix only this
+/// user may open the new folder, and one that already exists is never used:
+/// somebody else may have made it.
+fn private_dir(tool: &str) -> Result<PathBuf, String> {
+    #[cfg(not(unix))]
+    let builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    let builder = {
+        let mut builder = std::fs::DirBuilder::new();
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+    };
+    let (parent, process) = (std::env::temp_dir(), std::process::id());
+    let mut attempt = 0;
+    loop {
+        let dir = parent.join(format!("rda-{tool}-{process}-{attempt}"));
+        match builder.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && attempt < 100 => {
+                attempt += 1;
+            }
+            Err(error) => return Err(format!("cannot create {}: {error}", dir.display())),
+        }
+    }
 }
 
 /// Checks the answer's format and returns it.

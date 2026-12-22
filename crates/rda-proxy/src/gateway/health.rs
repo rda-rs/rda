@@ -22,7 +22,7 @@
 //! answers `404`.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
@@ -56,6 +56,9 @@ pub(crate) struct GatewayStats {
     pub(crate) metrics: Arc<Registry>,
     /// Whether each shard of the range has a session, by shard number.
     sessions: Mutex<BTreeMap<u32, bool>>,
+    /// The shard count of the bot those shards belong to. During a reshard
+    /// the old shards still report for a moment under the same numbers.
+    total: AtomicU32,
     /// Set once the proxy shuts down.
     stopping: AtomicBool,
     /// While the proxy waits after an earlier run's fatal error: what went
@@ -93,6 +96,7 @@ impl GatewayStats {
             defer: Arc::new(DeferStats::new(Arc::clone(&metrics))),
             metrics,
             sessions: Mutex::new(BTreeMap::new()),
+            total: AtomicU32::new(0),
             stopping: AtomicBool::new(false),
             fatal: Mutex::new(None),
         }
@@ -116,26 +120,32 @@ impl GatewayStats {
             .increment(metrics::PROXY_GATEWAY_PROJECTION_FAILURES_TOTAL, &[]);
     }
 
-    /// Starts tracking `shard`, without a session.
-    pub(crate) fn add_shard(&self, shard: u32) {
+    /// Starts tracking `shard` of `total`, without a session.
+    pub(crate) fn add_shard(&self, (shard, total): (u32, u32)) {
         let mut sessions = self.sessions();
+        self.total.store(total, Ordering::Relaxed);
         sessions.insert(shard, false);
         self.count_shards(&sessions);
     }
 
-    /// Tracks `shards` instead of the shards tracked so far, each with a
+    /// Tracks `shards` of `total` instead of the shards tracked so far, each with a
     /// session: after a reshard's cut-over, every new shard received
     /// `READY`.
-    pub(crate) fn replace_shards(&self, shards: impl IntoIterator<Item = u32>) {
+    pub(crate) fn replace_shards(&self, shards: impl IntoIterator<Item = u32>, total: u32) {
         let mut sessions = self.sessions();
+        self.total.store(total, Ordering::Relaxed);
         sessions.clear();
         sessions.extend(shards.into_iter().map(|shard| (shard, true)));
         self.count_shards(&sessions);
     }
 
-    /// Records whether `shard` has a session now.
-    pub(crate) fn set_session(&self, shard: u32, connected: bool) {
+    /// Records whether `shard` of `total` has a session now. Ignored for a
+    /// shard of another shard count: one that a reshard replaced.
+    pub(crate) fn set_session(&self, (shard, total): (u32, u32), connected: bool) {
         let mut sessions = self.sessions();
+        if self.total.load(Ordering::Relaxed) != total {
+            return;
+        }
         sessions.insert(shard, connected);
         self.count_shards(&sessions);
     }
@@ -352,14 +362,14 @@ mod tests {
             StatusCode::SERVICE_UNAVAILABLE,
             "no shard yet"
         );
-        stats.add_shard(0);
-        stats.add_shard(1);
-        stats.set_session(0, true);
+        stats.add_shard((0, 5));
+        stats.add_shard((1, 5));
+        stats.set_session((0, 5), true);
         assert_eq!(
             get(&management, "/readyz").await.0,
             StatusCode::SERVICE_UNAVAILABLE
         );
-        stats.set_session(1, true);
+        stats.set_session((1, 5), true);
         assert_eq!(
             get(&management, "/readyz").await,
             (StatusCode::OK, "ready\n".to_owned())
@@ -485,8 +495,8 @@ mod tests {
     #[tokio::test]
     async fn metrics_cover_publishing_commands_and_shards() {
         let stats = Arc::new(GatewayStats::default());
-        stats.add_shard(3);
-        stats.set_session(3, true);
+        stats.add_shard((3, 5));
+        stats.set_session((3, 5), true);
         stats.published(7);
         stats.commands.count("sent");
         stats.commands.count("sent");
@@ -539,9 +549,9 @@ rda_proxy_gateway_shards_connected 1
     #[test]
     fn the_served_text_is_pinned() {
         let stats = GatewayStats::default();
-        stats.add_shard(3);
-        stats.add_shard(4);
-        stats.set_session(3, true);
+        stats.add_shard((3, 5));
+        stats.add_shard((4, 5));
+        stats.set_session((3, 5), true);
         stats.published(7);
         stats.commands.count("sent");
         stats.commands.count("sent");
@@ -565,5 +575,17 @@ rda_proxy_gateway_shards_connected 1
             .metrics
             .value(metrics::PROXY_GATEWAY_COMMANDS_TOTAL, &["rejected"]);
         assert_eq!(rejected, Some(5.0));
+    }
+
+    #[test]
+    fn a_replaced_shard_does_not_mark_its_successor_down() {
+        let stats = GatewayStats::default();
+        stats.add_shard((0, 1));
+        stats.set_session((0, 1), true);
+        stats.replace_shards([0, 1], 2);
+        stats.set_session((0, 1), false);
+        assert!(stats.sessions().values().all(|connected| *connected));
+        stats.set_session((0, 2), false);
+        assert_eq!(stats.sessions().get(&0), Some(&false));
     }
 }

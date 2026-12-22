@@ -518,6 +518,18 @@ pub(crate) fn check_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `name` as container images, Kubernetes objects and Workers may be
+/// called: lowercase letters, digits and `-`, with a letter or digit at
+/// both ends.
+// kubernetes: "Object Names and IDs", RFC 1035 label names (Services).
+pub(crate) fn slug(name: &str) -> String {
+    let slug = name.to_ascii_lowercase().replace('_', "-");
+    match slug.trim_matches('-') {
+        "" => "bot".to_owned(),
+        slug => slug.to_owned(),
+    }
+}
+
 /// The files of a new project: (relative path, content).
 ///
 /// # Errors
@@ -535,6 +547,7 @@ pub(crate) fn render(
         _ => String::new(),
     };
     let crate_name = name.replace('-', "_");
+    let slug = slug(name);
     let (common, specific) = match template {
         Template::Minimal => (COMMON, MINIMAL),
         Template::Standard => (COMMON, STANDARD),
@@ -552,6 +565,8 @@ pub(crate) fn render(
             let content = text
                 .replace("{{name}}", name)
                 .replace("{{crate_name}}", &crate_name)
+                .replace("{{slug}}", &slug)
+                .replace("{{worker_version}}", WORKER_REQUIREMENT)
                 .replace("{{dependencies}}", &dependencies)
                 .replace("{{dev_dependencies}}", &dev_dependencies)
                 .replace("{{try_it}}", try_it(template));

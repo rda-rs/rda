@@ -119,8 +119,8 @@ fn usage_mistakes_are_explained() {
     }
 }
 
-/// Generates the gateway templates against this checkout and builds and
-/// tests them. Slow (it compiles RDA), so it only runs on request:
+/// Generates every template against this checkout and builds and tests it.
+/// Needs the `wasm32-unknown-unknown` target for the Worker. Slow (it compiles RDA), so it only runs on request:
 /// `cargo test -p rda-cli -- --ignored`.
 #[test]
 #[ignore = "compiles RDA and the generated projects"]
@@ -135,6 +135,7 @@ fn generated_projects_build() {
         "music",
         "production",
         "plugin",
+        "http-worker",
     ] {
         let dir = temp_path(&format!("new-build-{template}"));
         let output = rda(&[
@@ -148,11 +149,23 @@ fn generated_projects_build() {
             root.to_str().unwrap(),
         ]);
         assert!(output.status.success(), "{}", text(&output.stderr));
+        let worker: &[&str] = &[
+            "clippy",
+            "--lib",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--",
+            "-D",
+            "warnings",
+        ];
         for args in [
             &["fmt", "--check"][..],
             &["test"],
             &["clippy", "--", "-D", "warnings"],
-        ] {
+        ]
+        .into_iter()
+        .chain((template == "http-worker").then_some(worker))
+        {
             let status = Command::new(env!("CARGO"))
                 .args(args)
                 .current_dir(&dir)

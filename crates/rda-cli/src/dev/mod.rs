@@ -104,19 +104,19 @@ pub(crate) enum Decision {
 /// Decides what a finished build means for the bot.
 ///
 /// `binary_changed` is whether the built binary differs from the one the
-/// running bot was started from; `env_changed` whether `.env` changed (the
-/// bot reads its variables only at start).
+/// running bot was started from; `inputs_changed` whether a file changed
+/// that the bot reads only at start: `.env` or a translation.
 pub(crate) fn decide(
     build_succeeded: bool,
     binary_changed: bool,
-    env_changed: bool,
+    inputs_changed: bool,
     bot: BotState,
 ) -> Decision {
     match (build_succeeded, bot) {
         (false, BotState::Running) => Decision::Keep,
         (false, BotState::Stopped) => Decision::Wait,
         (true, BotState::Stopped) => Decision::Start,
-        (true, BotState::Running) if binary_changed || env_changed => Decision::Restart,
+        (true, BotState::Running) if binary_changed || inputs_changed => Decision::Restart,
         (true, BotState::Running) => Decision::Keep,
     }
 }
@@ -244,7 +244,8 @@ fn supervise(
     let mut bot: Option<Bot> = None;
     let mut generation = 0;
     let mut snapshot = watch::scan(root);
-    let mut env_changed = false;
+    // Stays set until a restart, so that a failed build does not lose it.
+    let mut inputs_changed = false;
     let mut first = true;
     loop {
         if !first {
@@ -271,7 +272,7 @@ fn supervise(
             }
             let changed = watch::changes(&snapshot, &current);
             snapshot = current;
-            env_changed |= changed
+            let env_changed = changed
                 .iter()
                 .any(|path| path.ends_with(".env") && path.parent() == Some(root));
             let _ = writeln!(
@@ -286,6 +287,12 @@ fn supervise(
                     n => format!(" and {} more", n - 1),
                 }
             );
+            // Translations loaded with `Locales::from_dir` are not part of
+            // the binary.
+            inputs_changed |= env_changed
+                || changed
+                    .iter()
+                    .any(|path| path.extension().is_some_and(|extension| extension == "ftl"));
             if env_changed {
                 match Settings::load(root) {
                     Ok(reloaded) => settings = reloaded,
@@ -326,7 +333,7 @@ fn supervise(
         } else {
             BotState::Stopped
         };
-        let decision = decide(outcome.success, binary_changed, env_changed, state);
+        let decision = decide(outcome.success, binary_changed, inputs_changed, state);
         match decision {
             Decision::Keep if !outcome.success => {
                 let _ = writeln!(
@@ -375,7 +382,7 @@ fn supervise(
                     Ok(started) => {
                         let _ = writeln!(streams.err, "[rda dev] started {}", executable.name);
                         bot = Some(started);
-                        env_changed = false;
+                        inputs_changed = false;
                     }
                     Err(message) => {
                         let _ = writeln!(streams.err, "[rda dev] error: {message}");

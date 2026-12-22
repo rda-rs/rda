@@ -10,7 +10,7 @@ metrics endpoints.
 1. Create an application in the Discord Developer Portal and copy the bot
    token from its Bot page.
 2. Start a Redis server (`redis-server`, or
-   `docker run -p 6379:6379 redis`).
+   `docker run -p 127.0.0.1:6379:6379 redis`).
 3. Copy `.env.example` to `.env` and set `DISCORD_TOKEN`; set
    `RDA_DEV_GUILD` to a test server's ID so commands show there at once.
 4. Invite the bot with the link `rda invite --from-commands` prints, then
@@ -21,7 +21,7 @@ Then type `/ping` in your server.
 ## Deploying
 
 - `Dockerfile` builds a small image that runs as a non-root user:
-  `docker build -t {{name}} .` (commit `Cargo.lock` first).
+  `docker build -t {{slug}} .` (commit `Cargo.lock` first).
 - `k8s/statefulset.yaml` runs it as a StatefulSet: each pod finds its
   shards from its pod index, reads the token and the Redis URL from a
   secret, and serves `/healthz`, `/readyz` and `/metrics` on port 9100.
