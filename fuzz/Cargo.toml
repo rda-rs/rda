@@ -1,0 +1,60 @@
+[package]
+name = "rda-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Fuzz targets for everything RDA reads from the network or from files."
+
+[package.metadata]
+cargo-fuzz = true
+
+[features]
+default = ["unstable-event-source"]
+# The checks shared with the tests of `rda-gateway` ask for it by this name.
+unstable-event-source = ["rda-gateway/unstable-event-source"]
+
+[dependencies]
+bytes = "1"
+libfuzzer-sys = "0.4"
+rda-gateway = { path = "../crates/rda-gateway", features = ["compress-zstd"] }
+rda-model = { path = "../crates/rda-model" }
+rda-voice = { path = "../crates/rda-voice", features = ["decode", "receive"] }
+serde_json = "1"
+
+[[bin]]
+name = "gateway"
+path = "fuzz_targets/gateway.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compressed"
+path = "fuzz_targets/compressed.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "text"
+path = "fuzz_targets/text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "voice"
+path = "fuzz_targets/voice.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "audio"
+path = "fuzz_targets/audio.rs"
+test = false
+doc = false
+bench = false
+
+# Not part of the workspace: it needs a nightly toolchain.
+[workspace]

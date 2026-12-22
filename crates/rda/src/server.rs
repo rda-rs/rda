@@ -591,6 +591,40 @@ mod tests {
         );
     }
 
+    /// With any one byte of a request changed, what is accepted has clean
+    /// names and values and a body length the head really states.
+    #[test]
+    fn a_changed_byte_never_smuggles_anything_in() {
+        let request = b"POST /interactions?x=1 HTTP/1.1\r\nHost: example\r\n\
+            Content-Length: 12\r\nConnection: keep-alive, x\r\n\r\n";
+        for at in 0..request.len() {
+            for byte in 0..=u8::MAX {
+                let mut changed = request.to_vec();
+                changed[at] = byte;
+                let Ok(Some(end)) = complete_head(&changed) else {
+                    continue;
+                };
+                let Ok(parsed) = parse_head(&changed[..end]) else {
+                    continue;
+                };
+                assert!(parsed.path.starts_with('/') && !parsed.path.contains('?'));
+                for (name, value) in &parsed.headers {
+                    assert!(!name.is_empty() && name.bytes().all(is_token_byte));
+                    assert!(!value.contains(['\r', '\n', '\0']));
+                }
+                if let Ok(length) = content_length(&parsed.headers) {
+                    let text = String::from_utf8(changed).unwrap().to_ascii_lowercase();
+                    let stated = text
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .and_then(|value| value.trim().parse().ok());
+                    assert_eq!(stated, Some(length), "{text}");
+                    assert!(length <= MAX_BODY);
+                }
+            }
+        }
+    }
+
     #[test]
     fn keep_alive_follows_the_version_and_connection_header() {
         let close = head("POST / HTTP/1.1\r\nConnection: Close\r\n\r\n").unwrap();

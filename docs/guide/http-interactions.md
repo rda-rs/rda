@@ -167,8 +167,7 @@ gateway events and no inline waiting (`ctx.modal()`, `wait_for`,
 (feature `cache`) looks guild data up in the store given with
 `.external_store(..)`, such as a gateway proxy's Redis projection, and
 then at Discord. Commands are
-not synced at start-up; register `bot.commands()` with Discord from a
-deploy step.
+not synced at start-up; run `rda commands sync` when you deploy.
 
 ### Several replicas
 

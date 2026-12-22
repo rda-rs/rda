@@ -378,6 +378,51 @@ jobs:
       # crates.io; unpublished crates are skipped.
       - run: cargo +stable semver-checks --workspace
 
+  fuzz:
+    name: Fuzz (${{ matrix.target }})
+    # Nightly and by hand only. The tests feed the same checks with damaged
+    # samples on every push.
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: gateway
+          - target: compressed
+          - target: text
+          - target: voice
+          # The audio library checks its sums in debug builds only.
+          - target: audio
+            flags: --release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: fuzz
+          key: ${{ matrix.target }}
+      - run: cargo +nightly install --locked cargo-fuzz
+      # The audio files give that target a start; the others find theirs.
+      - run: |
+          mkdir -p "fuzz/corpus/$TARGET"
+          if [ "$TARGET" = audio ]; then
+            cp crates/rda-voice/src/input/testdata/* fuzz/corpus/audio/
+          fi
+          cargo +nightly fuzz run $FLAGS "$TARGET" -- -max_total_time=300 -rss_limit_mb=2048 -timeout=20
+        env:
+          TARGET: ${{ matrix.target }}
+          FLAGS: ${{ matrix.flags }}
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts
+          if-no-files-found: ignore
+
   deny:
     name: Dependencies (cargo-deny)
     runs-on: ubuntu-latest
