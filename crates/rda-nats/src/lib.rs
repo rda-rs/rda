@@ -66,6 +66,21 @@
 //! quarantine are tracked by the log broker in its store, not by JetStream
 //! consumer acks: see [`rda_gateway::source::log`] for the mapping.
 //!
+//! # Large events
+//!
+//! NATS refuses a message larger than the server's `max_payload`, 1 MB by
+//! default, and the `GUILD_CREATE` of a big server can take several
+//! megabytes. The gateway process drops an event the server never takes
+//! and says so in its log, and workers load that server over REST. Raise
+//! `max_payload` to 8 MB when the bot is in big servers.
+//!
+//! # A deleted stream
+//!
+//! JetStream counts a stream that was deleted, or lost its data, from 1
+//! again. Workers and gateway processes notice when the position they saved
+//! is past the stream's end, say so in their logs and read the new stream
+//! from its beginning.
+//!
 //! # Security
 //!
 //! Anyone who can publish to the subjects can make workers handle events
@@ -94,7 +109,7 @@ use bytes::Bytes;
 use futures_core::Stream;
 use rda_base::rt::BoxFuture;
 use rda_base::trace::TRACEPARENT;
-use rda_store::StoreError;
+use rda_store::{StoreError, StoreErrorKind};
 
 use rda_gateway::source::log::{Append, LogEntry, LogReader, PartitionLog, Topic};
 
@@ -357,7 +372,7 @@ impl PartitionLog for NatsLog {
                         Bytes::copy_from_slice(record.data),
                     )
                     .await
-                    .map_err(unavailable)?;
+                    .map_err(publish_error)?;
                 pending.push(ack);
             }
             let mut offsets = Vec::with_capacity(pending.len());
@@ -389,6 +404,22 @@ impl PartitionLog for NatsLog {
             Ok(Box::new(Reader {
                 messages: Box::pin(messages),
             }) as Box<dyn LogReader>)
+        })
+    }
+
+    fn next_offset(
+        &self,
+        topic: Topic,
+        _partition: u32,
+    ) -> BoxFuture<'_, Result<Option<u64>, StoreError>> {
+        Box::pin(async move {
+            // Sequences are shared by the subjects of the stream.
+            let stream = self
+                .context
+                .get_stream(self.names.stream(topic))
+                .await
+                .map_err(unavailable)?;
+            Ok(Some(stream.cached_info().state.last_sequence + 1))
         })
     }
 }
@@ -456,6 +487,18 @@ impl LogReader for Reader {
 fn traceparent(headers: Option<&async_nats::HeaderMap>) -> Option<String> {
     let value = headers?.get(TRACEPARENT)?;
     Some(value.as_str().to_owned())
+}
+
+/// A failed publish as a store error: a message above the server's
+/// `max_payload` never goes through.
+fn publish_error(error: jetstream::context::PublishError) -> StoreError {
+    if error.kind() == jetstream::context::PublishErrorKind::MaxPayloadExceeded {
+        return StoreError::new(
+            StoreErrorKind::TooLarge,
+            format!("nats: {error}; raise `max_payload`"),
+        );
+    }
+    unavailable(error)
 }
 
 /// A NATS failure as a store error that never shows the URL.

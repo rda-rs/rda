@@ -169,7 +169,9 @@ pub trait PartitionLog: Send + Sync + 'static {
     /// # Errors
     ///
     /// [`StoreError`] (`Unavailable`) when the log cannot be reached; some
-    /// records may have been stored, so append them all again.
+    /// records may have been stored, so append them all again. With the kind
+    /// `TooLarge`, the log never takes one of the records, because of its
+    /// size: append them one at a time to find out which.
     fn append<'a>(
         &'a self,
         topic: Topic,
@@ -189,6 +191,27 @@ pub trait PartitionLog: Send + Sync + 'static {
         partition: u32,
         from: Option<u64>,
     ) -> BoxFuture<'_, Result<Box<dyn LogReader>, StoreError>>;
+
+    /// An offset that every record appended to `partition` of `topic` from
+    /// now on will reach or exceed, and that no record stored so far has
+    /// reached; `None` (the default) when the log cannot tell.
+    ///
+    /// A saved position above it can only come from a log that was deleted
+    /// or lost its data and started counting again. The broker then reads
+    /// the partition from its beginning, instead of waiting until the new
+    /// log has caught up with the old position.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when the log cannot be reached.
+    fn next_offset(
+        &self,
+        topic: Topic,
+        partition: u32,
+    ) -> BoxFuture<'_, Result<Option<u64>, StoreError>> {
+        let _ = (topic, partition);
+        Box::pin(std::future::ready(Ok(None)))
+    }
 }
 
 /// Reads one partition of a log, in offset order; see

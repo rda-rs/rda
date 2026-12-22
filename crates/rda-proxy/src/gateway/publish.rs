@@ -20,7 +20,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda_base::metrics::Registry;
+use rda_base::metrics::{self, MetricsSink as _, Registry};
 use rda_base::time::Clock;
 use rda_cache::{Cache, EventPosition};
 use rda_gateway::dispatch::Payload;
@@ -36,6 +36,7 @@ use rda_model::gateway::{DispatchEvent, EventKind, GuildCreate};
 use rda_redis::RedisCacheProjection;
 use rda_redis::broker::EntryId;
 use rda_rt::tokio::Cancellation;
+use rda_store::{StoreError, StoreErrorKind};
 use serde::Deserialize;
 use tokio::sync::mpsc;
 
@@ -269,6 +270,10 @@ pub(crate) async fn run(
             break;
         };
         for ((envelope, id), apply) in envelopes.iter().zip(ids).zip(&apply) {
+            let Some(id) = id else {
+                too_large(&caches, envelope);
+                continue;
+            };
             if let Some(defer) = &defer
                 && &*envelope.t == "INTERACTION_CREATE"
                 && let Ok(peeked) = peek(&envelope.raw)
@@ -496,23 +501,99 @@ fn reply_route(
     routes.route(shard, &nonce, last, clock.mono())
 }
 
-/// Publishes `envelopes`, retrying with backoff until Redis stores them,
-/// and returns their entry IDs; `None` if `stop` fired first.
+/// An event the broker never takes was dropped: counts it, and marks its
+/// guild, whose data misses it now.
+fn too_large(caches: &Caches, envelope: &EventEnvelope) {
+    let bytes = envelope.raw.len();
+    tracing::error!(
+        shard = envelope.shard,
+        event = %envelope.t,
+        bytes,
+        "dropped an event larger than the broker accepts; raise the broker's message size limit"
+    );
+    caches
+        .metrics
+        .increment(metrics::EVENTS_DROPPED_TOTAL, &["oversized"]);
+    let Payload::Event(event) = parse(envelope.raw.clone()) else {
+        return;
+    };
+    let Some(guild) = event.guild_id() else {
+        return;
+    };
+    caches.cache.mark_for_refetch(guild);
+    if matches!(event, DispatchEvent::GuildCreate(_)) {
+        caches.lost.lost(
+            envelope.shard,
+            guild,
+            Loss::Oversized,
+            bytes,
+            Some(&*caches.metrics),
+        );
+    }
+}
+
+/// Publishes `envelopes`, retrying with backoff until the broker stores
+/// them, and returns their entry IDs, with `None` for an envelope larger
+/// than the broker accepts; `None` if `stop` fired first.
 async fn publish(
     broker: &Bus,
     envelopes: &[EventEnvelope],
     clock: &dyn Clock,
     stats: &GatewayStats,
     stop: &Cancellation,
-) -> Option<Vec<EntryId>> {
+) -> Option<Vec<Option<EntryId>>> {
+    let publish = |envelopes| broker.publish(envelopes);
+    publish_with(publish, envelopes, clock, stats, stop).await
+}
+
+/// [`publish`] through the call `publish`.
+async fn publish_with<'a, F>(
+    publish: impl Fn(&'a [EventEnvelope]) -> F,
+    envelopes: &'a [EventEnvelope],
+    clock: &dyn Clock,
+    stats: &GatewayStats,
+    stop: &Cancellation,
+) -> Option<Vec<Option<EntryId>>>
+where
+    F: Future<Output = Result<Vec<EntryId>, StoreError>>,
+{
+    // One request, unless one of the envelopes is too large: then each on
+    // its own. Those stored already are repeats, which workers drop.
+    if let Some(ids) = publish_batch(&publish, envelopes, clock, stats, stop).await? {
+        return Some(ids.into_iter().map(Some).collect());
+    }
+    if envelopes.len() == 1 {
+        return Some(vec![None]);
+    }
+    let mut out = Vec::with_capacity(envelopes.len());
+    for envelope in envelopes.chunks(1) {
+        let stored = publish_batch(&publish, envelope, clock, stats, stop).await?;
+        out.push(stored.and_then(|ids| ids.into_iter().next()));
+    }
+    Some(out)
+}
+
+/// Publishes `envelopes` in one request, retrying; the inner `None` when
+/// one of them is too large, the outer one if `stop` fired first.
+async fn publish_batch<'a, F>(
+    publish: &impl Fn(&'a [EventEnvelope]) -> F,
+    envelopes: &'a [EventEnvelope],
+    clock: &dyn Clock,
+    stats: &GatewayStats,
+    stop: &Cancellation,
+) -> Option<Option<Vec<EntryId>>>
+where
+    F: Future<Output = Result<Vec<EntryId>, StoreError>>,
+{
     let mut backoff = BACKOFF;
     loop {
-        match broker.publish(envelopes).await {
+        match publish(envelopes).await {
             Ok(ids) => {
                 let count = u64::try_from(envelopes.len()).unwrap_or(u64::MAX);
                 stats.published(count);
-                return Some(ids);
+                return Some(Some(ids));
             }
+            Err(error) if error.kind() == StoreErrorKind::TooLarge => return Some(None),
             Err(error) => {
                 stats.publish_failure();
                 tracing::warn!(%error, events = envelopes.len(), "publishing to the broker failed; retrying");
@@ -636,6 +717,38 @@ mod tests {
         assert!(contains(&body, &trace.span_id().to_be_bytes()));
         assert!(trace.is_sampled());
         pipeline.shutdown();
+    }
+
+    #[tokio::test]
+    async fn an_event_the_broker_never_takes_does_not_stop_the_others() {
+        let clock = rda_rt::test::TestClock::new(Wall::from_unix_millis(0));
+        let envelopes: Vec<_> = (1..=3)
+            .map(|seq| {
+                let raw = if seq == 2 {
+                    vec![b'x'; 100]
+                } else {
+                    vec![b'x']
+                };
+                EventEnvelope::new(0, "s", 1, seq, 0, "TEST", raw.into(), clock.wall())
+            })
+            .collect();
+        let stats = GatewayStats::default();
+        // A broker that takes at most 10 bytes per event.
+        let publish = |envelopes: &[EventEnvelope]| {
+            let answer = if envelopes.iter().any(|envelope| envelope.raw.len() > 10) {
+                Err(StoreError::new(StoreErrorKind::TooLarge, "too large"))
+            } else {
+                Ok(envelopes.iter().map(|e| EntryId::new(e.seq, 0)).collect())
+            };
+            std::future::ready(answer)
+        };
+        let ids = publish_with(publish, &envelopes, &clock, &stats, &Cancellation::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            ids,
+            [Some(EntryId::new(1, 0)), None, Some(EntryId::new(3, 0))]
+        );
     }
 
     #[test]

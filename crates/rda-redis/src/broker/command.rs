@@ -8,7 +8,7 @@
 //! find a guild's shard, and the last presence of each shard, so a shard
 //! that identifies again keeps the presence a worker set.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -133,6 +133,7 @@ impl RedisBroker {
             reader,
             block,
             pending: true,
+            unacknowledged: HashSet::new(),
             rejected: 0,
         })
     }
@@ -184,6 +185,10 @@ pub struct CommandReader {
     /// Whether the entries an earlier process read but did not finish are
     /// still to be read.
     pending: bool,
+    /// Entries (stream and ID) that were returned, but whose
+    /// acknowledgement failed: acknowledged with the next read, and not
+    /// returned again.
+    unacknowledged: HashSet<(String, String)>,
     rejected: u64,
 }
 
@@ -229,13 +234,15 @@ impl CommandReader {
             Err(error) => return Err(unavailable(error)),
         };
         let streams = streams(value)?;
-        let mut pipe = redis::pipe();
+        let mut acknowledged = std::mem::take(&mut self.unacknowledged);
         let mut out = Vec::new();
         let mut any = false;
         for (stream, items) in streams {
             for StreamEntry { id, data, .. } in items {
                 any = true;
-                pipe.cmd("XACK").arg(&stream).arg(GROUP).arg(&id).ignore();
+                if !acknowledged.insert((stream.clone(), id.clone())) {
+                    continue;
+                }
                 match data.map(|data| command::decode(&data, broker.keys.as_ref())) {
                     Some(Ok(command)) if self.shards.contains(&command.shard) => out.push(command),
                     Some(Ok(_)) => self.reject(&id, "a command for another shard"),
@@ -245,13 +252,21 @@ impl CommandReader {
                 }
             }
         }
-        if any {
-            pipe.query_async::<()>(&mut broker.store.connection())
-                .await
-                .map_err(unavailable)?;
-        } else if self.pending {
+        if !any && self.pending {
             // Nothing was left over; from now on only new commands.
             self.pending = false;
+        }
+        if !acknowledged.is_empty() {
+            let mut pipe = redis::pipe();
+            for (stream, id) in &acknowledged {
+                pipe.cmd("XACK").arg(stream).arg(GROUP).arg(id).ignore();
+            }
+            // The entries were read: an error here must not lose them. They
+            // stay pending and are acknowledged with the next read.
+            if let Err(error) = pipe.query_async::<()>(&mut broker.store.connection()).await {
+                tracing::warn!(%error, "cannot acknowledge gateway commands yet");
+                self.unacknowledged = acknowledged;
+            }
         }
         Ok(out)
     }

@@ -158,6 +158,15 @@ impl PartitionLog for MemoryLog {
             Box::new(reader) as Box<dyn LogReader>
         )))
     }
+
+    fn next_offset(
+        &self,
+        topic: Topic,
+        _partition: u32,
+    ) -> BoxFuture<'_, Result<Option<u64>, StoreError>> {
+        let next = self.state().next.get(&topic).copied().unwrap_or(0);
+        Box::pin(std::future::ready(Ok(Some(next))))
+    }
 }
 
 /// A reader of one partition of a [`MemoryLog`].

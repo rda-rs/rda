@@ -1298,6 +1298,12 @@ impl Run {
                 };
                 counter.fetch_add(1, Ordering::Relaxed);
                 if attempts >= u64::from(self.config.max_attempts) {
+                    tracing::error!(
+                        partition,
+                        %id,
+                        attempts,
+                        "a broker event failed too often and was quarantined"
+                    );
                     self.quarantine(partition, &id, data, traceparent, attempts)
                         .await?;
                     continue;
@@ -1324,12 +1330,6 @@ impl Run {
         attempts: u64,
     ) -> Result<(), StoreError> {
         let broker = &self.config.broker;
-        tracing::error!(
-            partition,
-            id,
-            attempts,
-            "a broker event failed too often and was quarantined"
-        );
         let mut pipe = redis::pipe();
         pipe.cmd("XADD")
             .arg(broker.quarantine(partition))
@@ -1382,7 +1382,7 @@ impl Run {
     ) -> bool {
         let broker = &self.config.broker;
         let mut decoded = Vec::with_capacity(entries.len());
-        for entry in entries {
+        for mut entry in entries {
             let envelope = entry
                 .data
                 .as_deref()
@@ -1402,6 +1402,31 @@ impl Run {
                         envelope.traceparent = Some(traceparent.into_boxed_str());
                     }
                     decoded.push((entry.id, envelope));
+                }
+                // Written by a newer release: nothing is wrong with the
+                // event, so it is kept where it can be read later.
+                Err(error @ codec::DecodeError::Version(_)) => {
+                    tracing::error!(
+                        partition = entry.partition,
+                        id = %entry.id,
+                        %error,
+                        "quarantining a broker entry"
+                    );
+                    self.config.stats.rejected.fetch_add(1, Ordering::Relaxed);
+                    let (data, traceparent) = (entry.data.take(), entry.traceparent.take());
+                    if let Err(error) = self
+                        .quarantine(
+                            entry.partition,
+                            &entry.id,
+                            data,
+                            traceparent,
+                            u64::from(entry.attempt),
+                        )
+                        .await
+                    {
+                        // It stays pending and comes back.
+                        tracing::warn!(%error, "cannot quarantine a broker entry yet");
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(

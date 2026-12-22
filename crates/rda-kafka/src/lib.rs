@@ -71,6 +71,16 @@
 //! Workers take the trace from that header when it is valid UTF-8 and a
 //! valid `traceparent`, and from the envelope's copy otherwise.
 //!
+//! # Large events
+//!
+//! Kafka refuses a batch larger than `message.max.bytes` of the broker (or
+//! `max.message.bytes` of the topic), about 1 MB by default. The log splits
+//! what it publishes to stay below that, but a single event can be larger:
+//! the `GUILD_CREATE` of a big server can take several megabytes. The
+//! gateway process drops an event the broker never takes and says so in its
+//! log, and workers load that server over REST. Raise the limit to 8 MB or
+//! more when the bot is in big servers.
+//!
 //! # Security
 //!
 //! Anyone who can produce to the topics can make workers handle events of
@@ -88,7 +98,7 @@
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -98,7 +108,7 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
 use rda_base::trace::TRACEPARENT;
 use rda_rt::tokio::RealClock;
-use rda_store::StoreError;
+use rda_store::{StoreError, StoreErrorKind};
 use rskafka::BackoffConfig;
 use rskafka::chrono::DateTime;
 use rskafka::client::error::{Error as KafkaError, ProtocolError};
@@ -127,6 +137,11 @@ const FETCH_WAIT_MS: i32 = 0;
 pub const DEFAULT_FETCH_INTERVAL: Duration = Duration::from_millis(200);
 /// The most bytes one fetch returns.
 const FETCH_BYTES: i32 = 4 * 1024 * 1024;
+/// The most bytes one produce request carries, unless a single record is
+/// larger. Kafka's limit applies to the whole batch of a request.
+// Apache Kafka documentation, "Broker Configs": `message.max.bytes` is
+// 1048588 by default; the rest is room for the batch's own fields.
+const PRODUCE_BYTES: usize = 900 * 1024;
 
 /// The Kafka log; see the [crate docs](crate). Cheap to clone.
 #[derive(Clone)]
@@ -400,9 +415,9 @@ impl PartitionLog for KafkaLog {
         Box::pin(async move {
             let millis = self.inner.clock.wall().as_unix_millis();
             let timestamp = DateTime::from_timestamp_millis(millis).unwrap_or_default();
-            // One produce request per Kafka partition, keeping each record's
-            // place in `records` to return the offsets in order.
-            let mut batches: BTreeMap<i32, (Vec<usize>, Vec<Record>)> = BTreeMap::new();
+            // By Kafka partition, keeping each record's place in `records`
+            // to return the offsets in order.
+            let mut batches: BTreeMap<i32, Vec<(usize, Record)>> = BTreeMap::new();
             for (index, append) in records.iter().enumerate() {
                 let (kafka, key) = self.place(topic, append.partition);
                 let mut headers = BTreeMap::new();
@@ -412,29 +427,46 @@ impl PartitionLog for KafkaLog {
                 if let Some(traceparent) = append.traceparent {
                     headers.insert(TRACEPARENT.to_owned(), traceparent.as_bytes().to_vec());
                 }
-                let batch = batches.entry(kafka).or_default();
-                batch.0.push(index);
-                batch.1.push(Record {
+                let record = Record {
                     key: Some(key),
                     value: Some(append.data.to_vec()),
                     headers,
                     timestamp,
-                });
+                };
+                batches.entry(kafka).or_default().push((index, record));
             }
             let mut offsets = vec![0; records.len()];
-            for (kafka, (indexes, batch)) in batches {
+            for (kafka, batch) in batches {
                 let client = self.partition_client(topic, kafka).await?;
-                let stored = client
-                    .produce(batch, Compression::NoCompression)
-                    .await
-                    .map_err(unavailable)?;
-                if stored.len() != indexes.len() {
-                    return Err(StoreError::unavailable(
-                        "kafka: the broker acknowledged a different number of records",
-                    ));
-                }
-                for (index, offset) in indexes.into_iter().zip(stored) {
-                    offsets[index] = u64::try_from(offset).unwrap_or(0);
+                // In order: each request waits for the one before.
+                let mut requests = VecDeque::from(split(batch, PRODUCE_BYTES));
+                while let Some(mut request) = requests.pop_front() {
+                    let produce = request.iter().map(|(_, record)| record.clone()).collect();
+                    let stored = match client.produce(produce, Compression::NoCompression).await {
+                        Ok(stored) => stored,
+                        Err(error) if too_large(&error) => {
+                            if request.len() == 1 {
+                                return Err(StoreError::new(
+                                    StoreErrorKind::TooLarge,
+                                    format!("kafka: {error}; raise `message.max.bytes`"),
+                                ));
+                            }
+                            // The server allows less than the default.
+                            let rest = request.split_off(request.len() / 2);
+                            requests.push_front(rest);
+                            requests.push_front(request);
+                            continue;
+                        }
+                        Err(error) => return Err(unavailable(error)),
+                    };
+                    if stored.len() != request.len() {
+                        return Err(StoreError::unavailable(
+                            "kafka: the broker acknowledged a different number of records",
+                        ));
+                    }
+                    for ((index, _), offset) in request.into_iter().zip(stored) {
+                        offsets[index] = u64::try_from(offset).unwrap_or(0);
+                    }
                 }
             }
             Ok(offsets)
@@ -467,6 +499,7 @@ impl PartitionLog for KafkaLog {
                 client,
                 key,
                 offset,
+                fetched: VecDeque::new(),
                 clock: Arc::clone(&self.inner.clock),
                 interval: self.inner.fetch_interval,
             }) as Box<dyn LogReader>)
@@ -481,6 +514,9 @@ struct Reader {
     key: Vec<u8>,
     /// The next Kafka offset to fetch.
     offset: i64,
+    /// Records of a fetch that no call has returned yet: a fetch often
+    /// brings more than one call asks for.
+    fetched: VecDeque<LogEntry>,
     clock: Arc<dyn Clock>,
     /// The wait after a fetch that found nothing new.
     interval: Duration,
@@ -490,6 +526,10 @@ impl LogReader for Reader {
     fn next(&mut self, max: usize) -> BoxFuture<'_, Result<Vec<LogEntry>, StoreError>> {
         Box::pin(async move {
             loop {
+                if !self.fetched.is_empty() {
+                    let count = self.fetched.len().min(max.max(1));
+                    return Ok(self.fetched.drain(..count).collect());
+                }
                 let fetched = self
                     .client
                     .fetch_records(self.offset, 1..FETCH_BYTES, FETCH_WAIT_MS)
@@ -527,16 +567,12 @@ impl LogReader for Reader {
                     }
                     Err(error) => return Err(unavailable(error)),
                 };
-                // Everything fetched is either returned from this future or
-                // skipped as another key's: a future dropped while fetching
-                // loses nothing, as the offset moves only here.
-                let mut out = Vec::new();
+                // Everything fetched is either kept in `fetched` or skipped
+                // as another key's: a future dropped while fetching loses
+                // nothing, as the offset moves only here.
                 for record in records {
                     if record.offset < self.offset {
                         continue;
-                    }
-                    if out.len() >= max.max(1) {
-                        break;
                     }
                     self.offset = record.offset + 1;
                     if record.record.key.as_deref() != Some(self.key.as_slice()) {
@@ -544,13 +580,10 @@ impl LogReader for Reader {
                     }
                     let traceparent = traceparent(&record.record.headers);
                     let data = Bytes::from(record.record.value.unwrap_or_default());
-                    out.push(
+                    self.fetched.push_back(
                         LogEntry::new(u64::try_from(record.offset).unwrap_or(0), data)
                             .with_traceparent(traceparent),
                     );
-                }
-                if !out.is_empty() {
-                    return Ok(out);
                 }
             }
         })
@@ -588,6 +621,35 @@ fn code(error: &KafkaError) -> Option<ProtocolError> {
         KafkaError::ServerError { protocol_error, .. } => Some(*protocol_error),
         _ => None,
     }
+}
+
+/// Whether the server refused a request because of its size.
+fn too_large(error: &KafkaError) -> bool {
+    matches!(
+        code(error),
+        Some(ProtocolError::MessageTooLarge | ProtocolError::RecordListTooLarge)
+    )
+}
+
+/// Splits `batch` into batches of at most about `limit` bytes, in order; a
+/// record larger than that gets a batch of its own.
+fn split(batch: Vec<(usize, Record)>, limit: usize) -> Vec<Vec<(usize, Record)>> {
+    let mut out: Vec<Vec<(usize, Record)>> = Vec::new();
+    let mut size = 0;
+    for (index, record) in batch {
+        let bytes = record.approximate_size();
+        match out.last_mut() {
+            Some(last) if size + bytes <= limit => {
+                size += bytes;
+                last.push((index, record));
+            }
+            _ => {
+                size = bytes;
+                out.push(vec![(index, record)]);
+            }
+        }
+    }
+    out
 }
 
 /// Whether `prefix` is a valid topic name prefix.
@@ -640,6 +702,27 @@ mod tests {
         assert_eq!(traceparent(&headers).as_deref(), Some(TRACE));
         headers.insert(TRACEPARENT.to_owned(), vec![0xff, 0xfe]);
         assert_eq!(traceparent(&headers), None, "not UTF-8");
+    }
+
+    #[test]
+    fn batches_are_split_by_size_in_order() {
+        let record = |bytes: usize| Record {
+            key: None,
+            value: Some(vec![0; bytes]),
+            headers: BTreeMap::new(),
+            timestamp: DateTime::default(),
+        };
+        let batch = [400, 400, 400, 5000, 100]
+            .into_iter()
+            .map(record)
+            .enumerate()
+            .collect();
+        let places: Vec<Vec<usize>> = split(batch, 1000)
+            .into_iter()
+            .map(|batch| batch.into_iter().map(|(index, _)| index).collect())
+            .collect();
+        assert_eq!(places, [vec![0, 1], vec![2], vec![3], vec![4]]);
+        assert!(split(Vec::new(), 1000).is_empty());
     }
 
     #[test]

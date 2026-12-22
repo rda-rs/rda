@@ -807,6 +807,12 @@ impl Run {
             }
             None => (Commit::default(), None),
         };
+        if self
+            .started_over(part.partition, commit.next.max(commit.delivered_to))
+            .await?
+        {
+            commit = Commit::default();
+        }
         let mut attempts = 0;
         if commit.delivered_to > commit.next {
             let before = if commit.attempts_at == commit.next {
@@ -820,7 +826,13 @@ impl Run {
             && let Some(head) = self.head(part.partition, commit.next).await?
             && head.offset < commit.delivered_to
         {
-            self.quarantine(part.partition, &head, attempts).await?;
+            tracing::error!(
+                partition = part.partition,
+                offset = head.offset,
+                attempts,
+                "a broker event failed too often and was quarantined"
+            );
+            self.quarantine(part.partition, &head).await?;
             commit.next = head.offset + 1;
             commit.above.retain(|&offset| offset > head.offset);
             attempts = 0;
@@ -851,6 +863,27 @@ impl Run {
         }
     }
 
+    /// Whether the log counts `partition` from its beginning again, so that
+    /// `position` belongs to a log that no longer exists.
+    async fn started_over(&self, partition: u32, position: u64) -> Result<bool, StoreError> {
+        let next = self
+            .broker()
+            .log
+            .next_offset(Topic::Events, partition)
+            .await?;
+        let started_over = next.is_some_and(|next| next < position);
+        if started_over {
+            tracing::warn!(
+                partition,
+                position,
+                next,
+                "the broker's log was deleted or lost its data; reading the partition from its \
+                 beginning"
+            );
+        }
+        Ok(started_over)
+    }
+
     /// The first record of `partition` at or after `offset`, if the log
     /// has one now.
     async fn head(&self, partition: u32, offset: u64) -> Result<Option<LogEntry>, StoreError> {
@@ -867,18 +900,7 @@ impl Run {
     }
 
     /// Copies `entry` to the quarantine log of `partition`.
-    async fn quarantine(
-        &self,
-        partition: u32,
-        entry: &LogEntry,
-        attempts: u32,
-    ) -> Result<(), StoreError> {
-        tracing::error!(
-            partition,
-            offset = entry.offset,
-            attempts,
-            "a broker event failed too often and was quarantined"
-        );
+    async fn quarantine(&self, partition: u32, entry: &LogEntry) -> Result<(), StoreError> {
         let id = format!("{}:{partition}:{}", self.config.group, entry.offset);
         let record = [Append::new(partition, Some(&id), &entry.data)
             .with_traceparent(entry.traceparent.as_deref())];
@@ -927,12 +949,21 @@ impl Run {
             }
             let open = match reader.take() {
                 Some(open) => Ok(open),
-                None => {
-                    self.broker()
-                        .log
-                        .open(Topic::Events, part.partition, Some(position))
-                        .await
-                }
+                None => match self.started_over(part.partition, position).await {
+                    // Give the partition up: the next holder, usually this
+                    // consumer, takes it over from the beginning.
+                    Ok(true) => {
+                        part.lost.store(true, Ordering::Release);
+                        return;
+                    }
+                    Ok(false) => {
+                        self.broker()
+                            .log
+                            .open(Topic::Events, part.partition, Some(position))
+                            .await
+                    }
+                    Err(error) => Err(error),
+                },
             };
             let mut open = match open {
                 Ok(open) => open,
@@ -1062,7 +1093,20 @@ impl Run {
         let mut envelope = match codec::decode(&entry.data, self.broker().keys.as_ref()) {
             Ok(envelope) => envelope,
             Err(error) => {
-                tracing::warn!(partition, offset, %error, "dropped a broker record");
+                // Written by a newer release: nothing is wrong with the
+                // event, so it is kept where it can be read later.
+                if matches!(error, codec::DecodeError::Version(_)) {
+                    tracing::error!(partition, offset, %error, "quarantined a broker record");
+                    while let Err(error) = self.quarantine(partition, &entry).await {
+                        tracing::warn!(%error, partition, "cannot quarantine a broker record; retrying");
+                        tokio::select! {
+                            () = part.cancel.cancelled() => return false,
+                            () = self.clock.sleep(RETRY) => {}
+                        }
+                    }
+                } else {
+                    tracing::warn!(partition, offset, %error, "dropped a broker record");
+                }
                 self.config.stats.rejected.fetch_add(1, Ordering::Relaxed);
                 handed(part);
                 let _ = self.acks.send(skip(false));

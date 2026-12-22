@@ -149,3 +149,47 @@ async fn a_handover_counts_only_events_handed_out_as_delivered() {
     old_task.await.expect("joins").expect("stops cleanly");
     new_task.await.expect("joins").expect("stops cleanly");
 }
+
+/// Runs a consumer until its first `count` deliveries were handled, and
+/// returns their sequence numbers.
+async fn handle(broker: &LogBroker, count: usize) -> Vec<u64> {
+    let clock = clock();
+    let (sender, mut receiver) = Deliveries::channel(16);
+    let cancel = Cancellation::new();
+    let consumer = broker.consumer("bot").lease_ttl(Duration::from_secs(1));
+    let task = tokio::spawn(Box::new(consumer).run(sender, cancel.clone()));
+    let mut seqs = Vec::new();
+    for _ in 0..count {
+        seqs.push(next(&mut receiver, &clock).await.envelope.seq);
+    }
+    cancel.cancel();
+    drop(receiver);
+    let _ = task.await;
+    seqs
+}
+
+/// A log that was deleted counts from its beginning again; the group's
+/// saved position is far past that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_deleted_log_is_read_from_its_beginning() {
+    let store = Memory::new(clock());
+    let on = |log: MemoryLog| {
+        LogBroker::new(
+            Arc::new(log),
+            Arc::new(store.clone()),
+            Arc::new(store.clone()),
+        )
+        .partitions(PARTITIONS)
+        .clock(clock())
+    };
+    let events = |seqs: std::ops::RangeInclusive<u64>| -> Vec<_> {
+        seqs.map(|seq| conformance::envelope(seq, 5)).collect()
+    };
+    let broker = on(MemoryLog::new());
+    broker.publish(&events(1..=8)).await.unwrap();
+    assert_eq!(handle(&broker, 8).await, (1..=8).collect::<Vec<_>>());
+
+    let broker = on(MemoryLog::new());
+    broker.publish(&events(9..=10)).await.unwrap();
+    assert_eq!(handle(&broker, 2).await, [9, 10]);
+}

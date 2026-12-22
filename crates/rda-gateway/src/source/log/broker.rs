@@ -261,9 +261,22 @@ impl LogBroker {
             .kv
             .get(&self.key(&format!("cmd.position.{shard}")))
             .await?;
-        Ok(entry
+        let position = entry
             .and_then(|entry| entry.value.try_into().ok())
-            .map(u64::from_be_bytes))
+            .map(u64::from_be_bytes);
+        // The log started counting again: what it holds is new.
+        if let Some(saved) = position
+            && let Some(next) = self.log.next_offset(Topic::Commands, shard).await?
+            && next < saved
+        {
+            tracing::warn!(
+                shard,
+                "the log of the workers' commands was deleted or lost its data; reading it from \
+                 its beginning"
+            );
+            return Ok(Some(0));
+        }
+        Ok(position)
     }
 
     /// The store key `name` of the broker.
@@ -301,7 +314,10 @@ impl LogCommandReader {
     /// The next commands, waiting up to half a second for one; an empty
     /// list when none came. Each shard's position is saved as its commands
     /// are read: a command lost in a crash right after is not sent (a
-    /// worker sends it again when its wait for the answer runs out).
+    /// worker sends it again when its wait for the answer runs out). When
+    /// the position cannot be saved, the commands are returned all the same;
+    /// a restart may then read them once more, unless they are too old by
+    /// then.
     ///
     /// Records that do not decode (no valid MAC with keys set, or not a
     /// command a shard may send) are dropped and counted in
@@ -379,10 +395,11 @@ impl LogCommandReader {
             }
             let key = self.broker.key(&format!("cmd.position.{shard}"));
             let position = (last + 1).to_be_bytes().to_vec();
-            self.broker
-                .kv
-                .put(&key, position, None, Expect::Any)
-                .await?;
+            // The reader is past these commands: an error here must not lose
+            // them, nor the ones of the other shards.
+            if let Err(error) = self.broker.kv.put(&key, position, None, Expect::Any).await {
+                tracing::warn!(%error, shard, "cannot save how far a shard's commands were read");
+            }
         }
         match failed {
             Some(error) if out.is_empty() => Err(error),

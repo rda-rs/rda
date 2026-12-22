@@ -479,12 +479,24 @@ async fn serve(
                 }
                 // A replaced generation's shards closing.
                 Some((generation, _)) if generation < current.number => {}
-                // A prepared generation's shard stopping is not the end of
-                // the proxy unless it stopped for good.
-                Some((generation, exit)) => {
-                    let _ = generation;
-                    break starts::stopped_by(Some(exit));
+                // A shard of a newer generation ended without a fatal reason.
+                // One of a generation given up was stopped on purpose; one
+                // still being prepared cannot become ready any more. The
+                // serving shards go on either way.
+                Some((generation, exit))
+                    if generation > current.number && !matches!(exit, ShardExit::Fatal(_)) =>
+                {
+                    if prepared.as_ref().is_some_and(|prepared| prepared.number == generation)
+                        && let Some(coordination) = &coordination
+                    {
+                        tracing::warn!(
+                            generation,
+                            "a shard of the new generation stopped; giving the generation up"
+                        );
+                        reshard::abandon(coordination.store.clone(), generation, &shard_tasks);
+                    }
                 }
+                Some((_, exit)) => break starts::stopped_by(Some(exit)),
                 None => break starts::stopped_by(None),
             },
             () = current.taken.leases.lost() => break Stopped::Failed(

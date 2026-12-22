@@ -20,6 +20,10 @@ pub enum StoreErrorKind {
     /// Stored data could not be decoded: the file was damaged or written by an
     /// incompatible version. Retrying does not help.
     Corrupt,
+    /// The backend refuses what was to be written because it is too large
+    /// (a message broker's limit, for example). Retrying the same write does
+    /// not help; the backend's limit can usually be raised.
+    TooLarge,
 }
 
 /// A store operation failed.
@@ -92,7 +96,9 @@ impl StoreError {
     pub fn retry_class(&self) -> RetryClass {
         match self.kind {
             StoreErrorKind::Unavailable => RetryClass::Backoff,
-            StoreErrorKind::Conflict | StoreErrorKind::Corrupt => RetryClass::Never,
+            StoreErrorKind::Conflict | StoreErrorKind::Corrupt | StoreErrorKind::TooLarge => {
+                RetryClass::Never
+            }
         }
     }
 
@@ -102,7 +108,9 @@ impl StoreError {
     pub fn culprit(&self) -> Culprit {
         match self.kind {
             StoreErrorKind::Conflict => Culprit::Developer,
-            StoreErrorKind::Unavailable | StoreErrorKind::Corrupt => Culprit::Infra,
+            StoreErrorKind::Unavailable | StoreErrorKind::Corrupt | StoreErrorKind::TooLarge => {
+                Culprit::Infra
+            }
         }
     }
 }
@@ -113,6 +121,7 @@ impl fmt::Display for StoreError {
             StoreErrorKind::Conflict => "store conflict",
             StoreErrorKind::Unavailable => "the store is unavailable",
             StoreErrorKind::Corrupt => "stored data is corrupt",
+            StoreErrorKind::TooLarge => "too large for the store",
         };
         write!(f, "{what}: {}", self.message)
     }

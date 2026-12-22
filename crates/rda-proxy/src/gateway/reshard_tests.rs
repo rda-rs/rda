@@ -235,3 +235,61 @@ async fn a_4011_reshards_and_a_restart_resumes_the_new_generation() {
     consuming.cancel();
     cleanup(&url, &prefix).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_generation_given_up_leaves_the_serving_shards_running() {
+    let Some(url) = redis_url() else { return };
+    let prefix = prefix("proxy-reshard-abandoned");
+    let gateway = FakeGateway::start().await.unwrap();
+    let shards = Arc::new(AtomicU32::new(1));
+    let mut settings = config(&url, &prefix, &gateway);
+    settings.gateway_url = None;
+    settings.upstream = discord(gateway.url().to_owned(), shards).await;
+    settings.shards = Some(Shards {
+        start: 0,
+        end: 1,
+        total: 1,
+    });
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let (mut events, consuming) = consume(RedisBroker::new(store.clone()).partitions(4));
+
+    let proxy = start(settings);
+    let mut old = identified(&gateway, 1).await;
+    old[0].0.ready("old-0", "").await.unwrap();
+    let (t, ..) = timeout(LIMIT, events.recv()).await.unwrap().unwrap();
+    assert_eq!(t, "READY");
+
+    // Another process asks for a new generation, and it is given up while
+    // this proxy's share of it connects.
+    let generations = GenerationStore::new(Arc::new(store.clone()));
+    let seen = GenerationRecord::new(0, 1);
+    let lead = Duration::from_secs(600);
+    assert!(generations.request(&seen, 2, lead).await.unwrap().changed);
+    let mut new = identified(&gateway, 2).await;
+    assert!(generations.abort(1).await.unwrap().changed);
+    for (connection, ..) in &mut new {
+        let _ = timeout(LIMIT, connection.expect_close()).await.unwrap();
+    }
+
+    old[0]
+        .0
+        .dispatch("MESSAGE_CREATE", &message(9, 30))
+        .await
+        .unwrap();
+    let (t, _, session) = timeout(LIMIT, events.recv()).await.unwrap().unwrap();
+    assert_eq!((t.as_str(), session.as_str()), ("MESSAGE_CREATE", "old-0"));
+    assert_eq!(
+        proxy
+            .stats
+            .metrics
+            .value(GATEWAY_RESHARDS_TOTAL, &["aborted"]),
+        Some(1.0)
+    );
+    stop(proxy).await;
+    consuming.cancel();
+    cleanup(&url, &prefix).await;
+}
