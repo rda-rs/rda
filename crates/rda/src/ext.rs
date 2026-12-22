@@ -58,13 +58,16 @@ use rda_http::api::{
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
+use rda_http::error::codes;
 use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEventUsers};
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{DmChannel, StageInstance, Thread, Threads};
-use rda_model::guild::{Emoji, GuildMember, GuildTemplate, GuildWelcomeScreen, SoundboardSound};
+use rda_model::guild::{
+    Emoji, GuildBan, GuildMember, GuildSticker, GuildTemplate, GuildWelcomeScreen, SoundboardSound,
+};
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId,
-    SoundboardSoundId, UserId,
+    SoundboardSoundId, StickerId, UserId,
 };
 use rda_model::invite::Invite;
 use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEmoji};
@@ -89,8 +92,10 @@ use crate::setup::IntoCommands;
 mod attachments;
 mod audit_log;
 mod automod;
+mod channel_actions;
 mod channels;
 pub(crate) mod emojis;
+mod guild_edit;
 mod image;
 mod invites;
 mod member_edit;
@@ -98,6 +103,7 @@ mod members;
 mod message_ref;
 mod message_search;
 mod onboarding;
+mod profile;
 mod roles;
 mod scheduled_events;
 mod soundboard;
@@ -113,10 +119,12 @@ pub use audit_log::AuditLog;
 pub use automod::{
     AutoModAction, AutoModTrigger, CreateAutoModRule, DeleteAutoModRule, EditAutoModRule,
 };
+pub use channel_actions::{DeleteOverwrite, FollowChannel, SetVoiceStatus};
 pub use channels::{
     CreateChannel, CreatePost, CreateThread, DeleteChannel, EditChannel, EditThread, Purge,
 };
 pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
+pub use guild_edit::EditGuild;
 pub use invites::{CreateInvite, DeleteInvite, FetchInvite, fetch_invite};
 pub use member_edit::{AddRoles, EditMember};
 pub use members::{Prune, PruneDryRun, SearchMembers};
@@ -125,6 +133,7 @@ pub use message_search::{FoundMessages, SearchMessages};
 pub use onboarding::{
     EditOnboarding, EditWelcomeScreen, PromptDraft, PromptOptionDraft, WelcomeChannel,
 };
+pub use profile::{EditGuildProfile, EditProfile, edit_profile};
 pub use roles::{CreateRole, DeleteRole, EditRole};
 pub use scheduled_events::{
     CreateScheduledEvent, EditScheduledEvent, EventLocation, FetchScheduledEvent,
@@ -135,7 +144,7 @@ pub use soundboard::{
     default_soundboard_sounds,
 };
 pub use stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
-pub use stickers::CreateSticker;
+pub use stickers::{CreateSticker, DeleteSticker, EditSticker};
 pub use templates::{CreateTemplate, EditTemplate, fetch_template};
 pub use webhooks::CreateWebhook;
 
@@ -1254,6 +1263,96 @@ pub trait ChannelIdExt {
         via: &impl AsHttp,
         sound: SoundboardSoundId,
     ) -> SendSoundboardSound;
+
+    /// Removes the permission overwrite of `target` (a role or a member)
+    /// from the channel, so the guild's own permissions count again. Set an
+    /// audit log reason on the returned [`DeleteOverwrite`], then await it.
+    /// Needs the Manage Roles permission. To change single permissions, use
+    /// [`edit_overwrite`](Self::edit_overwrite).
+    ///
+    /// Low-level equivalent: [`Api::delete_channel_permission_overwrite`](rda_http::client::Api::delete_channel_permission_overwrite).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId, muted: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// channel.delete_overwrite(&ctx, muted).reason("No longer needed").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Delete Channel Permission".
+    fn delete_overwrite(
+        self,
+        via: &impl AsHttp,
+        target: impl Into<crate::helpers::overwrites::OverwriteTarget>,
+    ) -> DeleteOverwrite
+    where
+        Self: Sized + Into<ChannelId>,
+    {
+        DeleteOverwrite::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.into(),
+            target.into(),
+        )
+    }
+
+    /// Follows this announcement channel: what is published in it is posted
+    /// in the channel `target` too, through a webhook Discord makes there.
+    /// Set an audit log reason on the returned [`FollowChannel`], then await
+    /// it. Needs the Manage Webhooks permission in `target`. Deleting the
+    /// webhook ends it.
+    ///
+    /// Low-level equivalent: [`Api::follow_channel`](rda_http::client::Api::follow_channel).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, news: rda::model::id::ChannelId, updates: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// news.follow(&ctx, updates).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Follow Announcement
+    // Channel".
+    fn follow(self, via: &impl AsHttp, target: ChannelId) -> FollowChannel
+    where
+        Self: Sized + Into<ChannelId>,
+    {
+        FollowChannel::new(via.as_http().clone(), Gate::of(via), self.into(), target)
+    }
+
+    /// Sets the status shown under this voice channel's name, such as the
+    /// song that plays (up to 500 characters); an empty one removes it. Set
+    /// an audit log reason on the returned [`SetVoiceStatus`], then await
+    /// it. Needs the Set Voice Channel Status permission, and Manage
+    /// Channels too while the bot is not connected to the channel.
+    ///
+    /// Low-level equivalent: [`Api::update_voice_channel_status`](rda_http::client::Api::update_voice_channel_status).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, voice: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// voice.set_voice_status(&ctx, "Playing Ode to Joy").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Set Voice Channel Status".
+    fn set_voice_status(self, via: &impl AsHttp, status: impl Into<String>) -> SetVoiceStatus
+    where
+        Self: Sized + Into<ChannelId>,
+    {
+        SetVoiceStatus::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.into(),
+            status.into(),
+        )
+    }
 }
 
 /// The newest creation time, in Unix milliseconds on `http`'s clock, of a
@@ -1704,6 +1803,48 @@ pub trait MessageExt {
     ///
     /// When Discord rejects it, for example without that permission.
     fn delete(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+
+    /// Deletes the message after the time `after`, in the background: the
+    /// call returns at once. Meant for short notes that clean themselves up.
+    /// Deleting another user's message needs the Manage Messages permission.
+    ///
+    /// The wait is kept in memory. A bot that shuts down deletes the message
+    /// right away, and one that crashes leaves it; for hours or days, use a
+    /// [job](crate::jobs). A failed deletion is logged, since the message is
+    /// often gone already.
+    ///
+    /// For the answer to a command, set
+    /// [`delete_after`](crate::interaction::reply::ReplyBuilder::delete_after)
+    /// on the reply, which works for ephemeral answers too.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when `via` belongs to no client (a task runner or
+    /// job worker started by hand), so there is nothing to wait in.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let note = channel.send(&ctx, "The channel is open again.").await?;
+    /// note.delete_after(&ctx, secs(10))?;
+    /// # Ok(()) }
+    /// ```
+    fn delete_after(&self, via: &impl crate::context::Context, after: Duration) -> Result
+    where
+        Self: Sized + AsMessage,
+    {
+        let message = self.message_ref();
+        let http = via.http().clone();
+        crate::helpers::later::later(via, after, async move {
+            http.api()
+                .delete_message(message.channel_id, message.id)
+                .await?;
+            Ok(())
+        })
+    }
 
     /// Reacts to the message with `emoji`: a Unicode emoji such as `"👍"`,
     /// a custom one as `"name:id"` or `"<:name:id>"`, a guild
@@ -2690,6 +2831,153 @@ pub trait GuildIdExt {
         Self: Sized + Into<GuildId>,
     {
         SearchMessages::new(via.as_http().clone(), self.into())
+    }
+
+    /// Changes the guild's settings, such as its name, icon and system
+    /// channel: set them on the returned [`EditGuild`], then await it. Needs
+    /// the Manage Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::update_guild`](rda_http::client::Api::update_guild).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, welcome: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .edit(&ctx)
+    ///     .name("Crab Club")
+    ///     .icon(std::fs::read("icon.png")?)
+    ///     .system_channel(welcome)
+    ///     .reason("New season")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Guild".
+    fn edit(self, via: &impl AsHttp) -> EditGuild
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        EditGuild::new(via.as_http().clone(), Gate::of(via), self.into())
+    }
+
+    /// Changes how the bot itself looks in the guild: its nickname, avatar,
+    /// banner and "about me" text. Set them on the returned
+    /// [`EditGuildProfile`], then await it. For every guild at once, use
+    /// [`edit_profile`].
+    ///
+    /// Low-level equivalent: [`Api::update_my_guild_member`](rda_http::client::Api::update_my_guild_member).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .edit_my_profile(&ctx)
+    ///     .nickname("Helper")
+    ///     .bio("Use /help to start")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Current Member".
+    fn edit_my_profile(self, via: &impl AsHttp) -> EditGuildProfile
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        EditGuildProfile::new(via.as_http().clone(), Gate::of(via), self.into())
+    }
+
+    /// Looks up the ban of `user`: who is banned and why, or `None` when
+    /// they are not banned. Needs the Ban Members or View Audit Log
+    /// permission. To read all bans, use [`bans`](Self::bans).
+    ///
+    /// Low-level equivalent: [`Api::get_guild_ban`](rda_http::client::Api::get_guild_ban).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example for missing
+    /// permissions.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, user: rda::model::id::UserId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let text = match ctx.guild_id()?.fetch_ban(&ctx, user).await? {
+    ///     Some(ban) => format!("Banned: {}", ban.reason.as_deref().unwrap_or("no reason given")),
+    ///     None => "Not banned.".to_owned(),
+    /// };
+    /// ctx.reply(text).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Get Guild Ban".
+    fn fetch_ban(
+        self,
+        via: &impl AsHttp,
+        user: UserId,
+    ) -> BoxFuture<'static, Result<Option<GuildBan>>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        let http = via.as_http().clone();
+        let guild = self.into();
+        Box::pin(async move {
+            match http.api().get_guild_ban(guild, user).await {
+                Ok(ban) => Ok(Some(ban)),
+                Err(error) if error.code() == Some(codes::UNKNOWN_BAN) => Ok(None),
+                Err(error) => Err(error.into()),
+            }
+        })
+    }
+
+    /// Fetches the guild's stickers. Each sticker's
+    /// [`user`](GuildSticker::user), who uploaded it, is filled in only when
+    /// the bot has the Create Expressions or Manage Expressions permission.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_stickers`](rda_http::client::Api::list_guild_stickers).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example when the bot is not
+    /// in the guild.
+    // discord: developers/resources/sticker.mdx, "List Guild Stickers".
+    fn fetch_stickers(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<GuildSticker>>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        let http = via.as_http().clone();
+        let guild = self.into();
+        Box::pin(async move { Ok(http.api().list_guild_stickers(guild).await?) })
+    }
+
+    /// Changes the name, tags or description of the sticker `sticker`: set
+    /// them on the returned [`EditSticker`], then await it. Needs Manage
+    /// Expressions, or Create Expressions for a sticker the bot uploaded.
+    ///
+    /// Low-level equivalent: [`Api::update_guild_sticker`](rda_http::client::Api::update_guild_sticker).
+    // discord: developers/resources/sticker.mdx, "Modify Guild Sticker".
+    fn edit_sticker(self, via: &impl AsHttp, sticker: StickerId) -> EditSticker
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        EditSticker::new(via.as_http().clone(), self.into(), sticker)
+    }
+
+    /// Deletes the sticker `sticker`. Set an audit log reason on the
+    /// returned [`DeleteSticker`], then await it. Needs Manage Expressions,
+    /// or Create Expressions for a sticker the bot uploaded.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_sticker`](rda_http::client::Api::delete_guild_sticker).
+    // discord: developers/resources/sticker.mdx, "Delete Guild Sticker".
+    fn delete_sticker(self, via: &impl AsHttp, sticker: StickerId) -> DeleteSticker
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        DeleteSticker::new(via.as_http().clone(), self.into(), sticker)
     }
 
     /// Fetches the guild's templates, with their usage counts. A template

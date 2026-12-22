@@ -180,3 +180,25 @@ guild.sync_template(&ctx, template.code.as_str()).await?;
 `fetch_templates`, `edit_template` and `delete_template` do the rest, and
 `rda::ext::fetch_template(&ctx, link)` looks up the template of any
 server.
+
+## Server settings and the bot's profile
+
+```rust
+# let (ctx, guild, welcome): (Ctx, GuildId, ChannelId) = any();
+guild
+    .edit(&ctx)
+    .name("Crab Club")
+    .icon(std::fs::read("icon.png")?)
+    .system_channel(welcome)
+    .reason("New season")
+    .await?;
+
+// How the bot looks in this server only.
+guild.edit_my_profile(&ctx).nickname("Helper").bio("Use /help to start").await?;
+
+// The bot's name, avatar and banner everywhere.
+rda::ext::edit_profile(&ctx).avatar(std::fs::read("winter.png")?).await?;
+```
+
+Editing the server needs Manage Guild. Discord allows only a few changes
+of the bot's own profile per hour, so do not make them at every start.

@@ -16,6 +16,7 @@ guild.set_my_nickname(&ctx, Some("Helper")).await?;   // the bot's own
 let outcome = guild.bulk_ban(&ctx, users).reason("Raid").await?; // ok / failed
 ```
 
+`guild.fetch_ban(&ctx, user)` tells whether one user is banned and why.
 The same trait has `guild.leave(&ctx)`, `guild.fetch_owner(&ctx)` and
 `guild.me(&ctx)` (the bot's own member, with its roles and timeout).
 

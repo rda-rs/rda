@@ -20,6 +20,17 @@ All crates in the workspace share one version and one changelog.
   tells how long a file is. Decoding runs on its own thread, so it does not
   delay the call. The `decode` feature is on by default; `rda`'s `voice`
   feature includes it.
+- `GuildIdExt::edit` changes a guild's name, icon, banner, channels and
+  other settings, and `edit_my_profile` how the bot looks in that guild;
+  `rda::ext::edit_profile` changes the bot's name, avatar and banner
+  everywhere.
+- `ctx.reply(..).delete_after(secs(5))` deletes an answer after a while,
+  ephemeral ones too; `ReplyHandle::delete_after` and
+  `MessageExt::delete_after` do it for messages already sent.
+- `GuildIdExt::fetch_stickers`, `edit_sticker`, `delete_sticker` and
+  `fetch_ban` (one user's ban, or `None`).
+- `ChannelIdExt::delete_overwrite`, `follow` (an announcement channel) and
+  `set_voice_status`.
 - Guild templates: `fetch_templates`, `create_template`, `edit_template`,
   `sync_template` and `delete_template` on `GuildIdExt`, and
   `rda::ext::fetch_template` for the code or link of any template.

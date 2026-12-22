@@ -143,7 +143,7 @@ impl TypingExt for ChannelId {
 }
 
 /// Runs `work` until it or `stop` completes.
-async fn race(
+pub(crate) async fn race(
     work: impl std::future::Future<Output = ()>,
     stop: impl std::future::Future<Output = ()>,
 ) {

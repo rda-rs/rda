@@ -57,3 +57,55 @@ async fn a_slash_reply_is_fetched_edited_and_deleted_through_its_handle() {
     assert_eq!(followup.content(), Some("message 900"));
     assert!(outcome.deleted());
 }
+
+/// Leaves a note for a moment
+#[command]
+async fn note(ctx: Ctx) -> Result {
+    ctx.reply("Saved.")
+        .ephemeral()
+        .delete_after(secs(5))
+        .await?;
+    Ok(())
+}
+
+/// Posts a note in the channel for a moment
+#[command]
+async fn post(ctx: Ctx) -> Result {
+    let message = rda::ext::MessageRef::new(ctx.channel_id(), MessageId::new(77).unwrap());
+    message.delete_after(&ctx, secs(5))?;
+    ctx.reply("Posted.").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_is_deleted_after_its_time_without_holding_the_handler() {
+    use rda_http::route::Method;
+
+    let bot = TestBot::new(|router| router.register(note).register(post));
+    let clock = bot.http().clock();
+    let deletions = || {
+        let calls = bot.discord().calls();
+        let deleted = calls.iter().filter(|call| call.method == Method::Delete);
+        deleted
+            .map(|call| call.path_and_query.clone())
+            .collect::<Vec<_>>()
+    };
+
+    let outcome = bot.slash("note").send().await;
+    assert!(outcome.reply().unwrap().ephemeral());
+    clock.sleep(secs(4)).await;
+    assert!(deletions().is_empty());
+    clock.sleep(secs(2)).await;
+    assert_eq!(deletions().len(), 1);
+    assert!(deletions()[0].ends_with("/messages/@original"));
+
+    bot.slash("post").send().await;
+    clock.sleep(secs(4)).await;
+    assert_eq!(deletions().len(), 1);
+    clock.sleep(secs(2)).await;
+    assert!(
+        deletions()[1].ends_with("/messages/77"),
+        "{:?}",
+        deletions()
+    );
+}

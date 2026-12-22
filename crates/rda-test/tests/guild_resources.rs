@@ -500,3 +500,194 @@ async fn stickers_discord_would_reject_are_refused_before_sending() {
     }
     assert!(discord.calls().is_empty());
 }
+
+#[tokio::test]
+async fn guild_settings_and_the_bots_profile_send_only_what_was_set() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let channel = ChannelId::new(10).unwrap();
+    let picture = "data:image/png;base64,iVBORw0KGgphYg==";
+
+    // The mock has no answers: only the requests matter here.
+    let _ = guild
+        .edit(&http)
+        .name("Crab Club")
+        .icon(PNG)
+        .clear_banner()
+        .system_channel(channel)
+        .clear_afk_channel()
+        .afk_timeout(rda::model::guild::AfkTimeout::FiveMinutes)
+        .reason("New season")
+        .await;
+    let _ = rda::ext::edit_profile(&http)
+        .avatar(PNG)
+        .clear_banner()
+        .await;
+    let _ = rda::ext::edit_profile(&http).username("Crab").await;
+    let _ = guild
+        .edit_my_profile(&http)
+        .nickname("Helper")
+        .clear_bio()
+        .avatar(PNG)
+        .reason("Rebrand")
+        .await;
+
+    let calls = discord.calls();
+    assert_eq!(calls.len(), 4);
+    assert_eq!(calls[0].template, Some("/guilds/{guild_id}"));
+    assert_eq!(
+        body(&calls[0]),
+        json!({
+            "name": "Crab Club", "icon": picture, "banner": null,
+            "system_channel_id": "10", "afk_channel_id": null, "afk_timeout": 300
+        })
+    );
+    assert!(calls[0].headers.contains_key("x-audit-log-reason"));
+    assert_eq!(calls[1].template, Some("/users/@me"));
+    assert_eq!(body(&calls[1]), json!({"avatar": picture, "banner": null}));
+    assert_eq!(body(&calls[2]), json!({"username": "Crab"}));
+    assert_eq!(
+        body(&calls[3]),
+        json!({"nick": "Helper", "bio": null, "avatar": picture})
+    );
+
+    for error in [
+        guild.edit(&http).name("x").await.unwrap_err(),
+        guild.edit(&http).icon(b"text".to_vec()).await.unwrap_err(),
+        rda::ext::edit_profile(&http)
+            .username("x")
+            .await
+            .unwrap_err(),
+        guild
+            .edit_my_profile(&http)
+            .nickname("x".repeat(33))
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(error.is_user(), "{error}");
+    }
+    assert_eq!(discord.calls().len(), 4);
+}
+
+#[tokio::test]
+async fn a_single_ban_is_found_or_none() {
+    const BAN: &str = "/guilds/{guild_id}/bans/{user_id}";
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let user = UserId::new(5).unwrap();
+    let ban = json!({"reason": "Spam", "user": {
+        "id": "5", "username": "crab", "discriminator": "0", "global_name": null,
+        "avatar": null
+    }});
+    discord.respond(Method::Get, BAN, MockResponse::json(200, ban.to_string()));
+    discord.respond(
+        Method::Get,
+        BAN,
+        MockResponse::error(404, 10026, "Unknown Ban"),
+    );
+    discord.respond(
+        Method::Get,
+        BAN,
+        MockResponse::error(403, 50013, "Missing Permissions"),
+    );
+
+    let found = guild.fetch_ban(&http, user).await.unwrap().unwrap();
+    assert_eq!(found.reason.as_deref(), Some("Spam"));
+    assert!(guild.fetch_ban(&http, user).await.unwrap().is_none());
+    let error = guild.fetch_ban(&http, user).await.unwrap_err();
+    assert_eq!(error.discord_code(), Some(50013));
+}
+
+#[tokio::test]
+async fn stickers_are_edited_and_deleted() {
+    const STICKER: &str = "/guilds/{guild_id}/stickers/{sticker_id}";
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let sticker = rda::model::id::StickerId::new(12).unwrap();
+    discord.respond(Method::Get, STICKERS, MockResponse::json(200, "[]"));
+    discord.respond(Method::Delete, STICKER, MockResponse::no_content());
+
+    assert!(guild.fetch_stickers(&http).await.unwrap().is_empty());
+    let _ = guild
+        .edit_sticker(&http, sticker)
+        .name("hello")
+        .clear_description()
+        .await;
+    guild
+        .delete_sticker(&http, sticker)
+        .reason("Old")
+        .await
+        .unwrap();
+    let calls = discord.calls();
+    assert_eq!(calls[1].template, Some(STICKER));
+    assert_eq!(
+        body(&calls[1]),
+        json!({"name": "hello", "description": null})
+    );
+    assert!(calls[2].headers.contains_key("x-audit-log-reason"));
+
+    for error in [
+        guild
+            .edit_sticker(&http, sticker)
+            .name("x")
+            .await
+            .unwrap_err(),
+        guild
+            .edit_sticker(&http, sticker)
+            .tags("")
+            .await
+            .unwrap_err(),
+        guild
+            .edit_sticker(&http, sticker)
+            .description("x")
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(error.is_user(), "{error}");
+    }
+    assert_eq!(discord.calls().len(), 3);
+}
+
+#[tokio::test]
+async fn overwrites_followers_and_voice_statuses_reach_their_endpoints() {
+    const FOLLOWERS: &str = "/channels/{channel_id}/followers";
+    const STATUS: &str = "/channels/{channel_id}/voice-status";
+    const OVERWRITE: &str = "/channels/{channel_id}/permissions/{overwrite_id}";
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let channel = ChannelId::new(10).unwrap();
+    let target = ChannelId::new(11).unwrap();
+    let role = RoleId::new(3).unwrap();
+    discord.respond(Method::Delete, OVERWRITE, MockResponse::no_content());
+    discord.respond(
+        Method::Post,
+        FOLLOWERS,
+        MockResponse::json(200, r#"{"channel_id": "10", "webhook_id": "20"}"#),
+    );
+    discord.respond_always(Method::Put, STATUS, MockResponse::no_content());
+
+    channel
+        .delete_overwrite(&http, role)
+        .reason("Done")
+        .await
+        .unwrap();
+    let followed = channel.follow(&http, target).await.unwrap();
+    assert_eq!(followed.webhook_id.get(), 20);
+    channel.set_voice_status(&http, "Ode to Joy").await.unwrap();
+    channel.set_voice_status(&http, "").await.unwrap();
+    let error = channel
+        .set_voice_status(&http, "x".repeat(501))
+        .await
+        .unwrap_err();
+    assert!(error.is_user());
+
+    let calls = discord.calls();
+    assert!(calls[0].path_and_query.ends_with("/permissions/3"));
+    assert_eq!(body(&calls[1]), json!({"webhook_channel_id": "11"}));
+    assert_eq!(body(&calls[2]), json!({"status": "Ode to Joy"}));
+    assert_eq!(body(&calls[3]), json!({"status": null}));
+    assert_eq!(calls.len(), 4);
+}

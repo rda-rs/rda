@@ -29,6 +29,7 @@
 use std::fmt;
 use std::future::IntoFuture;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::RichEmbed;
@@ -90,6 +91,7 @@ pub struct ReplyBuilder<'a> {
     answer: Answer<'a>,
     kind: ReplyKind,
     reply: Reply,
+    delete_after: Option<Duration>,
 }
 
 impl fmt::Debug for ReplyBuilder<'_> {
@@ -108,6 +110,7 @@ impl<'a> ReplyBuilder<'a> {
             answer: Answer::Ctx(ctx),
             kind,
             reply,
+            delete_after: None,
         }
     }
 
@@ -117,7 +120,26 @@ impl<'a> ReplyBuilder<'a> {
             answer: Answer::Responder(responder),
             kind,
             reply,
+            delete_after: None,
         }
+    }
+
+    /// Deletes the answer after the time `after`, counted from when it was
+    /// sent; for short notes that clean themselves up. The handler does not
+    /// wait for it. See [`ReplyHandle::delete_after`] for what happens at a
+    /// shutdown and for long waits.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use rda::prelude::*;
+    /// # async fn run(ctx: Ctx) -> Result {
+    /// ctx.reply("Saved.").delete_after(secs(5)).await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn delete_after(mut self, after: Duration) -> Self {
+        self.delete_after = Some(after);
+        self
     }
 
     /// Changes the reply with `change`, for options the builder has no
@@ -267,7 +289,13 @@ impl<'a> IntoFuture for ReplyBuilder<'a> {
                 Answer::Responder(responder) => (responder, None),
                 Answer::Ctx(ctx) => match ctx.shared_interaction() {
                     Some(interaction) => (&interaction.responder, Some(ctx)),
-                    None => return send_prefix(ctx, self.kind, self.reply).await,
+                    None => {
+                        let handle = send_prefix(ctx, self.kind, self.reply).await?;
+                        if let Some(after) = self.delete_after {
+                            handle.delete_after(after)?;
+                        }
+                        return Ok(handle);
+                    }
                 },
             };
             let handle = match self.kind {
@@ -278,6 +306,9 @@ impl<'a> IntoFuture for ReplyBuilder<'a> {
             if let Some(ctx) = ctx {
                 // The handle is new, so nothing has set its context yet.
                 let _ = handle.inner.context.set(ctx.clone());
+            }
+            if let Some(after) = self.delete_after {
+                handle.delete_after(after)?;
             }
             Ok(handle)
         })
@@ -616,6 +647,41 @@ impl ReplyHandle {
         }
         self.store(None);
         Ok(())
+    }
+
+    /// Deletes the message after the time `after`, in the background: the
+    /// call returns at once.
+    ///
+    /// The wait is kept in memory. A bot that shuts down deletes the message
+    /// right away, and one that crashes leaves it; for hours or days, use a
+    /// [job](crate::jobs). Discord lets the bot delete an ephemeral answer
+    /// only within 15 minutes of the command. A failed deletion is logged,
+    /// since the message is often gone already.
+    ///
+    /// # Errors
+    ///
+    /// An internal error for a message sent through a bare [`Responder`],
+    /// which belongs to no client that could wait.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use rda::prelude::*;
+    /// # async fn run(ctx: Ctx) -> Result {
+    /// let note = ctx.reply("Working on it...").await?;
+    /// note.edit("Done.").await?;
+    /// note.delete_after(secs(5))?;
+    /// # Ok(()) }
+    /// ```
+    pub fn delete_after(&self, after: Duration) -> Result {
+        let Some(ctx) = self.inner.context.get() else {
+            return Err(Error::internal(
+                "this reply was sent without a context, so there is nothing to delete it later; \
+                 answer with `ctx.reply(..)`",
+            ));
+        };
+        let handle = self.clone();
+        crate::helpers::later::later(ctx, after, async move { handle.delete().await })
     }
 
     /// Sends another message after this one: a followup of the same

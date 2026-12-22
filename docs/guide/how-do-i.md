@@ -32,6 +32,13 @@ This fails when the user's DMs are closed:
 ctx.reply("Saved.").ephemeral().await?;
 ```
 
+### Delete an answer after a few seconds
+
+```rust
+# let ctx: Ctx = any();
+ctx.reply("Saved.").delete_after(secs(5)).await?;
+```
+
 ### React to a message
 
 ```rust
@@ -104,7 +111,8 @@ See [Moderation](moderation.md), or start from the
 .presence(BotPresence::online().activity(BotActivity::listening("/help")))
 ```
 
-Change it later with `ctx.set_presence(..)`.
+Change it later with `ctx.set_presence(..)`. The bot's name and picture
+change with [`edit_profile`](guild-features.md#server-settings-and-the-bots-profile).
 
 ### Answer when the work takes longer than three seconds
 

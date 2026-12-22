@@ -4,6 +4,9 @@
 
 use crate::error::{Error, Result};
 
+/// For [`data_uri`]: images whose largest size Discord does not document.
+pub(super) const NO_LIMIT: usize = usize::MAX;
+
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// The content type of the image in `bytes`, from its signature: PNG,
