@@ -8,8 +8,16 @@ All crates in the workspace share one version and one changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `http.api().guild_search(..)` takes every filter Discord offers: authors,
+  author types, channels, mentions, replies, `has`, embeds, links,
+  attachments and the sort order. `thread_search(..)` takes the sort order
+  and the tag setting.
+
 ### Fixed
 
+- `http.api().get_guild_join_requests(..)` can filter by `status`.
 - A bot token that is missing, malformed or rejected at start-up has the
   error code `token-invalid`, like one refused by the gateway, instead of
   `internal` or `http`.

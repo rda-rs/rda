@@ -38,6 +38,12 @@ pub struct Overrides {
     /// is generated for them.
     #[serde(default)]
     pub hand_written_endpoints: Vec<String>,
+    /// Operations whose method keeps returning a plain `Request` although
+    /// they have optional query parameters, by operation ID. They were
+    /// published that way, and a builder would change the return type; their
+    /// docs name the parameters to set with `Request::query`.
+    #[serde(default)]
+    pub plain_request: Vec<String>,
     /// Modules for unions that should not live with their first variant, by
     /// union name.
     #[serde(default)]

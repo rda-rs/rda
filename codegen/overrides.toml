@@ -202,6 +202,10 @@ hand_written_endpoints = [
     "bulk_update_guild_channels",
 ]
 
+# Published in 0.1.0 as plain requests, before the generator knew the types of
+# their query parameters. Remove them with the next breaking release.
+plain_request = ["count_guild_scheduled_event_users", "get_guild_widget_png"]
+
 # Type names the automatic cleanup gets wrong. The cleanup strips a `Response` or
 # `Enum` suffix, turns a `Types` suffix into `Type` and writes acronyms as words
 # (`GuildMFALevel` becomes `GuildMfaLevel`); plural names are fixed here.

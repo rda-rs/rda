@@ -451,6 +451,17 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_enum_next_to_a_reference_is_ignored() {
+        let (schema, warnings) = read(json!({
+            "type": "string",
+            "enum": [],
+            "allOf": [{"$ref": "#/components/schemas/Status"}],
+        }));
+        assert_eq!(schema, Schema::AllOf(vec![Schema::Ref("Status".into())]));
+        assert_eq!(warnings, Vec::<String>::new());
+    }
+
+    #[test]
     fn tolerates_invalid_fragments() {
         let (schema, warnings) = read(json!({"anyOf": []}));
         assert!(matches!(schema, Schema::Invalid(_)));

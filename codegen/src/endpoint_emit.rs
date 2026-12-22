@@ -10,6 +10,7 @@
 //! Operations with a request body follow in a later stage.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -34,7 +35,9 @@ pub struct Endpoints {
     pub tokens: TokenStream,
     /// How many operations got a method.
     pub generated: usize,
-    /// Operations left out, with the reason.
+    /// Operations left out, with the reason. They are listed at the top of
+    /// the generated file, so a schema update that adds one shows in the
+    /// diff.
     pub skipped: Vec<String>,
 }
 
@@ -183,32 +186,95 @@ struct Query<'a> {
     requests: &'a crate::request_emit::Requests,
 }
 
-/// A query parameter's setter argument type and value expression; `None` for
-/// types not supported yet (string enums, lists).
+/// How a query parameter is taken and sent.
+struct QueryParam {
+    /// The argument's type.
+    ty: TokenStream,
+    /// The value sent. For a list this is the value of one element, named
+    /// `value`.
+    value: TokenStream,
+    /// Whether the type names a marker `M`, for an ID of any kind.
+    generic: bool,
+    /// Whether the parameter is a list, sent once per element.
+    list: bool,
+}
+
+/// Works out the argument for a query parameter.
 ///
-/// An integer enum takes the generated model enum and sends its value. A
-/// `oneOf` with a string alternative (Discord's "comma-delimited array of
-/// snowflakes" parameters) takes the string form.
-fn query_param(param: &Param, query: &Query<'_>) -> Option<(TokenStream, TokenStream, bool)> {
+/// An enum takes the generated model enum and sends its value. A `oneOf`
+/// with a string alternative (Discord's "comma-delimited array of
+/// snowflakes" parameters) takes the string form. Any other list takes an
+/// iterator and repeats the parameter for each element.
+///
+/// # Errors
+///
+/// Fails for a shape the generator does not know. Leaving the parameter out
+/// would hide it from users without anyone noticing.
+fn query_param(
+    operation: &Operation,
+    param: &Param,
+    query: &Query<'_>,
+) -> Result<QueryParam, String> {
     let name = format_ident!("{}", naming::value_name(&param.name));
-    Some(match &param.schema {
+    let unsupported = || {
+        format!(
+            "{}: query parameter `{}` has an unsupported schema: {:?}",
+            operation.id, param.name, param.schema
+        )
+    };
+    if let Schema::Array(element) = &param.schema {
+        let one = format_ident!("value");
+        let (ty, value, generic) = query_value(element, &one, query).ok_or_else(unsupported)?;
+        let ty = if is_plain_string(element) {
+            quote! { impl IntoIterator<Item = impl AsRef<str>> }
+        } else {
+            quote! { impl IntoIterator<Item = #ty> }
+        };
+        let value = if is_plain_string(element) {
+            quote! { value.as_ref() }
+        } else {
+            value
+        };
+        return Ok(QueryParam {
+            ty,
+            value,
+            generic,
+            list: true,
+        });
+    }
+    let (ty, value, generic) = query_value(&param.schema, &name, query).ok_or_else(unsupported)?;
+    Ok(QueryParam {
+        ty,
+        value,
+        generic,
+        list: false,
+    })
+}
+
+fn is_plain_string(schema: &Schema) -> bool {
+    matches!(
+        schema,
+        Schema::Primitive { types, format: None } if types.len() == 1 && types[0] == "string"
+    )
+}
+
+/// The type, the sent value and the use of a marker `M` for a single query
+/// value called `name`; `None` for a shape the generator does not know.
+fn query_value(
+    schema: &Schema,
+    name: &proc_macro2::Ident,
+    query: &Query<'_>,
+) -> Option<(TokenStream, TokenStream, bool)> {
+    Some(match schema {
+        // A reference with a description or an (empty) `enum` next to it.
+        Schema::AllOf(parts) if parts.len() == 1 => return query_value(&parts[0], name, query),
         Schema::Ref(target)
-            if matches!(
-                query.spec.schemas.get(target),
-                Some(Schema::Enum { base, .. }) if base == "integer"
-            ) =>
+            if matches!(query.spec.schemas.get(target), Some(Schema::Enum { .. })) =>
         {
             let ty = query.requests.type_of(target)?;
             (ty, quote! { #name.value() }, false)
         }
-        Schema::OneOf(alternatives)
-            if alternatives.iter().any(|alternative| {
-                matches!(
-                    alternative,
-                    Schema::Primitive { types, format: None } if types.len() == 1 && types[0] == "string"
-                )
-            }) =>
-        {
+        Schema::OneOf(alternatives) if alternatives.iter().any(is_plain_string) => {
             (quote! { &str }, quote! { #name }, false)
         }
         Schema::Ref(target) if target == "SnowflakeType" => (
@@ -217,11 +283,14 @@ fn query_param(param: &Param, query: &Query<'_>) -> Option<(TokenStream, TokenSt
             true,
         ),
         // An ISO 8601 time, such as `before` of the archived thread lists.
-        Schema::Primitive { types, format: Some(format) }
-            if format == "date-time" && types.first().map(String::as_str) == Some("string") =>
-        {
-            (quote! { rda_model::timestamp::Timestamp }, quote! { #name }, false)
-        }
+        Schema::Primitive {
+            types,
+            format: Some(format),
+        } if format == "date-time" && types.first().map(String::as_str) == Some("string") => (
+            quote! { rda_model::timestamp::Timestamp },
+            quote! { #name },
+            false,
+        ),
         Schema::Primitive { types, format } if format.is_none() => {
             match types.first().map(String::as_str) {
                 Some("integer") => (quote! { u64 }, quote! { #name }, false),
@@ -313,10 +382,14 @@ fn endpoint(
     // Query: required ones are arguments, optional ones builder setters.
     let mut required = Vec::new();
     let mut setters = Vec::new();
+    let mut optional = Vec::new();
     for param in operation.params.iter().filter(|p| p.location == "query") {
-        let Some((ty, value, generic)) = query_param(param, query) else {
-            continue;
-        };
+        let QueryParam {
+            ty,
+            value,
+            generic,
+            list,
+        } = query_param(operation, param, query)?;
         let ident = format_ident!("{}", naming::value_name(&param.name));
         let key = &param.name;
         let generics = if generic {
@@ -324,7 +397,24 @@ fn endpoint(
         } else {
             quote! {}
         };
-        if param.required && !generic {
+        if list || !param.required || generic {
+            optional.push(param);
+        }
+        if list {
+            let doc = format!(
+                " Adds values of the `{key}` query parameter, which is sent once for each value."
+            );
+            // discord: developers/reference.mdx "Array Query Strings"
+            setters.push(quote! {
+                #[doc = #doc]
+                pub fn #ident #generics (mut self, #ident: #ty) -> Self {
+                    for value in #ident {
+                        self.0 = self.0.query(#key, #value);
+                    }
+                    self
+                }
+            });
+        } else if param.required && !generic {
             arguments.push(quote! { #ident: #ty });
             required.push(quote! { .query(#key, #value) });
         } else {
@@ -349,7 +439,30 @@ fn endpoint(
     } else {
         quote! { #template.to_owned() }
     };
-    let doc = format!(" `{} {template}` (`{}`).", operation.method, operation.id);
+    let mut doc = format!("`{} {template}` (`{}`).", operation.method, operation.id);
+    if overrides.plain_request.contains(&operation.id) {
+        if setters.is_empty() {
+            return Err(format!(
+                "plain_request: `{}` has no optional query parameters",
+                operation.id
+            ));
+        }
+        setters.clear();
+        for param in &optional {
+            let times = if matches!(param.schema, Schema::Array(_)) {
+                ", once for each value"
+            } else {
+                ""
+            };
+            let name = &param.name;
+            write!(
+                doc,
+                "\n\nSet the optional `{name}` query parameter with\n\
+                 [`.query(\"{name}\", value)`](crate::request::Request::query){times}."
+            )
+            .expect("writing to a string cannot fail");
+        }
+    }
     let request = quote! {
         crate::request::Request::new(
             self.http,
@@ -364,6 +477,7 @@ fn endpoint(
         #( #required )*
         #body_call
     };
+    let doc = crate::emit::docs(&doc);
     let deprecated = overrides.deprecations.attribute(&operation.id);
     // Runtime reports: a deprecated endpoint is reported when it is called,
     // and a body with deprecated fields reports the ones it sets.
@@ -376,7 +490,7 @@ fn endpoint(
         .map(|_| quote! { body.note_deprecated(self.http); });
     if setters.is_empty() {
         let method = quote! {
-            #[doc = #doc]
+            #doc
             #deprecated
             pub fn #method_name(self, #( #arguments ),*) -> crate::request::Request<'a, #output> {
                 #record
@@ -392,7 +506,7 @@ fn endpoint(
         operation.id, operation.id
     );
     let method = quote! {
-        #[doc = #doc]
+        #doc
         #deprecated
         pub fn #method_name(self, #( #arguments ),*) -> #builder<'a> {
             #record

@@ -2,6 +2,7 @@
 //! `crates/rda-model/src/generated/`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use quote::quote;
@@ -283,6 +284,10 @@ pub fn generate(
     let requests = crate::request_emit::collect(spec, &locations, &taken, overrides)?;
     let endpoints = crate::endpoint_emit::emit(spec, overrides, &requests, &response_type)?;
     let api = endpoints.tokens;
+    let mut api_header = format!("{header}\n// Operations without a generated method:");
+    for operation in &endpoints.skipped {
+        write!(api_header, "\n// - {operation}").expect("writing to a string cannot fail");
+    }
     files.insert(
         PathBuf::from(crate::endpoint_emit::OUTPUT),
         emit::format_file(
@@ -291,7 +296,7 @@ pub fn generate(
                 pub use requests::*;
                 #api
             },
-            &header,
+            &api_header,
         )?,
     );
     files.insert(

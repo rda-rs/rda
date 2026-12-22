@@ -9,7 +9,9 @@ use rda_http::api::{MessageCreateRequest, UpdateRoleRequestPartial};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::transport::{Transport, TransportError};
-use rda_model::id::{ChannelId, GuildId, MessageId, RoleId};
+use rda_model::guild::GuildJoinRequestApplicationStatus;
+use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
+use rda_model::message::{SearchHasOption, SearchSortingMode, SearchSortingOrder};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -74,6 +76,46 @@ async fn methods_build_paths_and_query_strings() {
     assert_eq!(
         seen[0].1,
         "https://discord.test/api/v10/channels/10/messages?limit=50&before=99"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn list_and_enum_query_parameters_are_sent() {
+    let (http, transport) = client(
+        200,
+        r#"{"doing_deep_historical_index": false, "messages": [], "total_results": 0}"#,
+    );
+    let guild = GuildId::new(10).unwrap();
+    http.api()
+        .guild_search(guild)
+        .author_id([UserId::new(1).unwrap(), UserId::new(2).unwrap()])
+        .author_id([UserId::new(3).unwrap()])
+        .has([SearchHasOption::Image, SearchHasOption::NoLink])
+        .link_hostname(["example.com", "a b"])
+        .sort_by(SearchSortingMode::Timestamp)
+        .sort_order(SearchSortingOrder::Asc)
+        .await
+        .unwrap();
+    // A list repeats the parameter instead of joining the values.
+    // discord: developers/reference.mdx "Array Query Strings"
+    assert_eq!(
+        transport.seen.lock().unwrap()[0].1,
+        "https://discord.test/api/v10/guilds/10/messages/search\
+         ?author_id=1&author_id=2&author_id=3&has=image&has=-link\
+         &link_hostname=example.com&link_hostname=a%20b\
+         &sort_by=timestamp&sort_order=asc"
+    );
+
+    let (http, transport) = client(200, r#"{"guild_join_requests": [], "total": 0}"#);
+    http.api()
+        .get_guild_join_requests(guild)
+        .status(GuildJoinRequestApplicationStatus::Submitted)
+        .limit(5)
+        .await
+        .unwrap();
+    assert_eq!(
+        transport.seen.lock().unwrap()[0].1,
+        "https://discord.test/api/v10/guilds/10/requests?status=SUBMITTED&limit=5"
     );
 }
 
