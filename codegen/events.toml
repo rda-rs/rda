@@ -418,7 +418,7 @@ doc = "An integration was changed."
 name = "INTERACTION_CREATE"
 payload = "any"
 key = ["interaction"]
-doc = "A user used a command, component or modal. The payload is kept as raw JSON until interactions are typed."
+doc = "A user used a command, component or modal. The payload is raw JSON here; it reads as an [`Interaction`](crate::interaction::Interaction)."
 
 [[event]]
 name = "INVITE_CREATE"

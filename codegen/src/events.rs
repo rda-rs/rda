@@ -350,6 +350,7 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
             path: String::new(),
             parameters: Vec::new(),
             request: Vec::new(),
+            may_be_empty: false,
             responses: vec![response],
             params: Vec::new(),
             success: None,
@@ -551,6 +552,11 @@ fn field_type(
         "boolean" => primitive("boolean", None),
         "timestamp" => primitive("string", Some("date-time")),
         "any" => Schema::Any,
+        "map of string" => Schema::Object {
+            properties: Vec::new(),
+            required: Vec::new(),
+            additional: Some(Box::new(primitive("string", None))),
+        },
         name if name.starts_with(char::is_uppercase) => Schema::Ref(name.to_owned()),
         other => return Err(format!("unknown type `{other}`")),
     })

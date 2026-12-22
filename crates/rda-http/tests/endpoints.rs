@@ -5,12 +5,21 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
-use rda_http::api::{MessageCreateRequest, UpdateRoleRequestPartial};
+use rda_http::api::{
+    ApplicationIdentityProfileDataRequest, ApplicationIdentityProfileNumberFieldRequest,
+    ApplicationIdentityProfilePrimaryRequest, ApplicationIdentityProfileUpdateRequest,
+    BotAddGuildMemberRequest, CreateGuildInviteRequest, IncomingWebhookRequestPartial,
+    MessageCreateRequest, RoleColors, UpdateRoleRequestPartial,
+};
+use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::transport::{Transport, TransportError};
+use rda_model::application::{
+    ApplicationIdentityProfileField, ApplicationIdentityProfileFieldType,
+};
 use rda_model::guild::GuildJoinRequestApplicationStatus;
-use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
+use rda_model::id::{ApplicationId, ChannelId, GuildId, MessageId, RoleId, UserId, WebhookId};
 use rda_model::message::{SearchHasOption, SearchSortingMode, SearchSortingOrder};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
@@ -414,5 +423,133 @@ async fn an_activity_attachment_is_uploaded_as_a_form() {
         std::str::from_utf8(&seen[0].2)
             .unwrap()
             .contains("name=\"file\"; filename=\"a.bin\"")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_webhook_message_is_waited_for_unless_told_otherwise() {
+    let hook = WebhookId::new(3).unwrap();
+    let body = || IncomingWebhookRequestPartial::new().content("hi");
+    let (http, transport) = client(200, MESSAGE);
+    let message = http
+        .api()
+        .execute_webhook(hook, "secret", body().into())
+        .await
+        .unwrap();
+    assert_eq!(message.id, MessageId::new(1).unwrap());
+    let file = Upload::bytes("a.txt", "text");
+    http.api()
+        .execute_webhook(hook, "secret", body().into())
+        .wait(true)
+        .files(&[file])
+        .await
+        .unwrap();
+    {
+        let seen = transport.seen.lock().unwrap();
+        let uri = "https://discord.test/api/v10/webhooks/3/secret?wait=true";
+        assert_eq!(seen[0].1, uri);
+        assert_eq!(seen[1].1, uri);
+        let form = String::from_utf8_lossy(&seen[1].2).into_owned();
+        assert!(form.contains("filename=\"a.txt\""), "{form}");
+    }
+
+    let (http, transport) = client(204, "");
+    let sent = http
+        .api()
+        .execute_webhook(hook, "secret", body().into())
+        .wait(false)
+        .optional()
+        .await
+        .unwrap();
+    assert!(sent.is_none());
+    assert!(transport.seen.lock().unwrap()[0].1.ends_with("?wait=false"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn adding_a_member_who_is_there_already_is_no_error() {
+    let (http, _) = client(204, "");
+    let added = http
+        .api()
+        .add_guild_member(
+            GuildId::new(1).unwrap(),
+            UserId::new(2).unwrap(),
+            BotAddGuildMemberRequest::new("access"),
+        )
+        .optional()
+        .await
+        .unwrap();
+    assert!(added.is_none());
+}
+
+#[test]
+fn raw_fields_have_typed_setters() {
+    let invite = CreateGuildInviteRequest::new()
+        .with_role_ids([RoleId::new(4).unwrap(), RoleId::new(5).unwrap()]);
+    assert_eq!(
+        serde_json::to_string(&invite).unwrap(),
+        r#"{"role_ids":["4","5"]}"#
+    );
+    let gradient_off = RoleColors::new().primary_color(1).clear_secondary_color();
+    assert_eq!(
+        serde_json::to_string(&gradient_off).unwrap(),
+        r#"{"primary_color":1,"secondary_color":null}"#
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn identity_profiles_are_written_and_read() {
+    let (application, user) = (ApplicationId::new(1).unwrap(), UserId::new(2).unwrap());
+    let (http, transport) = client(204, "");
+    let data = ApplicationIdentityProfileDataRequest::new()
+        .primary(
+            ApplicationIdentityProfilePrimaryRequest::new()
+                .rank_name("Silver")
+                .total_wins(57),
+        )
+        .dynamic([ApplicationIdentityProfileNumberFieldRequest::new(
+            "speed",
+            ApplicationIdentityProfileFieldType::Number,
+            1.5,
+        )]);
+    let stored = http
+        .api()
+        .update_application_identity_profile(
+            application,
+            user,
+            "a/b",
+            ApplicationIdentityProfileUpdateRequest::new().data(data),
+        )
+        .optional()
+        .await
+        .unwrap();
+    assert!(stored.is_none());
+    {
+        let seen = transport.seen.lock().unwrap();
+        assert_eq!(seen[0].0, "PATCH");
+        assert_eq!(
+            seen[0].1,
+            "https://discord.test/api/v10/applications/1/users/2/identities/a%2Fb/profile"
+        );
+        assert_eq!(
+            seen[0].2,
+            r#"{"data":{"dynamic":[{"name":"speed","type":2,"value":1.5}],"primary":{"rank_name":"Silver","total_wins":57}}}"#
+        );
+    }
+
+    let (http, _) = client(
+        200,
+        r#"{"username": "sam", "metadata": {"level": 3}, "data": {"dynamic": [
+            {"type": 1, "name": "clan", "value": "Red"},
+            {"type": 3, "name": "badge", "value": {"url": "https://example.com/a.png"}}]}}"#,
+    );
+    let profile = http
+        .api()
+        .get_application_identity_profile(application, user, "a/b")
+        .await
+        .unwrap();
+    let fields = profile.data.unwrap().dynamic.unwrap();
+    assert!(
+        matches!(&fields[0], ApplicationIdentityProfileField::String(field) if field.value == "Red"),
+        "{fields:?}"
     );
 }

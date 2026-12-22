@@ -235,6 +235,23 @@ impl crate::request::FromResponse for Vec<rda_model::webhook::Webhook> {
         crate::request::parse_json(route, response)
     }
 }
+impl crate::request::FromResponse for rda_model::application::ApplicationIdentities {
+    fn from_response(
+        route: &crate::route::Route,
+        response: crate::client::RawResponse,
+    ) -> Result<Self, crate::error::HttpError> {
+        crate::request::parse_json(route, response)
+    }
+}
+impl crate::request::FromResponse
+for rda_model::application::ApplicationIdentityProfile {
+    fn from_response(
+        route: &crate::route::Route,
+        response: crate::client::RawResponse,
+    ) -> Result<Self, crate::error::HttpError> {
+        crate::request::parse_json(route, response)
+    }
+}
 impl crate::request::FromResponse for rda_model::application::ListApplicationEmojis {
     fn from_response(
         route: &crate::route::Route,
@@ -835,6 +852,17 @@ pub(crate) static ROUTES: &[crate::route::Template] = &[
         &["applications", "{application_id}", "activity-instances", "{instance_id}"],
     ),
     (
+        crate::route::Method::Get,
+        "/applications/{application_id}/application-identities/{provider_type}/{provider_issued_user_id}",
+        &[
+            "applications",
+            "{application_id}",
+            "application-identities",
+            "{provider_type}",
+            "{provider_issued_user_id}",
+        ],
+    ),
+    (
         crate::route::Method::Post,
         "/applications/{application_id}/attachment",
         &["applications", "{application_id}", "attachment"],
@@ -1023,6 +1051,32 @@ pub(crate) static ROUTES: &[crate::route::Template] = &[
         crate::route::Method::Put,
         "/applications/{application_id}/role-connections/metadata",
         &["applications", "{application_id}", "role-connections", "metadata"],
+    ),
+    (
+        crate::route::Method::Get,
+        "/applications/{application_id}/users/{user_id}/identities/{provider_issued_user_id}/profile",
+        &[
+            "applications",
+            "{application_id}",
+            "users",
+            "{user_id}",
+            "identities",
+            "{provider_issued_user_id}",
+            "profile",
+        ],
+    ),
+    (
+        crate::route::Method::Patch,
+        "/applications/{application_id}/users/{user_id}/identities/{provider_issued_user_id}/profile",
+        &[
+            "applications",
+            "{application_id}",
+            "users",
+            "{user_id}",
+            "identities",
+            "{provider_issued_user_id}",
+            "profile",
+        ],
     ),
     (crate::route::Method::Get, "/channels/{channel_id}", &["channels", "{channel_id}"]),
     (
@@ -2019,6 +2073,24 @@ pub(crate) static ROUTES: &[crate::route::Template] = &[
         &["users", "@me", "guilds", "{guild_id}", "member"],
     ),
     (crate::route::Method::Get, "/users/{user_id}", &["users", "{user_id}"]),
+    (
+        crate::route::Method::Get,
+        "/users/{user_id}/application-identities/{application_id}",
+        &["users", "{user_id}", "application-identities", "{application_id}"],
+    ),
+    (
+        crate::route::Method::Post,
+        "/users/{user_id}/application-identities/{application_id}/{provider_type}/{provider_issued_user_id}/delete",
+        &[
+            "users",
+            "{user_id}",
+            "application-identities",
+            "{application_id}",
+            "{provider_type}",
+            "{provider_issued_user_id}",
+            "delete",
+        ],
+    ),
     (crate::route::Method::Get, "/voice/regions", &["voice", "regions"]),
     (crate::route::Method::Get, "/webhooks/{webhook_id}", &["webhooks", "{webhook_id}"]),
     (
@@ -2093,7 +2165,9 @@ pub(crate) static ROUTES: &[crate::route::Template] = &[
     ),
 ];
 impl<'a> crate::client::Api<'a> {
-    /// `GET /applications/@me` (`get_my_application`).
+    /// The bot's own application.
+    ///
+    /// `GET /applications/@me` (`get_my_application`)
     pub fn get_my_application(
         self,
     ) -> crate::request::Request<'a, rda_model::application::PrivateApplication> {
@@ -2108,7 +2182,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /applications/@me` (`update_my_application`).
+    /// Edits the bot's own application; only the fields you set change.
+    ///
+    /// Returns the updated application.
+    ///
+    /// `PATCH /applications/@me` (`update_my_application`)
     pub fn update_my_application(
         self,
         body: crate::api::ApplicationUpdateFormPartial,
@@ -2125,7 +2203,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /applications/{application_id}` (`get_application`).
+    /// The application with this ID; a bot token reads its own.
+    ///
+    /// `GET /applications/{application_id}` (`get_application`)
     pub fn get_application(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2141,7 +2221,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /applications/{application_id}` (`update_application`).
+    /// Edits the application with this ID, which must be the bot's own; only the
+    /// fields you set change.
+    ///
+    /// Returns the updated application.
+    ///
+    /// `PATCH /applications/{application_id}` (`update_application`)
     pub fn update_application(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2159,7 +2244,13 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /applications/{application_id}/activity-instances/{instance_id}` (`applications_get_activity_instance`).
+    /// One running instance of the application's activity: who takes part and
+    /// where.
+    ///
+    /// Fails with a 404 when it does not exist, which tells a made-up instance ID
+    /// from a real one.
+    ///
+    /// `GET /applications/{application_id}/activity-instances/{instance_id}` (`applications_get_activity_instance`)
     pub fn applications_get_activity_instance(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2183,7 +2274,46 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /applications/{application_id}/commands` (`list_application_commands`).
+    /// The Discord user behind an account of your system, with all their identities
+    /// in the application; the list is empty when no account matches.
+    ///
+    /// The user must have authorized the application with the
+    /// `application_identities.write` scope.
+    ///
+    /// `GET /applications/{application_id}/application-identities/{provider_type}/{provider_issued_user_id}` (`list_application_identities_by_external_id`)
+    pub fn list_application_identities_by_external_id(
+        self,
+        application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
+        provider_type: &str,
+        provider_issued_user_id: &str,
+    ) -> ListApplicationIdentitiesByExternalId<'a> {
+        ListApplicationIdentitiesByExternalId(
+            crate::request::Request::new(
+                self.http,
+                crate::route::Route::new(
+                    crate::route::Method::Get,
+                    "/applications/{application_id}/application-identities/{provider_type}/{provider_issued_user_id}",
+                    crate::route::Major::None,
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[
+                            &"/applications/",
+                            &application_id.get(),
+                            &"/application-identities/",
+                            &crate::request::segment(provider_type),
+                            &"/",
+                            &crate::request::segment(provider_issued_user_id),
+                        ],
+                    ),
+                ),
+            ),
+        )
+    }
+    /// The application's global commands.
+    ///
+    /// Translations of names and descriptions are left out unless asked for.
+    ///
+    /// `GET /applications/{application_id}/commands` (`list_application_commands`)
     pub fn list_application_commands(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2203,7 +2333,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /applications/{application_id}/commands` (`bulk_set_application_commands`).
+    /// Replaces all global commands of every type with this list and returns them:
+    /// a command missing from the list is deleted.
+    ///
+    /// Commands that did not exist before count toward the daily limit for creating
+    /// commands.
+    ///
+    /// `PUT /applications/{application_id}/commands` (`bulk_set_application_commands`)
     pub fn bulk_set_application_commands(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2223,7 +2359,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /applications/{application_id}/commands` (`create_application_command`).
+    /// Creates a global command and returns it.
+    ///
+    /// A command of the same type and name is replaced.
+    ///
+    /// `POST /applications/{application_id}/commands` (`create_application_command`)
     pub fn create_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2243,7 +2383,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /applications/{application_id}/commands/{command_id}` (`get_application_command`).
+    /// One global command.
+    ///
+    /// `GET /applications/{application_id}/commands/{command_id}` (`get_application_command`)
     pub fn get_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2267,7 +2409,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /applications/{application_id}/commands/{command_id}` (`delete_application_command`).
+    /// Deletes a global command.
+    ///
+    /// `DELETE /applications/{application_id}/commands/{command_id}` (`delete_application_command`)
     pub fn delete_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2291,7 +2435,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /applications/{application_id}/commands/{command_id}` (`update_application_command`).
+    /// Edits a global command and returns it.
+    ///
+    /// Only the fields you set change, but each of them is replaced as a whole: a
+    /// new option list drops the old options.
+    ///
+    /// `PATCH /applications/{application_id}/commands/{command_id}` (`update_application_command`)
     pub fn update_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2317,7 +2466,10 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /applications/{application_id}/emojis` (`list_application_emojis`).
+    /// The emojis the application owns, which it can use in every server, each with
+    /// the user who uploaded it.
+    ///
+    /// `GET /applications/{application_id}/emojis` (`list_application_emojis`)
     pub fn list_application_emojis(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2335,7 +2487,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /applications/{application_id}/emojis` (`create_application_emoji`).
+    /// Uploads an emoji for the application (at most 256 KiB) and returns it.
+    ///
+    /// `POST /applications/{application_id}/emojis` (`create_application_emoji`)
     pub fn create_application_emoji(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2355,7 +2509,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /applications/{application_id}/emojis/{emoji_id}` (`get_application_emoji`).
+    /// One of the application's emojis, with the user who uploaded it.
+    ///
+    /// `GET /applications/{application_id}/emojis/{emoji_id}` (`get_application_emoji`)
     pub fn get_application_emoji(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2379,7 +2535,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /applications/{application_id}/emojis/{emoji_id}` (`delete_application_emoji`).
+    /// Deletes one of the application's emojis.
+    ///
+    /// `DELETE /applications/{application_id}/emojis/{emoji_id}` (`delete_application_emoji`)
     pub fn delete_application_emoji(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2403,7 +2561,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /applications/{application_id}/emojis/{emoji_id}` (`update_application_emoji`).
+    /// Renames one of the application's emojis and returns it.
+    ///
+    /// `PATCH /applications/{application_id}/emojis/{emoji_id}` (`update_application_emoji`)
     pub fn update_application_emoji(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2429,7 +2589,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /applications/{application_id}/entitlements` (`get_entitlements`).
+    /// The application's entitlements, active and expired ones, filtered with the
+    /// query parameters.
+    ///
+    /// Read page by page with `before` and `after`.
+    ///
+    /// `GET /applications/{application_id}/entitlements` (`get_entitlements`)
     pub fn get_entitlements(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2449,7 +2614,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /applications/{application_id}/entitlements` (`create_entitlement`).
+    /// Creates a test entitlement: Discord then treats the server or user as if it
+    /// had bought the SKU.
+    ///
+    /// It has no start, end or subscription, and lasts until it is deleted with
+    /// [`delete_entitlement`](Self::delete_entitlement).
+    ///
+    /// `POST /applications/{application_id}/entitlements` (`create_entitlement`)
     pub fn create_entitlement(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2469,7 +2640,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /applications/{application_id}/entitlements/{entitlement_id}` (`get_entitlement`).
+    /// One entitlement.
+    ///
+    /// `GET /applications/{application_id}/entitlements/{entitlement_id}` (`get_entitlement`)
     pub fn get_entitlement(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2493,7 +2666,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /applications/{application_id}/entitlements/{entitlement_id}` (`delete_entitlement`).
+    /// Deletes a test entitlement.
+    ///
+    /// Real purchases cannot be deleted.
+    ///
+    /// `DELETE /applications/{application_id}/entitlements/{entitlement_id}` (`delete_entitlement`)
     pub fn delete_entitlement(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2517,7 +2694,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /applications/{application_id}/entitlements/{entitlement_id}/consume` (`consume_entitlement`).
+    /// Marks the entitlement of a consumable one-time purchase as used, after which
+    /// the user can buy the item again.
+    ///
+    /// Give the user what they bought first.
+    ///
+    /// `POST /applications/{application_id}/entitlements/{entitlement_id}/consume` (`consume_entitlement`)
     pub fn consume_entitlement(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2542,7 +2724,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /applications/{application_id}/guilds/{guild_id}/commands` (`list_guild_application_commands`).
+    /// The application's commands in one server, without the global ones.
+    ///
+    /// Translations of names and descriptions are left out unless asked for.
+    ///
+    /// `GET /applications/{application_id}/guilds/{guild_id}/commands` (`list_guild_application_commands`)
     pub fn list_guild_application_commands(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2569,7 +2755,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /applications/{application_id}/guilds/{guild_id}/commands` (`bulk_set_guild_application_commands`).
+    /// Replaces all of the application's commands in this server, of every type,
+    /// with this list and returns them: a command missing from the list is deleted.
+    ///
+    /// Global commands stay.
+    ///
+    /// `PUT /applications/{application_id}/guilds/{guild_id}/commands` (`bulk_set_guild_application_commands`)
     pub fn bulk_set_guild_application_commands(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2596,7 +2787,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /applications/{application_id}/guilds/{guild_id}/commands` (`create_guild_application_command`).
+    /// Creates a command in one server, where it can be used at once, and returns
+    /// it.
+    ///
+    /// A command of the same type and name there is replaced.
+    ///
+    /// `POST /applications/{application_id}/guilds/{guild_id}/commands` (`create_guild_application_command`)
     pub fn create_guild_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2623,7 +2819,10 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /applications/{application_id}/guilds/{guild_id}/commands/permissions` (`list_guild_application_command_permissions`).
+    /// Who may use the application's commands in this server, for every command
+    /// that has such rules.
+    ///
+    /// `GET /applications/{application_id}/guilds/{guild_id}/commands/permissions` (`list_guild_application_command_permissions`)
     pub fn list_guild_application_command_permissions(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2648,7 +2847,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}` (`get_guild_application_command`).
+    /// One of the application's commands in this server.
+    ///
+    /// `GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}` (`get_guild_application_command`)
     pub fn get_guild_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2675,7 +2876,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /applications/{application_id}/guilds/{guild_id}/commands/{command_id}` (`delete_guild_application_command`).
+    /// Deletes one of the application's commands in this server.
+    ///
+    /// `DELETE /applications/{application_id}/guilds/{guild_id}/commands/{command_id}` (`delete_guild_application_command`)
     pub fn delete_guild_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2702,7 +2905,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /applications/{application_id}/guilds/{guild_id}/commands/{command_id}` (`update_guild_application_command`).
+    /// Edits one of the application's commands in this server and returns it.
+    ///
+    /// Only the fields you set change, but each of them is replaced as a whole: a
+    /// new option list drops the old options.
+    ///
+    /// `PATCH /applications/{application_id}/guilds/{guild_id}/commands/{command_id}` (`update_guild_application_command`)
     pub fn update_guild_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2731,7 +2939,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions` (`get_guild_application_command_permissions`).
+    /// Who may use one command in this server.
+    ///
+    /// Fails with a 404 when the command has no such rules.
+    ///
+    /// `GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions` (`get_guild_application_command_permissions`)
     pub fn get_guild_application_command_permissions(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2759,7 +2971,14 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions` (`set_guild_application_command_permissions`).
+    /// Replaces the rules of who may use one command in this server (at most 100)
+    /// and returns them.
+    ///
+    /// Discord only accepts it with the bearer token of a user who may manage the
+    /// server and its roles, with the `applications.commands.permissions.update`
+    /// scope: a bot token is refused.
+    ///
+    /// `PUT /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions` (`set_guild_application_command_permissions`)
     pub fn set_guild_application_command_permissions(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2789,7 +3008,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /applications/{application_id}/role-connections/metadata` (`get_application_role_connections_metadata`).
+    /// The conditions the application offers for linked roles.
+    ///
+    /// `GET /applications/{application_id}/role-connections/metadata` (`get_application_role_connections_metadata`)
     pub fn get_application_role_connections_metadata(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
@@ -2814,7 +3035,92 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /channels/{channel_id}` (`get_channel`).
+    /// The game data stored for a user of the application: their name there and the
+    /// stats shown on their Discord profile.
+    ///
+    /// The user must have authorized the application with the
+    /// `application_identities.write` scope.
+    ///
+    /// `GET /applications/{application_id}/users/{user_id}/identities/{provider_issued_user_id}/profile` (`get_application_identity_profile`)
+    pub fn get_application_identity_profile(
+        self,
+        application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
+        user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+        provider_issued_user_id: &str,
+    ) -> crate::request::Request<
+        'a,
+        rda_model::application::ApplicationIdentityProfile,
+    > {
+        crate::request::Request::new(
+            self.http,
+            crate::route::Route::new(
+                crate::route::Method::Get,
+                "/applications/{application_id}/users/{user_id}/identities/{provider_issued_user_id}/profile",
+                crate::route::Major::None,
+                crate::route::RouteKind::Standard,
+                crate::request::join(
+                    &[
+                        &"/applications/",
+                        &application_id.get(),
+                        &"/users/",
+                        &user_id.get(),
+                        &"/identities/",
+                        &crate::request::segment(provider_issued_user_id),
+                        &"/profile",
+                    ],
+                ),
+            ),
+        )
+    }
+    /// Stores game data for a user of the application, which Discord can show on
+    /// their profile, and creates the identity when they have none.
+    ///
+    /// `data` is replaced as a whole, so send all of it (at most 10 KB); without
+    /// it, the stored data stays. The user must have authorized the application
+    /// with the `application_identities.write` scope.
+    ///
+    /// `PATCH /applications/{application_id}/users/{user_id}/identities/{provider_issued_user_id}/profile` (`update_application_identity_profile`)
+    ///
+    /// Discord may also answer without a body (204), which fails here with
+    /// [`HttpError::Json`](crate::error::HttpError::Json) although the request was
+    /// carried out; call [`.optional()`](crate::request::Request::optional) to get `None` then.
+    pub fn update_application_identity_profile(
+        self,
+        application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
+        user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+        provider_issued_user_id: &str,
+        body: crate::api::ApplicationIdentityProfileUpdateRequest,
+    ) -> crate::request::Request<
+        'a,
+        rda_model::application::ApplicationIdentityProfile,
+    > {
+        crate::request::Request::new(
+                self.http,
+                crate::route::Route::new(
+                    crate::route::Method::Patch,
+                    "/applications/{application_id}/users/{user_id}/identities/{provider_issued_user_id}/profile",
+                    crate::route::Major::None,
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[
+                            &"/applications/",
+                            &application_id.get(),
+                            &"/users/",
+                            &user_id.get(),
+                            &"/identities/",
+                            &crate::request::segment(provider_issued_user_id),
+                            &"/profile",
+                        ],
+                    ),
+                ),
+            )
+            .json(&body)
+    }
+    /// One channel or thread.
+    ///
+    /// A thread comes with the bot's own thread member when the bot joined it.
+    ///
+    /// `GET /channels/{channel_id}` (`get_channel`)
     pub fn get_channel(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -2830,7 +3136,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /channels/{channel_id}` (`delete_channel`).
+    /// Deletes a channel or thread, which cannot be undone, or closes a direct
+    /// message.
+    ///
+    /// Needs `MANAGE_CHANNELS`, or `MANAGE_THREADS` for a thread. The channels of a
+    /// deleted category stay and lose their category. Returns the channel.
+    ///
+    /// `DELETE /channels/{channel_id}` (`delete_channel`)
     pub fn delete_channel(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -2846,7 +3158,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /channels/{channel_id}` (`update_channel`).
+    /// Edits a channel or thread and returns it; only the fields you set change.
+    ///
+    /// Needs `MANAGE_CHANNELS`; a thread needs `MANAGE_THREADS`, apart from what
+    /// its creator may change.
+    ///
+    /// `PATCH /channels/{channel_id}` (`update_channel`)
     pub fn update_channel(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -2864,7 +3181,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /channels/{channel_id}/followers` (`follow_channel`).
+    /// Makes the messages published in an announcement channel appear in another
+    /// channel, through a webhook created there.
+    ///
+    /// Needs `MANAGE_WEBHOOKS` in the target channel.
+    ///
+    /// `POST /channels/{channel_id}/followers` (`follow_channel`)
     pub fn follow_channel(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -2884,7 +3206,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /channels/{channel_id}/invites` (`list_channel_invites`).
+    /// The invites that lead to a server channel, with how often each was used.
+    ///
+    /// Needs `MANAGE_CHANNELS`.
+    ///
+    /// `GET /channels/{channel_id}/invites` (`list_channel_invites`)
     pub fn list_channel_invites(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -2900,7 +3226,15 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /channels/{channel_id}/invites` (`create_channel_invite`).
+    /// Creates an invite to a server channel and returns it.
+    ///
+    /// Needs `CREATE_INSTANT_INVITE`.
+    ///
+    /// `POST /channels/{channel_id}/invites` (`create_channel_invite`)
+    ///
+    /// Discord may also answer without a body (204), which fails here with
+    /// [`HttpError::Json`](crate::error::HttpError::Json) although the request was
+    /// carried out; call [`.optional()`](crate::request::Request::optional) to get `None` then.
     pub fn create_channel_invite(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -2920,7 +3254,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /channels/{channel_id}/messages` (`list_messages`).
+    /// Messages of a channel, newest first.
+    ///
+    /// In a server this needs `VIEW_CHANNEL`, and also `CONNECT` in a voice
+    /// channel; without `READ_MESSAGE_HISTORY` the list is empty.
+    ///
+    /// `GET /channels/{channel_id}/messages` (`list_messages`)
     pub fn list_messages(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -2940,7 +3279,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /channels/{channel_id}/messages` (`create_message`).
+    /// Sends a message to a channel and returns it.
+    ///
+    /// Needs `VIEW_CHANNEL` and `SEND_MESSAGES` (`SEND_MESSAGES_IN_THREADS` in a
+    /// thread). It must have content, embeds, stickers, components, files or a
+    /// poll. Attach files with [`files`](crate::request::Request::files).
+    ///
+    /// `POST /channels/{channel_id}/messages` (`create_message`)
     pub fn create_message(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -2960,7 +3305,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /channels/{channel_id}/messages/bulk-delete` (`bulk_delete_messages`).
+    /// Deletes 2 to 100 messages of a server channel at once.
+    ///
+    /// Needs `MANAGE_MESSAGES`. Fails as a whole if one of them is older than two
+    /// weeks or listed twice.
+    ///
+    /// `POST /channels/{channel_id}/messages/bulk-delete` (`bulk_delete_messages`)
     pub fn bulk_delete_messages(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -2980,7 +3330,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /channels/{channel_id}/messages/pins` (`list_pins`).
+    /// The pinned messages of a channel, page by page.
+    ///
+    /// Needs `VIEW_CHANNEL`; without `READ_MESSAGE_HISTORY` the list is empty.
+    ///
+    /// `GET /channels/{channel_id}/messages/pins` (`list_pins`)
     pub fn list_pins(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3000,7 +3354,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /channels/{channel_id}/messages/pins/{message_id}` (`create_pin`).
+    /// Pins a message.
+    ///
+    /// Needs `PIN_MESSAGES`.
+    ///
+    /// `PUT /channels/{channel_id}/messages/pins/{message_id}` (`create_pin`)
     pub fn create_pin(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3024,7 +3382,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /channels/{channel_id}/messages/pins/{message_id}` (`delete_pin`).
+    /// Unpins a message.
+    ///
+    /// Needs `PIN_MESSAGES`.
+    ///
+    /// `DELETE /channels/{channel_id}/messages/pins/{message_id}` (`delete_pin`)
     pub fn delete_pin(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3048,7 +3410,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /channels/{channel_id}/messages/{message_id}` (`get_message`).
+    /// One message.
+    ///
+    /// In a server this needs `VIEW_CHANNEL` and `READ_MESSAGE_HISTORY`, and also
+    /// `CONNECT` in a voice channel.
+    ///
+    /// `GET /channels/{channel_id}/messages/{message_id}` (`get_message`)
     pub fn get_message(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3067,7 +3434,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /channels/{channel_id}/messages/{message_id}` (`delete_message`).
+    /// Deletes a message.
+    ///
+    /// One of another user needs `MANAGE_MESSAGES`.
+    ///
+    /// `DELETE /channels/{channel_id}/messages/{message_id}` (`delete_message`)
     pub fn delete_message(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3086,7 +3457,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /channels/{channel_id}/messages/{message_id}` (`update_message`).
+    /// Edits a message and returns it.
+    ///
+    /// Only its author can change what it says; others can only change its flags,
+    /// with `MANAGE_MESSAGES`. Flags are replaced as a whole, so include those that
+    /// should stay.
+    ///
+    /// `PATCH /channels/{channel_id}/messages/{message_id}` (`update_message`)
     pub fn update_message(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3112,7 +3489,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /channels/{channel_id}/messages/{message_id}/crosspost` (`crosspost_message`).
+    /// Publishes a message of an announcement channel to the channels that follow
+    /// it, and returns it.
+    ///
+    /// Needs `SEND_MESSAGES`, and `MANAGE_MESSAGES` for a message of another user.
+    ///
+    /// `POST /channels/{channel_id}/messages/{message_id}/crosspost` (`crosspost_message`)
     pub fn crosspost_message(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3137,7 +3519,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions` (`delete_all_message_reactions`).
+    /// Removes every reaction from a message.
+    ///
+    /// Needs `MANAGE_MESSAGES`.
+    ///
+    /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions` (`delete_all_message_reactions`)
     pub fn delete_all_message_reactions(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3162,7 +3548,10 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}` (`list_message_reactions_by_emoji`).
+    /// The users who reacted with one emoji: the emoji itself, or `name:id` for a
+    /// custom one.
+    ///
+    /// `GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}` (`list_message_reactions_by_emoji`)
     pub fn list_message_reactions_by_emoji(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3191,7 +3580,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}` (`delete_all_message_reactions_by_emoji`).
+    /// Removes every reaction with one emoji (the emoji itself, or `name:id` for a
+    /// custom one).
+    ///
+    /// Needs `MANAGE_MESSAGES`.
+    ///
+    /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}` (`delete_all_message_reactions_by_emoji`)
     pub fn delete_all_message_reactions_by_emoji(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3218,7 +3612,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me` (`add_my_message_reaction`).
+    /// Reacts to a message with an emoji: the emoji itself, or `name:id` for a
+    /// custom one.
+    ///
+    /// Needs `READ_MESSAGE_HISTORY`, and `ADD_REACTIONS` when nobody has reacted
+    /// with it yet.
+    ///
+    /// `PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me` (`add_my_message_reaction`)
     pub fn add_my_message_reaction(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3246,7 +3646,10 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me` (`delete_my_message_reaction`).
+    /// Removes the bot's own reaction with this emoji (the emoji itself, or
+    /// `name:id` for a custom one).
+    ///
+    /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me` (`delete_my_message_reaction`)
     pub fn delete_my_message_reaction(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3274,7 +3677,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}` (`delete_user_message_reaction`).
+    /// Removes another user's reaction with this emoji (the emoji itself, or
+    /// `name:id` for a custom one).
+    ///
+    /// Needs `MANAGE_MESSAGES`.
+    ///
+    /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}` (`delete_user_message_reaction`)
     pub fn delete_user_message_reaction(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3304,7 +3712,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /channels/{channel_id}/messages/{message_id}/threads` (`create_thread_from_message`).
+    /// Starts a public thread on a message and returns it; in an announcement
+    /// channel, an announcement thread.
+    ///
+    /// Not possible in forum and media channels. The thread gets the ID of the
+    /// message, so a message can have only one.
+    ///
+    /// `POST /channels/{channel_id}/messages/{message_id}/threads` (`create_thread_from_message`)
     pub fn create_thread_from_message(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3331,7 +3745,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /channels/{channel_id}/permissions/member/{user_id}` (`get_channel_member_permissions`).
+    /// What a member may do in a channel, from their roles and the channel's
+    /// overwrites; a thread uses those of its parent.
+    ///
+    /// Needs `VIEW_CHANNEL`, and `CONNECT` for voice and stage channels.
+    ///
+    /// `GET /channels/{channel_id}/permissions/member/{user_id}` (`get_channel_member_permissions`)
     pub fn get_channel_member_permissions(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3357,7 +3776,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /channels/{channel_id}/permissions/role/{role_id}` (`get_channel_role_permissions`).
+    /// What a role together with `@everyone` allows in a channel, including the
+    /// overwrites of both; a thread uses those of its parent.
+    ///
+    /// Needs `VIEW_CHANNEL`, and `CONNECT` for voice and stage channels.
+    ///
+    /// `GET /channels/{channel_id}/permissions/role/{role_id}` (`get_channel_role_permissions`)
     pub fn get_channel_role_permissions(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3383,7 +3807,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /channels/{channel_id}/permissions/{overwrite_id}` (`set_channel_permission_overwrite`).
+    /// Sets what a role or member may do in a server channel, replacing the
+    /// overwrite they had.
+    ///
+    /// Needs `MANAGE_ROLES`, and only permissions the bot has itself can be allowed
+    /// or denied.
+    ///
+    /// `PUT /channels/{channel_id}/permissions/{overwrite_id}` (`set_channel_permission_overwrite`)
     pub fn set_channel_permission_overwrite(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3409,7 +3839,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `DELETE /channels/{channel_id}/permissions/{overwrite_id}` (`delete_channel_permission_overwrite`).
+    /// Removes the overwrite of a role or member from a server channel.
+    ///
+    /// Needs `MANAGE_ROLES`.
+    ///
+    /// `DELETE /channels/{channel_id}/permissions/{overwrite_id}` (`delete_channel_permission_overwrite`)
     pub fn delete_channel_permission_overwrite(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3433,11 +3867,28 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /channels/{channel_id}/pins` (`deprecated_list_pins`).
+    /// The first 50 pinned messages of a channel.
+    ///
+    /// Discord has replaced this endpoint: use [`list_pins`](Self::list_pins).
+    ///
+    /// `GET /channels/{channel_id}/pins` (`deprecated_list_pins`)
+    #[deprecated(
+        note = "deprecated by Discord · use list_pins · https://discord.com/developers/docs/resources/message#get-channel-pins"
+    )]
     pub fn deprecated_list_pins(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> crate::request::Request<'a, Vec<rda_model::message::Message>> {
+        self.http
+            .deprecated_use(
+                &crate::deprecation::Deprecated {
+                    item: "deprecated_list_pins",
+                    since: Some("2025-06-25"),
+                    removal: None,
+                    replacement: Some("list_pins"),
+                    link: "https://discord.com/developers/docs/resources/message#get-channel-pins",
+                },
+            );
         crate::request::Request::new(
             self.http,
             crate::route::Route::new(
@@ -3449,12 +3900,29 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /channels/{channel_id}/pins/{message_id}` (`deprecated_create_pin`).
+    /// Pins a message.
+    ///
+    /// Discord has replaced this endpoint: use [`create_pin`](Self::create_pin).
+    ///
+    /// `PUT /channels/{channel_id}/pins/{message_id}` (`deprecated_create_pin`)
+    #[deprecated(
+        note = "deprecated by Discord · use create_pin · https://discord.com/developers/docs/resources/message#pin-message"
+    )]
     pub fn deprecated_create_pin(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
     ) -> crate::request::Request<'a, ()> {
+        self.http
+            .deprecated_use(
+                &crate::deprecation::Deprecated {
+                    item: "deprecated_create_pin",
+                    since: Some("2025-06-25"),
+                    removal: None,
+                    replacement: Some("create_pin"),
+                    link: "https://discord.com/developers/docs/resources/message#pin-message",
+                },
+            );
         crate::request::Request::new(
             self.http,
             crate::route::Route::new(
@@ -3468,12 +3936,29 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /channels/{channel_id}/pins/{message_id}` (`deprecated_delete_pin`).
+    /// Unpins a message.
+    ///
+    /// Discord has replaced this endpoint: use [`delete_pin`](Self::delete_pin).
+    ///
+    /// `DELETE /channels/{channel_id}/pins/{message_id}` (`deprecated_delete_pin`)
+    #[deprecated(
+        note = "deprecated by Discord · use delete_pin · https://discord.com/developers/docs/resources/message#unpin-message"
+    )]
     pub fn deprecated_delete_pin(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
     ) -> crate::request::Request<'a, ()> {
+        self.http
+            .deprecated_use(
+                &crate::deprecation::Deprecated {
+                    item: "deprecated_delete_pin",
+                    since: Some("2025-06-25"),
+                    removal: None,
+                    replacement: Some("delete_pin"),
+                    link: "https://discord.com/developers/docs/resources/message#unpin-message",
+                },
+            );
         crate::request::Request::new(
             self.http,
             crate::route::Route::new(
@@ -3487,7 +3972,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /channels/{channel_id}/polls/{message_id}/answers/{answer_id}` (`get_answer_voters`).
+    /// The users who voted for one answer of a poll.
+    ///
+    /// `GET /channels/{channel_id}/polls/{message_id}/answers/{answer_id}` (`get_answer_voters`)
     pub fn get_answer_voters(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3516,7 +4003,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /channels/{channel_id}/polls/{message_id}/expire` (`poll_expire`).
+    /// Ends a poll now and returns its message.
+    ///
+    /// Only polls the bot sent itself.
+    ///
+    /// `POST /channels/{channel_id}/polls/{message_id}/expire` (`poll_expire`)
     pub fn poll_expire(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3541,7 +4032,14 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /channels/{channel_id}/recipients/{user_id}` (`add_group_dm_user`).
+    /// Adds a user to a group DM, with an access token of theirs that has the
+    /// `gdm.join` scope.
+    ///
+    /// `PUT /channels/{channel_id}/recipients/{user_id}` (`add_group_dm_user`)
+    ///
+    /// Discord may also answer without a body (204), which fails here with
+    /// [`HttpError::Json`](crate::error::HttpError::Json) although the request was
+    /// carried out; call [`.optional()`](crate::request::Request::optional) to get `None` then.
     pub fn add_group_dm_user(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3567,7 +4065,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `DELETE /channels/{channel_id}/recipients/{user_id}` (`delete_group_dm_user`).
+    /// Removes a user from a group DM.
+    ///
+    /// `DELETE /channels/{channel_id}/recipients/{user_id}` (`delete_group_dm_user`)
     pub fn delete_group_dm_user(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3586,7 +4086,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /channels/{channel_id}/send-soundboard-sound` (`send_soundboard_sound`).
+    /// Plays a soundboard sound in the voice channel the bot is connected to.
+    ///
+    /// Needs `SPEAK` and `USE_SOUNDBOARD`, and `USE_EXTERNAL_SOUNDS` for a sound of
+    /// another server; the bot must not be muted, deafened or suppressed.
+    ///
+    /// `POST /channels/{channel_id}/send-soundboard-sound` (`send_soundboard_sound`)
     pub fn send_soundboard_sound(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3606,7 +4111,13 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /channels/{channel_id}/thread-members` (`list_thread_members`).
+    /// The members of a thread.
+    ///
+    /// All of them come at once unless `with_member` is set, which adds each one's
+    /// server member and splits the list into pages. Needs the `GUILD_MEMBERS`
+    /// intent.
+    ///
+    /// `GET /channels/{channel_id}/thread-members` (`list_thread_members`)
     pub fn list_thread_members(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3626,7 +4137,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /channels/{channel_id}/thread-members/@me` (`join_thread`).
+    /// Joins a thread, which must not be archived.
+    ///
+    /// `PUT /channels/{channel_id}/thread-members/@me` (`join_thread`)
     pub fn join_thread(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3644,7 +4157,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /channels/{channel_id}/thread-members/@me` (`leave_thread`).
+    /// Leaves a thread, which must not be archived.
+    ///
+    /// `DELETE /channels/{channel_id}/thread-members/@me` (`leave_thread`)
     pub fn leave_thread(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3662,7 +4177,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /channels/{channel_id}/thread-members/{user_id}` (`get_thread_member`).
+    /// One member of a thread; fails with a 404 when the user is not in it.
+    ///
+    /// `GET /channels/{channel_id}/thread-members/{user_id}` (`get_thread_member`)
     pub fn get_thread_member(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3688,7 +4205,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /channels/{channel_id}/thread-members/{user_id}` (`add_thread_member`).
+    /// Adds a user to a thread, which must not be archived.
+    ///
+    /// The bot must be able to send messages there. Does nothing for someone who is
+    /// in it already.
+    ///
+    /// `PUT /channels/{channel_id}/thread-members/{user_id}` (`add_thread_member`)
     pub fn add_thread_member(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3712,7 +4234,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /channels/{channel_id}/thread-members/{user_id}` (`delete_thread_member`).
+    /// Removes a user from a thread, which must not be archived.
+    ///
+    /// Needs `MANAGE_THREADS`, or to have created the thread if it is private.
+    ///
+    /// `DELETE /channels/{channel_id}/thread-members/{user_id}` (`delete_thread_member`)
     pub fn delete_thread_member(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3736,7 +4262,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /channels/{channel_id}/threads` (`create_thread`).
+    /// Starts a thread without a message, or a post with its first message in a
+    /// forum or media channel, and returns it.
+    ///
+    /// The body's variant decides which. Attach files to a post with
+    /// [`post_files`](crate::request::Request::post_files).
+    ///
+    /// `POST /channels/{channel_id}/threads` (`create_thread`)
     pub fn create_thread(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3756,7 +4288,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /channels/{channel_id}/threads/archived/private` (`list_private_archived_threads`).
+    /// The archived private threads of a channel, last archived first.
+    ///
+    /// Needs `READ_MESSAGE_HISTORY` and `MANAGE_THREADS`.
+    ///
+    /// `GET /channels/{channel_id}/threads/archived/private` (`list_private_archived_threads`)
     pub fn list_private_archived_threads(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3776,7 +4312,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /channels/{channel_id}/threads/archived/public` (`list_public_archived_threads`).
+    /// The archived public threads (or announcement threads) of a channel, last
+    /// archived first.
+    ///
+    /// Needs `READ_MESSAGE_HISTORY`.
+    ///
+    /// `GET /channels/{channel_id}/threads/archived/public` (`list_public_archived_threads`)
     pub fn list_public_archived_threads(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3796,7 +4337,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /channels/{channel_id}/threads/search` (`thread_search`).
+    /// Searches the threads of a channel, such as the posts of a forum.
+    ///
+    /// Discord does not document this endpoint. While Discord still builds its
+    /// index the request fails; see
+    /// [`HttpError::search_index_not_ready`](crate::error::HttpError::search_index_not_ready).
+    ///
+    /// `GET /channels/{channel_id}/threads/search` (`thread_search`)
     pub fn thread_search(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3816,7 +4363,16 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /channels/{channel_id}/typing` (`trigger_typing_indicator`).
+    /// Shows the bot as typing in a channel, for 10 seconds or until it sends a
+    /// message.
+    ///
+    /// For work that takes a few seconds; for a command, defer the reply instead.
+    ///
+    /// `POST /channels/{channel_id}/typing` (`trigger_typing_indicator`)
+    ///
+    /// Discord may also answer without a body (204), which fails here with
+    /// [`HttpError::Json`](crate::error::HttpError::Json) although the request was
+    /// carried out; call [`.optional()`](crate::request::Request::optional) to get `None` then.
     pub fn trigger_typing_indicator(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3832,7 +4388,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /channels/{channel_id}/users/@me/threads/archived/private` (`list_my_private_archived_threads`).
+    /// The archived private threads of a channel that the bot has joined, newest
+    /// thread first.
+    ///
+    /// Needs `READ_MESSAGE_HISTORY`.
+    ///
+    /// `GET /channels/{channel_id}/users/@me/threads/archived/private` (`list_my_private_archived_threads`)
     pub fn list_my_private_archived_threads(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3856,7 +4417,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /channels/{channel_id}/voice-status` (`update_voice_channel_status`).
+    /// Sets the status text of a voice channel.
+    ///
+    /// Needs `SET_VOICE_CHANNEL_STATUS`, and `MANAGE_CHANNELS` when the bot is not
+    /// connected to it.
+    ///
+    /// `PUT /channels/{channel_id}/voice-status` (`update_voice_channel_status`)
     pub fn update_voice_channel_status(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3876,7 +4442,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /channels/{channel_id}/webhooks` (`list_channel_webhooks`).
+    /// The webhooks of a channel.
+    ///
+    /// Needs `MANAGE_WEBHOOKS`.
+    ///
+    /// `GET /channels/{channel_id}/webhooks` (`list_channel_webhooks`)
     pub fn list_channel_webhooks(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3892,7 +4462,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /channels/{channel_id}/webhooks` (`create_webhook`).
+    /// Creates a webhook in a channel and returns it with its token.
+    ///
+    /// Needs `MANAGE_WEBHOOKS`. Discord refuses names that contain `clyde` or
+    /// `discord`.
+    ///
+    /// `POST /channels/{channel_id}/webhooks` (`create_webhook`)
     pub fn create_webhook(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -3912,7 +4487,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /gateway` (`get_gateway`).
+    /// The WebSocket URL of the gateway.
+    ///
+    /// A client keeps it and only asks again when it can no longer connect.
+    ///
+    /// `GET /gateway` (`get_gateway`)
     pub fn get_gateway(
         self,
     ) -> crate::request::Request<'a, rda_model::gateway::Gateway> {
@@ -3927,7 +4506,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /gateway/bot` (`get_bot_gateway`).
+    /// The WebSocket URL of the gateway with the number of shards Discord
+    /// recommends and how many sessions the bot may still start today.
+    ///
+    /// The numbers change, so do not keep them for long.
+    ///
+    /// `GET /gateway/bot` (`get_bot_gateway`)
     pub fn get_bot_gateway(
         self,
     ) -> crate::request::Request<'a, rda_model::gateway::GatewayBot> {
@@ -3942,7 +4526,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/templates/{code}` (`get_guild_template`).
+    /// The server template with this code.
+    ///
+    /// `GET /guilds/templates/{code}` (`get_guild_template`)
     pub fn get_guild_template(
         self,
         code: &str,
@@ -3960,7 +4546,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}` (`get_guild`).
+    /// One server the bot is in, without its channels, threads and members.
+    ///
+    /// `with_counts` adds the approximate numbers of members and of members online.
+    ///
+    /// `GET /guilds/{guild_id}` (`get_guild`)
     pub fn get_guild(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -3978,7 +4568,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}` (`update_guild`).
+    /// Edits a server and returns it; only the fields you set change.
+    ///
+    /// Needs `MANAGE_GUILD`, and `ADMINISTRATOR` to turn the community features on
+    /// or off.
+    ///
+    /// `PATCH /guilds/{guild_id}` (`update_guild`)
     pub fn update_guild(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -3996,7 +4591,13 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/audit-logs` (`list_guild_audit_log_entries`).
+    /// The server's audit log, with the users, webhooks and other objects its
+    /// entries mention.
+    ///
+    /// Newest first, or oldest first with `after`. Needs `VIEW_AUDIT_LOG`. Discord
+    /// keeps entries for 45 days.
+    ///
+    /// `GET /guilds/{guild_id}/audit-logs` (`list_guild_audit_log_entries`)
     pub fn list_guild_audit_log_entries(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4014,7 +4615,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/auto-moderation/rules` (`list_auto_moderation_rules`).
+    /// The server's AutoMod rules.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `GET /guilds/{guild_id}/auto-moderation/rules` (`list_auto_moderation_rules`)
     pub fn list_auto_moderation_rules(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4032,7 +4637,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /guilds/{guild_id}/auto-moderation/rules` (`create_auto_moderation_rule`).
+    /// Creates an AutoMod rule and returns it.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `POST /guilds/{guild_id}/auto-moderation/rules` (`create_auto_moderation_rule`)
     pub fn create_auto_moderation_rule(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4052,7 +4661,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`get_auto_moderation_rule`).
+    /// One AutoMod rule.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `GET /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`get_auto_moderation_rule`)
     pub fn get_auto_moderation_rule(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4076,7 +4689,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`delete_auto_moderation_rule`).
+    /// Deletes an AutoMod rule.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `DELETE /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`delete_auto_moderation_rule`)
     pub fn delete_auto_moderation_rule(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4100,7 +4717,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`update_auto_moderation_rule`).
+    /// Edits an AutoMod rule and returns it; only the fields you set change.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `PATCH /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`update_auto_moderation_rule`)
     pub fn update_auto_moderation_rule(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4126,7 +4747,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/bans` (`list_guild_bans`).
+    /// The server's bans, by user ID and page by page.
+    ///
+    /// Needs `BAN_MEMBERS` or `VIEW_AUDIT_LOG`.
+    ///
+    /// `GET /guilds/{guild_id}/bans` (`list_guild_bans`)
     pub fn list_guild_bans(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4144,7 +4769,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/bans/{user_id}` (`get_guild_ban`).
+    /// The ban of one user; fails with a 404 when the user is not banned.
+    ///
+    /// Needs `BAN_MEMBERS` or `VIEW_AUDIT_LOG`.
+    ///
+    /// `GET /guilds/{guild_id}/bans/{user_id}` (`get_guild_ban`)
     pub fn get_guild_ban(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4163,13 +4792,19 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /guilds/{guild_id}/bans/{user_id}` (`ban_user_from_guild`).
+    /// Bans a user, also one who is not in the server, and can delete their
+    /// messages of up to the last seven days.
+    ///
+    /// Needs `BAN_MEMBERS`.
+    ///
+    /// `PUT /guilds/{guild_id}/bans/{user_id}` (`ban_user_from_guild`)
     pub fn ban_user_from_guild(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         body: crate::api::BanUserFromGuildRequest,
     ) -> crate::request::Request<'a, ()> {
+        body.note_deprecated(self.http);
         crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -4184,7 +4819,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `DELETE /guilds/{guild_id}/bans/{user_id}` (`unban_user_from_guild`).
+    /// Lifts a user's ban.
+    ///
+    /// Needs `BAN_MEMBERS`.
+    ///
+    /// `DELETE /guilds/{guild_id}/bans/{user_id}` (`unban_user_from_guild`)
     pub fn unban_user_from_guild(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4203,7 +4842,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /guilds/{guild_id}/bulk-ban` (`bulk_ban_users_from_guild`).
+    /// Bans up to 200 users at once and says for whom it worked.
+    ///
+    /// Needs `BAN_MEMBERS` and `MANAGE_GUILD`. Fails when nobody could be banned.
+    ///
+    /// `POST /guilds/{guild_id}/bulk-ban` (`bulk_ban_users_from_guild`)
     pub fn bulk_ban_users_from_guild(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4221,7 +4864,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/channels` (`list_guild_channels`).
+    /// The server's channels, without threads.
+    ///
+    /// Those the bot may not view are left out.
+    ///
+    /// `GET /guilds/{guild_id}/channels` (`list_guild_channels`)
     pub fn list_guild_channels(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4237,7 +4884,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /guilds/{guild_id}/channels` (`create_guild_channel`).
+    /// Creates a channel or category and returns it.
+    ///
+    /// Needs `MANAGE_CHANNELS`, and only permissions the bot has itself can be
+    /// allowed or denied in its overwrites.
+    ///
+    /// `POST /guilds/{guild_id}/channels` (`create_guild_channel`)
     pub fn create_guild_channel(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4255,7 +4907,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/emojis` (`list_guild_emojis`).
+    /// The server's emojis.
+    ///
+    /// Who uploaded each is included when the bot has `CREATE_GUILD_EXPRESSIONS` or
+    /// `MANAGE_GUILD_EXPRESSIONS`.
+    ///
+    /// `GET /guilds/{guild_id}/emojis` (`list_guild_emojis`)
     pub fn list_guild_emojis(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4271,7 +4928,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /guilds/{guild_id}/emojis` (`create_guild_emoji`).
+    /// Uploads an emoji (at most 256 KiB) and returns it.
+    ///
+    /// Needs `CREATE_GUILD_EXPRESSIONS`.
+    ///
+    /// `POST /guilds/{guild_id}/emojis` (`create_guild_emoji`)
     pub fn create_guild_emoji(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4289,7 +4950,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/emojis/{emoji_id}` (`get_guild_emoji`).
+    /// One of the server's emojis.
+    ///
+    /// `GET /guilds/{guild_id}/emojis/{emoji_id}` (`get_guild_emoji`)
     pub fn get_guild_emoji(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4308,7 +4971,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /guilds/{guild_id}/emojis/{emoji_id}` (`delete_guild_emoji`).
+    /// Deletes an emoji.
+    ///
+    /// Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+    /// one the bot uploaded.
+    ///
+    /// `DELETE /guilds/{guild_id}/emojis/{emoji_id}` (`delete_guild_emoji`)
     pub fn delete_guild_emoji(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4327,7 +4995,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/emojis/{emoji_id}` (`update_guild_emoji`).
+    /// Edits an emoji's name or the roles that may use it, and returns it.
+    ///
+    /// Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+    /// one the bot uploaded.
+    ///
+    /// `PATCH /guilds/{guild_id}/emojis/{emoji_id}` (`update_guild_emoji`)
     pub fn update_guild_emoji(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4348,7 +5021,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `PUT /guilds/{guild_id}/incident-actions` (`update_guild_incident_actions`).
+    /// Pauses invites or direct messages between members, for at most 24 hours, or
+    /// ends the pause.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `PUT /guilds/{guild_id}/incident-actions` (`update_guild_incident_actions`)
     pub fn update_guild_incident_actions(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4368,7 +5046,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/integrations` (`list_guild_integrations`).
+    /// The server's integrations, at most 50; Discord offers no way to read more.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `GET /guilds/{guild_id}/integrations` (`list_guild_integrations`)
     pub fn list_guild_integrations(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4384,7 +5066,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /guilds/{guild_id}/integrations/{integration_id}` (`delete_guild_integration`).
+    /// Removes an integration with its webhooks, and kicks its bot.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `DELETE /guilds/{guild_id}/integrations/{integration_id}` (`delete_guild_integration`)
     pub fn delete_guild_integration(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4408,7 +5094,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/invites` (`list_guild_invites`).
+    /// The server's invites.
+    ///
+    /// Needs `MANAGE_GUILD`, or `VIEW_AUDIT_LOG`, which leaves out how often each
+    /// was used.
+    ///
+    /// `GET /guilds/{guild_id}/invites` (`list_guild_invites`)
     pub fn list_guild_invites(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4424,7 +5115,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/members` (`list_guild_members`).
+    /// The server's members by user ID, page by page.
+    ///
+    /// Needs the `GUILD_MEMBERS` intent to be turned on for the application.
+    ///
+    /// `GET /guilds/{guild_id}/members` (`list_guild_members`)
     pub fn list_guild_members(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4442,7 +5137,10 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/members/@me` (`update_my_guild_member`).
+    /// Edits the bot's own member in a server, such as its nickname, avatar or
+    /// banner there, and returns it.
+    ///
+    /// `PATCH /guilds/{guild_id}/members/@me` (`update_my_guild_member`)
     pub fn update_my_guild_member(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4462,7 +5160,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/members/search` (`search_guild_members`).
+    /// The members whose username or nickname starts with `query`.
+    ///
+    /// `GET /guilds/{guild_id}/members/search` (`search_guild_members`)
     pub fn search_guild_members(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4484,7 +5184,9 @@ impl<'a> crate::client::Api<'a> {
                 .query("query", query),
         )
     }
-    /// `GET /guilds/{guild_id}/members/{user_id}` (`get_guild_member`).
+    /// One member; fails with a 404 when the user is not in the server.
+    ///
+    /// `GET /guilds/{guild_id}/members/{user_id}` (`get_guild_member`)
     pub fn get_guild_member(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4503,7 +5205,17 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /guilds/{guild_id}/members/{user_id}` (`add_guild_member`).
+    /// Adds a user to a server the bot is in, with an access token of theirs that
+    /// has the `guilds.join` scope.
+    ///
+    /// Needs `CREATE_INSTANT_INVITE`. Returns the new member; for a user who is in
+    /// the server already, Discord answers without one.
+    ///
+    /// `PUT /guilds/{guild_id}/members/{user_id}` (`add_guild_member`)
+    ///
+    /// Discord may also answer without a body (204), which fails here with
+    /// [`HttpError::Json`](crate::error::HttpError::Json) although the request was
+    /// carried out; call [`.optional()`](crate::request::Request::optional) to get `None` then.
     pub fn add_guild_member(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4524,7 +5236,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `DELETE /guilds/{guild_id}/members/{user_id}` (`delete_guild_member`).
+    /// Kicks a member.
+    ///
+    /// Needs `KICK_MEMBERS`.
+    ///
+    /// `DELETE /guilds/{guild_id}/members/{user_id}` (`delete_guild_member`)
     pub fn delete_guild_member(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4543,7 +5259,15 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/members/{user_id}` (`update_guild_member`).
+    /// Edits a member (nickname, roles, timeout, voice) and returns them; only the
+    /// fields you set change, and each needs its own permission, such as
+    /// `MANAGE_NICKNAMES` or `MODERATE_MEMBERS`.
+    ///
+    /// `PATCH /guilds/{guild_id}/members/{user_id}` (`update_guild_member`)
+    ///
+    /// Discord may also answer without a body (204), which fails here with
+    /// [`HttpError::Json`](crate::error::HttpError::Json) although the request was
+    /// carried out; call [`.optional()`](crate::request::Request::optional) to get `None` then.
     pub fn update_guild_member(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4564,7 +5288,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}` (`add_guild_member_role`).
+    /// Gives a member a role.
+    ///
+    /// Needs `MANAGE_ROLES` and a role below the bot's highest one.
+    ///
+    /// `PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}` (`add_guild_member_role`)
     pub fn add_guild_member_role(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4591,7 +5319,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}` (`delete_guild_member_role`).
+    /// Takes a role from a member.
+    ///
+    /// Needs `MANAGE_ROLES` and a role below the bot's highest one.
+    ///
+    /// `DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}` (`delete_guild_member_role`)
     pub fn delete_guild_member_role(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4618,7 +5350,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/messages/search` (`guild_search`).
+    /// Searches the server's messages, which come without their reactions.
+    ///
+    /// Needs `READ_MESSAGE_HISTORY`, and the `MESSAGE_CONTENT` intent decides what
+    /// it may find. While Discord still builds its index the request fails; see
+    /// [`HttpError::search_index_not_ready`](crate::error::HttpError::search_index_not_ready).
+    ///
+    /// `GET /guilds/{guild_id}/messages/search` (`guild_search`)
     pub fn guild_search(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4638,7 +5376,15 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/new-member-welcome` (`get_guild_new_member_welcome`).
+    /// The welcome message and the first steps new members see in the server guide.
+    ///
+    /// Discord does not document this endpoint.
+    ///
+    /// `GET /guilds/{guild_id}/new-member-welcome` (`get_guild_new_member_welcome`)
+    ///
+    /// Discord may also answer without a body (204), which fails here with
+    /// [`HttpError::Json`](crate::error::HttpError::Json) although the request was
+    /// carried out; call [`.optional()`](crate::request::Request::optional) to get `None` then.
     pub fn get_guild_new_member_welcome(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4656,7 +5402,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/onboarding` (`get_guilds_onboarding`).
+    /// The questions and default channels new members get.
+    ///
+    /// `GET /guilds/{guild_id}/onboarding` (`get_guilds_onboarding`)
     pub fn get_guilds_onboarding(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4672,7 +5420,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /guilds/{guild_id}/onboarding` (`put_guilds_onboarding`).
+    /// Replaces the server's onboarding and returns it.
+    ///
+    /// Needs `MANAGE_GUILD` and `MANAGE_ROLES`. To turn it on, at least 7 channels
+    /// must be shown by default, and `@everyone` must be able to write in 5 of
+    /// them.
+    ///
+    /// `PUT /guilds/{guild_id}/onboarding` (`put_guilds_onboarding`)
     pub fn put_guilds_onboarding(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4690,7 +5444,10 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/permissions/member/{user_id}` (`get_guild_member_permissions`).
+    /// What a member may do in the server, from their roles and `@everyone`,
+    /// without channel overwrites.
+    ///
+    /// `GET /guilds/{guild_id}/permissions/member/{user_id}` (`get_guild_member_permissions`)
     pub fn get_guild_member_permissions(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4714,7 +5471,10 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/permissions/role/{role_id}` (`get_guild_role_permissions`).
+    /// What a role together with `@everyone` allows in the server, without channel
+    /// overwrites.
+    ///
+    /// `GET /guilds/{guild_id}/permissions/role/{role_id}` (`get_guild_role_permissions`)
     pub fn get_guild_role_permissions(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4738,7 +5498,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/preview` (`get_guild_preview`).
+    /// A short public description of a server: its name, icon, emojis and
+    /// approximate member counts.
+    ///
+    /// For a server the bot is not in, it must be discoverable.
+    ///
+    /// `GET /guilds/{guild_id}/preview` (`get_guild_preview`)
     pub fn get_guild_preview(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4754,7 +5519,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/prune` (`preview_prune_guild`).
+    /// How many members a prune would remove.
+    ///
+    /// Members with roles do not count unless you name those roles. Needs
+    /// `MANAGE_GUILD` and `KICK_MEMBERS`, or `ADMINISTRATOR` in servers that ask
+    /// for it.
+    ///
+    /// `GET /guilds/{guild_id}/prune` (`preview_prune_guild`)
     pub fn preview_prune_guild(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4772,7 +5543,15 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /guilds/{guild_id}/prune` (`prune_guild`).
+    /// Kicks the members who have not been active for some days, which cannot be
+    /// undone.
+    ///
+    /// Members with roles stay unless you name those roles. Needs `MANAGE_GUILD`
+    /// and `KICK_MEMBERS`, or `ADMINISTRATOR` in servers that ask for it. For a
+    /// large server, do not ask for the number removed, or the request may time
+    /// out.
+    ///
+    /// `POST /guilds/{guild_id}/prune` (`prune_guild`)
     pub fn prune_guild(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4790,7 +5569,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/regions` (`list_guild_voice_regions`).
+    /// The voice regions a server can use.
+    ///
+    /// `GET /guilds/{guild_id}/regions` (`list_guild_voice_regions`)
     pub fn list_guild_voice_regions(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4806,7 +5587,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/requests` (`get_guild_join_requests`).
+    /// The requests to join a server that asks new members to apply.
+    ///
+    /// Discord does not document this endpoint.
+    ///
+    /// `GET /guilds/{guild_id}/requests` (`get_guild_join_requests`)
     pub fn get_guild_join_requests(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4824,7 +5609,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/requests/{request_id}` (`action_guild_join_request`).
+    /// Approves or refuses a request to join the server.
+    ///
+    /// Discord does not document this endpoint.
+    ///
+    /// `PATCH /guilds/{guild_id}/requests/{request_id}` (`action_guild_join_request`)
     pub fn action_guild_join_request(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4845,7 +5634,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/roles` (`list_guild_roles`).
+    /// The server's roles, `@everyone` included.
+    ///
+    /// `GET /guilds/{guild_id}/roles` (`list_guild_roles`)
     pub fn list_guild_roles(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4861,12 +5652,18 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /guilds/{guild_id}/roles` (`create_guild_role`).
+    /// Creates a role and returns it.
+    ///
+    /// Needs `MANAGE_ROLES`, and the role can only have permissions the bot has
+    /// itself.
+    ///
+    /// `POST /guilds/{guild_id}/roles` (`create_guild_role`)
     pub fn create_guild_role(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::CreateRoleRequest,
     ) -> crate::request::Request<'a, rda_model::guild::GuildRole> {
+        body.note_deprecated(self.http);
         crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -4879,7 +5676,13 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/roles/member-counts` (`guild_role_member_counts`).
+    /// How many members each role has, as a JSON object of role ID to count,
+    /// without `@everyone`.
+    ///
+    /// Read it with [`RawResponse::model`](crate::client::RawResponse::model) or
+    /// [`RawResponse::bytes`](crate::client::RawResponse::bytes).
+    ///
+    /// `GET /guilds/{guild_id}/roles/member-counts` (`guild_role_member_counts`)
     pub fn guild_role_member_counts(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4897,7 +5700,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/roles/{role_id}` (`get_guild_role`).
+    /// One role.
+    ///
+    /// `GET /guilds/{guild_id}/roles/{role_id}` (`get_guild_role`)
     pub fn get_guild_role(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4916,7 +5721,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /guilds/{guild_id}/roles/{role_id}` (`delete_guild_role`).
+    /// Deletes a role, which cannot be undone.
+    ///
+    /// Needs `MANAGE_ROLES` and a role below the bot's highest one.
+    ///
+    /// `DELETE /guilds/{guild_id}/roles/{role_id}` (`delete_guild_role`)
     pub fn delete_guild_role(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4935,13 +5744,18 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/roles/{role_id}` (`update_guild_role`).
+    /// Edits a role and returns it; only the fields you set change.
+    ///
+    /// Needs `MANAGE_ROLES` and a role below the bot's highest one.
+    ///
+    /// `PATCH /guilds/{guild_id}/roles/{role_id}` (`update_guild_role`)
     pub fn update_guild_role(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         role_id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
         body: crate::api::UpdateRoleRequestPartial,
     ) -> crate::request::Request<'a, rda_model::guild::GuildRole> {
+        body.note_deprecated(self.http);
         crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -4956,7 +5770,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/scheduled-events` (`list_guild_scheduled_events`).
+    /// The server's scheduled events.
+    ///
+    /// `with_user_count` adds how many users are interested in each.
+    ///
+    /// `GET /guilds/{guild_id}/scheduled-events` (`list_guild_scheduled_events`)
     pub fn list_guild_scheduled_events(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4976,7 +5794,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /guilds/{guild_id}/scheduled-events` (`create_guild_scheduled_event`).
+    /// Creates a scheduled event and returns it.
+    ///
+    /// A server can have at most 100 that are planned or running.
+    ///
+    /// `POST /guilds/{guild_id}/scheduled-events` (`create_guild_scheduled_event`)
     pub fn create_guild_scheduled_event(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -4996,7 +5818,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`get_guild_scheduled_event`).
+    /// One scheduled event.
+    ///
+    /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`get_guild_scheduled_event`)
     pub fn get_guild_scheduled_event(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5024,7 +5848,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`delete_guild_scheduled_event`).
+    /// Deletes a scheduled event.
+    ///
+    /// `DELETE /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`delete_guild_scheduled_event`)
     pub fn delete_guild_scheduled_event(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5050,7 +5876,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`update_guild_scheduled_event`).
+    /// Edits a scheduled event and returns it; only the fields you set change.
+    ///
+    /// Start, end or cancel it by setting its status.
+    ///
+    /// `PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`update_guild_scheduled_event`)
     pub fn update_guild_scheduled_event(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5078,7 +5908,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions` (`create_guild_scheduled_event_exception`).
+    /// Changes or cancels one date of a repeating event.
+    ///
+    /// Discord does not document this endpoint.
+    ///
+    /// `POST /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions` (`create_guild_scheduled_event_exception`)
     pub fn create_guild_scheduled_event_exception(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5110,7 +5944,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `DELETE /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions/{exception_id}` (`delete_guild_scheduled_event_exception`).
+    /// Undoes the change to one date of a repeating event.
+    ///
+    /// Discord does not document this endpoint.
+    ///
+    /// `DELETE /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions/{exception_id}` (`delete_guild_scheduled_event_exception`)
     pub fn delete_guild_scheduled_event_exception(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5139,7 +5977,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions/{exception_id}` (`update_guild_scheduled_event_exception`).
+    /// Edits the change to one date of a repeating event.
+    ///
+    /// Discord does not document this endpoint.
+    ///
+    /// `PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions/{exception_id}` (`update_guild_scheduled_event_exception`)
     pub fn update_guild_scheduled_event_exception(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5173,7 +6015,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users` (`list_guild_scheduled_event_users`).
+    /// The users interested in a scheduled event, page by page.
+    ///
+    /// `with_member` adds the server member of each.
+    ///
+    /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users` (`list_guild_scheduled_event_users`)
     pub fn list_guild_scheduled_event_users(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5202,7 +6048,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users/counts` (`count_guild_scheduled_event_users`).
+    /// How many users are interested in a scheduled event, for each date of a
+    /// repeating one.
+    ///
+    /// Discord does not document this endpoint.
+    ///
+    /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users/counts` (`count_guild_scheduled_event_users`)
     ///
     /// Set the optional `guild_scheduled_event_exception_ids` query parameter with
     /// [`.query("guild_scheduled_event_exception_ids", value)`](crate::request::Request::query), once for each value.
@@ -5235,7 +6086,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/{guild_scheduled_event_exception_id}/users` (`list_guild_scheduled_event_exception_users`).
+    /// The users interested in one changed date of a repeating event.
+    ///
+    /// Discord does not document this endpoint.
+    ///
+    /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/{guild_scheduled_event_exception_id}/users` (`list_guild_scheduled_event_exception_users`)
     pub fn list_guild_scheduled_event_exception_users(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5269,7 +6124,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/soundboard-sounds` (`list_guild_soundboard_sounds`).
+    /// The server's soundboard sounds.
+    ///
+    /// Who uploaded each is included when the bot has `CREATE_GUILD_EXPRESSIONS` or
+    /// `MANAGE_GUILD_EXPRESSIONS`.
+    ///
+    /// `GET /guilds/{guild_id}/soundboard-sounds` (`list_guild_soundboard_sounds`)
     pub fn list_guild_soundboard_sounds(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5287,7 +6147,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /guilds/{guild_id}/soundboard-sounds` (`create_guild_soundboard_sound`).
+    /// Uploads a soundboard sound (at most 512 KB and 5.2 seconds) and returns it.
+    ///
+    /// Needs `CREATE_GUILD_EXPRESSIONS`.
+    ///
+    /// `POST /guilds/{guild_id}/soundboard-sounds` (`create_guild_soundboard_sound`)
     pub fn create_guild_soundboard_sound(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5307,7 +6171,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/soundboard-sounds/{sound_id}` (`get_guild_soundboard_sound`).
+    /// One of the server's soundboard sounds.
+    ///
+    /// `GET /guilds/{guild_id}/soundboard-sounds/{sound_id}` (`get_guild_soundboard_sound`)
     pub fn get_guild_soundboard_sound(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5331,7 +6197,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /guilds/{guild_id}/soundboard-sounds/{sound_id}` (`delete_guild_soundboard_sound`).
+    /// Deletes a soundboard sound.
+    ///
+    /// Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+    /// one the bot uploaded.
+    ///
+    /// `DELETE /guilds/{guild_id}/soundboard-sounds/{sound_id}` (`delete_guild_soundboard_sound`)
     pub fn delete_guild_soundboard_sound(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5355,7 +6226,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/soundboard-sounds/{sound_id}` (`update_guild_soundboard_sound`).
+    /// Edits a soundboard sound and returns it; only the fields you set change.
+    ///
+    /// Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+    /// one the bot uploaded.
+    ///
+    /// `PATCH /guilds/{guild_id}/soundboard-sounds/{sound_id}` (`update_guild_soundboard_sound`)
     pub fn update_guild_soundboard_sound(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5381,7 +6257,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/stickers` (`list_guild_stickers`).
+    /// The server's stickers.
+    ///
+    /// Who uploaded each is included when the bot has `CREATE_GUILD_EXPRESSIONS` or
+    /// `MANAGE_GUILD_EXPRESSIONS`.
+    ///
+    /// `GET /guilds/{guild_id}/stickers` (`list_guild_stickers`)
     pub fn list_guild_stickers(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5397,7 +6278,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/stickers/{sticker_id}` (`get_guild_sticker`).
+    /// One of the server's stickers.
+    ///
+    /// `GET /guilds/{guild_id}/stickers/{sticker_id}` (`get_guild_sticker`)
     pub fn get_guild_sticker(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5416,7 +6299,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /guilds/{guild_id}/stickers/{sticker_id}` (`delete_guild_sticker`).
+    /// Deletes a sticker.
+    ///
+    /// Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+    /// one the bot uploaded.
+    ///
+    /// `DELETE /guilds/{guild_id}/stickers/{sticker_id}` (`delete_guild_sticker`)
     pub fn delete_guild_sticker(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5435,7 +6323,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/stickers/{sticker_id}` (`update_guild_sticker`).
+    /// Edits a sticker's name, description or related emoji and returns it.
+    ///
+    /// Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+    /// one the bot uploaded.
+    ///
+    /// `PATCH /guilds/{guild_id}/stickers/{sticker_id}` (`update_guild_sticker`)
     pub fn update_guild_sticker(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5456,7 +6349,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/templates` (`list_guild_templates`).
+    /// The templates made from a server.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `GET /guilds/{guild_id}/templates` (`list_guild_templates`)
     pub fn list_guild_templates(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5472,7 +6369,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /guilds/{guild_id}/templates` (`create_guild_template`).
+    /// Makes a template from the server as it is now and returns it.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `POST /guilds/{guild_id}/templates` (`create_guild_template`)
     pub fn create_guild_template(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5490,7 +6391,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `PUT /guilds/{guild_id}/templates/{code}` (`sync_guild_template`).
+    /// Updates a template to the server as it is now and returns it.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `PUT /guilds/{guild_id}/templates/{code}` (`sync_guild_template`)
     pub fn sync_guild_template(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5514,7 +6419,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /guilds/{guild_id}/templates/{code}` (`delete_guild_template`).
+    /// Deletes a template and returns it.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `DELETE /guilds/{guild_id}/templates/{code}` (`delete_guild_template`)
     pub fn delete_guild_template(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5538,7 +6447,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/templates/{code}` (`update_guild_template`).
+    /// Edits the name or description of a template and returns it.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `PATCH /guilds/{guild_id}/templates/{code}` (`update_guild_template`)
     pub fn update_guild_template(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5564,7 +6477,10 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/threads/active` (`get_active_guild_threads`).
+    /// All threads of the server that are not archived, public and private, newest
+    /// first, with the bot's own membership of those it joined.
+    ///
+    /// `GET /guilds/{guild_id}/threads/active` (`get_active_guild_threads`)
     pub fn get_active_guild_threads(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5580,7 +6496,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/vanity-url` (`get_guild_vanity_url`).
+    /// The server's custom invite link and how often it was used; the code is
+    /// `None` when the server has none.
+    ///
+    /// Needs `MANAGE_GUILD`. The code alone is also part of the server itself.
+    ///
+    /// `GET /guilds/{guild_id}/vanity-url` (`get_guild_vanity_url`)
     pub fn get_guild_vanity_url(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5596,7 +6517,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/voice-states/@me` (`get_self_voice_state`).
+    /// The bot's own voice state in a server.
+    ///
+    /// `GET /guilds/{guild_id}/voice-states/@me` (`get_self_voice_state`)
     pub fn get_self_voice_state(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5614,7 +6537,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/voice-states/@me` (`update_self_voice_state`).
+    /// Changes the bot's own voice state on a stage: speak, go back to the
+    /// audience, or ask to speak.
+    ///
+    /// The bot must be in that stage channel.
+    ///
+    /// `PATCH /guilds/{guild_id}/voice-states/@me` (`update_self_voice_state`)
     pub fn update_self_voice_state(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5634,7 +6562,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/voice-states/{user_id}` (`get_voice_state`).
+    /// A user's voice state in a server.
+    ///
+    /// When they are in a voice channel, the bot must be able to connect to it.
+    ///
+    /// `GET /guilds/{guild_id}/voice-states/{user_id}` (`get_voice_state`)
     pub fn get_voice_state(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5653,7 +6585,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/voice-states/{user_id}` (`update_voice_state`).
+    /// Lets a user in a stage channel speak, or moves them back to the audience.
+    ///
+    /// Needs `MUTE_MEMBERS`, and the user must be in that stage channel.
+    ///
+    /// `PATCH /guilds/{guild_id}/voice-states/{user_id}` (`update_voice_state`)
     pub fn update_voice_state(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5679,7 +6615,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/webhooks` (`get_guild_webhooks`).
+    /// All webhooks of the server.
+    ///
+    /// Needs `MANAGE_WEBHOOKS`.
+    ///
+    /// `GET /guilds/{guild_id}/webhooks` (`get_guild_webhooks`)
     pub fn get_guild_webhooks(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5695,7 +6635,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/welcome-screen` (`get_guild_welcome_screen`).
+    /// The welcome screen of a server.
+    ///
+    /// Needs `MANAGE_GUILD` while it is turned off.
+    ///
+    /// `GET /guilds/{guild_id}/welcome-screen` (`get_guild_welcome_screen`)
     pub fn get_guild_welcome_screen(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5711,7 +6655,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/welcome-screen` (`update_guild_welcome_screen`).
+    /// Edits the welcome screen and returns it; only the fields you set change.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `PATCH /guilds/{guild_id}/welcome-screen` (`update_guild_welcome_screen`)
     pub fn update_guild_welcome_screen(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5731,7 +6679,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/widget` (`get_guild_widget_settings`).
+    /// Whether the server's widget is on, and where its invite leads.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `GET /guilds/{guild_id}/widget` (`get_guild_widget_settings`)
     pub fn get_guild_widget_settings(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5747,7 +6699,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /guilds/{guild_id}/widget` (`update_guild_widget_settings`).
+    /// Edits the widget settings and returns them.
+    ///
+    /// Needs `MANAGE_GUILD`.
+    ///
+    /// `PATCH /guilds/{guild_id}/widget` (`update_guild_widget_settings`)
     pub fn update_guild_widget_settings(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5765,7 +6721,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /guilds/{guild_id}/widget.json` (`get_guild_widget`).
+    /// The public widget of a server: who is online, its voice channels and an
+    /// invite.
+    ///
+    /// Fails when the widget is turned off.
+    ///
+    /// `GET /guilds/{guild_id}/widget.json` (`get_guild_widget`)
     pub fn get_guild_widget(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -5781,7 +6742,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /guilds/{guild_id}/widget.png` (`get_guild_widget_png`).
+    /// The server's widget as a PNG image.
+    ///
+    /// Read it with [`RawResponse::bytes`](crate::client::RawResponse::bytes).
+    ///
+    /// `GET /guilds/{guild_id}/widget.png` (`get_guild_widget_png`)
     ///
     /// Set the optional `style` query parameter with
     /// [`.query("style", value)`](crate::request::Request::query).
@@ -5800,7 +6765,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /invites/{code}` (`invite_resolve`).
+    /// The invite with this code, without the rest of its link.
+    ///
+    /// `GET /invites/{code}` (`invite_resolve`)
     pub fn invite_resolve(self, code: &str) -> InviteResolve<'a> {
         InviteResolve(
             crate::request::Request::new(
@@ -5815,7 +6782,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /invites/{code}` (`invite_revoke`).
+    /// Deletes an invite and returns it.
+    ///
+    /// Needs `MANAGE_CHANNELS` in its channel, or `MANAGE_GUILD`.
+    ///
+    /// `DELETE /invites/{code}` (`invite_revoke`)
     pub fn invite_revoke(
         self,
         code: &str,
@@ -5831,7 +6802,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /invites/{code}/target-users` (`get_invite_target_users`).
+    /// The users who may accept an invite, as a CSV file with the header `user_id`
+    /// and one ID in each line.
+    ///
+    /// For the invite's creator, or with `MANAGE_GUILD` or `VIEW_AUDIT_LOG`.
+    ///
+    /// `GET /invites/{code}/target-users` (`get_invite_target_users`)
     pub fn get_invite_target_users(
         self,
         code: &str,
@@ -5849,7 +6825,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /invites/{code}/target-users/bulk-add` (`bulk_add_invite_target_users`).
+    /// Lets more users accept an invite that is limited to some.
+    ///
+    /// For the invite's creator, or with `MANAGE_GUILD`.
+    ///
+    /// `POST /invites/{code}/target-users/bulk-add` (`bulk_add_invite_target_users`)
     pub fn bulk_add_invite_target_users(
         self,
         code: &str,
@@ -5873,7 +6853,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /invites/{code}/target-users/bulk-delete` (`bulk_remove_invite_target_users`).
+    /// Takes users off the list of those who may accept an invite.
+    ///
+    /// For the invite's creator, or with `MANAGE_GUILD`.
+    ///
+    /// `POST /invites/{code}/target-users/bulk-delete` (`bulk_remove_invite_target_users`)
     pub fn bulk_remove_invite_target_users(
         self,
         code: &str,
@@ -5897,7 +6881,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /invites/{code}/target-users/job-status` (`get_invite_target_users_job_status`).
+    /// How far Discord is with reading the CSV file of an invite's users, which it
+    /// does after the request that sent it.
+    ///
+    /// For the invite's creator, or with `MANAGE_GUILD` or `VIEW_AUDIT_LOG`.
+    ///
+    /// `GET /invites/{code}/target-users/job-status` (`get_invite_target_users_job_status`)
     pub fn get_invite_target_users_job_status(
         self,
         code: &str,
@@ -5919,7 +6908,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /invites/{code}/target-users/{user_id}` (`add_invite_target_user`).
+    /// Lets one more user accept an invite that is limited to some.
+    ///
+    /// For the invite's creator, or with `MANAGE_GUILD`.
+    ///
+    /// `PUT /invites/{code}/target-users/{user_id}` (`add_invite_target_user`)
     pub fn add_invite_target_user(
         self,
         code: &str,
@@ -5943,7 +6936,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /invites/{code}/target-users/{user_id}` (`remove_invite_target_user`).
+    /// Takes one user off the list of those who may accept an invite.
+    ///
+    /// For the invite's creator, or with `MANAGE_GUILD`.
+    ///
+    /// `DELETE /invites/{code}/target-users/{user_id}` (`remove_invite_target_user`)
     pub fn remove_invite_target_user(
         self,
         code: &str,
@@ -5967,7 +6964,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /lobbies` (`create_or_join_lobby`).
+    /// Joins the lobby with this secret, or creates it, and returns it.
+    ///
+    /// Discord documents it for a user's bearer token with the `sdk.social_layer`
+    /// scope.
+    ///
+    /// `PUT /lobbies` (`create_or_join_lobby`)
     pub fn create_or_join_lobby(
         self,
         body: crate::api::CreateOrJoinLobbyRequest,
@@ -5984,7 +6986,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /lobbies` (`create_lobby`).
+    /// Creates a lobby, with members if you name some, and returns it.
+    ///
+    /// Clients of the Social SDK cannot join or leave a lobby made this way
+    /// themselves.
+    ///
+    /// `POST /lobbies` (`create_lobby`)
     pub fn create_lobby(
         self,
         body: crate::api::CreateLobbyRequest,
@@ -6001,7 +7008,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /lobbies/{lobby_id}` (`get_lobby`).
+    /// One lobby with its members.
+    ///
+    /// `GET /lobbies/{lobby_id}` (`get_lobby`)
     pub fn get_lobby(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6017,7 +7026,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /lobbies/{lobby_id}` (`delete_lobby`).
+    /// Deletes a lobby.
+    ///
+    /// Works for one that is gone already.
+    ///
+    /// `DELETE /lobbies/{lobby_id}` (`delete_lobby`)
     pub fn delete_lobby(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6033,7 +7046,10 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /lobbies/{lobby_id}` (`edit_lobby`).
+    /// Edits a lobby and returns it; only the fields you set change, and a member
+    /// list replaces the old one.
+    ///
+    /// `PATCH /lobbies/{lobby_id}` (`edit_lobby`)
     pub fn edit_lobby(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6051,7 +7067,13 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `PATCH /lobbies/{lobby_id}/channel-linking` (`edit_lobby_channel_link`).
+    /// Links a server channel to a lobby, or removes the link with an empty body,
+    /// and returns the lobby.
+    ///
+    /// Discord documents it for the bearer token of a member with the
+    /// `CanLinkLobby` flag.
+    ///
+    /// `PATCH /lobbies/{lobby_id}/channel-linking` (`edit_lobby_channel_link`)
     pub fn edit_lobby_channel_link(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6071,7 +7093,12 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `DELETE /lobbies/{lobby_id}/members/@me` (`leave_lobby`).
+    /// Leaves a lobby.
+    ///
+    /// Discord documents it for a user's bearer token. Works for someone who is not
+    /// in it, but not for a lobby that does not exist.
+    ///
+    /// `DELETE /lobbies/{lobby_id}/members/@me` (`leave_lobby`)
     pub fn leave_lobby(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6087,7 +7114,13 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /lobbies/{lobby_id}/members/@me/invites` (`create_linked_lobby_guild_invite_for_self`).
+    /// Creates an invite to the channel linked to a lobby, for the calling user
+    /// only, once and for one hour.
+    ///
+    /// Discord documents it for a user's bearer token with the `sdk.social_layer`
+    /// scope.
+    ///
+    /// `POST /lobbies/{lobby_id}/members/@me/invites` (`create_linked_lobby_guild_invite_for_self`)
     pub fn create_linked_lobby_guild_invite_for_self(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6105,7 +7138,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /lobbies/{lobby_id}/members/bulk` (`bulk_update_lobby_members`).
+    /// Adds, edits or removes up to 25 members of a lobby at once.
+    ///
+    /// Returns those added or edited.
+    ///
+    /// `POST /lobbies/{lobby_id}/members/bulk` (`bulk_update_lobby_members`)
     pub fn bulk_update_lobby_members(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6125,7 +7162,10 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `PUT /lobbies/{lobby_id}/members/{user_id}` (`add_lobby_member`).
+    /// Adds a user to a lobby, or edits them when they are in it, and returns the
+    /// member.
+    ///
+    /// `PUT /lobbies/{lobby_id}/members/{user_id}` (`add_lobby_member`)
     pub fn add_lobby_member(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6146,7 +7186,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `DELETE /lobbies/{lobby_id}/members/{user_id}` (`delete_lobby_member`).
+    /// Removes a user from a lobby.
+    ///
+    /// Works for someone who is not in it, but not for a lobby that does not exist.
+    ///
+    /// `DELETE /lobbies/{lobby_id}/members/{user_id}` (`delete_lobby_member`)
     pub fn delete_lobby_member(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6165,7 +7209,10 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /lobbies/{lobby_id}/members/{user_id}/invites` (`create_linked_lobby_guild_invite_for_user`).
+    /// Creates an invite to the channel linked to a lobby, for this user only, once
+    /// and for one hour.
+    ///
+    /// `POST /lobbies/{lobby_id}/members/{user_id}/invites` (`create_linked_lobby_guild_invite_for_user`)
     pub fn create_linked_lobby_guild_invite_for_user(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6190,7 +7237,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /lobbies/{lobby_id}/messages` (`get_lobby_messages`).
+    /// The latest messages of a lobby.
+    ///
+    /// Discord documents it for the bearer token of a member with the
+    /// `sdk.social_layer` scope.
+    ///
+    /// `GET /lobbies/{lobby_id}/messages` (`get_lobby_messages`)
     pub fn get_lobby_messages(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6208,7 +7260,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /lobbies/{lobby_id}/messages` (`create_lobby_message`).
+    /// Sends a message to a lobby, and to the channel linked to it, and returns it.
+    ///
+    /// Discord documents it for the bearer token of a member with the
+    /// `sdk.social_layer` scope.
+    ///
+    /// `POST /lobbies/{lobby_id}/messages` (`create_lobby_message`)
     pub fn create_lobby_message(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6226,7 +7283,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `PUT /lobbies/{lobby_id}/messages/{message_id}/moderation-metadata` (`update_lobby_message_external_moderation_metadata`).
+    /// Attaches what your own moderation decided to a message of a lobby.
+    ///
+    /// Game clients that use the Social SDK receive it as an update of the message.
+    ///
+    /// `PUT /lobbies/{lobby_id}/messages/{message_id}/moderation-metadata` (`update_lobby_message_external_moderation_metadata`)
     pub fn update_lobby_message_external_moderation_metadata(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
@@ -6251,7 +7312,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /oauth2/@me` (`get_my_oauth2_authorization`).
+    /// What an access token may do: its application, scopes, expiry and user.
+    ///
+    /// Discord documents it for a bearer token.
+    ///
+    /// `GET /oauth2/@me` (`get_my_oauth2_authorization`)
     pub fn get_my_oauth2_authorization(
         self,
     ) -> crate::request::Request<'a, rda_model::oauth::OAuth2GetAuthorization> {
@@ -6266,7 +7331,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /oauth2/applications/@me` (`get_my_oauth2_application`).
+    /// The bot's own application, with its owner.
+    ///
+    /// `GET /oauth2/applications/@me` (`get_my_oauth2_application`)
     pub fn get_my_oauth2_application(
         self,
     ) -> crate::request::Request<'a, rda_model::application::PrivateApplication> {
@@ -6281,7 +7348,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /oauth2/keys` (`get_public_keys`).
+    /// The public keys that verify the OpenID Connect ID tokens Discord signs.
+    ///
+    /// Discord does not document this endpoint in its API reference.
+    ///
+    /// `GET /oauth2/keys` (`get_public_keys`)
     pub fn get_public_keys(
         self,
     ) -> crate::request::Request<'a, rda_model::oauth::OAuth2GetKeys> {
@@ -6296,7 +7367,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /oauth2/userinfo` (`get_openid_connect_userinfo`).
+    /// The OpenID Connect profile of the user an access token belongs to.
+    ///
+    /// It is meant for a bearer token with the `openid` scope; Discord does not
+    /// document this endpoint in its API reference.
+    ///
+    /// `GET /oauth2/userinfo` (`get_openid_connect_userinfo`)
     pub fn get_openid_connect_userinfo(
         self,
     ) -> crate::request::Request<'a, rda_model::oauth::OAuth2GetOpenIdConnectUserInfo> {
@@ -6311,7 +7387,10 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PUT /partner-sdk/dms/{user_id_1}/{user_id_2}/messages/{message_id}/moderation-metadata` (`update_user_message_external_moderation_metadata`).
+    /// Attaches what your own moderation decided to a direct message between two
+    /// users, for games that use the Social SDK.
+    ///
+    /// `PUT /partner-sdk/dms/{user_id_1}/{user_id_2}/messages/{message_id}/moderation-metadata` (`update_user_message_external_moderation_metadata`)
     pub fn update_user_message_external_moderation_metadata(
         self,
         user_id_1: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -6339,7 +7418,10 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /partner-sdk/provisional-accounts/unmerge` (`partner_sdk_unmerge_provisional_account`).
+    /// Separates a provisional account of the Social SDK from the Discord account
+    /// it was merged with, using the client's credentials.
+    ///
+    /// `POST /partner-sdk/provisional-accounts/unmerge` (`partner_sdk_unmerge_provisional_account`)
     pub fn partner_sdk_unmerge_provisional_account(
         self,
         body: crate::api::PartnerSdkUnmergeProvisionalAccountRequest,
@@ -6356,7 +7438,10 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /partner-sdk/provisional-accounts/unmerge/bot` (`bot_partner_sdk_unmerge_provisional_account`).
+    /// Separates a provisional account of the Social SDK from the Discord account
+    /// it was merged with, using the bot token.
+    ///
+    /// `POST /partner-sdk/provisional-accounts/unmerge/bot` (`bot_partner_sdk_unmerge_provisional_account`)
     pub fn bot_partner_sdk_unmerge_provisional_account(
         self,
         body: crate::api::BotPartnerSdkUnmergeProvisionalAccountRequest,
@@ -6373,7 +7458,10 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /partner-sdk/token` (`partner_sdk_token`).
+    /// Exchanges the token of an external identity provider for the access token of
+    /// a provisional account of the Social SDK, using the client's credentials.
+    ///
+    /// `POST /partner-sdk/token` (`partner_sdk_token`)
     pub fn partner_sdk_token(
         self,
         body: crate::api::PartnerSdkTokenRequest,
@@ -6390,7 +7478,10 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /partner-sdk/token/bot` (`bot_partner_sdk_token`).
+    /// Gets the access token of a provisional account of the Social SDK for a user
+    /// of yours, using the bot token.
+    ///
+    /// `POST /partner-sdk/token/bot` (`bot_partner_sdk_token`)
     pub fn bot_partner_sdk_token(
         self,
         body: crate::api::BotPartnerSdkTokenRequest,
@@ -6407,7 +7498,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /skus/{sku_id}/subscriptions` (`get_sku_subscriptions`).
+    /// The subscriptions that contain a SKU, page by page.
+    ///
+    /// With a bot token, `user_id` is required.
+    ///
+    /// `GET /skus/{sku_id}/subscriptions` (`get_sku_subscriptions`)
     pub fn get_sku_subscriptions(
         self,
         sku_id: rda_model::id::Id<rda_model::id::marker::SkuMarker>,
@@ -6425,7 +7520,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /skus/{sku_id}/subscriptions/{subscription_id}` (`get_sku_subscription`).
+    /// One subscription that contains a SKU.
+    ///
+    /// `GET /skus/{sku_id}/subscriptions/{subscription_id}` (`get_sku_subscription`)
     pub fn get_sku_subscription(
         self,
         sku_id: rda_model::id::Id<rda_model::id::marker::SkuMarker>,
@@ -6451,7 +7548,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /soundboard-default-sounds` (`get_soundboard_default_sounds`).
+    /// The soundboard sounds everyone can use.
+    ///
+    /// `GET /soundboard-default-sounds` (`get_soundboard_default_sounds`)
     pub fn get_soundboard_default_sounds(
         self,
     ) -> crate::request::Request<'a, Vec<rda_model::guild::SoundboardSound>> {
@@ -6466,7 +7565,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /stage-instances` (`create_stage_instance`).
+    /// Starts a stage in a stage channel and returns it.
+    ///
+    /// The bot must be a moderator of the channel: `MANAGE_CHANNELS`,
+    /// `MUTE_MEMBERS` and `MOVE_MEMBERS`.
+    ///
+    /// `POST /stage-instances` (`create_stage_instance`)
     pub fn create_stage_instance(
         self,
         body: crate::api::CreateStageInstanceRequest,
@@ -6483,7 +7587,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /stage-instances/{channel_id}` (`get_stage_instance`).
+    /// The running stage of a stage channel; fails with a 404 when none runs.
+    ///
+    /// `GET /stage-instances/{channel_id}` (`get_stage_instance`)
     pub fn get_stage_instance(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -6499,7 +7605,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /stage-instances/{channel_id}` (`delete_stage_instance`).
+    /// Ends the stage of a stage channel.
+    ///
+    /// The bot must be a moderator of the channel.
+    ///
+    /// `DELETE /stage-instances/{channel_id}` (`delete_stage_instance`)
     pub fn delete_stage_instance(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -6515,7 +7625,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /stage-instances/{channel_id}` (`update_stage_instance`).
+    /// Edits the running stage of a stage channel and returns it.
+    ///
+    /// The bot must be a moderator of the channel.
+    ///
+    /// `PATCH /stage-instances/{channel_id}` (`update_stage_instance`)
     pub fn update_stage_instance(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -6533,7 +7647,9 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /sticker-packs` (`list_sticker_packs`).
+    /// The sticker packs Discord offers to everyone.
+    ///
+    /// `GET /sticker-packs` (`list_sticker_packs`)
     pub fn list_sticker_packs(
         self,
     ) -> crate::request::Request<'a, rda_model::message::StickerPackCollection> {
@@ -6548,7 +7664,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /sticker-packs/{pack_id}` (`get_sticker_pack`).
+    /// One of Discord's sticker packs.
+    ///
+    /// `GET /sticker-packs/{pack_id}` (`get_sticker_pack`)
     pub fn get_sticker_pack(
         self,
         pack_id: rda_model::id::Id<rda_model::id::marker::StickerPackMarker>,
@@ -6564,7 +7682,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /stickers/{sticker_id}` (`get_sticker`).
+    /// One sticker, of a server or of a pack.
+    ///
+    /// `GET /stickers/{sticker_id}` (`get_sticker`)
     pub fn get_sticker(
         self,
         sticker_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -6580,7 +7700,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /users/@me` (`get_my_user`).
+    /// The bot's own user.
+    ///
+    /// `GET /users/@me` (`get_my_user`)
     pub fn get_my_user(self) -> crate::request::Request<'a, rda_model::user::UserPii> {
         crate::request::Request::new(
             self.http,
@@ -6593,7 +7715,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /users/@me` (`update_my_user`).
+    /// Edits the bot's own user (username, avatar, banner) and returns it.
+    ///
+    /// Changing the username often is limited strictly.
+    ///
+    /// `PATCH /users/@me` (`update_my_user`)
     pub fn update_my_user(
         self,
         body: crate::api::BotAccountPatchRequest,
@@ -6610,7 +7736,13 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /users/@me/channels` (`create_dm`).
+    /// Opens the direct message channel with a user, or returns the one that
+    /// exists.
+    ///
+    /// Open it when there is something to say: Discord may block bots that open
+    /// many at once.
+    ///
+    /// `POST /users/@me/channels` (`create_dm`)
     pub fn create_dm(
         self,
         body: crate::api::CreatePrivateChannelRequest,
@@ -6627,7 +7759,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /users/@me/connections` (`list_my_connections`).
+    /// The external accounts a user has linked.
+    ///
+    /// It needs a bearer token with the `connections` scope.
+    ///
+    /// `GET /users/@me/connections` (`list_my_connections`)
     pub fn list_my_connections(
         self,
     ) -> crate::request::Request<'a, Vec<rda_model::user::ConnectedAccount>> {
@@ -6642,7 +7778,10 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /users/@me/guilds` (`list_my_guilds`).
+    /// The servers the bot is in, by ID and page by page (at most 200 each), with
+    /// the bot's permissions in them.
+    ///
+    /// `GET /users/@me/guilds` (`list_my_guilds`)
     pub fn list_my_guilds(self) -> ListMyGuilds<'a> {
         ListMyGuilds(
             crate::request::Request::new(
@@ -6657,7 +7796,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /users/@me/guilds/{guild_id}` (`leave_guild`).
+    /// Makes the bot leave a server.
+    ///
+    /// `DELETE /users/@me/guilds/{guild_id}` (`leave_guild`)
     pub fn leave_guild(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -6673,7 +7814,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /users/{user_id}` (`get_user`).
+    /// One user, by ID.
+    ///
+    /// `GET /users/{user_id}` (`get_user`)
     pub fn get_user(
         self,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
@@ -6689,7 +7832,76 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /voice/regions` (`list_voice_regions`).
+    /// The accounts of your system that a Discord user is known by in the
+    /// application, without their game data.
+    ///
+    /// The user must have authorized the application with the
+    /// `application_identities.write` scope.
+    ///
+    /// `GET /users/{user_id}/application-identities/{application_id}` (`list_user_application_identities`)
+    pub fn list_user_application_identities(
+        self,
+        user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+        application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
+    ) -> crate::request::Request<'a, rda_model::application::ApplicationIdentities> {
+        crate::request::Request::new(
+            self.http,
+            crate::route::Route::new(
+                crate::route::Method::Get,
+                "/users/{user_id}/application-identities/{application_id}",
+                crate::route::Major::None,
+                crate::route::RouteKind::Standard,
+                crate::request::join(
+                    &[
+                        &"/users/",
+                        &user_id.get(),
+                        &"/application-identities/",
+                        &application_id.get(),
+                    ],
+                ),
+            ),
+        )
+    }
+    /// Deletes one identity of a user in the application with its game data.
+    ///
+    /// Discord refuses it for the last identity that links the user's account.
+    ///
+    /// `POST /users/{user_id}/application-identities/{application_id}/{provider_type}/{provider_issued_user_id}/delete` (`delete_application_identity`)
+    pub fn delete_application_identity(
+        self,
+        user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+        application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
+        provider_type: &str,
+        provider_issued_user_id: &str,
+        body: crate::api::DeleteApplicationIdentityRequest,
+    ) -> crate::request::Request<'a, ()> {
+        crate::request::Request::new(
+                self.http,
+                crate::route::Route::new(
+                    crate::route::Method::Post,
+                    "/users/{user_id}/application-identities/{application_id}/{provider_type}/{provider_issued_user_id}/delete",
+                    crate::route::Major::None,
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[
+                            &"/users/",
+                            &user_id.get(),
+                            &"/application-identities/",
+                            &application_id.get(),
+                            &"/",
+                            &crate::request::segment(provider_type),
+                            &"/",
+                            &crate::request::segment(provider_issued_user_id),
+                            &"/delete",
+                        ],
+                    ),
+                ),
+            )
+            .json(&body)
+    }
+    /// The voice regions that a voice or stage channel can be set to.
+    ///
+    /// `GET /voice/regions` (`list_voice_regions`)
     pub fn list_voice_regions(
         self,
     ) -> crate::request::Request<'a, Vec<rda_model::voice::VoiceRegion>> {
@@ -6704,7 +7916,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `GET /webhooks/{webhook_id}` (`get_webhook`).
+    /// One webhook.
+    ///
+    /// Needs `MANAGE_WEBHOOKS` unless the application made it.
+    ///
+    /// `GET /webhooks/{webhook_id}` (`get_webhook`)
     pub fn get_webhook(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6720,7 +7936,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /webhooks/{webhook_id}` (`delete_webhook`).
+    /// Deletes a webhook, which cannot be undone.
+    ///
+    /// Needs `MANAGE_WEBHOOKS`.
+    ///
+    /// `DELETE /webhooks/{webhook_id}` (`delete_webhook`)
     pub fn delete_webhook(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6736,7 +7956,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /webhooks/{webhook_id}` (`update_webhook`).
+    /// Edits a webhook's name, avatar or channel and returns it.
+    ///
+    /// Needs `MANAGE_WEBHOOKS`.
+    ///
+    /// `PATCH /webhooks/{webhook_id}` (`update_webhook`)
     pub fn update_webhook(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6754,7 +7978,11 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `GET /webhooks/{webhook_id}/{webhook_token}` (`get_webhook_by_token`).
+    /// One webhook, authorized by its token instead of the bot's.
+    ///
+    /// It comes without the user who made it.
+    ///
+    /// `GET /webhooks/{webhook_id}/{webhook_token}` (`get_webhook_by_token`)
     pub fn get_webhook_by_token(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6778,7 +8006,15 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `POST /webhooks/{webhook_id}/{webhook_token}` (`execute_webhook`).
+    /// Sends a message through a webhook and returns it.
+    ///
+    /// It must have content, embeds, components, files or a poll; in a forum or
+    /// media channel, also the thread to post in (`thread_id`) or the name of a new
+    /// one. Attach files with [`files`](ExecuteWebhook::files). With
+    /// [`wait(false)`](ExecuteWebhook::wait), Discord answers without the message,
+    /// before it has checked it: await [`optional`](ExecuteWebhook::optional) then.
+    ///
+    /// `POST /webhooks/{webhook_id}/{webhook_token}` (`execute_webhook`)
     pub fn execute_webhook(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6806,10 +8042,13 @@ impl<'a> crate::client::Api<'a> {
                         ),
                     ),
                 )
+                .query("wait", "true")
                 .json(&body),
         )
     }
-    /// `DELETE /webhooks/{webhook_id}/{webhook_token}` (`delete_webhook_by_token`).
+    /// Deletes a webhook, authorized by its token instead of the bot's.
+    ///
+    /// `DELETE /webhooks/{webhook_id}/{webhook_token}` (`delete_webhook_by_token`)
     pub fn delete_webhook_by_token(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6833,7 +8072,12 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /webhooks/{webhook_id}/{webhook_token}` (`update_webhook_by_token`).
+    /// Edits a webhook's name or avatar and returns it, authorized by its token
+    /// instead of the bot's.
+    ///
+    /// The channel cannot be changed this way.
+    ///
+    /// `PATCH /webhooks/{webhook_id}/{webhook_token}` (`update_webhook_by_token`)
     pub fn update_webhook_by_token(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6859,7 +8103,13 @@ impl<'a> crate::client::Api<'a> {
             )
             .json(&body)
     }
-    /// `POST /webhooks/{webhook_id}/{webhook_token}/github` (`execute_github_compatible_webhook`).
+    /// Sends an event in the format of GitHub's webhooks, which Discord turns into
+    /// a message.
+    ///
+    /// It is made to be set as the payload URL of a GitHub repository, which then
+    /// calls it.
+    ///
+    /// `POST /webhooks/{webhook_id}/{webhook_token}/github` (`execute_github_compatible_webhook`)
     pub fn execute_github_compatible_webhook(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6891,7 +8141,9 @@ impl<'a> crate::client::Api<'a> {
                 .json(&body),
         )
     }
-    /// `GET /webhooks/{webhook_id}/{webhook_token}/messages/@original` (`get_original_webhook_message`).
+    /// The first reply to an interaction.
+    ///
+    /// `GET /webhooks/{webhook_id}/{webhook_token}/messages/@original` (`get_original_webhook_message`)
     pub fn get_original_webhook_message(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6918,7 +8170,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /webhooks/{webhook_id}/{webhook_token}/messages/@original` (`delete_original_webhook_message`).
+    /// Deletes the first reply to an interaction.
+    ///
+    /// `DELETE /webhooks/{webhook_id}/{webhook_token}/messages/@original` (`delete_original_webhook_message`)
     pub fn delete_original_webhook_message(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6945,7 +8199,11 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /webhooks/{webhook_id}/{webhook_token}/messages/@original` (`update_original_webhook_message`).
+    /// Edits the first reply to an interaction and returns it.
+    ///
+    /// After a deferred reply, this is what fills it in.
+    ///
+    /// `PATCH /webhooks/{webhook_id}/{webhook_token}/messages/@original` (`update_original_webhook_message`)
     pub fn update_original_webhook_message(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -6977,7 +8235,9 @@ impl<'a> crate::client::Api<'a> {
                 .json(&body),
         )
     }
-    /// `GET /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` (`get_webhook_message`).
+    /// One message that this webhook sent.
+    ///
+    /// `GET /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` (`get_webhook_message`)
     pub fn get_webhook_message(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -7006,7 +8266,9 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `DELETE /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` (`delete_webhook_message`).
+    /// Deletes a message that this webhook sent.
+    ///
+    /// `DELETE /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` (`delete_webhook_message`)
     pub fn delete_webhook_message(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -7035,7 +8297,10 @@ impl<'a> crate::client::Api<'a> {
             ),
         )
     }
-    /// `PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` (`update_webhook_message`).
+    /// Edits a message that this webhook sent and returns it; only the fields you
+    /// set change.
+    ///
+    /// `PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` (`update_webhook_message`)
     pub fn update_webhook_message(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -7069,7 +8334,11 @@ impl<'a> crate::client::Api<'a> {
                 .json(&body),
         )
     }
-    /// `POST /webhooks/{webhook_id}/{webhook_token}/slack` (`execute_slack_compatible_webhook`).
+    /// Sends a message in the format of Slack's webhooks, which Discord converts.
+    ///
+    /// Slack's `channel`, `icon_emoji`, `mrkdwn` and `mrkdwn_in` have no effect.
+    ///
+    /// `POST /webhooks/{webhook_id}/{webhook_token}/slack` (`execute_slack_compatible_webhook`)
     pub fn execute_slack_compatible_webhook(
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
@@ -7102,6 +8371,87 @@ impl<'a> crate::client::Api<'a> {
         )
     }
 }
+/// The request built by [`Api::list_application_identities_by_external_id`](crate::client::Api::list_application_identities_by_external_id).
+#[must_use = "a request does nothing until it is awaited"]
+#[derive(Debug)]
+pub struct ListApplicationIdentitiesByExternalId<'a>(
+    crate::request::Request<'a, rda_model::application::ApplicationIdentities>,
+);
+impl<'a> ListApplicationIdentitiesByExternalId<'a> {
+    /// Sets the `provider_id` query parameter.
+    pub fn provider_id(mut self, provider_id: &str) -> Self {
+        self.0 = self.0.query("provider_id", provider_id);
+        self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<
+                rda_model::application::ApplicationIdentities,
+                crate::error::HttpError,
+            >,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
+    /// How long to wait for the rate limit (see
+    /// [`Request::max_wait`](crate::request::Request::max_wait)).
+    pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
+        self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::application::ApplicationIdentities>,
+    > {
+        self.0.with_headers()
+    }
+}
+impl<'a> std::future::IntoFuture for ListApplicationIdentitiesByExternalId<'a> {
+    type Output = Result<
+        rda_model::application::ApplicationIdentities,
+        crate::error::HttpError,
+    >;
+    type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
+    fn into_future(self) -> Self::IntoFuture {
+        self.0.into_future()
+    }
+}
 /// The request built by [`Api::list_application_commands`](crate::client::Api::list_application_commands).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
@@ -7113,6 +8463,42 @@ impl<'a> ListApplicationCommands<'a> {
     pub fn with_localizations(mut self, with_localizations: bool) -> Self {
         self.0 = self.0.query("with_localizations", with_localizations);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<
+                Vec<rda_model::interaction::ApplicationCommand>,
+                crate::error::HttpError,
+            >,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7179,7 +8565,7 @@ impl<'a> GetEntitlements<'a> {
         self.0 = self.0.query("after", after.get());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
@@ -7198,6 +8584,39 @@ impl<'a> GetEntitlements<'a> {
     pub fn only_active(mut self, only_active: bool) -> Self {
         self.0 = self.0.query("only_active", only_active);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<Vec<rda_model::monetization::Entitlement>, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7243,6 +8662,42 @@ impl<'a> ListGuildApplicationCommands<'a> {
     pub fn with_localizations(mut self, with_localizations: bool) -> Self {
         self.0 = self.0.query("with_localizations", with_localizations);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<
+                Vec<rda_model::interaction::ApplicationCommand>,
+                crate::error::HttpError,
+            >,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7299,10 +8754,43 @@ impl<'a> ListMessages<'a> {
         self.0 = self.0.query("after", after.get());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<Vec<rda_model::message::Message>, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7344,10 +8832,43 @@ impl<'a> ListPins<'a> {
         self.0 = self.0.query("before", before);
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 50.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::message::PinnedMessages, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7391,7 +8912,7 @@ impl<'a> ListMessageReactionsByEmoji<'a> {
         self.0 = self.0.query("after", after.get());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
@@ -7400,6 +8921,39 @@ impl<'a> ListMessageReactionsByEmoji<'a> {
     pub fn kind(mut self, kind: rda_model::message::ReactionType) -> Self {
         self.0 = self.0.query("type", kind.value());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<Vec<rda_model::user::User>, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7443,6 +8997,39 @@ impl<'a> GetChannelMemberPermissions<'a> {
         self.0 = self.0.query("implicit", implicit);
         self
     }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::guild::PermissionsResponse, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
@@ -7484,6 +9071,39 @@ impl<'a> GetChannelRolePermissions<'a> {
     pub fn implicit(mut self, implicit: bool) -> Self {
         self.0 = self.0.query("implicit", implicit);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::guild::PermissionsResponse, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7527,10 +9147,43 @@ impl<'a> GetAnswerVoters<'a> {
         self.0 = self.0.query("after", after.get());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::message::PollAnswerDetails, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7574,7 +9227,7 @@ impl<'a> ListThreadMembers<'a> {
         self.0 = self.0.query("with_member", with_member);
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
@@ -7583,6 +9236,39 @@ impl<'a> ListThreadMembers<'a> {
     pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("after", after.get());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<Vec<rda_model::channel::ThreadMember>, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7626,6 +9312,39 @@ impl<'a> GetThreadMember<'a> {
         self.0 = self.0.query("with_member", with_member);
         self
     }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::channel::ThreadMember, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
@@ -7668,10 +9387,43 @@ impl<'a> ListPrivateArchivedThreads<'a> {
         self.0 = self.0.query("before", before);
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 2 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::channel::Threads, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7715,10 +9467,43 @@ impl<'a> ListPublicArchivedThreads<'a> {
         self.0 = self.0.query("before", before);
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 2 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::channel::Threads, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7762,7 +9547,7 @@ impl<'a> ThreadSearch<'a> {
         self.0 = self.0.query("name", name);
         self
     }
-    /// Sets the `slop` query parameter.
+    /// Sets the `slop` query parameter. From 0 to 100.
     pub fn slop(mut self, slop: u64) -> Self {
         self.0 = self.0.query("slop", slop);
         self
@@ -7808,15 +9593,48 @@ impl<'a> ThreadSearch<'a> {
         self.0 = self.0.query("sort_order", sort_order.value());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 25.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
     }
-    /// Sets the `offset` query parameter.
+    /// Sets the `offset` query parameter. From 0 to 9975.
     pub fn offset(mut self, offset: u64) -> Self {
         self.0 = self.0.query("offset", offset);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::channel::ThreadSearch, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7860,10 +9678,43 @@ impl<'a> ListMyPrivateArchivedThreads<'a> {
         self.0 = self.0.query("before", before.get());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 2 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::channel::Threads, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7904,6 +9755,39 @@ impl<'a> GetGuild<'a> {
     pub fn with_counts(mut self, with_counts: bool) -> Self {
         self.0 = self.0.query("with_counts", with_counts);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::guild::GuildWithCounts, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -7970,10 +9854,43 @@ impl<'a> ListGuildAuditLogEntries<'a> {
         self.0 = self.0.query("after", after.get());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::audit_log::GuildAuditLog, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8012,7 +9929,7 @@ pub struct ListGuildBans<'a>(
     crate::request::Request<'a, Vec<rda_model::guild::GuildBan>>,
 );
 impl<'a> ListGuildBans<'a> {
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 1000.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
@@ -8026,6 +9943,39 @@ impl<'a> ListGuildBans<'a> {
     pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("after", after.get());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<Vec<rda_model::guild::GuildBan>, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8064,7 +10014,7 @@ pub struct ListGuildMembers<'a>(
     crate::request::Request<'a, Vec<rda_model::guild::GuildMember>>,
 );
 impl<'a> ListGuildMembers<'a> {
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 1000.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
@@ -8073,6 +10023,39 @@ impl<'a> ListGuildMembers<'a> {
     pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("after", after.get());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<Vec<rda_model::guild::GuildMember>, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8111,10 +10094,43 @@ pub struct SearchGuildMembers<'a>(
     crate::request::Request<'a, Vec<rda_model::guild::GuildMember>>,
 );
 impl<'a> SearchGuildMembers<'a> {
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 1000.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<Vec<rda_model::guild::GuildMember>, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8169,7 +10185,7 @@ impl<'a> GuildSearch<'a> {
         self.0 = self.0.query("content", content);
         self
     }
-    /// Sets the `slop` query parameter.
+    /// Sets the `slop` query parameter. From 0 to 100.
     pub fn slop(mut self, slop: u64) -> Self {
         self.0 = self.0.query("slop", slop);
         self
@@ -8249,12 +10265,12 @@ impl<'a> GuildSearch<'a> {
         self.0 = self.0.query("max_id", max_id.get());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 25.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
     }
-    /// Sets the `offset` query parameter.
+    /// Sets the `offset` query parameter. From 0 to 9975.
     pub fn offset(mut self, offset: u64) -> Self {
         self.0 = self.0.query("offset", offset);
         self
@@ -8339,6 +10355,39 @@ impl<'a> GuildSearch<'a> {
         }
         self
     }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::guild::GuildSearch, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
@@ -8376,7 +10425,7 @@ pub struct PreviewPruneGuild<'a>(
     crate::request::Request<'a, rda_model::guild::GuildPrune>,
 );
 impl<'a> PreviewPruneGuild<'a> {
-    /// Sets the `days` query parameter.
+    /// Sets the `days` query parameter. From 1 to 30.
     pub fn days(mut self, days: u64) -> Self {
         self.0 = self.0.query("days", days);
         self
@@ -8385,6 +10434,39 @@ impl<'a> PreviewPruneGuild<'a> {
     pub fn include_roles(mut self, include_roles: &str) -> Self {
         self.0 = self.0.query("include_roles", include_roles);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::guild::GuildPrune, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8431,7 +10513,7 @@ impl<'a> GetGuildJoinRequests<'a> {
         self.0 = self.0.query("status", status.value());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
@@ -8445,6 +10527,39 @@ impl<'a> GetGuildJoinRequests<'a> {
     pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("after", after.get());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::guild::GuildJoinRequestsList, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8491,6 +10606,42 @@ impl<'a> ListGuildScheduledEvents<'a> {
         self.0 = self.0.query("with_user_count", with_user_count);
         self
     }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<
+                Vec<rda_model::scheduled_event::AnyScheduledEvent>,
+                crate::error::HttpError,
+            >,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
@@ -8535,6 +10686,42 @@ impl<'a> GetGuildScheduledEvent<'a> {
     pub fn with_user_count(mut self, with_user_count: bool) -> Self {
         self.0 = self.0.query("with_user_count", with_user_count);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<
+                rda_model::scheduled_event::AnyScheduledEvent,
+                crate::error::HttpError,
+            >,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8581,7 +10768,7 @@ impl<'a> ListGuildScheduledEventUsers<'a> {
         self.0 = self.0.query("with_member", with_member);
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
@@ -8595,6 +10782,42 @@ impl<'a> ListGuildScheduledEventUsers<'a> {
     pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("after", after.get());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<
+                Vec<rda_model::scheduled_event::ScheduledEventUser>,
+                crate::error::HttpError,
+            >,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8641,7 +10864,7 @@ impl<'a> ListGuildScheduledEventExceptionUsers<'a> {
         self.0 = self.0.query("with_member", with_member);
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
@@ -8655,6 +10878,42 @@ impl<'a> ListGuildScheduledEventExceptionUsers<'a> {
     pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("after", after.get());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<
+                Vec<rda_model::scheduled_event::ScheduledEventUser>,
+                crate::error::HttpError,
+            >,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8725,6 +10984,39 @@ impl<'a> InviteResolve<'a> {
         self.0 = self.0.query("target_message_id", target_message_id.get());
         self
     }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::invite::Invite, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
@@ -8762,10 +11054,43 @@ pub struct GetLobbyMessages<'a>(
     crate::request::Request<'a, Vec<rda_model::lobby::LobbyMessage>>,
 );
 impl<'a> GetLobbyMessages<'a> {
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 200.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<Vec<rda_model::lobby::LobbyMessage>, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8814,7 +11139,7 @@ impl<'a> GetSkuSubscriptions<'a> {
         self.0 = self.0.query("after", after.get());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 100.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
@@ -8823,6 +11148,39 @@ impl<'a> GetSkuSubscriptions<'a> {
     pub fn user_id<M>(mut self, user_id: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("user_id", user_id.get());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<Vec<rda_model::monetization::Subscription>, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8869,6 +11227,39 @@ impl<'a> GetSkuSubscription<'a> {
         self.0 = self.0.query("user_id", user_id.get());
         self
     }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::monetization::Subscription, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
@@ -8914,7 +11305,7 @@ impl<'a> ListMyGuilds<'a> {
         self.0 = self.0.query("after", after.get());
         self
     }
-    /// Sets the `limit` query parameter.
+    /// Sets the `limit` query parameter. From 1 to 200.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
         self
@@ -8928,6 +11319,39 @@ impl<'a> ListMyGuilds<'a> {
     pub fn with_counts(mut self, with_counts: bool) -> Self {
         self.0 = self.0.query("with_counts", with_counts);
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<Vec<rda_model::guild::MyGuild>, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -8964,9 +11388,9 @@ impl<'a> std::future::IntoFuture for ListMyGuilds<'a> {
 #[derive(Debug)]
 pub struct ExecuteWebhook<'a>(crate::request::Request<'a, rda_model::message::Message>);
 impl<'a> ExecuteWebhook<'a> {
-    /// Sets the `wait` query parameter.
+    /// Sets the `wait` query parameter. Sent as `true` unless you set it.
     pub fn wait(mut self, wait: bool) -> Self {
-        self.0 = self.0.query("wait", wait);
+        self.0 = self.0.replace_query("wait", wait);
         self
     }
     /// Sets the `thread_id` query parameter.
@@ -8978,6 +11402,52 @@ impl<'a> ExecuteWebhook<'a> {
     pub fn with_components(mut self, with_components: bool) -> Self {
         self.0 = self.0.query("with_components", with_components);
         self
+    }
+    /// Sends `files` with the message (see
+    /// [`Request::files`](crate::request::Request::files)).
+    pub fn files(mut self, files: &[crate::builders::upload::Upload]) -> Self {
+        self.0 = self.0.files(files);
+        self
+    }
+    /// Returns `None` when Discord answers without a body (see
+    /// [`Request::optional`](crate::request::Request::optional)).
+    pub fn optional(
+        self,
+    ) -> crate::request::Request<'a, Option<rda_model::message::Message>> {
+        self.0.optional()
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::message::Message, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -9024,6 +11494,36 @@ impl<'a> ExecuteGithubCompatibleWebhook<'a> {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (Result<(), crate::error::HttpError>, crate::ratelimit::RateLimitStats),
+    > {
+        self.0.send_with_stats()
+    }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
@@ -9062,6 +11562,39 @@ impl<'a> GetOriginalWebhookMessage<'a> {
     pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::message::Message, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -9102,6 +11635,36 @@ impl<'a> DeleteOriginalWebhookMessage<'a> {
     pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (Result<(), crate::error::HttpError>, crate::ratelimit::RateLimitStats),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -9147,6 +11710,45 @@ impl<'a> UpdateOriginalWebhookMessage<'a> {
         self.0 = self.0.query("with_components", with_components);
         self
     }
+    /// Sends `files` with the message (see
+    /// [`Request::files`](crate::request::Request::files)).
+    pub fn files(mut self, files: &[crate::builders::upload::Upload]) -> Self {
+        self.0 = self.0.files(files);
+        self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::message::Message, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
@@ -9189,6 +11791,39 @@ impl<'a> GetWebhookMessage<'a> {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::message::Message, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
@@ -9228,6 +11863,36 @@ impl<'a> DeleteWebhookMessage<'a> {
     pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (Result<(), crate::error::HttpError>, crate::ratelimit::RateLimitStats),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -9272,6 +11937,45 @@ impl<'a> UpdateWebhookMessage<'a> {
     pub fn with_components(mut self, with_components: bool) -> Self {
         self.0 = self.0.query("with_components", with_components);
         self
+    }
+    /// Sends `files` with the message (see
+    /// [`Request::files`](crate::request::Request::files)).
+    pub fn files(mut self, files: &[crate::builders::upload::Upload]) -> Self {
+        self.0 = self.0.files(files);
+        self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<rda_model::message::Message, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
@@ -9319,6 +12023,45 @@ impl<'a> ExecuteSlackCompatibleWebhook<'a> {
     pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
+    }
+    /// Sends `files` with the message (see
+    /// [`Request::files`](crate::request::Request::files)).
+    pub fn files(mut self, files: &[crate::builders::upload::Upload]) -> Self {
+        self.0 = self.0.files(files);
+        self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<crate::client::RawResponse, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
     }
     /// How long to wait for the rate limit (see
     /// [`Request::max_wait`](crate::request::Request::max_wait)).

@@ -49,12 +49,13 @@ pub fn workspace_root() -> PathBuf {
 }
 
 /// Reads `spec.lock` from `dir`, verifies the pinned schema, applies
-/// `schema_fixes.json` and parses the result.
+/// `schema_fixes.json` and `schema_additions.json`, and parses the result.
 ///
 /// # Errors
 ///
 /// Fails when the lock is missing or malformed, the schema does not match its
-/// hash, a fix no longer applies (see [`fixes::apply`]), or the schema cannot be
+/// hash, a fix or an addition no longer applies (see
+/// [`fixes::apply`] and [`fixes::add`]), or the schema cannot be
 /// read.
 pub fn load_spec(dir: &Path) -> Result<(lock::SpecLock, openapi::Spec), String> {
     let text = std::fs::read_to_string(dir.join("spec.lock"))
@@ -66,6 +67,9 @@ pub fn load_spec(dir: &Path) -> Result<(lock::SpecLock, openapi::Spec), String> 
     let fixes = std::fs::read_to_string(dir.join(fixes::FILE))
         .map_err(|e| format!("cannot read {}: {e}", fixes::FILE))?;
     fixes::apply(&mut document, &fixes)?;
+    let additions = std::fs::read_to_string(dir.join(fixes::ADDITIONS))
+        .map_err(|e| format!("cannot read {}: {e}", fixes::ADDITIONS))?;
+    fixes::add(&mut document, &additions)?;
     let spec = openapi::Spec::read_document(&document)?;
     Ok((lock, spec))
 }

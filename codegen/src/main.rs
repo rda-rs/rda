@@ -48,6 +48,7 @@ fn main() -> ExitCode {
 
 fn check() -> Result<(), String> {
     let (lock, spec) = rda_codegen::load_spec(&rda_codegen::package_dir())?;
+    warn(&spec);
     println!(
         "schema ok: commit {} ({} operations, {} schemas, {} warnings)",
         lock.commit,
@@ -56,6 +57,13 @@ fn check() -> Result<(), String> {
         spec.warnings.len()
     );
     Ok(())
+}
+
+/// Prints what the schema reader could not make sense of.
+fn warn(spec: &rda_codegen::openapi::Spec) {
+    for warning in &spec.warnings {
+        eprintln!("warning: {warning}");
+    }
 }
 
 fn report() -> Result<(), String> {
@@ -67,6 +75,7 @@ fn report() -> Result<(), String> {
 fn generate(check_only: bool) -> Result<(), String> {
     let dir = rda_codegen::package_dir();
     let (lock, mut spec) = rda_codegen::load_spec(&dir)?;
+    warn(&spec);
     let mut overrides = rda_codegen::overrides::Overrides::load(&dir)?;
     overrides.load_lock(&dir)?;
     overrides.deprecations = rda_codegen::deprecations::Deprecations::load(&dir)?;

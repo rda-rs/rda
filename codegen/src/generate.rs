@@ -342,6 +342,7 @@ pub fn generate(
              //! public domain modules.\n\n{mod_lines}"
         ),
     );
+    overrides.check_raw()?;
     Ok(files)
 }
 
@@ -568,14 +569,6 @@ fn check_entries(
             ));
         }
     }
-    for entry in &overrides.extra_field {
-        if !locations.contains_key(&entry.schema) {
-            return Err(format!(
-                "[extra_field] `{}` is not a generated schema",
-                entry.schema
-            ));
-        }
-    }
     for entry in &overrides.nullable {
         let found = entry.split_once('.').is_some_and(|(schema, field)| {
             matches!(spec.schemas.get(schema), Some(Schema::Object { properties, .. })
@@ -787,6 +780,7 @@ fn struct_def(
                     None => ty,
                 },
             };
+            overrides.note_raw(&ty, spec_name, json);
             let zero_is_none = overrides
                 .zero_is_none
                 .contains(&format!("{spec_name}.{json}"));

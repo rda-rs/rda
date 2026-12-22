@@ -63,6 +63,30 @@ pub struct Overrides {
     /// set, so a missing field in a tolerant schema falls back to it.
     #[serde(default)]
     pub flags_type: BTreeMap<String, String>,
+    /// Fields and responses that are raw JSON on purpose, with the reason:
+    /// `Schema.field` (an operation ID for inline bodies) or, for a response
+    /// without a generated type, the operation ID. Anything else the
+    /// generator has no type for fails generation, so a schema update
+    /// cannot turn a typed field into raw JSON unnoticed.
+    #[serde(default)]
+    pub raw_json: BTreeMap<String, String>,
+    /// The raw JSON items this run met.
+    #[serde(skip)]
+    raw_seen: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// Raw JSON request fields that get a second setter, `with_<field>`,
+    /// taking typed values: `ids:Marker` for a list of IDs, `text` for a
+    /// string. The first setter was published taking raw JSON.
+    #[serde(default)]
+    pub typed_setter: BTreeMap<String, String>,
+    /// Values sent for a query parameter that was not set, by
+    /// `operation_id.parameter`, where Discord's own default does not fit
+    /// the method's return type.
+    #[serde(default)]
+    pub query_default: BTreeMap<String, String>,
+    /// What each operation does, by operation ID: the docs of the
+    /// generated methods, read from `endpoint_docs.toml`.
+    #[serde(skip)]
+    pub endpoint_doc: BTreeMap<String, String>,
     /// Discord's deprecation schedule, read from `deprecations.toml` (not
     /// from `overrides.toml`).
     #[serde(skip)]
@@ -292,6 +316,17 @@ struct RequestDocs {
     field_doc: BTreeMap<String, String>,
 }
 
+/// The file of endpoint docs, next to `overrides.toml`.
+pub const ENDPOINT_DOCS: &str = "endpoint_docs.toml";
+
+/// The contents of `endpoint_docs.toml`: what each operation does.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EndpointDocs {
+    #[serde(default)]
+    endpoint: BTreeMap<String, String>,
+}
+
 /// The path of the names lock, relative to the workspace.
 pub const NAMES_LOCK: &str = "codegen/names.lock";
 
@@ -310,6 +345,46 @@ impl Overrides {
         self.custom_type
             .get(&format!("{owner}.{json}"))
             .or_else(|| self.custom_type.get(json))
+    }
+
+    /// Notes field `json` of `owner` if its type holds raw JSON.
+    pub fn note_raw(&self, ty: &crate::types::RustType, owner: &str, json: &str) {
+        if ty.holds_raw() {
+            self.note_raw_item(format!("{owner}.{json}"));
+        }
+    }
+
+    /// Notes that `item` is raw JSON; [`check_raw`](Self::check_raw) looks
+    /// at all of them.
+    pub fn note_raw_item(&self, item: String) {
+        self.raw_seen.borrow_mut().insert(item);
+    }
+
+    /// Compares the raw JSON items this run met with
+    /// [`raw_json`](Self::raw_json).
+    ///
+    /// # Errors
+    ///
+    /// Names every item that is raw but not listed, and every listed one
+    /// that is typed or gone.
+    pub fn check_raw(&self) -> Result<(), String> {
+        let seen = self.raw_seen.borrow();
+        let mut problems: Vec<String> = seen
+            .iter()
+            .filter(|item| !self.raw_json.contains_key(*item))
+            .map(|item| format!("`{item}` has no type and would be raw JSON: give it one, or list it in [raw_json] of overrides.toml with the reason"))
+            .collect();
+        problems.extend(
+            self.raw_json
+                .keys()
+                .filter(|item| !seen.contains(*item))
+                .map(|item| format!("[raw_json] `{item}` is typed now, or gone: remove it")),
+        );
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems.join("\n"))
+        }
     }
 
     /// The hand-written bit set type of field `json` of schema `owner`, as
@@ -367,6 +442,12 @@ impl Overrides {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
         }
+        let path = dir.join(ENDPOINT_DOCS);
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let docs: EndpointDocs =
+            toml::from_str(&text).map_err(|e| format!("{ENDPOINT_DOCS}: {e}"))?;
+        overrides.endpoint_doc = docs.endpoint;
         Ok(overrides)
     }
 

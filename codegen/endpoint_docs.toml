@@ -1,0 +1,984 @@
+# What each operation does, by operation ID: the docs of the generated methods.
+# Every generated method needs an entry. Written for RDA, not copied from
+# Discord's documentation; the facts come from the resource pages of
+# discord-api-docs (developers/resources, developers/interactions,
+# developers/events/gateway.mdx) and, for the operations those pages leave out,
+# from the names and descriptions in the pinned schema.
+
+[endpoint]
+get_my_application = """
+The bot's own application."""
+update_my_application = """
+Edits the bot's own application; only the fields you set change.
+
+Returns the updated application."""
+get_application = """
+The application with this ID; a bot token reads its own."""
+update_application = """
+Edits the application with this ID, which must be the bot's own; only the
+fields you set change.
+
+Returns the updated application."""
+applications_get_activity_instance = """
+One running instance of the application's activity: who takes part and
+where.
+
+Fails with a 404 when it does not exist, which tells a made-up instance ID
+from a real one."""
+list_application_commands = """
+The application's global commands.
+
+Translations of names and descriptions are left out unless asked for."""
+bulk_set_application_commands = """
+Replaces all global commands of every type with this list and returns them:
+a command missing from the list is deleted.
+
+Commands that did not exist before count toward the daily limit for creating
+commands."""
+create_application_command = """
+Creates a global command and returns it.
+
+A command of the same type and name is replaced."""
+get_application_command = """
+One global command."""
+delete_application_command = """
+Deletes a global command."""
+update_application_command = """
+Edits a global command and returns it.
+
+Only the fields you set change, but each of them is replaced as a whole: a
+new option list drops the old options."""
+list_application_emojis = """
+The emojis the application owns, which it can use in every server, each with
+the user who uploaded it."""
+create_application_emoji = """
+Uploads an emoji for the application (at most 256 KiB) and returns it."""
+get_application_emoji = """
+One of the application's emojis, with the user who uploaded it."""
+delete_application_emoji = """
+Deletes one of the application's emojis."""
+update_application_emoji = """
+Renames one of the application's emojis and returns it."""
+get_entitlements = """
+The application's entitlements, active and expired ones, filtered with the
+query parameters.
+
+Read page by page with `before` and `after`."""
+create_entitlement = """
+Creates a test entitlement: Discord then treats the server or user as if it
+had bought the SKU.
+
+It has no start, end or subscription, and lasts until it is deleted with
+[`delete_entitlement`](Self::delete_entitlement)."""
+get_entitlement = """
+One entitlement."""
+delete_entitlement = """
+Deletes a test entitlement.
+
+Real purchases cannot be deleted."""
+consume_entitlement = """
+Marks the entitlement of a consumable one-time purchase as used, after which
+the user can buy the item again.
+
+Give the user what they bought first."""
+list_guild_application_commands = """
+The application's commands in one server, without the global ones.
+
+Translations of names and descriptions are left out unless asked for."""
+bulk_set_guild_application_commands = """
+Replaces all of the application's commands in this server, of every type,
+with this list and returns them: a command missing from the list is deleted.
+
+Global commands stay."""
+create_guild_application_command = """
+Creates a command in one server, where it can be used at once, and returns
+it.
+
+A command of the same type and name there is replaced."""
+list_guild_application_command_permissions = """
+Who may use the application's commands in this server, for every command
+that has such rules."""
+get_guild_application_command = """
+One of the application's commands in this server."""
+delete_guild_application_command = """
+Deletes one of the application's commands in this server."""
+update_guild_application_command = """
+Edits one of the application's commands in this server and returns it.
+
+Only the fields you set change, but each of them is replaced as a whole: a
+new option list drops the old options."""
+get_guild_application_command_permissions = """
+Who may use one command in this server.
+
+Fails with a 404 when the command has no such rules."""
+set_guild_application_command_permissions = """
+Replaces the rules of who may use one command in this server (at most 100)
+and returns them.
+
+Discord only accepts it with the bearer token of a user who may manage the
+server and its roles, with the `applications.commands.permissions.update`
+scope: a bot token is refused."""
+get_application_role_connections_metadata = """
+The conditions the application offers for linked roles."""
+get_channel = """
+One channel or thread.
+
+A thread comes with the bot's own thread member when the bot joined it."""
+delete_channel = """
+Deletes a channel or thread, which cannot be undone, or closes a direct
+message.
+
+Needs `MANAGE_CHANNELS`, or `MANAGE_THREADS` for a thread. The channels of a
+deleted category stay and lose their category. Returns the channel."""
+update_channel = """
+Edits a channel or thread and returns it; only the fields you set change.
+
+Needs `MANAGE_CHANNELS`; a thread needs `MANAGE_THREADS`, apart from what
+its creator may change."""
+follow_channel = """
+Makes the messages published in an announcement channel appear in another
+channel, through a webhook created there.
+
+Needs `MANAGE_WEBHOOKS` in the target channel."""
+list_channel_invites = """
+The invites that lead to a server channel, with how often each was used.
+
+Needs `MANAGE_CHANNELS`."""
+create_channel_invite = """
+Creates an invite to a server channel and returns it.
+
+Needs `CREATE_INSTANT_INVITE`."""
+list_messages = """
+Messages of a channel, newest first.
+
+In a server this needs `VIEW_CHANNEL`, and also `CONNECT` in a voice
+channel; without `READ_MESSAGE_HISTORY` the list is empty."""
+create_message = """
+Sends a message to a channel and returns it.
+
+Needs `VIEW_CHANNEL` and `SEND_MESSAGES` (`SEND_MESSAGES_IN_THREADS` in a
+thread). It must have content, embeds, stickers, components, files or a
+poll. Attach files with [`files`](crate::request::Request::files)."""
+bulk_delete_messages = """
+Deletes 2 to 100 messages of a server channel at once.
+
+Needs `MANAGE_MESSAGES`. Fails as a whole if one of them is older than two
+weeks or listed twice."""
+list_pins = """
+The pinned messages of a channel, page by page.
+
+Needs `VIEW_CHANNEL`; without `READ_MESSAGE_HISTORY` the list is empty."""
+create_pin = """
+Pins a message.
+
+Needs `PIN_MESSAGES`."""
+delete_pin = """
+Unpins a message.
+
+Needs `PIN_MESSAGES`."""
+get_message = """
+One message.
+
+In a server this needs `VIEW_CHANNEL` and `READ_MESSAGE_HISTORY`, and also
+`CONNECT` in a voice channel."""
+delete_message = """
+Deletes a message.
+
+One of another user needs `MANAGE_MESSAGES`."""
+update_message = """
+Edits a message and returns it.
+
+Only its author can change what it says; others can only change its flags,
+with `MANAGE_MESSAGES`. Flags are replaced as a whole, so include those that
+should stay."""
+crosspost_message = """
+Publishes a message of an announcement channel to the channels that follow
+it, and returns it.
+
+Needs `SEND_MESSAGES`, and `MANAGE_MESSAGES` for a message of another user."""
+delete_all_message_reactions = """
+Removes every reaction from a message.
+
+Needs `MANAGE_MESSAGES`."""
+list_message_reactions_by_emoji = """
+The users who reacted with one emoji: the emoji itself, or `name:id` for a
+custom one."""
+delete_all_message_reactions_by_emoji = """
+Removes every reaction with one emoji (the emoji itself, or `name:id` for a
+custom one).
+
+Needs `MANAGE_MESSAGES`."""
+add_my_message_reaction = """
+Reacts to a message with an emoji: the emoji itself, or `name:id` for a
+custom one.
+
+Needs `READ_MESSAGE_HISTORY`, and `ADD_REACTIONS` when nobody has reacted
+with it yet."""
+delete_my_message_reaction = """
+Removes the bot's own reaction with this emoji (the emoji itself, or
+`name:id` for a custom one)."""
+delete_user_message_reaction = """
+Removes another user's reaction with this emoji (the emoji itself, or
+`name:id` for a custom one).
+
+Needs `MANAGE_MESSAGES`."""
+create_thread_from_message = """
+Starts a public thread on a message and returns it; in an announcement
+channel, an announcement thread.
+
+Not possible in forum and media channels. The thread gets the ID of the
+message, so a message can have only one."""
+get_channel_member_permissions = """
+What a member may do in a channel, from their roles and the channel's
+overwrites; a thread uses those of its parent.
+
+Needs `VIEW_CHANNEL`, and `CONNECT` for voice and stage channels."""
+get_channel_role_permissions = """
+What a role together with `@everyone` allows in a channel, including the
+overwrites of both; a thread uses those of its parent.
+
+Needs `VIEW_CHANNEL`, and `CONNECT` for voice and stage channels."""
+set_channel_permission_overwrite = """
+Sets what a role or member may do in a server channel, replacing the
+overwrite they had.
+
+Needs `MANAGE_ROLES`, and only permissions the bot has itself can be allowed
+or denied."""
+delete_channel_permission_overwrite = """
+Removes the overwrite of a role or member from a server channel.
+
+Needs `MANAGE_ROLES`."""
+deprecated_list_pins = """
+The first 50 pinned messages of a channel.
+
+Discord has replaced this endpoint: use [`list_pins`](Self::list_pins)."""
+deprecated_create_pin = """
+Pins a message.
+
+Discord has replaced this endpoint: use [`create_pin`](Self::create_pin)."""
+deprecated_delete_pin = """
+Unpins a message.
+
+Discord has replaced this endpoint: use [`delete_pin`](Self::delete_pin)."""
+get_answer_voters = """
+The users who voted for one answer of a poll."""
+poll_expire = """
+Ends a poll now and returns its message.
+
+Only polls the bot sent itself."""
+add_group_dm_user = """
+Adds a user to a group DM, with an access token of theirs that has the
+`gdm.join` scope."""
+delete_group_dm_user = """
+Removes a user from a group DM."""
+send_soundboard_sound = """
+Plays a soundboard sound in the voice channel the bot is connected to.
+
+Needs `SPEAK` and `USE_SOUNDBOARD`, and `USE_EXTERNAL_SOUNDS` for a sound of
+another server; the bot must not be muted, deafened or suppressed."""
+list_thread_members = """
+The members of a thread.
+
+All of them come at once unless `with_member` is set, which adds each one's
+server member and splits the list into pages. Needs the `GUILD_MEMBERS`
+intent."""
+join_thread = """
+Joins a thread, which must not be archived."""
+leave_thread = """
+Leaves a thread, which must not be archived."""
+get_thread_member = """
+One member of a thread; fails with a 404 when the user is not in it."""
+add_thread_member = """
+Adds a user to a thread, which must not be archived.
+
+The bot must be able to send messages there. Does nothing for someone who is
+in it already."""
+delete_thread_member = """
+Removes a user from a thread, which must not be archived.
+
+Needs `MANAGE_THREADS`, or to have created the thread if it is private."""
+create_thread = """
+Starts a thread without a message, or a post with its first message in a
+forum or media channel, and returns it.
+
+The body's variant decides which. Attach files to a post with
+[`post_files`](crate::request::Request::post_files)."""
+list_private_archived_threads = """
+The archived private threads of a channel, last archived first.
+
+Needs `READ_MESSAGE_HISTORY` and `MANAGE_THREADS`."""
+list_public_archived_threads = """
+The archived public threads (or announcement threads) of a channel, last
+archived first.
+
+Needs `READ_MESSAGE_HISTORY`."""
+thread_search = """
+Searches the threads of a channel, such as the posts of a forum.
+
+Discord does not document this endpoint. While Discord still builds its
+index the request fails; see
+[`HttpError::search_index_not_ready`](crate::error::HttpError::search_index_not_ready)."""
+trigger_typing_indicator = """
+Shows the bot as typing in a channel, for 10 seconds or until it sends a
+message.
+
+For work that takes a few seconds; for a command, defer the reply instead."""
+list_my_private_archived_threads = """
+The archived private threads of a channel that the bot has joined, newest
+thread first.
+
+Needs `READ_MESSAGE_HISTORY`."""
+update_voice_channel_status = """
+Sets the status text of a voice channel.
+
+Needs `SET_VOICE_CHANNEL_STATUS`, and `MANAGE_CHANNELS` when the bot is not
+connected to it."""
+list_channel_webhooks = """
+The webhooks of a channel.
+
+Needs `MANAGE_WEBHOOKS`."""
+create_webhook = """
+Creates a webhook in a channel and returns it with its token.
+
+Needs `MANAGE_WEBHOOKS`. Discord refuses names that contain `clyde` or
+`discord`."""
+get_gateway = """
+The WebSocket URL of the gateway.
+
+A client keeps it and only asks again when it can no longer connect."""
+get_bot_gateway = """
+The WebSocket URL of the gateway with the number of shards Discord
+recommends and how many sessions the bot may still start today.
+
+The numbers change, so do not keep them for long."""
+get_guild_template = """
+The server template with this code."""
+get_guild = """
+One server the bot is in, without its channels, threads and members.
+
+`with_counts` adds the approximate numbers of members and of members online."""
+update_guild = """
+Edits a server and returns it; only the fields you set change.
+
+Needs `MANAGE_GUILD`, and `ADMINISTRATOR` to turn the community features on
+or off."""
+list_guild_audit_log_entries = """
+The server's audit log, with the users, webhooks and other objects its
+entries mention.
+
+Newest first, or oldest first with `after`. Needs `VIEW_AUDIT_LOG`. Discord
+keeps entries for 45 days."""
+list_auto_moderation_rules = """
+The server's AutoMod rules.
+
+Needs `MANAGE_GUILD`."""
+create_auto_moderation_rule = """
+Creates an AutoMod rule and returns it.
+
+Needs `MANAGE_GUILD`."""
+get_auto_moderation_rule = """
+One AutoMod rule.
+
+Needs `MANAGE_GUILD`."""
+delete_auto_moderation_rule = """
+Deletes an AutoMod rule.
+
+Needs `MANAGE_GUILD`."""
+update_auto_moderation_rule = """
+Edits an AutoMod rule and returns it; only the fields you set change.
+
+Needs `MANAGE_GUILD`."""
+list_guild_bans = """
+The server's bans, by user ID and page by page.
+
+Needs `BAN_MEMBERS` or `VIEW_AUDIT_LOG`."""
+get_guild_ban = """
+The ban of one user; fails with a 404 when the user is not banned.
+
+Needs `BAN_MEMBERS` or `VIEW_AUDIT_LOG`."""
+ban_user_from_guild = """
+Bans a user, also one who is not in the server, and can delete their
+messages of up to the last seven days.
+
+Needs `BAN_MEMBERS`."""
+unban_user_from_guild = """
+Lifts a user's ban.
+
+Needs `BAN_MEMBERS`."""
+bulk_ban_users_from_guild = """
+Bans up to 200 users at once and says for whom it worked.
+
+Needs `BAN_MEMBERS` and `MANAGE_GUILD`. Fails when nobody could be banned."""
+list_guild_channels = """
+The server's channels, without threads.
+
+Those the bot may not view are left out."""
+create_guild_channel = """
+Creates a channel or category and returns it.
+
+Needs `MANAGE_CHANNELS`, and only permissions the bot has itself can be
+allowed or denied in its overwrites."""
+list_guild_emojis = """
+The server's emojis.
+
+Who uploaded each is included when the bot has `CREATE_GUILD_EXPRESSIONS` or
+`MANAGE_GUILD_EXPRESSIONS`."""
+create_guild_emoji = """
+Uploads an emoji (at most 256 KiB) and returns it.
+
+Needs `CREATE_GUILD_EXPRESSIONS`."""
+get_guild_emoji = """
+One of the server's emojis."""
+delete_guild_emoji = """
+Deletes an emoji.
+
+Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+one the bot uploaded."""
+update_guild_emoji = """
+Edits an emoji's name or the roles that may use it, and returns it.
+
+Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+one the bot uploaded."""
+update_guild_incident_actions = """
+Pauses invites or direct messages between members, for at most 24 hours, or
+ends the pause.
+
+Needs `MANAGE_GUILD`."""
+list_guild_integrations = """
+The server's integrations, at most 50; Discord offers no way to read more.
+
+Needs `MANAGE_GUILD`."""
+delete_guild_integration = """
+Removes an integration with its webhooks, and kicks its bot.
+
+Needs `MANAGE_GUILD`."""
+list_guild_invites = """
+The server's invites.
+
+Needs `MANAGE_GUILD`, or `VIEW_AUDIT_LOG`, which leaves out how often each
+was used."""
+list_guild_members = """
+The server's members by user ID, page by page.
+
+Needs the `GUILD_MEMBERS` intent to be turned on for the application."""
+update_my_guild_member = """
+Edits the bot's own member in a server, such as its nickname, avatar or
+banner there, and returns it."""
+search_guild_members = """
+The members whose username or nickname starts with `query`."""
+get_guild_member = """
+One member; fails with a 404 when the user is not in the server."""
+add_guild_member = """
+Adds a user to a server the bot is in, with an access token of theirs that
+has the `guilds.join` scope.
+
+Needs `CREATE_INSTANT_INVITE`. Returns the new member; for a user who is in
+the server already, Discord answers without one."""
+delete_guild_member = """
+Kicks a member.
+
+Needs `KICK_MEMBERS`."""
+update_guild_member = """
+Edits a member (nickname, roles, timeout, voice) and returns them; only the
+fields you set change, and each needs its own permission, such as
+`MANAGE_NICKNAMES` or `MODERATE_MEMBERS`."""
+add_guild_member_role = """
+Gives a member a role.
+
+Needs `MANAGE_ROLES` and a role below the bot's highest one."""
+delete_guild_member_role = """
+Takes a role from a member.
+
+Needs `MANAGE_ROLES` and a role below the bot's highest one."""
+guild_search = """
+Searches the server's messages, which come without their reactions.
+
+Needs `READ_MESSAGE_HISTORY`, and the `MESSAGE_CONTENT` intent decides what
+it may find. While Discord still builds its index the request fails; see
+[`HttpError::search_index_not_ready`](crate::error::HttpError::search_index_not_ready)."""
+get_guild_new_member_welcome = """
+The welcome message and the first steps new members see in the server guide.
+
+Discord does not document this endpoint."""
+get_guilds_onboarding = """
+The questions and default channels new members get."""
+put_guilds_onboarding = """
+Replaces the server's onboarding and returns it.
+
+Needs `MANAGE_GUILD` and `MANAGE_ROLES`. To turn it on, at least 7 channels
+must be shown by default, and `@everyone` must be able to write in 5 of
+them."""
+get_guild_member_permissions = """
+What a member may do in the server, from their roles and `@everyone`,
+without channel overwrites."""
+get_guild_role_permissions = """
+What a role together with `@everyone` allows in the server, without channel
+overwrites."""
+get_guild_preview = """
+A short public description of a server: its name, icon, emojis and
+approximate member counts.
+
+For a server the bot is not in, it must be discoverable."""
+preview_prune_guild = """
+How many members a prune would remove.
+
+Members with roles do not count unless you name those roles. Needs
+`MANAGE_GUILD` and `KICK_MEMBERS`, or `ADMINISTRATOR` in servers that ask
+for it."""
+prune_guild = """
+Kicks the members who have not been active for some days, which cannot be
+undone.
+
+Members with roles stay unless you name those roles. Needs `MANAGE_GUILD`
+and `KICK_MEMBERS`, or `ADMINISTRATOR` in servers that ask for it. For a
+large server, do not ask for the number removed, or the request may time
+out."""
+list_guild_voice_regions = """
+The voice regions a server can use."""
+get_guild_join_requests = """
+The requests to join a server that asks new members to apply.
+
+Discord does not document this endpoint."""
+action_guild_join_request = """
+Approves or refuses a request to join the server.
+
+Discord does not document this endpoint."""
+list_guild_roles = """
+The server's roles, `@everyone` included."""
+create_guild_role = """
+Creates a role and returns it.
+
+Needs `MANAGE_ROLES`, and the role can only have permissions the bot has
+itself."""
+guild_role_member_counts = """
+How many members each role has, as a JSON object of role ID to count,
+without `@everyone`.
+
+Read it with [`RawResponse::model`](crate::client::RawResponse::model) or
+[`RawResponse::bytes`](crate::client::RawResponse::bytes)."""
+get_guild_role = """
+One role."""
+delete_guild_role = """
+Deletes a role, which cannot be undone.
+
+Needs `MANAGE_ROLES` and a role below the bot's highest one."""
+update_guild_role = """
+Edits a role and returns it; only the fields you set change.
+
+Needs `MANAGE_ROLES` and a role below the bot's highest one."""
+list_guild_scheduled_events = """
+The server's scheduled events.
+
+`with_user_count` adds how many users are interested in each."""
+create_guild_scheduled_event = """
+Creates a scheduled event and returns it.
+
+A server can have at most 100 that are planned or running."""
+get_guild_scheduled_event = """
+One scheduled event."""
+delete_guild_scheduled_event = """
+Deletes a scheduled event."""
+update_guild_scheduled_event = """
+Edits a scheduled event and returns it; only the fields you set change.
+
+Start, end or cancel it by setting its status."""
+create_guild_scheduled_event_exception = """
+Changes or cancels one date of a repeating event.
+
+Discord does not document this endpoint."""
+delete_guild_scheduled_event_exception = """
+Undoes the change to one date of a repeating event.
+
+Discord does not document this endpoint."""
+update_guild_scheduled_event_exception = """
+Edits the change to one date of a repeating event.
+
+Discord does not document this endpoint."""
+list_guild_scheduled_event_users = """
+The users interested in a scheduled event, page by page.
+
+`with_member` adds the server member of each."""
+count_guild_scheduled_event_users = """
+How many users are interested in a scheduled event, for each date of a
+repeating one.
+
+Discord does not document this endpoint."""
+list_guild_scheduled_event_exception_users = """
+The users interested in one changed date of a repeating event.
+
+Discord does not document this endpoint."""
+list_guild_soundboard_sounds = """
+The server's soundboard sounds.
+
+Who uploaded each is included when the bot has `CREATE_GUILD_EXPRESSIONS` or
+`MANAGE_GUILD_EXPRESSIONS`."""
+create_guild_soundboard_sound = """
+Uploads a soundboard sound (at most 512 KB and 5.2 seconds) and returns it.
+
+Needs `CREATE_GUILD_EXPRESSIONS`."""
+get_guild_soundboard_sound = """
+One of the server's soundboard sounds."""
+delete_guild_soundboard_sound = """
+Deletes a soundboard sound.
+
+Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+one the bot uploaded."""
+update_guild_soundboard_sound = """
+Edits a soundboard sound and returns it; only the fields you set change.
+
+Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+one the bot uploaded."""
+list_guild_stickers = """
+The server's stickers.
+
+Who uploaded each is included when the bot has `CREATE_GUILD_EXPRESSIONS` or
+`MANAGE_GUILD_EXPRESSIONS`."""
+get_guild_sticker = """
+One of the server's stickers."""
+delete_guild_sticker = """
+Deletes a sticker.
+
+Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+one the bot uploaded."""
+update_guild_sticker = """
+Edits a sticker's name, description or related emoji and returns it.
+
+Needs `MANAGE_GUILD_EXPRESSIONS`; `CREATE_GUILD_EXPRESSIONS` is enough for
+one the bot uploaded."""
+list_guild_templates = """
+The templates made from a server.
+
+Needs `MANAGE_GUILD`."""
+create_guild_template = """
+Makes a template from the server as it is now and returns it.
+
+Needs `MANAGE_GUILD`."""
+sync_guild_template = """
+Updates a template to the server as it is now and returns it.
+
+Needs `MANAGE_GUILD`."""
+delete_guild_template = """
+Deletes a template and returns it.
+
+Needs `MANAGE_GUILD`."""
+update_guild_template = """
+Edits the name or description of a template and returns it.
+
+Needs `MANAGE_GUILD`."""
+get_active_guild_threads = """
+All threads of the server that are not archived, public and private, newest
+first, with the bot's own membership of those it joined."""
+get_guild_vanity_url = """
+The server's custom invite link and how often it was used; the code is
+`None` when the server has none.
+
+Needs `MANAGE_GUILD`. The code alone is also part of the server itself."""
+get_self_voice_state = """
+The bot's own voice state in a server."""
+update_self_voice_state = """
+Changes the bot's own voice state on a stage: speak, go back to the
+audience, or ask to speak.
+
+The bot must be in that stage channel."""
+get_voice_state = """
+A user's voice state in a server.
+
+When they are in a voice channel, the bot must be able to connect to it."""
+update_voice_state = """
+Lets a user in a stage channel speak, or moves them back to the audience.
+
+Needs `MUTE_MEMBERS`, and the user must be in that stage channel."""
+get_guild_webhooks = """
+All webhooks of the server.
+
+Needs `MANAGE_WEBHOOKS`."""
+get_guild_welcome_screen = """
+The welcome screen of a server.
+
+Needs `MANAGE_GUILD` while it is turned off."""
+update_guild_welcome_screen = """
+Edits the welcome screen and returns it; only the fields you set change.
+
+Needs `MANAGE_GUILD`."""
+get_guild_widget_settings = """
+Whether the server's widget is on, and where its invite leads.
+
+Needs `MANAGE_GUILD`."""
+update_guild_widget_settings = """
+Edits the widget settings and returns them.
+
+Needs `MANAGE_GUILD`."""
+get_guild_widget = """
+The public widget of a server: who is online, its voice channels and an
+invite.
+
+Fails when the widget is turned off."""
+get_guild_widget_png = """
+The server's widget as a PNG image.
+
+Read it with [`RawResponse::bytes`](crate::client::RawResponse::bytes)."""
+invite_resolve = """
+The invite with this code, without the rest of its link."""
+invite_revoke = """
+Deletes an invite and returns it.
+
+Needs `MANAGE_CHANNELS` in its channel, or `MANAGE_GUILD`."""
+get_invite_target_users = """
+The users who may accept an invite, as a CSV file with the header `user_id`
+and one ID in each line.
+
+For the invite's creator, or with `MANAGE_GUILD` or `VIEW_AUDIT_LOG`."""
+bulk_add_invite_target_users = """
+Lets more users accept an invite that is limited to some.
+
+For the invite's creator, or with `MANAGE_GUILD`."""
+bulk_remove_invite_target_users = """
+Takes users off the list of those who may accept an invite.
+
+For the invite's creator, or with `MANAGE_GUILD`."""
+get_invite_target_users_job_status = """
+How far Discord is with reading the CSV file of an invite's users, which it
+does after the request that sent it.
+
+For the invite's creator, or with `MANAGE_GUILD` or `VIEW_AUDIT_LOG`."""
+add_invite_target_user = """
+Lets one more user accept an invite that is limited to some.
+
+For the invite's creator, or with `MANAGE_GUILD`."""
+remove_invite_target_user = """
+Takes one user off the list of those who may accept an invite.
+
+For the invite's creator, or with `MANAGE_GUILD`."""
+create_or_join_lobby = """
+Joins the lobby with this secret, or creates it, and returns it.
+
+Discord documents it for a user's bearer token with the `sdk.social_layer`
+scope."""
+create_lobby = """
+Creates a lobby, with members if you name some, and returns it.
+
+Clients of the Social SDK cannot join or leave a lobby made this way
+themselves."""
+get_lobby = """
+One lobby with its members."""
+delete_lobby = """
+Deletes a lobby.
+
+Works for one that is gone already."""
+edit_lobby = """
+Edits a lobby and returns it; only the fields you set change, and a member
+list replaces the old one."""
+edit_lobby_channel_link = """
+Links a server channel to a lobby, or removes the link with an empty body,
+and returns the lobby.
+
+Discord documents it for the bearer token of a member with the
+`CanLinkLobby` flag."""
+leave_lobby = """
+Leaves a lobby.
+
+Discord documents it for a user's bearer token. Works for someone who is not
+in it, but not for a lobby that does not exist."""
+create_linked_lobby_guild_invite_for_self = """
+Creates an invite to the channel linked to a lobby, for the calling user
+only, once and for one hour.
+
+Discord documents it for a user's bearer token with the `sdk.social_layer`
+scope."""
+bulk_update_lobby_members = """
+Adds, edits or removes up to 25 members of a lobby at once.
+
+Returns those added or edited."""
+add_lobby_member = """
+Adds a user to a lobby, or edits them when they are in it, and returns the
+member."""
+delete_lobby_member = """
+Removes a user from a lobby.
+
+Works for someone who is not in it, but not for a lobby that does not exist."""
+create_linked_lobby_guild_invite_for_user = """
+Creates an invite to the channel linked to a lobby, for this user only, once
+and for one hour."""
+get_lobby_messages = """
+The latest messages of a lobby.
+
+Discord documents it for the bearer token of a member with the
+`sdk.social_layer` scope."""
+create_lobby_message = """
+Sends a message to a lobby, and to the channel linked to it, and returns it.
+
+Discord documents it for the bearer token of a member with the
+`sdk.social_layer` scope."""
+update_lobby_message_external_moderation_metadata = """
+Attaches what your own moderation decided to a message of a lobby.
+
+Game clients that use the Social SDK receive it as an update of the message."""
+get_my_oauth2_authorization = """
+What an access token may do: its application, scopes, expiry and user.
+
+Discord documents it for a bearer token."""
+get_my_oauth2_application = """
+The bot's own application, with its owner."""
+get_public_keys = """
+The public keys that verify the OpenID Connect ID tokens Discord signs.
+
+Discord does not document this endpoint in its API reference."""
+get_openid_connect_userinfo = """
+The OpenID Connect profile of the user an access token belongs to.
+
+It is meant for a bearer token with the `openid` scope; Discord does not
+document this endpoint in its API reference."""
+update_user_message_external_moderation_metadata = """
+Attaches what your own moderation decided to a direct message between two
+users, for games that use the Social SDK."""
+partner_sdk_unmerge_provisional_account = """
+Separates a provisional account of the Social SDK from the Discord account
+it was merged with, using the client's credentials."""
+bot_partner_sdk_unmerge_provisional_account = """
+Separates a provisional account of the Social SDK from the Discord account
+it was merged with, using the bot token."""
+partner_sdk_token = """
+Exchanges the token of an external identity provider for the access token of
+a provisional account of the Social SDK, using the client's credentials."""
+bot_partner_sdk_token = """
+Gets the access token of a provisional account of the Social SDK for a user
+of yours, using the bot token."""
+get_sku_subscriptions = """
+The subscriptions that contain a SKU, page by page.
+
+With a bot token, `user_id` is required."""
+get_sku_subscription = """
+One subscription that contains a SKU."""
+get_soundboard_default_sounds = """
+The soundboard sounds everyone can use."""
+create_stage_instance = """
+Starts a stage in a stage channel and returns it.
+
+The bot must be a moderator of the channel: `MANAGE_CHANNELS`,
+`MUTE_MEMBERS` and `MOVE_MEMBERS`."""
+get_stage_instance = """
+The running stage of a stage channel; fails with a 404 when none runs."""
+delete_stage_instance = """
+Ends the stage of a stage channel.
+
+The bot must be a moderator of the channel."""
+update_stage_instance = """
+Edits the running stage of a stage channel and returns it.
+
+The bot must be a moderator of the channel."""
+list_sticker_packs = """
+The sticker packs Discord offers to everyone."""
+get_sticker_pack = """
+One of Discord's sticker packs."""
+get_sticker = """
+One sticker, of a server or of a pack."""
+get_my_user = """
+The bot's own user."""
+update_my_user = """
+Edits the bot's own user (username, avatar, banner) and returns it.
+
+Changing the username often is limited strictly."""
+create_dm = """
+Opens the direct message channel with a user, or returns the one that
+exists.
+
+Open it when there is something to say: Discord may block bots that open
+many at once."""
+list_my_connections = """
+The external accounts a user has linked.
+
+It needs a bearer token with the `connections` scope."""
+list_my_guilds = """
+The servers the bot is in, by ID and page by page (at most 200 each), with
+the bot's permissions in them."""
+leave_guild = """
+Makes the bot leave a server."""
+get_user = """
+One user, by ID."""
+list_voice_regions = """
+The voice regions that a voice or stage channel can be set to."""
+get_webhook = """
+One webhook.
+
+Needs `MANAGE_WEBHOOKS` unless the application made it."""
+delete_webhook = """
+Deletes a webhook, which cannot be undone.
+
+Needs `MANAGE_WEBHOOKS`."""
+update_webhook = """
+Edits a webhook's name, avatar or channel and returns it.
+
+Needs `MANAGE_WEBHOOKS`."""
+get_webhook_by_token = """
+One webhook, authorized by its token instead of the bot's.
+
+It comes without the user who made it."""
+execute_webhook = """
+Sends a message through a webhook and returns it.
+
+It must have content, embeds, components, files or a poll; in a forum or
+media channel, also the thread to post in (`thread_id`) or the name of a new
+one. Attach files with [`files`](ExecuteWebhook::files). With
+[`wait(false)`](ExecuteWebhook::wait), Discord answers without the message,
+before it has checked it: await [`optional`](ExecuteWebhook::optional) then."""
+delete_webhook_by_token = """
+Deletes a webhook, authorized by its token instead of the bot's."""
+update_webhook_by_token = """
+Edits a webhook's name or avatar and returns it, authorized by its token
+instead of the bot's.
+
+The channel cannot be changed this way."""
+execute_github_compatible_webhook = """
+Sends an event in the format of GitHub's webhooks, which Discord turns into
+a message.
+
+It is made to be set as the payload URL of a GitHub repository, which then
+calls it."""
+get_original_webhook_message = """
+The first reply to an interaction."""
+delete_original_webhook_message = """
+Deletes the first reply to an interaction."""
+update_original_webhook_message = """
+Edits the first reply to an interaction and returns it.
+
+After a deferred reply, this is what fills it in."""
+get_webhook_message = """
+One message that this webhook sent."""
+delete_webhook_message = """
+Deletes a message that this webhook sent."""
+update_webhook_message = """
+Edits a message that this webhook sent and returns it; only the fields you
+set change."""
+execute_slack_compatible_webhook = """
+Sends a message in the format of Slack's webhooks, which Discord converts.
+
+Slack's `channel`, `icon_emoji`, `mrkdwn` and `mrkdwn_in` have no effect."""
+get_application_identity_profile = """
+The game data stored for a user of the application: their name there and the
+stats shown on their Discord profile.
+
+The user must have authorized the application with the
+`application_identities.write` scope."""
+update_application_identity_profile = """
+Stores game data for a user of the application, which Discord can show on
+their profile, and creates the identity when they have none.
+
+`data` is replaced as a whole, so send all of it (at most 10 KB); without
+it, the stored data stays. The user must have authorized the application
+with the `application_identities.write` scope."""
+list_user_application_identities = """
+The accounts of your system that a Discord user is known by in the
+application, without their game data.
+
+The user must have authorized the application with the
+`application_identities.write` scope."""
+list_application_identities_by_external_id = """
+The Discord user behind an account of your system, with all their identities
+in the application; the list is empty when no account matches.
+
+The user must have authorized the application with the
+`application_identities.write` scope."""
+delete_application_identity = """
+Deletes one identity of a user in the application with its game data.
+
+Discord refuses it for the last identity that links the user's account."""

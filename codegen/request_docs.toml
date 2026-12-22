@@ -16,6 +16,43 @@
 [field_doc]
 
 # ---------------------------------------------------------------------------
+# Application identity profiles
+# discord: discord-api-docs developers/resources/application-identity-profile.mdx.
+"ApplicationIdentityProfilePrimaryRequest.season" = "The name of the current season. At most 100 characters."
+"ApplicationIdentityProfilePrimaryRequest.rank_name" = "The user's current rank. At most 100 characters."
+"ApplicationIdentityProfilePrimaryRequest.rank_image" = "An image of the current rank."
+"ApplicationIdentityProfilePrimaryRequest.highest_rank" = "The highest rank the user reached. At most 100 characters."
+"ApplicationIdentityProfilePrimaryRequest.highest_rank_image" = "An image of the highest rank."
+"ApplicationIdentityProfilePrimaryRequest.featured_played_character" = "The name of the character to show. At most 100 characters."
+"ApplicationIdentityProfilePrimaryRequest.featured_played_character_image" = "An image of that character."
+"ApplicationIdentityProfilePrimaryRequest.playtime_hours" = "Hours played, which may have a fraction."
+"ApplicationIdentityProfilePrimaryRequest.total_wins" = "All wins so far."
+"ApplicationIdentityProfilePrimaryRequest.current_period_wins" = "The wins of the current period, such as a season."
+"ApplicationIdentityProfilePrimaryRequest.total_games" = "All games played so far."
+"ApplicationIdentityProfilePrimaryRequest.current_period_games" = "The games played in the current period, such as a season."
+"ApplicationIdentityProfilePrimaryRequest.total_kills" = "All kills so far."
+"ApplicationIdentityProfilePrimaryRequest.current_period_kills" = "The kills of the current period, such as a season."
+"ApplicationIdentityProfilePrimaryRequest.total_assists" = "All assists so far."
+"ApplicationIdentityProfilePrimaryRequest.current_period_assists" = "The assists of the current period, such as a season."
+"ApplicationIdentityProfilePrimaryRequest.total_deaths" = "All deaths so far."
+"ApplicationIdentityProfilePrimaryRequest.current_period_deaths" = "The deaths of the current period, such as a season."
+"ApplicationIdentityProfileDataRequest.primary" = "Common stats Discord has fields for."
+"ApplicationIdentityProfileDataRequest.dynamic" = "Stats of your own, at most 30."
+"ApplicationIdentityProfileMediaRequest.url" = "The URL of the image; Discord must be able to load it from the internet."
+"ApplicationIdentityProfileStringFieldRequest.type" = "The kind of the value; always `ApplicationIdentityProfileFieldType::String`."
+"ApplicationIdentityProfileStringFieldRequest.name" = "The key the widget editor refers to; players do not see it. At most 100 characters."
+"ApplicationIdentityProfileStringFieldRequest.value" = "The text. At most 256 characters."
+"ApplicationIdentityProfileNumberFieldRequest.type" = "The kind of the value; always `ApplicationIdentityProfileFieldType::Number`."
+"ApplicationIdentityProfileNumberFieldRequest.name" = "The key the widget editor refers to; players do not see it. At most 100 characters."
+"ApplicationIdentityProfileNumberFieldRequest.value" = "The number."
+"ApplicationIdentityProfileMediaFieldRequest.type" = "The kind of the value; always `ApplicationIdentityProfileFieldType::Media`."
+"ApplicationIdentityProfileMediaFieldRequest.name" = "The key the widget editor refers to; players do not see it. At most 100 characters."
+"ApplicationIdentityProfileMediaFieldRequest.value" = "The image."
+"ApplicationIdentityProfileUpdateRequest.username" = "The user's name in your system, at most 1024 characters."
+"ApplicationIdentityProfileUpdateRequest.data" = "The stats, which replace all stored ones; at most 10 KB as JSON. Leave it out to keep them."
+"DeleteApplicationIdentityRequest.provider_id" = "Tells apart accounts of the same kind and ID, if the identity has one."
+
+# ---------------------------------------------------------------------------
 # Guild settings
 # discord: discord-api-docs developers/resources/guild.mdx, "Modify Guild",
 # "Guild Object" (System Channel Flags, Guild Features, Mutable Guild
@@ -619,11 +656,10 @@ is an embedded application; the application must have the `EMBEDDED`
 flag."""
 "CreateGuildInviteRequest.target_user_ids" = """
 Limits the invite to these users, at most 1000: only they can see and
-accept it. Raw JSON, because the spec also allows a string here."""
+accept it."""
 "CreateGuildInviteRequest.role_ids" = """
 Roles that people who accept the invite are given, up to 250. Needs
-`MANAGE_ROLES`, and the roles may not have more permissions than the bot.
-Raw JSON, because the spec also allows a string here."""
+`MANAGE_ROLES`, and the roles may not have more permissions than the bot."""
 "bulk_add_invite_target_users.user_ids" = """
 The users to add to the invite's allowed users, 1 to 1000. Needs the bot
 to be the inviter or to have `MANAGE_GUILD`."""

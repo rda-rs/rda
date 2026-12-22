@@ -1,7 +1,7 @@
 //! Acceptance test for `deprecations.toml`: with entries for a real endpoint
 //! and a real request field, the generated REST client marks them
-//! `#[deprecated]` and reports their use at runtime. The committed file is
-//! empty, so the entries are given here instead.
+//! `#[deprecated]` and reports their use at runtime. The entries are
+//! given here, so the test does not depend on what the committed file lists.
 
 use std::path::PathBuf;
 
@@ -69,7 +69,7 @@ fn deprecated_items_are_marked_and_reported_at_runtime() {
 
     // The endpoint: the attribute, and a report before the request is built.
     let method = section(&endpoints, "pub fn create_message(", 900);
-    assert!(method.contains("since: \"2026-11-01\""), "{method}");
+    assert!(method.contains("since: Some(\"2026-11-01\")"), "{method}");
     assert!(
         method.contains(
             "note = \"Discord: removal 2027-03-01 · use send_message · https://example.com/endpoint\""

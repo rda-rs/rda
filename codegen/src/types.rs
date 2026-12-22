@@ -118,6 +118,19 @@ impl RustType {
     }
 }
 
+impl RustType {
+    /// Whether the type is raw JSON or holds some.
+    pub fn holds_raw(&self) -> bool {
+        match self {
+            Self::Raw => true,
+            Self::Option(inner) | Self::Vec(inner) | Self::Map(inner) | Self::Boxed(inner) => {
+                inner.holds_raw()
+            }
+            _ => false,
+        }
+    }
+}
+
 /// Where a generated schema lives: its module and Rust name.
 #[derive(Clone, Debug)]
 pub struct Location {

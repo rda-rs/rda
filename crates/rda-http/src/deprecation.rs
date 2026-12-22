@@ -23,10 +23,10 @@ pub(crate) struct Deprecated {
     /// The operation ID (`create_message`) or the request body field
     /// (`MessageCreateRequest.sticker_ids`).
     pub(crate) item: &'static str,
-    /// When Discord announced the removal (`YYYY-MM-DD`).
-    pub(crate) since: &'static str,
-    /// When Discord removes the item (`YYYY-MM-DD`).
-    pub(crate) removal: &'static str,
+    /// When Discord announced the removal (`YYYY-MM-DD`), if known.
+    pub(crate) since: Option<&'static str>,
+    /// When Discord removes the item (`YYYY-MM-DD`), if it has said so.
+    pub(crate) removal: Option<&'static str>,
     /// What to use instead, if anything.
     pub(crate) replacement: Option<&'static str>,
     /// Discord's announcement.
@@ -41,11 +41,19 @@ impl Deprecated {
             Some(replacement) => format!("use `{replacement}` instead"),
             None => "Discord names no replacement".to_owned(),
         };
+        let since = self
+            .since
+            .map_or_else(String::new, |since| format!(" since {since}"));
+        let removal = match self.removal {
+            Some(removal) => {
+                format!("will be removed on {removal}, after which requests that use it fail")
+            }
+            None => "may be removed in a later API version".to_owned(),
+        };
         format!(
-            "`{}` is deprecated by Discord since {} and will be removed on {}; {instead} \
-             (see {}). Requests that use it fail after that date. This is logged once \
-             per client; `rda_deprecated_usage_total` counts every use.",
-            self.item, self.since, self.removal, self.link
+            "`{}` is deprecated by Discord{since} and {removal}; {instead} (see {}). This is \
+             logged once per client; `rda_deprecated_usage_total` counts every use.",
+            self.item, self.link
         )
     }
 }
@@ -95,16 +103,16 @@ mod tests {
 
     const ENDPOINT: Deprecated = Deprecated {
         item: "get_thing",
-        since: "2026-11-01",
-        removal: "2027-03-01",
+        since: Some("2026-11-01"),
+        removal: Some("2027-03-01"),
         replacement: Some("get_other_thing"),
         link: "https://example.com/change",
     };
 
     const FIELD: Deprecated = Deprecated {
         item: "ThingRequest.color",
-        since: "2026-11-02",
-        removal: "2027-04-01",
+        since: None,
+        removal: None,
         replacement: None,
         link: "https://example.com/other",
     };

@@ -15,7 +15,7 @@ use rda_http::oauth::{
 };
 use rda_http::transport::{Transport, TransportError};
 use rda_model::application::{MetadataItemType, OAuth2Scope};
-use rda_model::id::{ApplicationId, GuildId};
+use rda_model::id::{ApplicationId, GuildId, RoleId, SkuId};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -403,6 +403,41 @@ async fn missing_scopes_and_bad_limits_fail_without_sending() {
     let error = unchecked.list_my_guilds().limit(0).await.unwrap_err();
     assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
     assert!(script.seen().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_users_member_and_entitlements_are_read() {
+    let script = Script::new([
+        response(
+            200,
+            r#"{"user": null, "nick": "Sam", "roles": ["7"], "joined_at": "2026-01-01T00:00:00Z",
+                "deaf": false, "mute": false, "flags": 0, "pending": false, "avatar": null,
+                "banner": null, "communication_disabled_until": null, "premium_since": null}"#
+                .replace("null, \"nick\"", &format!("{USER}, \"nick\""))
+                .leak(),
+        ),
+        response(200, "[]"),
+    ]);
+    let user = OAuthHttp::from_grant(&bot(&script), &grant("guilds.members.read"));
+    let member = user
+        .get_my_guild_member(GuildId::new(5).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(member.roles, [RoleId::new(7).unwrap()]);
+    let owned = user
+        .get_current_user_application_entitlements(app(), [SkuId::new(8).unwrap()])
+        .await
+        .unwrap();
+    assert!(owned.is_empty());
+    let seen = script.seen();
+    assert_eq!(
+        seen[0].uri(),
+        "https://discord.test/api/v10/users/@me/guilds/5/member"
+    );
+    assert_eq!(
+        seen[1].uri().to_string(),
+        format!("https://discord.test/api/v10/users/@me/applications/{APP}/entitlements?sku_ids=8")
+    );
 }
 
 #[tokio::test(start_paused = true)]

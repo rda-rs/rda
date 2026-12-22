@@ -53,6 +53,9 @@ pub struct Operation {
     /// The JSON body of the first successful (2xx) response; `None` when the
     /// success response has no body (204).
     pub success: Option<Schema>,
+    /// Whether a successful response may also come without a body (204)
+    /// although [`success`](Self::success) describes one.
+    pub may_be_empty: bool,
     /// The accepted security alternatives, each a list of scheme names
     /// (`BotToken`, `OAuth2`); an empty alternative means no authorization.
     pub security: Vec<Vec<String>>,
@@ -73,6 +76,9 @@ pub struct Param {
     pub required: bool,
     /// The parameter's schema.
     pub schema: Schema,
+    /// The smallest and largest value of a number, when the schema names
+    /// them.
+    pub range: (Option<i64>, Option<i64>),
 }
 
 /// A JSON schema, reduced to the shapes the generator distinguishes.
@@ -209,16 +215,24 @@ impl Spec {
                         location: p["in"].as_str().unwrap_or_default().to_owned(),
                         required: p["required"].as_bool().unwrap_or(false),
                         schema: read_schema(&p["schema"], &context, &mut spec.warnings),
+                        range: (
+                            p["schema"]["minimum"].as_i64(),
+                            p["schema"]["maximum"].as_i64(),
+                        ),
                     })
                     .collect();
                 let mut success = None;
+                let mut empty = false;
                 if let Some(codes) = op["responses"].as_object() {
                     for (code, response) in codes {
-                        if code.starts_with('2') && success.is_none() {
-                            success = bodies(&response["content"], &context, &mut spec.warnings)
-                                .into_iter()
-                                .next();
+                        if !code.starts_with('2') {
+                            continue;
                         }
+                        let body = bodies(&response["content"], &context, &mut spec.warnings)
+                            .into_iter()
+                            .next();
+                        empty |= body.is_none();
+                        success = success.or(body);
                     }
                 }
                 let mut scopes = Vec::new();
@@ -258,6 +272,7 @@ impl Spec {
                     request,
                     responses,
                     params,
+                    may_be_empty: empty && success.is_some(),
                     success,
                     security,
                     scopes,

@@ -41,6 +41,17 @@ pub struct Endpoints {
     pub skipped: Vec<String>,
 }
 
+/// Whether `operation` is generated as a method: it takes a bot token and
+/// is not written by hand. Its body can still rule it out.
+pub fn has_method(operation: &Operation, overrides: &Overrides) -> bool {
+    operation.method != "GATEWAY"
+        && !overrides.hand_written_endpoints.contains(&operation.id)
+        && operation
+            .security
+            .iter()
+            .any(|alternative| alternative == &["BotToken"])
+}
+
 /// Emits the endpoint methods of `spec`.
 ///
 /// # Errors
@@ -95,7 +106,10 @@ pub fn emit(
                     json_types.insert(ty.to_string());
                     ty
                 }
-                None => quote! { crate::client::RawResponse },
+                None => {
+                    overrides.note_raw_item(operation.id.clone());
+                    quote! { crate::client::RawResponse }
+                }
             },
         };
         let query = Query { spec, requests };
@@ -123,6 +137,7 @@ pub fn emit(
         .iter()
         .map(|ty| ty.parse().map_err(|e| format!("{ty}: {e}")))
         .collect::<Result<_, _>>()?;
+    check_docs(spec, overrides)?;
     let tokens = quote! {
         #(
             impl crate::request::FromResponse for #json {
@@ -153,6 +168,44 @@ pub fn emit(
         generated,
         skipped,
     })
+}
+
+/// Fails for an entry of `endpoint_docs.toml` or `[query_default]` that names
+/// nothing in the spec.
+fn check_docs(spec: &Spec, overrides: &Overrides) -> Result<(), String> {
+    let find = |id: &str| spec.operations.iter().find(|operation| operation.id == id);
+    if let Some(id) = overrides.endpoint_doc.keys().find(|id| find(id).is_none()) {
+        return Err(format!(
+            "{}: `{id}` is no operation ID",
+            crate::overrides::ENDPOINT_DOCS
+        ));
+    }
+    for key in overrides.query_default.keys() {
+        let known = key.split_once('.').is_some_and(|(id, name)| {
+            find(id).is_some_and(|operation| {
+                operation
+                    .params
+                    .iter()
+                    .any(|param| param.location == "query" && param.name == name)
+            })
+        });
+        if !known {
+            return Err(format!(
+                "[query_default] `{key}` is no query parameter of an operation"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The sentence a query parameter's doc gets for the values it accepts.
+fn range_doc(param: &Param) -> String {
+    match param.range {
+        (Some(low), Some(high)) => format!(" From {low} to {high}."),
+        (Some(low), None) if low > 0 => format!(" At least {low}."),
+        (None, Some(high)) => format!(" At most {high}."),
+        _ => String::new(),
+    }
 }
 
 /// A path parameter's Rust type and the expression that renders it into the
@@ -402,7 +455,8 @@ fn endpoint(
         }
         if list {
             let doc = format!(
-                " Adds values of the `{key}` query parameter, which is sent once for each value."
+                " Adds values of the `{key}` query parameter, which is sent once for each value.{}",
+                range_doc(param)
             );
             // discord: developers/reference.mdx "Array Query Strings"
             setters.push(quote! {
@@ -418,11 +472,21 @@ fn endpoint(
             arguments.push(quote! { #ident: #ty });
             required.push(quote! { .query(#key, #value) });
         } else {
-            let doc = format!(" Sets the `{key}` query parameter.");
+            let mut doc = format!(" Sets the `{key}` query parameter.{}", range_doc(param));
+            let mut call = quote! { query };
+            if let Some(value) = overrides
+                .query_default
+                .get(&format!("{}.{key}", operation.id))
+            {
+                write!(doc, " Sent as `{value}` unless you set it.")
+                    .expect("writing to a string cannot fail");
+                required.push(quote! { .query(#key, #value) });
+                call = quote! { replace_query };
+            }
             setters.push(quote! {
                 #[doc = #doc]
                 pub fn #ident #generics (mut self, #ident: #ty) -> Self {
-                    self.0 = self.0.query(#key, #value);
+                    self.0 = self.0.#call(#key, #value);
                     self
                 }
             });
@@ -439,7 +503,52 @@ fn endpoint(
     } else {
         quote! { #template.to_owned() }
     };
-    let mut doc = format!("`{} {template}` (`{}`).", operation.method, operation.id);
+    let Some(text) = overrides.endpoint_doc.get(&operation.id) else {
+        return Err(format!(
+            "operation `{}` ({} {template}) has no documentation: add it to {}",
+            operation.id,
+            operation.method,
+            crate::overrides::ENDPOINT_DOCS
+        ));
+    };
+    let mut doc = format!(
+        "{}\n\n`{} {template}` (`{}`)",
+        text.trim(),
+        operation.method,
+        operation.id
+    );
+    let ranges: Vec<String> = operation
+        .params
+        .iter()
+        .filter(|p| p.location == "query" && p.required)
+        .filter_map(|p| match range_doc(p) {
+            range if range.is_empty() => None,
+            range => Some(format!("`{}`:{range}", naming::value_name(&p.name))),
+        })
+        .collect();
+    if !ranges.is_empty() {
+        write!(doc, "\n\n{}", ranges.join(" ")).expect("writing to a string cannot fail");
+    }
+    // With a `[query_default]` the empty answer comes only when asked for,
+    // which the operation's own docs say.
+    let defaulted = operation.params.iter().any(|param| {
+        let key = format!("{}.{}", operation.id, param.name);
+        overrides.query_default.contains_key(&key)
+    });
+    if operation.may_be_empty && !defaulted {
+        let optional = if setters.is_empty() || overrides.plain_request.contains(&operation.id) {
+            "crate::request::Request::optional".to_owned()
+        } else {
+            format!("{}::optional", naming::pascal_case(&operation.id))
+        };
+        write!(
+            doc,
+            "\n\nDiscord may also answer without a body (204), which fails here with\n\
+             [`HttpError::Json`](crate::error::HttpError::Json) although the request was\n\
+             carried out; call [`.optional()`]({optional}) to get `None` then."
+        )
+        .expect("writing to a string cannot fail");
+    }
     if overrides.plain_request.contains(&operation.id) {
         if setters.is_empty() {
             return Err(format!(
@@ -500,6 +609,29 @@ fn endpoint(
         };
         return Ok((method, None));
     }
+    let optional = operation.may_be_empty.then(|| {
+        quote! {
+            /// Returns `None` when Discord answers without a body (see
+            /// [`Request::optional`](crate::request::Request::optional)).
+            pub fn optional(self) -> crate::request::Request<'a, Option<#output>> {
+                self.0.optional()
+            }
+        }
+    });
+    let files = operation
+        .content_types
+        .iter()
+        .any(|content| content == "multipart/form-data")
+        .then(|| {
+            quote! {
+                /// Sends `files` with the message (see
+                /// [`Request::files`](crate::request::Request::files)).
+                pub fn files(mut self, files: &[crate::builders::upload::Upload]) -> Self {
+                    self.0 = self.0.files(files);
+                    self
+                }
+            }
+        });
     let builder = format_ident!("{}", naming::pascal_case(&operation.id));
     let builder_doc = format!(
         " The request built by [`Api::{}`](crate::client::Api::{}).",
@@ -522,6 +654,47 @@ fn endpoint(
 
         impl<'a> #builder<'a> {
             #( #setters )*
+
+            #files
+
+            #optional
+
+            /// Fails with
+            /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+            /// instead of waiting for the rate limit (see
+            /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+            pub fn reject_on_ratelimit(mut self) -> Self {
+                self.0 = self.0.reject_on_ratelimit();
+                self
+            }
+
+            /// Sends one more header (see
+            /// [`Request::header`](crate::request::Request::header)).
+            pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+                self.0 = self.0.header(name, value);
+                self
+            }
+
+            /// Appends a query parameter that has no method here (see
+            /// [`Request::query`](crate::request::Request::query)).
+            pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+                self.0 = self.0.query(name, value);
+                self
+            }
+
+            /// Also returns how the rate limit affected the request (see
+            /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+            pub fn send_with_stats(
+                self,
+            ) -> rda_base::rt::BoxFuture<
+                'a,
+                (
+                    Result<#output, crate::error::HttpError>,
+                    crate::ratelimit::RateLimitStats,
+                ),
+            > {
+                self.0.send_with_stats()
+            }
 
             /// How long to wait for the rate limit (see
             /// [`Request::max_wait`](crate::request::Request::max_wait)).

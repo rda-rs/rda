@@ -18,6 +18,40 @@ impl crate::json::FromJson for crate::application::ActivitiesAttachment {
             .map(|boxed| *boxed)
     }
 }
+impl crate::json::FromJson for crate::application::ApplicationIdentities {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode::<
+            Box<crate::application::ApplicationIdentities>,
+        >(json, "ApplicationIdentities")
+            .map(|boxed| *boxed)
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported::<
+            Box<crate::application::ApplicationIdentities>,
+        >(json, "ApplicationIdentities", report)
+            .map(|boxed| *boxed)
+    }
+}
+impl crate::json::FromJson for crate::application::ApplicationIdentityProfile {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode::<
+            Box<crate::application::ApplicationIdentityProfile>,
+        >(json, "ApplicationIdentityProfile")
+            .map(|boxed| *boxed)
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported::<
+            Box<crate::application::ApplicationIdentityProfile>,
+        >(json, "ApplicationIdentityProfile", report)
+            .map(|boxed| *boxed)
+    }
+}
 impl crate::json::FromJson
 for Vec<crate::application::ApplicationRoleConnectionsMetadataItem> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {

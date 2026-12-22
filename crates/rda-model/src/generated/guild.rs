@@ -278,6 +278,26 @@ pub enum GuildFeature {
     ///
     /// Discord value: `"OFFICIAL_GAME_GUILD"`.
     OfficialGameGuild,
+    /// Guild is able to set gradient colors to roles (source: discord-api-docs developers/resources/guild.mdx, Guild Features).
+    ///
+    /// Discord value: `"ENHANCED_ROLE_COLORS"`.
+    EnhancedRoleColors,
+    /// Guild has access to guest invites (source: discord-api-docs developers/resources/guild.mdx, Guild Features).
+    ///
+    /// Discord value: `"GUESTS_ENABLED"`.
+    GuestsEnabled,
+    /// Guild has access to set guild tags (source: discord-api-docs developers/resources/guild.mdx, Guild Features).
+    ///
+    /// Discord value: `"GUILD_TAGS"`.
+    GuildTags,
+    /// Guild has increased custom soundboard sound slots (source: discord-api-docs developers/resources/guild.mdx, Guild Features).
+    ///
+    /// Discord value: `"MORE_SOUNDBOARD"`.
+    MoreSoundboard,
+    /// Guild has created soundboard sounds (source: discord-api-docs developers/resources/guild.mdx, Guild Features).
+    ///
+    /// Discord value: `"SOUNDBOARD"`.
+    Soundboard,
     /// A value this version of RDA does not know.
     Unknown(UnknownValue<Str>),
 }
@@ -316,6 +336,11 @@ impl GuildFeature {
             Self::VipRegions => "VIP_REGIONS",
             Self::WelcomeScreenEnabled => "WELCOME_SCREEN_ENABLED",
             Self::OfficialGameGuild => "OFFICIAL_GAME_GUILD",
+            Self::EnhancedRoleColors => "ENHANCED_ROLE_COLORS",
+            Self::GuestsEnabled => "GUESTS_ENABLED",
+            Self::GuildTags => "GUILD_TAGS",
+            Self::MoreSoundboard => "MORE_SOUNDBOARD",
+            Self::Soundboard => "SOUNDBOARD",
             Self::Unknown(value) => value.get(),
         }
     }
@@ -354,6 +379,11 @@ impl GuildFeature {
             "VIP_REGIONS" => Self::VipRegions,
             "WELCOME_SCREEN_ENABLED" => Self::WelcomeScreenEnabled,
             "OFFICIAL_GAME_GUILD" => Self::OfficialGameGuild,
+            "ENHANCED_ROLE_COLORS" => Self::EnhancedRoleColors,
+            "GUESTS_ENABLED" => Self::GuestsEnabled,
+            "GUILD_TAGS" => Self::GuildTags,
+            "MORE_SOUNDBOARD" => Self::MoreSoundboard,
+            "SOUNDBOARD" => Self::Soundboard,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
     }
@@ -3650,6 +3680,10 @@ pub struct GuildIncidentsData {
     /// When invites to the guild are allowed again; `None` when they are not
     /// paused.
     pub invites_disabled_until: Option<crate::timestamp::Timestamp>,
+    /// When Discord detected spam in direct messages between members (source: discord-api-docs developers/resources/guild.mdx, Incidents Data Object).
+    pub dm_spam_detected_at: Option<crate::timestamp::Timestamp>,
+    /// When Discord detected a raid (source: discord-api-docs developers/resources/guild.mdx, Incidents Data Object).
+    pub raid_detected_at: Option<crate::timestamp::Timestamp>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -3668,6 +3702,12 @@ impl serde_core::Serialize for GuildIncidentsData {
         }
         if let Some(value) = &self.invites_disabled_until {
             state.serialize_entry("invites_disabled_until", value)?;
+        }
+        if let Some(value) = &self.dm_spam_detected_at {
+            state.serialize_entry("dm_spam_detected_at", value)?;
+        }
+        if let Some(value) = &self.raid_detected_at {
+            state.serialize_entry("raid_detected_at", value)?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -3711,6 +3751,8 @@ impl GuildIncidentsData {
             match key {
                 "dms_disabled_until" => 0u16,
                 "invites_disabled_until" => 1u16,
+                "dm_spam_detected_at" => 2u16,
+                "raid_detected_at" => 3u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
@@ -3731,6 +3773,8 @@ impl GuildIncidentsData {
                 let cx = self.0;
                 let mut field_0: Option<crate::timestamp::Timestamp> = None;
                 let mut field_1: Option<crate::timestamp::Timestamp> = None;
+                let mut field_2: Option<crate::timestamp::Timestamp> = None;
+                let mut field_3: Option<crate::timestamp::Timestamp> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -3738,6 +3782,8 @@ impl GuildIncidentsData {
                     match key {
                         0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -3745,6 +3791,8 @@ impl GuildIncidentsData {
                     O::wrap(GuildIncidentsData {
                         dms_disabled_until: field_0,
                         invites_disabled_until: field_1,
+                        dm_spam_detected_at: field_2,
+                        raid_detected_at: field_3,
                         extra: extra.finish(),
                     }),
                 )

@@ -1,3 +1,6 @@
+//! `schema_additions.json`: documented endpoints the published document
+//! leaves out, with the schemas only they use ([`add`]).
+//!
 //! `schema_fixes.json`: component schemas the published document gets wrong.
 //!
 //! Discord's schema sometimes ships a type without its fields, such as a
@@ -14,6 +17,21 @@ use serde_json::Value;
 
 /// The file name of the fixes, next to `spec.lock`.
 pub const FILE: &str = "schema_fixes.json";
+
+/// The file name of the additions, next to `spec.lock`.
+pub const ADDITIONS: &str = "schema_additions.json";
+
+/// Endpoints and schemas the published document does not have.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Additions {
+    /// Where Discord documents them.
+    source: String,
+    /// Paths, in the form of the document's `paths`.
+    paths: serde_json::Map<String, Value>,
+    /// Component schemas, by name.
+    schemas: serde_json::Map<String, Value>,
+}
 
 /// One replaced or added component schema.
 #[derive(Debug, Deserialize)]
@@ -57,6 +75,37 @@ pub fn apply(document: &mut Value, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Adds the endpoints and schemas in `text` to the OpenAPI `document`.
+///
+/// # Errors
+///
+/// Fails when `text` is malformed or names no source, or when the document
+/// has one of the paths or schemas by now: the published one is then used,
+/// and the addition has to go.
+pub fn add(document: &mut Value, text: &str) -> Result<(), String> {
+    let additions: Additions =
+        serde_json::from_str(text).map_err(|e| format!("cannot read {ADDITIONS}: {e}"))?;
+    if additions.source.trim().is_empty() {
+        return Err(format!("{ADDITIONS} names no source"));
+    }
+    let merge = |target: &mut Value, added: serde_json::Map<String, Value>| {
+        let target = target
+            .as_object_mut()
+            .ok_or("the schema has no `paths` or `components.schemas`")?;
+        for (name, value) in added {
+            if target.contains_key(&name) {
+                return Err(format!(
+                    "{ADDITIONS}: Discord publishes `{name}` now; remove it from the additions"
+                ));
+            }
+            target.insert(name, value);
+        }
+        Ok(())
+    };
+    merge(&mut document["paths"], additions.paths)?;
+    merge(&mut document["components"]["schemas"], additions.schemas)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,6 +133,18 @@ mod tests {
         let schemas = &document["components"]["schemas"];
         assert_eq!(schemas["A"], json!({"type": "string"}));
         assert_eq!(schemas["B"], json!({"type": "string"}));
+    }
+
+    #[test]
+    fn additions_go_once_discord_publishes_them() {
+        let text = json!({"source": "docs", "paths": {"/a": {}}, "schemas": {"B": {}}}).to_string();
+        let mut document = document();
+        document["paths"] = json!({});
+        add(&mut document, &text).unwrap();
+        assert!(document["paths"]["/a"].is_object());
+        assert!(document["components"]["schemas"]["B"].is_object());
+        let error = add(&mut document, &text).unwrap_err();
+        assert!(error.contains("Discord publishes `/a` now"), "{error}");
     }
 
     #[test]

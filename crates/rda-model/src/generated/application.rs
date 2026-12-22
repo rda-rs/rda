@@ -137,6 +137,76 @@ impl<'de> crate::de::Decode<'de> for ApplicationExplicitContentFilterType {
         Ok(value)
     }
 }
+/// What the value of a game's own stat is.
+///
+/// Values this version of RDA does not know are kept in
+/// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ApplicationIdentityProfileFieldType {
+    /// A text value.
+    ///
+    /// Discord value: `1`.
+    String,
+    /// A numeric value.
+    ///
+    /// Discord value: `2`.
+    Number,
+    /// An image, by its URL.
+    ///
+    /// Discord value: `3`.
+    Media,
+    /// A value this version of RDA does not know.
+    Unknown(UnknownValue<i64>),
+}
+impl ApplicationIdentityProfileFieldType {
+    /// The raw value Discord uses for this variant.
+    pub const fn value(self) -> i64 {
+        match self {
+            Self::String => 1,
+            Self::Number => 2,
+            Self::Media => 3,
+            Self::Unknown(value) => *value.get(),
+        }
+    }
+    /// The variant for a raw value; unknown values become
+    /// [`Unknown`](Self::Unknown).
+    pub fn from_value(value: i64) -> Self {
+        match value {
+            1 => Self::String,
+            2 => Self::Number,
+            3 => Self::Media,
+            other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+}
+impl serde_core::Serialize for ApplicationIdentityProfileFieldType {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_i64(self.value())
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentityProfileFieldType {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentityProfileFieldType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "ApplicationIdentityProfileFieldType");
+        }
+        Ok(value)
+    }
+}
 /// The kind of external credential a game exchanges for a provisional account's token, such as an OpenID Connect ID token or a Steam session ticket.
 ///
 /// Values this version of RDA does not know are kept in
@@ -1915,6 +1985,1233 @@ impl Application {
         deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
+/// A list of application identities.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationIdentities {
+    /// The identities found; may be empty.
+    pub identities: Vec<crate::application::ApplicationIdentity>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for ApplicationIdentities {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("identities", &self.identities)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentities {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentities {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIdentities {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "identities" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ApplicationIdentities>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationIdentities object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<Vec<crate::application::ApplicationIdentity>> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(ApplicationIdentities {
+                        identities: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "identities",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
+/// An account of your system that a Discord user is known by in an application.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationIdentity {
+    /// Tells apart accounts of the same kind and ID; `None` when there is nothing to tell apart.
+    pub provider_id: Option<crate::str::Str>,
+    /// The user's ID in your system.
+    pub provider_issued_user_id: crate::str::Str,
+    /// The kind of account; `NONE` for an identity that only holds game data.
+    pub provider_type: crate::str::Str,
+    /// The Discord user.
+    pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for ApplicationIdentity {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.provider_id {
+            state.serialize_entry("provider_id", value)?;
+        }
+        state.serialize_entry("provider_issued_user_id", &self.provider_issued_user_id)?;
+        state.serialize_entry("provider_type", &self.provider_type)?;
+        state.serialize_entry("user_id", &self.user_id)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentity {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentity {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIdentity {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "provider_id" => 0u16,
+                "provider_issued_user_id" => 1u16,
+                "provider_type" => 2u16,
+                "user_id" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ApplicationIdentity>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationIdentity object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(ApplicationIdentity {
+                        provider_id: field_0,
+                        provider_issued_user_id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "provider_issued_user_id",
+                            ))?,
+                        provider_type: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "provider_type",
+                            ))?,
+                        user_id: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "user_id",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
+/// The game data stored for a user of an application.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationIdentityProfile {
+    /// The stats; `None` when none were stored.
+    pub data: Option<crate::application::ApplicationIdentityProfileData>,
+    /// Data the game stored for itself, which Discord does not use.
+    pub metadata: Option<crate::raw::RawValue>,
+    /// The user's name in your system.
+    pub username: Option<crate::str::Str>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for ApplicationIdentityProfile {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.data {
+            state.serialize_entry("data", value)?;
+        }
+        if let Some(value) = &self.metadata {
+            state.serialize_entry("metadata", value)?;
+        }
+        if let Some(value) = &self.username {
+            state.serialize_entry("username", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentityProfile {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentityProfile {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIdentityProfile {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "data" => 0u16,
+                "metadata" => 1u16,
+                "username" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ApplicationIdentityProfile>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationIdentityProfile object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<
+                    crate::application::ApplicationIdentityProfileData,
+                > = None;
+                let mut field_1: Option<crate::raw::RawValue> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(ApplicationIdentityProfile {
+                        data: field_0,
+                        metadata: field_1,
+                        username: field_2,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
+/// The stats of a user in a game.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationIdentityProfileData {
+    /// Stats of your own.
+    pub dynamic: Option<Vec<crate::application::ApplicationIdentityProfileField>>,
+    /// Common stats Discord has fields for.
+    pub primary: Option<crate::application::ApplicationIdentityProfilePrimary>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for ApplicationIdentityProfileData {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.dynamic {
+            state.serialize_entry("dynamic", value)?;
+        }
+        if let Some(value) = &self.primary {
+            state.serialize_entry("primary", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentityProfileData {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentityProfileData {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIdentityProfileData {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "dynamic" => 0u16,
+                "primary" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ApplicationIdentityProfileData>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationIdentityProfileData object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<
+                    Vec<crate::application::ApplicationIdentityProfileField>,
+                > = None;
+                let mut field_1: Option<
+                    crate::application::ApplicationIdentityProfilePrimary,
+                > = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(ApplicationIdentityProfileData {
+                        dynamic: field_0,
+                        primary: field_1,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
+/// An image, by its URL.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationIdentityProfileMedia {
+    /// The URL of the image.
+    pub url: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for ApplicationIdentityProfileMedia {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("url", &self.url)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentityProfileMedia {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentityProfileMedia {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIdentityProfileMedia {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "url" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ApplicationIdentityProfileMedia>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationIdentityProfileMedia object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(ApplicationIdentityProfileMedia {
+                        url: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field("url"))?,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
+/// A stat of the game's own that is an image.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationIdentityProfileMediaField {
+    /// The key the widget editor refers to; players do not see it.
+    pub name: crate::str::Str,
+    /// The kind of the value.
+    pub kind: crate::application::ApplicationIdentityProfileFieldType,
+    /// The image.
+    pub value: crate::application::ApplicationIdentityProfileMedia,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for ApplicationIdentityProfileMediaField {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("type", &self.kind)?;
+        state.serialize_entry("value", &self.value)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentityProfileMediaField {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentityProfileMediaField {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIdentityProfileMediaField {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "name" => 0u16,
+                "type" => 1u16,
+                "value" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ApplicationIdentityProfileMediaField>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationIdentityProfileMediaField object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    crate::application::ApplicationIdentityProfileFieldType,
+                > = None;
+                let mut field_2: Option<
+                    crate::application::ApplicationIdentityProfileMedia,
+                > = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(ApplicationIdentityProfileMediaField {
+                        name: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        kind: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        value: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "value",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
+/// A stat of the game's own that is a number.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationIdentityProfileNumberField {
+    /// The key the widget editor refers to; players do not see it.
+    pub name: crate::str::Str,
+    /// The kind of the value.
+    pub kind: crate::application::ApplicationIdentityProfileFieldType,
+    /// The number.
+    pub value: f64,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for ApplicationIdentityProfileNumberField {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("type", &self.kind)?;
+        state.serialize_entry("value", &self.value)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentityProfileNumberField {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentityProfileNumberField {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIdentityProfileNumberField {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "name" => 0u16,
+                "type" => 1u16,
+                "value" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ApplicationIdentityProfileNumberField>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationIdentityProfileNumberField object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    crate::application::ApplicationIdentityProfileFieldType,
+                > = None;
+                let mut field_2: Option<f64> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(ApplicationIdentityProfileNumberField {
+                        name: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        kind: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        value: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "value",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
+/// Stats that many games have, for which Discord has fields.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationIdentityProfilePrimary {
+    /// The assists of the current period, such as a season.
+    pub current_period_assists: Option<i64>,
+    /// The deaths of the current period, such as a season.
+    pub current_period_deaths: Option<i64>,
+    /// The games played in the current period, such as a season.
+    pub current_period_games: Option<i64>,
+    /// The kills of the current period, such as a season.
+    pub current_period_kills: Option<i64>,
+    /// The wins of the current period, such as a season.
+    pub current_period_wins: Option<i64>,
+    /// The name of the character to show.
+    pub featured_played_character: Option<crate::str::Str>,
+    /// An image of that character.
+    pub featured_played_character_image: Option<
+        crate::application::ApplicationIdentityProfileMedia,
+    >,
+    /// The highest rank the user reached.
+    pub highest_rank: Option<crate::str::Str>,
+    /// An image of the highest rank.
+    pub highest_rank_image: Option<crate::application::ApplicationIdentityProfileMedia>,
+    /// Hours played, which may have a fraction.
+    pub playtime_hours: Option<f64>,
+    /// An image of the current rank.
+    pub rank_image: Option<crate::application::ApplicationIdentityProfileMedia>,
+    /// The user's current rank.
+    pub rank_name: Option<crate::str::Str>,
+    /// The name of the current season.
+    pub season: Option<crate::str::Str>,
+    /// All assists so far.
+    pub total_assists: Option<i64>,
+    /// All deaths so far.
+    pub total_deaths: Option<i64>,
+    /// All games played so far.
+    pub total_games: Option<i64>,
+    /// All kills so far.
+    pub total_kills: Option<i64>,
+    /// All wins so far.
+    pub total_wins: Option<i64>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for ApplicationIdentityProfilePrimary {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.current_period_assists {
+            state.serialize_entry("current_period_assists", value)?;
+        }
+        if let Some(value) = &self.current_period_deaths {
+            state.serialize_entry("current_period_deaths", value)?;
+        }
+        if let Some(value) = &self.current_period_games {
+            state.serialize_entry("current_period_games", value)?;
+        }
+        if let Some(value) = &self.current_period_kills {
+            state.serialize_entry("current_period_kills", value)?;
+        }
+        if let Some(value) = &self.current_period_wins {
+            state.serialize_entry("current_period_wins", value)?;
+        }
+        if let Some(value) = &self.featured_played_character {
+            state.serialize_entry("featured_played_character", value)?;
+        }
+        if let Some(value) = &self.featured_played_character_image {
+            state.serialize_entry("featured_played_character_image", value)?;
+        }
+        if let Some(value) = &self.highest_rank {
+            state.serialize_entry("highest_rank", value)?;
+        }
+        if let Some(value) = &self.highest_rank_image {
+            state.serialize_entry("highest_rank_image", value)?;
+        }
+        if let Some(value) = &self.playtime_hours {
+            state.serialize_entry("playtime_hours", value)?;
+        }
+        if let Some(value) = &self.rank_image {
+            state.serialize_entry("rank_image", value)?;
+        }
+        if let Some(value) = &self.rank_name {
+            state.serialize_entry("rank_name", value)?;
+        }
+        if let Some(value) = &self.season {
+            state.serialize_entry("season", value)?;
+        }
+        if let Some(value) = &self.total_assists {
+            state.serialize_entry("total_assists", value)?;
+        }
+        if let Some(value) = &self.total_deaths {
+            state.serialize_entry("total_deaths", value)?;
+        }
+        if let Some(value) = &self.total_games {
+            state.serialize_entry("total_games", value)?;
+        }
+        if let Some(value) = &self.total_kills {
+            state.serialize_entry("total_kills", value)?;
+        }
+        if let Some(value) = &self.total_wins {
+            state.serialize_entry("total_wins", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentityProfilePrimary {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentityProfilePrimary {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIdentityProfilePrimary {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "current_period_assists" => 0u16,
+                "current_period_deaths" => 1u16,
+                "current_period_games" => 2u16,
+                "current_period_kills" => 3u16,
+                "current_period_wins" => 4u16,
+                "featured_played_character" => 5u16,
+                "featured_played_character_image" => 6u16,
+                "highest_rank" => 7u16,
+                "highest_rank_image" => 8u16,
+                "playtime_hours" => 9u16,
+                "rank_image" => 10u16,
+                "rank_name" => 11u16,
+                "season" => 12u16,
+                "total_assists" => 13u16,
+                "total_deaths" => 14u16,
+                "total_games" => 15u16,
+                "total_kills" => 16u16,
+                "total_wins" => 17u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ApplicationIdentityProfilePrimary>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationIdentityProfilePrimary object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<i64> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<i64> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<
+                    crate::application::ApplicationIdentityProfileMedia,
+                > = None;
+                let mut field_7: Option<crate::str::Str> = None;
+                let mut field_8: Option<
+                    crate::application::ApplicationIdentityProfileMedia,
+                > = None;
+                let mut field_9: Option<f64> = None;
+                let mut field_10: Option<
+                    crate::application::ApplicationIdentityProfileMedia,
+                > = None;
+                let mut field_11: Option<crate::str::Str> = None;
+                let mut field_12: Option<crate::str::Str> = None;
+                let mut field_13: Option<i64> = None;
+                let mut field_14: Option<i64> = None;
+                let mut field_15: Option<i64> = None;
+                let mut field_16: Option<i64> = None;
+                let mut field_17: Option<i64> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = crate::de::next(&mut map, cx)?,
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
+                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
+                        10u16 => field_10 = crate::de::next(&mut map, cx)?,
+                        11u16 => field_11 = crate::de::next(&mut map, cx)?,
+                        12u16 => field_12 = crate::de::next(&mut map, cx)?,
+                        13u16 => field_13 = crate::de::next(&mut map, cx)?,
+                        14u16 => field_14 = crate::de::next(&mut map, cx)?,
+                        15u16 => field_15 = crate::de::next(&mut map, cx)?,
+                        16u16 => field_16 = crate::de::next(&mut map, cx)?,
+                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(ApplicationIdentityProfilePrimary {
+                        current_period_assists: field_0,
+                        current_period_deaths: field_1,
+                        current_period_games: field_2,
+                        current_period_kills: field_3,
+                        current_period_wins: field_4,
+                        featured_played_character: field_5,
+                        featured_played_character_image: field_6,
+                        highest_rank: field_7,
+                        highest_rank_image: field_8,
+                        playtime_hours: field_9,
+                        rank_image: field_10,
+                        rank_name: field_11,
+                        season: field_12,
+                        total_assists: field_13,
+                        total_deaths: field_14,
+                        total_games: field_15,
+                        total_kills: field_16,
+                        total_wins: field_17,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
+/// A stat of the game's own that is a text.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationIdentityProfileStringField {
+    /// The key the widget editor refers to; players do not see it.
+    pub name: crate::str::Str,
+    /// The kind of the value.
+    pub kind: crate::application::ApplicationIdentityProfileFieldType,
+    /// The text.
+    pub value: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for ApplicationIdentityProfileStringField {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("type", &self.kind)?;
+        state.serialize_entry("value", &self.value)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentityProfileStringField {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentityProfileStringField {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIdentityProfileStringField {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "name" => 0u16,
+                "type" => 1u16,
+                "value" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ApplicationIdentityProfileStringField>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationIdentityProfileStringField object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    crate::application::ApplicationIdentityProfileFieldType,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(ApplicationIdentityProfileStringField {
+                        name: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        kind: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        value: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "value",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
 /// An application's default install settings for one installation context.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -3513,6 +4810,261 @@ impl TeamMember {
                             ))?,
                         extra: extra.finish(),
                     }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
+/// A stat of the game's own.
+///
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum ApplicationIdentityProfileField {
+    /// `type` 3.
+    Media(crate::application::ApplicationIdentityProfileMediaField),
+    /// `type` 2.
+    Number(crate::application::ApplicationIdentityProfileNumberField),
+    /// `type` 1.
+    String(crate::application::ApplicationIdentityProfileStringField),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::application::ApplicationIdentityProfileFieldType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for ApplicationIdentityProfileField {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Media(value) => value.serialize(serializer),
+            Self::Number(value) => value.serialize(serializer),
+            Self::String(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationIdentityProfileField {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIdentityProfileField {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIdentityProfileField {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "name" => 0u16,
+                "type" => 1u16,
+                "value" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        /// The variant index for a discriminator value; `u16::MAX`
+        /// for a value no variant has.
+        fn variant_of(
+            tag: &crate::application::ApplicationIdentityProfileFieldType,
+        ) -> u16 {
+            match tag.value() {
+                3 => 0u16,
+                2 => 1u16,
+                1 => 2u16,
+                _ => u16::MAX,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ApplicationIdentityProfileField>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationIdentityProfileField object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    crate::application::ApplicationIdentityProfileFieldType,
+                > = None;
+                let mut field_2: Option<crate::raw::RawValue> = None;
+                let mut field_2_0: Option<
+                    crate::application::ApplicationIdentityProfileMedia,
+                > = None;
+                let mut field_2_1: Option<f64> = None;
+                let mut field_2_2: Option<crate::str::Str> = None;
+                let mut variant: Option<u16> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = crate::de::next(&mut map, cx)?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            if variant.is_some() {
+                                return Err(serde_core::de::Error::duplicate_field("type"));
+                            }
+                            field_1 = crate::de::next(&mut map, cx)?;
+                            variant = field_1.as_ref().map(variant_of);
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            match variant {
+                                Some(0) => field_2_0 = crate::de::next(&mut map, cx)?,
+                                Some(1) => field_2_1 = crate::de::next(&mut map, cx)?,
+                                Some(2) => field_2_2 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_2 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_1
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                Ok(
+                    O::wrap(
+                        match variant_of(&tag) {
+                            0u16 => {
+                                ApplicationIdentityProfileField::Media(crate::application::ApplicationIdentityProfileMediaField {
+                                    name: field_0
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "name",
+                                        ))?,
+                                    kind: tag,
+                                    value: match field_2_0 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::application::ApplicationIdentityProfileMedia,
+                                                A::Error,
+                                            >(field_2, cx)?
+                                        }
+                                    }
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "value",
+                                        ))?,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            1u16 => {
+                                ApplicationIdentityProfileField::Number(crate::application::ApplicationIdentityProfileNumberField {
+                                    name: field_0
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "name",
+                                        ))?,
+                                    kind: tag,
+                                    value: match field_2_1 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<f64, A::Error>(field_2, cx)?
+                                        }
+                                    }
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "value",
+                                        ))?,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            2u16 => {
+                                ApplicationIdentityProfileField::String(crate::application::ApplicationIdentityProfileStringField {
+                                    name: field_0
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "name",
+                                        ))?,
+                                    kind: tag,
+                                    value: match field_2_2 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::str::Str,
+                                                A::Error,
+                                            >(field_2, cx)?
+                                        }
+                                    }
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "value",
+                                        ))?,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            _ => {
+                                let mut entries = Vec::with_capacity(3usize + other.len());
+                                entries
+                                    .push((
+                                        crate::str::Str::new("type"),
+                                        crate::de::to_raw::<_, A::Error>(&tag)?,
+                                    ));
+                                if let Some(value) = &field_0 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("name"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_2 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("value"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                entries.extend(other);
+                                crate::de::unknown_variant(
+                                    cx,
+                                    "ApplicationIdentityProfileField",
+                                );
+                                ApplicationIdentityProfileField::Unknown {
+                                    kind: tag,
+                                    raw: crate::raw::RawValue::Object(entries),
+                                }
+                            }
+                        },
+                    ),
                 )
             }
         }

@@ -110,6 +110,14 @@ pub enum ConnectedAccountProvider {
     ///
     /// Discord value: `"domain"`.
     Domain,
+    /// Amazon Music (source: discord-api-docs developers/resources/user.mdx, Services).
+    ///
+    /// Discord value: `"amazon-music"`.
+    AmazonMusic,
+    /// Crunchyroll (source: discord-api-docs developers/resources/user.mdx, Services).
+    ///
+    /// Discord value: `"crunchyroll"`.
+    Crunchyroll,
     /// A value this version of RDA does not know.
     Unknown(UnknownValue<Str>),
 }
@@ -142,6 +150,8 @@ impl ConnectedAccountProvider {
             Self::Xbox => "xbox",
             Self::Youtube => "youtube",
             Self::Domain => "domain",
+            Self::AmazonMusic => "amazon-music",
+            Self::Crunchyroll => "crunchyroll",
             Self::Unknown(value) => value.get(),
         }
     }
@@ -174,6 +184,8 @@ impl ConnectedAccountProvider {
             "xbox" => Self::Xbox,
             "youtube" => Self::Youtube,
             "domain" => Self::Domain,
+            "amazon-music" => Self::AmazonMusic,
+            "crunchyroll" => Self::Crunchyroll,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
     }

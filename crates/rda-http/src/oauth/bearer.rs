@@ -10,8 +10,9 @@ use std::time::Duration;
 use http::HeaderValue;
 use rda_base::rt::{BoxFuture, MaybeSend};
 use rda_model::application::{ApplicationUserRoleConnection, OAuth2Scope};
-use rda_model::guild::MyGuild;
-use rda_model::id::{ApplicationId, GuildId};
+use rda_model::guild::{GuildMember, MyGuild};
+use rda_model::id::{ApplicationId, GuildId, SkuId};
+use rda_model::monetization::Entitlement;
 use rda_model::oauth::OAuth2GetAuthorization;
 use rda_model::user::{ConnectedAccount, UserPii};
 
@@ -179,6 +180,52 @@ impl OAuthHttp {
             )
             .needs(OAuth2Scope::Guilds);
         ListMyGuilds(request)
+    }
+
+    /// `GET /users/@me/guilds/{guild_id}/member` (`get_my_guild_member`):
+    /// the user's member in the server `guild_id`, with their roles there.
+    /// Needs the `guilds.members.read` scope. The bot does not have to be in
+    /// the server.
+    // discord: developers/resources/user.mdx, "Get Current User Guild
+    // Member"
+    pub fn get_my_guild_member(&self, guild_id: GuildId) -> BearerRequest<'_, GuildMember> {
+        self.request(
+            Method::Get,
+            "/users/@me/guilds/{guild_id}/member",
+            join(&[&"/users/@me/guilds/", &guild_id.get(), &"/member"]),
+        )
+        .needs(OAuth2Scope::GuildsMembersRead)
+    }
+
+    /// `GET /users/@me/applications/{application_id}/entitlements`
+    /// (`get_current_user_application_entitlements`): what the user bought
+    /// from the application `application_id`, limited to `sku_ids` unless
+    /// they are empty (at most 100).
+    ///
+    /// The endpoint is part of Discord's OpenAPI description but not of its
+    /// documentation, which names no scope for it, so none is checked. With
+    /// a bot token, use
+    /// [`Api::get_entitlements`](crate::client::Api::get_entitlements).
+    // discord: discord-api-spec openapi.json,
+    // get_current_user_application_entitlements
+    pub fn get_current_user_application_entitlements(
+        &self,
+        application_id: ApplicationId,
+        sku_ids: impl IntoIterator<Item = SkuId>,
+    ) -> BearerRequest<'_, Vec<Entitlement>> {
+        let mut request = self.request(
+            Method::Get,
+            "/users/@me/applications/{application_id}/entitlements",
+            join(&[
+                &"/users/@me/applications/",
+                &application_id.get(),
+                &"/entitlements",
+            ]),
+        );
+        for sku in sku_ids {
+            request.request = request.request.query("sku_ids", sku.get());
+        }
+        request
     }
 
     /// `GET /users/@me/connections` (`list_my_connections`): the user's

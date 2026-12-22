@@ -333,7 +333,12 @@ fn payload(event: &Event, spec: &Spec, payloads: &Payloads<'_>) -> Result<Payloa
         field: &event.name,
         ..payloads.context
     };
-    Ok(Payload::Typed(types::resolve(schema, &context)?.0))
+    let ty = types::resolve(schema, &context)?.0;
+    payloads
+        .context
+        .overrides
+        .note_raw(&ty, "events", &event.name);
+    Ok(Payload::Typed(ty))
 }
 
 /// The body of an event's arm in `DispatchEvent::key`.

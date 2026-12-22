@@ -150,7 +150,7 @@ pub enum EventKind {
     IntegrationDelete,
     /// An integration was changed. (`INTEGRATION_UPDATE`)
     IntegrationUpdate,
-    /// A user used a command, component or modal. The payload is kept as raw JSON until interactions are typed. (`INTERACTION_CREATE`)
+    /// A user used a command, component or modal. The payload is raw JSON here; it reads as an [`Interaction`](crate::interaction::Interaction). (`INTERACTION_CREATE`)
     InteractionCreate,
     /// An invite was created. (`INVITE_CREATE`)
     InviteCreate,
@@ -583,7 +583,7 @@ pub enum DispatchEvent {
     IntegrationDelete(Box<crate::gateway::IntegrationDelete>),
     /// An integration was changed. (`INTEGRATION_UPDATE`)
     IntegrationUpdate(Box<crate::gateway::GatewayIntegration>),
-    /// A user used a command, component or modal. The payload is kept as raw JSON until interactions are typed. (`INTERACTION_CREATE`)
+    /// A user used a command, component or modal. The payload is raw JSON here; it reads as an [`Interaction`](crate::interaction::Interaction). (`INTERACTION_CREATE`)
     InteractionCreate(Box<crate::raw::RawValue>),
     /// An invite was created. (`INVITE_CREATE`)
     InviteCreate(Box<crate::gateway::InviteCreate>),

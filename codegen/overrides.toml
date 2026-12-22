@@ -177,8 +177,11 @@ tolerant = [
 # nullable fields can be cleared with `null`; an operation ID stands for a
 # body the spec writes out in place: a guild channel leaves its category with
 # `parent_id: null` (discord: developers/resources/channel.mdx, "Modify
-# Channel", "JSON Params (Guild channel)": `parent_id` is `?snowflake`).
+# Channel", "JSON Params (Guild channel)": `parent_id` is `?snowflake`), and
+# a role goes back to one color with `secondary_color: null` (discord:
+# developers/topics/permissions.mdx, "Role Colors Object").
 patch_body = [
+    "RoleColors",
     "ExternalScheduledEventPatchRequestPartial",
     "GuildIncidentActionsRequest",
     "IncomingWebhookUpdateForInteractionCallbackRequestPartial",
@@ -280,6 +283,62 @@ value = "identify.premium"
 description = "Allows your app to read a user's Nitro subscription type as defined by premium_type on the User object; only available to approved partners"
 source = "discord-api-docs developers/topics/oauth2.mdx, OAuth2 Scopes"
 
+[[extra_variant]]
+schema = "GuildFeatures"
+title = "ENHANCED_ROLE_COLORS"
+value = "ENHANCED_ROLE_COLORS"
+description = "guild is able to set gradient colors to roles"
+source = "discord-api-docs developers/resources/guild.mdx, Guild Features"
+
+[[extra_variant]]
+schema = "GuildFeatures"
+title = "GUESTS_ENABLED"
+value = "GUESTS_ENABLED"
+description = "guild has access to guest invites"
+source = "discord-api-docs developers/resources/guild.mdx, Guild Features"
+
+[[extra_variant]]
+schema = "GuildFeatures"
+title = "GUILD_TAGS"
+value = "GUILD_TAGS"
+description = "guild has access to set guild tags"
+source = "discord-api-docs developers/resources/guild.mdx, Guild Features"
+
+[[extra_variant]]
+schema = "GuildFeatures"
+title = "MORE_SOUNDBOARD"
+value = "MORE_SOUNDBOARD"
+description = "guild has increased custom soundboard sound slots"
+source = "discord-api-docs developers/resources/guild.mdx, Guild Features"
+
+[[extra_variant]]
+schema = "GuildFeatures"
+title = "SOUNDBOARD"
+value = "SOUNDBOARD"
+description = "guild has created soundboard sounds"
+source = "discord-api-docs developers/resources/guild.mdx, Guild Features"
+
+[[extra_variant]]
+schema = "MessageType"
+title = "PURCHASE_NOTIFICATION"
+value = 44
+description = "A purchase in the server's shop; [`Message::purchase_notification`](crate::message::Message::purchase_notification) tells what was bought"
+source = "discord-api-docs developers/resources/message.mdx, Message Types"
+
+[[extra_variant]]
+schema = "ConnectedAccountProviders"
+title = "AMAZON_MUSIC"
+value = "amazon-music"
+description = "Amazon Music"
+source = "discord-api-docs developers/resources/user.mdx, Services"
+
+[[extra_variant]]
+schema = "ConnectedAccountProviders"
+title = "CRUNCHYROLL"
+value = "crunchyroll"
+description = "Crunchyroll"
+source = "discord-api-docs developers/resources/user.mdx, Services"
+
 # Object fields Discord documents that the schema is missing. Each becomes an
 # optional field; `type` uses the short form of events.toml. Generation fails
 # if the schema is unknown or already has the field, so entries are removed
@@ -290,6 +349,67 @@ field = "flags_new"
 type = "string"
 description = "The application's full flag set as a decimal string, including bits above bit 30 that `flags` never carries; read both with [`all_flags`](Self::all_flags)"
 source = "discord-api-docs developers/events/gateway-events.mdx, Ready; developers/resources/application.mdx, Application Object"
+
+[[extra_field]]
+schema = "ApplicationCommandCreateRequest"
+field = "nsfw"
+type = "boolean"
+description = """
+Whether the command is age-restricted: only adults see it, and only in
+age-restricted channels."""
+source = "discord-api-docs developers/interactions/application-commands.mdx, Create Global Application Command"
+
+[[extra_field]]
+schema = "ApplicationCommandUpdateRequest"
+field = "nsfw"
+type = "boolean"
+description = """
+Whether the command is age-restricted: only adults see it, and only in
+age-restricted channels."""
+source = "discord-api-docs developers/interactions/application-commands.mdx, Bulk Overwrite Global Application Commands"
+
+[[extra_field]]
+schema = "ApplicationCommandPatchRequestPartial"
+field = "nsfw"
+type = "boolean"
+description = """
+Whether the command is age-restricted: only adults see it, and only in
+age-restricted channels."""
+source = "discord-api-docs developers/interactions/application-commands.mdx, Edit Global Application Command"
+
+[[extra_field]]
+schema = "CreateGuildChannelRequest"
+field = "flags"
+type = "integer"
+description = """
+The channel's flags, such as
+`1 << 4` for a forum or media channel whose posts must have a tag."""
+source = "discord-api-docs developers/resources/guild.mdx, Create Guild Channel"
+
+[[extra_field]]
+schema = "SDKMessageRequest"
+field = "metadata"
+type = "map of string | null"
+description = """
+Extra data that clients using the Social SDK receive with the message. It
+is not kept with the message in a linked channel."""
+source = "discord-api-docs developers/resources/lobby.mdx, Send Lobby Message"
+
+[[extra_field]]
+schema = "GuildIncidentsDataResponse"
+field = "dm_spam_detected_at"
+type = "timestamp | null"
+description = """
+When Discord detected spam in direct messages between members"""
+source = "discord-api-docs developers/resources/guild.mdx, Incidents Data Object"
+
+[[extra_field]]
+schema = "GuildIncidentsDataResponse"
+field = "raid_detected_at"
+type = "timestamp | null"
+description = """
+When Discord detected a raid"""
+source = "discord-api-docs developers/resources/guild.mdx, Incidents Data Object"
 
 [[extra_field]]
 schema = "UserResponse"
@@ -324,6 +444,7 @@ source = "discord-api-docs developers/components/reference.mdx, Thumbnail Struct
 "list_channel_invites" = "Invite"
 "list_guild_integrations" = "Integration"
 "ApplicationCommandResponse.options" = "ApplicationCommandOption"
+"ApplicationIdentityProfileDataResponse.dynamic" = "ApplicationIdentityProfileField"
 "ApplicationCommandSubcommandOptionResponse.options" = "SubcommandOption"
 "CollapsibleItemResponse.components" = "CollapsibleChild"
 "ContainerComponentResponse.components" = "ContainerChild"
@@ -353,6 +474,7 @@ source = "discord-api-docs developers/components/reference.mdx, Thumbnail Struct
 "ApplicationCommandAutocompleteCallbackRequest.data" = "AutocompleteCallbackData"
 "ApplicationCommandCreateRequest.options" = "ApplicationCommandOptionRequest"
 "ApplicationCommandSubcommandOption.options" = "SubcommandOptionRequest"
+"ApplicationIdentityProfileDataRequest.dynamic" = "ApplicationIdentityProfileFieldRequest"
 "CollapsibleItemRequest.components" = "crate::builders::component::Component"
 "ContainerComponentForMessageRequest.components" = "crate::builders::component::Component"
 "KeywordUpsertRequest.actions" = "AutoModerationActionRequest"
@@ -403,6 +525,45 @@ nonce = "message::Nonce"
 
 # Hand-written bit set types for integer fields, by `Schema.field`:
 # `module::Type`. Missing fields of tolerant schemas fall back to the empty set.
+# Fields and responses that stay raw JSON on purpose, with the reason. A
+# field without a type that is not listed here fails generation, so a schema
+# update cannot turn a typed field into raw JSON unnoticed.
+[raw_json]
+"ApplicationIdentityProfileResponse.metadata" = "the game's own data, of any shape"
+"ApplicationUpdateFormPartial.description" = "published this way; `with_description` takes the text"
+"AuditLogObjectChangeResponse.new_value" = "its type depends on the change's key"
+"AuditLogObjectChangeResponse.old_value" = "its type depends on the change's key"
+"CreateGuildInviteRequest.role_ids" = "published this way; `with_role_ids` takes IDs"
+"CreateGuildInviteRequest.target_user_ids" = "published this way; `with_target_user_ids` takes IDs"
+"GithubIssue.pull_request" = "only whether it is there matters"
+"MLSpamUpsertRequest.trigger_metadata" = "an object without fields"
+"MLSpamUpsertRequestPartial.trigger_metadata" = "an object without fields"
+"PruneGuildRequest.include_roles" = "published this way; `with_include_roles` takes IDs"
+"QuarantineUserAction.metadata" = "an object without fields"
+"StageScheduledEventCreateRequest.entity_metadata" = "an object without fields"
+"StageScheduledEventPatchRequestPartial.entity_metadata" = "an object without fields"
+"VoiceScheduledEventCreateRequest.entity_metadata" = "an object without fields"
+"VoiceScheduledEventPatchRequestPartial.entity_metadata" = "an object without fields"
+execute_slack_compatible_webhook = "answers with the text `ok`"
+get_guild_widget_png = "an image"
+get_invite_target_users = "a CSV file"
+guild_role_member_counts = "a map from role ID to count; published this way"
+
+# Values sent for query parameters that were not set.
+[query_default]
+# discord: discord-api-docs developers/resources/webhook.mdx, "Execute
+# Webhook": without `wait`, Discord answers `204 No Content` instead of the
+# message the method returns.
+"execute_webhook.wait" = "true"
+
+# Raw JSON request fields that get a second setter `with_<field>` with typed
+# values: `ids:Marker` for a list of IDs, `text` for a string.
+[typed_setter]
+"ApplicationUpdateFormPartial.description" = "text"
+"CreateGuildInviteRequest.role_ids" = "ids:Role"
+"CreateGuildInviteRequest.target_user_ids" = "ids:User"
+"PruneGuildRequest.include_roles" = "ids:Role"
+
 [flags_type]
 # discord: discord-api-docs developers/resources/message.mdx, "Message Flags"
 # (Message Object, Create Message, Edit Message); webhook.mdx (Execute
@@ -430,6 +591,45 @@ nonce = "message::Nonce"
 # written for RDA, not copied from Discord's documentation.
 # Request body fields are documented in request_docs.toml.
 [field_doc]
+# discord: discord-api-docs developers/resources/application-identity-profile.mdx.
+"ApplicationIdentityProfilePrimaryResponse.season" = "The name of the current season."
+"ApplicationIdentityProfilePrimaryResponse.rank_name" = "The user's current rank."
+"ApplicationIdentityProfilePrimaryResponse.rank_image" = "An image of the current rank."
+"ApplicationIdentityProfilePrimaryResponse.highest_rank" = "The highest rank the user reached."
+"ApplicationIdentityProfilePrimaryResponse.highest_rank_image" = "An image of the highest rank."
+"ApplicationIdentityProfilePrimaryResponse.featured_played_character" = "The name of the character to show."
+"ApplicationIdentityProfilePrimaryResponse.featured_played_character_image" = "An image of that character."
+"ApplicationIdentityProfilePrimaryResponse.playtime_hours" = "Hours played, which may have a fraction."
+"ApplicationIdentityProfilePrimaryResponse.total_wins" = "All wins so far."
+"ApplicationIdentityProfilePrimaryResponse.current_period_wins" = "The wins of the current period, such as a season."
+"ApplicationIdentityProfilePrimaryResponse.total_games" = "All games played so far."
+"ApplicationIdentityProfilePrimaryResponse.current_period_games" = "The games played in the current period, such as a season."
+"ApplicationIdentityProfilePrimaryResponse.total_kills" = "All kills so far."
+"ApplicationIdentityProfilePrimaryResponse.current_period_kills" = "The kills of the current period, such as a season."
+"ApplicationIdentityProfilePrimaryResponse.total_assists" = "All assists so far."
+"ApplicationIdentityProfilePrimaryResponse.current_period_assists" = "The assists of the current period, such as a season."
+"ApplicationIdentityProfilePrimaryResponse.total_deaths" = "All deaths so far."
+"ApplicationIdentityProfilePrimaryResponse.current_period_deaths" = "The deaths of the current period, such as a season."
+"ApplicationIdentityProfileDataResponse.primary" = "Common stats Discord has fields for."
+"ApplicationIdentityProfileDataResponse.dynamic" = "Stats of your own."
+"ApplicationIdentityProfileMediaResponse.url" = "The URL of the image."
+"ApplicationIdentityProfileStringFieldResponse.type" = "The kind of the value."
+"ApplicationIdentityProfileStringFieldResponse.name" = "The key the widget editor refers to; players do not see it."
+"ApplicationIdentityProfileStringFieldResponse.value" = "The text."
+"ApplicationIdentityProfileNumberFieldResponse.type" = "The kind of the value."
+"ApplicationIdentityProfileNumberFieldResponse.name" = "The key the widget editor refers to; players do not see it."
+"ApplicationIdentityProfileNumberFieldResponse.value" = "The number."
+"ApplicationIdentityProfileMediaFieldResponse.type" = "The kind of the value."
+"ApplicationIdentityProfileMediaFieldResponse.name" = "The key the widget editor refers to; players do not see it."
+"ApplicationIdentityProfileMediaFieldResponse.value" = "The image."
+"ApplicationIdentityProfileResponse.username" = "The user's name in your system."
+"ApplicationIdentityProfileResponse.metadata" = "Data the game stored for itself, which Discord does not use."
+"ApplicationIdentityProfileResponse.data" = "The stats; `None` when none were stored."
+"ApplicationIdentityResponse.user_id" = "The Discord user."
+"ApplicationIdentityResponse.provider_type" = "The kind of account; `NONE` for an identity that only holds game data."
+"ApplicationIdentityResponse.provider_id" = "Tells apart accounts of the same kind and ID; `None` when there is nothing to tell apart."
+"ApplicationIdentityResponse.provider_issued_user_id" = "The user's ID in your system."
+"ApplicationIdentitiesResponse.identities" = "The identities found; may be empty."
 # discord: discord-api-docs developers/resources/audit-log.mdx, "Audit Log
 # Change Structure" and "Audit Log Change Exceptions" (mixed value types).
 "AuditLogObjectChangeResponse.key" = """
@@ -3210,6 +3410,19 @@ next update before connecting again."""
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
 # documentation.
 [schema_doc]
+# discord: discord-api-docs developers/resources/application-identity-profile.mdx.
+ApplicationIdentityProfileResponse = "The game data stored for a user of an application."
+ApplicationIdentityProfileDataResponse = "The stats of a user in a game."
+ApplicationIdentityProfilePrimaryResponse = "Stats that many games have, for which Discord has fields."
+ApplicationIdentityProfileMediaResponse = "An image, by its URL."
+ApplicationIdentityProfileStringFieldResponse = "A stat of the game's own that is a text."
+ApplicationIdentityProfileNumberFieldResponse = "A stat of the game's own that is a number."
+ApplicationIdentityProfileMediaFieldResponse = "A stat of the game's own that is an image."
+ApplicationIdentityProfileField = "A stat of the game's own."
+ApplicationIdentityProfileFieldRequest = "A stat of the game's own to store."
+ApplicationIdentityProfileFieldTypes = "What the value of a game's own stat is."
+ApplicationIdentityResponse = "An account of your system that a Discord user is known by in an application."
+ApplicationIdentitiesResponse = "A list of application identities."
 # discord: discord-api-docs developers/resources/message.mdx, poll.mdx and
 # sticker.mdx (object and enum tables).
 ActivityActionTypes = "What a Rich Presence invitation in a message asks the reader to do, such as join or spectate."
@@ -4189,7 +4402,6 @@ default_member_permissions = "permissions"
 deny = "permissions"
 discovery_splash = "image_hash"
 icon = "image_hash"
-icon_hash = "image_hash"
 image = "image_hash"
 permissions = "permissions"
 splash = "image_hash"

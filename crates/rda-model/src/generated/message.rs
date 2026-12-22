@@ -544,6 +544,10 @@ pub enum MessageType {
     ///
     /// Discord value: `55`.
     HdStreamingUpgraded,
+    /// A purchase in the server's shop; [`Message::purchase_notification`](crate::message::Message::purchase_notification) tells what was bought (source: discord-api-docs developers/resources/message.mdx, Message Types).
+    ///
+    /// Discord value: `44`.
+    PurchaseNotification,
     /// A value this version of RDA does not know.
     Unknown(UnknownValue<i64>),
 }
@@ -588,6 +592,7 @@ impl MessageType {
             Self::GuildIncidentReportFalseAlarm => 39,
             Self::PollResult => 46,
             Self::HdStreamingUpgraded => 55,
+            Self::PurchaseNotification => 44,
             Self::Unknown(value) => *value.get(),
         }
     }
@@ -632,6 +637,7 @@ impl MessageType {
             39 => Self::GuildIncidentReportFalseAlarm,
             46 => Self::PollResult,
             55 => Self::HdStreamingUpgraded,
+            44 => Self::PurchaseNotification,
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }

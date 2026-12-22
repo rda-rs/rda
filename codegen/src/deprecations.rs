@@ -9,8 +9,8 @@
 //! ```toml
 //! [[deprecation]]
 //! item = "MessageCreateRequest.sticker_ids"   # or an operation ID
-//! since = "2026-11-01"                        # when Discord announced it
-//! removal = "2027-03-01"                      # when Discord removes it
+//! since = "2026-11-01"                        # optional: when Discord announced it
+//! removal = "2027-03-01"                      # optional: when Discord removes it
 //! link = "https://discord.com/developers/docs/change-log#..."
 //! replacement = "stickers"                    # optional
 //! ```
@@ -43,10 +43,13 @@ use crate::openapi::{Schema, Spec};
 pub struct Deprecation {
     /// An operation ID or a request body's `Schema.field`.
     pub item: String,
-    /// When Discord announced the deprecation (`YYYY-MM-DD`).
-    pub since: String,
-    /// When Discord removes the item (`YYYY-MM-DD`).
-    pub removal: String,
+    /// When Discord announced the deprecation (`YYYY-MM-DD`), if its
+    /// changelog says so.
+    #[serde(default)]
+    pub since: Option<String>,
+    /// When Discord removes the item (`YYYY-MM-DD`), if it has said so.
+    #[serde(default)]
+    pub removal: Option<String>,
     /// The announcement.
     pub link: String,
     /// What to use instead, if anything.
@@ -55,9 +58,13 @@ pub struct Deprecation {
 }
 
 impl Deprecation {
-    /// The note of the attribute: `Discord: removal <date> · use <X> · <link>`.
+    /// The note of the attribute: `Discord: removal <date> · use <X> · <link>`,
+    /// or `deprecated by Discord · …` without a date.
     pub fn note(&self) -> String {
-        let mut note = format!("Discord: removal {}", self.removal);
+        let mut note = match &self.removal {
+            Some(removal) => format!("Discord: removal {removal}"),
+            None => "deprecated by Discord".to_owned(),
+        };
         if let Some(replacement) = &self.replacement {
             note.push_str(&format!(" · use {replacement}"));
         }
@@ -157,6 +164,14 @@ impl Deprecations {
             Some(replacement) => quote! { Some(#replacement) },
             None => quote! { None },
         };
+        let since = match since {
+            Some(since) => quote! { Some(#since) },
+            None => quote! { None },
+        };
+        let removal = match removal {
+            Some(removal) => quote! { Some(#removal) },
+            None => quote! { None },
+        };
         quote! {
             #http.deprecated_use(&crate::deprecation::Deprecated {
                 item: #item,
@@ -234,8 +249,8 @@ replacement = "get_other_thing"
         for part in [
             "self . http . deprecated_use",
             "item : \"get_thing\"",
-            "since : \"2026-11-01\"",
-            "removal : \"2027-03-01\"",
+            "since : Some (\"2026-11-01\")",
+            "removal : Some (\"2027-03-01\")",
             "replacement : Some (\"get_other_thing\")",
             "link : \"https://example.com/change\"",
         ] {

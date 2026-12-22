@@ -40,6 +40,16 @@ impl FromResponse for RawResponse {
     }
 }
 
+/// `None` for a successful response without a body (204).
+impl<T: FromResponse> FromResponse for Option<T> {
+    fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError> {
+        if response.status() == 204 {
+            return Ok(None);
+        }
+        T::from_response(route, response).map(Some)
+    }
+}
+
 impl<T: FromResponse> FromResponse for Response<T> {
     fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError> {
         let status = response.status();
@@ -216,6 +226,26 @@ impl<'a, T> Request<'a, T> {
         self.query.push('=');
         encode(&mut self.query, &value.to_string());
         self
+    }
+
+    /// Sets the query parameter `name` to `value`, in place of a value it
+    /// already has.
+    pub(crate) fn replace_query(mut self, name: &str, value: impl fmt::Display) -> Self {
+        let mut key = String::new();
+        encode(&mut key, name);
+        key.push('=');
+        let mut query = String::new();
+        for pair in self
+            .query
+            .trim_start_matches('?')
+            .split('&')
+            .filter(|pair| !pair.is_empty() && !pair.starts_with(&key))
+        {
+            query.push(if query.is_empty() { '?' } else { '&' });
+            query.push_str(pair);
+        }
+        self.query = query;
+        self.query(name, value)
     }
 
     /// Sends the header `name: value` with the request, after the headers
@@ -439,6 +469,34 @@ impl<'a, T> Request<'a, T> {
     /// # Ok(()) }
     /// ```
     pub fn with_headers(self) -> Request<'a, Response<T>> {
+        self.returning()
+    }
+
+    /// Makes the request return `None` when Discord answers without a body
+    /// (`204 No Content`), instead of failing with [`HttpError::Json`]
+    /// because the typed body is missing. The endpoints where Discord
+    /// documents both say so.
+    ///
+    /// ```no_run
+    /// # use rda_http::{api::BotAddGuildMemberRequest, client::Http, error::HttpError};
+    /// # use rda_model::id::{GuildId, UserId};
+    /// # async fn run(http: Http, guild: GuildId, user: UserId, token: &str) -> Result<(), HttpError> {
+    /// let added = http
+    ///     .api()
+    ///     .add_guild_member(guild, user, BotAddGuildMemberRequest::new(token))
+    ///     .optional()
+    ///     .await?;
+    /// if added.is_none() {
+    ///     // The user was in the server already.
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn optional(self) -> Request<'a, Option<T>> {
+        self.returning()
+    }
+
+    /// The same request with another output type.
+    fn returning<U>(self) -> Request<'a, U> {
         Request {
             http: self.http,
             route: self.route,

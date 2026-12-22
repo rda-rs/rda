@@ -1,0 +1,750 @@
+{
+  "source": "discord-api-docs developers/resources/application-identity-profile.mdx",
+  "paths": {
+    "/applications/{application_id}/users/{user_id}/identities/{provider_issued_user_id}/profile": {
+      "parameters": [
+        {
+          "name": "application_id",
+          "in": "path",
+          "schema": {
+            "$ref": "#/components/schemas/SnowflakeType"
+          },
+          "required": true
+        },
+        {
+          "name": "user_id",
+          "in": "path",
+          "schema": {
+            "$ref": "#/components/schemas/SnowflakeType"
+          },
+          "required": true
+        },
+        {
+          "name": "provider_issued_user_id",
+          "in": "path",
+          "schema": {
+            "type": "string"
+          },
+          "required": true
+        }
+      ],
+      "get": {
+        "operationId": "get_application_identity_profile",
+        "responses": {
+          "200": {
+            "description": "200 response for get_application_identity_profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationIdentityProfileResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BotToken": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "update_application_identity_profile",
+        "responses": {
+          "201": {
+            "description": "201 response for update_application_identity_profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationIdentityProfileResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "204 response for update_application_identity_profile"
+          }
+        },
+        "security": [
+          {
+            "BotToken": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationIdentityProfileUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/users/{user_id}/application-identities/{application_id}": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "schema": {
+            "$ref": "#/components/schemas/SnowflakeType"
+          },
+          "required": true
+        },
+        {
+          "name": "application_id",
+          "in": "path",
+          "schema": {
+            "$ref": "#/components/schemas/SnowflakeType"
+          },
+          "required": true
+        }
+      ],
+      "get": {
+        "operationId": "list_user_application_identities",
+        "responses": {
+          "200": {
+            "description": "200 response for list_user_application_identities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationIdentitiesResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BotToken": []
+          }
+        ]
+      }
+    },
+    "/applications/{application_id}/application-identities/{provider_type}/{provider_issued_user_id}": {
+      "parameters": [
+        {
+          "name": "application_id",
+          "in": "path",
+          "schema": {
+            "$ref": "#/components/schemas/SnowflakeType"
+          },
+          "required": true
+        },
+        {
+          "name": "provider_type",
+          "in": "path",
+          "schema": {
+            "type": "string"
+          },
+          "required": true
+        },
+        {
+          "name": "provider_issued_user_id",
+          "in": "path",
+          "schema": {
+            "type": "string"
+          },
+          "required": true
+        }
+      ],
+      "get": {
+        "operationId": "list_application_identities_by_external_id",
+        "responses": {
+          "200": {
+            "description": "200 response for list_application_identities_by_external_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationIdentitiesResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BotToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/users/{user_id}/application-identities/{application_id}/{provider_type}/{provider_issued_user_id}/delete": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "schema": {
+            "$ref": "#/components/schemas/SnowflakeType"
+          },
+          "required": true
+        },
+        {
+          "name": "application_id",
+          "in": "path",
+          "schema": {
+            "$ref": "#/components/schemas/SnowflakeType"
+          },
+          "required": true
+        },
+        {
+          "name": "provider_type",
+          "in": "path",
+          "schema": {
+            "type": "string"
+          },
+          "required": true
+        },
+        {
+          "name": "provider_issued_user_id",
+          "in": "path",
+          "schema": {
+            "type": "string"
+          },
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "delete_application_identity",
+        "responses": {
+          "204": {
+            "description": "204 response for delete_application_identity"
+          }
+        },
+        "security": [
+          {
+            "BotToken": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteApplicationIdentityRequest"
+              }
+            }
+          },
+          "required": false
+        }
+      }
+    }
+  },
+  "schemas": {
+    "ApplicationIdentityProfileFieldTypes": {
+      "type": "integer",
+      "oneOf": [
+        {
+          "title": "STRING",
+          "description": "A text value",
+          "const": 1
+        },
+        {
+          "title": "NUMBER",
+          "description": "A numeric value",
+          "const": 2
+        },
+        {
+          "title": "MEDIA",
+          "description": "An image, by its URL",
+          "const": 3
+        }
+      ],
+      "format": "int32"
+    },
+    "ApplicationIdentityProfileMediaRequest": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ]
+    },
+    "ApplicationIdentityProfileStringFieldRequest": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "integer",
+          "enum": [
+            1
+          ],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/ApplicationIdentityProfileFieldTypes"
+            }
+          ],
+          "format": "int32"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "value"
+      ]
+    },
+    "ApplicationIdentityProfileNumberFieldRequest": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "integer",
+          "enum": [
+            2
+          ],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/ApplicationIdentityProfileFieldTypes"
+            }
+          ],
+          "format": "int32"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "value": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "value"
+      ]
+    },
+    "ApplicationIdentityProfileMediaFieldRequest": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "integer",
+          "enum": [
+            3
+          ],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/ApplicationIdentityProfileFieldTypes"
+            }
+          ],
+          "format": "int32"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "value": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfileMediaRequest"
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "value"
+      ]
+    },
+    "ApplicationIdentityProfilePrimaryRequest": {
+      "type": "object",
+      "properties": {
+        "season": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "rank_name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "rank_image": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfileMediaRequest"
+        },
+        "highest_rank": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "highest_rank_image": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfileMediaRequest"
+        },
+        "featured_played_character": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "featured_played_character_image": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfileMediaRequest"
+        },
+        "playtime_hours": {
+          "type": "number",
+          "format": "double"
+        },
+        "total_wins": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current_period_wins": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total_games": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current_period_games": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total_kills": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current_period_kills": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total_assists": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current_period_assists": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total_deaths": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current_period_deaths": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": []
+    },
+    "ApplicationIdentityProfileDataRequest": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfilePrimaryRequest"
+        },
+        "dynamic": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationIdentityProfileStringFieldRequest"
+              },
+              {
+                "$ref": "#/components/schemas/ApplicationIdentityProfileNumberFieldRequest"
+              },
+              {
+                "$ref": "#/components/schemas/ApplicationIdentityProfileMediaFieldRequest"
+              }
+            ]
+          },
+          "maxItems": 30
+        }
+      },
+      "required": []
+    },
+    "ApplicationIdentityProfileMediaResponse": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ]
+    },
+    "ApplicationIdentityProfileStringFieldResponse": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "integer",
+          "enum": [
+            1
+          ],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/ApplicationIdentityProfileFieldTypes"
+            }
+          ],
+          "format": "int32"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "value"
+      ]
+    },
+    "ApplicationIdentityProfileNumberFieldResponse": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "integer",
+          "enum": [
+            2
+          ],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/ApplicationIdentityProfileFieldTypes"
+            }
+          ],
+          "format": "int32"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "value": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "value"
+      ]
+    },
+    "ApplicationIdentityProfileMediaFieldResponse": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "integer",
+          "enum": [
+            3
+          ],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/ApplicationIdentityProfileFieldTypes"
+            }
+          ],
+          "format": "int32"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "value": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfileMediaResponse"
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "value"
+      ]
+    },
+    "ApplicationIdentityProfilePrimaryResponse": {
+      "type": "object",
+      "properties": {
+        "season": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "rank_name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "rank_image": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfileMediaResponse"
+        },
+        "highest_rank": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "highest_rank_image": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfileMediaResponse"
+        },
+        "featured_played_character": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "featured_played_character_image": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfileMediaResponse"
+        },
+        "playtime_hours": {
+          "type": "number",
+          "format": "double"
+        },
+        "total_wins": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current_period_wins": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total_games": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current_period_games": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total_kills": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current_period_kills": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total_assists": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current_period_assists": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total_deaths": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current_period_deaths": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": []
+    },
+    "ApplicationIdentityProfileDataResponse": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfilePrimaryResponse"
+        },
+        "dynamic": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationIdentityProfileStringFieldResponse"
+              },
+              {
+                "$ref": "#/components/schemas/ApplicationIdentityProfileNumberFieldResponse"
+              },
+              {
+                "$ref": "#/components/schemas/ApplicationIdentityProfileMediaFieldResponse"
+              }
+            ]
+          }
+        }
+      },
+      "required": []
+    },
+    "ApplicationIdentityProfileUpdateRequest": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "data": {
+          "$ref": "#/components/schemas/ApplicationIdentityProfileDataRequest"
+        }
+      },
+      "required": []
+    },
+    "ApplicationIdentityProfileResponse": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "metadata": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "data": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/ApplicationIdentityProfileDataResponse"
+            }
+          ]
+        }
+      },
+      "required": []
+    },
+    "ApplicationIdentityResponse": {
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "provider_type": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "provider_issued_user_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user_id",
+        "provider_type",
+        "provider_issued_user_id"
+      ]
+    },
+    "ApplicationIdentitiesResponse": {
+      "type": "object",
+      "properties": {
+        "identities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ApplicationIdentityResponse"
+          }
+        }
+      },
+      "required": [
+        "identities"
+      ]
+    },
+    "DeleteApplicationIdentityRequest": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  }
+}

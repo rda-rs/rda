@@ -277,12 +277,102 @@ pub fn collect(
             }
         }
     }
+    describe(&mut defs, &locations, &bodies, &unions, spec, overrides);
     Ok(Requests {
         defs,
         bodies,
         unions,
         locations,
     })
+}
+
+/// Writes the summary of each request type without a description: the
+/// methods that take it as their body, or else the types it is part of.
+fn describe(
+    defs: &mut BTreeMap<String, RequestDef>,
+    locations: &BTreeMap<String, Location>,
+    bodies: &BTreeMap<String, BodyType>,
+    unions: &RequestUnions,
+    spec: &Spec,
+    overrides: &Overrides,
+) {
+    // The methods and the types that use each type, by Rust name.
+    let mut methods: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut parents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for operation in &spec.operations {
+        let Some(BodyType::Typed(body)) = bodies.get(&operation.id) else {
+            continue;
+        };
+        let method = naming::value_name(&operation.id);
+        let link = if crate::endpoint_emit::has_method(operation, overrides) {
+            format!("[`Api::{method}`](crate::client::Api::{method})")
+        } else {
+            format!("`{method}`")
+        };
+        let body = body.to_string();
+        let mut note = |name: &str| {
+            methods
+                .entry(name.to_owned())
+                .or_default()
+                .insert(link.clone());
+        };
+        for def in defs.values() {
+            let path = type_path(&Location {
+                module: MODULE.to_owned(),
+                name: def.name.clone(),
+            });
+            if path.to_string() == body {
+                note(&def.name);
+            }
+        }
+        for union in unions.values() {
+            if type_path(&union.location).to_string() == body {
+                for (_, variant) in &union.variants {
+                    note(variant);
+                }
+            }
+        }
+    }
+    for def in defs.values() {
+        let mut names = Vec::new();
+        for (_, schema) in &def.properties {
+            refs(schema, &mut names);
+        }
+        for name in names {
+            if let Some(location) = locations.get(&name)
+                && location.name != def.name
+            {
+                parents
+                    .entry(location.name.clone())
+                    .or_default()
+                    .insert(format!("[`{0}`](crate::api::{0})", def.name));
+            }
+        }
+    }
+    for def in defs.values_mut().filter(|def| def.description.is_none()) {
+        let text = if let Some(methods) = methods.get(&def.name) {
+            format!("The body of {}", list(methods))
+        } else if let Some(parents) = parents.get(&def.name) {
+            format!("Part of a request body: used in {}", list(parents))
+        } else {
+            continue;
+        };
+        def.description = Some(text);
+    }
+}
+
+/// `a, b and c`, with at most four of `items` written out.
+fn list(items: &BTreeSet<String>) -> String {
+    const SHOWN: usize = 4;
+    let mut shown: Vec<String> = items.iter().take(SHOWN).cloned().collect();
+    if items.len() > SHOWN {
+        shown.push("others".to_owned());
+    }
+    match shown.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
 }
 
 /// The item schema of an array, or of a nullable array (which reads as
@@ -407,6 +497,7 @@ fn emit_one(
         };
         let (ty, nullable) = types::resolve(&schema, &ctx)?;
         let ty = request_type(ty, &def.source, json, overrides)?;
+        overrides.note_raw(&ty, &def.source, json);
         let rust = naming::value_name(json);
         if !idents.insert(rust.clone()) {
             return Err(format!("{}: two fields map to `{rust}`", def.source));
@@ -427,7 +518,21 @@ fn emit_one(
                 crate::overrides::REQUEST_DOCS
             ));
         };
-        let doc = docs(text);
+        let mut doc = docs(text);
+        if let Some(kind) = overrides.typed_setter.get(&item) {
+            if !matches!(ty, RustType::Raw) {
+                return Err(format!("[typed_setter] `{item}` is not raw JSON"));
+            }
+            let set = if def.patch && nullable {
+                quote! { rda_model::patch::Patch::Set }
+            } else {
+                quote! { Some }
+            };
+            setters.push(typed_setter(&item, kind, &rust, text, &set)?);
+            doc = docs(&format!(
+                "{text}\n\nTakes raw JSON; [`with_{rust}`](Self::with_{rust}) takes typed values."
+            ));
+        }
         let deprecated = overrides.deprecations.attribute(&item);
         let record = overrides.deprecations.record(&item, &http);
         let required = def.required.iter().any(|r| r == json);
@@ -593,6 +698,52 @@ fn emit_one(
                 #( #writes )*
                 state.end()
             }
+        }
+    })
+}
+
+/// The second setter `with_<field>` of the raw JSON field `item`, which takes
+/// typed values: `ids:Marker` a list of IDs, `text` a string.
+fn typed_setter(
+    item: &str,
+    kind: &str,
+    rust: &str,
+    text: &str,
+    set: &TokenStream,
+) -> Result<TokenStream, String> {
+    let field = format_ident!("{rust}");
+    let setter = format_ident!("with_{rust}");
+    let doc = docs(&format!(
+        "{text}\n\nSets the same field as [`{rust}`](Self::{rust}), from typed values."
+    ));
+    let (argument, value) = if let Some(marker) = kind.strip_prefix("ids:") {
+        let marker = format_ident!("{marker}Marker");
+        (
+            quote! { impl IntoIterator<Item = rda_model::id::Id<rda_model::id::marker::#marker>> },
+            quote! {
+                rda_model::raw::RawValue::Array(
+                    #field
+                        .into_iter()
+                        .map(|id| rda_model::raw::RawValue::String(id.get().to_string().into()))
+                        .collect(),
+                )
+            },
+        )
+    } else if kind == "text" {
+        (
+            quote! { impl Into<rda_model::str::Str> },
+            quote! { rda_model::raw::RawValue::String(#field.into()) },
+        )
+    } else {
+        return Err(format!(
+            "[typed_setter] `{item}`: `{kind}` is neither `ids:Marker` nor `text`"
+        ));
+    };
+    Ok(quote! {
+        #doc
+        pub fn #setter(mut self, #field: #argument) -> Self {
+            self.#field = #set(#value);
+            self
         }
     })
 }
@@ -867,6 +1018,7 @@ pub(crate) mod tests {
             responses: Vec::new(),
             params: Vec::new(),
             success: None,
+            may_be_empty: false,
             security: Vec::new(),
             scopes: Vec::new(),
             content_types: vec!["application/json".to_owned()],

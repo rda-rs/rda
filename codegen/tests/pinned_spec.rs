@@ -1,5 +1,6 @@
 //! Acceptance test for the schema reader: the pinned Discord schema must load,
-//! match its lock, and have the structure the generator's design relies on.
+//! match its lock, and (with `schema_additions.json`) have the structure the
+//! generator's design relies on.
 //!
 //! When the schema is updated these numbers may change. Update them in the same
 //! change and check the report (`cargo run -p rda-codegen -- report`) for new
@@ -15,10 +16,10 @@ fn pinned_schema_has_the_expected_structure() {
         rda_codegen::load_spec(&rda_codegen::package_dir()).expect("the pinned schema loads");
     let report = Report::build(&spec).expect("no dangling references");
 
-    assert_eq!(report.paths, 157);
-    assert_eq!(report.operations, 250);
-    assert_eq!(report.schemas, 555);
-    assert_eq!(report.enums.len(), 93);
+    assert_eq!(report.paths, 161);
+    assert_eq!(report.operations, 255);
+    assert_eq!(report.schemas, 573);
+    assert_eq!(report.enums.len(), 94);
     assert_eq!(report.warnings, Vec::<String>::new());
 
     let primitives: BTreeSet<&str> = report.primitives.iter().map(String::as_str).collect();
@@ -39,5 +40,5 @@ fn pinned_schema_has_the_expected_structure() {
         .map(String::as_str)
         .collect();
     assert_eq!(non_enum, BTreeSet::from(["Int53Type", "SnowflakeType"]));
-    assert_eq!(shared.len(), 52);
+    assert_eq!(shared.len(), 53);
 }
