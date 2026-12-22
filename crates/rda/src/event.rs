@@ -354,7 +354,7 @@ pub(crate) fn undelivered<E: Event>(intents: Intents) -> Option<Intents> {
 }
 
 /// The name of event type `E` without its module path, as written in code.
-fn event_name<E>() -> &'static str {
+pub(crate) fn event_name<E>() -> &'static str {
     let name = std::any::type_name::<E>();
     name.rsplit("::").next().unwrap_or(name)
 }
@@ -1676,6 +1676,8 @@ pub(crate) struct Handlers {
     /// Handlers of the client's own signals.
     signals: Vec<ErasedSignal>,
     intents: Intents,
+    /// Which handlers asked for the privileged intents.
+    intent_sources: crate::client::intent_sources::IntentSources,
 }
 
 type ErasedSignal =
@@ -1687,6 +1689,10 @@ type ErasedPayload =
 impl Handlers {
     pub(crate) fn add<E: Event, M>(&mut self, handler: impl EventFn<E, M>) {
         let handler = Arc::new(handler);
+        self.intent_sources.add(
+            intents_of::<E>(),
+            format!("the `{}` handler", event_name::<E>()),
+        );
         if !E::DISPATCH {
             let for_signals = Arc::clone(&handler);
             self.signals.push(Arc::new(move |signal, ctx| {
@@ -1723,6 +1729,11 @@ impl Handlers {
             }
             self.intents |= intents_of::<E>();
         }
+    }
+
+    /// Which handlers asked for the privileged intents.
+    pub(crate) fn intent_sources(&self) -> &crate::client::intent_sources::IntentSources {
+        &self.intent_sources
     }
 
     /// The intents the handlers need.

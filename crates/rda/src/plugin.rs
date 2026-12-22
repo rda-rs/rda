@@ -479,7 +479,9 @@ impl App<'_> {
     /// Adds the intents needed to receive `E` without a handler, like
     /// [`ClientBuilder::listen`].
     pub fn listen<E: Event>(&mut self) -> &mut Self {
-        self.builder.add_intents(crate::event::intents_of::<E>());
+        let source = format!("the plugin `{}`", self.name());
+        self.builder
+            .add_intents(crate::event::intents_of::<E>(), source);
         self
     }
 
@@ -489,7 +491,8 @@ impl App<'_> {
     /// what it asked for. Privileged intents must also be enabled in the
     /// developer portal.
     pub fn intents(&mut self, intents: Intents) -> &mut Self {
-        self.builder.add_intents(intents);
+        let source = format!("the plugin `{}`", self.name());
+        self.builder.add_intents(intents, source);
         self
     }
 

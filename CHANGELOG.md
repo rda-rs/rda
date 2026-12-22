@@ -20,6 +20,9 @@ All crates in the workspace share one version and one changelog.
   recognizes that answer for direct users of `Api::guild_search`.
 - `#[option(flag)]` on a type other than `bool` reads a value from a prefix
   command: `--days 7` or `--days=7`.
+- The client logs its gateway intents when it starts and says which handler,
+  plugin or setting asked for each privileged one. The error about a
+  privileged intent that is not enabled names it too.
 - `GuildIdExt::create_sticker` uploads a sticker, and `rda-http` gained the
   three endpoints that take a file in a form: `create_guild_sticker`,
   `update_invite_target_users` and `upload_application_attachment`.

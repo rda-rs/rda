@@ -28,6 +28,7 @@ use std::sync::Arc;
 mod coordinate;
 mod fatal_tool;
 mod gateway_rest;
+pub(crate) mod intent_sources;
 mod jobs_tool;
 mod leader;
 mod metrics;
@@ -99,6 +100,8 @@ pub struct ClientBuilder {
     /// Intents added by `listen` and by plugins, kept apart so
     /// `intents(..)` does not drop them.
     listened: Intents,
+    /// Who asked for the intents in `listened`.
+    listened_by: intent_sources::IntentSources,
     /// The added plugins, for the checks of `build`.
     pub(crate) plugins: Vec<crate::plugin::PluginRecord>,
     dev_guild: Option<GuildId>,
@@ -793,7 +796,10 @@ impl ClientBuilder {
     /// # Ok(()) }
     /// ```
     pub fn listen<E: Event>(mut self) -> Self {
-        self.add_intents(crate::event::intents_of::<E>());
+        self.add_intents(
+            crate::event::intents_of::<E>(),
+            format!("`listen::<{}>()`", crate::event::event_name::<E>()),
+        );
         self
     }
 
@@ -1221,7 +1227,7 @@ impl ClientBuilder {
     /// states. A later call replaces the backend.
     pub fn voice_connector(mut self, connector: Arc<dyn crate::voice::VoiceConnector>) -> Self {
         self.voice = Some(connector);
-        self.add_intents(Intents::GUILD_VOICE_STATES);
+        self.add_intents(Intents::GUILD_VOICE_STATES, "voice");
         self
     }
 
@@ -1688,6 +1694,10 @@ impl ClientBuilder {
             &router,
         )?;
         let intents = self.intents | self.listened | self.events.intents() | cache_intents;
+        let mut intent_sources = intent_sources::IntentSources::default();
+        intent_sources.add(self.intents, "`intents(..)`");
+        intent_sources.extend(&self.listened_by);
+        intent_sources.extend(self.events.intent_sources());
         if self.chunk_guilds && !intents.contains(Intents::GUILD_MEMBERS) {
             return Err(BuildError::new(vec![
                 "`chunk_guilds` requests every guild's full member list, which needs the \
@@ -1718,6 +1728,7 @@ impl ClientBuilder {
                 )),
                 router: Arc::new(router),
                 intents,
+                intent_sources,
                 dev_guild,
                 shard_range: shards,
                 shard_multiple: self.shard_multiple,
@@ -2098,8 +2109,10 @@ impl ClientBuilder {
         self.change_router(|router| router.middleware(middleware));
     }
 
-    pub(crate) fn add_intents(&mut self, intents: Intents) {
+    /// Adds `intents` that `source` (a phrase for messages) needs.
+    pub(crate) fn add_intents(&mut self, intents: Intents, source: impl Into<String>) {
         self.listened |= intents;
+        self.listened_by.add(intents, source);
     }
 }
 
@@ -2116,6 +2129,8 @@ struct Inner {
     /// The event handlers, without the REST client yet.
     events: Arc<Dispatcher>,
     intents: Intents,
+    /// Who asked for the privileged ones of `intents`.
+    intent_sources: intent_sources::IntentSources,
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
@@ -2260,6 +2275,7 @@ impl Client {
             real_clock: Some(real_clock),
             intents: Intents::GUILDS,
             listened: Intents::empty(),
+            listened_by: intent_sources::IntentSources::default(),
             plugins: Vec::new(),
             dev_guild: None,
             allow_mass_delete: false,
@@ -3140,8 +3156,18 @@ impl Client {
         let missing = capabilities.missing_intents(inner.intents);
         if !missing.is_empty() {
             // The gateway would close with 4014; stop before identifying.
-            return Err(Error::from(MissingIntents(missing)));
+            let missing = Intents::PRIVILEGED
+                .iter_names()
+                .filter(|(name, _)| missing.contains(name))
+                .fold(Intents::empty(), |all, (_, intent)| all | intent);
+            return Err(Error::from(MissingIntents(
+                inner.intent_sources.describe(missing),
+            )));
         }
+        tracing::info!(
+            "{}",
+            intent_sources::start_up_line(inner.intents, &inner.intent_sources)
+        );
         for warning in capabilities.warnings(inner.intents) {
             tracing::warn!("{warning}");
         }
@@ -4256,16 +4282,19 @@ impl std::error::Error for ShardStopped {}
 /// (the gateway would close with 4014). Its
 /// [`Culprit`](crate::error::Culprit) is the configuration, like that
 /// close code's.
+///
+/// Holds each intent with who asked for it
+/// ([`IntentSources::describe`](intent_sources::IntentSources::describe)).
 #[derive(Debug)]
-pub(crate) struct MissingIntents(pub(crate) Vec<&'static str>);
+pub(crate) struct MissingIntents(pub(crate) Vec<String>);
 
 impl std::fmt::Display for MissingIntents {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
             "the privileged intent(s) {} are not enabled for this bot; enable them in the \
-             Developer Portal under Bot > Privileged Gateway Intents, or remove them from \
-             `intents` (see {})",
+             Developer Portal under Bot > Privileged Gateway Intents, or remove what asks for \
+             them, named in parentheses (see {})",
             self.0.join(", "),
             FatalReason::DisallowedIntents.docs_url()
         )

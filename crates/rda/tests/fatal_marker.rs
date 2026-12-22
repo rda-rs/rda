@@ -128,7 +128,10 @@ async fn missing_privileged_intents_delay_the_next_start_like_close_4014() {
     let (_client, _stop, running) = start(&discord, &store, Intents::GUILD_MEMBERS);
     let error = timeout(LIMIT, running).await.unwrap().unwrap().unwrap_err();
     assert_eq!(error.culprit(), rda::error::Culprit::Config, "{error}");
-    assert!(error.to_string().contains("GUILD_MEMBERS"), "{error}");
+    assert!(
+        error.to_string().contains("GUILD_MEMBERS (`intents(..)`)"),
+        "names who asked for it: {error}"
+    );
     assert!(
         discord.calls_to(Method::Get, "/gateway/bot").is_empty(),
         "no shard is planned"

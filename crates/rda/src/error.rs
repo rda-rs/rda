@@ -1258,7 +1258,9 @@ mod tests {
         let stopped = Error::from(crate::client::ShardStopped(FatalReason::TokenInvalid));
         assert_eq!(stopped.code(), "token-invalid");
         assert_eq!(stopped.docs_url(), FatalReason::TokenInvalid.docs_url());
-        let intents = Error::from(crate::client::MissingIntents(vec!["GUILD_MEMBERS"]));
+        let intents = Error::from(crate::client::MissingIntents(vec![
+            "GUILD_MEMBERS".to_owned(),
+        ]));
         assert_eq!(intents.code(), "disallowed-intents");
         assert!(intents.to_string().ends_with(&format!(
             "(see {})",
