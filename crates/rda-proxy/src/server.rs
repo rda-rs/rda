@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use http::header::CONTENT_TYPE;
+use http::header::{CONNECTION, CONTENT_TYPE};
 use http::{Request, Response, StatusCode};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
@@ -37,6 +37,12 @@ use crate::tls::{ClientCertified, ServerTls};
 /// keep-alive connections).
 pub(crate) const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long a client has to send a request body. Bodies are read before the
+/// request waits for anything, so only a client that sends slower than it
+/// must for the largest upload, or not at all, holds its connection this
+/// long.
+pub(crate) const BODY_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// How many connections a server serves at once.
 pub(crate) const MAX_CONNECTIONS: usize = 1024;
 
@@ -47,12 +53,12 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 /// Answers requests whose body has been read.
 pub(crate) trait Handler: Send + Sync + 'static {
     /// Answers `request`.
-    fn call(&self, request: Request<Bytes>) -> BoxFuture<'_, Response<Bytes>>;
+    fn call(self: Arc<Self>, request: Request<Bytes>) -> BoxFuture<'static, Response<Bytes>>;
 }
 
 impl Handler for Proxy {
-    fn call(&self, request: Request<Bytes>) -> BoxFuture<'_, Response<Bytes>> {
-        Box::pin(self.handle(request))
+    fn call(self: Arc<Self>, request: Request<Bytes>) -> BoxFuture<'static, Response<Bytes>> {
+        Box::pin(async move { self.handle(request).await })
     }
 }
 
@@ -60,7 +66,7 @@ impl Handler for Proxy {
 pub(crate) struct Management(pub(crate) Arc<Proxy>);
 
 impl Handler for Management {
-    fn call(&self, request: Request<Bytes>) -> BoxFuture<'_, Response<Bytes>> {
+    fn call(self: Arc<Self>, request: Request<Bytes>) -> BoxFuture<'static, Response<Bytes>> {
         let (status, content_type, body) = match request.uri().path() {
             // Alive as long as this answers; a Discord outage is not a reason
             // to restart the proxy.
@@ -130,7 +136,7 @@ pub(crate) async fn serve(
         let _task = tracker.spawn(async move {
             let _slot = slot;
             let Some(tls) = tls else {
-                connection(TokioIo::new(stream), handler, max_body, stop, false).await;
+                connection(TokioIo::new(stream), handler, max_body, stop, clock, false).await;
                 return;
             };
             let handshake = tokio::select! {
@@ -147,7 +153,8 @@ pub(crate) async fn serve(
                     // the verifier fails the handshake for any other.
                     let certified =
                         tls.client_ca && stream.get_ref().1.peer_certificates().is_some();
-                    connection(TokioIo::new(stream), handler, max_body, stop, certified).await;
+                    let io = TokioIo::new(stream);
+                    connection(io, handler, max_body, stop, clock, certified).await;
                 }
                 // Debug only: port scans and clients without a certificate
                 // would otherwise fill the log.
@@ -164,6 +171,7 @@ async fn connection<I>(
     handler: Arc<dyn Handler>,
     max_body: usize,
     stop: Cancellation,
+    clock: Arc<dyn Clock>,
     certified: bool,
 ) where
     I: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
@@ -173,7 +181,8 @@ async fn connection<I>(
         if certified {
             request.extensions_mut().insert(ClientCertified);
         }
-        async move { Ok::<_, Infallible>(respond(&*handler, request, max_body).await) }
+        let clock = Arc::clone(&clock);
+        async move { Ok::<_, Infallible>(respond(handler, request, max_body, &*clock).await) }
     });
     let mut builder = http1::Builder::new();
     builder
@@ -201,12 +210,27 @@ async fn connection<I>(
 /// Reads the body of `request` up to `max_body` bytes and lets `handler`
 /// answer it.
 async fn respond(
-    handler: &dyn Handler,
+    handler: Arc<dyn Handler>,
     request: Request<Incoming>,
     max_body: usize,
+    clock: &dyn Clock,
 ) -> Response<Full<Bytes>> {
     let (parts, body) = request.into_parts();
-    let response = match Limited::new(body, max_body).collect().await {
+    let read = tokio::select! {
+        read = Limited::new(body, max_body).collect() => read,
+        () = clock.sleep(BODY_TIMEOUT) => {
+            tracing::debug!("a client did not send its request body in time");
+            // The rest of the body is not waited for either.
+            let timeout = Response::builder()
+                .status(StatusCode::REQUEST_TIMEOUT)
+                .header(CONNECTION, "close")
+                .body(Full::new(Bytes::from_static(
+                    b"the request body did not arrive in time\n",
+                )));
+            return timeout.unwrap_or_else(|_| Response::new(Full::new(Bytes::new())));
+        }
+    };
+    let response = match read {
         Ok(collected) => {
             handler
                 .call(Request::from_parts(parts, collected.to_bytes()))

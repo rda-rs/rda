@@ -19,8 +19,8 @@ use rda_http::proxy::{
     RETRIED_HEADER,
 };
 use rda_http::ratelimit::{
-    AcquireError, BrakeLevel, InvalidRequests, RateLimitHeaders, RateLimiter, SharedCounters,
-    TooManyKind, classify_429,
+    AcquireError, BrakeLevel, InvalidRequests, Permit, RateLimitHeaders, RateLimiter,
+    SharedCounters, TooManyKind, classify_429,
 };
 use rda_http::route::{Method, Route, RouteKind};
 use rda_http::transport::{Transport, TransportErrorKind};
@@ -223,7 +223,7 @@ impl Proxy {
     }
 
     /// Answers one request.
-    pub(crate) async fn handle(&self, request: Request<Bytes>) -> Response<Bytes> {
+    pub(crate) async fn handle(self: &Arc<Self>, request: Request<Bytes>) -> Response<Bytes> {
         match self.forward(request).await {
             Ok(response) => response,
             Err(refusal) => {
@@ -233,7 +233,10 @@ impl Proxy {
         }
     }
 
-    async fn forward(&self, request: Request<Bytes>) -> Result<Response<Bytes>, Refusal> {
+    async fn forward(
+        self: &Arc<Self>,
+        request: Request<Bytes>,
+    ) -> Result<Response<Bytes>, Refusal> {
         if !self.is_accepting() {
             return Err(Refusal::new(ProxyRefusal::Unavailable));
         }
@@ -259,13 +262,14 @@ impl Proxy {
             .and_then(|value| value.strip_prefix("Bot "))
             .and_then(|value| Token::new(value).ok())
             .ok_or(Refusal::new(ProxyRefusal::Auth))?;
-        let bot = self
-            .bots
-            .iter()
-            .fold(
-                None,
-                |found, bot| if bot.token == token { Some(bot) } else { found },
-            )
+        let index = (self.bots.iter().enumerate())
+            .fold(None, |found, (index, bot)| {
+                if bot.token == token {
+                    Some(index)
+                } else {
+                    found
+                }
+            })
             .ok_or(Refusal::new(ProxyRefusal::Auth))?;
         let interaction = route.kind() == RouteKind::Interaction;
         // Only interaction routes may jump the queue.
@@ -281,13 +285,13 @@ impl Proxy {
         let trace = header(TRACEPARENT).and_then(TraceContext::from_traceparent);
         let span = tracing::info_span!(
             "proxy.request",
-            bot = %bot.tag,
+            bot = %self.bots[index].tag,
             method = %route.method(),
             route = route.template(),
             trace_id = tracing::field::Empty,
         );
         crate::telemetry::begin(&span, trace);
-        self.exchange(bot, route, interaction, priority, request)
+        self.exchange(index, route, interaction, priority, request)
             .instrument(span)
             .await
     }
@@ -296,13 +300,14 @@ impl Proxy {
     /// to Discord within the rate limits, and prepares Discord's answer for
     /// the client.
     async fn exchange(
-        &self,
-        bot: &Bot,
+        self: &Arc<Self>,
+        index: usize,
         route: Route,
         interaction: bool,
         priority: Priority,
         request: Request<Bytes>,
     ) -> Result<Response<Bytes>, Refusal> {
+        let bot = &self.bots[index];
         self.brake(interaction, priority)?;
         let deadline = self.clock.mono() + priority.default_max_wait();
         let permit = bot
@@ -329,7 +334,37 @@ impl Proxy {
                 })?,
             _ => Passed::Local,
         };
+        // Again: a ban may have begun, or the limit come close, while the
+        // request waited for its turn.
+        if let Err(refusal) = self.brake(interaction, priority) {
+            drop(permit);
+            self.report_shared(bot, &route, passed, None, None).await;
+            return Err(refusal);
+        }
         let upstream = self.upstream_request(&route, bot, request)?;
+        // On a task of its own: when the client goes away, its connection
+        // drops this future, but what Discord answers still has to reach the
+        // rate limits and the invalid request count.
+        let sending = Arc::clone(self).send(index, route, permit, passed, upstream);
+        tokio::spawn(sending.in_current_span())
+            .await
+            .unwrap_or_else(|error| {
+                tracing::error!(%error, "forwarding a request panicked");
+                Err(Refusal::new(ProxyRefusal::Upstream).status(StatusCode::GATEWAY_TIMEOUT))
+            })
+    }
+
+    /// Sends `upstream`, whose turn it is, and reports Discord's answer to
+    /// the limits.
+    async fn send(
+        self: Arc<Self>,
+        index: usize,
+        route: Route,
+        permit: Permit,
+        passed: Passed,
+        upstream: Request<Bytes>,
+    ) -> Result<Response<Bytes>, Refusal> {
+        let bot = &self.bots[index];
         let response = match self.transport.send(upstream).await {
             Ok(response) => response,
             Err(error) => {

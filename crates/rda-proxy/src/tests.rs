@@ -111,7 +111,7 @@ fn request(method: &str, path: &str) -> http::request::Builder {
         .header("authorization", format!("Bot {TOKEN}"))
 }
 
-async fn send(proxy: &Proxy, request: http::request::Builder) -> Response<Bytes> {
+async fn send(proxy: &Arc<Proxy>, request: http::request::Builder) -> Response<Bytes> {
     proxy.handle(request.body(Bytes::new()).unwrap()).await
 }
 
@@ -125,7 +125,7 @@ fn refusal(response: &Response<Bytes>) -> Option<&str> {
 #[tokio::test]
 async fn forwards_with_the_bot_token_and_only_safe_headers() {
     let discord = Discord::ok();
-    let proxy = proxy(&discord, 10_000);
+    let proxy = Arc::new(proxy(&discord, 10_000));
     let response = send(
         &proxy,
         request("PATCH", "/api/v10/guilds/3/members/4?x=1")
@@ -169,7 +169,7 @@ async fn the_request_span_is_exported_below_the_client_span() {
     use crate::telemetry::tests::{collector, contains, subscriber, wait_for};
 
     let discord = Discord::ok();
-    let proxy = proxy(&discord, 10_000);
+    let proxy = Arc::new(proxy(&discord, 10_000));
     let (endpoint, received) = collector();
     let pipeline = OtlpPipeline::start(
         &OtlpConfig::new(endpoint)
@@ -207,7 +207,7 @@ async fn the_request_span_is_exported_below_the_client_span() {
 #[tokio::test]
 async fn webhook_token_routes_go_without_the_bot_token() {
     let discord = Discord::ok();
-    let proxy = proxy(&discord, 10_000);
+    let proxy = Arc::new(proxy(&discord, 10_000));
     let execute = send(
         &proxy,
         request("POST", "/api/v10/webhooks/5/webhook-secret"),
@@ -231,7 +231,7 @@ async fn webhook_token_routes_go_without_the_bot_token() {
 #[tokio::test]
 async fn unauthenticated_and_unknown_requests_never_reach_discord() {
     let discord = Discord::ok();
-    let proxy = proxy(&discord, 10_000);
+    let proxy = Arc::new(proxy(&discord, 10_000));
     let with = |secret: &str, authorization: &str| {
         Request::get("http://proxy/api/v10/users/@me")
             .header("proxy-authorization", secret)
@@ -286,7 +286,7 @@ async fn a_global_429_holds_the_next_request_and_counts_as_invalid() {
             _ => (200, Vec::new(), Duration::ZERO),
         })
     });
-    let proxy = proxy(&discord, 10_000);
+    let proxy = Arc::new(proxy(&discord, 10_000));
     let first = send(&proxy, request("GET", "/api/v10/users/@me")).await;
     assert_eq!(first.status(), 429, "Discord's 429 is passed on");
     assert_eq!(refusal(&first), None);
@@ -312,7 +312,7 @@ async fn the_brake_stops_all_but_interactions_near_the_invalid_limit() {
         };
         Ok((status, Vec::new(), Duration::ZERO))
     });
-    let proxy = proxy(&discord, 2);
+    let proxy = Arc::new(proxy(&discord, 2));
     for _ in 0..2 {
         assert_eq!(
             send(&proxy, request("GET", "/api/v10/guilds/1"))
@@ -348,7 +348,7 @@ async fn a_cloudflare_ban_holds_all_but_interactions_until_it_ends() {
             )
         })
     });
-    let proxy = proxy(&discord, 10_000);
+    let proxy = Arc::new(proxy(&discord, 10_000));
     let banned = send(&proxy, request("GET", "/api/v10/guilds/1")).await;
     assert_eq!(banned.status(), 429);
     let held = send(&proxy, request("GET", "/api/v10/channels/9")).await;
@@ -361,6 +361,67 @@ async fn a_cloudflare_ban_holds_all_but_interactions_until_it_ends() {
     .await;
     assert_eq!(callback.status(), 204);
     assert_eq!(discord.seen().len(), 2);
+}
+
+#[tokio::test]
+async fn a_ban_also_stops_the_requests_that_already_wait() {
+    let discord = Discord::new(|_, index| {
+        Ok(if index == 0 {
+            // One request at a time for this bucket.
+            (
+                200,
+                vec![
+                    ("x-ratelimit-limit", "1"),
+                    ("x-ratelimit-remaining", "0"),
+                    ("x-ratelimit-reset-after", "0.6"),
+                    ("x-ratelimit-bucket", "one"),
+                ],
+                Duration::ZERO,
+            )
+        } else {
+            (
+                429,
+                vec![("retry-after", "600"), ("cf-ray", "8f0e1d2c3b4a5968-FRA")],
+                Duration::ZERO,
+            )
+        })
+    });
+    let proxy = Arc::new(proxy(&discord, 10_000));
+    send(&proxy, request("GET", "/api/v10/channels/9")).await;
+    let waiting = tokio::spawn({
+        let proxy = Arc::clone(&proxy);
+        async move { send(&proxy, request("GET", "/api/v10/channels/9")).await }
+    });
+    RealClock::new().sleep(Duration::from_millis(100)).await;
+    let banned = send(&proxy, request("GET", "/api/v10/guilds/1")).await;
+    assert_eq!(banned.status(), 429);
+    let held = waiting.await.unwrap();
+    assert_eq!(refusal(&held), Some("ratelimited"));
+    assert_eq!(discord.seen().len(), 2, "the waiting request never left");
+}
+
+#[tokio::test]
+async fn an_answer_counts_even_when_the_client_is_gone() {
+    let discord = Discord::new(|_, _| Ok((403, Vec::new(), Duration::from_millis(200))));
+    let proxy = Arc::new(proxy(&discord, 10_000));
+    let client = tokio::spawn({
+        let proxy = Arc::clone(&proxy);
+        async move { send(&proxy, request("GET", "/api/v10/guilds/1")).await }
+    });
+    let clock = RealClock::new();
+    while discord.seen().is_empty() {
+        clock.sleep(Duration::from_millis(5)).await;
+    }
+    client.abort();
+    let counted = async {
+        while !proxy.metrics.render().contains("status=\"403\"") {
+            clock.sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::select! {
+        () = counted => {}
+        () = clock.sleep(Duration::from_secs(5)) => panic!("the answer was not counted"),
+    }
 }
 
 /// A shared counter in memory that starts near the limit.
@@ -378,7 +439,8 @@ impl SharedCounters for Shared {
 #[tokio::test]
 async fn shared_counts_from_other_processes_brake_this_one() {
     let discord = Discord::new(|_, _| Ok((403, Vec::new(), Duration::ZERO)));
-    let proxy = proxy(&discord, 10_000).with_shared_counters(Arc::new(Shared(Mutex::new(9_499))));
+    let proxy =
+        Arc::new(proxy(&discord, 10_000).with_shared_counters(Arc::new(Shared(Mutex::new(9_499)))));
     assert_eq!(
         send(&proxy, request("GET", "/api/v10/guilds/1"))
             .await
@@ -392,7 +454,8 @@ async fn shared_counts_from_other_processes_brake_this_one() {
 #[tokio::test]
 async fn the_shared_count_is_refreshed_without_own_invalid_requests() {
     let discord = Discord::new(|_, _| Ok((200, Vec::new(), Duration::ZERO)));
-    let proxy = proxy(&discord, 10_000).with_shared_counters(Arc::new(Shared(Mutex::new(9_500))));
+    let proxy =
+        Arc::new(proxy(&discord, 10_000).with_shared_counters(Arc::new(Shared(Mutex::new(9_500)))));
     let clock = RealClock::new();
     // Stops after the first read; the next would come five seconds later.
     proxy
@@ -427,12 +490,12 @@ async fn proxies_share_the_count_through_redis() {
         Arc::new(RedisSharedCounters::new(store, "egress"))
     };
     let failing = Discord::new(|_, _| Ok((403, Vec::new(), Duration::ZERO)));
-    let one = proxy(&failing, 10).with_shared_counters(counter().await);
+    let one = Arc::new(proxy(&failing, 10).with_shared_counters(counter().await));
     for _ in 0..10 {
         let _ = send(&one, request("GET", "/api/v10/guilds/1")).await;
     }
     let healthy = Discord::new(|_, _| Ok((200, Vec::new(), Duration::ZERO)));
-    let two = proxy(&healthy, 10).with_shared_counters(counter().await);
+    let two = Arc::new(proxy(&healthy, 10).with_shared_counters(counter().await));
     two.refresh_shared(RealClock::new().sleep(Duration::from_millis(500)))
         .await;
     let braked = send(&two, request("GET", "/api/v10/guilds/1")).await;
@@ -449,7 +512,7 @@ async fn upstream_failures_are_marked_and_never_retried() {
             TransportErrorKind::Timeout
         })
     });
-    let proxy = proxy(&discord, 10_000);
+    let proxy = Arc::new(proxy(&discord, 10_000));
     let connect = send(&proxy, request("GET", "/api/v10/users/@me")).await;
     assert_eq!(
         (connect.status().as_u16(), refusal(&connect)),
@@ -659,7 +722,7 @@ fn log_capture() {
             1 => Ok((429, vec![("retry-after", "0")], Duration::ZERO)),
             _ => Err(TransportErrorKind::Other),
         });
-        let proxy = proxy(&discord, 10_000);
+        let proxy = Arc::new(proxy(&discord, 10_000));
         send(&proxy, request("GET", "/api/v10/guilds/1")).await;
         send(
             &proxy,

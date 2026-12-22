@@ -310,7 +310,7 @@ fn plain(status: StatusCode, body: &'static str) -> Response<Bytes> {
 }
 
 impl Handler for GatewayManagement {
-    fn call(&self, request: Request<Bytes>) -> BoxFuture<'_, Response<Bytes>> {
+    fn call(self: Arc<Self>, request: Request<Bytes>) -> BoxFuture<'static, Response<Bytes>> {
         Box::pin(async move {
             let path = request.uri().path().to_owned();
             if let Some(partition) = path.strip_prefix("/snapshot/") {
@@ -342,9 +342,9 @@ impl Handler for GatewayManagement {
 mod tests {
     use super::*;
 
-    async fn get(management: &GatewayManagement, path: &str) -> (StatusCode, String) {
+    async fn get(management: &Arc<GatewayManagement>, path: &str) -> (StatusCode, String) {
         let request = Request::get(path).body(Bytes::new()).unwrap();
-        let response = management.call(request).await;
+        let response = Arc::clone(management).call(request).await;
         let status = response.status();
         (
             status,
@@ -355,7 +355,7 @@ mod tests {
     #[tokio::test]
     async fn ready_once_every_shard_has_a_session_until_stopping() {
         let stats = Arc::new(GatewayStats::default());
-        let management = GatewayManagement::new(Arc::clone(&stats));
+        let management = Arc::new(GatewayManagement::new(Arc::clone(&stats)));
         assert_eq!(get(&management, "/healthz").await.0, StatusCode::OK);
         assert_eq!(
             get(&management, "/readyz").await.0,
@@ -388,7 +388,7 @@ mod tests {
     #[tokio::test]
     async fn a_fatal_wait_stays_live_and_shows_its_reason() {
         let stats = Arc::new(GatewayStats::default());
-        let management = GatewayManagement::new(Arc::clone(&stats));
+        let management = Arc::new(GatewayManagement::new(Arc::clone(&stats)));
         stats.set_fatal(Some("the bot token is invalid".to_owned()));
         assert_eq!(
             get(&management, "/healthz").await,
@@ -410,13 +410,14 @@ mod tests {
 
     #[tokio::test]
     async fn snapshots_can_require_a_client_certificate_and_the_secret() {
-        let management =
+        let management = Arc::new(
             GatewayManagement::new(Arc::new(GatewayStats::default())).snapshots(Snapshots {
                 cache: Arc::new(Cache::new()),
                 partitions: 4,
                 secret: Some(ProxySecret::new("snapshot-secret").unwrap()),
                 client_certificates: true,
-            });
+            }),
+        );
         let request = |certified: bool, secret: &str| {
             let mut request = Request::get("/snapshot/0")
                 .header("proxy-authorization", format!("Bearer {secret}"))
@@ -427,7 +428,7 @@ mod tests {
             }
             request
         };
-        let status = |request| async { management.call(request).await.status() };
+        let status = |request| async { Arc::clone(&management).call(request).await.status() };
         let refused = StatusCode::PROXY_AUTHENTICATION_REQUIRED;
         assert_eq!(status(request(false, "snapshot-secret")).await, refused);
         assert_eq!(status(request(true, "wrong")).await, refused);
@@ -450,15 +451,16 @@ mod tests {
             cache.apply_at(&event, rda_cache::EventPosition::new(7, 1));
         }
         let partition = PartitionKey::Guild(81_384_788_765_712_384).partition(4);
-        let management =
+        let management = Arc::new(
             GatewayManagement::new(Arc::new(GatewayStats::default())).snapshots(Snapshots {
                 cache,
                 partitions: 4,
                 secret: Some(ProxySecret::new("snapshot-secret").unwrap()),
                 client_certificates: false,
-            });
+            }),
+        );
         let path = format!("/snapshot/{partition}");
-        let response = management
+        let response = Arc::clone(&management)
             .call(Request::get(&path).body(Bytes::new()).unwrap())
             .await;
         assert_eq!(response.status(), StatusCode::PROXY_AUTHENTICATION_REQUIRED);
@@ -470,11 +472,14 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(
-            management.call(authorized("/snapshot/4")).await.status(),
+            Arc::clone(&management)
+                .call(authorized("/snapshot/4"))
+                .await
+                .status(),
             StatusCode::NOT_FOUND,
             "partitions are 0..4"
         );
-        let response = management.call(authorized(&path)).await;
+        let response = Arc::clone(&management).call(authorized(&path)).await;
         assert_eq!(response.status(), StatusCode::OK);
         let restored = Cache::new();
         let report = restored
@@ -483,7 +488,7 @@ mod tests {
         assert_eq!(report.guilds, 1);
         assert_eq!(report.applied, Some(rda_cache::EventPosition::new(7, 1)));
         let other = (partition + 1) % 4;
-        let response = management
+        let response = Arc::clone(&management)
             .call(authorized(&format!("/snapshot/{other}")))
             .await;
         let report = Cache::new()
@@ -500,7 +505,7 @@ mod tests {
         stats.published(7);
         stats.commands.count("sent");
         stats.commands.count("sent");
-        let (status, body) = get(&GatewayManagement::new(stats), "/metrics").await;
+        let (status, body) = get(&Arc::new(GatewayManagement::new(stats)), "/metrics").await;
         assert_eq!(status, StatusCode::OK);
         assert!(
             body.contains("rda_proxy_gateway_published_total 7"),
