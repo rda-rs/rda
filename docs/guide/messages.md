@@ -50,7 +50,7 @@ nothing is sent. Call `reply.validate()` to check one yourself.
 
 A command answers with `ctx.reply(..)` and adds messages with
 `ctx.followup(..)`. Both are covered in
-[Commands](replying.md), with the `ReplyHandle` they return for
+[Answering](replying.md), with the `ReplyHandle` they return for
 editing or deleting the answer later.
 
 ## Sending to a channel or a user
@@ -98,6 +98,7 @@ author:
     }
     Ok(())
 })
+.intents(Intents::MESSAGE_CONTENT) // to read `content`; see Intents
 ```
 
 `channel.typing(&ctx)` shows "the bot is typing" for ten seconds or until

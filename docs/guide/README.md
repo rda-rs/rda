@@ -46,7 +46,10 @@ Every example is a small bot with a comment at the top saying how to run
 it. Run one with:
 
 ```sh
-RDA_TOKEN=... cargo run -p rda-examples --example hello
+git clone https://github.com/rda-rs/rda
+cd rda
+export RDA_TOKEN=your-token        # PowerShell: $env:RDA_TOKEN = "your-token"
+cargo run -p rda-examples --example hello
 ```
 
 | Example | Shows |

@@ -1,6 +1,6 @@
 # Forms
 
-A modal is a form with up to five text inputs. Describe it with a struct:
+A modal is a form with up to five inputs. Describe it with a struct:
 
 ```rust
 #[derive(Modal)]
@@ -92,7 +92,43 @@ example for both styles.
 
 ## Other modal inputs
 
-Besides text inputs and selects, a modal label can hold a file picker
+The type of a field decides its input:
+
+```rust
+#[derive(Choice)]
+enum Severity {
+    Low,
+    High,
+}
+
+#[derive(Modal)]
+#[modal(title = "Report")]
+struct Report {
+    #[input(label = "Who is it about?")]
+    user: UserId, // a menu to pick a user
+    #[input(label = "How bad is it?")]
+    severity: Severity, // radio buttons
+    #[input(label = "Screenshots")]
+    proof: Vec<Attachment>, // up to 10 files, or none
+    #[input(label = "Stay anonymous")]
+    anonymous: bool, // a checkbox
+}
+
+/// Reports someone
+#[command]
+async fn report(ctx: Ctx) -> Result {
+    let (form, answer) = ctx.modal::<Report>().await?;
+    let files = form.proof.len();
+    answer.reply(format!("Thanks! {files} file(s) received.")).ephemeral().await?;
+    Ok(())
+}
+```
+
+`RoleId`, `ChannelId`, `Color`, lists of IDs and an `Option` of any of these
+work as well; `ModalField` lists them all.
+
+To choose the limits yourself, build the form by hand with
+`rda::builders::modal`. A label can hold a file picker
 (`FileUpload::new("shots").max(3).file_types(["image"])`), a radio
 group (`RadioGroup::new("severity", [ChoiceOption::new("Low", "low"), ..])`),
 a checkbox group (`CheckboxGroup::new(..)`), a single `Checkbox` or a

@@ -135,7 +135,7 @@ async fn play(
   The bot joins deafened, as music bots do. Calling `join` again moves the
   bot to the new channel, or keeps it where it is.
 - `enqueue` plays the track when nothing plays, and otherwise puts it at
-  the end of the server's queue (see below).
+  the end of the server's [queue](music-queue.md).
 
 The `Player` handles playback: `pause(true)`, `pause(false)`,
 `seek(secs(30))`, `set_volume(50)` (100 is normal, up to 1000), `stop()`,

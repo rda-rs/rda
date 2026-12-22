@@ -3,7 +3,8 @@
 `GuildIdExt` (in the prelude) bans, kicks, times out, changes roles and
 nicknames, with an optional audit log reason:
 
-```rust,ignore
+```rust
+# let (ctx, user, role, users): (Ctx, UserId, RoleId, Vec<UserId>) = any();
 let guild = ctx.guild_id()?;
 guild.ban(&ctx, user).delete_messages(Duration::from_secs(86_400)).reason("Spam").await?;
 guild.kick(&ctx, user).reason("Asked to leave").await?;
@@ -38,7 +39,8 @@ to 30, 7 by default) and have no roles beyond those you include. Count
 first with a dry run; on large guilds, Discord advises not counting the
 real prune:
 
-```rust,ignore
+```rust
+# let (ctx, guild, member_role): (Ctx, GuildId, RoleId) = any();
 let count = guild.prune(&ctx).days(30).include_roles([member_role]).dry_run().await?;
 guild.prune(&ctx).days(30).include_roles([member_role]).reason("Inactive").await?;
 guild.prune(&ctx).days(30).compute_prune_count(false).await?; // returns None
@@ -48,14 +50,16 @@ guild.prune(&ctx).days(30).compute_prune_count(false).await?; // returns None
 a name. It returns up to 25 members (Discord alone would return one);
 set a limit of up to 1000 for more:
 
-```rust,ignore
+```rust
+# let (ctx, guild): (Ctx, GuildId) = any();
 let members = guild.search_members(&ctx, "alex").limit(25).await?;
 ```
 
 `audit_log` reads the guild's audit log newest first, a page at a time
 as you go, filtered by user, target or action type:
 
-```rust,ignore
+```rust
+# let (ctx, guild): (Ctx, GuildId) = any();
 use rda::model::audit_log::AuditLogActionType;
 
 let mut bans = guild.audit_log(&ctx).action(AuditLogActionType::MemberBanAdd).limit(50);
@@ -78,7 +82,10 @@ used the command (Discord does not check that, so without it a
 moderator could use the bot on someone above them). `ModerationExt`, in
 the prelude, answers both for any member type from the cache:
 
-```rust,ignore
+```rust
+use std::sync::Arc;
+
+/// Bans a member
 #[command(guild_only, default_permissions = BAN_MEMBERS)]
 async fn ban(ctx: Ctx, cache: Arc<Cache>, target: Member) -> Result {
     // The moderator: `None`, or the first rule in the way.

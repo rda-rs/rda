@@ -25,12 +25,13 @@ use rda::prelude::*;
 #[command(prefix, aliases = ["r"])]
 async fn roll(ctx: Ctx, #[option(min = 2, max = 100)] sides: Option<i64>) -> Result {
     let sides = sides.unwrap_or(6);
-    ctx.reply(format!("You rolled a {}.", sides / 2)).await?;
+    let rolled = rand::random_range(1..=sides);
+    ctx.reply(format!("You rolled a {rolled}.")).await?;
     Ok(())
 }
 ```
 
-Then tell the client which prefixes to accept:
+(`rand` is a crate for random numbers: `cargo add rand`.) Then tell the client which prefixes to accept:
 
 ```rust
 # /// Rolls a die
@@ -172,6 +173,6 @@ translations of the `rda-help-*` keys (German is built in).
 
 ## Limits
 
-- Only top-level commands can be hybrid; groups and subcommands are
-  slash-only.
-- Edited messages do not re-run commands.
+A message is not an interaction, so a command used from one cannot open a
+form or an Activity, and `nsfw` and `requires_sku` are refused. See
+[Answering](prefix-answers.md) for what works instead.

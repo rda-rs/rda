@@ -71,6 +71,8 @@ of one event type. A stream does not add intents by itself: `listen`
 adds the ones its event needs (privileged ones such as `MESSAGE_CONTENT`
 still need asking for):
 
+(`tokio::spawn` needs `cargo add tokio`.)
+
 ```rust
 let client = Client::from_env()?
     .listen::<MessageCreate>()

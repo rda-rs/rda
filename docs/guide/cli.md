@@ -31,7 +31,10 @@ wins):
 | `RDA_APPLICATION_ID` | optional; otherwise it is asked from Discord with the token |
 
 `.env` holds secrets. Keep it out of git; the projects `rda new` creates
-list it in `.gitignore`.
+list it in `.gitignore`. For a Cloudflare Worker the tool also reads
+`.dev.vars`, the file `wrangler dev` uses.
+
+`RDA_TOKEN` and `DISCORD_TOKEN` mean the same; use the one you like.
 
 ## `rda new`: create a project
 
@@ -97,7 +100,7 @@ Discord replays the events that arrived in between, nothing is lost, and
 none of the bot's daily session starts is used. Without persistence
 every restart identifies again, which works but is slower and counts
 against the daily limit. Details are in
-[Deploying](updating.md#zero-downtime-deploys).
+[Zero-downtime deploys](updating.md#zero-downtime-deploys).
 
 How the stop works: `rda dev` starts the bot with `RDA_STOP_ON_STDIN_EOF`
 set and stops it by closing its standard input, which `Client::run`
@@ -452,4 +455,4 @@ read (not a recording, or a newer format version than the tool knows).
 ## `rda i18n check`: translation files
 
 Checks the Fluent files of a bot that uses `i18n`; see
-[Commands](translations.md#checking-translations-in-ci).
+[Translations](translations.md#checking-translations-in-ci).

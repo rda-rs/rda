@@ -3,7 +3,7 @@
 How the words after a prefix command become typed options.
 
 The options of a hybrid command are read from the message text, in order,
-with RDA's argument reader (`rda_model::utils::args`):
+with RDA's argument reader (`rda::model::utils::args`):
 
 - Words are separated by spaces; quotes group them: `!tag "release notes"`.
 - `Option<T>` options may be left out; when the next word does not parse

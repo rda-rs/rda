@@ -5,6 +5,8 @@ memory, so its buttons keep working after a restart. It needs the
 `gateway` feature (on by default), serde for the state, `#[view(persistent)]`
 and a signing key that stays the same across restarts:
 
+(Run `cargo add serde --features derive` first.)
+
 ```rust
 # let store: Store = any();
 #[derive(serde::Serialize, serde::Deserialize)]

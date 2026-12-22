@@ -64,6 +64,7 @@ pages = [
     "messages.md",
     "reading-messages.md",
     "embeds-and-files.md",
+    "web-requests.md",
     "formatting.md",
     "threads-and-webhooks.md",
     "permission-checks.md",
@@ -150,6 +151,7 @@ pages = [
     "command-sync.md",
     "updating.md",
     "startup-problems.md",
+    "outages.md",
     "logs.md",
     "metrics.md",
     "containers.md",
@@ -192,7 +194,6 @@ pages = [
     "compatibility.md",
     "stability.md",
     "stability-1.0.md",
-    "migrating-to-1.0.md",
 ]
 
 # Old addresses. `to` is where a page went that no longer exists; `anchors`
@@ -224,7 +225,7 @@ dashboards-and-alerts = "metrics.md#dashboards-and-alerts"
 logs = "logs.md"
 errors-at-start-up = "startup-problems.md"
 restart-loops = "startup-problems.md#restart-loops"
-rest-outages-and-circuit-breakers = "startup-problems.md#rest-outages-and-circuit-breakers"
+rest-outages-and-circuit-breakers = "outages.md#rest-outages-and-circuit-breakers"
 traces-and-opentelemetry = "tracing.md"
 sampling = "tracing.md#sampling"
 export-from-the-proxies = "tracing.md#export-from-the-proxies"
@@ -236,6 +237,11 @@ several-processes-the-rest-proxy = "rest-proxy.md"
 tls-and-client-certificates = "rest-proxy.md#tls-and-client-certificates"
 several-processes-the-gateway-proxy-and-workers = "gateway-proxy.md"
 current-limits = "compatibility.md#current-limits"
+
+[moved."startup-problems.md"]
+
+[moved."startup-problems.md".anchors]
+rest-outages-and-circuit-breakers = "outages.md#rest-outages-and-circuit-breakers"
 
 [moved."commands.md"]
 
@@ -271,6 +277,9 @@ plugins = "plugins.md#plugins"
 testing-commands = "testing.md"
 deterministic-simulation = "testing.md#deterministic-simulation"
 oracles = "testing.md#oracles"
+
+[moved."migrating-to-1.0.md"]
+to = "stability.md"
 
 [moved."getting-started.md"]
 to = "first-bot.md"

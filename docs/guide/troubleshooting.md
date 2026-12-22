@@ -18,6 +18,8 @@ places:
   `(see <link>)`.
 - **In code.** `error.code()` and `error.docs_url()` on any `rda::Error`:
 
+(`tracing::..` writes to the log and needs `cargo add tracing`.)
+
 ```rust
 use rda::interaction::router::ErrorCtx;
 

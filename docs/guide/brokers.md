@@ -3,9 +3,7 @@
 The gateway proxy hands events to the workers through a broker. Redis
 Streams is the default; NATS and Kafka are the alternatives.
 
-The events can travel over Redis Streams (the default), NATS JetStream
-or Apache Kafka (or Redpanda). All three behave the same towards
-handlers: partitions, order per
+All three (Kafka includes Redpanda) behave the same towards handlers: partitions, order per
 guild, at-least-once delivery, redelivery after a crash, quarantine
 after three failed deliveries, signed envelopes and gateway commands.
 
@@ -87,3 +85,16 @@ in the store like the NATS broker.
 The NATS and Kafka conformance tests run against a server when
 `RDA_TEST_NATS_URL` or `RDA_TEST_KAFKA_BROKERS` is set; without one they
 are skipped.
+
+## Large events
+
+A `GUILD_CREATE` of a very large server can be several megabytes. Redis
+takes it as it is. NATS and Kafka refuse messages over 1 MB unless told
+otherwise, so raise their limit, to 8 MB for example: `max_payload` in the
+NATS server's configuration, `message.max.bytes` on the Kafka broker (or
+`max.message.bytes` on the topic).
+
+## Updating
+
+Upgrade the workers first and the proxy last. A new worker reads what an
+old proxy sends, but an old worker may not know what a new proxy sends.

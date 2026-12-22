@@ -61,28 +61,3 @@ Limits:
   clocks in sync (NTP), as you would for one server and its replicas.
 - After a failover a lease can briefly have two holders, as with one
   server.
-
-Things to know about Postgres:
-
-- **Use the same schema** in every process of one bot, and a different
-  one for each bot or environment that shares the database.
-- **Rights.** The account needs `CREATE` on the database the first time
-  (to create the schema) and on the schema for upgrades. To run with
-  fewer rights, create the tables once with a privileged account and
-  connect with `PostgresStoreBuilder::migrate(false)`.
-- **Housekeeping.** Expired key-value rows stay until they are
-  overwritten or purged; the jobs worker purges them now and then
-  (`Store::purge_expired`), and completed jobs are deleted at once.
-- **New jobs wake the workers.** Each store keeps one extra connection
-  that `LISTEN`s on the channel `rda_queues`; a job added by any process
-  (also in your own transaction, when it commits) wakes the workers at
-  once. That connection needs a *session*: a pooler in transaction mode
-  (PgBouncer's default) drops `LISTEN`, so point the store at the server
-  or at a session-mode pool. While it is down the workers poll (every
-  30 seconds by default) and it reconnects by itself.
-- **IDENTIFY pacing is shared.** `Store::postgres` and
-  `Store::from_postgres` pace IDENTIFY through the database (a row per
-  identify bucket, timed by the server's clock), like Redis.
-- **Failover.** After a failover to a replica that missed the last
-  commits (asynchronous replication), a lease can briefly have two
-  holders, as with Redis.

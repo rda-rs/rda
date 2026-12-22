@@ -112,3 +112,7 @@ starboard, giveaways and tickets, `rda new my-bot --template community`
 writes the code into your project, where you can change it. Each feature is a
 function for `plugin_fn` in a file of its own, so you can also copy a single
 one into a bot you have.
+
+A plugin that keeps data calls `app.requires_store()` in its `build`. A
+client without a [store](settings.md#a-store) then fails at start-up and
+names the plugin.

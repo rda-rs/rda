@@ -64,6 +64,8 @@ routed components and `#[modal]` handlers instead.
 
 The commands, components and modals are the same ones a gateway bot uses:
 
+(Run `cargo add tokio --features macros,rt-multi-thread,signal` first.)
+
 ```rust
 use rda::http_mode::HttpBot;
 use rda::prelude::*;
@@ -241,7 +243,7 @@ remove your app.
 
 To merge entitlement webhook events with other sources and redeem
 purchases once, feed an `EntitlementEvents` stream with
-`events.entitlement_events(stream)` (see the monetization chapter). An
+`events.entitlement_events(stream)` (see [Purchases](purchases.md)). An
 `HttpBot` serving these events gives the stream its own REST client when
 it starts serving; a stream behind a standalone `WebhookEvents` server
 needs one from `EntitlementEvents::http`. An HTTP bot has no client to

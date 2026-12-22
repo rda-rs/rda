@@ -1,10 +1,7 @@
 # Command options
 
-Options are the parameters of a command function. Their type decides
-what a user can enter.
-
-Every parameter after the context is an option. Its Rust type decides the
-option type, and `Option<T>` makes it optional:
+Every parameter after the context is an option. Its Rust type decides
+what a user can enter, and `Option<T>` makes it optional:
 
 | Rust type | Discord option |
 |---|---|
@@ -65,14 +62,15 @@ async fn roll(
     #[option(desc = "How many sides (default 6)", min = 2, max = 100, default = 6)] sides: i64,
     #[option(desc = "How many dice (default 1)", min = 1, max = 10, default = 1)] count: u8,
 ) -> Result {
-    ctx.reply(format!("Rolling {count}d{sides}...")).await?;
+    let rolls: Vec<_> = (0..count).map(|_| rand::random_range(1..=sides)).collect();
+    ctx.reply(format!("You rolled {rolls:?}.")).await?;
     Ok(())
 }
 ```
 
 Keys: `name`, `desc`, `min`, `max` (numbers), `min_length`, `max_length`
 (text), `channel_types` (channels), `types` (files), `default`, and
-`autocomplete` (see below). Discord enforces the limits in its client, so
+[`autocomplete`](autocomplete.md). Discord enforces the limits in its client, so
 the handler only sees valid values. Required options must come before
 optional ones; the macro tells you if they do not.
 

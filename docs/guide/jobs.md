@@ -12,6 +12,8 @@ succeed.
 A job is an `async fn` with the `#[job]` attribute. It takes the job
 context and a payload, any type serde can serialize:
 
+(Run `cargo add serde --features derive` first.)
+
 ```rust
 use rda::jobs::{Job, JobCtx};
 use rda::prelude::*;
@@ -168,7 +170,8 @@ When the bot shuts down, the worker stops taking new jobs and tells the
 running ones through `ctx.stopping()`. They get 5 seconds to finish;
 jobs still running after that are stopped and put back on the queue
 without using up an attempt. A job that returns an error because it was
-asked to stop is put back the same way.
+asked to stop is put back the same way. To give the jobs of one queue more
+time, or to run fewer of them at once, use `Jobs::configure_workers`.
 
 ## Durability
 

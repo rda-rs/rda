@@ -40,6 +40,8 @@ on a test clock gives the store that clock: `Store::memory(clock)`.
 Settings are a struct that serde can serialize, with a `Default` (what a
 server that never changed anything gets) and a name in the store:
 
+(Run `cargo add serde --features derive` first.)
+
 ```rust
 use rda::config::ConfigSection;
 
@@ -111,7 +113,8 @@ client.on(async |member: GuildMemberAdd, ctx: EventCtx| {
 ```
 
 Elsewhere (a task, a job, a background loop) `GuildConfig::<Welcome>::load(&store, guild_id)`
-reads them from a `Store` you hold.
+reads them from a `Store` you hold, and `GuildConfig::<Welcome>::delete` removes
+them, for example when the bot leaves the server.
 
 Reads are cached for 30 seconds (`Store::cache_for` changes it). Changes
 made through the same process are seen at once; with several processes

@@ -73,7 +73,7 @@ database), which is why the entitlement is passed to the credit, or
 use Postgres (below). A
 consumed entitlement the ledger never credited is never credited, so a
 ledger that lost its records does not hand out every past purchase
-again. Use a durable store: `Store::memory` forgets everything on
+again. Use a durable store: `Store::in_memory()` forgets everything on
 restart. The records (`rda:ledger:{id}`) never expire: a ledger that
 forgot a purchase could credit it again from an old payload.
 

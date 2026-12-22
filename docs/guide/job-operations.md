@@ -106,9 +106,9 @@ loop {
 due job has waited (`oldest_due_lag`): a lag that keeps growing means
 the workers do not keep up. `jobs.counters()` counts what this process
 enqueued, claimed and how the runs ended (done, retried, put back,
-cancelled, dead, expired, or lost to another worker). Their fields are
-the `jobs_*` metrics of `rda::metrics` (`JOBS_DUE`,
-`JOBS_FINISHED_TOTAL`, ...); export them under those names.
+cancelled, dead, expired, or lost to another worker). A bot's
+[`/metrics`](metrics.md#the-bots-metrics-endpoint) has all of these already;
+use the two methods for workers that run without the client.
 
 A completed job is removed from the store at once, so it does not show
 up in a listing; the counters keep track of how many completed.

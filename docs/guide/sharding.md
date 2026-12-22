@@ -53,13 +53,10 @@ let client = Client::from_env()?
   belongs to one set of commands, so a deploy that changes them syncs at
   once; it is held for 10 minutes (`LeaderLease::ttl`). Deploy the same
   commands everywhere.
-- **Session starts are counted per process.** Each process counts the
-  starts its own shards use and sees the others' only when it reads
-  `GET /gateway/bot` again (when the limit resets, every ten minutes and
-  after a shard stopped for good). The reserve below is sized on the
-  bot's whole shard count, which is what keeps the processes apart
-  between those reads; start the processes one after another rather
-  than all at the same moment when the limit is low. See
+- **Session starts are counted together** when the processes share a
+  Redis or Postgres store, as above. Without one, each process counts only
+  its own and sees the others' when it asks Discord again, about every ten
+  minutes; start the processes one after another then. See
   [session starts](session-starts.md).
 - **Large bot sharding.** Once Discord moves a bot to large bot
   sharding, the total number of shards must be a multiple of the number

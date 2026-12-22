@@ -148,7 +148,8 @@ async fn mirror(ctx: TaskCtx) -> Result {
 - `after` runs once the last run has ended: at shutdown, after the
   `count` of runs, and for a singleton when the process loses or gives up
   the lease (a singleton runs `before` each time it takes the lease).
-  Its context is not stopping, and it gets the shutdown grace period.
+  Its context is not stopping, and it gets the shutdown grace period
+  (5 seconds; change it with `Tasks::shutdown_grace`).
 
 Without the macro, `TaskOptions::every(..).count(3).before(..).after(..)`
 does the same. Cluster tasks run as separate jobs, so `count`, `before`

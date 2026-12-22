@@ -101,7 +101,7 @@ The bot's invite link can ask for exactly what the commands declare:
 # /// Manages tags
 # #[command]
 # async fn tag(ctx: Ctx) -> Result { Ok(()) }
-use rda_http::oauth::AuthorizationUrl;
+use rda::http::oauth::AuthorizationUrl;
 
 let commands = (ban, purge, tag);
 let invite = AuthorizationUrl::bot(application_id)
@@ -129,14 +129,16 @@ them typed:
 | `attachment_size_limit` | The largest file a reply may attach, in bytes |
 
 ```rust
-/// Pins the last message
+/// Posts the rules and pins them
 #[command(guild_only)]
-async fn pin(ctx: Ctx) -> Result {
+async fn rules(ctx: Ctx) -> Result {
     let allowed = ctx
         .app_permissions()
         .is_some_and(|granted| granted.contains(Permissions::PIN_MESSAGES));
     rda::ensure!(allowed, "I may not pin messages here.");
-    ctx.reply("Pinned.").await?;
+    let message = ctx.channel_id().send(&ctx, "Be kind.").await?;
+    message.pin(&ctx).await?;
+    ctx.reply("Posted and pinned.").ephemeral().await?;
     Ok(())
 }
 ```

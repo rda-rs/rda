@@ -5,9 +5,9 @@ Code: `needs-interaction` · `ErrorKind::NeedsInteraction` · the user is asked 
 ## What happens
 
 A hybrid command was used from a message (as a prefix command) and asked
-for something only an interaction has: opening a modal or a View, waiting
-for a component, an ephemeral answer under `EphemeralFallback::Error`, or a
-check that needs interaction data (`requires_sku`, `nsfw`).
+for something only an interaction has: opening a modal or an Activity, an
+ephemeral answer under `EphemeralFallback::Error`, `confirm(..).in_place()`,
+or a check that needs interaction data (`requires_sku`, `nsfw`).
 
 ## What to do
 

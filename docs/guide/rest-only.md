@@ -5,6 +5,9 @@ API, without connecting to the gateway. `Http::new` makes a REST client
 from the token alone; it has the same rate limiter, retries and errors as
 the client a bot uses:
 
+(Run `cargo add tokio --features macros,rt-multi-thread` first; reading JSON as
+below also needs `cargo add serde_json`.)
+
 ```rust
 use rda::http::api::MessageCreateRequest;
 use rda::prelude::*;

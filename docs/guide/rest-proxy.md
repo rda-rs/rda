@@ -65,7 +65,7 @@ Security rules, all on by default:
 Point each bot at the proxy with `rest_proxy` on its client builder:
 
 ```rust
-use rda_http::proxy::{ProxySecret, RestProxy};
+use rda::http::proxy::{ProxySecret, RestProxy};
 
 let secret = ProxySecret::new(std::fs::read_to_string("/run/secrets/rda-proxy")?)?;
 Client::from_env()?
@@ -168,7 +168,7 @@ The client needs `https://` and the matching settings:
 
 ```rust
 # let builder: ClientBuilder = any();
-use rda_http::proxy::{Identity, ProxyTls, RestProxy, TrustRoots};
+use rda::http::proxy::{Identity, ProxyTls, RestProxy, TrustRoots};
 
 let tls = ProxyTls::new()
     .trust(TrustRoots::from_pem(&std::fs::read("/run/certs/ca.pem")?)?)

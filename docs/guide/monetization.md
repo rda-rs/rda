@@ -46,7 +46,7 @@ COINS_100 = 1200000000000000001 consumable
 
 Write it from Discord's list with `rda skus pull` (again after adding
 SKUs; the names in the file are kept, so they can be edited), or in code
-with `rda_model::sku_lock::render(&app.fetch_skus(&http).await?)`, and
+with `rda::model::sku_lock::render(&app.fetch_skus(&http).await?)`, and
 keep it in the repository. `rda skus pull --check` fails while the file
 is stale, for CI. `include_skus!` turns it into constants at compile
 time; a missing or malformed file is a compile error:

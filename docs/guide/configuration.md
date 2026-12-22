@@ -83,6 +83,8 @@ Tables in `rda.toml` are your bot's sections. Read one into any
 fields with `#[serde(default)]` get their defaults. A value of the wrong
 type is reported with its line and column.
 
+(Run `cargo add serde --features derive` first.)
+
 ```rust
 # let config: rda::config::Config = any();
 #[derive(serde::Deserialize)]

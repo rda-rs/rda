@@ -21,7 +21,12 @@ Client::from_env()?
         }
         Ok(())
     })
+    // Without this, `message.content` is empty in servers.
+    .intents(Intents::MESSAGE_CONTENT)
 ```
+
+`MESSAGE_CONTENT` must also be switched on in the Developer Portal; see
+[Intents](intents.md).
 
 - The type of the first parameter selects the event, so it must be
   written out. Every event type of the prelude (`MessageCreate`,
@@ -118,9 +123,15 @@ answers messages cannot answer itself in a loop. Turn this off with
 Two events come from the client itself rather than from Discord, and are
 handled like any other:
 
-```rust,ignore
+```rust
+# struct Db;
+# impl Db { async fn flush(&self) -> Result { Ok(()) } }
+# Client::from_env()?
 .on(async |_: Shutdown, State(db): State<Db>| db.flush().await)
-.on(async |_: Reload, State(config): State<Config>| config.reread().await)
+.on(async |_: Reload| {
+    println!("Settings were reloaded");
+    Ok(())
+})
 ```
 
 - `Shutdown` arrives once when a running client begins to stop (Ctrl-C,
@@ -128,8 +139,10 @@ handled like any other:
   REST client still works; the handlers count against the shutdown
   allowance like every other running handler, so keep them short.
 - `Reload` arrives on `SIGHUP` under `client.run()` on Unix, and on
-  `client.reload()` anywhere. RDA changes nothing by itself; re-read your
-  configuration in the handler.
+  `client.reload()` anywhere. A client that was given a `Config` has
+  already read it again when the handlers run
+  ([Reloading](configuration.md#reloading)); without one, RDA changes
+  nothing by itself.
 
 Plugins listen to them with `app.on(..)`, the same way.
 

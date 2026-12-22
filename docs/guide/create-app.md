@@ -47,8 +47,9 @@ on the **Bot** page under **Privileged Gateway Intents**:
 - **Message Content**: the text of messages that do not mention the bot.
 - **Presence**: who is online and what they play.
 
-Slash commands, buttons and forms need none of them. If your code uses one
-that is off, the bot stops at start-up and names it.
+Slash commands, buttons and forms need none of them. If your code asks
+for one that is off, the bot stops at start-up and names it. Reading the text
+of messages needs one more line in your code: see [Intents](intents.md).
 
 RDA is for bot accounts. Automating a user account with its token (a
 "self-bot") breaks Discord's terms and is not supported.

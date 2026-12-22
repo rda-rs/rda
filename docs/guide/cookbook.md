@@ -4,10 +4,13 @@ Short, complete bots for the things most servers ask for. Each recipe says
 what it does, what the bot needs (gateway intents, permissions), the code,
 and the edge cases worth knowing. Every recipe is also an example in
 [`examples/examples`](../../examples/examples), compiled and linted with
-the rest of the project, so the code below always builds. Run one with:
+the rest of the project, so the code of every recipe builds. To run one, get the repository first:
 
 ```sh
-RDA_TOKEN=... cargo run -p rda-examples --example cookbook_welcome
+git clone https://github.com/rda-rs/rda
+cd rda
+export RDA_TOKEN=your-token        # PowerShell: $env:RDA_TOKEN = "your-token"
+cargo run -p rda-examples --example cookbook_welcome
 ```
 
 Set `RDA_DEV_GUILD` to the ID of a test server while you try them, so new

@@ -6,8 +6,7 @@ them.
 
 ## One process only: singletons
 
-A bot that runs in [several processes](several-processes.md)
-runs each task in every one of them. For work that must happen in one
+For work that must happen in one
 place only, such as polling a feed and posting new items, make the task
 a **singleton**:
 
@@ -97,6 +96,6 @@ A cluster task cannot use `fixed_delay`, `start_after`, `overlap` or
 | Each scheduled run done once, wherever (reports, syncs, clean-ups) | `scope = cluster` |
 | One run at a given time, set by a user (a reminder) | a [job](jobs.md) with `.after(..)` |
 
-With one process and `Store::memory`, singletons and cluster tasks work
+With one process and `Store::in_memory()`, singletons and cluster tasks work
 the same way, so a bot can start small and grow into several processes
 later without changing its tasks.

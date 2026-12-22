@@ -62,9 +62,31 @@ ctx.reply(format!("We start {}.", starts_at.relative())).await?;
 
 ### Read what people write
 
-Handle `MessageCreate` and turn on the Message Content intent in the
-Developer Portal: [Intents](intents.md). A [command](commands.md) needs
-neither.
+Handle `MessageCreate`, and turn on the Message Content intent twice: in
+the Developer Portal, and in your code. Without both, the text is empty.
+
+```rust
+# Client::from_env()?
+.on(async |message: MessageCreate| {
+    println!("{}", message.content);
+    Ok(())
+})
+.intents(Intents::MESSAGE_CONTENT)
+```
+
+More: [Intents](intents.md). A [command](commands.md) needs neither.
+
+### Use data from a website, or a file from a link
+
+See [Call a web API](web-requests.md).
+
+### Pick a random number
+
+Add the `rand` crate with `cargo add rand`:
+
+```rust
+let rolled = rand::random_range(1..=6);
+```
 
 ## Members and roles
 

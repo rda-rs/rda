@@ -20,7 +20,7 @@ recording only starts with a `Consent`:
 
 ```rust
 # let (http, channel_id, call): (Http, ChannelId, rda::voice::Call) = any();
-use rda_http::api::MessageCreateRequest;
+use rda::http::api::MessageCreateRequest;
 use rda::voice::receive::{Consent, Recording};
 
 let consent = Consent::announced("This channel is being recorded.", move |notice| {

@@ -26,10 +26,14 @@ In servers people must apply to, a bot can decide about the requests:
 
 ```rust
 # let (ctx, guild): (Ctx, GuildId) = any();
-# let request: rda::model::id::Id<rda::model::id::marker::GenericMarker> = any();
-let waiting = guild.fetch_join_requests(&ctx).limit(50).await?;
-guild.approve_join_request(&ctx, request).await?;
-guild.reject_join_request(&ctx, request).because("Please fill in the form").await?;
+let page = guild.fetch_join_requests(&ctx).limit(50).await?;
+for request in page.guild_join_requests.unwrap_or_default() {
+    if request.form_responses.is_some() {
+        guild.approve_join_request(&ctx, request.id).await?;
+    } else {
+        guild.reject_join_request(&ctx, request.id).because("Please fill in the form").await?;
+    }
+}
 ```
 
 ## During a raid
@@ -53,6 +57,18 @@ category, like "Sync Now" in the Discord app:
 ```rust
 # let (ctx, channel): (Ctx, ChannelId) = any();
 channel.sync_overwrites(&ctx).reason("Back to the defaults").await?;
+```
+
+`delete_overwrite` removes the exception of one role or member.
+
+## Announcements and voice status
+
+```rust
+# let (ctx, news, updates, voice): (Ctx, ChannelId, ChannelId, ChannelId) = any();
+// What is published in `news` also appears in `updates`.
+news.follow(&ctx, updates).await?;
+// The line under a voice channel's name.
+voice.set_voice_status(&ctx, "Playing Ode to Joy").await?;
 ```
 
 ## Copies of a channel
@@ -105,4 +121,13 @@ more than their level gives.
 
 Games that use the Discord Social SDK group their players in lobbies.
 `rda::ext::create_lobby` makes one, and `LobbyIdExt` has the methods to
-change it, manage its members and delete it.
+change it, manage its members and delete it:
+
+```rust
+# let (ctx, sam, kim): (Ctx, UserId, UserId) = any();
+use rda::ext::{LobbyIdExt, create_lobby};
+
+let lobby = create_lobby(&ctx).member(sam).metadata("map", "desert").await?;
+lobby.id.remove_lobby_member(&ctx, sam).await?;
+lobby.id.delete_lobby(&ctx).await?;
+```

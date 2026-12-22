@@ -198,3 +198,6 @@ async fn toggle_pause<P: PlaybackControl>(player: &P) -> Result<&'static str, P:
 - Starting tracks, inputs, mixing and the call itself stay on the voice
   client's own types; the trait has no call-wide seek because a call
   mixes tracks with their own positions.
+
+If a song stutters, look at `call.stats().frames_underrun`: it counts the
+moments the machine was too busy to decode in time.

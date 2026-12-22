@@ -3230,6 +3230,7 @@ name = "rda-guide-check"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "rand 0.10.5",
  "rda",
  "rda-base",
  "rda-cache",

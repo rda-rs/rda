@@ -124,7 +124,7 @@ all its events missed, is not recovered. The listed entitlements also go into th
 then knows purchases made before the bot connected.
 
 On a store that knows nothing yet (the first deployment, or
-`Store::memory` after a restart) the first pass delivers every active
+`Store::in_memory()` after a restart) the first pass delivers every active
 entitlement once as `Created`. Without a client, run a pass with
 `entitlements.reconcile(application_id)`, or the loop with
 `run_reconciliation(application_id, interval, stop)`.

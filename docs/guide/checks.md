@@ -5,20 +5,23 @@ it returns a user error, the user sees the message and the command does
 not run:
 
 ```rust
-async fn is_owner(ctx: Ctx) -> Result {
-    rda::ensure!(ctx.user_id().get() == 1, "Only the owner can do that.");
+const PARTY: ChannelId = ChannelId::new(123456789012345678).unwrap();
+
+async fn in_party_channel(ctx: Ctx) -> Result {
+    rda::ensure!(ctx.channel_id() == PARTY, "Only in {}.", PARTY.mention());
     Ok(())
 }
 
-/// Owner only
-#[command(check = is_owner)]
-async fn secret(ctx: Ctx) -> Result {
-    ctx.reply("Hi, owner.").await?;
+/// Starts the party
+#[command(check = in_party_channel)]
+async fn party(ctx: Ctx) -> Result {
+    ctx.reply("🎉").await?;
     Ok(())
 }
 ```
 
-`check` can be repeated; `check = all(a, b)` needs every check (and shows
+For commands only you may use, there is
+[`owners_only`](command-permissions.md#owner-only-commands). `check` can be repeated; `check = all(a, b)` needs every check (and shows
 the first rejection), `check = any(a, b)` needs one (and shows the last
 rejection, so put the most helpful one last).
 

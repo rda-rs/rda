@@ -30,7 +30,9 @@ like this, with tests and a CI workflow.
 | remind users later | [Background jobs](jobs.md) |
 | do something every day | [Recurring tasks](tasks.md) |
 | ban, kick and time out members | [Moderation](moderation.md) |
-| play music | [Music with Lavalink](music.md) |
+| play files and radio in voice | [Voice](voice.md) |
+| play music by search or from video sites | [Music with Lavalink](music.md) |
+| use data from a website | [Call a web API](web-requests.md) |
 | see complete bots | [Cookbook](cookbook.md) |
 | test commands without Discord | [Test your commands](testing.md) |
 

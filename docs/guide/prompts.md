@@ -33,6 +33,6 @@ and `Paginator::new(pages)` with `timeout` (time without clicks),
 `only_invoker`, `start_at` and `ephemeral`. `Paginator::lazy(count, f)`
 makes each page only when it is shown. Both answer every click, turn
 away other users' clicks with "This menu isn't yours.", and disable or
-remove their buttons when they end. They need an interaction, so they
-do not work in prefix commands. See the
+remove their buttons when they end. They work in prefix commands too; only
+`confirm(..).in_place()` needs a click to answer. See the
 [`prompts`](../../examples/examples/prompts.rs) example.

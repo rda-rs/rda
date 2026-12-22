@@ -4,7 +4,8 @@ A `Poll` (in the prelude) rides along with any new message: a command
 reply, a followup or `channel.send(..)`. Discord counts the votes and
 closes the poll when its duration runs out (24 hours unless set):
 
-```rust,ignore
+```rust
+# let (ctx, channel): (Ctx, ChannelId) = any();
 let poll = Poll::new("Where should we eat?")
     .answer("Burgers")
     .answer_with_emoji("Pizza", "🍕")

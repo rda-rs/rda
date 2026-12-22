@@ -30,7 +30,7 @@ there: the address Discord sends the user back to.
 `Http` client; a web server without a bot builds its own:
 
 ```rust
-use rda_http::oauth::{ClientSecret, OAuth};
+use rda::http::oauth::{ClientSecret, OAuth};
 
 # let (http, application_id): (Http, rda::model::id::ApplicationId) = any();
 # let (runtime, clock): (rda_rt::tokio::TokioRuntime, std::sync::Arc<dyn rda_base::time::Clock>) = any();
@@ -57,9 +57,9 @@ refuses a code exchange without a verifier before sending it.
 ## Step 1: the authorization URL
 
 ```rust
-use rda_http::oauth::{CodeVerifier, state_from_random_bytes};
-use rda_model::application::OAuth2Scope;
-# let oauth: rda_http::oauth::OAuth = any();
+use rda::http::oauth::{CodeVerifier, state_from_random_bytes};
+use rda::model::application::OAuth2Scope;
+# let oauth: rda::http::oauth::OAuth = any();
 # let (random_16_bytes, random_32_bytes): ([u8; 16], [u8; 32]) = any();
 
 // Fill these from a cryptographically secure source, such as the
@@ -91,8 +91,8 @@ In the handler of your redirect URI, read the query string, check it, and
 exchange the code:
 
 ```rust
-use rda_http::oauth::{CodeVerifier, Redirect};
-# let oauth: rda_http::oauth::OAuth = any();
+use rda::http::oauth::{CodeVerifier, Redirect};
+# let oauth: rda::http::oauth::OAuth = any();
 # let (query_string, stored_state, stored_verifier): (&str, String, String) = any();
 
 let code = Redirect::from_query(query_string).verify(&stored_state)?;
@@ -128,8 +128,8 @@ existing `Http` client (the bot's, or `oauth.http()` for a standalone
 client) without ever sending its bot token:
 
 ```rust
-use rda_http::oauth::OAuthHttp;
-# let (http, grant): (Http, rda_http::oauth::TokenGrant) = any();
+use rda::http::oauth::OAuthHttp;
+# let (http, grant): (Http, rda::http::oauth::TokenGrant) = any();
 
 let user = OAuthHttp::from_grant(&http, &grant);
 let me = user.get_my_user().await?;
@@ -167,9 +167,9 @@ shortly before the expiry:
 
 ```rust
 use rda_base::time::secs;
-use rda_http::oauth::TokenError;
-# let (http, oauth): (Http, rda_http::oauth::OAuth) = any();
-# let mut grant: rda_http::oauth::TokenGrant = any();
+use rda::http::oauth::TokenError;
+# let (http, oauth): (Http, rda::http::oauth::OAuth) = any();
+# let mut grant: rda::http::oauth::TokenGrant = any();
 
 if grant.expires_within(http.clock().wall(), secs(60)) {
     match oauth.refresh(grant.refresh_token().unwrap()).await {

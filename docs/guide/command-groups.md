@@ -53,7 +53,9 @@ with the interaction, so no request is made:
 ```rust
 #[command(user_menu = "Account age")]
 async fn account_age(ctx: Ctx, target: Target<User>) -> Result {
-    ctx.reply(format!("{} joined Discord a while ago.", target.username)).await?;
+    // An ID holds the time it was made.
+    let since = Timestamp::from_wall(target.id.created_at()).or_user("This ID is not valid.")?;
+    ctx.reply(format!("{} joined Discord {}.", target.username, since.relative())).await?;
     Ok(())
 }
 

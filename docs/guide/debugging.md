@@ -195,7 +195,7 @@ example when a live process answers the same interactions.
 Choose it in code:
 
 ```rust
-use rda_http::dry_run::DryRun;
+use rda::http::dry_run::DryRun;
 
 Client::from_env()?.dry_run(DryRun::new())
 ```

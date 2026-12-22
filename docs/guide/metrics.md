@@ -61,8 +61,8 @@ What the bot exports, and where each value comes from:
 | | `rda_rest_invalid_requests_window` | on each scrape |
 | | `rda_rest_coalesced_total{route}` | per `GET` that joined an identical one already in flight instead of being sent |
 | | `rda_rest_pagination_pages_total{route}` | per page a pager fetched |
-| | `rda_rest_circuit_state{class}` | when a [circuit breaker](startup-problems.md#rest-outages-and-circuit-breakers) changes state |
-| | `rda_rest_gateway_only_queued`, `rda_rest_gateway_only_dropped_total{reason}` | when a message send, edit or reaction starts or stops [waiting for the breakers](startup-problems.md#rest-outages-and-circuit-breakers) while the bot is gateway-only, and per one given up (`expired`, `queue_full`) |
+| | `rda_rest_circuit_state{class}` | when a [circuit breaker](outages.md#rest-outages-and-circuit-breakers) changes state |
+| | `rda_rest_gateway_only_queued`, `rda_rest_gateway_only_dropped_total{reason}` | when a message send, edit or reaction starts or stops [waiting for the breakers](outages.md#rest-outages-and-circuit-breakers) while the bot is gateway-only, and per one given up (`expired`, `queue_full`) |
 | Executor | `rda_executor_active_keys` | on each scrape |
 | | `rda_executor_key_queue_depth` | per event queued: how many events of its key (channel, guild, member) wait |
 | | `rda_executor_key_stuck_total` | per event handler that held its key longer than 3 seconds; move slow work into a task |
@@ -145,7 +145,7 @@ above (a workspace test keeps them to names RDA reports):
   - **RDA / REST**: requests by status and route, 429s by scope, the
     invalid request window and Cloudflare bans (from the bot or the
     proxy), proxy refusals and upstream errors (proxy only), and the state
-    of the [circuit breakers](startup-problems.md#rest-outages-and-circuit-breakers).
+    of the [circuit breakers](outages.md#rest-outages-and-circuit-breakers).
   - **RDA / Interactions and jobs**: acknowledgement latency, expired
     interactions, handler errors and panics (needs the bot's `/metrics`),
     and jobs due, running and dead, finished by outcome and lost claims

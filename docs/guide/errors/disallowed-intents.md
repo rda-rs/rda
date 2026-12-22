@@ -13,8 +13,8 @@ connection with 4014.
 
 Enable the intent in the
 [Developer Portal](https://discord.com/developers/applications): your
-application, **Bot**, **Privileged Gateway Intents** (bots in 100 or more
-servers need Discord's approval). Or stop asking for it; see
+application, **Bot**, **Privileged Gateway Intents** (once 10,000
+users can see your bot, it needs Discord's approval). Or stop asking for it; see
 [Intents](../intents.md) and
 [Privileged intents](../create-app.md#privileged-intents).
 

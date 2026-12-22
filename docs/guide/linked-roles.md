@@ -10,8 +10,8 @@ application has at most five; each has a type that says how servers
 compare the value:
 
 ```rust
-use rda_http::oauth::RoleConnectionMetadata;
-use rda_model::application::MetadataItemType;
+use rda::http::oauth::RoleConnectionMetadata;
+use rda::model::application::MetadataItemType;
 # let (http, application_id): (Http, rda::model::id::ApplicationId) = any();
 
 http.api().update_application_role_connections_metadata(
@@ -47,9 +47,9 @@ the Developer Portal to a page of your server that starts the authorization flow
 whenever they change:
 
 ```rust
-use rda_http::oauth::RoleConnection;
-# use rda_http::oauth::OAuthHttp;
-# let (http, grant, application_id): (Http, rda_http::oauth::TokenGrant, rda::model::id::ApplicationId) = any();
+use rda::http::oauth::RoleConnection;
+# use rda::http::oauth::OAuthHttp;
+# let (http, grant, application_id): (Http, rda::http::oauth::TokenGrant, rda::model::id::ApplicationId) = any();
 
 let user = OAuthHttp::from_grant(&http, &grant);
 user.update_application_user_role_connection(

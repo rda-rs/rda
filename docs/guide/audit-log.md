@@ -1,11 +1,11 @@
 # Find out who did it
 
-Most events say what happened, not who did it. The audit log knows.
-
 Gateway events say what happened, not who did it. `ctx.audit_for(&event)`
 finds the audit log entry that explains an event: who banned a user,
 kicked a member, deleted a channel or changed a role, and the reason they
 gave.
+
+(`tracing::..` writes to the log and needs `cargo add tracing`.)
 
 ```rust
 # Client::from_env()?
