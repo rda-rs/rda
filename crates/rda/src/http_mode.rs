@@ -122,12 +122,20 @@
 //! Waiting for a click or a modal (`rda::interaction::collect`,
 //! `Ctx::modal`) does not exist without the `gateway` feature and fails
 //! under an [`HttpBot`] when both are enabled; use routed components and
-//! modals instead. Commands are not synced at startup:
-//! register [`HttpBot::commands`] with Discord yourself, for example from a
-//! deploy step.
+//! modals instead.
+//!
+//! Commands are not synced at startup, because a server may start many
+//! times a day. Run `rda commands sync` when you deploy: the command-line
+//! tool runs the bot with `RDA_EXPORT_COMMANDS` set, and
+//! [`HttpBot::serve`] then writes its commands to that file and returns. A
+//! bot without a native binary, such as a Cloudflare Worker, gets one for
+//! this with `export_commands`. Or register [`HttpBot::commands`] with
+//! Discord yourself.
 
 use std::collections::HashMap;
 use std::fmt;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::Write as _;
 #[cfg(not(target_arch = "wasm32"))]
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -457,6 +465,60 @@ impl HttpBotBuilder {
     }
 }
 
+/// Writes `commands` for the `rda` command-line tool, for a bot that is no
+/// native program, such as a Cloudflare Worker.
+///
+/// `rda commands sync`, `diff` and `check` build and run the project's
+/// binary to learn its commands. Call this in the `main` of a small one, with
+/// the commands the bot registers. It writes them to the file named by the
+/// environment variable `RDA_EXPORT_COMMANDS`, which the tool sets, or prints
+/// them when that is not set. It needs neither the public key nor the token.
+///
+/// Native targets only.
+///
+/// # Errors
+///
+/// A [`BuildError`] for commands Discord would reject, and an internal
+/// [`Error`] when the file cannot be written.
+///
+/// # Examples
+///
+/// ```
+/// use rda::prelude::*;
+/// use rda::http_mode::IntoCommands;
+///
+/// /// Checks that the bot is online
+/// #[command]
+/// async fn ping(ctx: Ctx) -> Result {
+///     ctx.reply("Pong!").await?;
+///     Ok(())
+/// }
+///
+/// /// Used here and by the bot itself.
+/// fn commands() -> impl IntoCommands {
+///     ping
+/// }
+///
+/// fn main() -> Result {
+///     rda::http_mode::export_commands(commands())
+/// }
+/// ```
+#[cfg(not(target_arch = "wasm32"))]
+pub fn export_commands(commands: impl IntoCommands) -> Result {
+    let router = commands.register_into(Router::new(Arc::new(SystemClock::new())));
+    let mut problems = Vec::new();
+    check_commands(router.specs(), &mut problems);
+    if !problems.is_empty() {
+        return Err(BuildError::new(problems).into());
+    }
+    let manifest = || crate::manifest::manifest(router.specs(), router.bot_permissions());
+    crate::manifest::export_if_requested(manifest).unwrap_or_else(|| {
+        std::io::stdout()
+            .write_all(manifest().as_bytes())
+            .map_err(|error| Error::internal(format!("cannot print the commands: {error}")))
+    })
+}
+
 /// A server for interactions received over HTTP. See the
 /// [module docs](self).
 pub struct HttpBot {
@@ -507,6 +569,11 @@ impl HttpBot {
         &self.specs
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn manifest(&self) -> String {
+        crate::manifest::manifest(&self.specs, self.router.bot_permissions())
+    }
+
     /// The clock the bot times requests by.
     #[cfg(all(feature = "worker-09", target_arch = "wasm32"))]
     pub(crate) fn clock(&self) -> Arc<dyn Clock> {
@@ -516,6 +583,10 @@ impl HttpBot {
     /// Serves interactions on `address` until `shutdown` resolves. Every
     /// answer after the first one is sent with a REST client built for
     /// `token`, the app's bot token.
+    ///
+    /// With the environment variable `RDA_EXPORT_COMMANDS` set to a file, it
+    /// writes the bot's commands there for `rda commands` and returns
+    /// without listening.
     ///
     /// On shutdown the server stops accepting connections and closes the
     /// idle ones; requests already being received or answered still get
@@ -536,6 +607,9 @@ impl HttpBot {
         address: impl Into<SocketAddr>,
         shutdown: impl Future<Output = ()>,
     ) -> Result {
+        if let Some(result) = crate::manifest::export_if_requested(|| self.manifest()) {
+            return result;
+        }
         let address = address.into();
         let listener = std::net::TcpListener::bind(address).map_err(|error| {
             Error::internal(format!(
@@ -570,6 +644,9 @@ impl HttpBot {
         listener: std::net::TcpListener,
         shutdown: impl Future<Output = ()>,
     ) -> Result {
+        if let Some(result) = crate::manifest::export_if_requested(|| self.manifest()) {
+            return result;
+        }
         let tracker = TaskTracker::new();
         #[cfg(feature = "webhook-events")]
         if let Some(events) = &self.webhook_events {

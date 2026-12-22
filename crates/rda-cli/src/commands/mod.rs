@@ -43,11 +43,12 @@ Usage: rda commands <diff|sync> [OPTIONS]
 
 The commands are read from the bot: it is built and run with
 RDA_EXPORT_COMMANDS set, which makes it write its commands and exit
-without connecting. --from reads a saved manifest or commands.lock instead.
+without connecting. A Cloudflare Worker has a small binary for that
+(src/bin/commands.rs in the http-worker template). --from reads a saved manifest or commands.lock instead.
 
 The target is the guild in RDA_DEV_GUILD unless --guild or --global is
 given. The token comes from RDA_TOKEN, RDA_TOKEN_FILE or DISCORD_TOKEN, in
-the environment or .env.
+the environment or .env (.dev.vars in a Workers project).
 
 Options:
   --guild <ID>            Sync to this guild

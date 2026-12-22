@@ -181,6 +181,7 @@ fn the_worker_template_builds_for_workers_without_secrets_in_files() {
             ".github/workflows/ci.yml",
             "README.md",
             "src/lib.rs",
+            "src/bin/commands.rs",
         ]
     );
     for (path, content) in &files {
@@ -188,7 +189,11 @@ fn the_worker_template_builds_for_workers_without_secrets_in_files() {
         assert!(content.ends_with('\n'), "{path}");
     }
     let manifest = file(&files, "Cargo.toml");
-    assert!(manifest.contains("crate-type = [\"cdylib\"]"), "{manifest}");
+    assert!(
+        manifest.contains("\ncrate-type = [\"cdylib\", \"rlib\"]\n"),
+        "{manifest}"
+    );
+    assert!(file(&files, "src/bin/commands.rs").contains("(edge_bot::commands())"));
     assert!(
         manifest.contains("default-features = false, features = [\"worker-09\"] }\n"),
         "{manifest}"

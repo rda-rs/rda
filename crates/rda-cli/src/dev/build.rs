@@ -115,7 +115,9 @@ pub(crate) fn pick(outcome: &Outcome, bin: Option<&str>) -> Result<Executable, S
     match outcome.executables.as_slice() {
         [] => Err(
             "the build produced no binary; is this a bot project with a \
-                   src/main.rs (or pick a package with --package)?"
+                   src/main.rs (or pick a package with --package)? A Cloudflare \
+                   Worker needs a small binary for its commands: see \
+                   https://rda.rs/guide/workers.html"
                 .to_owned(),
         ),
         [one] => Ok(one.clone()),

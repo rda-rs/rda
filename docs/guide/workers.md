@@ -22,8 +22,9 @@ Its README lists the deploy steps; in short:
    `npx wrangler secret put DISCORD_TOKEN`.
 3. `npx wrangler deploy`, then set the Worker's URL as the
    *Interactions Endpoint URL*. Discord checks it with a signed `PING`.
-4. Register the commands with Discord. HTTP mode does not sync them at
-   startup; `HttpBot::commands()` returns their definitions.
+4. Put the token into `.dev.vars` (never commit it) and register the
+   commands with Discord: `rda commands sync --global --apply`. Do that again
+   when they change. HTTP mode does not sync them at startup.
 
 A complete example with a button is in `examples/workers` of the RDA
 repository.
@@ -35,12 +36,16 @@ does not build for `wasm32`):
 
 ```toml
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
-[dependencies]
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 rda = { version = "0.1", default-features = false, features = ["worker-09"] }
 rda-rt = { version = "0.1", features = ["crypto"] }
 worker = "0.9"
+
+# To register the commands from your computer, see below.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rda = { version = "0.1", default-features = false, features = ["http-mode", "tls-ring"] }
 ```
 
 Then hand every request to `rda::workers::handle` with a closure that
@@ -68,6 +73,35 @@ async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<R
     .await
 }
 ```
+
+## Registering commands
+
+`rda commands` builds the bot and runs it to learn its commands. A Worker
+does not run on your computer, so the project has a small program for it,
+`src/bin/commands.rs`:
+
+```rust,ignore
+fn main() -> rda::Result {
+    #[cfg(not(target_arch = "wasm32"))]
+    rda::http_mode::export_commands(my_bot::commands())?;
+    Ok(())
+}
+```
+
+`commands()` is a public function in `src/lib.rs` that both sides use, and the
+Worker's entry point is compiled for `wasm32` only:
+
+```rust,ignore
+pub fn commands() -> impl rda::http_mode::IntoCommands {
+    (ping, info)
+}
+```
+
+Then [`rda commands`](cli.md) works as for any bot: `diff` shows what would
+change, `sync --apply` changes it, and `check` compares with
+`commands.lock` in CI.
+
+## How a request runs
 
 The closure gets the Worker's `Env` and returns the `HttpBotBuilder`; the
 adapter builds the REST client from the `DISCORD_TOKEN` secret. If the
@@ -130,8 +164,3 @@ The built-in server (`HttpBot::serve`) needs sockets and exists on native
 targets only. Other serverless platforms that run WebAssembly with a
 global `fetch` can call `HttpBot::into_handler` and
 `InteractionHandler::handle` from their own request handler.
-
-## Not available yet
-
-- `rda commands sync` for Worker projects, which cannot be run as a
-  native program to export their commands.

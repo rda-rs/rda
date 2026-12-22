@@ -5,7 +5,8 @@
 //! `DISCORD_TOKEN`, then `RDA_DEV_GUILD`), so the tool and the bot always
 //! agree. A `.env` file in the project folder fills in what the
 //! environment does not set: a variable set in the environment wins, as
-//! with the usual dotenv tools. `rda dev` also hands the file's variables
+//! with the usual dotenv tools; without a `.env`, `.dev.vars` is read, the
+//! same kind of file in Cloudflare Workers projects. `rda dev` also hands the file's variables
 //! to the bot it starts.
 
 use std::path::Path;
@@ -32,15 +33,19 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// The process environment over the `.env` file in `dir`, if there is
-    /// one.
+    /// The process environment over the `.env` file in `dir`, or over
+    /// `.dev.vars`, where a Cloudflare Workers project keeps its token for
+    /// `wrangler dev`, if there is no `.env`.
     ///
     /// # Errors
     ///
     /// A message when the file exists but cannot be read or has a line
     /// that is not `NAME=value`.
     pub(crate) fn load(dir: &Path) -> Result<Self, String> {
-        let path = dir.join(".env");
+        let mut path = dir.join(".env");
+        if !path.exists() {
+            path = dir.join(".dev.vars");
+        }
         let file = match std::fs::read_to_string(&path) {
             Ok(text) => {
                 parse_dotenv(&text).map_err(|error| format!("{}: {error}", path.display()))?
@@ -103,7 +108,8 @@ impl Settings {
             return Token::new(text).map_err(|error| format!("{name}: {error}"));
         }
         Err(format!(
-            "no bot token found: set {} in the environment or in a .env file",
+            "no bot token found: set {} in the environment or in a .env file (.dev.vars in \
+             a Workers project)",
             TOKEN_VARIABLES.join(" or ")
         ))
     }
@@ -312,6 +318,22 @@ DOUBLE=\"line\\nnext \\\"quoted\\\"\"
             .token()
             .unwrap_err();
         assert!(file.starts_with("cannot read the token file named by RDA_TOKEN_FILE"));
+    }
+
+    #[test]
+    fn a_workers_project_keeps_its_variables_in_dev_vars() {
+        let dir = std::env::temp_dir().join(format!("rda-dev-vars-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".dev.vars"), "NAME=worker\n").unwrap();
+        let worker = Settings::load(&dir).unwrap();
+        std::fs::write(dir.join(".env"), "NAME=bot\n").unwrap();
+        let bot = Settings::load(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            worker.file_vars(),
+            [("NAME".to_owned(), "worker".to_owned())]
+        );
+        assert_eq!(bot.file_vars(), [("NAME".to_owned(), "bot".to_owned())]);
     }
 
     #[test]

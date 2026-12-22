@@ -230,6 +230,10 @@ const HTTP_WORKER: &[(&str, &str)] = &[
         "src/lib.rs",
         include_str!("../../templates/http-worker/lib.rs.tmpl"),
     ),
+    (
+        "src/bin/commands.rs",
+        include_str!("../../templates/http-worker/commands.rs.tmpl"),
+    ),
 ];
 
 /// The `worker` release the Workers template depends on, matching RDA's
@@ -494,9 +498,13 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
         // No gateway, no runtime: the Worker runs on the JavaScript event
         // loop.
         Template::HttpWorker => {
-            dependency(source, "rda", false, &["worker-09"])?
+            "[target.'cfg(target_arch = \"wasm32\")'.dependencies]\n".to_owned()
+                + &dependency(source, "rda", false, &["worker-09"])?
                 + &dependency(source, "rda-rt", true, &["crypto"])?
                 + &format!("worker = \"{WORKER_REQUIREMENT}\"\n")
+                + "\n# For `src/bin/commands.rs` only.\n"
+                + "[target.'cfg(not(target_arch = \"wasm32\"))'.dependencies]\n"
+                + &dependency(source, "rda", false, &["http-mode", "tls-ring"])?
         }
     })
 }

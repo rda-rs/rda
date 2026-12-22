@@ -1,0 +1,8 @@
+//! Hands the bot's commands to `rda commands sync`, which runs this on your
+//! computer. It is not part of the Worker.
+
+fn main() -> rda::Result {
+    #[cfg(not(target_arch = "wasm32"))]
+    rda::http_mode::export_commands({{crate_name}}::commands())?;
+    Ok(())
+}

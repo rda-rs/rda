@@ -34,6 +34,10 @@ All crates in the workspace share one version and one changelog.
 - `rda::ext::create_lobby` and `LobbyIdExt` for the lobbies of games that
   use the Discord Social SDK.
 - `rda::ext::transcript` turns a channel or thread into a text or HTML file.
+- `rda commands` works for bots in HTTP mode: `HttpBot::serve` hands over the
+  commands like a gateway bot, and `rda::http_mode::export_commands` does it
+  for Cloudflare Workers. New `http-worker` projects have it set up, and the
+  tool also reads the token from `.dev.vars`.
 - `App::requires_store` lets a plugin say that it needs a store.
 - `rda-voice` plays MP3, AAC, FLAC and Ogg Vorbis files, and WAV files at
   any usual sample rate: `Input::bytes` recognizes them, and `Decoded` also

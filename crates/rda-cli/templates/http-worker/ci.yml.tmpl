@@ -22,5 +22,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           --component rustfmt,clippy --target wasm32-unknown-unknown
       - run: cargo fmt --all --check
-      - run: cargo clippy --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo build --target wasm32-unknown-unknown
+      - run: cargo clippy --lib --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo build --lib --target wasm32-unknown-unknown
+      # The commands, as `rda commands sync` reads them.
+      - run: cargo run

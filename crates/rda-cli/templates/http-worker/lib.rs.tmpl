@@ -1,7 +1,5 @@
-use rda::http_mode::HttpBot;
+use rda::http_mode::IntoCommands;
 use rda::prelude::*;
-use rda_rt::crypto::PublicKey;
-use worker::{Context, Env, Request, Response, event};
 
 /// Checks that the bot is online
 // The first line of the doc comment is the description shown in Discord;
@@ -12,15 +10,29 @@ async fn ping(ctx: Ctx) -> Result {
     Ok(())
 }
 
-/// Every request to the Worker: Discord's interactions, signed with the
-/// app's key.
-#[event(fetch)]
-async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<Response> {
-    // Builds the bot for the request. The bot token comes from the
-    // `DISCORD_TOKEN` secret.
-    rda::workers::handle(request, env, context, |env| {
-        let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
-        Ok(HttpBot::builder(key).commands(ping))
-    })
-    .await
+/// Every command of the bot, for the Worker and for `rda commands sync`.
+/// Add yours here: `(ping, info)`.
+pub fn commands() -> impl IntoCommands {
+    ping
+}
+
+/// The entry point, which exists only in the Worker.
+#[cfg(target_arch = "wasm32")]
+mod entry {
+    use rda::http_mode::HttpBot;
+    use rda_rt::crypto::PublicKey;
+    use worker::{Context, Env, Request, Response, event};
+
+    /// Every request to the Worker: Discord's interactions, signed with the
+    /// app's key.
+    #[event(fetch)]
+    async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<Response> {
+        // Builds the bot for the request. The bot token comes from the
+        // `DISCORD_TOKEN` secret.
+        rda::workers::handle(request, env, context, |env| {
+            let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
+            Ok(HttpBot::builder(key).commands(super::commands()))
+        })
+        .await
+    }
 }

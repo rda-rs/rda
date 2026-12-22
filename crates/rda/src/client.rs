@@ -2653,7 +2653,7 @@ impl Client {
     /// [`PermissionsExt::from_commands`](crate::ext::PermissionsExt::from_commands)).
     /// `format` changes only when the layout changes incompatibly.
     pub fn command_manifest(&self) -> String {
-        tooling::manifest(&self.inner.commands, self.inner.router.bot_permissions())
+        crate::manifest::manifest(&self.inner.commands, self.inner.router.bot_permissions())
     }
 
     /// The running shards' handles, by shard number.
@@ -2840,7 +2840,7 @@ impl Client {
         tracker: TaskTracker,
         signal: impl Future<Output = ()>,
     ) -> Result {
-        if let Some(result) = tooling::export_if_requested(self) {
+        if let Some(result) = crate::manifest::export_if_requested(|| self.command_manifest()) {
             return result;
         }
         if let Some(result) = jobs_tool::answer_if_requested(self).await {

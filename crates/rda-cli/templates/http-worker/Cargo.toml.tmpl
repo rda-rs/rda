@@ -4,11 +4,11 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# A Cloudflare Worker is a WebAssembly module.
+# A Cloudflare Worker is a WebAssembly module. `src/bin/commands.rs`, which
+# runs on your computer, uses it as a library too.
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
-[dependencies]
 {{dependencies}}
 [profile.release]
 # Smaller modules load faster on Workers.

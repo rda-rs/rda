@@ -161,6 +161,11 @@ pub mod http_mode;
 pub mod i18n;
 #[cfg(feature = "framework")]
 pub mod interaction;
+#[cfg(all(
+    any(feature = "gateway", feature = "http-mode"),
+    not(target_arch = "wasm32")
+))]
+mod manifest;
 // Jobs run in a gateway bot, and on Cloudflare Workers through a Durable
 // Object (`rda::workers::JobQueue`).
 #[cfg(any(
