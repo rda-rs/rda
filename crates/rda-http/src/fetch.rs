@@ -36,6 +36,7 @@
 //! ```
 
 use std::fmt;
+use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -45,7 +46,7 @@ use rda_base::time::Clock;
 use rda_rt::tokio::RealClock;
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::LOCATION;
+use reqwest::header::{CONTENT_TYPE, LOCATION};
 
 use crate::transport::{TransportError, TransportErrorKind};
 
@@ -327,12 +328,70 @@ impl Fetcher {
     /// or takes too long. Its text can be shown to the user who gave the
     /// link.
     pub async fn get(&self, url: &str) -> Result<Bytes, FetchError> {
-        let mut url = Url::parse(url).map_err(|_| FetchError::InvalidUrl("it is not a link"))?;
         let deadline = self.clock.mono() + self.policy.timeout;
+        let response = self
+            .follow(url, |request| {
+                request.timeout(deadline.saturating_duration_since(self.clock.mono()))
+            })
+            .await?;
+        self.body(response).await
+    }
+
+    /// Opens the link `url` to read it piece by piece, for something that
+    /// does not end, such as a radio stream.
+    ///
+    /// The policy decides what may be opened, as for [`get`](Self::get), but
+    /// its size limit does not apply, and its timeout counts for the start
+    /// and then for each piece: a server that sends nothing for that long
+    /// is given up.
+    ///
+    /// # Errors
+    ///
+    /// A [`FetchError`] when the policy forbids the link, or one of the
+    /// places it redirects to, and when it cannot be opened in time.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(link: &str) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::fetch::{FetchPolicy, Fetcher};
+    ///
+    /// let fetcher = Fetcher::new(FetchPolicy::hosts(["radio.example.com"]))?;
+    /// let mut stream = fetcher.open(link).await?;
+    /// while let Some(piece) = stream.next().await? {
+    ///     println!("{} bytes", piece.len());
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn open(&self, url: &str) -> Result<FetchStream, FetchError> {
+        let opened = self.in_time(self.follow(url, |request| request)).await??;
+        Ok(FetchStream {
+            response: opened,
+            fetcher: self.clone(),
+        })
+    }
+
+    /// Waits for `work`, at most as long as the policy allows.
+    async fn in_time<T>(&self, work: impl Future<Output = T>) -> Result<T, FetchError> {
+        tokio::select! {
+            done = work => Ok(done),
+            () = self.clock.sleep(self.policy.timeout) => Err(FetchError::Transport(
+                TransportError::new(TransportErrorKind::Timeout, None),
+            )),
+        }
+    }
+
+    /// Requests `url` and what it redirects to, until there is an answer
+    /// with a body.
+    async fn follow(
+        &self,
+        url: &str,
+        prepare: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, FetchError> {
+        let mut url = Url::parse(url).map_err(|_| FetchError::InvalidUrl("it is not a link"))?;
         for _ in 0..=MAX_REDIRECTS {
             self.policy.check(&url)?;
-            let left = deadline.saturating_duration_since(self.clock.mono());
-            let request = self.client.get(url.clone()).timeout(left);
+            let request = prepare(self.client.get(url.clone()));
             let response = request.send().await.map_err(failed)?;
             let status = response.status();
             if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
@@ -347,7 +406,7 @@ impl Fetcher {
             if status != 200 {
                 return Err(FetchError::Status(status.as_u16()));
             }
-            return self.body(response).await;
+            return Ok(response);
         }
         Err(FetchError::TooManyRedirects)
     }
@@ -367,6 +426,45 @@ impl Fetcher {
             body.extend_from_slice(&chunk);
         }
         Ok(body.freeze())
+    }
+}
+
+/// An open link, from [`Fetcher::open`]. Dropping it closes the connection.
+pub struct FetchStream {
+    response: reqwest::Response,
+    fetcher: Fetcher,
+}
+
+impl fmt::Debug for FetchStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FetchStream")
+            .field("content_type", &self.content_type())
+            .finish_non_exhaustive()
+    }
+}
+
+impl FetchStream {
+    /// What the server says it sends, such as `audio/mpeg`.
+    pub fn content_type(&self) -> Option<&str> {
+        let header = self.response.headers().get(CONTENT_TYPE)?;
+        header.to_str().ok()
+    }
+
+    /// How many bytes the server announced; `None` for something without an
+    /// end, such as a radio stream.
+    pub fn content_length(&self) -> Option<u64> {
+        self.response.content_length()
+    }
+
+    /// The next piece, as it arrives; `None` at the end.
+    ///
+    /// # Errors
+    ///
+    /// [`FetchError::Transport`] when the connection fails or nothing comes
+    /// for as long as the policy's timeout.
+    pub async fn next(&mut self) -> Result<Option<Bytes>, FetchError> {
+        let Self { response, fetcher } = self;
+        fetcher.in_time(response.chunk()).await?.map_err(failed)
     }
 }
 

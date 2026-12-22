@@ -113,6 +113,19 @@ music.set_volume(1.0);
   feature, only Opus input plays, one track at a time, and the volume is
   ignored.
 
+## Bass and treble
+
+```rust
+# let music: rda::voice::TrackHandle = any();
+use rda::voice::Equalizer;
+
+music.set_equalizer(&Equalizer::new().bass(8.0).treble(-2.0));
+```
+
+Gains are in decibels: +6 doubles the amplitude, -6 halves it.
+`band(1_000.0, 3.0)` raises what is around 1000 Hz, and `Equalizer::new()`
+alone turns it off again. Strong gains distort, so lower the volume a little.
+
 ## Audio inputs
 
 `Input::bytes(data)` reads a file from memory and picks the reader by its
@@ -130,6 +143,8 @@ first bytes. The readers, also usable on their own:
   files, mono or stereo, at any usual sample rate. It decodes on a thread
   of its own while the track plays, and `duration()` says how long the file
   is. A file that is played often is cheaper as Ogg Opus.
+- `Metadata::read(data)` tells the title, artist, album and length a file
+  names.
 - `Wav` plays an uncompressed 48 kHz WAV file without that thread.
 - `input::frames(iter)` plays Opus packets you already have in memory.
 - `Pcm` plays interleaved stereo `f32` samples at 48 kHz.
@@ -138,7 +153,7 @@ For anything else implement `OpusSource` (one 20 ms Opus packet at a
 time) or `PcmSource` (interleaved 48 kHz stereo `f32` samples), and wrap
 it with `Input::opus` or `Input::pcm`. Sources run on the call's mixer
 every 20 ms, so they must not block: load or buffer data elsewhere and
-hand out audio from memory. Implement `seek` to make a source seekable;
+hand out audio from memory. Implement `duration` if the length is known, and `seek` to make a source seekable;
 the default refuses with `SeekError::Unsupported` (a source is never
 restarted instead).
 
@@ -152,9 +167,10 @@ Files from links are on the next page:
 | Joining, moving, leaving; resume and reconnect | Works |
 | Playing Opus frames, Ogg Opus, WAV and PCM | Works |
 | Playing MP3, AAC, FLAC and Ogg Vorbis files; other sample rates | Works |
-| Queue with skip, shuffle and repeat; fades | Works |
+| Queue with skip, shuffle and repeat; fades and crossfade; equalizer | Works |
 | Playing audio files from links | Works |
-| Radio streams, video sites, searching for songs | No: use [Lavalink](music.md) |
+| MP3 and AAC radio streams | Works |
+| Video sites, searching for songs | No: use [Lavalink](music.md) |
 | Several tracks at once, volume, pause, seek | Works (`mixer` feature) |
 | End-to-end encryption (DAVE), sending | Works (protocol version 1) |
 | Voice privacy codes and member verification | Works (`dave` feature) |

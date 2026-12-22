@@ -48,6 +48,15 @@ All crates in the workspace share one version and one changelog.
   the queue too.
 - `TrackHandle::fade_to` and `fade_out`, and `Call::fade_in`, change the
   volume evenly over a time.
+- `Queue::set_crossfade` blends songs into each other.
+- `Equalizer` changes the bass, the treble or any band of a track
+  (`TrackHandle::set_equalizer`) or of a queue (`Queue::set_equalizer`).
+- `Metadata` reads the title, artist, album and length of an audio file, and
+  `Song::open_file`, `open_bytes` and `open_url` name songs after them.
+  `Song::artist`, `Input::duration`, `OpusSource::duration` and
+  `PcmSource::duration` are new too.
+- `Input::stream` and `Song::stream` play MP3 and AAC radio streams.
+  `Fetcher::open` in `rda-http` reads any link piece by piece.
 - `Input::url` and `Song::url` play audio files from links. `rda-http`'s new
   `fetch` module downloads them: a `Fetcher` opens only `https` links to the
   hosts its `FetchPolicy` allows (Discord's CDN by default), never addresses

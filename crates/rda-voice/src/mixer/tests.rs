@@ -294,6 +294,44 @@ mod mixing {
     }
 
     #[test]
+    fn an_equalizer_filters_its_track_and_ends_passing_through() {
+        let mut setup = Setup::new();
+        // A constant level is the lowest bass there is.
+        let track = setup.play(Pcm::new(vec![0.1; FRAME_LEN * 400]), false);
+        let other = setup.play(input::frames(opus_tone(0.1, 400)), false);
+        other.pause();
+        setup.mixer.frame();
+        assert!((mixed(&setup)[0] - 0.1).abs() < 1e-6);
+        track.set_equalizer(&crate::Equalizer::new().bass(6.0));
+        setup.run_commands();
+        for _ in 0..100 {
+            setup.mixer.frame();
+        }
+        let level = mixed(&setup)[FRAME_LEN - 1];
+        assert!((level - 0.1995).abs() < 0.002, "{level}");
+        track.set_equalizer(&crate::Equalizer::new());
+        setup.run_commands();
+        setup.mixer.frame();
+        assert!((mixed(&setup)[0] - 0.1).abs() < 1e-6);
+
+        // An Opus track alone has to be decoded for it.
+        track.stop();
+        other.resume();
+        setup.run_commands();
+        other.set_equalizer(&crate::Equalizer::new().treble(-3.0));
+        setup.run_commands();
+        let before = mixed(&setup).to_vec();
+        setup.mixer.frame();
+        assert_ne!(mixed(&setup).to_vec(), before);
+        let filtering = allocation_counter::measure(|| {
+            for _ in 0..50 {
+                assert!(setup.mixer.frame());
+            }
+        });
+        assert_eq!(filtering.count_total, 0, "filtering allocated");
+    }
+
+    #[test]
     fn frames_without_audio_are_counted() {
         /// Has its audio every other time.
         struct Slow(u64);

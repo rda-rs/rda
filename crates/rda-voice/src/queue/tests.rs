@@ -251,3 +251,101 @@ async fn the_next_song_is_loaded_while_the_current_one_plays() {
     assert_eq!(report(&mut events).await, "b");
     crate::fake::until("c to load", || loaded(&["a", "b", "d", "b", "c"])).await;
 }
+
+/// `song` with the length its frames have.
+#[cfg(feature = "mixer")]
+fn timed(title: &str, frames: u32) -> Song {
+    song(title, frames as usize).with_duration(FRAME * frames)
+}
+
+#[cfg(feature = "mixer")]
+#[tokio::test]
+async fn songs_blend_into_each_other() {
+    let (_setup, call, mut events) = joined().await;
+    let queue = call.queue();
+    queue.set_crossfade(Duration::from_millis(400));
+    assert_eq!(queue.crossfade(), Duration::from_millis(400));
+    queue.set_volume(0.5);
+    queue.extend([timed("a", 40), timed("b", 40), song("c", LONG)]);
+
+    assert_eq!(report(&mut events).await, "a");
+    let first = queue.track().unwrap();
+    assert_eq!(report(&mut events).await, "b");
+    // The second song started before the end of the first, from silence.
+    assert_eq!(first.end(), None);
+    assert!(first.position() >= Duration::from_millis(380));
+    let second = queue.track().unwrap();
+    assert_ne!(first.id(), second.id());
+    assert!(second.volume() < 0.4, "{}", second.volume());
+    assert_eq!(queue.current().unwrap().title(), "b");
+    assert_eq!(titles(&queue), ["c"]);
+    first.ended().await;
+    crate::fake::until("the second song to come in", || second.volume() == 0.5).await;
+    assert_eq!(report(&mut events).await, "c");
+    assert_eq!(second.end(), None);
+    // Both stop, not only the current one.
+    queue.stop();
+    assert_eq!(second.ended().await, TrackEnd::Stopped);
+    assert_eq!(report(&mut events).await, "end");
+}
+
+#[cfg(feature = "mixer")]
+#[tokio::test]
+async fn a_blend_follows_jumps_pauses_and_repeats() {
+    let (_setup, call, mut events) = joined().await;
+    let queue = call.queue();
+    queue.set_crossfade(Duration::from_millis(300));
+    queue.set_repeat(Repeat::Song);
+    // Long enough that only the jump gets to its end.
+    let source = || input::Pcm::new(vec![0.1; 1_920 * 3_000]);
+    queue.push(Song::new("a", move || async move { Ok(source().into()) }));
+    assert_eq!(report(&mut events).await, "a");
+    let first = queue.track().unwrap();
+    first.seek(Duration::from_millis(59_600)).await.unwrap();
+    assert_eq!(report(&mut events).await, "a");
+    let second = queue.track().unwrap();
+    assert_ne!(first.id(), second.id());
+    queue.pause();
+    assert!(first.is_paused() || first.end().is_some());
+    queue.resume();
+    queue.skip();
+    second.ended().await;
+    first.ended().await;
+    assert_eq!(report(&mut events).await, "end");
+}
+
+#[cfg(feature = "decode")]
+#[tokio::test]
+async fn songs_know_what_their_files_say() {
+    let file: &[u8] = include_bytes!("../input/testdata/tagged.mp3");
+    let song = Song::open_bytes("upload", file).await.unwrap();
+    assert_eq!(song.title(), "Über den Wolken");
+    assert_eq!(song.artist(), Some("Test Tone"));
+    assert!(song.duration().unwrap() > Duration::from_millis(990));
+
+    let file: &[u8] = include_bytes!("../input/testdata/tone.flac");
+    let song = Song::open_bytes("upload", file).await.unwrap();
+    assert_eq!((song.title(), song.artist()), ("upload", None));
+
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/input/testdata");
+    let song = Song::open_file(format!("{folder}/tone.flac"))
+        .await
+        .unwrap();
+    assert_eq!(song.title(), "tone");
+    assert!(Song::open_file(format!("{folder}/none")).await.is_err());
+    assert!(Song::open_bytes("x", vec![1, 2, 3]).await.is_err());
+}
+
+#[cfg(all(feature = "decode", feature = "url"))]
+#[test]
+fn songs_from_links_are_named_after_the_file() {
+    for (url, name) in [
+        ("https://example.com/a/song.mp3?ex=1/2.3", "song"),
+        ("https://example.com/live", "live"),
+        ("https://example.com/", "Unknown title"),
+        ("https://example.com", "Unknown title"),
+        ("nothing", "Unknown title"),
+    ] {
+        assert_eq!(name_in(url), name, "{url}");
+    }
+}

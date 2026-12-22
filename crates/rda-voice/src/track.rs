@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use crate::input::{InputError, SeekError};
 use crate::mixer::Command;
@@ -53,6 +53,9 @@ pub(crate) struct Shared {
     stop: AtomicBool,
     /// Frames played, for the position.
     frames: AtomicU64,
+    /// The number of frames at which `reached` is notified.
+    cue: AtomicU64,
+    reached: Notify,
     end: watch::Sender<Option<TrackEnd>>,
 }
 
@@ -63,6 +66,8 @@ impl Shared {
             paused: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             frames: AtomicU64::new(0),
+            cue: AtomicU64::new(u64::MAX),
+            reached: Notify::new(),
             end: watch::Sender::new(None),
         }
     }
@@ -105,13 +110,33 @@ impl Shared {
 
     /// Counts one played frame.
     pub(crate) fn played(&self) {
-        self.frames.fetch_add(1, Ordering::Relaxed);
+        let frames = self.frames.fetch_add(1, Ordering::SeqCst) + 1;
+        self.check_cue(frames);
+    }
+
+    fn check_cue(&self, frames: u64) {
+        if frames >= self.cue.load(Ordering::SeqCst) {
+            self.cue.store(u64::MAX, Ordering::SeqCst);
+            self.reached.notify_one();
+        }
+    }
+
+    /// Returns once the track has played up to `position`.
+    async fn reaches(&self, position: Duration) {
+        let cue = u64::try_from(position.as_nanos() / FRAME.as_nanos()).unwrap_or(u64::MAX);
+        // One of the two sides sees what the other wrote last.
+        self.cue.store(cue, Ordering::SeqCst);
+        while self.frames.load(Ordering::SeqCst) < cue {
+            self.reached.notified().await;
+            self.cue.store(cue, Ordering::SeqCst);
+        }
     }
 
     pub(crate) fn set_position(&self, position: Duration) {
         let frames = position.as_nanos() / FRAME.as_nanos();
-        self.frames
-            .store(u64::try_from(frames).unwrap_or(u64::MAX), Ordering::Relaxed);
+        let frames = u64::try_from(frames).unwrap_or(u64::MAX);
+        self.frames.store(frames, Ordering::SeqCst);
+        self.check_cue(frames);
     }
 
     /// Records the end; the first end counts.
@@ -253,6 +278,33 @@ impl TrackHandle {
             over,
             stop,
         });
+    }
+
+    /// Changes how the track sounds, for example with more bass, until
+    /// another equalizer is set. A flat one
+    /// ([`Equalizer::new`](crate::Equalizer::new)) turns it off.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn example(music: rda_voice::TrackHandle) {
+    /// use rda_voice::Equalizer;
+    ///
+    /// music.set_equalizer(&Equalizer::new().bass(8.0));
+    /// # }
+    /// ```
+    #[cfg(feature = "mixer")]
+    pub fn set_equalizer(&self, equalizer: &crate::Equalizer) {
+        let _ = self.mixer.send(Command::Equalize {
+            track: self.id,
+            filters: equalizer.filters(),
+        });
+    }
+
+    /// Returns once the track has played up to `position`; never when it
+    /// ends before.
+    pub(crate) async fn reaches(&self, position: Duration) {
+        self.shared.reaches(position).await;
     }
 
     /// The volume set last.

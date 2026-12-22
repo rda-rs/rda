@@ -58,6 +58,15 @@ pub trait PcmSource: Send + 'static {
     fn underruns(&self) -> u64 {
         0
     }
+
+    /// How long the source plays from its start to its end, if it knows.
+    /// A queue needs it to
+    /// [blend songs into each other](crate::Queue::set_crossfade).
+    ///
+    /// The default does not know.
+    fn duration(&self) -> Option<Duration> {
+        None
+    }
 }
 
 impl PcmSource for Box<dyn PcmSource> {
@@ -72,6 +81,10 @@ impl PcmSource for Box<dyn PcmSource> {
     fn underruns(&self) -> u64 {
         (**self).underruns()
     }
+
+    fn duration(&self) -> Option<Duration> {
+        (**self).duration()
+    }
 }
 
 /// The interleaved sample index of `position`, in whole stereo pairs.
@@ -80,6 +93,12 @@ fn sample_index(position: Duration) -> usize {
     usize::try_from(frames)
         .unwrap_or(usize::MAX)
         .saturating_mul(CHANNELS)
+}
+
+/// How long `frames` stereo pairs play.
+fn length(frames: usize) -> Duration {
+    let nanoseconds = frames as u128 * 1_000_000_000 / u128::from(SAMPLE_RATE);
+    Duration::from_nanos(u64::try_from(nanoseconds).unwrap_or(u64::MAX))
 }
 
 /// Interleaved stereo samples in memory (48 kHz `f32`); seekable.
@@ -140,6 +159,10 @@ impl PcmSource for Pcm {
     fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
         self.position = sample_index(position).min(self.samples.len());
         Ok(())
+    }
+
+    fn duration(&self) -> Option<Duration> {
+        Some(length(self.samples.len() / CHANNELS))
     }
 }
 
@@ -363,6 +386,10 @@ impl PcmSource for Wav {
         let offset = frames.saturating_mul(self.block);
         self.position = self.start.saturating_add(offset).min(self.end);
         Ok(())
+    }
+
+    fn duration(&self) -> Option<Duration> {
+        Some(length((self.end - self.start) / self.block))
     }
 }
 

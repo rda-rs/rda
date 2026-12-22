@@ -36,7 +36,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::future::Future;
 use std::panic::{AssertUnwindSafe, RefUnwindSafe, UnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -47,7 +47,10 @@ use tokio::sync::{Notify, broadcast, watch};
 use tokio::task::JoinSet;
 
 use crate::call::{Audio, CallEvent, CallState, Start};
+#[cfg(feature = "decode")]
+use crate::input::Metadata;
 use crate::input::{Input, InputError};
+use crate::pacer::FRAME;
 use crate::track::{TrackEnd, TrackHandle, gain};
 
 /// Unwind safe because [`CallEvent`] is, which carries songs: a loader that
@@ -70,6 +73,7 @@ pub struct Song(Arc<Inner>);
 #[derive(Clone)]
 struct Inner {
     title: String,
+    artist: Option<String>,
     requested_by: Option<UserId>,
     duration: Option<Duration>,
     load: Arc<Load>,
@@ -87,6 +91,7 @@ impl fmt::Debug for Song {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Song")
             .field("title", &self.0.title)
+            .field("artist", &self.0.artist)
             .field("requested_by", &self.0.requested_by)
             .field("duration", &self.0.duration)
             .finish_non_exhaustive()
@@ -118,6 +123,7 @@ impl Song {
         let load = AssertUnwindSafe(load);
         Self(Arc::new(Inner {
             title: title.into(),
+            artist: None,
             requested_by: None,
             duration: None,
             load: Arc::new(move || {
@@ -147,11 +153,7 @@ impl Song {
         let path = path.into();
         Self::new(title, move || {
             let path = path.clone();
-            read(move || {
-                std::fs::read(&path).map_err(|error| {
-                    InputError::new(format!("cannot read {}: {error}", path.display()))
-                })
-            })
+            read(move || read_file(&path))
         })
     }
 
@@ -171,6 +173,114 @@ impl Song {
         })
     }
 
+    /// A song from a radio stream; see [`Input::stream`]. It plays until the
+    /// station ends it or it is skipped.
+    #[cfg(all(feature = "decode", feature = "url"))]
+    pub fn stream(
+        title: impl Into<String>,
+        fetcher: &rda_http::fetch::Fetcher,
+        url: impl Into<String>,
+    ) -> Self {
+        let (fetcher, url) = (fetcher.clone(), url.into());
+        Self::new(title, move || {
+            let (fetcher, url) = (fetcher.clone(), url.clone());
+            async move { Input::stream(&fetcher, &url).await }
+        })
+    }
+
+    /// Like [`file`](Self::file), but reads the file now for its title,
+    /// artist and length ([`Metadata`]). Without a title in it, the song is
+    /// named after the file.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError`] when the file cannot be read or is no audio file.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(call: rda_voice::Call) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_voice::Song;
+    ///
+    /// let song = Song::open_file("music/ode.mp3").await?;
+    /// println!("{} by {}", song.title(), song.artist().unwrap_or("someone"));
+    /// call.queue().push(song);
+    /// # Ok(()) }
+    /// ```
+    #[cfg(feature = "decode")]
+    pub async fn open_file(path: impl Into<PathBuf>) -> Result<Self, InputError> {
+        let path = path.into();
+        let name = path.file_stem().map(|name| name.to_string_lossy());
+        let title = name.unwrap_or_default().into_owned();
+        let song = Self::file(title, path.clone());
+        let about = open(move || Metadata::read(read_file(&path)?)).await?;
+        Ok(song.with_metadata(&about))
+    }
+
+    /// Like [`bytes`](Self::bytes), with the title, artist and length the
+    /// file names ([`Metadata`]), and `title` if it names none.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError`] when `data` is no audio file.
+    #[cfg(feature = "decode")]
+    pub async fn open_bytes(
+        title: impl Into<String>,
+        data: impl Into<Arc<[u8]>>,
+    ) -> Result<Self, InputError> {
+        let (title, data) = (title.into(), data.into());
+        let song = Self::bytes(title, Arc::clone(&data));
+        let about = open(move || Metadata::read(data)).await?;
+        Ok(song.with_metadata(&about))
+    }
+
+    /// Like [`url`](Self::url), but downloads the file now for its title,
+    /// artist and length ([`Metadata`]), and again shortly before it plays:
+    /// a waiting song takes no memory. Without a title in it, the song is
+    /// named after the file in the link.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError`] when the policy forbids the link, the download fails,
+    /// or the file is no audio. Its text can be shown to users.
+    #[cfg(all(feature = "decode", feature = "url"))]
+    pub async fn open_url(
+        fetcher: &rda_http::fetch::Fetcher,
+        url: impl Into<String>,
+    ) -> Result<Self, InputError> {
+        let url = url.into();
+        let data = fetcher
+            .get(&url)
+            .await
+            .map_err(|error| InputError::new(error.to_string()))?;
+        let about = open(move || Metadata::read(data)).await?;
+        let title = name_in(&url).to_owned();
+        Ok(Self::url(title, fetcher, url).with_metadata(&about))
+    }
+
+    /// Takes over the title, the artist and the length from `metadata`, as
+    /// far as it has them.
+    #[cfg(feature = "decode")]
+    #[must_use]
+    pub fn with_metadata(mut self, metadata: &Metadata) -> Self {
+        let inner = self.inner();
+        if let Some(title) = &metadata.title {
+            inner.title.clone_from(title);
+        }
+        if metadata.artist.is_some() {
+            inner.artist.clone_from(&metadata.artist);
+        }
+        inner.duration = metadata.duration.or(inner.duration);
+        self
+    }
+
+    /// Notes who made the song, to show it.
+    #[must_use]
+    pub fn with_artist(mut self, artist: impl Into<String>) -> Self {
+        self.inner().artist = Some(artist.into());
+        self
+    }
+
     /// Notes who asked for the song.
     #[must_use]
     pub fn requested_by(mut self, user: UserId) -> Self {
@@ -178,8 +288,9 @@ impl Song {
         self
     }
 
-    /// Notes how long the song plays, to show it. The queue does not use
-    /// it.
+    /// Notes how long the song plays, to show it. The queue uses it to
+    /// [blend songs](Queue::set_crossfade) when the audio itself does not
+    /// tell its length.
     #[must_use]
     pub fn with_duration(mut self, duration: Duration) -> Self {
         self.inner().duration = Some(duration);
@@ -195,6 +306,11 @@ impl Song {
         &self.0.title
     }
 
+    /// Who made the song, if that is known.
+    pub fn artist(&self) -> Option<&str> {
+        self.0.artist.as_deref()
+    }
+
     /// Who asked for the song, if that was noted.
     pub fn requester(&self) -> Option<UserId> {
         self.0.requested_by
@@ -206,6 +322,24 @@ impl Song {
     }
 }
 
+fn read_file(path: &Path) -> Result<Vec<u8>, InputError> {
+    std::fs::read(path)
+        .map_err(|error| InputError::new(format!("cannot read {}: {error}", path.display())))
+}
+
+/// The name of the file a link leads to, without its extension.
+#[cfg(all(feature = "decode", feature = "url"))]
+fn name_in(url: &str) -> &str {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let (_, path) = path.split_once("://").unwrap_or(("", path));
+    let file = path.split_once('/').map_or("", |(_, path)| path);
+    let file = file.rsplit('/').next().unwrap_or_default();
+    match file.rsplit_once('.').map_or(file, |(name, _)| name) {
+        "" => "Unknown title",
+        name => name,
+    }
+}
+
 /// Gets a file's bytes and opens them on a blocking thread.
 async fn read(
     bytes: impl FnOnce() -> Result<Vec<u8>, InputError> + Send + 'static,
@@ -213,11 +347,11 @@ async fn read(
     open(move || Input::bytes(bytes()?)).await
 }
 
-/// Opens an input on a blocking thread. A reader that panics on a broken
+/// Opens an audio file on a blocking thread. A reader that panics on a broken
 /// file is an error like any other.
-pub(crate) async fn open(
-    open: impl FnOnce() -> Result<Input, InputError> + Send + 'static,
-) -> Result<Input, InputError> {
+pub(crate) async fn open<T: Send + 'static>(
+    open: impl FnOnce() -> Result<T, InputError> + Send + 'static,
+) -> Result<T, InputError> {
     tokio::task::spawn_blocking(open)
         .await
         .unwrap_or_else(|_| Err(InputError::new("the audio file could not be read")))
@@ -243,7 +377,8 @@ pub enum Repeat {
 /// track is stopped or faded out through [`track`](Self::track). Use
 /// [`stop`](Self::stop) to stop the music. The next song is loaded while the
 /// current one plays, so it follows without a pause; after a skip or a
-/// change of the order it may take a moment.
+/// change of the order it may take a moment. With
+/// [`set_crossfade`](Self::set_crossfade) songs blend into each other.
 ///
 /// Commands do nothing once the call has ended.
 #[derive(Clone)]
@@ -265,6 +400,12 @@ struct State {
     repeat: Repeat,
     paused: bool,
     volume: f32,
+    #[cfg(feature = "mixer")]
+    equalizer: crate::Equalizer,
+    /// How long songs blend into each other.
+    crossfade: Duration,
+    /// The song before the current one, while it fades out.
+    leaving: Option<TrackHandle>,
     /// The call has ended.
     ended: bool,
 }
@@ -374,7 +515,7 @@ impl Queue {
     fn set_paused(&self, paused: bool) {
         let mut state = self.shared.state();
         state.paused = paused;
-        if let Some(track) = state.track() {
+        for track in state.track().into_iter().chain(&state.leaving) {
             if paused {
                 track.pause();
             } else {
@@ -403,6 +544,60 @@ impl Queue {
     /// The volume songs start with.
     pub fn volume(&self) -> f32 {
         self.shared.state().volume
+    }
+
+    /// Changes how the current song and every later one sound, for example
+    /// with more bass; see [`TrackHandle::set_equalizer`]. A flat equalizer
+    /// turns it off.
+    #[cfg(feature = "mixer")]
+    pub fn set_equalizer(&self, equalizer: crate::Equalizer) {
+        let mut state = self.shared.state();
+        if let Some(track) = state.track() {
+            track.set_equalizer(&equalizer);
+        }
+        state.equalizer = equalizer;
+    }
+
+    /// The equalizer of the queue's songs.
+    #[cfg(feature = "mixer")]
+    pub fn equalizer(&self) -> crate::Equalizer {
+        self.shared.state().equalizer.clone()
+    }
+
+    /// Lets songs blend into each other: the next one starts this long
+    /// before the current one ends, which fades out meanwhile. Off by
+    /// default ([`Duration::ZERO`]).
+    ///
+    /// The next song is the [`current`](Self::current) one from the moment
+    /// it starts; the track of the song before ends with
+    /// [`TrackEnd::Stopped`] or [`TrackEnd::Finished`]. Songs shorter than
+    /// twice this time blend over half their length.
+    ///
+    /// The queue must know how long the current song is. Audio files tell it
+    /// ([`Input::duration`]); for your own sources, use
+    /// [`Song::with_duration`]. Without a length, as with a radio stream, the
+    /// next song starts after the end. So it does after
+    /// [`skip`](Self::skip).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn example(call: rda_voice::Call) {
+    /// use std::time::Duration;
+    ///
+    /// call.queue().set_crossfade(Duration::from_secs(5));
+    /// # }
+    /// ```
+    #[cfg(feature = "mixer")]
+    pub fn set_crossfade(&self, over: Duration) {
+        self.shared.state().crossfade = over;
+        self.shared.changed.notify_one();
+    }
+
+    /// How long songs blend into each other; zero when they do not.
+    #[cfg(feature = "mixer")]
+    pub fn crossfade(&self) -> Duration {
+        self.shared.state().crossfade
     }
 
     /// Sets what happens when a song has played to its end.
@@ -495,7 +690,48 @@ impl State {
         }
     }
 
+    /// Makes the first waiting song the current one.
+    fn advance(&mut self) -> Option<Song> {
+        let song = self.upcoming.pop_front()?;
+        self.current = Some(Current {
+            song: song.clone(),
+            track: None,
+            fate: Fate::Play,
+        });
+        Some(song)
+    }
+
+    /// How long the current song, of this `length`, blends into the one in
+    /// `ahead`; `None` when it does not, or not yet.
+    fn blend(&self, track: &TrackHandle, length: Duration, ahead: &Loading) -> Option<Duration> {
+        let Some(Ok(input)) = &ahead.result else {
+            return None;
+        };
+        let wanted = self
+            .current
+            .as_ref()
+            .is_some_and(|now| now.fate == Fate::Play);
+        if !wanted || self.paused || track.is_paused() || track.end().is_some() {
+            return None;
+        }
+        if self.following().as_ref() != Some(&ahead.song) {
+            return None;
+        }
+        // Never longer than half of either song, so that a song has come in
+        // before it goes out; and it may be late because of the loading.
+        let next = input.duration().or(ahead.song.duration());
+        let over = self
+            .crossfade
+            .min(length / 2)
+            .min(next.map_or(Duration::MAX, |next| next / 2))
+            .min(length.saturating_sub(track.position()));
+        (over >= FRAME).then_some(over)
+    }
+
     fn end_current(&mut self, fate: Fate) -> Option<Song> {
+        if let Some(leaving) = self.leaving.take() {
+            leaving.stop();
+        }
         let current = self.current.as_mut()?;
         // A song already on its way out keeps its fate, unless it is
         // dropped now.
@@ -508,6 +744,13 @@ impl State {
         }
         skipped.then(|| current.song.clone())
     }
+}
+
+/// How a song made room for the next one.
+enum Watched {
+    Ended(TrackEnd),
+    /// The next song starts and fades in over this time.
+    Blended(Song, Duration),
 }
 
 /// The audio of a song, being loaded or ready.
@@ -551,15 +794,25 @@ impl Shared {
     /// Plays the songs one after the other.
     async fn play(&self) {
         let mut ahead: Option<Loading> = None;
+        let mut blended = None;
         loop {
-            let song = self.next().await;
+            let (song, fade_in) = match blended.take() {
+                Some(blended) => blended,
+                None => (self.next().await, Duration::ZERO),
+            };
             // Only of use if the order did not change meanwhile.
             let loading = ahead.take().filter(|ahead| ahead.song == song);
             let loading = loading.unwrap_or_else(|| Loading::start(&song));
             let end = match self.load(loading).await {
-                Some(Ok(input)) => match self.start(&song, input) {
-                    Some(track) => {
-                        let end = self.watch(&track, &mut ahead).await;
+                Some(Ok(input)) => match self.start(&song, input, fade_in) {
+                    Some((track, length)) => {
+                        let end = match self.watch(&track, length, &mut ahead).await {
+                            Watched::Ended(end) => end,
+                            Watched::Blended(next, over) => {
+                                blended = Some((next, over));
+                                continue;
+                            }
+                        };
                         // A song without audio would repeat in an endless
                         // loop.
                         if end == TrackEnd::Finished && track.position().is_zero() {
@@ -578,15 +831,37 @@ impl Shared {
     }
 
     /// Waits for the end of the current song and meanwhile loads the one
-    /// that comes after it into `ahead`.
-    async fn watch(&self, track: &TrackHandle, ahead: &mut Option<Loading>) -> TrackEnd {
+    /// that comes after it into `ahead`. Shortly before the end of a song of
+    /// this `length` it may start the next one already.
+    async fn watch(
+        &self,
+        track: &TrackHandle,
+        length: Option<Duration>,
+        ahead: &mut Option<Loading>,
+    ) -> Watched {
         loop {
             let following = self.state().following();
             if ahead.as_ref().map(|ahead| &ahead.song) != following.as_ref() {
                 *ahead = following.as_ref().map(Loading::start);
             }
+            let blend = length.and_then(|length| {
+                let over = self.state().blend(track, length, ahead.as_ref()?)?;
+                Some((length, over))
+            });
             tokio::select! {
-                end = track.ended() => return end,
+                end = track.ended() => return Watched::Ended(end),
+                () = async {
+                    match blend {
+                        Some((length, over)) => track.reaches(length - over).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let (Some((length, _)), Some(ahead)) = (blend, &*ahead)
+                        && let Some((next, over)) = self.go_over(track, length, ahead)
+                    {
+                        return Watched::Blended(next, over);
+                    }
+                }
                 () = self.changed.notified() => {}
                 () = async {
                     match ahead {
@@ -604,13 +879,8 @@ impl Shared {
             {
                 let mut state = self.state();
                 if !state.paused
-                    && let Some(song) = state.upcoming.pop_front()
+                    && let Some(song) = state.advance()
                 {
-                    state.current = Some(Current {
-                        song: song.clone(),
-                        track: None,
-                        fate: Fate::Play,
-                    });
                     return song;
                 }
             }
@@ -645,9 +915,17 @@ impl Shared {
     }
 
     /// Starts the loaded song; `None` when it was skipped meanwhile.
-    fn start(&self, song: &Song, input: Input) -> Option<TrackHandle> {
+    fn start(
+        &self,
+        song: &Song,
+        input: Input,
+        fade_in: Duration,
+    ) -> Option<(TrackHandle, Option<Duration>)> {
+        let length = input.duration().or(song.duration());
         let mut state = self.state();
         let (volume, paused) = (state.volume, state.paused);
+        #[cfg(feature = "mixer")]
+        let equalizer = state.equalizer.clone();
         let current = state
             .current
             .as_mut()
@@ -655,21 +933,52 @@ impl Shared {
         let track = self.audio.start(
             input,
             &Start {
+                only: false,
                 volume,
                 paused,
-                ..Start::default()
+                fade_in,
+                #[cfg(feature = "mixer")]
+                equalizer,
             },
         );
         current.track = Some(track.clone());
         let _ = self
             .events
             .send(CallEvent::SongStart { song: song.clone() });
-        Some(track)
+        Some((track, length))
+    }
+
+    /// Fades the current song out and makes the next one the current one, if
+    /// the time has come.
+    fn go_over(
+        &self,
+        track: &TrackHandle,
+        length: Duration,
+        ahead: &Loading,
+    ) -> Option<(Song, Duration)> {
+        let mut state = self.state();
+        let over = state.blend(track, length, ahead)?;
+        // Positions are in whole frames.
+        if track.position() + over + FRAME < length {
+            // Moved back meanwhile.
+            return None;
+        }
+        let song = state.current.as_ref()?.song.clone();
+        // In one step with the check: nobody can take the next song out in
+        // between.
+        self.finish_in(&mut state, song, TrackEnd::Finished);
+        let next = state.advance()?;
+        track.fade_out(over);
+        state.leaving = Some(track.clone());
+        Some((next, over))
     }
 
     /// Decides what happens to the ended song.
     fn finish(&self, song: Song, end: TrackEnd) {
-        let mut state = self.state();
+        self.finish_in(&mut self.state(), song, end);
+    }
+
+    fn finish_in(&self, state: &mut State, song: Song, end: TrackEnd) {
         let dropped = state
             .current
             .take()
@@ -712,6 +1021,10 @@ pub(crate) fn start(
             repeat: Repeat::Off,
             paused: false,
             volume: 1.0,
+            #[cfg(feature = "mixer")]
+            equalizer: crate::Equalizer::new(),
+            crossfade: Duration::ZERO,
+            leaving: None,
             ended: false,
         }),
         changed: Notify::new(),

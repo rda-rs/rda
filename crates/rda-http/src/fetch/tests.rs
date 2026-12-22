@@ -207,3 +207,50 @@ async fn a_silent_server_does_not_hold_the_download() {
     let error = Fetcher::new(policy).unwrap().get(&url).await.unwrap_err();
     assert_eq!(error.to_string(), "the download took too long");
 }
+
+#[tokio::test]
+async fn a_stream_is_read_piece_by_piece_without_a_size_limit() {
+    let url = server(vec![
+        "HTTP/1.1 302 Found\r\nLocation: /live\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            .to_owned(),
+        answer("200 OK\r\nContent-Type: audio/mpeg", &"x".repeat(100_000)),
+    ]);
+    let mut stream = local(10).open(&url).await.unwrap();
+    assert_eq!(stream.content_type(), Some("audio/mpeg"));
+    assert_eq!(stream.content_length(), None);
+    let mut length = 0;
+    while let Some(piece) = stream.next().await.unwrap() {
+        length += piece.len();
+    }
+    assert_eq!(length, 100_000);
+
+    let missing = server(vec![answer("404 Not Found", "")]);
+    let error = local(10).open(&missing).await.unwrap_err();
+    assert!(matches!(error, FetchError::Status(404)), "{error:?}");
+    let error = Fetcher::new(FetchPolicy::discord_cdn())
+        .unwrap()
+        .open("https://example.com/live")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, FetchError::HostNotAllowed { .. }));
+}
+
+#[tokio::test]
+async fn a_stream_that_falls_silent_is_given_up() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let (close, closed) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.read(&mut [0; 1024]);
+        let _ = stream.write_all(answer("200 OK", "start").as_bytes());
+        let _ = closed.recv();
+    });
+    let mut policy = FetchPolicy::any_public_host().timeout(Duration::from_millis(300));
+    policy.local = true;
+    let mut stream = Fetcher::new(policy).unwrap().open(&url).await.unwrap();
+    assert_eq!(stream.next().await.unwrap().unwrap(), "start");
+    let error = stream.next().await.unwrap_err();
+    assert_eq!(error.to_string(), "the download took too long");
+    drop(close);
+}

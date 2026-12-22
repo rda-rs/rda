@@ -244,6 +244,8 @@ pub(crate) struct Start {
     pub(crate) paused: bool,
     /// Rise from silence to `volume` over this time.
     pub(crate) fade_in: Duration,
+    #[cfg(feature = "mixer")]
+    pub(crate) equalizer: crate::Equalizer,
 }
 
 impl Default for Start {
@@ -253,6 +255,8 @@ impl Default for Start {
             volume: 1.0,
             paused: false,
             fade_in: Duration::ZERO,
+            #[cfg(feature = "mixer")]
+            equalizer: crate::Equalizer::new(),
         }
     }
 }
@@ -262,6 +266,10 @@ impl Audio {
         let id = TrackId(self.tracks.fetch_add(1, Ordering::Relaxed) + 1);
         let shared = Arc::new(Shared::new());
         let mut track = Track::new(id, Arc::clone(&shared), input);
+        #[cfg(feature = "mixer")]
+        {
+            track.filters = start.equalizer.filters();
+        }
         if start.fade_in.is_zero() {
             shared.begin(start.volume, start.paused);
         } else {

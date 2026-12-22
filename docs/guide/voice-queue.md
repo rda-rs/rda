@@ -42,7 +42,21 @@ the song before it plays, so a long queue takes little memory:
 | `Song::file(title, path)` | A file on the bot's machine. Never build the path from what a user typed |
 | `Song::bytes(title, data)` | A file in memory |
 | `Song::url(title, &fetcher, link)` | [A link](#songs-from-links) |
+| `Song::stream(title, &fetcher, link)` | [A radio stream](#radio) |
 | `Song::new(title, \|\| async { .. })` | Your own code, which returns an `Input` |
+
+`Song::open_file(path)`, `open_bytes(title, data)` and
+`open_url(&fetcher, link)` read the title, the artist and the length from the
+file, for `song.title()`, `song.artist()` and `song.duration()`:
+
+```rust
+# let call: rda::voice::Call = any();
+use rda::voice::queue::Song;
+
+let song = Song::open_file("music/ode.mp3").await?;
+let text = format!("Added {} by {}.", song.title(), song.artist().unwrap_or("someone"));
+call.queue().push(song);
+```
 
 ## Controlling it
 
@@ -54,6 +68,8 @@ the song before it plays, so a long queue takes little memory:
 | `queue.stop()` | Stops and empties the queue; the bot stays in the channel |
 | `queue.pause()`, `queue.resume()` | Pause and resume |
 | `queue.set_volume(0.5)` | Sets the volume, for the next songs too |
+| `queue.set_crossfade(secs(5))` | Blends songs into each other over that time |
+| `queue.set_equalizer(..)` | [More bass and other sounds](voice.md#bass-and-treble), for the next songs too |
 | `queue.set_repeat(Repeat::Queue)` | Repeats the queue; `Repeat::Song` repeats the current song |
 | `queue.shuffle()`, `remove(index)`, `clear()` | Change the waiting songs |
 | `queue.current()`, `queue.upcoming()` | The current song and the waiting ones |
@@ -109,8 +125,26 @@ call.queue().push(Song::url("Your song", &fetcher, link));
   `any_public_host()` every server on the internet.
 - Whatever the policy, only `https` links to public servers are opened, up
   to 10 MiB and 10 seconds. Change that with `max_bytes` and `timeout`.
-- The link must lead to an audio file. Video sites and radio streams do not
-  work; use [Lavalink](music.md) for them.
+- The link must lead to an audio file. Video sites do not work; use
+  [Lavalink](music.md) for them.
+
+## Radio
+
+```rust
+# let call: rda::voice::Call = any();
+use rda::http::fetch::{FetchPolicy, Fetcher};
+use rda::voice::queue::Song;
+
+let fetcher = Fetcher::new(FetchPolicy::hosts(["radio.example.com"]))?;
+let link = "https://radio.example.com/live.mp3";
+call.queue().push(Song::stream("Example Radio", &fetcher, link));
+```
+
+- MP3 and AAC streams play, over `https` on the standard port. The link must
+  lead to the audio itself, not to a playlist (`.m3u`, `.pls`).
+- A stream plays until the station ends it or it is skipped. A broken
+  connection is made again a few times.
+- For a single track without the queue, use `Input::stream(&fetcher, link)`.
 
 ## Leaving an empty channel
 

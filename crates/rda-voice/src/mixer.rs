@@ -2,8 +2,8 @@
 //!
 //! A single playing Opus track at volume 1.0 is passed through: its frames
 //! are sent as they are, without decoding or encoding. Anything else (PCM
-//! tracks, several tracks at once, another volume) is decoded, scaled,
-//! summed, clipped and encoded again (feature `mixer`). Without the
+//! tracks, several tracks at once, another volume, an equalizer) is decoded,
+//! filtered, scaled, summed, clipped and encoded again (feature `mixer`). Without the
 //! feature only Opus tracks exist and the newest playing one is sent.
 //!
 //! [`Mixer::frame`] is the hot path. It allocates nothing once warmed up:
@@ -17,6 +17,8 @@ use tokio::sync::oneshot;
 
 #[cfg(feature = "mixer")]
 use crate::codec::{Decoder, Encoder, FRAME_LEN, MAX_PACKET_BYTES, MAX_PACKET_LEN};
+#[cfg(feature = "mixer")]
+use crate::equalizer::Filters;
 use crate::gateway::connection::Session;
 #[cfg(feature = "mixer")]
 use crate::input::PcmSource;
@@ -45,6 +47,12 @@ pub(crate) enum Command {
         volume: f32,
         over: Duration,
         stop: bool,
+    },
+    /// Changes how a track sounds; `None` leaves it as it is in the input.
+    #[cfg(feature = "mixer")]
+    Equalize {
+        track: TrackId,
+        filters: Option<Filters>,
     },
     /// A track's controls changed.
     Changed,
@@ -117,6 +125,8 @@ pub(crate) struct Track {
     shared: Arc<Shared>,
     source: Source,
     fade: Option<Fade>,
+    #[cfg(feature = "mixer")]
+    pub(crate) filters: Option<Filters>,
     /// The source's underruns counted so far.
     #[cfg(feature = "mixer")]
     underruns: u64,
@@ -158,6 +168,8 @@ impl Track {
             shared,
             source,
             fade: None,
+            #[cfg(feature = "mixer")]
+            filters: None,
             #[cfg(feature = "mixer")]
             underruns: 0,
         }
@@ -267,7 +279,7 @@ impl Track {
                     if decoded.start == decoded.end {
                         frame.clear();
                         if !source.next_frame(frame)? {
-                            return Ok(filled);
+                            break;
                         }
                         decoded.start = 0;
                         decoded.end = match decoded.decoder.decode(frame, &mut decoded.pcm) {
@@ -293,6 +305,9 @@ impl Track {
                 break;
             }
             filled += written;
+        }
+        if let Some(filters) = &mut self.filters {
+            filters.run(&mut pcm[..filled]);
         }
         Ok(filled)
     }
@@ -430,6 +445,15 @@ impl Mixer {
                     track.fade_to(volume, over, stop);
                 }
             }
+            #[cfg(feature = "mixer")]
+            Command::Equalize { track, mut filters } => {
+                if let Some(track) = self.tracks.iter_mut().find(|t| t.id == track) {
+                    if let (Some(new), Some(old)) = (&mut filters, &track.filters) {
+                        new.continue_from(old);
+                    }
+                    track.filters = filters;
+                }
+            }
             // The others concern the mixer thread, which handles them.
             Command::Changed | Command::Connect(_) | Command::Disconnect | Command::Shutdown(_) => {
             }
@@ -495,8 +519,9 @@ impl Mixer {
         #[cfg(feature = "mixer")]
         {
             let track = &self.tracks[first];
-            let pass =
-                !several && track.is_opus() && track.fade.is_none() && track.shared.volume() == 1.0;
+            let unchanged =
+                track.fade.is_none() && track.filters.is_none() && track.shared.volume() == 1.0;
+            let pass = !several && track.is_opus() && unchanged;
             if pass || self.mixing.is_none() {
                 return self.pass_through(first);
             }

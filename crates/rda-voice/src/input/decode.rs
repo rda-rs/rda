@@ -10,8 +10,8 @@ use std::time::Duration;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::{Error, SeekErrorKind};
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, Track, TrackType};
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase, Timestamp};
 
@@ -75,6 +75,9 @@ pub struct Decoded {
     starting: bool,
     underruns: u64,
     duration: Option<Duration>,
+    /// Whether the audio arrives while it plays, so that there is no going
+    /// back.
+    live: bool,
 }
 
 /// Where the mixer wants to go on.
@@ -115,7 +118,20 @@ impl Decoded {
     /// or more than two channels, its sample rate is out of range, or the
     /// decoder's thread could not be started.
     pub fn new(data: impl Into<Vec<u8>>) -> Result<Self, InputError> {
-        let decoder = Decoder::new(data.into().into())?;
+        Self::start(Decoder::new(data.into().into())?)
+    }
+
+    /// Starts decoding audio that arrives while it plays.
+    #[cfg(feature = "url")]
+    pub(super) fn live(source: Box<dyn MediaSource>) -> Result<Self, InputError> {
+        let mut decoder = Decoder::open(source, None)?;
+        // What the start of a stream says about a length means nothing.
+        decoder.duration = None;
+        Self::start(decoder)
+    }
+
+    fn start(decoder: Decoder) -> Result<Self, InputError> {
+        let live = decoder.data.is_none();
         let duration = decoder.duration();
         let (send, messages) = sync_channel(AHEAD);
         let (used, returned) = sync_channel(AHEAD);
@@ -136,6 +152,7 @@ impl Decoded {
             starting: true,
             underruns: 0,
             duration,
+            live,
         })
     }
 
@@ -199,6 +216,9 @@ impl PcmSource for Decoded {
     /// within one or two frames; until then the track is silent. If the
     /// file turns out to be damaged there, the track ends with that error.
     fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
+        if self.live {
+            return Err(SeekError::Unsupported);
+        }
         let nanoseconds = u64::try_from(position.as_nanos()).unwrap_or(u64::MAX);
         self.number += 1;
         self.jump.nanoseconds.store(nanoseconds, Ordering::Release);
@@ -220,6 +240,10 @@ impl PcmSource for Decoded {
     /// needs at the start and after a jump.
     fn underruns(&self) -> u64 {
         self.underruns
+    }
+
+    fn duration(&self) -> Option<Duration> {
+        self.duration
     }
 }
 
@@ -278,7 +302,8 @@ fn run(
 
 /// Decodes a file packet by packet to 48 kHz stereo.
 struct Decoder {
-    data: Arc<[u8]>,
+    /// The file; `None` for audio that arrives while it plays.
+    data: Option<Arc<[u8]>>,
     /// Whether the end was reached. The readers of some formats cannot
     /// seek after that and have to be made again.
     at_end: bool,
@@ -318,23 +343,45 @@ fn check(rate: u32, channels: usize) -> Result<(), InputError> {
     Ok(())
 }
 
+/// Finds out the format of an audio file and reads its start.
+pub(super) fn probe(source: Box<dyn MediaSource>) -> Result<Box<dyn FormatReader>, InputError> {
+    symphonia::default::get_probe()
+        .probe(
+            &Hint::new(),
+            MediaSourceStream::new(source, Default::default()),
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .map_err(|_| {
+            InputError::new(
+                "the audio is in no supported format: use Ogg Opus, MP3, AAC, FLAC, \
+                 Ogg Vorbis or WAV",
+            )
+        })
+}
+
+/// How long a track plays, if the file says so.
+pub(super) fn length(track: &Track) -> Option<Duration> {
+    let parameters = track.codec_params.as_ref()?.audio()?;
+    let frames = track.num_frames.zip(parameters.sample_rate);
+    match (frames, track.time_base.zip(track.duration)) {
+        (Some((frames, rate)), _) if rate > 0 => Some(Duration::from_nanos(
+            u64::try_from(u128::from(frames) * 1_000_000_000 / u128::from(rate))
+                .unwrap_or(u64::MAX),
+        )),
+        (_, Some((base, duration))) => base.calc_duration(duration).and_then(since_start),
+        _ => None,
+    }
+}
+
 impl Decoder {
     fn new(data: Arc<[u8]>) -> Result<Self, InputError> {
         let source = Box::new(Cursor::new(Arc::clone(&data)));
-        let stream = MediaSourceStream::new(source, Default::default());
-        let format = symphonia::default::get_probe()
-            .probe(
-                &Hint::new(),
-                stream,
-                FormatOptions::default(),
-                MetadataOptions::default(),
-            )
-            .map_err(|_| {
-                InputError::new(
-                    "the audio is in no supported format: use Ogg Opus, MP3, AAC, FLAC, \
-                     Ogg Vorbis or WAV",
-                )
-            })?;
+        Self::open(source, Some(data))
+    }
+
+    fn open(source: Box<dyn MediaSource>, data: Option<Arc<[u8]>>) -> Result<Self, InputError> {
+        let format = probe(source)?;
         let no_audio = || InputError::new("the file has no audio that can be played");
         let track = format
             .default_track(TrackType::Audio)
@@ -351,15 +398,7 @@ impl Decoder {
         let decoder = symphonia::default::get_codecs()
             .make_audio_decoder(parameters, &AudioDecoderOptions::default())
             .map_err(|error| broken(&error))?;
-        let frames = track.num_frames.zip(parameters.sample_rate);
-        let duration = match (frames, track.time_base.zip(track.duration)) {
-            (Some((frames, rate)), _) if rate > 0 => Some(Duration::from_nanos(
-                u64::try_from(u128::from(frames) * 1_000_000_000 / u128::from(rate))
-                    .unwrap_or(u64::MAX),
-            )),
-            (_, Some((base, duration))) => base.calc_duration(duration).and_then(since_start),
-            _ => None,
-        };
+        let duration = length(track);
         Ok(Self {
             data,
             at_end: false,
@@ -468,8 +507,10 @@ impl Decoder {
         let Some(time) = Time::try_from_nanos_u128(position.as_nanos()) else {
             return Ok(false);
         };
-        if self.at_end {
-            *self = Self::new(Arc::clone(&self.data))?;
+        if self.at_end
+            && let Some(data) = &self.data
+        {
+            *self = Self::new(Arc::clone(data))?;
         }
         let to = SeekTo::Time {
             time,

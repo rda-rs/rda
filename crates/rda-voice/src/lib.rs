@@ -45,7 +45,8 @@
 //!   time.
 //! - `receive`: receiving the other members' audio, with their consent
 //!   (the [`receive`] module); off by default. Also builds libopus.
-//! - `url`: playing from links (`Input::url` and `Song::url`); on when the
+//! - `url`: playing from links (`Input::url` and `Song::url`) and, with
+//!   `decode`, radio streams (`Input::stream`, `Song::stream`); on when the
 //!   crate is used through `rda`.
 #![doc(
     html_logo_url = "https://rda.rs/brand/mark.svg",
@@ -59,6 +60,8 @@ mod codec;
 mod crypto;
 #[cfg(feature = "dave")]
 mod dave;
+#[cfg(feature = "mixer")]
+mod equalizer;
 pub mod error;
 mod gateway;
 pub mod input;
@@ -76,6 +79,8 @@ mod udp;
 mod voice;
 
 pub use call::{Call, CallEvent, CallEvents, CallState, CallStats};
+#[cfg(feature = "mixer")]
+pub use equalizer::Equalizer;
 #[cfg(feature = "dave")]
 pub use error::VerificationError;
 pub use error::{DisconnectReason, VoiceError};

@@ -29,14 +29,20 @@ use std::time::Duration;
 
 #[cfg(feature = "decode")]
 mod decode;
+#[cfg(all(feature = "decode", feature = "url"))]
+mod live;
 #[cfg(feature = "mixer")]
 mod pcm;
 #[cfg(feature = "decode")]
 mod resample;
 #[cfg(feature = "decode")]
+mod tags;
+#[cfg(feature = "decode")]
 pub use decode::Decoded;
 #[cfg(feature = "mixer")]
 pub use pcm::{Pcm, PcmSource, Wav};
+#[cfg(feature = "decode")]
+pub use tags::Metadata;
 
 /// Audio for a track: an Opus or a PCM source.
 ///
@@ -120,7 +126,7 @@ impl Input {
     /// and limits the size (10 MiB) and the time. A broken file ends in an
     /// error. The link must lead to the audio file itself: a page with a
     /// player, such as a video site, is no audio file, and a radio stream
-    /// never ends, so it runs into the limits.
+    /// never ends, so it runs into the limits: `Input::stream` plays those.
     ///
     /// # Errors
     ///
@@ -148,6 +154,43 @@ impl Input {
             .await
             .map_err(|error| InputError::new(error.to_string()))?;
         crate::queue::open(move || Self::bytes(data)).await
+    }
+
+    /// An input that plays the radio stream at the link `url` while it
+    /// arrives.
+    ///
+    /// The fetcher decides what may be opened: name the station's host in
+    /// its [`FetchPolicy`](rda_http::fetch::FetchPolicy). As for files, only
+    /// `https` links on the standard port work; its size limit does not
+    /// apply here, and its timeout is how long the server may be silent.
+    /// The link must lead to the audio itself, not to a page or a playlist
+    /// (`.m3u`, `.pls`, `.m3u8`).
+    ///
+    /// Plays MP3 and AAC (AAC-LC) streams. A broken connection is made again
+    /// up to three times; the track ends when that fails, or when the server
+    /// ends the stream. It cannot seek, and it has no
+    /// [`duration`](Self::duration). A paused track goes on a little behind
+    /// the station.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError`] when the policy forbids the link, the server cannot be
+    /// reached, or what it sends is no audio that can be played.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(call: rda_voice::Call) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::fetch::{FetchPolicy, Fetcher};
+    /// use rda_voice::input::Input;
+    ///
+    /// let fetcher = Fetcher::new(FetchPolicy::hosts(["radio.example.com"]))?;
+    /// call.play(Input::stream(&fetcher, "https://radio.example.com/live.mp3").await?);
+    /// # Ok(()) }
+    /// ```
+    #[cfg(all(feature = "decode", feature = "url"))]
+    pub async fn stream(fetcher: &rda_http::fetch::Fetcher, url: &str) -> Result<Self, InputError> {
+        live::open(fetcher, url).await.map(Self::pcm)
     }
 
     /// Ogg Opus and 48 kHz WAV files need no decoder thread; everything
@@ -184,6 +227,16 @@ impl Input {
     /// re-encoding).
     pub fn is_opus(&self) -> bool {
         matches!(self.kind, InputKind::Opus(_))
+    }
+
+    /// How long the input plays, if it knows. Files usually do; streams and
+    /// iterators do not.
+    pub fn duration(&self) -> Option<Duration> {
+        match &self.kind {
+            InputKind::Opus(source) => source.duration(),
+            #[cfg(feature = "mixer")]
+            InputKind::Pcm(source) => source.duration(),
+        }
     }
 }
 
@@ -285,6 +338,14 @@ pub trait OpusSource: Send + 'static {
         let _ = position;
         Err(SeekError::Unsupported)
     }
+
+    /// How long the source plays from its start to its end, if it knows.
+    /// A queue needs it to blend songs into each other.
+    ///
+    /// The default does not know.
+    fn duration(&self) -> Option<Duration> {
+        None
+    }
 }
 
 /// A source failed; the text says why.
@@ -317,6 +378,10 @@ impl OpusSource for Box<dyn OpusSource> {
 
     fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
         (**self).seek(position)
+    }
+
+    fn duration(&self) -> Option<Duration> {
+        (**self).duration()
     }
 }
 
@@ -519,7 +584,39 @@ impl OggOpus {
     }
 }
 
+impl OggOpus {
+    /// The page headers of this stream, without the audio.
+    fn pages(&self) -> impl Iterator<Item = &[u8]> {
+        let mut at = 0;
+        std::iter::from_fn(move || {
+            let header = self.data.get(at..at + PAGE_HEADER_LEN)?;
+            let segments = usize::from(header[PAGE_HEADER_LEN - 1]);
+            let lacing = self.data.get(at + PAGE_HEADER_LEN..)?.get(..segments)?;
+            let body: usize = lacing.iter().map(|value| usize::from(*value)).sum();
+            at += PAGE_HEADER_LEN + segments + body;
+            header.starts_with(CAPTURE).then_some(header)
+        })
+        .filter(|header| header[14..18] == self.serial.to_le_bytes())
+    }
+}
+
 impl OpusSource for OggOpus {
+    /// From the position the last page states.
+    // RFC 7845, sections 4 and 5.1: the granule position counts samples at
+    // 48 kHz, including the pre-skip the first packet (`OpusHead`) names.
+    fn duration(&self) -> Option<Duration> {
+        let end = self
+            .pages()
+            .filter_map(|header| Some(u64::from_le_bytes(header[6..14].try_into().ok()?)))
+            .filter(|position| *position != u64::MAX)
+            .last()?;
+        let head = PAGE_HEADER_LEN + usize::from(*self.data.get(PAGE_HEADER_LEN - 1)?);
+        let skip = self.data.get(head + 10..head + 12)?;
+        let samples = end.checked_sub(u64::from(u16::from_le_bytes([skip[0], skip[1]])))?;
+        let nanoseconds = u128::from(samples) * 1_000_000_000 / 48_000;
+        (samples > 0).then(|| Duration::from_nanos(u64::try_from(nanoseconds).unwrap_or(u64::MAX)))
+    }
+
     fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
         // discord: voice-connections.mdx, "Transport Encryption and
         // Sending Voice": one packet is 20 ms of audio.
