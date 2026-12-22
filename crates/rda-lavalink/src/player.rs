@@ -6,7 +6,7 @@ use std::time::Duration;
 use rda_model::id::{ChannelId, GuildId};
 use serde_json::Value;
 
-use crate::client::Lavalink;
+use crate::client::{Lavalink, Skipped};
 use crate::error::Error;
 use crate::model::filters::Filters;
 use crate::model::player::{PlayerInfo, PlayerUpdate, TrackUpdate};
@@ -309,7 +309,8 @@ impl Player {
     /// # Errors
     ///
     /// [`Error::NoPlayer`] after the player was destroyed, otherwise as
-    /// [`play`](Self::play) (the next track is then out of the queue).
+    /// [`play`](Self::play): the current track then plays on and the next one
+    /// is first in the queue again.
     pub async fn skip(&self) -> Result<Option<Track>, Error> {
         let next = self
             .client
@@ -321,6 +322,10 @@ impl Player {
                 }
                 let next = slot.queue.pop();
                 if next.is_some() {
+                    slot.skipped = slot.track.take().map(|track| Skipped {
+                        track,
+                        ended: false,
+                    });
                     slot.track.clone_from(&next);
                 }
                 next
@@ -328,13 +333,57 @@ impl Player {
             .ok_or(Error::NoPlayer { guild: self.guild })?;
         match next {
             Some(track) => {
-                self.play_with(&track, track.user_data.clone()).await?;
+                let played = self.play_with(&track, track.user_data.clone()).await;
+                if let Err(error) = played {
+                    self.take_back_skip(track);
+                    return Err(error);
+                }
+                self.client
+                    .with_slot_mut(self.guild, |slot| slot.skipped = None);
                 Ok(Some(track))
             }
             None => {
                 self.stop_track().await?;
                 Ok(None)
             }
+        }
+    }
+
+    /// Undoes a skip to `next`, which the node did not take: the track
+    /// before it still plays, or has ended meanwhile.
+    fn take_back_skip(&self, next: Track) {
+        let start = self.client.with_slot_mut(self.guild, |slot| {
+            let skipped = slot.skipped.take();
+            if !slot.plays(&next) {
+                // Something else was played meanwhile.
+                return None;
+            }
+            if let Some(skipped) = &skipped
+                && slot.queue.repeat() == Repeat::Queue
+                && slot
+                    .queue
+                    .iter()
+                    .last()
+                    .is_some_and(|last| last.encoded == skipped.track.encoded)
+            {
+                slot.queue.remove(slot.queue.len() - 1);
+            }
+            match skipped {
+                Some(skipped) if !skipped.ended => {
+                    slot.track = Some(skipped.track);
+                    slot.queue.push_front(next);
+                    None
+                }
+                Some(_) => Some(next),
+                None => {
+                    slot.track = None;
+                    slot.queue.push_front(next);
+                    None
+                }
+            }
+        });
+        if let Some(next) = start.flatten() {
+            self.client.play_next(self.guild, next);
         }
     }
 

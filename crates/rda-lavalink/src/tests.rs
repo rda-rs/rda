@@ -657,3 +657,85 @@ async fn the_built_in_queue_plays_on_skips_and_stops() {
     ));
     assert!(player.queue().is_empty());
 }
+
+/// The track `title`, as the node loads it.
+async fn load(setup: &Setup, title: &str) -> crate::model::track::Track {
+    let loaded = setup.lavalink.load(title).await.unwrap();
+    loaded.first().cloned().unwrap()
+}
+
+#[tokio::test]
+async fn a_late_leave_does_not_end_the_next_player() {
+    let setup = setup(1).await;
+    let player = join(&setup).await;
+    player.destroy().await.unwrap();
+    // The leave's voice state arrives only after the next join.
+    let sent = setup.sender.sent().len();
+    let joining = tokio::spawn({
+        let lavalink = setup.lavalink.clone();
+        async move { lavalink.join(guild(), channel()).await }
+    });
+    until("the second join", || setup.sender.sent().len() > sent).await;
+    setup.lavalink.on_voice_state(&voice_state(None));
+    setup.lavalink.on_voice_server(&voice_server());
+    setup.lavalink.on_voice_state(&voice_state(Some("9")));
+    joining.await.unwrap().unwrap();
+    assert!(setup.lavalink.player(guild()).is_some());
+    // Once in the channel, a state without one is a disconnect.
+    setup.lavalink.on_voice_state(&voice_state(None));
+    assert!(setup.lavalink.player(guild()).is_none());
+}
+
+#[tokio::test]
+async fn a_skip_the_node_refuses_changes_nothing() {
+    use crate::queue::Repeat;
+
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let mut events = setup.lavalink.events();
+    let player = join(&setup).await;
+    for title in ["A", "B", "C"] {
+        player.enqueue(load(&setup, title).await).await.unwrap();
+    }
+    player.set_repeat(Repeat::Queue);
+    fake.state().refused.push("enc-B".into());
+    let titles = || -> Vec<String> { player.queue().into_iter().map(|t| t.info.title).collect() };
+    assert!(matches!(
+        player.skip().await,
+        Err(Error::Status { status: 400, .. })
+    ));
+    assert_eq!(player.now_playing().unwrap().info.title, "A");
+    assert_eq!(titles(), ["B", "C"]);
+
+    // The end of the track that played on still goes on with the queue,
+    // past the one the node refuses.
+    player.set_repeat(Repeat::Off);
+    fake.push(&track_end("A", "finished"));
+    next_player_event(&mut events).await;
+    until("the track after the refused one", || {
+        playing_on(fake).as_deref() == Some("enc-C")
+    })
+    .await;
+    assert_eq!(player.now_playing().unwrap().info.title, "C");
+    assert!(titles().is_empty());
+}
+
+#[tokio::test]
+async fn a_replaced_track_does_not_stop_the_same_song() {
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let mut events = setup.lavalink.events();
+    let player = join(&setup).await;
+    for title in ["A", "A", "B"] {
+        player.enqueue(load(&setup, title).await).await.unwrap();
+    }
+    player.skip().await.unwrap();
+    fake.push(&track_end("A", "replaced"));
+    next_player_event(&mut events).await;
+    assert_eq!(player.now_playing().unwrap().info.title, "A");
+    fake.push(&track_end("A", "finished"));
+    until("the last track", || {
+        playing_on(fake).as_deref() == Some("enc-B")
+    })
+    .await;
+}

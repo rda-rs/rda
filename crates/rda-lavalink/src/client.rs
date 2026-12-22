@@ -16,7 +16,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::error::Error;
 use crate::model::filters::Filters;
-use crate::model::message::{Event, Incoming, PlayerState};
+use crate::model::message::{Event, Incoming, PlayerState, TrackEndReason};
 use crate::model::player::{PlayerInfo, PlayerUpdate, TrackUpdate, VoiceServer};
 use crate::model::track::{LoadResult, Track};
 use crate::node::{self, Identity, Node, NodeConfig, NodeStatus, Signal};
@@ -212,6 +212,10 @@ impl LavalinkBuilder {
 pub(crate) struct Slot {
     pub(crate) node: usize,
     pub(crate) channel: Option<ChannelId>,
+    /// Whether no voice state with a channel came since the last join to
+    /// another channel. Until one does, a state without a channel is the
+    /// late answer to an earlier leave, not a disconnect of this player.
+    awaiting_channel: bool,
     /// The bot's voice session ID, from `VOICE_STATE_UPDATE`.
     voice_session: Option<String>,
     /// Token and endpoint, from `VOICE_SERVER_UPDATE`.
@@ -231,6 +235,9 @@ pub(crate) struct Slot {
     pub(crate) self_deaf: bool,
     /// What plays, to restore the player on another node.
     pub(crate) track: Option<Track>,
+    /// The track a skip is replacing, until the node took the next one; it
+    /// plays on when the node does not.
+    pub(crate) skipped: Option<Skipped>,
     pub(crate) paused: bool,
     pub(crate) volume: u16,
     pub(crate) filters: Option<Filters>,
@@ -242,11 +249,24 @@ pub(crate) struct Slot {
     pub(crate) queue: Queue,
 }
 
+/// See [`Slot::skipped`].
+#[derive(Debug)]
+pub(crate) struct Skipped {
+    pub(crate) track: Track,
+    /// Whether it ended by itself before the node answered.
+    pub(crate) ended: bool,
+}
+
+/// How often the next queued track is tried when its node does not answer,
+/// waiting 1, 2, 4, ... seconds in between.
+const PLAY_ATTEMPTS: u32 = 5;
+
 impl Slot {
     fn new(node: usize) -> Self {
         Self {
             node,
             channel: None,
+            awaiting_channel: false,
             voice_session: None,
             server: None,
             voice_sent: watch::Sender::new(0),
@@ -256,6 +276,7 @@ impl Slot {
             voice_turn: Arc::default(),
             self_deaf: true,
             track: None,
+            skipped: None,
             paused: false,
             volume: 100,
             filters: None,
@@ -283,6 +304,13 @@ impl Slot {
         self.voice_session = None;
         self.server = None;
         self.voice_latest = None;
+    }
+
+    /// Whether `track` is the current one.
+    pub(crate) fn plays(&self, track: &Track) -> bool {
+        self.track
+            .as_ref()
+            .is_some_and(|current| current.encoded == track.encoded)
     }
 
     /// Takes the node's view of the player after an update.
@@ -455,6 +483,7 @@ impl Lavalink {
                 .ok_or(Error::NoPlayer { guild })?;
             if slot.channel != Some(channel) {
                 slot.forget_voice();
+                slot.awaiting_channel = true;
             }
             slot.channel = Some(channel);
             let sent = slot.voice_sent.subscribe();
@@ -462,7 +491,7 @@ impl Lavalink {
         };
         sent.mark_unchanged();
         if let Err(error) = sender.update_voice_state(guild, Some(channel), false, true) {
-            self.state().players.remove(&guild);
+            self.remove_player(guild).await;
             return Err(error.into());
         }
         let joined = tokio::select! {
@@ -472,9 +501,18 @@ impl Lavalink {
         if joined {
             return Ok(Player::new(self.clone(), guild));
         }
-        self.state().players.remove(&guild);
+        self.remove_player(guild).await;
         let _ = sender.update_voice_state(guild, None, false, false);
         Err(Error::VoiceTimeout { guild })
+    }
+
+    /// Removes the player of `guild`, also from its node, which may have
+    /// made one already.
+    async fn remove_player(&self, guild: GuildId) {
+        let slot = self.state().players.remove(&guild);
+        if let Some(slot) = slot {
+            self.destroy_on(slot.node, guild).await;
+        }
     }
 
     /// Leaves voice in `guild` and destroys its player. Does nothing when
@@ -552,22 +590,42 @@ impl Lavalink {
     }
 
     /// Plays `next` from `guild`'s queue after a track ended, unless the
-    /// player has moved on in the meantime.
-    fn play_next(&self, guild: GuildId, next: Track) {
+    /// player has moved on in the meantime. A track the node refuses is
+    /// passed over; a node that does not answer is asked again for a while.
+    pub(crate) fn play_next(&self, guild: GuildId, mut next: Track) {
         let client = self.clone();
         tokio::spawn(async move {
             let player = Player::new(client.clone(), guild);
-            if let Err(error) = player.play_with(&next, next.user_data.clone()).await {
+            let mut attempts = 0;
+            loop {
+                let Err(error) = player.play_with(&next, next.user_data.clone()).await else {
+                    return;
+                };
                 tracing::warn!(%guild, %error, "could not play the next queued track");
-                client.with_slot_mut(guild, |slot| {
-                    if slot
-                        .track
-                        .as_ref()
-                        .is_some_and(|current| current.encoded == next.encoded)
-                    {
-                        slot.track = None;
+                let refused = matches!(
+                    error,
+                    Error::Status { status, .. } if !matches!(status, 401 | 403 | 404)
+                );
+                if !refused && attempts + 1 < PLAY_ATTEMPTS {
+                    let wait = Duration::from_secs(1 << attempts);
+                    attempts += 1;
+                    client.inner.clock.sleep(wait).await;
+                    if client.with_slot(guild, |slot| slot.plays(&next)) == Some(true) {
+                        continue;
                     }
+                    return;
+                }
+                let following = client.with_slot_mut(guild, |slot| {
+                    if !slot.plays(&next) {
+                        return None;
+                    }
+                    slot.track = refused.then(|| slot.queue.pop()).flatten();
+                    slot.track.clone()
                 });
+                match following.flatten() {
+                    Some(track) => next = track,
+                    None => return,
+                }
             }
         });
     }
@@ -910,13 +968,18 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                             // An event of a copy left on another node.
                             Some(slot) if slot.node != node => continue,
                             Some(slot) => {
-                                // A track that ended after the next one was
-                                // stored (`replaced`) leaves that one.
+                                // The one that replaced a track is stored
+                                // already, and may be the same song again.
                                 if let Event::TrackEnd { track, reason, .. } = &event
-                                    && slot
-                                        .track
-                                        .as_ref()
-                                        .is_some_and(|current| current.encoded == track.encoded)
+                                    && *reason != TrackEndReason::Replaced
+                                    && let Some(skipped) = &mut slot.skipped
+                                    && skipped.track.encoded == track.encoded
+                                {
+                                    skipped.ended = true;
+                                    None
+                                } else if let Event::TrackEnd { track, reason, .. } = &event
+                                    && *reason != TrackEndReason::Replaced
+                                    && slot.plays(track)
                                 {
                                     // The built-in queue plays on; held as
                                     // the current track at once, so a track
@@ -958,6 +1021,14 @@ impl VoiceConnector for Lavalink {
             }
             match state.channel_id {
                 None => {
+                    if players
+                        .players
+                        .get(&guild)
+                        .is_some_and(|slot| slot.awaiting_channel)
+                    {
+                        tracing::debug!(%guild, "ignored a voice state without a channel while joining");
+                        return;
+                    }
                     // Left or disconnected: the voice connection is gone.
                     let Some(slot) = players.players.remove(&guild) else {
                         return;
@@ -978,6 +1049,7 @@ impl VoiceConnector for Lavalink {
                         return;
                     };
                     slot.channel = Some(channel);
+                    slot.awaiting_channel = false;
                     slot.voice_session = Some(state.session_id.to_string());
                 }
             }

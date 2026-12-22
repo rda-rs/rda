@@ -43,6 +43,8 @@ pub(crate) struct State {
     pub(crate) requests: Vec<Recorded>,
     /// Refuse connections, like a node that is down.
     pub(crate) down: bool,
+    /// Player updates that play one of these encoded tracks are refused.
+    pub(crate) refused: Vec<String>,
     /// Sessions given out so far.
     pub(crate) sessions: u32,
     /// The headers of each websocket connection, in order.
@@ -174,6 +176,14 @@ impl FakeNode {
             (&Method::PATCH, ["", "v4", "sessions", _]) => {
                 state.resuming = body["resuming"].as_bool().unwrap_or(false);
                 (StatusCode::OK, body)
+            }
+            (&Method::PATCH, ["", "v4", "sessions", _, "players", _])
+                if state
+                    .refused
+                    .iter()
+                    .any(|track| body["track"]["encoded"] == track.as_str()) =>
+            {
+                (StatusCode::BAD_REQUEST, error(400, "Unplayable"))
             }
             (&Method::PATCH, ["", "v4", "sessions", _, "players", guild]) => {
                 let player = state
