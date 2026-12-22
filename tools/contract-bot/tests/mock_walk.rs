@@ -149,6 +149,24 @@ fn discord(gateway_url: &str) -> MockDiscord {
         MESSAGES,
         MockResponse::json(200, message(902, "", v2)),
     );
+    let menus = r#", "embeds": [], "attachments": [], "flags": 32768, "components": [
+        {"type": 24, "id": 1, "items": [{"label": "Details", "expanded": true,
+            "components": [{"type": 10, "id": 2, "content": "RDA contract check"}]}]},
+        {"type": 1, "id": 3, "components": [{"type": 25, "id": 4, "groups": [{"components": [
+            {"type": 26, "id": 5, "style": 1, "label": "First", "custom_id": "contract:first"}]}]}]}]"#;
+    discord.respond(
+        Method::Post,
+        MESSAGES,
+        MockResponse::json(200, message(903, "", menus)),
+    );
+    always(
+        Method::Get,
+        "/guilds/{guild_id}/messages/search",
+        MockResponse::json(
+            200,
+            r#"{"doing_deep_historical_index": false, "messages": [], "total_results": 0}"#,
+        ),
+    );
     let edited = r#", "embeds": [], "attachments": [], "edited_timestamp": "2026-01-01T00:00:01Z""#;
     always(
         Method::Patch,
@@ -323,6 +341,8 @@ async fn a_run_walks_every_check_and_reports_drift() {
             "rest.message.delete",
             "rest.message.file",
             "rest.message.components_v2",
+            "rest.message.menus",
+            "rest.message.search",
             "rest.commands.list",
             "rest.commands.overwrite",
             "rest.commands.read_back",

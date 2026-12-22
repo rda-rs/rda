@@ -12,16 +12,19 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda::ext::{ChannelIdExt, MessageExt};
+use rda::ext::{ChannelIdExt, GuildIdExt, MessageExt};
 use rda_base::time::Clock;
 use rda_http::api::RichEmbed;
 use rda_http::builders::Reply;
-use rda_http::builders::component::{Component, Container};
+use rda_http::builders::component::{
+    Collapsible, CollapsibleItem, Component, Container, MenuItem, OverflowMenu,
+};
 use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_http::commands::CommandSync;
 use rda_model::channel::Channel;
 use rda_model::command::CommandSpec;
+use rda_model::component::MessageComponent;
 use rda_model::id::{ApplicationId, ChannelId, GuildId};
 use rda_model::message::Message;
 
@@ -411,6 +414,60 @@ impl Walker {
                 format!("expected 1 top-level component, got {components}")
             })?;
             Ok(((), drift))
+        })
+        .await;
+        walk.check("rest.message.menus", async {
+            let menu = OverflowMenu::new([
+                MenuItem::new("First", "contract:first").description("A description"),
+                MenuItem::danger("Second", "contract:second"),
+            ])
+            .group("More", [MenuItem::link("Site", "https://rda.rs")]);
+            let details = Collapsible::new([CollapsibleItem::new(
+                "Details",
+                [Component::text("RDA contract check: collapsible")],
+            )
+            .expanded()]);
+            let reply = Reply::new()
+                .component(details)
+                .component(Component::row([menu]));
+            let message = target
+                .channel
+                .send(&http, reply)
+                .await
+                .map_err(|e| e.to_string())?;
+            let drift = scan("POST /channels/{channel_id}/messages (menus)", &message);
+            message.delete(&http).await.map_err(|e| e.to_string())?;
+            let [
+                MessageComponent::Collapsible(details),
+                MessageComponent::ActionRow(row),
+            ] = message.components.as_slice()
+            else {
+                return Err(format!(
+                    "expected a collapsible and an action row, got {:?}",
+                    message.components
+                ));
+            };
+            ensure(details.items.len() == 1, || {
+                format!("the collapsible came back as {details:?}")
+            })?;
+            ensure(row.components.len() == 1, || {
+                format!("the menu's row came back as {row:?}")
+            })?;
+            Ok(((), drift))
+        })
+        .await;
+
+        // REST: the message search; the first one ever makes Discord build
+        // the guild's index, which the helper waits for.
+        walk.check("rest.message.search", async {
+            let found = target
+                .guild
+                .search_messages(&http)
+                .channels([target.channel])
+                .limit(5)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(((), scan("GET /guilds/{guild_id}/messages/search", &found)))
         })
         .await;
 

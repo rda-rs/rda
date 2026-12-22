@@ -27,6 +27,8 @@ result is skipped when that one failed.
 | `rest.message.delete` | deletes the message |
 | `rest.message.file` | a message with a file; one attachment must come back; then deletes it |
 | `rest.message.components_v2` | a Components V2 message; the flag and the component must come back; then deletes it |
+| `rest.message.menus` | a message with a collapsible and an overflow menu; both must come back with their contents; then deletes it |
+| `rest.message.search` | searches the test channel, waiting for the index if Discord has to build it |
 | `rest.commands.list`, `rest.commands.overwrite`, `rest.commands.read_back` | bulk overwrite of the guild command `/contract-check` (its description alternates, so every walk sends the overwrite) and reading it back |
 | `gateway.events` | whatever else arrived, such as dispatches RDA does not know |
 | `gateway.resume` | once per run (the first walk): a client with session persistence and a store file handles a message and stops gracefully; while it is down another message is sent; a second client with the same store file must resume (`RESUMED`, no `READY`), get the missed message exactly once and not the one handled before the restart. Both messages and the store file are removed afterwards |
