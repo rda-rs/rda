@@ -1,12 +1,13 @@
 # Voice without Lavalink
 
 The `voice` feature of `rda` connects the bot to voice channels itself,
-without a Lavalink server. It plays Opus, Ogg Opus, WAV and raw PCM audio, mixes
-several tracks with their own volume, and speaks Discord's end-to-end
-encryption (DAVE), which Discord requires in voice channels. Read
+without a Lavalink server. It plays audio files (Opus, MP3, AAC, FLAC,
+Vorbis, WAV) and raw PCM, mixes several tracks with their own volume, and
+speaks Discord's end-to-end encryption (DAVE), which Discord requires in
+voice channels. Read
 [What works and what does not](#what-works-and-what-does-not) before you
-build on it. For music bots that need MP3/AAC decoding or search,
-[Lavalink](music.md) is the way to go today.
+build on it. Music bots that search for songs or play from a URL use
+[Lavalink](music.md).
 
 Enable the feature:
 
