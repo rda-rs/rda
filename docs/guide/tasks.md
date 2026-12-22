@@ -72,10 +72,33 @@ Times come from the client's clock, so a test drives tasks with
 cron task skips the times it stepped over instead of running them all
 at once.
 
-An error returned by a run, or a panic, is logged with the task's name;
-the task runs again at its next tick. At shutdown no new runs start,
+At shutdown no new runs start,
 running ones see `ctx.stopping()` complete, and they get 5 seconds to
 finish.
+
+## When a run fails
+
+An error returned by a run, or a panic, is logged with the task's name,
+and the task runs again at its next tick. `retry(3, secs(5))` repeats a
+failed run sooner: here up to three times, after 5, 10 and 20 seconds.
+
+To hear about failures in Discord, give the tasks an error handler. It
+runs when a run and its repetitions failed:
+
+```rust
+# use rda::tasks::Tasks;
+# let log = ChannelId::new(1).unwrap();
+#[task(every = hours(1), retry(3, secs(5)))]
+async fn sync_shop(ctx: TaskCtx) -> Result {
+    Ok(())
+}
+
+let tasks = Tasks::new().register(sync_shop).on_error(move |error, ctx| async move {
+    log.send(&ctx, format!("`{}` failed: {error}", ctx.name())).await?;
+    Ok(())
+});
+let client = Client::from_env()?.tasks(tasks).build()?;
+```
 
 ## Controlling a task while the bot runs
 
@@ -152,5 +175,5 @@ async fn mirror(ctx: TaskCtx) -> Result {
   (5 seconds; change it with `Tasks::shutdown_grace`).
 
 Without the macro, `TaskOptions::every(..).count(3).before(..).after(..)`
-does the same. Cluster tasks run as separate jobs, so `count`, `before`
-and `after` do not apply to them.
+does the same. Cluster tasks run as separate jobs with three attempts
+each, so `count`, `retry`, `before` and `after` do not apply to them.

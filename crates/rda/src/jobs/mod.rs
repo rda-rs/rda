@@ -514,7 +514,7 @@ impl std::error::Error for GiveUp {}
 /// The error of [`JobCtx::interrupted`]: the run stopped early and the job
 /// continues later without using up an attempt.
 #[derive(Clone, Copy, Debug)]
-struct Interrupted;
+pub(crate) struct Interrupted;
 
 impl fmt::Display for Interrupted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

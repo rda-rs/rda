@@ -126,7 +126,9 @@
 //! # Errors
 //!
 //! An error returned by a run, or a panic, is logged with the task's name;
-//! the task runs again at its next tick.
+//! the task runs again at its next tick. [`retry`](TaskOptions::retry)
+//! repeats a failed run sooner, and [`Tasks::on_error`] is told about every
+//! run that failed for good, for example to post it in a log channel.
 //!
 //! # Tracing
 //!
@@ -176,7 +178,7 @@ pub use self::control::{TaskControl, TaskControlError, TaskHook};
 pub use self::cron::{Cron, CronError};
 pub use self::ctx::{TaskCtx, TaskStopped};
 pub use self::runner::Runner;
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// A recurring task: its name, when it runs and what it does. Usually
 /// written by the [`task`](crate::task) attribute; see the
@@ -331,6 +333,12 @@ pub struct TaskOptions {
     /// good (at least 1), [`run_now`](TaskControl::run_now) runs
     /// included. Default `None`: no limit. Not for cluster tasks.
     pub count: Option<u64>,
+    /// How many times a failed run is repeated before it counts as failed;
+    /// see [`retry`](Self::retry). Default 0. Not for cluster tasks.
+    pub retries: u32,
+    /// How long after a failed run the first repetition comes; the time
+    /// doubles after each one. Default none.
+    pub retry_delay: Duration,
     /// What runs once before the task's first run in this process; see
     /// [`before`](Self::before).
     pub before: Option<TaskHook>,
@@ -382,6 +390,8 @@ impl TaskOptions {
             scope: TaskScope::Process,
             misfire: TaskMisfire::Coalesce,
             count: None,
+            retries: 0,
+            retry_delay: Duration::ZERO,
             before: None,
             after: None,
         }
@@ -492,6 +502,36 @@ impl TaskOptions {
         self
     }
 
+    /// Repeats a run that failed (an error or a panic) up to `retries`
+    /// times: the first time after `delay`, then after twice the time of
+    /// the attempt before, at most an hour.
+    ///
+    /// The repetitions belong to the run: the [`Overlap`] policy sees one
+    /// long run, and [`count`](Self::count) counts it once. They stop when
+    /// the task should stop. Only the last failure is logged as an error
+    /// and reaches [`Tasks::on_error`]. The function starts over each
+    /// time, so make its work safe to repeat.
+    ///
+    /// Not for [cluster](TaskScope::Cluster) tasks, whose occurrences are
+    /// jobs with three attempts already.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    /// use rda::tasks::TaskOptions;
+    ///
+    /// // After 5, 10 and 20 seconds.
+    /// let options = TaskOptions::every(hours(1)).retry(3, secs(5));
+    /// assert_eq!(options.retries, 3);
+    /// ```
+    #[must_use]
+    pub const fn retry(mut self, retries: u32, delay: Duration) -> Self {
+        self.retries = retries;
+        self.retry_delay = delay;
+        self
+    }
+
     /// Runs `hook` once after the task's last run in this process, when
     /// the runs that were going on have ended: at shutdown, after its
     /// [`count`](Self::count) of runs, and for a
@@ -516,11 +556,14 @@ impl TaskOptions {
             return Some("its count is zero; a task runs at least once");
         }
         if self.scope == TaskScope::Cluster
-            && (self.count.is_some() || self.before.is_some() || self.after.is_some())
+            && (self.count.is_some()
+                || self.before.is_some()
+                || self.after.is_some()
+                || self.retries > 0)
         {
             return Some(
-                "a cluster task runs as separate jobs across processes: `count`, `before` and \
-                 `after` do not apply",
+                "a cluster task runs as separate jobs across processes: `count`, `retry`, \
+                 `before` and `after` do not apply",
             );
         }
         self.schedule_problem()
@@ -650,7 +693,11 @@ pub struct Tasks {
     entries: Arc<Vec<Arc<Entry>>>,
     /// The shutdown grace of the runners made from these tasks, when set.
     grace: Option<Duration>,
+    on_error: Option<OnError>,
 }
+
+/// What [`Tasks::on_error`] was given.
+type OnError = Arc<dyn Fn(Error, TaskCtx) -> BoxFuture<'static, Result> + Send + Sync>;
 
 impl Tasks {
     /// No tasks yet.
@@ -722,6 +769,7 @@ impl Tasks {
             Arc::make_mut(&mut self.entries).push(Arc::clone(entry));
         }
         self.grace = self.grace.or(other.grace);
+        self.on_error = self.on_error.or(other.on_error);
         self
     }
 
@@ -734,6 +782,61 @@ impl Tasks {
     pub fn shutdown_grace(mut self, grace: Duration) -> Self {
         self.grace = Some(grace);
         self
+    }
+
+    /// Runs `handler` for every run that failed: with its error, or an
+    /// internal error when it panicked, and the run's context, whose
+    /// [`name`](TaskCtx::name) says which task it was.
+    ///
+    /// A task with [`retry`](TaskOptions::retry) comes here only when its
+    /// last repetition failed too, a [cluster](TaskScope::Cluster) task
+    /// when its job failed for good: the last attempt failed, or the run
+    /// returned a [`GiveUp`](crate::jobs::GiveUp). For a cluster task the
+    /// handler gets an internal error with the text of the run's error, and
+    /// it is not told about a panic or a timeout, which end the job outside
+    /// the task.
+    ///
+    /// The failure is logged in any case, and so is an error of `handler`
+    /// itself. A second call replaces the handler; when two sets are
+    /// [merged](Self::merge), the first set's stays.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::Error;
+    /// use rda::model::id::ChannelId;
+    /// use rda::prelude::*;
+    /// use rda::tasks::{TaskCtx, TaskOptions, Tasks};
+    ///
+    /// # let log = ChannelId::new(1).unwrap();
+    /// let tasks = Tasks::new()
+    ///     .add("digest", TaskOptions::every(hours(24)), async |_: TaskCtx| Ok(()))
+    ///     .on_error(move |error: Error, ctx: TaskCtx| async move {
+    ///         log.send(&ctx, format!("Task {} failed: {error}", ctx.name())).await?;
+    ///         Ok(())
+    ///     });
+    /// # let _ = tasks;
+    /// ```
+    #[must_use]
+    pub fn on_error<F, Fut>(mut self, handler: F) -> Self
+    where
+        F: Fn(Error, TaskCtx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.on_error = Some(Arc::new(move |error, ctx| Box::pin(handler(error, ctx))));
+        self
+    }
+
+    /// Tells the handler of [`on_error`](Self::on_error) about a failed
+    /// run.
+    async fn report_error(&self, error: Error, ctx: TaskCtx) {
+        let Some(handler) = &self.on_error else {
+            return;
+        };
+        let name = ctx.name().to_owned();
+        if let Err(error) = handler(error, ctx).await {
+            tracing::error!(task = %name, %error, "the tasks' `on_error` handler failed");
+        }
     }
 
     /// The job that runs the occurrences of these tasks' cluster tasks.

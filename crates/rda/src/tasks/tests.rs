@@ -145,6 +145,55 @@ async fn failing_and_panicking_runs_do_not_stop_the_task() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn failed_runs_are_repeated_and_then_reported() {
+    let clock = clock();
+    let log = Log::default();
+    let reported = Arc::new(Mutex::new(Vec::new()));
+    let (seen, now, noted) = (Arc::clone(&log), clock.clone(), Arc::clone(&reported));
+    let tasks = Tasks::new()
+        .add(
+            "sync",
+            TaskOptions::every(secs(100)).retry(2, secs(5)),
+            move |_ctx| {
+                let run = {
+                    let mut log = seen.lock().unwrap();
+                    log.push((now.wall().as_unix_millis() - START) / 1000);
+                    log.len()
+                };
+                async move {
+                    match run {
+                        1 | 3 => Err(Error::internal("no answer")),
+                        2 => panic!("the second run panics"),
+                        // The run at 100 s works the second time.
+                        4 => Err(Error::internal("once more")),
+                        _ => Ok(()),
+                    }
+                }
+            },
+        )
+        .on_error(move |error, ctx: TaskCtx| {
+            noted
+                .lock()
+                .unwrap()
+                .push(format!("{}: {error}", ctx.name()));
+            async { Ok(()) }
+        });
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
+    clock.sleep(secs(190)).await;
+    assert_eq!(seconds(&log), [0, 5, 15, 100, 105]);
+    assert_eq!(*reported.lock().unwrap(), ["sync: no answer"]);
+}
+
+#[test]
+#[should_panic(expected = "`retry`")]
+fn cluster_tasks_refuse_retries() {
+    let options = TaskOptions::every(secs(60))
+        .scope(TaskScope::Cluster)
+        .retry(1, secs(1));
+    let _ = Tasks::new().add("weekly", options, |_| async { Ok(()) });
+}
+
+#[tokio::test(start_paused = true)]
 async fn tasks_send_at_background_priority_by_default() {
     use rda_http::client::Priority;
 

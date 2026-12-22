@@ -15,7 +15,8 @@ use super::runner::{Common, jitter};
 use super::{Entry, TaskCtx, TaskMisfire, Tasks, Trigger};
 use crate::error::{Error, Result};
 use crate::jobs::{
-    Backoff, JobCtx, JobHandler, JobOptions, Jobs, Misfire as JobMisfire, Unregistered,
+    Backoff, GiveUp, Interrupted, JobCtx, JobHandler, JobOptions, Jobs, Misfire as JobMisfire,
+    Unregistered,
 };
 
 /// How late an occurrence may be found before it counts as missed and the
@@ -89,6 +90,7 @@ impl JobHandler for TaskOccurrences {
 
     fn run(&self, ctx: JobCtx, (name, at, missed): Self::Payload) -> BoxFuture<'static, Result> {
         let entry = self.tasks.entry(&name);
+        let tasks = self.tasks.clone();
         Box::pin(async move {
             let Some(entry) = entry else {
                 // Another process, or a newer build of a rolling deploy,
@@ -121,7 +123,25 @@ impl JobHandler for TaskOccurrences {
             // Inside the occurrence's `job.run` span, a root trace: the
             // scheduler enqueued it outside any trace.
             let span = tracing::info_span!("task.run", task = &*entry.name);
-            entry.handler.run(task_ctx).instrument(span).await
+            let outcome = entry
+                .handler
+                .run(task_ctx.clone())
+                .instrument(span.clone())
+                .await;
+            let Err(error) = outcome else { return Ok(()) };
+            // Not failed for good: another attempt follows, the run was
+            // interrupted and continues later, or a stop cut it short.
+            let interrupted = error.downcast_ref::<Interrupted>().is_some();
+            let gave_up = error.downcast_ref::<GiveUp>().is_some();
+            let last = gave_up || (ctx.is_last_attempt() && !task_ctx.is_stopping());
+            if interrupted || !last || tasks.on_error.is_none() {
+                return Err(error);
+            }
+            // The job settles by the error's type, so it keeps the error and
+            // the handler gets its text.
+            let told = Error::internal(error.to_string());
+            tasks.report_error(told, task_ctx).instrument(span).await;
+            Err(error)
         })
     }
 }

@@ -17,9 +17,14 @@ use tracing::Instrument as _;
 use super::ctx::Run;
 use super::{Entry, Overlap, TaskCtx, Tasks, Trigger};
 use super::{TaskOccurrences, TaskScope};
+use crate::error::Error;
 use crate::interaction::ctx::States;
 use crate::jobs::{JobHandler, Jobs};
 use crate::store::Store;
+use crate::unwind::CatchUnwind;
+
+/// The longest time between two repetitions of a failed run.
+const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
 
 /// Runs the tasks of a [`Tasks`] on their schedules until it is stopped.
 ///
@@ -56,19 +61,22 @@ pub(super) struct Common {
     pub(super) http: Http,
     pub(super) states: States,
     pub(super) grace: Duration,
+    /// The set the tasks belong to, for its error handler.
+    pub(super) tasks: Tasks,
 }
 
 impl Runner {
     pub(super) fn new(tasks: Tasks, clock: Arc<dyn Clock>, http: Http) -> Self {
         let grace = tasks.grace.unwrap_or(Duration::from_secs(5));
         Self {
-            tasks,
             common: Common {
+                tasks: tasks.clone(),
                 clock,
                 http,
                 states: States::default(),
                 grace,
             },
+            tasks,
             store: None,
             jobs: None,
         }
@@ -269,7 +277,8 @@ pub(super) async fn schedule(
         let handler = Arc::clone(&entry.handler);
         let (clock, jitter) = (Arc::clone(clock), jitter(entry.options.jitter, tick));
         let name = Arc::clone(&entry.name);
-        let http = common.http.clone();
+        let (http, tasks) = (common.http.clone(), common.tasks.clone());
+        let (mut retries, mut delay) = (entry.options.retries, entry.options.retry_delay);
         runs.spawn(async move {
             if !jitter.is_zero() {
                 tokio::select! {
@@ -289,15 +298,32 @@ pub(super) async fn schedule(
             let trace = crate::traces::begin(&span, None);
             // A task is background work: its requests yield to event
             // handlers under contention unless they set a priority.
-            let run = Priority::Background.scope(handler.run(ctx));
-            let outcome = match trace.scope(run).instrument(span.clone()).await {
-                Ok(()) => "ok",
-                Err(error) => {
-                    span.in_scope(|| tracing::error!(task = %name, %error, "task run failed"));
-                    span.record("otel.status_code", "ERROR");
-                    "error"
+            let work = async {
+                loop {
+                    let (outcome, error) = match CatchUnwind(handler.run(ctx.clone())).await {
+                        Ok(Ok(())) => return "ok",
+                        Ok(Err(error)) => ("error", error),
+                        Err(()) => ("panic", Error::internal("the task run panicked")),
+                    };
+                    if retries > 0 && !ctx.is_stopping() {
+                        retries -= 1;
+                        tracing::warn!(task = %name, %error, ?delay, "task run failed; trying again");
+                        tokio::select! {
+                            () = clock.sleep(delay) => {
+                                delay = delay.saturating_mul(2).min(LONGEST_RETRY_DELAY);
+                                continue;
+                            }
+                            () = ctx.stopping() => {}
+                        }
+                    }
+                    tracing::error!(task = %name, %error, "task run failed");
+                    tracing::Span::current().record("otel.status_code", "ERROR");
+                    tasks.report_error(error, ctx).await;
+                    return outcome;
                 }
             };
+            let run = Priority::Background.scope(work);
+            let outcome = trace.scope(run).instrument(span.clone()).await;
             span.record("outcome", outcome);
             record_run(Some(&http), &name, outcome);
         });

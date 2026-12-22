@@ -25,6 +25,8 @@ struct Args {
     misfire: Option<TokenStream>,
     /// `count = n`: the task stops after `n` runs.
     count: Option<Expr>,
+    /// `retry(n, delay)`: how often a failed run is repeated.
+    retry: Option<(Expr, Expr)>,
     /// `before = path` and `after = path`: the hooks.
     before: Option<Path>,
     after: Option<Path>,
@@ -32,7 +34,7 @@ struct Args {
 }
 
 const KEYS: &str = "every, fixed_delay, cron, tz, start_after, jitter, overlap, singleton, lease_ttl, \
-                    scope, misfire, count, before, after, name or crate";
+                    scope, misfire, count, retry, before, after, name or crate";
 
 const OVERLAPS: [&str; 3] = ["Skip", "Queue1", "Allow"];
 
@@ -50,6 +52,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         cluster: None,
         misfire: None,
         count: None,
+        retry: None,
         before: None,
         after: None,
         krate: syn::parse_quote!(::rda),
@@ -98,6 +101,18 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
             "misfire" => args.misfire = Some(misfire(&meta.value()?.parse()?)?),
             "count" => args.count = Some(meta.value()?.parse()?),
+            "retry" => {
+                let content;
+                syn::parenthesized!(content in meta.input);
+                let retries = content.parse()?;
+                content.parse::<syn::Token![,]>()?;
+                let delay = content.parse()?;
+                content.parse::<Option<syn::Token![,]>>()?;
+                if !content.is_empty() {
+                    return Err(content.error("expected `retry(times, delay)`"));
+                }
+                args.retry = Some((retries, delay));
+            }
             "before" => args.before = Some(meta.value()?.parse()?),
             "after" => args.after = Some(meta.value()?.parse()?),
             "crate" => args.krate = meta.value()?.parse()?,
@@ -275,18 +290,24 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         }
         options = quote!(#options.count(#count));
     }
+    if let Some((retries, delay)) = &args.retry {
+        options = quote!(#options.retry(#retries, #delay));
+    }
     for (key, hook) in [("before", &args.before), ("after", &args.after)] {
         let Some(hook) = hook else { continue };
         let method = format_ident!("{key}");
         options = quote!(#options.#method(#hook));
     }
     if let Some(cluster) = &args.cluster
-        && (args.count.is_some() || args.before.is_some() || args.after.is_some())
+        && (args.count.is_some()
+            || args.retry.is_some()
+            || args.before.is_some()
+            || args.after.is_some())
     {
         errors.at(
             cluster.span(),
-            "a cluster task runs as separate jobs across processes: `count`, `before` and \
-             `after` do not apply",
+            "a cluster task runs as separate jobs across processes: `count`, `retry`, \
+             `before` and `after` do not apply",
         );
     }
 
