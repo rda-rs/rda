@@ -199,8 +199,10 @@ check and a warning is logged. On Cloudflare Workers, use
 Enable the `webhook-events` feature and register handlers for the events
 you want. A handler takes a typed event (`ApplicationAuthorized`,
 `ApplicationDeauthorized`, `EntitlementCreate`, `EntitlementUpdate`,
-`EntitlementDelete`) or `WebhookEvent` for every event, including types
-without a typed form:
+`EntitlementDelete`, and for games with the Social SDK
+`LobbyMessageCreate`, `GameDirectMessageCreate` and their `Update` and
+`Delete`) or `WebhookEvent` for every event, including types without a
+typed form:
 
 ```rust
 # let key: rda_rt::crypto::PublicKey = any();

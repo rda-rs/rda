@@ -83,7 +83,7 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
 use rda_model::application::ApplicationIntegrationType;
-use rda_model::id::{ApplicationId, GuildId};
+use rda_model::id::{ApplicationId, ChannelId, GuildId, LobbyId, MessageId};
 use rda_model::json::FromJson;
 use rda_model::monetization::Entitlement;
 use rda_model::raw::{RawError, RawValue};
@@ -109,9 +109,8 @@ pub const DEDUP_WINDOW: Duration = Duration::from_secs(15 * 60);
 /// read from it.
 ///
 /// A handler that takes `WebhookEvent` receives every event, including
-/// types RDA has no typed form for (`LOBBY_MESSAGE_*`,
-/// `GAME_DIRECT_MESSAGE_*`, `QUEST_USER_ENROLLMENT`, and types Discord adds
-/// later); read their [`data`](Self::data) yourself.
+/// types RDA has no typed form for (`QUEST_USER_ENROLLMENT`, and types
+/// Discord adds later); read their [`data`](Self::data) yourself.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct WebhookEvent {
@@ -360,6 +359,125 @@ entitlement_events! {
     EntitlementUpdate = "ENTITLEMENT_UPDATE";
     /// An entitlement was deleted (`ENTITLEMENT_DELETE`).
     EntitlementDelete = "ENTITLEMENT_DELETE";
+}
+
+/// A message of a game that uses the Discord Social SDK: one of a lobby, or
+/// a direct message while a player has the game open.
+///
+/// Holds what all of them share. The other fields of a direct message,
+/// such as its attachments, are in the [`WebhookEvent`]'s
+/// [`data`](WebhookEvent::data); take that event next to the typed one.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GameMessage {
+    /// The message's ID.
+    pub id: MessageId,
+    /// Who wrote it.
+    pub author: User,
+    /// The text.
+    pub content: String,
+    /// The channel it was sent in: a lobby's linked channel or the DM.
+    /// `None` when Discord does not name it, as in a direct message
+    /// between two provisional accounts, which exists only in the game.
+    pub channel_id: Option<ChannelId>,
+    /// The lobby, for a lobby message.
+    pub lobby_id: Option<LobbyId>,
+    /// The application the message was sent with, if Discord names it.
+    pub application_id: Option<ApplicationId>,
+    /// The message flags as a number; 0 when Discord left them out.
+    pub flags: i64,
+    /// The key-value pairs the game attached to a lobby message.
+    pub metadata: Option<RawValue>,
+}
+
+impl GameMessage {
+    // discord: developers/events/webhook-events.mdx, "Social SDK Message
+    // Objects". The examples leave out fields the tables call required
+    // (`type`, `flags`), so only what a message cannot be without is.
+    fn read(event: &WebhookEvent) -> Result<Self> {
+        fn field<T: rda_model::json::DeserializeOwned>(
+            event: &WebhookEvent,
+            key: &str,
+        ) -> Result<T> {
+            event.shaped(Some(key), event.field(key).into_typed())
+        }
+        Ok(Self {
+            id: field(event, "id")?,
+            author: field(event, "author")?,
+            content: field::<Option<String>>(event, "content")?.unwrap_or_default(),
+            channel_id: field(event, "channel_id")?,
+            lobby_id: field(event, "lobby_id")?,
+            application_id: field(event, "application_id")?,
+            flags: field::<Option<i64>>(event, "flags")?.unwrap_or_default(),
+            metadata: Some(event.field("metadata")).filter(|value| !value.is_null()),
+        })
+    }
+}
+
+macro_rules! game_message_events {
+    ($($(#[$doc:meta])* $name:ident = $kind:literal;)*) => {$(
+        $(#[$doc])*
+        #[derive(Clone, Debug, PartialEq)]
+        #[non_exhaustive]
+        pub struct $name {
+            /// The message.
+            pub message: GameMessage,
+            /// When it happened (see [`WebhookEvent::timestamp`]).
+            pub timestamp: String,
+        }
+
+        impl FromWebhookEvent for $name {
+            fn from_webhook_event(event: &WebhookEvent) -> Option<Result<Self>> {
+                (event.kind == $kind).then(|| {
+                    Ok(Self {
+                        message: GameMessage::read(event)?,
+                        timestamp: event.timestamp.clone(),
+                    })
+                })
+            }
+        }
+    )*};
+}
+
+game_message_events! {
+    /// A message was sent in a lobby of the app (`LOBBY_MESSAGE_CREATE`).
+    LobbyMessageCreate = "LOBBY_MESSAGE_CREATE";
+    /// A message in a lobby of the app was edited (`LOBBY_MESSAGE_UPDATE`).
+    LobbyMessageUpdate = "LOBBY_MESSAGE_UPDATE";
+    /// A direct message was sent while a player had the game open
+    /// (`GAME_DIRECT_MESSAGE_CREATE`).
+    GameDirectMessageCreate = "GAME_DIRECT_MESSAGE_CREATE";
+    /// Such a direct message was edited (`GAME_DIRECT_MESSAGE_UPDATE`).
+    GameDirectMessageUpdate = "GAME_DIRECT_MESSAGE_UPDATE";
+    /// Such a direct message was deleted (`GAME_DIRECT_MESSAGE_DELETE`);
+    /// Discord sends the message as it was.
+    GameDirectMessageDelete = "GAME_DIRECT_MESSAGE_DELETE";
+}
+
+/// A message in a lobby of the app was deleted (`LOBBY_MESSAGE_DELETE`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct LobbyMessageDelete {
+    /// The deleted message's ID.
+    pub id: MessageId,
+    /// The lobby it was in.
+    pub lobby_id: LobbyId,
+    /// When it happened (see [`WebhookEvent::timestamp`]).
+    pub timestamp: String,
+}
+
+// discord: developers/events/webhook-events.mdx, "Lobby Message Delete
+// Structure": id, lobby_id.
+impl FromWebhookEvent for LobbyMessageDelete {
+    fn from_webhook_event(event: &WebhookEvent) -> Option<Result<Self>> {
+        (event.kind == "LOBBY_MESSAGE_DELETE").then(|| {
+            Ok(Self {
+                id: event.shaped(Some("id"), event.field("id").into_typed())?,
+                lobby_id: event.shaped(Some("lobby_id"), event.field("lobby_id").into_typed())?,
+                timestamp: event.timestamp.clone(),
+            })
+        })
+    }
 }
 
 /// A registered handler, taking every event and running only for its type.
@@ -768,6 +886,48 @@ mod tests {
         assert_eq!(typed.entitlement.sku_id.get(), 123_489_045_643_835_123);
         assert!(!typed.entitlement.deleted);
         assert!(EntitlementDelete::from_webhook_event(&event).is_none());
+    }
+
+    #[test]
+    fn game_messages_are_read_with_the_fields_discord_sends() {
+        let lobby = event(
+            r#"{"application_id":"1","type":1,"event":{"type":"LOBBY_MESSAGE_CREATE",
+            "timestamp":"t","data":{"id":"5","type":0,"content":"welcome!","lobby_id":"6",
+            "channel_id":"7","flags":65536,"metadata":{"team":"red"},
+            "author":{"id":"8","username":"Nelly","discriminator":"0"}}}}"#,
+        );
+        let message = LobbyMessageCreate::from_webhook_event(&lobby)
+            .unwrap()
+            .unwrap()
+            .message;
+        assert_eq!(message.content, "welcome!");
+        assert_eq!(message.lobby_id.map(LobbyId::get), Some(6));
+        assert_eq!(message.channel_id.map(ChannelId::get), Some(7));
+        assert_eq!(message.flags, 65536);
+        let team = message.metadata.as_ref().and_then(|data| data.get("team"));
+        assert_eq!(team.and_then(RawValue::as_str), Some("red"));
+        assert!(LobbyMessageUpdate::from_webhook_event(&lobby).is_none());
+
+        // Discord's own example of an edit has no flags and no type.
+        let edited = event(
+            r#"{"application_id":"1","type":1,"event":{"type":"GAME_DIRECT_MESSAGE_UPDATE",
+            "timestamp":"t","data":{"id":"5","content":"almost ready to queue?",
+            "channel_id":"7","recipient_id":"7",
+            "author":{"id":"8","username":"Nelly","discriminator":"0"}}}}"#,
+        );
+        let edited = GameDirectMessageUpdate::from_webhook_event(&edited)
+            .unwrap()
+            .unwrap();
+        assert_eq!((edited.message.flags, edited.message.lobby_id), (0, None));
+
+        let deleted = event(
+            r#"{"application_id":"1","type":1,"event":{"type":"LOBBY_MESSAGE_DELETE",
+            "timestamp":"t","data":{"id":"5","lobby_id":"6"}}}"#,
+        );
+        let deleted = LobbyMessageDelete::from_webhook_event(&deleted)
+            .unwrap()
+            .unwrap();
+        assert_eq!((deleted.id.get(), deleted.lobby_id.get()), (5, 6));
     }
 
     #[test]
