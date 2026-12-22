@@ -295,23 +295,33 @@ impl Voice {
     /// - [`VoiceError::Disconnected`] when the connection ends while
     ///   joining, for example with [`DisconnectReason::DaveRequired`](crate::DisconnectReason::DaveRequired).
     pub async fn join(&self, guild: GuildId, channel: ChannelId) -> Result<Call, VoiceError> {
-        let (sender, call) = {
-            let mut state = self.inner.state();
-            let sender = state.sender.clone().ok_or(VoiceError::NotAttached)?;
-            let user = state.user.ok_or(VoiceError::NotAttached)?;
-            let call = match state.calls.get(&guild) {
-                Some(call) => call.clone(),
-                None => {
-                    let call = self.spawn(guild, user);
-                    state.calls.insert(guild, call.clone());
-                    call
-                }
+        let (sender, call) = loop {
+            let (sender, call) = {
+                let mut state = self.inner.state();
+                let sender = state.sender.clone().ok_or(VoiceError::NotAttached)?;
+                let user = state.user.ok_or(VoiceError::NotAttached)?;
+                let running = state
+                    .calls
+                    .get(&guild)
+                    .filter(|call| !matches!(call.state(), CallState::Disconnected(_)));
+                let call = match running {
+                    Some(call) => call.clone(),
+                    None => {
+                        let call = self.spawn(guild, user);
+                        state.calls.insert(guild, call.clone());
+                        call
+                    }
+                };
+                (sender, call)
             };
-            (sender, call)
+            let (ack, acked) = oneshot::channel();
+            call.send(Control::Join { channel, ack });
+            // A call that ended before it heard of the join does not answer,
+            // and the next round starts another one.
+            if acked.await.is_ok() || !matches!(call.state(), CallState::Disconnected(_)) {
+                break (sender, call);
+            }
         };
-        let (ack, acked) = oneshot::channel();
-        call.send(Control::Join { channel, ack });
-        let _ = acked.await;
         #[cfg(feature = "receive")]
         let deaf = !self.inner.receive;
         #[cfg(not(feature = "receive"))]

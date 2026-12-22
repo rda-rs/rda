@@ -425,6 +425,37 @@ fn a_repeated_track_starts_again_as_often_as_asked() {
     assert_eq!(setup.ended(), [(track.id(), TrackEnd::Finished)]);
 }
 
+#[cfg(feature = "mixer")]
+#[test]
+fn an_opus_track_that_is_mixed_repeats_too() {
+    let mut setup = Setup::new();
+    let mut encoder = Encoder::new().unwrap();
+    let mut frames = Vec::new();
+    for n in 0..2 {
+        let mut packet = Vec::new();
+        encoder
+            .encode(
+                &crate::codec::tests::sine(0.3, n * crate::codec::FRAME_SAMPLES),
+                &mut packet,
+            )
+            .unwrap();
+        frames.push(packet);
+    }
+    let file = crate::input::tests::ogg(&frames);
+    let track = setup.play(input::OggOpus::new(file).unwrap(), false);
+    track.set_volume(0.5);
+    track.repeat(2);
+    for left in [2, 1, 0] {
+        for frame in 1..=2 {
+            assert!(setup.mixer.frame());
+            assert_eq!(track.repeats_left(), left);
+            assert_eq!(track.position(), Duration::from_millis(20) * frame);
+        }
+    }
+    assert!(!setup.mixer.frame());
+    assert_eq!(track.end(), Some(TrackEnd::Finished));
+}
+
 #[test]
 fn an_endless_repeat_goes_on_until_it_is_taken_back() {
     let mut setup = Setup::new();

@@ -59,8 +59,8 @@ const LOUDEST: f32 = 8.0;
 /// # Ok(()) }
 /// ```
 ///
-/// In a [`queue`](crate::queue), a song starts its process shortly before it
-/// plays:
+/// In a [`queue`](crate::queue), a song starts its process while the song
+/// before it plays:
 ///
 /// ```no_run
 /// # fn example(call: rda_voice::Call) {

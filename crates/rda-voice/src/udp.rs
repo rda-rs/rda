@@ -10,7 +10,7 @@ use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Mono};
 use tokio::net::UdpSocket;
 
 /// The size of an IP discovery request and response.
@@ -24,6 +24,51 @@ const BODY_LEN: u16 = 70;
 /// each waits for its answer. UDP may drop a request.
 const DISCOVERY_ATTEMPTS: u32 = 5;
 const DISCOVERY_WAIT: Duration = Duration::from_secs(1);
+
+/// How often the UDP connection is kept open. Without outgoing audio (a
+/// paused or listening bot) a router in between forgets the way back, and
+/// incoming audio stops.
+///
+/// Discord does not document it; its own client and the established voice
+/// libraries send a counter of 8 bytes at this interval.
+#[cfg(not(test))]
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const KEEPALIVE_INTERVAL: Duration = Duration::from_millis(200);
+#[cfg(test)]
+pub(crate) const KEEPALIVE_LEN: usize = 8;
+
+/// Sends keepalive packets on a session's socket.
+pub(crate) struct Keepalive {
+    socket: std::sync::Arc<std::net::UdpSocket>,
+    count: u64,
+    /// When the next one is due.
+    pub(crate) next: Mono,
+}
+
+impl Keepalive {
+    pub(crate) fn new(socket: std::sync::Arc<std::net::UdpSocket>, now: Mono) -> Self {
+        Self {
+            socket,
+            count: 0,
+            next: now.saturating_add(KEEPALIVE_INTERVAL),
+        }
+    }
+
+    /// Sends one if it is due.
+    pub(crate) fn tick(&mut self, now: Mono) {
+        if now < self.next {
+            return;
+        }
+        // The socket does not block. A lost packet does not matter: more
+        // follow, and a broken connection shows on the websocket.
+        if let Err(error) = self.socket.send(&self.count.to_le_bytes()) {
+            tracing::trace!(%error, "a voice keepalive was not sent");
+        }
+        self.count = self.count.wrapping_add(1);
+        self.next = now.saturating_add(KEEPALIVE_INTERVAL);
+    }
+}
 
 /// The IP discovery request for `ssrc`.
 pub(crate) fn discovery_request(ssrc: u32) -> [u8; DISCOVERY_LEN] {

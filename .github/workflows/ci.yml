@@ -432,7 +432,7 @@ jobs:
       - run: |
           mkdir -p "fuzz/corpus/$TARGET"
           if [ "$TARGET" = audio ]; then
-            cp crates/rda-voice/src/input/testdata/* fuzz/corpus/audio/
+            find crates/rda-voice/src/input/testdata -maxdepth 1 -type f -exec cp {} fuzz/corpus/audio/ \;
           fi
           cargo +nightly fuzz run $FLAGS "$TARGET" -- -max_total_time=300 -rss_limit_mb=2048 -timeout=20
         env:

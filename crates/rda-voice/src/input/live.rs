@@ -17,7 +17,8 @@ use super::{Decoded, InputError};
 /// half a minute of a usual station.
 const PIECES: usize = 32;
 pub(super) const PIECE: usize = 16 * 1024;
-/// How often a broken connection is made again before the stream ends.
+/// How often in a row a broken connection is made again, without audio in
+/// between, before the stream ends.
 pub(super) const RECONNECTS: u32 = 3;
 /// How long the first audio may take to arrive.
 const START: Duration = Duration::from_secs(15);
@@ -102,11 +103,12 @@ async fn receive(
 ) {
     let clock = RealClock::new();
     // A file would start from the beginning again.
-    let mut left = if stream.content_length().is_none() {
+    let attempts = if stream.content_length().is_none() {
         RECONNECTS
     } else {
         0
     };
+    let mut left = attempts;
     for piece in start.chunks(PIECE) {
         if pieces.send(Ok(piece.to_vec())).await.is_err() {
             return;
@@ -119,6 +121,8 @@ async fn receive(
         };
         let error = match next {
             Ok(Some(data)) => {
+                // A station may run for weeks: only breaks in a row count.
+                left = attempts;
                 for piece in data.chunks(PIECE) {
                     if pieces.send(Ok(piece.to_vec())).await.is_err() {
                         return;

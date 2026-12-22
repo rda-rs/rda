@@ -312,19 +312,22 @@ impl Track {
                     };
                     if decoded.start == decoded.end {
                         frame.clear();
-                        if !source.next_frame(frame)? {
-                            break;
-                        }
                         decoded.start = 0;
-                        decoded.end = match decoded.decoder.decode(frame, &mut decoded.pcm) {
-                            Ok(samples) => samples,
-                            Err(error) => {
-                                // A broken frame is concealed, not fatal.
-                                tracing::debug!(%error, "concealing an undecodable frame");
-                                let mut concealed = [0.0; FRAME_LEN];
-                                let _ = decoded.decoder.conceal(&mut concealed);
-                                decoded.pcm[..FRAME_LEN].copy_from_slice(&concealed);
-                                FRAME_LEN
+                        // At the end of the input nothing is written, and the
+                        // track may start again below.
+                        decoded.end = if !source.next_frame(frame)? {
+                            0
+                        } else {
+                            match decoded.decoder.decode(frame, &mut decoded.pcm) {
+                                Ok(samples) => samples,
+                                Err(error) => {
+                                    // A broken frame is concealed, not fatal.
+                                    tracing::debug!(%error, "concealing an undecodable frame");
+                                    let mut concealed = [0.0; FRAME_LEN];
+                                    let _ = decoded.decoder.conceal(&mut concealed);
+                                    decoded.pcm[..FRAME_LEN].copy_from_slice(&concealed);
+                                    FRAME_LEN
+                                }
                             }
                         };
                     }

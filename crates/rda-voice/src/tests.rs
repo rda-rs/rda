@@ -506,6 +506,20 @@ async fn a_late_leave_does_not_end_the_next_call() {
 }
 
 #[tokio::test]
+async fn a_silent_call_keeps_its_udp_connection_open() {
+    let setup = setup(Duration::from_secs(5)).await;
+    let fake = &setup.fake;
+    let call = setup.voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    until("keepalives without audio", || fake.state().keepalives >= 2).await;
+    assert!(fake.state().packets.is_empty());
+    call.leave().await;
+    // A call that has ended is not joined again: a new one starts.
+    let next = setup.voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    assert_eq!(next.state(), CallState::Connected);
+    assert!(matches!(call.state(), CallState::Disconnected(_)));
+}
+
+#[tokio::test]
 async fn being_disconnected_ends_the_call() {
     let Setup {
         fake,

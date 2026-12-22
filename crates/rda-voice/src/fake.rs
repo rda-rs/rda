@@ -50,6 +50,8 @@ pub(crate) struct State {
     pub(crate) received: Vec<Value>,
     /// The websocket connections so far.
     pub(crate) connections: u32,
+    /// The keepalive packets received over UDP.
+    pub(crate) keepalives: usize,
     /// The audio packets received over UDP.
     pub(crate) packets: Vec<Vec<u8>>,
     /// Every binary message clients sent.
@@ -106,6 +108,7 @@ impl FakeVoice {
                 heartbeat_ms: 41_250.0,
                 received: Vec::new(),
                 connections: 0,
+                keepalives: 0,
                 packets: Vec::new(),
                 binary: Vec::new(),
                 #[cfg(feature = "dave")]
@@ -196,6 +199,8 @@ impl FakeVoice {
                 }
                 let answer = answer(packet, from);
                 let _ = socket.send_to(&answer, from).await;
+            } else if len == crate::udp::KEEPALIVE_LEN {
+                self.state().keepalives += 1;
             } else {
                 self.state().packets.push(packet.to_vec());
             }

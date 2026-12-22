@@ -34,6 +34,7 @@ use crate::queue::{self, Queue, Song};
 #[cfg(feature = "receive")]
 use crate::receive::{self, task::ReceiveTask};
 use crate::track::{Shared, TrackEnd, TrackHandle, TrackId};
+use crate::udp::Keepalive;
 
 /// Where a call stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -620,6 +621,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         waiting: None,
         members: HashSet::new(),
         empty_at: None,
+        keepalive: None,
         shut_down: false,
         failed_sessions: 0,
         sink: SinkWatch {
@@ -673,6 +675,8 @@ struct Driver {
     members: HashSet<u64>,
     /// When the bot leaves because it is alone.
     empty_at: Option<Mono>,
+    /// Keeps the current session's UDP connection open.
+    keepalive: Option<Keepalive>,
     /// Whether the mixer thread was told to stop.
     shut_down: bool,
     /// Connections that ended asking for a new session since the last
@@ -723,6 +727,7 @@ impl Driver {
                 .map(|(at, _)| *at)
                 .into_iter()
                 .chain(self.empty_at)
+                .chain(self.keepalive.as_ref().map(|keepalive| keepalive.next))
                 .min()
                 .unwrap_or(Mono::from_nanos(u64::MAX));
             let ended = tokio::select! {
@@ -770,6 +775,7 @@ impl Driver {
     /// Stops the audio until the next session.
     fn disconnect_audio(&mut self) {
         let _ = self.mixer.send(mixer::Command::Disconnect);
+        self.keepalive = None;
         #[cfg(feature = "dave")]
         lock(&self.dave).take();
         #[cfg(feature = "receive")]
@@ -819,6 +825,9 @@ impl Driver {
                     self.server = None;
                     self.fresh_server = false;
                     self.awaiting_channel = true;
+                    // A deadline of the old channel is not one of this join,
+                    // which has its own.
+                    self.waiting = None;
                     let connected = *self.state.borrow() == CallState::Connected;
                     if connected {
                         self.reconnecting();
@@ -948,6 +957,10 @@ impl Driver {
                     self.sink_sent = None;
                     self.send_sink_wants();
                 }
+                self.keepalive = Some(Keepalive::new(
+                    Arc::clone(&session.sender),
+                    self.settings.clock.mono(),
+                ));
                 let _ = self.mixer.send(mixer::Command::Connect(Box::new(session)));
                 self.set_state(CallState::Connected);
                 self.emit(CallEvent::Connected);
@@ -991,6 +1004,8 @@ impl Driver {
                 if self.active.load(Ordering::Relaxed) {
                     self.speak(SPEAKING_MICROPHONE);
                 }
+                // The others may have left while the connection was away.
+                self.watch_members();
             }
             Event::Closed(action) => {
                 self.connection = None;
@@ -1021,6 +1036,9 @@ impl Driver {
 
     fn on_wake(&mut self) -> bool {
         let now = self.settings.clock.mono();
+        if let Some(keepalive) = &mut self.keepalive {
+            keepalive.tick(now);
+        }
         if let Some((deadline, reason)) = &self.waiting
             && now >= *deadline
         {
