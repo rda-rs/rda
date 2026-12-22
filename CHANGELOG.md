@@ -120,6 +120,10 @@ All crates in the workspace share one version and one changelog.
 - Reading a list of messages, such as the pinned messages, needs far less
   stack: in debug builds on Windows it could overflow the main thread.
 - `http.api().get_guild_join_requests(..)` can filter by `status`.
+- `format::split_message` panicked, or returned messages that were too long,
+  when a code block began with a very long word as its language.
+- In debug builds, a damaged audio file could panic in `Input::bytes`, and a
+  cut-off encryption message could end a voice call. Both are errors now.
 - A bot token that is missing, malformed or rejected at start-up has the
   error code `token-invalid`, like one refused by the gateway, instead of
   `internal` or `http`.

@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::io::Cursor;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
@@ -26,6 +27,9 @@ const AHEAD: usize = 25;
 /// Damaged packets in a row after which a file counts as broken. A few are
 /// normal, for example right after seeking in an MP3 file.
 const MAX_DAMAGED: u32 = 100;
+/// The largest sample value taken from a file. 1.0 is full scale; files may
+/// go a little beyond it.
+const LOUDEST: f32 = 8.0;
 /// The sample rates that are played.
 const RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
 
@@ -343,21 +347,33 @@ fn check(rate: u32, channels: usize) -> Result<(), InputError> {
     Ok(())
 }
 
+/// Runs `read`, which reads the start of a file on the caller's thread. The
+/// readers of the audio library check their sums only in debug builds, where
+/// a made-up header makes some of them panic; that is an error like any
+/// other here. (The rest of a file is read on the decoder's thread, whose
+/// end [`Decoded`] reports.)
+fn contained<T>(read: impl FnOnce() -> T) -> Result<T, InputError> {
+    // Nothing that was in use is used again after a panic.
+    catch_unwind(AssertUnwindSafe(read))
+        .map_err(|_| InputError::new("the audio file is damaged: its start cannot be read"))
+}
+
 /// Finds out the format of an audio file and reads its start.
 pub(super) fn probe(source: Box<dyn MediaSource>) -> Result<Box<dyn FormatReader>, InputError> {
-    symphonia::default::get_probe()
-        .probe(
+    let probe = || {
+        symphonia::default::get_probe().probe(
             &Hint::new(),
             MediaSourceStream::new(source, Default::default()),
             FormatOptions::default(),
             MetadataOptions::default(),
         )
-        .map_err(|_| {
-            InputError::new(
-                "the audio is in no supported format: use Ogg Opus, MP3, AAC, FLAC, \
+    };
+    contained(probe)?.map_err(|_| {
+        InputError::new(
+            "the audio is in no supported format: use Ogg Opus, MP3, AAC, FLAC, \
                  Ogg Vorbis or WAV",
-            )
-        })
+        )
+    })
 }
 
 /// How long a track plays, if the file says so.
@@ -395,9 +411,11 @@ impl Decoder {
         if let (Some(rate), Some(channels)) = (parameters.sample_rate, &parameters.channels) {
             check(rate, channels.count())?;
         }
-        let decoder = symphonia::default::get_codecs()
-            .make_audio_decoder(parameters, &AudioDecoderOptions::default())
-            .map_err(|error| broken(&error))?;
+        let options = AudioDecoderOptions::default();
+        let decoder = contained(|| {
+            symphonia::default::get_codecs().make_audio_decoder(parameters, &options)
+        })?
+        .map_err(|error| broken(&error))?;
         let duration = length(track);
         Ok(Self {
             data,
@@ -459,6 +477,15 @@ impl Decoder {
         }
         self.damaged = 0;
         check(rate, channels)?;
+        // Files with floating-point samples can hold anything. A value that
+        // is no number would stay in the resampler and the equalizer.
+        for sample in &mut self.packet {
+            *sample = if sample.is_finite() {
+                sample.clamp(-LOUDEST, LOUDEST)
+            } else {
+                0.0
+            };
+        }
         self.stereo.clear();
         if channels == 1 {
             self.stereo
@@ -531,6 +558,30 @@ impl Decoder {
         self.damaged = 0;
         self.skip_to = Some(position);
         Ok(true)
+    }
+}
+
+/// Decodes the start of `file` for the fuzz targets: a few seconds, without
+/// the thread, and again after a jump.
+#[cfg(any(test, fuzzing))]
+pub(crate) fn exhaust(file: &[u8]) {
+    let Ok(mut decoder) = Decoder::new(file.into()) else {
+        return;
+    };
+    let mut output = Vec::new();
+    for position in [None, Some(Duration::from_millis(300))] {
+        if let Some(position) = position
+            && !matches!(decoder.seek(position), Ok(true))
+        {
+            return;
+        }
+        for _ in 0..500 {
+            output.clear();
+            if !matches!(decoder.next(&mut output), Ok(true)) {
+                break;
+            }
+            assert!(output.iter().all(|sample| sample.is_finite()));
+        }
     }
 }
 
@@ -689,6 +740,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn floating_point_samples_are_made_playable() {
+        let mut file = b"RIFF\x24\x01\0\0WAVEfmt \x10\0\0\0\x03\0\x02\0\x80\xBB\0\0\0\xDC\x05\0\x08\0\x20\0data\0\x01\0\0".to_vec();
+        let values = [0.5, f32::NAN, f32::NEG_INFINITY, f32::MAX];
+        for sample in values.repeat(16) {
+            file.extend(sample.to_le_bytes());
+        }
+        let samples = decode(&mut Decoder::new(file.into()).unwrap());
+        assert_eq!(samples.len(), 64);
+        assert_eq!(samples[..4], [0.5, 0.0, 0.0, LOUDEST]);
+    }
+
+    #[test]
+    fn a_header_that_overflows_is_an_error() {
+        // 65535 channels of 32 bits.
+        let mut file = b"RIFF\x24\x01\0\0WAVEfmt \x10\0\0\0\x01\0\xFF\xFF\x80\xBB\0\0\0\xDC\x05\0\x08\0\x20\0data\0\x01\0\0".to_vec();
+        file.resize(300, 0);
+        assert!(Decoder::new(file.clone().into()).is_err());
+        assert!(crate::input::Metadata::read(file).is_err());
     }
 
     #[test]

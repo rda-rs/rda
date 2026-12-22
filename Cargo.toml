@@ -173,6 +173,8 @@ unsafe_code = "forbid"
 missing_docs = "warn"
 unused_must_use = "deny"
 unreachable_pub = "warn"
+# Set by cargo-fuzz.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"

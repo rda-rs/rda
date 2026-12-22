@@ -63,6 +63,9 @@ mod dave;
 #[cfg(feature = "mixer")]
 mod equalizer;
 pub mod error;
+#[cfg(any(test, fuzzing))]
+#[doc(hidden)]
+pub mod fuzzing;
 mod gateway;
 pub mod input;
 mod metrics;

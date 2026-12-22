@@ -39,6 +39,8 @@ mod resample;
 mod tags;
 #[cfg(feature = "decode")]
 pub use decode::Decoded;
+#[cfg(all(feature = "decode", any(test, fuzzing)))]
+pub(crate) use decode::exhaust;
 #[cfg(feature = "mixer")]
 pub use pcm::{Pcm, PcmSource, Wav};
 #[cfg(feature = "decode")]

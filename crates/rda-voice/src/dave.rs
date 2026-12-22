@@ -19,6 +19,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU16;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use davey::errors::GetPairwiseFingerprintError;
@@ -295,7 +296,7 @@ impl Dave {
             op::DAVE_MLS_EXTERNAL_SENDER => {
                 self.external_sender = Some(data.to_vec());
                 if let Some(session) = &mut self.session
-                    && let Err(error) = session.set_external_sender(data)
+                    && let Err(error) = guarded(|| session.set_external_sender(data))
                 {
                     tracing::warn!(%error, "could not use the DAVE external sender");
                 }
@@ -492,7 +493,7 @@ impl Dave {
                 return;
             }
         };
-        match session.process_proposals(operation, proposals, Some(&recognized)) {
+        match guarded(|| session.process_proposals(operation, proposals, Some(&recognized))) {
             Ok(Some(commit)) => {
                 let welcome = commit.welcome.as_deref().unwrap_or_default();
                 replies.push(Reply::Binary(payload::binary(
@@ -519,14 +520,9 @@ impl Dave {
             return;
         };
         let processed = if opcode == op::DAVE_MLS_WELCOME {
-            session
-                .process_welcome(message, Some(&recognized))
-                .map(|()| true)
-                .map_err(|error| error.to_string())
+            guarded(|| session.process_welcome(message, Some(&recognized))).map(|()| true)
         } else {
-            session
-                .process_commit(message)
-                .map_err(|error| error.to_string())
+            guarded(|| session.process_commit(message))
         };
         let version = session.protocol_version().get();
         let prepared = match processed {
@@ -562,6 +558,36 @@ impl Dave {
             self.pending.insert(transition_id, version);
             replies.push(Reply::Text(payload::dave_transition_ready(transition_id)));
         }
+    }
+}
+
+/// Runs `read`, which parses a message of the MLS group. In debug builds the
+/// parser asserts that messages are complete, so one that is cut off would
+/// end the call; it is an error like in release builds.
+fn guarded<T, E: std::fmt::Display>(read: impl FnOnce() -> Result<T, E>) -> Result<T, String> {
+    // The assertions come before the message changes the session.
+    match catch_unwind(AssertUnwindSafe(read)) {
+        Ok(result) => result.map_err(|error| error.to_string()),
+        Err(_) => Err("the message is damaged".to_owned()),
+    }
+}
+
+/// Feeds `data` to a member of a call for the fuzz targets: messages, each
+/// after its opcode and a byte with its length, and frames of another member.
+#[cfg(any(test, fuzzing))]
+pub(crate) fn exhaust(mut data: &[u8]) {
+    let mut dave = Dave::new(1, 2, Arc::default());
+    let mut replies = Vec::new();
+    dave.start(1, &mut replies);
+    dave.clients_connected(&[3]);
+    while let [opcode, length, rest @ ..] = data {
+        let (message, rest) = rest.split_at(rest.len().min(usize::from(*length)));
+        data = rest;
+        dave.on_binary(*opcode, message, &mut replies);
+        #[cfg(feature = "receive")]
+        let _ = dave.decrypt(3, message, &mut Vec::new());
+        let _ = dave.encrypt(message, &mut Vec::new());
+        replies.clear();
     }
 }
 
@@ -723,6 +749,48 @@ mod tests {
         let mut frame = Vec::new();
         assert_eq!(dave.encrypt(OPUS, &mut frame), Frame::Encrypted);
         assert_eq!(peer.decrypt(BOT, MediaType::AUDIO, &frame).unwrap(), OPUS);
+    }
+
+    #[test]
+    fn damaged_messages_and_frames_are_refused_in_a_joined_call() {
+        let gateway = GatewaySender::new(CHANNEL);
+        let (mut dave, mut peer) = joined(&gateway);
+        let mut frame = vec![0; 256];
+        let length = peer
+            .encrypt_into(MediaType::AUDIO, Codec::OPUS, OPUS, &mut frame)
+            .map(|()| frame.len())
+            .unwrap();
+        frame.truncate(length);
+        let mut other = Dave::new(99, CHANNEL, Arc::default());
+        let mut replies = Vec::new();
+        other.on_binary(
+            op::DAVE_MLS_EXTERNAL_SENDER,
+            &gateway.package(),
+            &mut replies,
+        );
+        other.start(1, &mut replies);
+        let proposals = gateway.propose_add(1, &key_package(&replies[0]));
+        let mut random = fastrand::Rng::with_seed(19);
+        for _ in 0..300 {
+            for message in [&frame, &proposals] {
+                let mut message = message.clone();
+                for _ in 0..random.usize(1..4) {
+                    let at = random.usize(..message.len());
+                    message[at] = random.u8(..);
+                }
+                message.truncate(random.usize(message.len() / 2..=message.len()));
+                #[cfg(feature = "receive")]
+                let _ = dave.decrypt(PEER, &message, &mut Vec::new());
+                for opcode in [
+                    op::DAVE_MLS_PROPOSALS,
+                    op::DAVE_MLS_ANNOUNCE_COMMIT_TRANSITION,
+                    op::DAVE_MLS_WELCOME,
+                ] {
+                    dave.on_binary(opcode, &message, &mut replies);
+                }
+                replies.clear();
+            }
+        }
     }
 
     #[test]

@@ -37,7 +37,7 @@ use tokio::sync::{Notify, broadcast, mpsc};
 use crate::call::{Call, CallEvent};
 use crate::gateway::connection::MemberEvent;
 
-mod jitter;
+pub(crate) mod jitter;
 pub(crate) mod task;
 pub mod writer;
 
