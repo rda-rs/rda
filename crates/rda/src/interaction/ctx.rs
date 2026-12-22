@@ -1335,7 +1335,9 @@ impl Ctx {
     ///
     /// A user error of kind
     /// [`ErrorKind::Cooldown`](crate::error::ErrorKind::Cooldown) when the
-    /// allowance is used up.
+    /// allowance is used up; the error of the function given to
+    /// [`Cooldown::limit_by`](super::cooldown::Cooldown::limit_by) when it
+    /// fails.
     pub async fn check_cooldown(&self, cooldown: &super::cooldown::Cooldown) -> Result {
         self.check_cooldown_for(cooldown, self.cooldown_key(cooldown))
             .await
@@ -1349,19 +1351,24 @@ impl Ctx {
     /// # Errors
     ///
     /// As for [`check_cooldown`](Self::check_cooldown).
+    // The limit is chosen for this interaction's user, whatever the key.
     pub async fn check_cooldown_for(
         &self,
         cooldown: &super::cooldown::Cooldown,
         key: super::cooldown::CooldownKey,
     ) -> Result {
+        let Some(held) = cooldown.held(self).await? else {
+            return Ok(());
+        };
         if let Some((store, name)) = self.shared_cooldown(cooldown) {
-            match cooldown.check_shared(&**store.kv(), &name, key).await {
+            let checked = cooldown.check_shared_held(held, &**store.kv(), &name, key);
+            match checked.await {
                 Ok(checked) => return checked.map_err(Error::cooldown),
                 Err(error) => cooldown.fell_back(&error),
             }
         }
         cooldown
-            .check(key, self.http().clock().mono())
+            .check_held(held, key, self.http().clock().mono())
             .map_err(Error::cooldown)
     }
 
@@ -1372,14 +1379,18 @@ impl Ctx {
     /// # Errors
     ///
     /// An error when a [shared](super::cooldown::Cooldown::shared)
-    /// cooldown cannot be read from the store.
+    /// cooldown cannot be read from the store, or the function given to
+    /// [`Cooldown::limit_by`](super::cooldown::Cooldown::limit_by) fails.
     pub async fn cooldown_left(&self, cooldown: &super::cooldown::Cooldown) -> Result<Duration> {
+        let Some(held) = cooldown.held(self).await? else {
+            return Ok(Duration::ZERO);
+        };
         let key = self.cooldown_key(cooldown);
         if let Some((store, name)) = self.shared_cooldown(cooldown) {
-            let left = cooldown.time_left_shared(&**store.kv(), &name, key).await;
-            return left.map_err(Error::from);
+            let left = cooldown.time_left_shared_held(held, &**store.kv(), &name, key);
+            return left.await.map_err(Error::from);
         }
-        Ok(cooldown.time_left(key, self.http().clock().mono()))
+        Ok(cooldown.time_left_held(held, key, self.http().clock().mono()))
     }
 
     /// Gives this interaction's user their whole allowance of `cooldown`

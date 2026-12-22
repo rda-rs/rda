@@ -820,6 +820,76 @@ async fn cooldowns_reject_early_uses_after_checks() {
     );
 }
 
+/// User 1 pays, user 3 has no limit, user 4 cannot be looked up.
+async fn by_user(
+    ctx: rda::interaction::ctx::Ctx,
+) -> rda::Result<rda::interaction::cooldown::CooldownLimit> {
+    use rda::interaction::cooldown::CooldownLimit;
+    Ok(match ctx.user_id().get() {
+        1 => CooldownLimit::every(rda_base::time::secs(5)),
+        3 => CooldownLimit::Exempt,
+        4 => return Err(rda::Error::user("Try again later.")),
+        _ => CooldownLimit::Usual,
+    })
+}
+
+/// Draws a picture
+#[rda::command(cooldown = per_user(secs(30)).limit_by(by_user).owners_exempt())]
+async fn draw(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Drawn").await?;
+    Ok(())
+}
+
+/// Draws a picture, counted in the store
+#[rda::command(name = "draw-shared", cooldown = per_user(secs(30)).limit_by(by_user).shared())]
+async fn draw_shared(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Drawn").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cooldown_can_depend_on_the_user() {
+    use std::sync::Arc;
+
+    use rda::interaction::command::Owners;
+    use rda_base::time::Wall;
+    use rda_rt::test::TestClock;
+
+    let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+    let store = rda::store::Store::memory(Arc::new(clock.clone()));
+    let owner = rda_model::id::UserId::new(9).unwrap();
+    let bot = TestBot::new(|router| {
+        router
+            .state(Owners::new([owner]))
+            .state(store.clone())
+            .register(draw)
+            .register(draw_shared)
+    });
+    let content = async |command: &str, user: u64| {
+        let out = bot.slash(command).user(user).send().await;
+        out.reply()
+            .and_then(|reply| reply.content().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    for command in ["draw", "draw-shared"] {
+        for (user, wait) in [(1, "5 seconds"), (2, "30 seconds")] {
+            assert_eq!(content(command, user).await, "Drawn");
+            let again = content(command, user).await;
+            assert!(again.contains(wait), "{command} {user}: {again}");
+        }
+        for _ in 0..3 {
+            assert_eq!(content(command, 3).await, "Drawn");
+        }
+        assert!(content(command, 4).await.contains("Try again later."));
+    }
+    for _ in 0..3 {
+        assert_eq!(content("draw", 9).await, "Drawn", "an owner");
+    }
+    assert_eq!(content("draw-shared", 9).await, "Drawn");
+    let again = content("draw-shared", 9).await;
+    assert!(again.contains("Slow down"), "owners count here: {again}");
+}
+
 /// Asks for feedback and waits for it
 #[rda::command(name = "ask-feedback")]
 async fn ask_feedback(ctx: rda::interaction::ctx::Ctx) -> rda::Result {

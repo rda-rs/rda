@@ -506,8 +506,8 @@ pub use rda_base::metrics;
 /// [`Command::is_hidden`](crate::interaction::command::Command::is_hidden)),
 /// `category = "Moderation"` (the heading help listings show the command
 /// under; for a group, all its subcommands), `cooldown = per_user(secs(5))` (also `per_member`,
-/// `per_channel`, `per_guild`, `global`, and `.uses(3)` for 3 uses per
-/// period; see [`Cooldown`](crate::interaction::cooldown::Cooldown); on a
+/// `per_channel`, `per_guild`, `global`, `.uses(3)` for 3 uses per
+/// period, and `.limit_by(path)` for a limit that depends on the user; see [`Cooldown`](crate::interaction::cooldown::Cooldown); on a
 /// group one count covers all its subcommands), `concurrency =
 /// per_guild(1)` (how many uses run at once; `.queue()` makes extra uses
 /// wait instead of being rejected; see

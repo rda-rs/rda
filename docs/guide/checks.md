@@ -96,6 +96,29 @@ to share one count between two commands. Without a store, or while the
 store is unreachable, the use is counted in the process and a warning is
 logged.
 
+The limit can depend on who asks. `limit_by` takes a function that picks
+the limit of each use, and `owners_exempt()` leaves the bot's owners out:
+
+```rust
+use rda::interaction::cooldown::CooldownLimit;
+
+const PREMIUM: RoleId = RoleId::new(1234).unwrap();
+
+async fn premium_first(ctx: Ctx) -> Result<CooldownLimit> {
+    let premium = ctx.member().is_ok_and(|member| member.roles().contains(&PREMIUM));
+    Ok(if premium { CooldownLimit::every(secs(5)) } else { CooldownLimit::Usual })
+}
+
+/// Draws a picture
+#[command(cooldown = per_user(secs(30)).limit_by(premium_first).owners_exempt())]
+async fn draw(ctx: Ctx) -> Result {
+    ctx.reply("Done!").await?;
+    Ok(())
+}
+```
+
+`CooldownLimit::Exempt` lets a use through without counting it.
+
 When a use led to nothing, give it back with `ctx.reset_cooldowns()`: the
 user may try again at once.
 
@@ -117,8 +140,7 @@ async fn gift(ctx: Ctx) -> Result {
 A `Cooldown` you keep yourself, as shared state, is checked with
 `ctx.check_cooldown(&cooldown)`; `ctx.cooldown_left(&cooldown)` tells the
 time left without counting a use, and `ctx.reset_cooldown(&cooldown)`
-resets it. That way premium users can get another limit than the rest, and
-`ctx.check_cooldown_for(&cooldown, CooldownKey::Custom(role.get()))` counts
+resets it. `ctx.check_cooldown_for(&cooldown, CooldownKey::Custom(role.get()))` counts
 per role or anything else with a number.
 
 `concurrency = per_guild(1)` limits how many uses run at the

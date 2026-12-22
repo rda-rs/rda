@@ -109,6 +109,7 @@ the most surprises:
 | `app_commands.Group` | `#[group(subcommands(..))]` ([Groups and subcommands](command-groups.md#groups-and-subcommands)) |
 | `@app_commands.context_menu()` | `#[command(user_menu = "..")]`, `#[command(message_menu = "..")]` ([Context menus](command-groups.md#context-menus)) |
 | `@app_commands.default_permissions(..)`, `@app_commands.guild_only()` | `default_permissions = ..`, `guild_only` |
+| `@commands.dynamic_cooldown(..)`, `checks.dynamic_cooldown(..)` | `cooldown = per_user(secs(30)).limit_by(function)` |
 | `@app_commands.checks.has_permissions(..)`, `checks.cooldown(..)` | `user_permissions = ..`, `cooldown = ..` |
 | `await bot.tree.sync()` | Automatic at start-up ([Command sync](command-sync.md)) |
 | `interaction.response.send_message(..)`, `response.defer()`, `followup.send(..)` | `ctx.reply(..)`, automatic defer (or `ctx.defer()`), `ctx.followup(..)` |

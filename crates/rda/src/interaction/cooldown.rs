@@ -9,6 +9,10 @@
 //! #[rda::command(cooldown = per_guild(mins(1)).uses(3))]  // 3 per minute
 //! ```
 //!
+//! The limit can depend on who uses the command
+//! ([`limit_by`](Cooldown::limit_by)), and the bot's owners can be left out
+//! ([`owners_exempt`](Cooldown::owners_exempt)).
+//!
 //! A use that comes too early fails with a user error of kind
 //! [`ErrorKind::Cooldown`](crate::error::ErrorKind::Cooldown) saying how
 //! long to wait. Checks run first, so a use a check rejects costs nothing.
@@ -40,12 +44,16 @@
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
+use std::panic::AssertUnwindSafe;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use rda_base::rt::{BoxFuture, MaybeSend};
 use rda_base::time::Mono;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_store::{Expect, Kv, StoreError};
+
+use super::ctx::Ctx;
 
 /// How long between sweeps of keys whose cooldown has run out.
 const SWEEP_EVERY: Duration = Duration::from_secs(30);
@@ -100,6 +108,57 @@ pub enum CooldownKey {
     Custom(u64),
 }
 
+/// The limit one use is held to, from the function given to
+/// [`Cooldown::limit_by`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CooldownLimit {
+    /// The cooldown's own period and uses.
+    #[default]
+    Usual,
+    /// No limit: the use is allowed and not counted.
+    Exempt,
+    /// Another limit than the cooldown's own.
+    Rate {
+        /// The uses allowed per period; zero counts as one.
+        uses: u32,
+        /// The period.
+        period: Duration,
+    },
+}
+
+impl CooldownLimit {
+    /// One use per `period`.
+    pub fn every(period: Duration) -> Self {
+        Self::Rate { uses: 1, period }
+    }
+}
+
+/// A period and the uses allowed in it.
+#[derive(Clone, Copy)]
+struct Rate {
+    period: Duration,
+    uses: NonZeroU32,
+}
+
+impl Rate {
+    /// How far one use moves the next arrival.
+    fn interval(self) -> Duration {
+        self.period / self.uses.get()
+    }
+
+    /// How far ahead of now the next arrival may be: the burst.
+    fn tolerance(self) -> Duration {
+        self.period.saturating_sub(self.interval())
+    }
+}
+
+/// What a use is held to, once it is known who makes it.
+#[derive(Clone, Copy)]
+pub(crate) struct Held(Rate);
+
+type Choose = dyn Fn(Ctx) -> BoxFuture<'static, crate::Result<CooldownLimit>> + Send + Sync;
+
 /// A limit of `uses` uses per `period` for each key. See the
 /// [module documentation](self).
 ///
@@ -124,6 +183,9 @@ pub struct Cooldown {
     uses: NonZeroU32,
     store: CooldownStore,
     name: Option<Box<str>>,
+    owners_exempt: bool,
+    /// Only called, never changed: a panic in it leaves nothing broken.
+    choose: Option<AssertUnwindSafe<Box<Choose>>>,
     /// Whether falling back to the local count was logged as a warning.
     warned: std::sync::atomic::AtomicBool,
     keys: Mutex<Keys>,
@@ -144,6 +206,8 @@ impl Cooldown {
             uses: NonZeroU32::MIN,
             store: CooldownStore::Local,
             name: None,
+            owners_exempt: false,
+            choose: None,
             warned: std::sync::atomic::AtomicBool::new(false),
             keys: Mutex::default(),
         }
@@ -209,6 +273,106 @@ impl Cooldown {
         self
     }
 
+    /// Lets the bot's owners (those `owners_only` commands allow) use it
+    /// without a limit; their uses are not counted.
+    ///
+    /// Like [`limit_by`](Self::limit_by), this holds where the user is
+    /// known: for the cooldown of a command and in
+    /// [`Ctx::check_cooldown`].
+    #[must_use]
+    pub fn owners_exempt(mut self) -> Self {
+        self.owners_exempt = true;
+        self
+    }
+
+    /// Asks `choose` for the limit of each use, for example a shorter one
+    /// for premium users. The scope stays the cooldown's own.
+    ///
+    /// The uses of a key stay counted when its limit changes, so a wait that
+    /// is already running is not cut short: a user who buys premium waits
+    /// the old one out, unless it is [reset](Ctx::reset_cooldown). In a scope
+    /// several users share, such as
+    /// [`per_guild`](Self::per_guild), each use counts by the limit of the
+    /// user who makes it.
+    ///
+    /// The function runs before every use, also one that is then rejected,
+    /// so keep it quick. When it fails, the use fails with its error and is
+    /// not counted. It applies to the cooldown of a command and to
+    /// [`Ctx::check_cooldown`], [`Ctx::check_cooldown_for`] and
+    /// [`Ctx::cooldown_left`]; the methods of `Cooldown` itself, such as
+    /// [`check`](Self::check), do not know the user and use the cooldown's
+    /// own limit. With [`owners_exempt`](Self::owners_exempt), it is not
+    /// asked about owners.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::cooldown::CooldownLimit;
+    /// use rda::prelude::*;
+    ///
+    /// const PREMIUM: RoleId = RoleId::new(1234).unwrap();
+    ///
+    /// /// Five seconds for premium members, the usual limit for the rest.
+    /// async fn premium_first(ctx: Ctx) -> Result<CooldownLimit> {
+    ///     let premium = ctx
+    ///         .member()
+    ///         .is_ok_and(|member| member.roles().contains(&PREMIUM));
+    ///     Ok(if premium {
+    ///         CooldownLimit::every(secs(5))
+    ///     } else {
+    ///         CooldownLimit::Usual
+    ///     })
+    /// }
+    ///
+    /// /// Draws a picture
+    /// #[command(cooldown = per_user(secs(30)).limit_by(premium_first).owners_exempt())]
+    /// async fn draw(ctx: Ctx) -> Result {
+    ///     ctx.reply("Done!").await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    #[must_use]
+    pub fn limit_by<F, Fut>(mut self, choose: F) -> Self
+    where
+        F: Fn(Ctx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = crate::Result<CooldownLimit>> + MaybeSend + 'static,
+    {
+        self.choose = Some(AssertUnwindSafe(Box::new(move |ctx| Box::pin(choose(ctx)))));
+        self
+    }
+
+    /// The limit a use by `ctx` is held to; `None` when it has none.
+    pub(crate) async fn held(&self, ctx: &Ctx) -> crate::Result<Option<Held>> {
+        if self.owners_exempt
+            && ctx
+                .states()
+                .get::<super::command::Owners>()
+                .is_ok_and(|owners| owners.contains(ctx.user_id()))
+        {
+            return Ok(None);
+        }
+        let limit = match &self.choose {
+            Some(choose) => choose(ctx.clone()).await?,
+            None => CooldownLimit::Usual,
+        };
+        Ok(match limit {
+            CooldownLimit::Usual => Some(self.usual()),
+            CooldownLimit::Exempt => None,
+            CooldownLimit::Rate { uses, period } => Some(Held(Rate {
+                period,
+                uses: NonZeroU32::new(uses).unwrap_or(NonZeroU32::MIN),
+            })),
+        })
+    }
+
+    /// The cooldown's own limit.
+    fn usual(&self) -> Held {
+        Held(Rate {
+            period: self.period,
+            uses: self.uses,
+        })
+    }
+
     /// Where uses are counted.
     pub fn cooldown_store(&self) -> CooldownStore {
         self.store
@@ -253,8 +417,17 @@ impl Cooldown {
     ///
     /// The time left when `key` has used up its allowance.
     pub fn check(&self, key: CooldownKey, now: Mono) -> Result<(), Duration> {
-        let interval = self.period / self.uses.get();
-        let tolerance = self.tolerance();
+        self.check_held(self.usual(), key, now)
+    }
+
+    /// [`check`](Self::check) with the limit `held`.
+    pub(crate) fn check_held(
+        &self,
+        Held(rate): Held,
+        key: CooldownKey,
+        now: Mono,
+    ) -> Result<(), Duration> {
+        let (interval, tolerance) = (rate.interval(), rate.tolerance());
         let mut keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
         if now.saturating_duration_since(keys.last_sweep) >= SWEEP_EVERY {
             // A key whose arrival time has passed has its whole allowance
@@ -291,9 +464,19 @@ impl Cooldown {
         name: &str,
         key: CooldownKey,
     ) -> Result<Result<(), Duration>, StoreError> {
+        self.check_shared_held(self.usual(), kv, name, key).await
+    }
+
+    /// [`check_shared`](Self::check_shared) with the limit `held`.
+    pub(crate) async fn check_shared_held(
+        &self,
+        Held(rate): Held,
+        kv: &dyn Kv,
+        name: &str,
+        key: CooldownKey,
+    ) -> Result<Result<(), Duration>, StoreError> {
         const ATTEMPTS: usize = 8;
-        let interval = self.period / self.uses.get();
-        let tolerance = self.tolerance();
+        let (interval, tolerance) = (rate.interval(), rate.tolerance());
         let entry_key = store_key(name, key);
         for _ in 0..ATTEMPTS {
             // The entry's expiry is the key's theoretical arrival time.
@@ -337,11 +520,16 @@ impl Cooldown {
     /// How long until `key` may be used again at `now`;
     /// [`Duration::ZERO`] when it may be used right away. Counts nothing.
     pub fn time_left(&self, key: CooldownKey, now: Mono) -> Duration {
+        self.time_left_held(self.usual(), key, now)
+    }
+
+    /// [`time_left`](Self::time_left) with the limit `held`.
+    pub(crate) fn time_left_held(&self, Held(rate): Held, key: CooldownKey, now: Mono) -> Duration {
         let keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
         let ahead = keys.arrivals.get(&key).map_or(Duration::ZERO, |arrival| {
             arrival.saturating_duration_since(now)
         });
-        ahead.saturating_sub(self.tolerance())
+        ahead.saturating_sub(rate.tolerance())
     }
 
     /// [`time_left`](Self::time_left) for uses counted in the store `kv`
@@ -356,6 +544,18 @@ impl Cooldown {
         name: &str,
         key: CooldownKey,
     ) -> Result<Duration, StoreError> {
+        self.time_left_shared_held(self.usual(), kv, name, key)
+            .await
+    }
+
+    /// [`time_left_shared`](Self::time_left_shared) with the limit `held`.
+    pub(crate) async fn time_left_shared_held(
+        &self,
+        Held(rate): Held,
+        kv: &dyn Kv,
+        name: &str,
+        key: CooldownKey,
+    ) -> Result<Duration, StoreError> {
         let Some(entry) = kv.get(&store_key(name, key)).await? else {
             return Ok(Duration::ZERO);
         };
@@ -364,12 +564,7 @@ impl Cooldown {
             .expires_at
             .and_then(|at| at.checked_duration_since(now))
             .unwrap_or_default();
-        Ok(ahead.saturating_sub(self.tolerance()))
-    }
-
-    /// How far ahead of now the next arrival may be: the burst.
-    fn tolerance(&self) -> Duration {
-        self.period.saturating_sub(self.period / self.uses.get())
+        Ok(ahead.saturating_sub(rate.tolerance()))
     }
 
     /// Forgets the uses of `key` counted in this process: it gets its
@@ -417,6 +612,8 @@ impl std::fmt::Debug for Cooldown {
             .field("uses", &self.uses)
             .field("store", &self.store)
             .field("name", &self.name)
+            .field("owners_exempt", &self.owners_exempt)
+            .field("limit_by", &self.choose.is_some())
             .finish_non_exhaustive()
     }
 }

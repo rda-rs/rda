@@ -261,6 +261,10 @@ MPL-2.0, which covers its own files only, not your bot.
 - Webhook events of games that use the Social SDK: `LobbyMessageCreate`,
   `GameDirectMessageCreate` and their update and delete events.
 - `InviteGuild::welcome_screen`.
+- Cooldowns can depend on who uses the command: `Cooldown::limit_by` takes a
+  function that picks the limit of each use (`CooldownLimit`), and
+  `Cooldown::owners_exempt` leaves the bot's owners out. Both work in the
+  `cooldown` key, also with `.shared()`.
 
 ### Changed
 
