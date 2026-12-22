@@ -244,11 +244,14 @@ impl Track {
     /// audio to the frame being made.
     fn again(&mut self, heard: bool) -> Result<bool, InputError> {
         // An input without audio would go round without an end.
-        if !heard && self.shared.at_start() || !self.shared.take_repeat() {
+        if !heard && self.shared.at_start() || self.shared.repeats() == 0 {
             return Ok(false);
         }
         match self.seek(Duration::ZERO) {
-            Ok(()) => Ok(true),
+            // Counted once the position is back at the start: the other way
+            // round, a queue could see the last playback at its end and blend
+            // over a playback too early.
+            Ok(()) => Ok(self.shared.take_repeat()),
             Err(SeekError::Failed(error)) => Err(error),
             Err(_) => Ok(false),
         }

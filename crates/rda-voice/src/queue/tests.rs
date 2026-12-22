@@ -319,18 +319,20 @@ async fn a_blend_follows_jumps_pauses_and_repeats() {
 async fn a_repeated_track_blends_only_at_its_last_end() {
     let (_setup, call, mut events) = joined().await;
     let queue = call.queue();
-    queue.set_crossfade(Duration::from_millis(200));
+    // Long, so that a slow machine still looks while the song goes out.
+    queue.set_crossfade(Duration::from_secs(2));
     queue.push(Song::new("a", || async {
-        Ok(input::Pcm::new(vec![0.1; 1_920 * 50]).into())
+        Ok(input::Pcm::new(vec![0.1; 1_920 * 200]).into())
     }));
     queue.push(song("b", LONG));
     assert_eq!(report(&mut events).await, "a");
     let first = queue.track().unwrap();
-    assert_eq!(first.duration(), Some(Duration::from_secs(1)));
+    assert_eq!(first.duration(), Some(Duration::from_secs(4)));
     first.repeat(1);
+    first.seek(Duration::from_millis(3_900)).await.unwrap();
     assert_eq!(report(&mut events).await, "b");
     assert_eq!(first.repeats_left(), 0);
-    assert!(first.position() >= Duration::from_millis(780));
+    assert!(first.position() >= Duration::from_millis(1_980));
     assert_eq!(first.end(), None, "the last playback blends");
 }
 
