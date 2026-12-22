@@ -185,6 +185,8 @@ pub struct Session {
     phase: Phase,
     resumable: Option<Resumable>,
     seq: Sequence,
+    /// How the last dispatch's sequence number followed the one before.
+    seq_check: SeqCheck,
     heartbeat: Option<Heartbeat>,
     outbound: Option<Outbound>,
     /// When the current phase times out.
@@ -199,6 +201,7 @@ impl Session {
             phase: Phase::Disconnected,
             resumable: None,
             seq: Sequence::default(),
+            seq_check: SeqCheck::Next,
             heartbeat: None,
             outbound: None,
             deadline: None,
@@ -244,6 +247,11 @@ impl Session {
         });
         self.seq.reset();
         let _ = self.seq.observe(seq);
+    }
+
+    /// How the sequence number of the last dispatch followed the one before.
+    pub(crate) fn seq_check(&self) -> SeqCheck {
+        self.seq_check
     }
 
     /// The heartbeat round trip, once measured on this connection.
@@ -415,9 +423,10 @@ impl Session {
     }
 
     fn on_dispatch(&mut self, raw: &[u8], envelope: &Envelope) -> Step {
-        if let Some(seq) = envelope.seq
-            && self.seq.observe(seq) == SeqCheck::Duplicate
-        {
+        self.seq_check = envelope
+            .seq
+            .map_or(SeqCheck::Next, |seq| self.seq.observe(seq));
+        if self.seq_check == SeqCheck::Duplicate {
             return Step::None;
         }
         match envelope.event_name(raw) {

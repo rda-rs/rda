@@ -189,6 +189,7 @@ struct Index<T> {
 struct Inner<T> {
     index: Mutex<Index<T>>,
     next_id: AtomicU64,
+    rejected: AtomicU64,
     total_cap: usize,
     user_cap: usize,
     clock: Arc<dyn Clock>,
@@ -234,6 +235,7 @@ impl<T: Send + 'static> Registry<T> {
                     shut_down: false,
                 }),
                 next_id: AtomicU64::new(1),
+                rejected: AtomicU64::new(0),
                 total_cap: total,
                 user_cap: per_user,
                 clock,
@@ -250,6 +252,16 @@ impl<T: Send + 'static> Registry<T> {
     /// How many waiters are registered.
     pub fn len(&self) -> usize {
         lock(&self.inner.index).waiters.len()
+    }
+
+    /// How many waiters were refused at a cap so far.
+    pub fn rejected(&self) -> u64 {
+        self.inner.rejected.load(Ordering::Relaxed)
+    }
+
+    fn reject(&self) -> CapacityExceeded {
+        self.inner.rejected.fetch_add(1, Ordering::Relaxed);
+        CapacityExceeded
     }
 
     /// Whether no waiter is registered; feeders can skip work then.
@@ -279,7 +291,7 @@ impl<T: Send + 'static> Registry<T> {
         {
             let mut index = lock(&self.inner.index);
             if index.waiters.len() >= self.inner.total_cap {
-                return Err(CapacityExceeded);
+                return Err(self.reject());
             }
             if index.shut_down {
                 // Not indexed: the sender drops with `waiter` right away, so
@@ -296,7 +308,7 @@ impl<T: Send + 'static> Registry<T> {
             if let Some(user) = waiter.user {
                 let count = index.per_user.entry(user).or_default();
                 if *count >= self.inner.user_cap {
-                    return Err(CapacityExceeded);
+                    return Err(self.reject());
                 }
                 *count += 1;
             }

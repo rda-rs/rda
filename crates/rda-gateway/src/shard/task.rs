@@ -43,6 +43,7 @@ use super::session::{Phase, Session, SessionConfig, Step};
 use crate::persist::{ParkedSession, SessionPark, StoredSession};
 use crate::pipeline::budget::{self, Charge, ShardBudget};
 use crate::pipeline::watermark::{DEFAULT_RING_SLOTS, SeqToken, Watermark};
+use crate::shard::heartbeat::SeqCheck;
 
 /// The longest a shard stays offline waiting for the budget to drain after
 /// a backpressure close; it resumes then even if the budget is still high.
@@ -509,12 +510,26 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
             // Stay offline until the consumer caught up (low watermark), for
             // at most a minute; Discord replays the missed events on resume.
             let give_up_at = shard.clock.mono().saturating_add(MAX_BACKPRESSURE_OFFLINE);
+            // Many small events fill the channel long before the byte budget:
+            // it has caught up once half of the channel is free too.
+            let (events, budget) = (shard.events.clone(), shard.budget.clone());
+            let caught_up = async {
+                budget.drained().await;
+                events
+                    .reserve_many((events.max_capacity() / 2).max(1))
+                    .await
+                    .map(drop)
+            };
+            tokio::pin!(caught_up);
             loop {
                 tokio::select! {
                     biased;
                     () = cancel.cancelled() => return ShardExit::Cancelled,
                     request = control::requested(&mut shard.control) => shard.on_request_offline(request),
-                    () = shard.budget.drained() => break,
+                    room = &mut caught_up => match room {
+                        Ok(()) => break,
+                        Err(_) => return ShardExit::EventsClosed,
+                    },
                     () = shard.clock.sleep_until(give_up_at) => break,
                 }
             }
@@ -636,6 +651,10 @@ impl ShardMetrics {
             self.sink
                 .increment(metrics::GATEWAY_ZOMBIE_TOTAL, &[&self.shard]);
         }
+        if failure == Failure::Backpressure {
+            self.sink
+                .increment(metrics::GATEWAY_BACKPRESSURE_RESUMES_TOTAL, &[&self.shard]);
+        }
         let Some(kind) = reconnect_kind(failure, action) else {
             return;
         };
@@ -656,6 +675,8 @@ impl ShardMetrics {
             metrics::GATEWAY_OVERSIZED_TOTAL,
             &[kind.map_or("unknown", EventKind::name)],
         );
+        self.sink
+            .increment(metrics::EVENTS_DROPPED_TOTAL, &["oversized"]);
     }
 
     /// A frame arrived: counts a dispatch by its event name, and records
@@ -663,6 +684,15 @@ impl ShardMetrics {
     fn frame(&self, op: u8, event: Option<&[u8]>, session: &Session) {
         match op {
             0 => {
+                match session.seq_check() {
+                    SeqCheck::Gap { .. } => self
+                        .sink
+                        .increment(metrics::GATEWAY_SEQ_GAPS_TOTAL, &[&self.shard]),
+                    SeqCheck::Duplicate => self
+                        .sink
+                        .increment(metrics::GATEWAY_SEQ_DUPLICATES_TOTAL, &[&self.shard]),
+                    SeqCheck::Next => {}
+                }
                 // Only names RDA knows: the label stays bounded whatever
                 // arrives. Unknown events are counted by the pipeline.
                 if let Some(kind) = event
@@ -944,12 +974,26 @@ impl Shard {
             match step {
                 Step::None | Step::Dispatch => {}
                 Step::Identify => {
-                    identify = Some(Box::pin(acquire_identify(
+                    let clock = Arc::clone(&self.clock);
+                    let sink = self.metrics.as_ref().map(|m| Arc::clone(&m.sink));
+                    let turn = acquire_identify(
                         Arc::clone(&self.identify),
                         self.starts.clone(),
                         Arc::clone(&self.clock),
                         self.number,
-                    )));
+                    );
+                    identify = Some(Box::pin(async move {
+                        let since = clock.mono();
+                        let result = turn.await;
+                        if let (Ok(()), Some(sink)) = (&result, sink) {
+                            sink.observe_duration(
+                                metrics::GATEWAY_IDENTIFY_QUEUE_WAIT_SECONDS,
+                                &[],
+                                clock.mono().saturating_duration_since(since),
+                            );
+                        }
+                        result
+                    }));
                 }
                 Step::Send(payload) => {
                     if !send(&*self.clock, &mut socket, Message::text(payload)).await {
@@ -1152,6 +1196,11 @@ impl Shard {
                     return self.after_dropped();
                 }
                 Some(Err(_)) => {
+                    if let Some(metrics) = &self.metrics {
+                        metrics
+                            .sink
+                            .increment(metrics::GATEWAY_DECOMPRESS_ERRORS_TOTAL, &[&metrics.shard]);
+                    }
                     return Ok(Step::Reconnect {
                         code: 4000,
                         failure: Failure::Decompress,
@@ -1195,6 +1244,11 @@ impl Shard {
                     Ok(permit) => Room::Interaction(Some(permit)),
                     Err(_) => {
                         interactions.count_shed();
+                        if let Some(metrics) = &self.metrics {
+                            metrics
+                                .sink
+                                .increment(metrics::EVENTS_DROPPED_TOTAL, &["interactions_full"]);
+                        }
                         Room::Interaction(None)
                     }
                 }

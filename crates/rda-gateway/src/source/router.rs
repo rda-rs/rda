@@ -162,7 +162,17 @@ pub async fn run(
                         delivery.leave_unfinished();
                         break;
                     }
-                    router.route(delivery, &*clock).await;
+                    // A destination may keep the event waiting for long;
+                    // the source goes on meanwhile, for example to tell its
+                    // broker that it is alive.
+                    let mut routed = std::pin::pin!(router.route(delivery, &*clock));
+                    loop {
+                        tokio::select! {
+                            biased;
+                            ended = &mut running, if result.is_none() => result = Some(ended),
+                            () = &mut routed => break,
+                        }
+                    }
                 }
                 // The source returned and everything it sent was routed.
                 None => break,
@@ -302,6 +312,58 @@ mod tests {
         assert_eq!(*started.lock().unwrap(), [0, 2]);
         drop(interaction);
         assert_eq!(acked.load(Ordering::Relaxed), 4, "every token was dropped");
+        cancel.cancel();
+        running.await.unwrap().unwrap();
+    }
+
+    /// Delivers two events, waits a moment and then says that it runs.
+    struct Alive(tokio::sync::oneshot::Sender<()>);
+
+    impl EventSource for Alive {
+        fn run(
+            self: Box<Self>,
+            deliveries: Deliveries,
+            cancel: Cancellation,
+        ) -> BoxFuture<'static, Result<(), SourceError>> {
+            Box::pin(async move {
+                for seq in 1..=2 {
+                    let raw = Bytes::from(format!(r#"{{"op":0,"s":{seq},"t":"X","d":{{}}}}"#));
+                    let envelope =
+                        EventEnvelope::new(0, "s", 1, seq, 0, "X", raw, Wall::UNIX_EPOCH);
+                    let token = SeqToken::external(1, seq, || {});
+                    if let Err(delivery) = deliveries.send(Delivery::new(envelope, token)).await {
+                        delivery.leave_unfinished();
+                    }
+                }
+                RealClock::new()
+                    .sleep(std::time::Duration::from_millis(50))
+                    .await;
+                let _ = self.0.send(());
+                cancel.cancelled().await;
+                Ok(())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn the_source_goes_on_while_an_event_waits_for_its_shard() {
+        // The shard takes one event and never reads it, so the second waits.
+        let (sender, mut received) = mpsc::channel::<ShardEvent>(1);
+        let router = Router::new(Box::new(move |_| sender.clone()));
+        let (alive, says) = tokio::sync::oneshot::channel();
+        let cancel = Cancellation::new();
+        let running = tokio::spawn(run(
+            Box::new(Alive(alive)),
+            router,
+            Arc::new(RealClock::new()),
+            cancel.clone(),
+        ));
+        tokio::time::timeout(std::time::Duration::from_secs(10), says)
+            .await
+            .expect("the source stood still")
+            .unwrap();
+        assert!(received.recv().await.is_some());
+        assert!(received.recv().await.is_some());
         cancel.cancel();
         running.await.unwrap().unwrap();
     }

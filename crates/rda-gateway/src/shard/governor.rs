@@ -242,16 +242,16 @@ impl Governor {
             };
         }
 
-        // A connection that could not be established while a session
-        // exists spends nothing scarce: the retry is a RESUME, which uses no
-        // session start, and Discord keeps the session. Escalating would
-        // throw the session away (losing its events and making every shard
-        // identify at once when Discord is back) and, after a few
-        // attempts, stop the shard: a Discord outage longer than about
-        // half a minute would end the bot. Keep backing off instead.
-        if failure == Failure::Connect && has_session {
+        // A connection that could not be established spends nothing scarce:
+        // it never got to an IDENTIFY, which uses a session start.
+        // Escalating would throw a session away (losing its events and
+        // making every shard identify at once when Discord is back) and,
+        // after a few attempts, pause the shard: a bot started while the
+        // network is down would stay offline for half an hour after it is
+        // back. Keep backing off instead.
+        if failure == Failure::Connect {
             self.consecutive = self.consecutive.saturating_add(1);
-            return Plan::new(CloseAction::Resume, self.backoff(jitter));
+            return Plan::new(resume_or_identify, self.backoff(jitter));
         }
 
         self.recent
@@ -464,20 +464,14 @@ mod tests {
             assert!(plan.delay <= MAX_BACKOFF);
             now += plan.delay.as_secs().max(1);
         }
-        // Without a session the retry is an IDENTIFY, which spends a
-        // session start: that still escalates.
+        // The same for a bot that starts while the network is down: no
+        // session start is spent before a connection stands.
         let mut fresh = Governor::new();
-        let plans: Vec<_> = (0..5)
-            .map(|i| fresh.on_failure(Failure::Connect, false, at(i), 0.0))
-            .collect();
-        let last = plans.last().unwrap();
-        assert!(last.budget_exhausted);
-        assert_eq!(last.action, CloseAction::Identify);
-        assert!(
-            plans
-                .iter()
-                .all(|plan| !matches!(plan.action, CloseAction::Fatal(_)))
-        );
+        for i in 0..20 {
+            let plan = fresh.on_failure(Failure::Connect, false, at(i), 1.0);
+            assert_eq!(plan.action, CloseAction::Identify);
+            assert!(!plan.budget_exhausted && plan.delay <= MAX_BACKOFF);
+        }
     }
 
     #[test]

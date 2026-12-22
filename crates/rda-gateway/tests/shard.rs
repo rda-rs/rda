@@ -265,6 +265,55 @@ async fn a_full_budget_closes_and_resumes_after_the_consumer_caught_up() {
 }
 
 #[tokio::test]
+async fn a_full_event_channel_keeps_the_shard_offline_until_half_of_it_is_free() {
+    let registry = Arc::new(rda_base::metrics::Registry::new());
+    let mut harness = start_with(|options| options.metrics = Some(registry.clone())).await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive(&mut server).await;
+    let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
+    send(&mut server, Message::text(ready)).await;
+    // Repeated, and one that skips a number.
+    for seq in [1, 3] {
+        let event = format!(r#"{{"op":0,"s":{seq},"t":"X","d":{{}}}}"#);
+        send(&mut server, Message::text(event)).await;
+    }
+    // Small events: they fill the channel (16) far below the byte budget.
+    for seq in 4..=22 {
+        let event = format!(r#"{{"op":0,"s":{seq},"t":"X","d":{{}}}}"#);
+        send(&mut server, Message::text(event)).await;
+    }
+    // The shard closes with 4000.
+    while let Some(Ok(message)) = timeout(LIMIT, poll_fn(|cx| Pin::new(&mut server).poll_next(cx)))
+        .await
+        .unwrap()
+    {
+        if message.is_close() {
+            break;
+        }
+    }
+    drop(server);
+    let early = timeout(Duration::from_millis(300), accept(&harness.listener)).await;
+    assert!(early.is_err(), "it must not resume into a full channel");
+    for _ in 0..8 {
+        timeout(LIMIT, harness.events.recv()).await.unwrap();
+    }
+    use rda_base::metrics as names;
+    for name in [
+        names::GATEWAY_SEQ_GAPS_TOTAL,
+        names::GATEWAY_SEQ_DUPLICATES_TOTAL,
+        names::GATEWAY_BACKPRESSURE_RESUMES_TOTAL,
+    ] {
+        assert_eq!(registry.value(name, &["0"]), Some(1.0), "{name}");
+    }
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    let resume = receive_skipping_heartbeats(&mut server).await;
+    assert!(resume.contains(r#""op":6"#), "{resume}");
+    harness.cancel.cancel();
+}
+
+#[tokio::test]
 async fn interactions_bypass_the_event_channel_and_are_shed_when_their_channel_is_full() {
     let (interactions, mut interaction_frames) = interaction::channel(1);
     let shed = interactions.clone();

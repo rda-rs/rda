@@ -269,6 +269,22 @@ impl Stages {
         }
     }
 
+    /// Counts a channel the bot can now see, or no longer.
+    #[cfg(feature = "cache")]
+    fn count_visibility(&self, event: &rda_cache::CacheEvent) {
+        let direction = match event {
+            rda_cache::CacheEvent::ChannelRevealed { .. } => "revealed",
+            rda_cache::CacheEvent::ChannelHidden { .. } => "hidden",
+            _ => return,
+        };
+        if let Some(sink) = &self.metrics {
+            sink.increment(
+                rda_base::metrics::CHANNEL_VISIBILITY_CHANGES_TOTAL,
+                &[direction],
+            );
+        }
+    }
+
     /// Runs the queued cache commands of `shard`; returns how many ran.
     /// The events that announce what the commands changed (see
     /// `Stages::cache`, with the `cache` feature) are appended to `announce`.
@@ -355,7 +371,10 @@ impl Stages {
                 None => cache.apply(event),
             };
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(apply)) {
-                Ok(Some(replacement)) => return (Payload::Cache(replacement), old),
+                Ok(Some(replacement)) => {
+                    self.count_visibility(&replacement);
+                    return (Payload::Cache(replacement), old);
+                }
                 Ok(None) => return (payload, old),
                 Err(panic) => {
                     // The guild's data may be torn whatever happens next.
@@ -868,6 +887,9 @@ fn process(
         "an event made the pipeline panic twice and was quarantined"
     );
     stages.quarantine.push(record);
+    if let Some(sink) = &stages.metrics {
+        sink.increment(rda_base::metrics::EVENTS_QUARANTINED_TOTAL, &[]);
+    }
     (
         Payload::Lifecycle(Lifecycle::Quarantined(record)),
         Old::default(),
