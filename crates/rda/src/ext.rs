@@ -96,6 +96,7 @@ mod invites;
 mod member_edit;
 mod members;
 mod message_ref;
+mod message_search;
 mod onboarding;
 mod roles;
 mod scheduled_events;
@@ -119,6 +120,7 @@ pub use invites::{CreateInvite, DeleteInvite, FetchInvite, fetch_invite};
 pub use member_edit::{AddRoles, EditMember};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState, Reference};
+pub use message_search::{FoundMessages, SearchMessages};
 pub use onboarding::{
     EditOnboarding, EditWelcomeScreen, PromptDraft, PromptOptionDraft, WelcomeChannel,
 };
@@ -2644,6 +2646,49 @@ pub trait GuildIdExt {
     /// # Ok(()) }
     /// ```
     fn search_members(self, via: &impl AsHttp, query: impl Into<String>) -> SearchMembers;
+
+    /// Searches the guild's messages, newest first: set what to look for on
+    /// the returned [`SearchMessages`] (text, authors, channels, "has an
+    /// image"), then await it for up to 25 messages and the total count.
+    /// Needs the Read Message History permission.
+    ///
+    /// The first search in a server makes Discord build an index. The
+    /// search waits for it, up to 30 seconds
+    /// ([`index_wait`](SearchMessages::index_wait)), so
+    /// [defer](crate::interaction::ctx::Ctx::defer) a command before
+    /// searching.
+    ///
+    /// Without the Message Content intent enabled for the application,
+    /// Discord restricts what a search returns.
+    ///
+    /// Low-level equivalent: [`Api::guild_search`](rda_http::client::Api::guild_search).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::model::message::SearchHasOption;
+    /// use rda::prelude::*;
+    ///
+    /// ctx.defer().await?;
+    /// let found = ctx
+    ///     .guild_id()?
+    ///     .search_messages(&ctx)
+    ///     .content("release")
+    ///     .has([SearchHasOption::Link])
+    ///     .limit(5)
+    ///     .await?;
+    /// ctx.reply(format!("{} messages match", found.total)).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/message.mdx, "Search Guild Messages".
+    // The default body is there for the reason given at `create_sticker`.
+    fn search_messages(self, via: &impl AsHttp) -> SearchMessages
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        SearchMessages::new(via.as_http().clone(), self.into())
+    }
 
     /// Reads the guild's audit log, newest entry first, a page at a time
     /// as the returned [`AuditLog`] is read. Narrow it by

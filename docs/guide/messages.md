@@ -199,6 +199,30 @@ Discord's bulk delete skips messages older than two weeks. `purge` stops
 at the first message that old and returns how many it deleted;
 `bulk_delete` deletes such messages one request at a time.
 
+### Searching messages
+
+`search_messages` finds messages in a whole server, by text, author,
+channel or content type:
+
+```rust
+# let ctx: Ctx = any();
+use rda::model::message::SearchHasOption;
+
+ctx.defer().await?; // the first search in a server can take a while
+let found = ctx
+    .guild_id()?
+    .search_messages(&ctx)
+    .content("release")
+    .has([SearchHasOption::Link])
+    .limit(5)
+    .await?;
+ctx.reply(format!("{} messages match", found.total)).await?;
+```
+
+It returns up to 25 messages at a time; `.offset(25)` reads the next page.
+The bot needs Read Message History, and the Message Content intent to
+search text.
+
 ## Embeds
 
 An `Embed` is the box with a colored stripe, a title, fields, a footer

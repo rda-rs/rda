@@ -321,6 +321,26 @@ impl HttpError {
             _ => None,
         }
     }
+
+    /// Discord's answer to
+    /// [`Api::guild_search`](crate::client::Api::guild_search) when the
+    /// guild's search index is not built yet: when to try again. `None`
+    /// for every other error.
+    ///
+    /// Discord sends it with a success status (202) in place of the
+    /// results, so it arrives as [`HttpError::Json`]. The `rda` crate's
+    /// `GuildIdExt::search_messages` waits and tries again by itself.
+    // discord: developers/resources/message.mdx, "Search Guild Messages"
+    // (202 with code 110000 and `retry_after`)
+    pub fn search_index_not_ready(&self) -> Option<rda_model::message::SearchIndexNotReady> {
+        use rda_model::json::FromJson as _;
+        let Self::Json { body, .. } = self else {
+            return None;
+        };
+        rda_model::message::SearchIndexNotReady::from_json(&mut body.to_vec())
+            .ok()
+            .filter(|answer| answer.code == 110_000)
+    }
 }
 
 /// Shows a response body as its length only, for [`HttpError`]'s `Debug`.

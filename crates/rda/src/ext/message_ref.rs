@@ -204,6 +204,19 @@ impl AsMessage for Message {
     }
 }
 
+impl AsMessage for rda_model::message::SearchMessage {
+    fn message_ref(&self) -> MessageRef {
+        MessageRef {
+            channel_id: self.channel_id,
+            id: self.id,
+            guild_id: None,
+            author_id: Some(self.author.id),
+            flags: Some(self.flags),
+            poll: PollState::of(self.poll.as_ref()),
+        }
+    }
+}
+
 impl AsMessage for rda_model::gateway::MessageCreate {
     fn message_ref(&self) -> MessageRef {
         MessageRef {
