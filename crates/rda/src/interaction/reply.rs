@@ -654,7 +654,7 @@ impl ReplyHandle {
     ///
     /// The wait is kept in memory. A bot that shuts down deletes the message
     /// right away, and one that crashes leaves it; for hours or days, use a
-    /// [job](crate::jobs). Discord lets the bot delete an ephemeral answer
+    /// durable job (`rda::jobs`). Discord lets the bot delete an ephemeral answer
     /// only within 15 minutes of the command. A failed deletion is logged,
     /// since the message is often gone already.
     ///

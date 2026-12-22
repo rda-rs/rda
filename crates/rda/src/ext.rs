@@ -1810,7 +1810,7 @@ pub trait MessageExt {
     ///
     /// The wait is kept in memory. A bot that shuts down deletes the message
     /// right away, and one that crashes leaves it; for hours or days, use a
-    /// [job](crate::jobs). A failed deletion is logged, since the message is
+    /// durable job (`rda::jobs`). A failed deletion is logged, since the message is
     /// often gone already.
     ///
     /// For the answer to a command, set
