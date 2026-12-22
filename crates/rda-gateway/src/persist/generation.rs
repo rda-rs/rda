@@ -35,7 +35,7 @@ use rda_store::generation::{GenerationRecord, GenerationStore};
 use rda_store::identify::IDENTIFY_INTERVAL;
 use tokio::sync::Notify;
 
-use crate::shard::overlap::{FrameFilter, Overlap};
+use crate::shard::overlap::{FrameFilter, Overlap, OverlapGeneration};
 use crate::shard::peek::peek;
 
 /// How often a [`GenerationWatch`] reads the record: once a second.
@@ -361,7 +361,7 @@ pub fn steps(last: Option<&GenerationRecord>, now: &GenerationRecord) -> Vec<Gen
 /// process, with the overlap open from the start).
 #[derive(Debug)]
 pub struct ReadyWatch {
-    overlap: Overlap,
+    overlap: OverlapGeneration,
     total: usize,
     ready: Mutex<HashSet<u32>>,
     notify: Notify,
@@ -381,7 +381,7 @@ impl ReadyWatch {
 
     fn with_hold(overlap: Overlap, shards: u32, held: Option<AtomicBool>) -> Self {
         Self {
-            overlap,
+            overlap: overlap.generation(),
             total: usize::try_from(shards).unwrap_or(usize::MAX),
             ready: Mutex::default(),
             notify: Notify::new(),
@@ -654,6 +654,7 @@ mod tests {
         let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(1)));
         let overlap = Overlap::new(clock, Duration::from_secs(30));
         overlap.open();
+        let old = overlap.generation();
         let watch = ReadyWatch::held(overlap, 2);
         assert!(watch.is_held());
         assert!(watch.admit(0, &frame("READY")));
@@ -670,7 +671,7 @@ mod tests {
         assert!(!watch.is_held());
         assert!(watch.admit(1, &frame("MESSAGE_CREATE")));
         assert!(
-            !watch.admit(0, &frame("MESSAGE_CREATE")),
+            !old.admit(0, &frame("MESSAGE_CREATE")),
             "the overlap drops the second copy once released"
         );
     }

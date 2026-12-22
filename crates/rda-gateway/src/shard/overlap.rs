@@ -15,10 +15,18 @@
 //! same payload to every session that receives it, while the sequence
 //! numbers (`s`) differ between sessions. `READY` and `RESUMED` describe a
 //! session and are always admitted.
+//!
+//! An event can also really happen twice with the same payload: a reaction
+//! that is added, removed and added again has no time or ID that differs.
+//! So each generation gets its own filter
+//! ([`Overlap::generation`]), and the second time a payload comes *from the
+//! same generation* it is another dispatch, matched with the second one of
+//! the other generation. The [`Overlap`] itself is a filter too, which
+//! cannot tell the generations apart and admits a payload once per window.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -43,6 +51,22 @@ pub trait FrameFilter: std::fmt::Debug + MaybeSend + MaybeSync + 'static {
     fn admit(&self, shard: u32, frame: &[u8]) -> bool;
 }
 
+/// The filter of one generation of shards sharing an [`Overlap`]; made with
+/// [`Overlap::generation`]. Give clones of it to all shards of the
+/// generation.
+#[derive(Clone, Debug)]
+pub struct OverlapGeneration {
+    overlap: Overlap,
+    /// Tells the generations of an overlap apart.
+    number: u64,
+}
+
+impl FrameFilter for OverlapGeneration {
+    fn admit(&self, _shard: u32, frame: &[u8]) -> bool {
+        self.overlap.admit_from(Some(self.number), frame)
+    }
+}
+
 /// A window of recently admitted dispatches, shared by two generations of
 /// shards; see the [module docs](self). Cheap to clone: clones share the
 /// window.
@@ -59,14 +83,28 @@ struct Inner {
     /// Whether cache positions are off; see [`Overlap::unordered`].
     unordered: Arc<AtomicBool>,
     seen: Mutex<Seen>,
+    /// The number of the next generation.
+    generations: AtomicU64,
 }
 
 #[derive(Default)]
 struct Seen {
-    /// When each remembered dispatch was admitted, by key.
-    keys: HashMap<u64, Mono>,
-    /// The keys in admission order, to forget them after the window.
+    /// The remembered dispatches, by key.
+    keys: HashMap<u64, Remembered>,
+    /// The keys in the order they were seen, to forget them after the
+    /// window.
     order: VecDeque<(Mono, u64)>,
+}
+
+/// A payload seen within the window.
+struct Remembered {
+    /// When it was last seen.
+    at: Mono,
+    /// How many dispatches with it were admitted.
+    admitted: u32,
+    /// How many each generation delivered; two generations at most in
+    /// practice.
+    delivered: Vec<(u64, u32)>,
 }
 
 impl Overlap {
@@ -82,7 +120,19 @@ impl Overlap {
                 open: AtomicBool::new(false),
                 unordered: Arc::new(AtomicBool::new(false)),
                 seen: Mutex::default(),
+                generations: AtomicU64::new(0),
             }),
+        }
+    }
+
+    /// The filter of a new generation of shards. Every generation that
+    /// shares the overlap needs its own, for all of its shards, so that an
+    /// event that happens twice is told from the other generation's copy of
+    /// the first one; see the [module docs](self).
+    pub fn generation(&self) -> OverlapGeneration {
+        OverlapGeneration {
+            overlap: self.clone(),
+            number: self.inner.generations.fetch_add(1, Ordering::Relaxed),
         }
     }
 
@@ -134,6 +184,14 @@ impl Overlap {
 
 impl FrameFilter for Overlap {
     fn admit(&self, _shard: u32, frame: &[u8]) -> bool {
+        self.admit_from(None, frame)
+    }
+}
+
+impl Overlap {
+    /// Whether `frame`, delivered by `generation` (`None` when that is not
+    /// known), is a dispatch that no other generation delivered yet.
+    fn admit_from(&self, generation: Option<u64>, frame: &[u8]) -> bool {
         if !self.inner.open.load(Ordering::Acquire) {
             return true;
         }
@@ -148,15 +206,34 @@ impl FrameFilter for Overlap {
                 break;
             }
             seen.order.pop_front();
-            if seen.keys.get(&old) == Some(&at) {
+            if seen.keys.get(&old).is_some_and(|entry| entry.at == at) {
                 seen.keys.remove(&old);
             }
         }
-        if seen.keys.contains_key(&key) {
+        seen.order.push_back((now, key));
+        let entry = seen.keys.entry(key).or_insert(Remembered {
+            at: now,
+            admitted: 0,
+            delivered: Vec::new(),
+        });
+        entry.at = now;
+        // The n-th time from this generation is the n-th from the other.
+        let time = match generation {
+            None => 1,
+            Some(generation) => {
+                let known = entry.delivered.iter().position(|(of, _)| *of == generation);
+                let place = known.unwrap_or_else(|| {
+                    entry.delivered.push((generation, 0));
+                    entry.delivered.len() - 1
+                });
+                entry.delivered[place].1 += 1;
+                entry.delivered[place].1
+            }
+        };
+        if time <= entry.admitted {
             return false;
         }
-        seen.keys.insert(key, now);
-        seen.order.push_back((now, key));
+        entry.admitted = time;
         true
     }
 }
@@ -232,6 +309,20 @@ mod tests {
         assert_eq!(overlap.remembered(), 0);
         assert!(!overlap.unordered().load(Ordering::Acquire));
         assert!(overlap.admit(2, &message(9)) && overlap.admit(2, &message(9)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_event_that_happens_twice_is_admitted_twice() {
+        let overlap = Overlap::new(Arc::new(clock()), Duration::from_secs(30));
+        let (old, new) = (overlap.generation(), overlap.generation());
+        overlap.open();
+        let add = |s| frame("MESSAGE_REACTION_ADD", s, r#"{"message_id":"1"}"#);
+        let remove = |s| frame("MESSAGE_REACTION_REMOVE", s, r#"{"message_id":"1"}"#);
+        assert!(old.admit(0, &add(1)) && !new.admit(2, &add(1)));
+        assert!(new.admit(2, &remove(2)) && !old.admit(0, &remove(2)));
+        // Added again: another dispatch, whichever copy comes first.
+        assert!(new.admit(2, &add(3)) && !old.admit(0, &add(3)));
+        assert!(old.admit(0, &add(4)) && !new.admit(2, &add(4)));
     }
 
     #[tokio::test(start_paused = true)]

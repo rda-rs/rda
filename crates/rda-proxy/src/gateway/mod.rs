@@ -335,7 +335,7 @@ async fn serve(
         .launch(
             number,
             &mut current.slots,
-            Arc::new(overlap.clone()),
+            Arc::new(overlap.generation()),
             None,
             &generation_cancel,
         )
