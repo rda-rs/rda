@@ -876,6 +876,26 @@ impl InteractionHandler {
         &self,
         request: InteractionRequest,
     ) -> impl Future<Output = InteractionResponse> + MaybeSend + 'static {
+        self.answer(request, self.endpoint.worker.clone())
+    }
+
+    /// Answers one request like [`handle`](Self::handle), with its handler
+    /// in `tracker`: a child of [`tracker`](Self::tracker) that can be
+    /// stopped without stopping the other requests' handlers.
+    #[cfg(all(feature = "worker-09", target_arch = "wasm32"))]
+    pub(crate) fn handle_in(
+        &self,
+        request: InteractionRequest,
+        tracker: TaskTracker,
+    ) -> impl Future<Output = InteractionResponse> + MaybeSend + 'static {
+        self.answer(request, self.endpoint.worker.in_tracker(tracker))
+    }
+
+    fn answer(
+        &self,
+        request: InteractionRequest,
+        worker: InteractionWorker,
+    ) -> impl Future<Output = InteractionResponse> + MaybeSend + 'static {
         let response = if !request.method.eq_ignore_ascii_case("POST") {
             Err(Response::text("405 Method Not Allowed", "use POST"))
         } else if request.body.len() > MAX_BODY {
@@ -884,11 +904,12 @@ impl InteractionHandler {
                 "the body is too large",
             ))
         } else {
-            Ok(self.endpoint.receive(Request {
+            let request = Request {
                 headers: request.headers,
                 body: request.body,
                 received_at: request.received_at,
-            }))
+            };
+            Ok(self.endpoint.receive(request, worker))
         };
         async move {
             let response = match response {
@@ -1032,7 +1053,8 @@ impl Interactions {
             .first_time(id, now)
     }
 
-    fn receive(&self, request: Request) -> BoxFuture<'static, Response> {
+    /// Answers `request`; an interaction's handler runs in `worker`.
+    fn receive(&self, request: Request, worker: InteractionWorker) -> BoxFuture<'static, Response> {
         let ready =
             |response| -> BoxFuture<'static, Response> { Box::pin(std::future::ready(response)) };
         let signature = request.header(SIGNATURE_HEADER).unwrap_or_default();
@@ -1069,7 +1091,6 @@ impl Interactions {
         let autocomplete = core
             .as_ref()
             .is_some_and(|core| core.kind == InteractionType::ApplicationCommandAutocomplete);
-        let worker = self.worker.clone();
         let clock = Arc::clone(&self.clock);
         let received_at = request.received_at;
         let (Some(store), Some(id)) = (&self.replay_store, core.map(|core| core.id)) else {
@@ -1181,7 +1202,7 @@ async fn initial_response(
 #[cfg(not(target_arch = "wasm32"))]
 impl Endpoint for Interactions {
     fn handle(&self, request: Request) -> BoxFuture<'static, Response> {
-        self.receive(request)
+        self.receive(request, self.worker.clone())
     }
 }
 

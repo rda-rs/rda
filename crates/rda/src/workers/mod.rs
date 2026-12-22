@@ -318,9 +318,12 @@ pub async fn serve(
     for (name, value) in request.headers().entries() {
         interaction = interaction.header(&name, value);
     }
-    let response = handler.handle(interaction).await;
-    if handler.running() > 0 {
-        context.wait_until(finish(handler.clone()));
+    // Of its own: a handler kept between requests must not lose the other
+    // requests' work, or stay cancelled, because this one ran too long.
+    let tracker = handler.tracker().child();
+    let response = handler.handle_in(interaction, tracker.clone()).await;
+    if !tracker.is_empty() {
+        context.wait_until(finish(handler.clock(), tracker));
     }
     into_worker_response(response)
 }
@@ -370,17 +373,11 @@ fn refuse(status: u16, text: &str) -> worker::Result<worker::Response> {
     )
 }
 
-/// Waits for the handler's background work, then cancels what is left
-/// after [`BACKGROUND_LIMIT`].
-async fn finish(handler: InteractionHandler) {
-    let clock: Arc<dyn Clock> = handler.clock();
-    let idle = handler.tracker().wait();
-    if let Either::Right(()) = first(idle, clock.sleep(BACKGROUND_LIMIT)).await
-        && handler
-            .tracker()
-            .shutdown(&*clock, STOP_ALLOWANCE)
-            .await
-            .is_err()
+/// Waits for a request's background work in `tracker`, then cancels what
+/// is left after [`BACKGROUND_LIMIT`].
+async fn finish(clock: Arc<dyn Clock>, tracker: rda_rt::wasm::TaskTracker) {
+    if let Either::Right(()) = first(tracker.wait(), clock.sleep(BACKGROUND_LIMIT)).await
+        && tracker.shutdown(&*clock, STOP_ALLOWANCE).await.is_err()
     {
         tracing::warn!(
             "interaction handlers were still running {BACKGROUND_LIMIT:?} after the response; \

@@ -233,16 +233,41 @@ struct Count {
 /// [`wait`](Self::wait) waits for them without cancelling anything.
 ///
 /// Cloning gives another handle to the same tracker.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct TaskTracker {
-    count: Arc<Mutex<Count>>,
+    /// The counts its tasks are part of: its own first, then those of the
+    /// trackers it is a [`child`](Self::child) of.
+    counts: Vec<Arc<Mutex<Count>>>,
     root: Cancellation,
+}
+
+impl Default for TaskTracker {
+    fn default() -> Self {
+        Self {
+            counts: vec![Arc::default()],
+            root: Cancellation::new(),
+        }
+    }
 }
 
 impl TaskTracker {
     /// An empty tracker with a fresh cancellation tree.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A tracker for a part of this one's tasks, such as those of one
+    /// request: its tasks count in both, and shutting this one down stops
+    /// them too, but [`shutdown`](Self::shutdown) and [`wait`](Self::wait)
+    /// of the child concern only its own.
+    #[must_use]
+    pub fn child(&self) -> Self {
+        let mut counts = vec![Arc::default()];
+        counts.extend(self.counts.iter().cloned());
+        Self {
+            counts,
+            root: self.root.child(),
+        }
     }
 
     /// The root of this tracker's cancellation tree. Give tasks a
@@ -277,16 +302,18 @@ impl TaskTracker {
     /// Wraps `future` so it counts as running from now until it completes
     /// or is dropped.
     pub(crate) fn track<F: Future>(&self, future: F) -> Tracked<F> {
-        lock(&self.count).running += 1;
+        for count in &self.counts {
+            lock(count).running += 1;
+        }
         Tracked {
             future,
-            _guard: Running(Arc::clone(&self.count)),
+            _guard: Running(self.counts.clone()),
         }
     }
 
     /// How many tracked tasks are still running.
     pub fn len(&self) -> usize {
-        lock(&self.count).running
+        lock(&self.counts[0]).running
     }
 
     /// Whether no tracked task is running.
@@ -300,7 +327,7 @@ impl TaskTracker {
     /// continues after a response can finish.
     pub fn wait(&self) -> impl Future<Output = ()> + use<> {
         Idle {
-            count: Arc::clone(&self.count),
+            count: Arc::clone(&self.counts[0]),
             key: None,
         }
     }
@@ -347,20 +374,22 @@ impl fmt::Debug for TaskTracker {
 }
 
 /// Counts one task as running while it lives.
-struct Running(Arc<Mutex<Count>>);
+struct Running(Vec<Arc<Mutex<Count>>>);
 
 impl Drop for Running {
     fn drop(&mut self) {
-        let wakers = {
-            let mut count = lock(&self.0);
-            count.running -= 1;
-            if count.running == 0 {
-                count.idle.take()
-            } else {
-                Vec::new()
-            }
-        };
-        wakers.into_iter().for_each(Waker::wake);
+        for count in &self.0 {
+            let wakers = {
+                let mut count = lock(count);
+                count.running -= 1;
+                if count.running == 0 {
+                    count.idle.take()
+                } else {
+                    Vec::new()
+                }
+            };
+            wakers.into_iter().for_each(Waker::wake);
+        }
     }
 }
 
@@ -463,6 +492,26 @@ mod tests {
             drop(root.child());
         }
         assert!(lock(&root.0.state).children.len() <= 32);
+    }
+
+    #[test]
+    fn a_child_tracker_stops_alone_and_counts_in_its_parent() {
+        let parent = TaskTracker::new();
+        let (child, other) = (parent.child(), parent.child());
+        let task = child.track(std::future::pending::<()>());
+        assert_eq!((parent.len(), child.len(), other.len()), (1, 1, 0));
+        child.cancellation().cancel();
+        assert!(!parent.cancellation().is_cancelled());
+        assert!(!other.cancellation().is_cancelled());
+        assert!(!parent.child().cancellation().is_cancelled());
+        let woken = Arc::new(AtomicBool::new(false));
+        let mut idle = Box::pin(parent.wait());
+        assert!(poll_once(&mut idle, &woken).is_pending());
+        drop(task);
+        assert!(woken.load(Ordering::SeqCst));
+        assert!(parent.is_empty() && child.is_empty());
+        parent.cancellation().cancel();
+        assert!(other.cancellation().is_cancelled());
     }
 
     #[tokio::test]

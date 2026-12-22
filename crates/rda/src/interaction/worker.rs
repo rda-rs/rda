@@ -664,6 +664,8 @@ pub struct WorkerStats {
 #[derive(Clone)]
 pub struct InteractionWorker {
     inner: Arc<Inner>,
+    /// Where the handlers run.
+    tracker: TaskTracker,
 }
 
 struct Inner {
@@ -676,7 +678,6 @@ struct Inner {
     /// translated like the router's answers.
     states: States,
     clock: Arc<dyn Clock>,
-    tracker: TaskTracker,
     permits: Arc<Semaphore>,
     config: WorkerConfig,
     handled: AtomicU64,
@@ -744,7 +745,6 @@ impl InteractionWorker {
                 states,
                 handler: Arc::new(handler),
                 clock,
-                tracker,
                 permits: Arc::new(Semaphore::new(config.max_concurrent.get())),
                 config,
                 handled: AtomicU64::new(0),
@@ -755,6 +755,17 @@ impl InteractionWorker {
                 timeouts: AtomicU64::new(0),
                 parse_partial: AtomicU64::new(0),
             }),
+            tracker,
+        }
+    }
+
+    /// The same worker with the handlers it starts, and their background
+    /// work, in `tracker`.
+    #[cfg(all(feature = "worker-09", target_arch = "wasm32"))]
+    pub(crate) fn in_tracker(&self, tracker: TaskTracker) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            tracker,
         }
     }
 
@@ -890,7 +901,7 @@ impl InteractionWorker {
             inner.http.clone(),
             target,
             Arc::clone(&inner.clock),
-            inner.tracker.clone(),
+            self.tracker.clone(),
         );
         #[cfg(feature = "broker")]
         if let Some(claim) = inner.claim.get() {
@@ -995,8 +1006,8 @@ impl InteractionWorker {
         };
         inner.handled.fetch_add(1, Ordering::Relaxed);
         let task = Arc::clone(inner);
-        let cancel = inner.tracker.cancellation().clone();
-        drop(inner.tracker.spawn(async move {
+        let cancel = self.tracker.cancellation().clone();
+        drop(self.tracker.spawn(async move {
             let inner = task;
             let responder = interaction.responder.clone();
             let translator =
