@@ -83,7 +83,7 @@
     "micro_gateway::gateway::decompress::zstd_guild_m": 666889,
     "micro_gateway::gateway::decompress::zstd_message_3k": 86248,
     "micro_gateway::gateway::interaction_read::command": 19064,
-    "micro_gateway::gateway::parse::components_v2_message": 225649,
+    "micro_gateway::gateway::parse::components_v2_message": 237173,
     "micro_gateway::gateway::parse::guild_create_l": 31896215,
     "micro_gateway::gateway::parse::guild_create_m": 7736118,
     "micro_gateway::gateway::parse::guild_create_s": 841872,
