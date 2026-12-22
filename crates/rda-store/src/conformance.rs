@@ -243,6 +243,13 @@ where
     advance(secs(60)).await;
     let entry = ok(store.get(key).await, "get").expect("an entry without ttl must not expire");
     assert_eq!((entry.value, entry.expires_at), (b"v".to_vec(), None));
+
+    // The longest TTL works like any other.
+    let written = store.put(key, b"w".to_vec(), Some(Duration::MAX), Expect::Any);
+    ok(written.await, "put with the longest ttl");
+    advance(secs(60)).await;
+    let entry = ok(store.get(key).await, "get").expect("the longest ttl must not expire yet");
+    assert!(entry.expires_at.is_some());
 }
 
 /// Tests the [`LeaseStore`] contract: exclusive ownership, fence monotonicity,
@@ -328,6 +335,16 @@ where
         1,
         "exactly one racing acquire must win: {winners:?}"
     );
+
+    // The longest TTL works like any other.
+    let key = "conformance:lease-forever";
+    let lease =
+        ok(store.acquire(key, "a", Duration::MAX).await, "acquire").expect("a free lease is taken");
+    let lease = ok(store.renew(&lease, Duration::MAX).await, "renew");
+    advance(secs(60)).await;
+    let other = store.acquire(key, "b", secs(1));
+    assert!(ok(other.await, "acquire").is_none(), "still held");
+    ok(store.release(&lease).await, "release");
 }
 
 /// Tests the [`QueueStore`] contract: ordering, delays, claims and their

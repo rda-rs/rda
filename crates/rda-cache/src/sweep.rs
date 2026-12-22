@@ -1,6 +1,7 @@
 //! Sweepers: maintenance that removes what no event will ever remove, and
 //! cache statistics.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -266,7 +267,7 @@ impl Sweeper {
             return before - invites.len();
         }
         let qualified: Vec<u64> = {
-            let current = self.candidates(owner, cache, now);
+            let current: HashSet<u64> = self.candidates(owner, cache, now).into_iter().collect();
             ids.iter()
                 .copied()
                 .filter(|id| current.contains(id))

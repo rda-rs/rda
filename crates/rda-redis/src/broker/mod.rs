@@ -96,9 +96,10 @@
 //!
 //! # Limits
 //!
-//! A worker reads all its partitions with one `XREADGROUP`, so the
-//! streams must live on one server: Redis Cluster is not supported by the
-//! broker yet. Streams need Redis 7.0 or later (or Valkey).
+//! On one server a worker reads all its partitions with one blocking
+//! `XREADGROUP`. On a Redis Cluster the partitions lie on several nodes, so
+//! a worker asks for each one by itself and an event may arrive a little
+//! later. Streams need Redis 7.0 or later (or Valkey).
 
 pub mod claims;
 mod command;

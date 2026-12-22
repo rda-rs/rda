@@ -4,7 +4,7 @@
 //! [`Proxy::handle`] works on plain `http` types, so it is tested without
 //! a socket; the server only reads bodies and writes responses.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
@@ -68,6 +68,11 @@ struct Bot {
 /// call, so the count of the other processes is at most this old.
 pub(crate) const SHARED_REFRESH: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// The window Discord counts invalid requests in.
+// discord: developers/topics/rate-limits.mdx, "Invalid Request Limit":
+// 10,000 per 10 minutes.
+const INVALID_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 /// The proxy's shared state.
 pub(crate) struct Proxy {
     bots: Vec<Bot>,
@@ -83,7 +88,9 @@ pub(crate) struct Proxy {
     banned_until: Mutex<Option<Mono>>,
     /// The count across processes, when a shared counter is configured.
     shared: Option<Arc<dyn SharedCounters>>,
-    shared_total: AtomicU32,
+    /// The last total the shared counter told, and when. A store that is
+    /// away for long must not keep the brake on (or off) for ever.
+    shared_total: Mutex<Option<(u32, Mono)>>,
     /// Requests per second per bot, also across a cluster.
     global_limit: u32,
     /// Set when the buckets and global limits are shared with other
@@ -144,7 +151,7 @@ impl Proxy {
             invalid: Mutex::new(InvalidRequests::new(invalid_request_limit)),
             banned_until: Mutex::new(None),
             shared: None,
-            shared_total: AtomicU32::new(0),
+            shared_total: Mutex::new(None),
             global_limit,
             cluster: None,
             accepting: AtomicBool::new(true),
@@ -193,7 +200,7 @@ impl Proxy {
         let refresh = async {
             loop {
                 match shared.add_invalid(0).await {
-                    Ok(total) => self.shared_total.store(total, Ordering::Relaxed),
+                    Ok(total) => self.keep_shared_total(total),
                     Err(error) => tracing::warn!(%error),
                 }
                 self.clock.sleep(SHARED_REFRESH).await;
@@ -433,7 +440,7 @@ impl Proxy {
             let mut invalid = self.invalid.lock().unwrap_or_else(PoisonError::into_inner);
             (invalid.count(self.clock.mono()), invalid.limit())
         };
-        let count = count.max(self.shared_total.load(Ordering::Relaxed));
+        let count = count.max(self.shared_total());
         self.metrics.invalid_window(count);
         let refused = match BrakeLevel::for_count(count, limit) {
             BrakeLevel::Brake => !interaction,
@@ -446,6 +453,24 @@ impl Proxy {
         Ok(())
     }
 
+    fn keep_shared_total(&self, total: u32) {
+        let now = self.clock.mono();
+        *self
+            .shared_total
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some((total, now));
+    }
+
+    /// The shared count, or 0 once it is older than the window it counts.
+    fn shared_total(&self) -> u32 {
+        let now = self.clock.mono();
+        self.shared_total
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .filter(|(_, at)| now.saturating_duration_since(*at) < INVALID_WINDOW)
+            .map_or(0, |(total, _)| total)
+    }
+
     /// Counts an invalid request locally and, if configured, in the shared
     /// counter, whose total is used from then on. The store is awaited
     /// inline: it is one round trip on an error path only.
@@ -456,7 +481,7 @@ impl Proxy {
             .record(self.clock.mono());
         if let Some(shared) = &self.shared {
             match shared.add_invalid(1).await {
-                Ok(total) => self.shared_total.store(total, Ordering::Relaxed),
+                Ok(total) => self.keep_shared_total(total),
                 Err(error) => tracing::warn!(%error),
             }
         }

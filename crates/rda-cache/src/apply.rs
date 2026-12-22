@@ -1209,17 +1209,18 @@ impl Cache {
     }
 }
 
-/// The guild whose [`applied`](GuildCache::applied) position orders `event`:
-/// its guild if Discord sends it on that guild's shard, `None` otherwise.
-///
 /// The guild whose [`GuildCache::version`] `event` moves: events that
 /// change data a [`CacheCommand::Refresh`](crate::CacheCommand::Refresh)
 /// replaces (metadata, roles, emojis, stickers, channels, threads, the
-/// bot's own membership and its own voice state). `None` for every other
+/// bot's own membership and its own voice state) or say that the guild is
+/// away. `None` for every other
 /// event.
 fn refreshed_guild(event: &DispatchEvent, current_user: Option<UserId>) -> Option<GuildId> {
     let own = |user: UserId| Some(user) == current_user;
     match event {
+        // An outage too: a refresh fetched before it must not make the guild
+        // look available.
+        DispatchEvent::GuildDelete(guild) => Some(guild.id),
         DispatchEvent::GuildCreate(_)
         | DispatchEvent::GuildUpdate(_)
         | DispatchEvent::ChannelCreate(_)
@@ -1243,6 +1244,9 @@ fn refreshed_guild(event: &DispatchEvent, current_user: Option<UserId>) -> Optio
     }
 }
 
+/// The guild whose [`applied`](GuildCache::applied) position orders `event`:
+/// its guild if Discord sends it on that guild's shard, `None` otherwise.
+///
 /// An [`EventPosition`] is only comparable within one shard's stream.
 /// Entitlement and subscription events come on shard 0 only, even when an
 /// entitlement belongs to a guild routed to another shard, so comparing or

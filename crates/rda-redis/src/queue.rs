@@ -198,12 +198,13 @@ fn queue_script(body: &str) -> Script {
 
 /// `ARGV[2]` payload, `[3]` run time or '', `[4]` unique key or '', `[5]`
 /// level, `[6]` the signal channel, `[7]` the queue's name, `[8]` the new
-/// job's ID from the store's counter, `[9]` traceparent or ''. Returns
+/// job's ID from the store's counter, `[9]` traceparent or '', `[10]`
+/// '1' with a unique key (which may be empty itself). Returns
 /// `{created, id}`.
 static ENQUEUE: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
-if ARGV[4] ~= '' then
+if ARGV[10] == '1' then
   local id = holder(ARGV[4])
   if id then return {0, tonumber(id)} end
 end
@@ -219,7 +220,7 @@ end
 local run = ARGV[3]
 if run == '' then run = text(now()) end
 redis.call('HSET', job(id), 'a', 0, 'p', ARGV[5], 'r', run, 'c', 0, 'w', '', 'l', 0, 'd', ARGV[2])
-if ARGV[4] ~= '' then
+if ARGV[10] == '1' then
   redis.call('HSET', job(id), 'u', ARGV[4])
   redis.call('HSET', b .. ':unique', ARGV[4], id)
 end
@@ -806,6 +807,7 @@ impl QueueStore for RedisStore {
         job: NewJob,
     ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
         Box::pin(async move {
+            let has_key = u8::from(job.unique_key.is_some());
             let args = vec![
                 job.payload,
                 job.run_at
@@ -821,6 +823,7 @@ impl QueueStore for RedisStore {
                 job.trace
                     .map(|trace| trace.traceparent().into_bytes())
                     .unwrap_or_default(),
+                arg(has_key),
             ];
             enqueued(self.run(&ENQUEUE, queue, args).await?)
         })

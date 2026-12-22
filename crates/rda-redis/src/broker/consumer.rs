@@ -983,7 +983,19 @@ impl Run {
                     continue;
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "reading from the broker failed; retrying");
+                    // Redis lost its data (a restart without persistence, a
+                    // flush), or somebody deleted a stream.
+                    if error.to_string().contains("NOGROUP") {
+                        tracing::warn!(%error, "the broker lost the consumer group; creating it again");
+                        match create_groups(&self.config.broker, &self.config.group).await {
+                            Ok(()) => continue,
+                            Err(error) => {
+                                tracing::warn!(%error, "cannot create the consumer group yet");
+                            }
+                        }
+                    } else {
+                        tracing::warn!(%error, "reading from the broker failed; retrying");
+                    }
                     tokio::select! {
                         () = cancel.cancelled() => return,
                         () = self.clock.sleep(RETRY) => {}
@@ -2154,6 +2166,59 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn events_go_on_after_redis_lost_its_data() {
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let clock = RealClock::new();
+        let prefix = format!(
+            "rda-test:broker-lost:{}:",
+            rda_base::time::Clock::wall(&clock).as_unix_millis()
+        );
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        let consumer = broker
+            .consumer("bot")
+            .name("a")
+            .lease_ttl(Duration::from_secs(3))
+            .poll(Duration::from_millis(50));
+        let (deliveries, mut received) = Deliveries::channel(8);
+        let cancel = Cancellation::new();
+        let task = tokio::spawn({
+            let cancel = cancel.clone();
+            async move { Box::new(consumer).run(deliveries, cancel).await }
+        });
+        let event = |seq| {
+            EventEnvelope::new(
+                0,
+                "session",
+                0,
+                seq,
+                1,
+                "TYPING_START",
+                bytes::Bytes::from_static(b"{}"),
+                rda_base::time::Wall::from_unix_millis(0),
+            )
+        };
+        broker.publish(&[event(1)]).await.unwrap();
+        let first = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+        assert_eq!(first.envelope.seq, 1);
+        drop(first);
+        delete(&store, &prefix).await;
+        broker.publish(&[event(2)]).await.unwrap();
+        let second = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+        assert_eq!(second.envelope.seq, 2);
+        drop(second);
+        cancel.cancel();
+        task.await.unwrap().unwrap();
+        delete(&store, &prefix).await;
     }
 
     #[tokio::test]

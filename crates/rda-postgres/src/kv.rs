@@ -11,7 +11,7 @@ use rda_base::time::Wall;
 use rda_store::{Expect, Kv, KvEntry, StoreError};
 use tokio_postgres::types::Type;
 
-use crate::{PostgresStore, column, millis};
+use crate::{PostgresStore, column, ttl_millis};
 
 /// `$1` key, `$2` now or NULL. The live entry.
 const GET: &str = "
@@ -117,7 +117,7 @@ impl Kv for PostgresStore {
     ) -> BoxFuture<'a, Result<u64, StoreError>> {
         Box::pin(async move {
             let now = self.now_param();
-            let ttl = ttl.map(|ttl| millis(ttl).max(1));
+            let ttl = ttl.map(ttl_millis);
             let params = [
                 (
                     &key as &(dyn tokio_postgres::types::ToSql + Sync),

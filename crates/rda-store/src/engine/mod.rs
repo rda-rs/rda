@@ -386,14 +386,36 @@ pub(crate) fn kv_delete(
     Ok(live.is_some())
 }
 
-/// Removes every expired `Kv` entry and returns how many there were.
+/// How many entries [`kv_purge_expired`] holds in memory at a time.
+const PURGE_BATCH: usize = 512;
+
+/// Removes every expired `Kv` entry and returns how many there were. An
+/// entry that cannot be read stays, and does not keep the others.
 pub(crate) fn kv_purge_expired(txn: &mut dyn Txn, now: Wall) -> Result<u64, StoreError> {
     let mut removed = 0;
-    for (key, raw) in txn.scan(Table::Kv, &[], None, usize::MAX)? {
-        if decode_kv(&raw)?.expires_at.is_some_and(|at| at <= now) {
-            txn.remove(Table::Kv, &key)?;
-            removed += 1;
+    let mut start = Vec::new();
+    loop {
+        let batch = txn.scan(Table::Kv, &start, None, PURGE_BATCH)?;
+        let last_batch = batch.len() < PURGE_BATCH;
+        for (key, raw) in batch {
+            match decode_kv(&raw) {
+                Ok(entry) if entry.expires_at.is_some_and(|at| at <= now) => {
+                    txn.remove(Table::Kv, &key)?;
+                    removed += 1;
+                }
+                Ok(_) => {}
+                Err(error) => tracing::warn!(
+                    key = %String::from_utf8_lossy(&key),
+                    %error,
+                    "skipped an unreadable entry while removing the expired ones"
+                ),
+            }
+            // The next key after this one.
+            start = key;
+            start.push(0);
+        }
+        if last_batch {
+            return Ok(removed);
         }
     }
-    Ok(removed)
 }

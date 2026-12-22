@@ -125,22 +125,7 @@ impl RedisBroker {
     /// [`StoreError`] (`Unavailable`) when Redis cannot be reached.
     pub async fn command_reader(&self, shards: Range<u32>) -> Result<CommandReader, StoreError> {
         let block = Duration::from_millis(500);
-        let mut connection = self.store.connection();
-        for shard in shards.clone() {
-            let created: Result<(), _> = redis::cmd("XGROUP")
-                .arg("CREATE")
-                .arg(self.commands(shard))
-                .arg(GROUP)
-                .arg("$")
-                .arg("MKSTREAM")
-                .query_async(&mut connection)
-                .await;
-            match created {
-                Ok(()) => {}
-                Err(error) if error.code() == Some("BUSYGROUP") => {}
-                Err(error) => return Err(unavailable(error)),
-            }
-        }
+        self.create_command_groups(shards.clone(), "$").await?;
         let reader = self.store.dedicated(block + Duration::from_secs(5)).await?;
         Ok(CommandReader {
             broker: self.clone(),
@@ -150,6 +135,32 @@ impl RedisBroker {
             pending: true,
             rejected: 0,
         })
+    }
+
+    /// Creates the consumer group of the command streams of `shards`, which
+    /// reads from the entry `from` on; groups that exist are kept.
+    async fn create_command_groups(
+        &self,
+        shards: Range<u32>,
+        from: &str,
+    ) -> Result<(), StoreError> {
+        let mut connection = self.store.connection();
+        for shard in shards {
+            let created: Result<(), _> = redis::cmd("XGROUP")
+                .arg("CREATE")
+                .arg(self.commands(shard))
+                .arg(GROUP)
+                .arg(from)
+                .arg("MKSTREAM")
+                .query_async(&mut connection)
+                .await;
+            match created {
+                Ok(()) => {}
+                Err(error) if error.code() == Some("BUSYGROUP") => {}
+                Err(error) => return Err(unavailable(error)),
+            }
+        }
+        Ok(())
     }
 
     /// The command stream of `shard`.
@@ -204,10 +215,19 @@ impl CommandReader {
         for _ in self.shards.clone() {
             read.arg(from);
         }
-        let value: Value = read
-            .query_async(&mut self.reader.clone())
-            .await
-            .map_err(unavailable)?;
+        let value: Value = match read.query_async(&mut self.reader.clone()).await {
+            Ok(value) => value,
+            // Redis lost its data. What is in the streams now was sent
+            // after that.
+            Err(error) if error.code() == Some("NOGROUP") => {
+                tracing::warn!("the broker lost the command streams; creating them again");
+                broker
+                    .create_command_groups(self.shards.clone(), "0")
+                    .await?;
+                return Ok(Vec::new());
+            }
+            Err(error) => return Err(unavailable(error)),
+        };
         let streams = streams(value)?;
         let mut pipe = redis::pipe();
         let mut out = Vec::new();

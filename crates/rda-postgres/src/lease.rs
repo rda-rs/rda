@@ -8,7 +8,7 @@ use rda_base::time::Wall;
 use rda_store::{Lease, LeaseStore, StoreError};
 use tokio_postgres::types::Type;
 
-use crate::{PostgresStore, column, millis};
+use crate::{PostgresStore, column, ttl_millis};
 
 /// `$1` key, `$2` owner, `$3` TTL in ms, `$4` now or NULL. Takes the key
 /// when it is free or already `$2`'s (keeping the fence of a live lease,
@@ -56,7 +56,7 @@ impl LeaseStore for PostgresStore {
     ) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
         Box::pin(async move {
             let now = self.now_param();
-            let ttl = millis(ttl).max(1);
+            let ttl = ttl_millis(ttl);
             let row = self
                 .query_opt(
                     ACQUIRE,
@@ -85,7 +85,7 @@ impl LeaseStore for PostgresStore {
     ) -> BoxFuture<'a, Result<Lease, StoreError>> {
         Box::pin(async move {
             let now = self.now_param();
-            let ttl = millis(ttl).max(1);
+            let ttl = ttl_millis(ttl);
             let lost = || {
                 StoreError::conflict(format!(
                     "the lease on `{}` expired or has another owner",

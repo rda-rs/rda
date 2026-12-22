@@ -638,6 +638,14 @@ fn millis(duration: Duration) -> i64 {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
+/// A TTL in whole milliseconds for a key-value or lease statement: at least
+/// 1, at most about a hundred years, since the statements add it to the
+/// time, and the sum must fit a `bigint` also for `Duration::MAX`.
+fn ttl_millis(duration: Duration) -> i64 {
+    const LONGEST: i64 = 100 * 365 * 24 * 60 * 60 * 1000;
+    millis(duration).clamp(1, LONGEST)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
