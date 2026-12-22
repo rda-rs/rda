@@ -189,14 +189,14 @@ jobs:
         run: |
           docker run -d --name nats -p 4222:4222 nats:2.15-alpine -js
           docker run -d --name kafka -p 9092:9092 apache/kafka:4.4.0
-      # Without the image's start script, which loads modules the tests do
-      # not use.
+      # Redis 8.12 refuses a cluster without TLS unless its protected mode is
+      # off; these nodes only listen on the runner's loopback address.
       - name: Start a Redis Cluster
         run: |
           for port in 7001 7002 7003; do
             docker run -d --name redis-$port --network host \
-              --entrypoint redis-server redis:8-alpine \
-              --port $port --cluster-enabled yes --save ''
+              redis:8-alpine redis-server --bind 127.0.0.1 --port $port \
+              --cluster-enabled yes --cluster-bus-port-protected-mode no --save ''
           done
           for port in 7001 7002 7003; do
             timeout 30 sh -c "until nc -z 127.0.0.1 $port; do sleep 1; done"
