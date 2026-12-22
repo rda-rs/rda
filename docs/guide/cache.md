@@ -25,10 +25,13 @@ fn rules_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
 }
 ```
 
+`guild.members_with_role(role)` returns the cached members who have a role,
+and `guild.members()` all of them.
+
 Names change and are not unique, so keep IDs in configuration. Member
 lookups only see the members the cache keeps (see the policy below):
-with the default policy only the bot, so `mutual_guilds` and
-`member_named` need cached members to be useful.
+with the default policy only the bot, so `mutual_guilds`, `member_named`
+and `members_with_role` need cached members to be useful.
 
 The cache only knows what the bot's intents let Discord send: members
 need the Server Members intent. It is empty until the bot is ready.

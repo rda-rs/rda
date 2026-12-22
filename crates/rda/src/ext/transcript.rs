@@ -178,8 +178,12 @@ body{font:16px/1.4 sans-serif;max-width:50rem;margin:2rem auto;padding:0 1rem;ba
 article{border-top:1px solid #ddd;padding:.6rem 0}p{margin:.3rem 0;white-space:pre-wrap;overflow-wrap:anywhere}\
 small{color:#666}</style><main>\n";
 
-/// The message's text, with the users it mentions by name.
+/// The message's text, with the users it mentions by name; for a system
+/// message, what it says.
 fn readable(message: &Message) -> String {
+    if let Some(text) = message.system_text() {
+        return text;
+    }
     let mut text = message.content.to_string();
     for user in &message.mentions {
         let name = format!("@{}", user.display_name());
@@ -264,6 +268,17 @@ mod tests {
         assert!(
             !page.contains("javascript:") && !page.contains("<script"),
             "{page}"
+        );
+    }
+
+    #[test]
+    fn system_messages_say_what_happened() {
+        let mut joined = message("", r#", "embeds": [], "attachments": []"#);
+        joined.kind = rda_model::message::MessageType::UserJoin;
+        let text = Transcript::new(vec![joined]).to_text();
+        assert!(
+            text.ends_with("(sam): Sam <b> joined the server.\n"),
+            "{text}"
         );
     }
 

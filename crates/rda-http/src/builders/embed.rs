@@ -44,6 +44,7 @@
 //! it, so a message over a limit fails before it is sent.
 
 use rda_model::color::Color;
+use rda_model::message::{MessageEmbed, MessageEmbedField, MessageEmbedImage};
 use rda_model::str::Str;
 use rda_model::timestamp::Timestamp;
 use rda_model::user::User;
@@ -218,6 +219,71 @@ impl Embed {
         self
     }
 
+    /// Puts a field in front of the one at `index` (0 is the first), or at
+    /// the end when there are not that many.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Embed;
+    /// use rda_http::builders::embed::EmbedField;
+    ///
+    /// let embed = Embed::new()
+    ///     .field("Status", "Open")
+    ///     .insert_field(0, EmbedField::new("Reporter", "Nelly"));
+    /// assert_eq!(embed.field_index("Status"), Some(1));
+    /// ```
+    pub fn insert_field(mut self, index: usize, field: EmbedField) -> Self {
+        self.fields.insert(index.min(self.fields.len()), field);
+        self
+    }
+
+    /// Replaces the field at `index` (0 is the first). Without such a
+    /// field, nothing changes; [`field_index`](Self::field_index) finds one
+    /// by its name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Embed;
+    /// use rda_http::builders::embed::EmbedField;
+    /// use rda_model::message::Message;
+    ///
+    /// /// The embed of a report the bot sent, marked as done.
+    /// fn close(report: &Message) -> Option<Embed> {
+    ///     let embed = Embed::from(report.embeds.first()?);
+    ///     let status = embed.field_index("Status")?;
+    ///     Some(embed.replace_field(status, EmbedField::new("Status", "Closed")))
+    /// }
+    /// ```
+    pub fn replace_field(mut self, index: usize, field: EmbedField) -> Self {
+        if let Some(place) = self.fields.get_mut(index) {
+            *place = field;
+        }
+        self
+    }
+
+    /// Removes the field at `index` (0 is the first); the ones after it move
+    /// up. Without such a field, nothing changes.
+    pub fn remove_field(mut self, index: usize) -> Self {
+        if index < self.fields.len() {
+            drop(self.fields.remove(index));
+        }
+        self
+    }
+
+    /// Removes every field.
+    pub fn clear_fields(mut self) -> Self {
+        self.fields.clear();
+        self
+    }
+
+    /// Where the first field with exactly this name is, to
+    /// [replace](Self::replace_field) or [remove](Self::remove_field) it.
+    pub fn field_index(&self, name: &str) -> Option<usize> {
+        self.fields.iter().position(|field| &*field.name == name)
+    }
+
     /// How many fields the embed has.
     pub fn field_count(&self) -> usize {
         self.fields.len()
@@ -332,6 +398,76 @@ impl Embed {
     }
 }
 
+/// The embed of a received message, to change it and send it again:
+///
+/// ```no_run
+/// # async fn example(http: rda_http::client::Http, message: rda_model::message::Message) -> Result<(), Box<dyn std::error::Error>> {
+/// use rda_http::builders::{Embed, Reply};
+/// use rda_model::color::Color;
+///
+/// if let Some(embed) = message.embeds.first() {
+///     let done = Embed::from(embed).color(Color::GREEN).footer("Done");
+///     let body = Reply::from(done);
+///     // ... edit the message with it
+/// #   let _ = (body, &http);
+/// }
+/// # Ok(()) }
+/// ```
+///
+/// Everything this builder can set is taken over. The rest is left out: what
+/// only Discord sets for a link preview (its video, its provider) and the
+/// sizes of images, which Discord measures again. Reading embeds of other
+/// people's messages needs the message content intent.
+///
+/// Images keep the link they were received with. Links to files on Discord
+/// expire, but Discord renews the ones in embeds.
+// discord: developers/reference.mdx, "Signed Attachment CDN URLs".
+impl From<&MessageEmbed> for Embed {
+    fn from(embed: &MessageEmbed) -> Self {
+        let image = |image: &Option<MessageEmbedImage>| {
+            let image = image.as_ref()?;
+            Some(EmbedImage {
+                url: image.url.clone()?,
+                alt: image.description.clone(),
+            })
+        };
+        Self {
+            title: embed.title.clone(),
+            description: embed.description.clone(),
+            url: embed.url.clone(),
+            color: embed
+                .color
+                .and_then(|color| u32::try_from(color).ok())
+                .map(Color::new),
+            timestamp: embed.timestamp,
+            fields: embed
+                .fields
+                .iter()
+                .flatten()
+                .map(EmbedField::from)
+                .collect(),
+            footer: embed.footer.as_ref().map(|footer| EmbedFooter {
+                text: footer.text.clone(),
+                icon: footer.icon_url.clone(),
+            }),
+            author: embed.author.as_ref().map(|author| EmbedAuthor {
+                name: author.name.clone(),
+                icon: author.icon_url.clone(),
+                url: author.url.clone(),
+            }),
+            image: image(&embed.image),
+            thumbnail: image(&embed.thumbnail),
+        }
+    }
+}
+
+/// Like the conversion from a reference.
+impl From<MessageEmbed> for Embed {
+    fn from(embed: MessageEmbed) -> Self {
+        Self::from(&embed)
+    }
+}
+
 impl From<Embed> for RichEmbed {
     fn from(embed: Embed) -> Self {
         let mut rich = RichEmbed::new();
@@ -401,6 +537,13 @@ impl EmbedField {
     pub fn inline_if(mut self, condition: bool) -> Self {
         self.inline = condition;
         self
+    }
+}
+
+/// A field of a received embed.
+impl From<&MessageEmbedField> for EmbedField {
+    fn from(field: &MessageEmbedField) -> Self {
+        Self::new(field.name.clone(), field.value.clone()).inline_if(field.is_inline())
     }
 }
 
@@ -837,6 +980,57 @@ mod tests {
 
     fn json(embed: Embed) -> serde_json::Value {
         serde_json::to_value(RichEmbed::from(embed)).unwrap()
+    }
+
+    fn received(json: &str) -> MessageEmbed {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn a_received_embed_can_be_sent_again() {
+        let text = r#"{"type":"rich","title":"Info","description":"About","url":"https://example.com",
+            "color":5793266,"timestamp":"1970-01-01T00:00:00+00:00",
+            "fields":[{"name":"Members","value":"42"},{"name":"Online","value":"7","inline":true}],
+            "footer":{"text":"Anna","icon_url":"https://example.com/a.png","proxy_icon_url":"https://x"},
+            "author":{"name":"Bot","url":"https://example.com/bot"},
+            "image":{"url":"https://example.com/i.png","proxy_url":"https://x","width":5,"height":5,
+                "description":"A chart"},
+            "thumbnail":{"url":"https://example.com/t.png"}}"#;
+        let expected = Embed::new()
+            .title("Info")
+            .description("About")
+            .url("https://example.com")
+            .color(Color::BLURPLE)
+            .timestamp(Timestamp::from_unix_millis(0).unwrap())
+            .field("Members", "42")
+            .inline_field("Online", "7")
+            .footer(EmbedFooter::new("Anna").icon("https://example.com/a.png"))
+            .author(EmbedAuthor::new("Bot").url("https://example.com/bot"))
+            .image(EmbedImage::new("https://example.com/i.png").alt("A chart"))
+            .thumbnail("https://example.com/t.png");
+        assert_eq!(Embed::from(received(text)), expected);
+        // Nothing but what Discord insists on.
+        assert_eq!(Embed::from(&received(r#"{"type":"link"}"#)), Embed::new());
+    }
+
+    #[test]
+    fn fields_can_be_changed_by_their_place() {
+        let names = |embed: &Embed| -> Vec<String> {
+            embed.fields.iter().map(|f| f.name.to_string()).collect()
+        };
+        let embed = Embed::new().field("a", "1").field("b", "2").field("c", "3");
+        assert_eq!(embed.field_index("b"), Some(1));
+        assert_eq!(embed.field_index("B"), None);
+        let field = |name: &str| EmbedField::new(name, "x");
+        let embed = embed
+            .insert_field(0, field("first"))
+            .insert_field(99, field("last"))
+            .replace_field(2, field("B"))
+            .replace_field(99, field("nowhere"))
+            .remove_field(1)
+            .remove_field(99);
+        assert_eq!(names(&embed), ["first", "B", "c", "last"]);
+        assert_eq!(embed.clear_fields(), Embed::new());
     }
 
     #[test]

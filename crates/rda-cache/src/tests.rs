@@ -2811,3 +2811,32 @@ fn cached_members_read_like_every_other_member() {
     assert!(!named.has_role(RoleId::new(GUILD).unwrap()));
     assert!(!named.is_timed_out(Wall::from_unix_millis(0)));
 }
+
+#[test]
+fn members_are_found_by_their_role() {
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(
+        EventKind::GuildCreate,
+        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+    ));
+    let guild = cache.guild(guild_id()).unwrap();
+    for (user, roles) in [(5, r#"["70"]"#), (6, r#"["70","71"]"#), (7, "[]")] {
+        let member = member_json(user, "null").replace(
+            r#""roles":[]"#,
+            &format!(r#""guild_id":"{GUILD}","roles":{roles}"#),
+        );
+        cache.apply(&event(EventKind::GuildMemberAdd, &member));
+    }
+    let with = |role: u64| {
+        let found = guild.members_with_role(RoleId::new(role).unwrap());
+        let mut users: Vec<u64> = found.iter().map(|member| member.user_id.get()).collect();
+        users.sort_unstable();
+        users
+    };
+    assert_eq!(with(70), [5, 6]);
+    assert_eq!(with(71), [6]);
+    assert!(with(72).is_empty());
+    assert_eq!(with(GUILD), [5, 6, 7], "everyone");
+    assert_eq!(guild.members().len(), 3);
+}

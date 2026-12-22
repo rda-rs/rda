@@ -111,6 +111,12 @@ All crates in the workspace share one version and one changelog.
 - The guide has a new beginning: six short pages lead from creating the
   application to a suggestion box bot that runs on a server
   (`examples/examples/suggestion_box.rs` is the finished bot).
+- `Embed::from` turns a received embed into a builder, to change it and send
+  it again; `Embed::insert_field`, `replace_field`, `remove_field`,
+  `clear_fields` and `field_index` change its fields.
+- `Message::system_text` says in English what a system message means, such
+  as "Nelly pinned a message."; transcripts show it.
+- `GuildCache::members` and `members_with_role` list the cached members.
 
 ### Changed
 

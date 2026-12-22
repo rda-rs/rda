@@ -917,6 +917,43 @@ impl GuildCache {
         self.members.read().get(&user).cloned()
     }
 
+    /// The cached members, copied out (in no particular order). They are all
+    /// of the guild's members only if the policy keeps every member and the
+    /// guild's members were requested; see
+    /// [`CachePolicy::members`](crate::CachePolicy::members).
+    pub fn members(&self) -> Vec<Arc<CachedMember>> {
+        self.members.read().values().cloned().collect()
+    }
+
+    /// The cached members who have the role `role`, copied out (in no
+    /// particular order); for the @everyone role, all cached members. As
+    /// complete as [`members`](Self::members) is.
+    ///
+    /// It looks at every cached member, so in a large guild do not call it for
+    /// every message.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildCache;
+    /// use rda_model::id::RoleId;
+    ///
+    /// fn on_duty(guild: &GuildCache, duty: RoleId) -> Vec<String> {
+    ///     let members = guild.members_with_role(duty);
+    ///     members.iter().map(|member| member.mention().to_string()).collect()
+    /// }
+    /// ```
+    pub fn members_with_role(&self, role: RoleId) -> Vec<Arc<CachedMember>> {
+        // discord: developers/topics/permissions.mdx, "Role Object": the
+        // @everyone role has the guild's ID, and members do not list it.
+        let everyone = role.get() == self.id().get();
+        let members = self.members.read();
+        let having = members
+            .values()
+            .filter(|member| everyone || member.roles.contains(&role));
+        having.cloned().collect()
+    }
+
     /// The custom model `M` of member `user`, if the cache keeps one:
     /// `M` was registered with
     /// [`CachePolicy::member_model`](crate::CachePolicy::member_model) and

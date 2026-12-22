@@ -40,6 +40,24 @@ ctx.reply("Here it is:").embed(other).await?;   // text and an embed
   sending. The constants are in `rda::builders::embed`.
 - Mentions in an embed show the name but never ping.
 
+To change an embed that was sent, turn the received one back into an
+`Embed`:
+
+```rust
+# let (ctx, report): (Ctx, Message) = any();
+use rda::builders::embed::EmbedField;
+
+if let Some(received) = report.embeds.first() {
+    let mut embed = Embed::from(received).color(Color::GREEN);
+    if let Some(place) = embed.field_index("Status") {
+        embed = embed.replace_field(place, EmbedField::new("Status", "Closed"));
+    }
+    report.edit(&ctx, embed).await?;
+}
+```
+
+`insert_field`, `remove_field` and `clear_fields` change the other fields.
+
 The [`embeds` example](../../examples/examples/embeds.rs) shows a few
 complete embeds.
 

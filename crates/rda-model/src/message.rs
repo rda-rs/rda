@@ -5,6 +5,7 @@
 pub use crate::generated::message::*;
 
 mod reaction;
+mod system;
 
 pub use reaction::ReactionEmoji;
 
