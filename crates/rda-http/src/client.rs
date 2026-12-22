@@ -1558,6 +1558,14 @@ impl Http {
                 inner.metrics.waited(priority, waited);
                 Some(permit)
             };
+            // Again: a ban may have begun, or the token turned out to be
+            // invalid, while the request waited for its turn.
+            if permit.is_some()
+                && let Some(error) = inner.refusal(route, priority)
+            {
+                drop(permit);
+                return Err(error);
+            }
             let ticket = match inner.pass_breakers(route) {
                 Ok(ticket) => ticket,
                 Err(error) => {
@@ -2176,46 +2184,54 @@ impl Inner {
         Ok(())
     }
 
+    /// Why a request must not be sent now, if there is a reason (see
+    /// [`admit`](Self::admit)).
+    fn refusal(&self, route: &Route, priority: Priority) -> Option<HttpError> {
+        let now = self.clock.mono();
+        let mut guard = self.lock();
+        // Near the limit, bulk work stops first; at the brake, everything
+        // but interaction responses stops.
+        let refused = match guard.invalid.level(now) {
+            BrakeLevel::Brake => route.kind() != RouteKind::Interaction,
+            BrakeLevel::Warning => priority == Priority::Bulk,
+            _ => false,
+        };
+        if refused {
+            return Some(HttpError::InvalidRequestBrake {
+                count: guard.invalid.count(now),
+            });
+        }
+        if route.kind() != RouteKind::Interaction && now < guard.banned_until {
+            return Some(HttpError::CloudflareBan {
+                retry_after: guard.banned_until - now,
+            });
+        }
+        if let Some(guild) = forbidden_guild(route)
+            && let Some(retry_after) = guard
+                .forbidden
+                .as_mut()
+                .and_then(|forbidden| forbidden.paused(guild.get(), now))
+        {
+            return Some(HttpError::GuildForbidden {
+                route: route.to_string(),
+                guild_id: guild,
+                retry_after,
+            });
+        }
+        (matches!(guard.auth, Auth::Invalid) && route.kind() == RouteKind::Standard)
+            .then_some(HttpError::Unauthorized)
+    }
+
     /// Fails requests that must not be sent: all of them once the token is
     /// invalid, and non-interaction ones under the brake or a Cloudflare
     /// ban. Holds requests while a 401 is verified.
     async fn admit(&self, route: &Route, priority: Priority) -> Result<(), HttpError> {
-        let now = self.clock.mono();
+        if let Some(error) = self.refusal(route, priority) {
+            return Err(error);
+        }
         let waiting = {
             let mut guard = self.lock();
-            // Near the limit, bulk work stops first; at the brake, everything
-            // but interaction responses stops.
-            let refused = match guard.invalid.level(now) {
-                BrakeLevel::Brake => route.kind() != RouteKind::Interaction,
-                BrakeLevel::Warning => priority == Priority::Bulk,
-                _ => false,
-            };
-            if refused {
-                return Err(HttpError::InvalidRequestBrake {
-                    count: guard.invalid.count(now),
-                });
-            }
-            if route.kind() != RouteKind::Interaction && now < guard.banned_until {
-                return Err(HttpError::CloudflareBan {
-                    retry_after: guard.banned_until - now,
-                });
-            }
-            if let Some(guild) = forbidden_guild(route)
-                && let Some(retry_after) = guard
-                    .forbidden
-                    .as_mut()
-                    .and_then(|forbidden| forbidden.paused(guild.get(), now))
-            {
-                return Err(HttpError::GuildForbidden {
-                    route: route.to_string(),
-                    guild_id: guild,
-                    retry_after,
-                });
-            }
             match &mut guard.auth {
-                Auth::Invalid if route.kind() == RouteKind::Standard => {
-                    return Err(HttpError::Unauthorized);
-                }
                 Auth::Verifying(waiters) if route.kind() == RouteKind::Standard => {
                     let (sender, receiver) = oneshot();
                     waiters.push(sender);

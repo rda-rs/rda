@@ -16,7 +16,10 @@
 //!
 //! /// Whether a failed direct message was refused by the user's settings.
 //! fn dms_closed(error: &HttpError) -> bool {
-//!     error.code() == Some(codes::CANNOT_SEND_TO_USER)
+//!     matches!(
+//!         error.code(),
+//!         Some(codes::CANNOT_SEND_TO_USER | codes::NO_MUTUAL_GUILDS)
+//!     )
 //! }
 //! # let _ = dms_closed;
 //! ```
@@ -66,6 +69,9 @@ pub const UNKNOWN_BAN: u32 = 10026;
 /// 10029: the entitlement does not exist.
 pub const UNKNOWN_ENTITLEMENT: u32 = 10029;
 
+/// 10057: the guild template does not exist.
+pub const UNKNOWN_GUILD_TEMPLATE: u32 = 10057;
+
 /// 10060: the sticker does not exist.
 pub const UNKNOWN_STICKER: u32 = 10060;
 
@@ -79,8 +85,14 @@ pub const UNKNOWN_APPLICATION_COMMAND: u32 = 10063;
 /// 10065: the user is not connected to voice in the guild.
 pub const UNKNOWN_VOICE_STATE: u32 = 10065;
 
+/// 10067: the stage channel has no running stage.
+pub const UNKNOWN_STAGE_INSTANCE: u32 = 10067;
+
 /// 10070: the scheduled event does not exist.
 pub const UNKNOWN_GUILD_SCHEDULED_EVENT: u32 = 10070;
+
+/// 10087: the forum tag does not exist.
+pub const UNKNOWN_TAG: u32 = 10087;
 
 /// 20001: bots cannot use this endpoint.
 pub const BOTS_CANNOT_USE_ENDPOINT: u32 = 20001;
@@ -106,6 +118,17 @@ pub const MAX_REACTIONS: u32 = 30010;
 /// 30013: the guild has the maximum number of channels.
 pub const MAX_GUILD_CHANNELS: u32 = 30013;
 
+/// 30032: the application has the maximum number of commands.
+pub const MAX_APPLICATION_COMMANDS: u32 = 30032;
+
+/// 30034: the application created too many commands today (200 per
+/// guild and day).
+pub const MAX_DAILY_COMMAND_CREATES: u32 = 30034;
+
+/// 30046: too many edits of messages older than one hour; try again
+/// later.
+pub const MAX_OLD_MESSAGE_EDITS: u32 = 30046;
+
 /// 40001: unauthorized; the token is not valid.
 pub const UNAUTHORIZED: u32 = 40001;
 
@@ -114,6 +137,10 @@ pub const REQUEST_ENTITY_TOO_LARGE: u32 = 40005;
 
 /// 40060: the interaction has already been acknowledged.
 pub const INTERACTION_ALREADY_ACKNOWLEDGED: u32 = 40060;
+
+/// 40333: Cloudflare blocks the request, often because of a wrong User
+/// Agent, for example one set by a proxy.
+pub const CLOUDFLARE_BLOCKED: u32 = 40333;
 
 /// 50001: missing access; the bot cannot see the channel or resource at
 /// all (often the View Channel permission is missing).
@@ -159,8 +186,23 @@ pub const MESSAGE_TOO_OLD_TO_BULK_DELETE: u32 = 50034;
 /// 50035: the form body is not valid; the response lists the fields.
 pub const INVALID_FORM_BODY: u32 = 50035;
 
+/// 50045: an uploaded file is larger than the guild's or the default
+/// limit.
+pub const FILE_TOO_LARGE: u32 = 50045;
+
 /// 50083: the thread is archived.
 pub const THREAD_ARCHIVED: u32 = 50083;
+
+/// 50101: the guild needs more boosts for this.
+pub const GUILD_NEEDS_MORE_BOOSTS: u32 = 50101;
+
+/// 50278: no direct message can be sent because the user shares no guild
+/// with the bot. See also [`CANNOT_SEND_TO_USER`], the answer when the
+/// user does not accept the bot's messages.
+pub const NO_MUTUAL_GUILDS: u32 = 50278;
+
+/// 110000: the search index is not ready yet; try again later.
+pub const INDEX_NOT_AVAILABLE: u32 = 110000;
 
 /// 160002: a reply needs the Read Message History permission.
 pub const CANNOT_REPLY_WITHOUT_READ_HISTORY: u32 = 160002;
@@ -177,3 +219,6 @@ pub const CANNOT_FORWARD_UNREADABLE: u32 = 160014;
 
 /// 200000: the message was blocked by automatic moderation.
 pub const BLOCKED_BY_AUTOMOD: u32 = 200000;
+
+/// 520001: the poll has expired.
+pub const POLL_EXPIRED: u32 = 520001;

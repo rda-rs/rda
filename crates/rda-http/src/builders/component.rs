@@ -67,6 +67,34 @@ impl Component {
         Self::TextDisplay(content.into())
     }
 
+    /// Grays out the buttons and selects in the component that need the
+    /// bot; see `Reply::disable_components`.
+    pub(super) fn disable(&mut self) {
+        match self {
+            Self::Button(button) => {
+                if button.custom_id.is_some() {
+                    button.disabled = true;
+                }
+            }
+            Self::Select(select) => select.disabled = true,
+            Self::ActionRow(children) => children.iter_mut().for_each(Self::disable),
+            Self::Section(section) => section.accessory.disable(),
+            Self::Container(container) => container.children.iter_mut().for_each(Self::disable),
+            Self::Collapsible(collapsible) => collapsible
+                .items
+                .iter_mut()
+                .flat_map(|item| &mut item.children)
+                .for_each(Self::disable),
+            Self::TextDisplay(_)
+            | Self::Separator(_)
+            | Self::Thumbnail(_)
+            | Self::MediaGallery(_)
+            | Self::File(_)
+            | Self::OverflowMenu(_)
+            | Self::Raw(_) => {}
+        }
+    }
+
     /// Whether the component needs Components V2. An action row needs it
     /// when it holds an overflow menu.
     pub fn is_v2(&self) -> bool {

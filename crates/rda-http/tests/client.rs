@@ -274,6 +274,44 @@ async fn connection_errors_are_retried_for_idempotent_methods() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_ban_also_stops_a_request_that_waits_for_its_bucket() {
+    let used_up = [
+        ("x-ratelimit-bucket", "abc"),
+        ("x-ratelimit-limit", "1"),
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset-after", "2"),
+    ];
+    let script = Script::new([
+        response(200, &used_up, "{}"),
+        response(429, &[("cf-ray", "1"), ("retry-after", "600")], "<html>"),
+    ]);
+    let (http, clock) = client(&script);
+    let get = route(Method::Get, RouteKind::Standard);
+    http.request(&get, None, secs(5)).await.unwrap();
+    let waiting = tokio::spawn({
+        let http = http.clone();
+        async move { http.request(&get, None, secs(5)).await }
+    });
+    clock.sleep(secs(1)).await;
+    // Another route, which does not wait for the used-up bucket.
+    let other = Route::new(
+        Method::Get,
+        "/users/@me",
+        Major::None,
+        RouteKind::Standard,
+        "/users/@me".to_owned(),
+    );
+    let ban = http.request(&other, None, secs(5)).await;
+    assert!(matches!(ban, Err(HttpError::CloudflareBan { .. })));
+    let refused = waiting.await.unwrap().unwrap_err();
+    assert!(
+        matches!(refused, HttpError::CloudflareBan { retry_after, .. } if retry_after < secs(600)),
+        "{refused}"
+    );
+    assert_eq!(script.seen.lock().unwrap().len(), 2, "it was never sent");
+}
+
+#[tokio::test(start_paused = true)]
 async fn cloudflare_bans_and_discord_errors_are_reported() {
     let script = Script::new([
         response(429, &[("cf-ray", "1"), ("retry-after", "600")], "<html>"),

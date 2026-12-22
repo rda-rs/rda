@@ -553,6 +553,37 @@ impl Reply {
         self
     }
 
+    /// Grays out every button and select menu of the reply, so nobody can
+    /// use them any more: for the last update of a message whose time is
+    /// over.
+    ///
+    /// Buttons that open a link or a purchase stay usable, since they do
+    /// not need the bot. Overflow menus, which Discord cannot gray out,
+    /// and [raw](component::Component::Raw) components stay as they are.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    /// use rda_http::builders::component::{Button, Component};
+    ///
+    /// let vote = Reply::new().component(Component::row([
+    ///     Button::primary("Vote", "vote"),
+    ///     Button::link("Rules", "https://example.com"),
+    /// ]));
+    /// let ended = Reply::new().component(Component::row([
+    ///     Button::primary("Vote", "vote").disabled(),
+    ///     Button::link("Rules", "https://example.com"),
+    /// ]));
+    /// assert_eq!(vote.disable_components(), ended);
+    /// ```
+    pub fn disable_components(mut self) -> Self {
+        for component in &mut self.components {
+            component.disable();
+        }
+        self
+    }
+
     /// Makes an edit or component update with this reply replace the whole
     /// message instead of only the parts the reply sets: text, embeds and
     /// components the reply leaves unset are removed from the message
