@@ -14,7 +14,8 @@
 //! - at most three redirects, each checked like the first link;
 //! - a limited size and time.
 //!
-//! It sends no bot token and no cookies, and it does not use a proxy from
+//! It sends no bot token and no cookies, names itself `rda` in the
+//! `User-Agent` header, and it does not use a proxy from
 //! the environment (a proxy would resolve names by itself).
 //!
 //! The rules protect the bot's network. What the downloaded file contains
@@ -50,6 +51,8 @@ use crate::transport::{TransportError, TransportErrorKind};
 
 /// Redirects followed for one download.
 const MAX_REDIRECTS: u32 = 3;
+/// Tells servers what opens the link; some refuse requests without it.
+const USER_AGENT: &str = concat!("rda/", env!("CARGO_PKG_VERSION"), " (+https://rda.rs)");
 /// The hosts of files on Discord.
 const DISCORD_CDN: [&str; 2] = ["cdn.discordapp.com", "media.discordapp.net"];
 
@@ -302,6 +305,7 @@ impl Fetcher {
             .tls_backend_preconfigured(tls)
             .connect_timeout(policy.connect_timeout)
             .redirect(reqwest::redirect::Policy::none())
+            .user_agent(USER_AGENT)
             .referer(false)
             .no_proxy();
         if !policy.is_local() {
