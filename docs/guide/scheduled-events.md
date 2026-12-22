@@ -75,6 +75,17 @@ guild
     .await?;
 ```
 
+One occurrence can be moved or canceled while the others stay. Name it by
+the time it would start:
+
+```rust
+# let (ctx, guild, event_id): (Ctx, GuildId, rda::model::id::ScheduledEventId) = any();
+# let (friday, saturday): (Timestamp, Timestamp) = any();
+let change = guild.edit_event_occurrence(&ctx, event_id, friday).start(saturday).await?;
+// Back to the usual time.
+guild.restore_event_occurrence(&ctx, event_id, change.event_exception_id).await?;
+```
+
 `fetch_scheduled_events` and `fetch_scheduled_event` read events (add
 `.with_user_count()` for the number of subscribers), and
 `delete_scheduled_event` removes one. `scheduled_event_users(event)` is a

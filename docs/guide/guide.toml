@@ -82,6 +82,7 @@ title = "Server features"
 pages = [
     "moderation.md",
     "guild-features.md",
+    "server-tools.md",
     "scheduled-events.md",
     "auto-moderation.md",
 ]

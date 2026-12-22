@@ -9,10 +9,11 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_http::api::CreateGuildInviteRequest;
 use rda_http::client::Http;
-use rda_model::id::{ChannelId, ScheduledEventId};
+use rda_model::id::{ChannelId, Id, RoleId, ScheduledEventId, UserId};
 use rda_model::invite::{GuildInvite, Invite};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
+use rda_model::raw::RawValue;
 use rda_model::utils::args::InviteCode;
 
 use super::{AsHttp, Gate};
@@ -21,6 +22,8 @@ use crate::error::{Error, Result};
 // discord: developers/resources/channel.mdx, "Create Channel Invite":
 // `max_uses` is 0 (unlimited) to 100.
 const MAX_USES: u32 = 100;
+// The same section: `target_user_ids` has at most 1000 IDs.
+const MAX_USERS: usize = 1000;
 
 /// A new invite to a channel, from
 /// [`ChannelIdExt::create_invite`](super::ChannelIdExt::create_invite);
@@ -37,6 +40,8 @@ pub struct CreateInvite {
     max_uses: Option<u32>,
     temporary: Option<bool>,
     unique: Option<bool>,
+    users: Vec<UserId>,
+    roles: Vec<RoleId>,
     reason: Option<String>,
 }
 
@@ -50,6 +55,8 @@ impl CreateInvite {
             max_uses: None,
             temporary: None,
             unique: None,
+            users: Vec::new(),
+            roles: Vec::new(),
             reason: None,
         }
     }
@@ -85,11 +92,33 @@ impl CreateInvite {
         self
     }
 
+    /// Only these users can see and accept the invite, up to 1000. Change
+    /// the list later with [`invite_users`](super::invite_users), which
+    /// also takes more.
+    pub fn only_users(mut self, users: impl IntoIterator<Item = UserId>) -> Self {
+        self.users.extend(users);
+        self
+    }
+
+    /// Gives this role to everyone who joins with the invite; call it again
+    /// for more roles. The bot needs the Manage Roles permission and can
+    /// only give roles with permissions it has itself.
+    pub fn role(mut self, role: RoleId) -> Self {
+        self.roles.push(role);
+        self
+    }
+
     /// The reason shown in the guild's audit log, up to 512 characters.
     pub fn reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
         self
     }
+}
+
+/// The IDs as a JSON array of strings.
+fn raw_ids<M>(ids: &[Id<M>]) -> RawValue {
+    let id = |id: &Id<M>| RawValue::String(id.to_string().into());
+    RawValue::Array(ids.iter().map(id).collect())
 }
 
 impl fmt::Debug for CreateInvite {
@@ -100,6 +129,8 @@ impl fmt::Debug for CreateInvite {
             .field("max_uses", &self.max_uses)
             .field("temporary", &self.temporary)
             .field("unique", &self.unique)
+            .field("users", &self.users.len())
+            .field("roles", &self.roles)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -125,9 +156,19 @@ impl IntoFuture for CreateInvite {
                     "An invite can be limited to at most 100 uses; use 0 for no limit.",
                 ));
             }
+            if self.users.len() > MAX_USERS {
+                return Err(Error::user(
+                    "An invite is made for at most 1000 users; add the others with `invite_users`.",
+                ));
+            }
             // discord: developers/resources/channel.mdx, "Create Channel
-            // Invite" (CREATE_INSTANT_INVITE, X-Audit-Log-Reason).
-            let required = ChannelAction::Require(Permissions::CREATE_INSTANT_INVITE);
+            // Invite" (CREATE_INSTANT_INVITE, MANAGE_ROLES for `role_ids`,
+            // X-Audit-Log-Reason).
+            let mut required = Permissions::CREATE_INSTANT_INVITE;
+            if !self.roles.is_empty() {
+                required |= Permissions::MANAGE_ROLES;
+            }
+            let required = ChannelAction::Require(required);
             self.gate.channel(self.channel, required)?;
             // The route needs a JSON body, `{}` when nothing is set.
             let mut body = CreateGuildInviteRequest::new();
@@ -142,6 +183,12 @@ impl IntoFuture for CreateInvite {
             }
             if let Some(unique) = self.unique {
                 body = body.unique(unique);
+            }
+            if !self.users.is_empty() {
+                body = body.target_user_ids(raw_ids(&self.users));
+            }
+            if !self.roles.is_empty() {
+                body = body.role_ids(raw_ids(&self.roles));
             }
             let mut request = self
                 .http
@@ -168,7 +215,7 @@ impl IntoFuture for CreateInvite {
 ///
 /// A user error for text that is neither, so a typo fails before anything
 /// is sent.
-fn invite_code(invite: &str) -> Result<InviteCode> {
+pub(super) fn invite_code(invite: &str) -> Result<InviteCode> {
     InviteCode::parse(invite).ok_or_else(|| {
         Error::user(format!(
             "`{}` is not an invite code or invite link (such as `https://discord.gg/abc`).",

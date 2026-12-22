@@ -63,11 +63,13 @@ use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEven
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{DmChannel, StageInstance, Thread, Threads};
 use rda_model::guild::{
-    Emoji, GuildBan, GuildMember, GuildSticker, GuildTemplate, GuildWelcomeScreen, SoundboardSound,
+    Emoji, GuildBan, GuildJoinRequest, GuildMember, GuildSticker, GuildTemplate,
+    GuildWelcomeScreen, Integration, SoundboardSound, VanityUrl, WidgetSettings,
 };
+use rda_model::id::marker::GenericMarker;
 use rda_model::id::{
-    AutoModerationRuleId, ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId,
-    SoundboardSoundId, StickerId, UserId,
+    AutoModerationRuleId, ChannelId, EmojiId, GuildId, Id, IntegrationId, MessageId, RoleId,
+    ScheduledEventId, SoundboardSoundId, StickerId, UserId,
 };
 use rda_model::invite::Invite;
 use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEmoji};
@@ -94,14 +96,20 @@ mod audit_log;
 mod automod;
 mod channel_actions;
 mod channels;
+mod clone_channel;
 pub(crate) mod emojis;
 mod guild_edit;
+mod guild_info;
 mod image;
+mod invite_users;
 mod invites;
+mod join_requests;
+mod lobbies;
 mod member_edit;
 mod members;
 mod message_ref;
 mod message_search;
+mod occurrences;
 mod onboarding;
 mod profile;
 mod roles;
@@ -124,13 +132,19 @@ pub use channel_actions::{DeleteOverwrite, FollowChannel, SetVoiceStatus};
 pub use channels::{
     CreateChannel, CreatePost, CreateThread, DeleteChannel, EditChannel, EditThread, Purge,
 };
+pub use clone_channel::CloneChannel;
 pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
 pub use guild_edit::EditGuild;
+pub use guild_info::{DeleteIntegration, EditWidget};
+pub use invite_users::{InviteUsers, invite_users};
 pub use invites::{CreateInvite, DeleteInvite, FetchInvite, fetch_invite};
+pub use join_requests::{FetchJoinRequests, RejectJoinRequest};
+pub use lobbies::{LobbyIdExt, SaveLobby, create_lobby};
 pub use member_edit::{AddRoles, EditMember};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState, Reference};
 pub use message_search::{FoundMessages, SearchMessages};
+pub use occurrences::{EditOccurrence, Occurrence};
 pub use onboarding::{
     EditOnboarding, EditWelcomeScreen, PromptDraft, PromptOptionDraft, WelcomeChannel,
 };
@@ -1354,6 +1368,32 @@ pub trait ChannelIdExt {
             self.into(),
             status.into(),
         )
+    }
+
+    /// Creates a channel like this one, in the same guild: its kind, topic,
+    /// category, permission overwrites, tags and other settings, but not
+    /// its messages, threads, webhooks and invites. Choose another name or
+    /// category on the returned [`CloneChannel`], then await it for the new
+    /// channel. Needs the Manage Channels permission.
+    ///
+    /// Clone a channel and delete the original to clear it completely.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::ext::ChannelIdExt as _;
+    ///
+    /// let copy = ctx.channel_id().clone_channel(&ctx).name("round-2").await?;
+    /// copy.id.send(&ctx, "Here we go again!").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Create Guild Channel".
+    fn clone_channel(self, via: &impl AsHttp) -> CloneChannel
+    where
+        Self: Sized + Into<ChannelId>,
+    {
+        CloneChannel::new(via.as_http().clone(), Gate::of(via), self.into())
     }
 }
 
@@ -3963,6 +4003,214 @@ pub trait GuildIdExt {
     // discord: developers/resources/guild.mdx, "Modify Guild Welcome
     // Screen".
     fn edit_welcome_screen(self, via: &impl AsHttp) -> EditWelcomeScreen;
+
+    /// Fetches requests to join the guild, those waiting for a decision
+    /// unless you choose another
+    /// [`status`](FetchJoinRequests::status). Await the returned
+    /// [`FetchJoinRequests`] for a page of them.
+    ///
+    /// Guilds have such requests when people must apply to join. Discord
+    /// does not document which permission the bot needs.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_join_requests`](rda_http::client::Api::get_guild_join_requests).
+    // discord: discord-api-spec openapi.json, `get_guild_join_requests`.
+    fn fetch_join_requests(self, via: &impl AsHttp) -> FetchJoinRequests
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        FetchJoinRequests::new(via.as_http().clone(), self.into())
+    }
+
+    /// Approves the join request `request`, which lets the applicant in.
+    ///
+    /// Low-level equivalent: [`Api::action_guild_join_request`](rda_http::client::Api::action_guild_join_request).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it.
+    // discord: discord-api-spec openapi.json, `action_guild_join_request`.
+    fn approve_join_request(
+        self,
+        via: &impl AsHttp,
+        request: Id<GenericMarker>,
+    ) -> BoxFuture<'static, Result<GuildJoinRequest>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        join_requests::approve(via.as_http().clone(), self.into(), request)
+    }
+
+    /// Rejects the join request `request`. Say why on the returned
+    /// [`RejectJoinRequest`], then await it.
+    ///
+    /// Low-level equivalent: [`Api::action_guild_join_request`](rda_http::client::Api::action_guild_join_request).
+    // discord: discord-api-spec openapi.json, `action_guild_join_request`.
+    fn reject_join_request(self, via: &impl AsHttp, request: Id<GenericMarker>) -> RejectJoinRequest
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        RejectJoinRequest::new(via.as_http().clone(), self.into(), request)
+    }
+
+    /// Moves or cancels one occurrence of a recurring event and leaves the
+    /// others as they are. Name the occurrence by the time it would start,
+    /// or by the exception an earlier change returned; then set what
+    /// changes on the returned [`EditOccurrence`] and await it.
+    ///
+    /// Low-level equivalents: [`Api::create_guild_scheduled_event_exception`](rda_http::client::Api::create_guild_scheduled_event_exception)
+    /// and [`Api::update_guild_scheduled_event_exception`](rda_http::client::Api::update_guild_scheduled_event_exception).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, event: rda::model::id::ScheduledEventId, next: rda::model::timestamp::Timestamp) -> rda::Result {
+    /// use rda::ext::GuildIdExt as _;
+    ///
+    /// let guild = ctx.guild_id()?;
+    /// let change = guild.edit_event_occurrence(&ctx, event, next).cancel().await?;
+    /// // It takes place after all.
+    /// guild.edit_event_occurrence(&ctx, event, &change).canceled(false).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: discord-api-spec openapi.json,
+    // `create_guild_scheduled_event_exception`.
+    fn edit_event_occurrence(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+        occurrence: impl Into<Occurrence>,
+    ) -> EditOccurrence
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        EditOccurrence::new(via.as_http().clone(), self.into(), event, occurrence.into())
+    }
+
+    /// Undoes every change to one occurrence of a recurring event.
+    /// `exception` is the ID an earlier change returned as
+    /// `event_exception_id`.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_scheduled_event_exception`](rda_http::client::Api::delete_guild_scheduled_event_exception).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it.
+    // discord: discord-api-spec openapi.json,
+    // `delete_guild_scheduled_event_exception`.
+    fn restore_event_occurrence(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+        exception: Id<GenericMarker>,
+    ) -> BoxFuture<'static, Result>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        occurrences::restore(via.as_http().clone(), self.into(), event, exception)
+    }
+
+    /// Counts the members of each role, without `@everyone`. It needs no
+    /// permission and no intent.
+    ///
+    /// Low-level equivalent: [`Api::guild_role_member_counts`](rda_http::client::Api::guild_role_member_counts).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request.
+    // discord: developers/resources/guild.mdx, "Get Guild Role Member Counts".
+    fn fetch_role_member_counts(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<std::collections::HashMap<RoleId, u64>>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        guild_info::role_member_counts(via.as_http().clone(), self.into())
+    }
+
+    /// Fetches the guild's vanity invite (`discord.gg/your-name`) and how
+    /// often it was used; its code is `None` when the guild has not set
+    /// one. Only for guilds with the feature. Needs the Manage Guild
+    /// permission.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_vanity_url`](rda_http::client::Api::get_guild_vanity_url).
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the preflight knows the bot
+    /// lacks Manage Guild; otherwise when Discord rejects the request.
+    // discord: developers/resources/guild.mdx, "Get Guild Vanity URL".
+    fn fetch_vanity_url(self, via: &impl AsHttp) -> BoxFuture<'static, Result<VanityUrl>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        guild_info::vanity_url(via.as_http().clone(), Gate::of(via), self.into())
+    }
+
+    /// Fetches whether the guild has a widget for websites and the channel
+    /// it invites to. Needs the Manage Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_widget_settings`](rda_http::client::Api::get_guild_widget_settings).
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the preflight knows the bot
+    /// lacks Manage Guild; otherwise when Discord rejects the request.
+    // discord: developers/resources/guild.mdx, "Get Guild Widget Settings".
+    fn fetch_widget(self, via: &impl AsHttp) -> BoxFuture<'static, Result<WidgetSettings>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        guild_info::widget(via.as_http().clone(), Gate::of(via), self.into())
+    }
+
+    /// Changes the guild's widget. Set what changes on the returned
+    /// [`EditWidget`], then await it. Needs the Manage Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::update_guild_widget_settings`](rda_http::client::Api::update_guild_widget_settings).
+    // discord: developers/resources/guild.mdx, "Modify Guild Widget".
+    fn edit_widget(self, via: &impl AsHttp) -> EditWidget
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        EditWidget::new(via.as_http().clone(), Gate::of(via), self.into())
+    }
+
+    /// Fetches the guild's integrations, such as its bots; Discord returns
+    /// at most 50. Needs the Manage Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_integrations`](rda_http::client::Api::list_guild_integrations).
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the preflight knows the bot
+    /// lacks Manage Guild; otherwise when Discord rejects the request.
+    // discord: developers/resources/guild.mdx, "Get Guild Integrations".
+    fn fetch_integrations(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Integration>>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        guild_info::integrations(via.as_http().clone(), Gate::of(via), self.into())
+    }
+
+    /// Removes an integration from the guild. **This also deletes its
+    /// webhooks and kicks its bot.** Set an audit log reason on the
+    /// returned [`DeleteIntegration`], then await it. Needs the Manage
+    /// Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_integration`](rda_http::client::Api::delete_guild_integration).
+    // discord: developers/resources/guild.mdx, "Delete Guild Integration".
+    fn delete_integration(self, via: &impl AsHttp, integration: IntegrationId) -> DeleteIntegration
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        DeleteIntegration::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.into(),
+            integration,
+        )
+    }
 }
 
 impl GuildIdExt for GuildId {

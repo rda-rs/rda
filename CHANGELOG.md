@@ -20,6 +20,19 @@ All crates in the workspace share one version and one changelog.
   `Starboard` collects popular messages, `Giveaways` draws winners and
   `Tickets` opens private threads with the staff. Servers can set them up
   with commands.
+- `CreateInvite::only_users` and `role` limit an invite to certain users
+  and give a role to those who join; `rda::ext::invite_users` changes the
+  list later.
+- `ChannelIdExt::clone_channel` copies a channel with its settings,
+  permissions and tags.
+- `GuildIdExt::edit_event_occurrence` and `restore_event_occurrence` move or
+  cancel one occurrence of a recurring event.
+- `GuildIdExt::fetch_join_requests`, `approve_join_request` and
+  `reject_join_request`; `fetch_role_member_counts`, `fetch_vanity_url`,
+  `fetch_widget`, `edit_widget`, `fetch_integrations` and
+  `delete_integration`.
+- `rda::ext::create_lobby` and `LobbyIdExt` for the lobbies of games that
+  use the Discord Social SDK.
 - `rda::ext::transcript` turns a channel or thread into a text or HTML file.
 - `App::requires_store` lets a plugin say that it needs a store.
 - `rda-voice` plays MP3, AAC, FLAC and Ogg Vorbis files, and WAV files at

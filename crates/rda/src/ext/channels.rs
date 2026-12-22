@@ -41,7 +41,7 @@ const TAGS_MAX: usize = 5;
 
 /// Fails with a user error for a channel or thread name that is empty or
 /// longer than 100 characters.
-fn check_name(name: &str) -> Result {
+pub(super) fn check_name(name: &str) -> Result {
     if name.is_empty() || name.chars().count() > NAME_MAX {
         return Err(Error::user(
             "A channel or thread name has 1 to 100 characters; choose another one.",

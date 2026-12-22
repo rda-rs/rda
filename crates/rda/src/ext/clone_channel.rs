@@ -1,0 +1,185 @@
+//! Copying a channel with its settings and permission overwrites, from
+//! [`ChannelIdExt::clone_channel`](super::ChannelIdExt::clone_channel).
+
+use std::fmt;
+use std::future::IntoFuture;
+
+use rda_base::rt::BoxFuture;
+use rda_http::api::{
+    ChannelPermissionOverwriteRequest, CreateGuildChannelRequest, CreateOrUpdateThreadTagRequest,
+    UpdateDefaultReactionEmojiRequest,
+};
+use rda_http::client::Http;
+use rda_model::channel::Channel;
+use rda_model::guild::GuildChannel;
+use rda_model::id::ChannelId;
+use rda_model::permissions::Permissions;
+use rda_model::permissions::preflight::ChannelAction;
+
+use super::Gate;
+use super::channels::check_name;
+use crate::error::{Error, Result};
+
+/// A copy of a channel, from
+/// [`ChannelIdExt::clone_channel`](super::ChannelIdExt::clone_channel);
+/// await it for the new channel.
+#[must_use = "no channel is created until it is awaited"]
+pub struct CloneChannel {
+    http: Http,
+    gate: Gate,
+    channel: ChannelId,
+    name: Option<String>,
+    parent: Option<ChannelId>,
+    reason: Option<String>,
+}
+
+impl CloneChannel {
+    pub(super) fn new(http: Http, gate: Gate, channel: ChannelId) -> Self {
+        Self {
+            http,
+            gate,
+            channel,
+            name: None,
+            parent: None,
+            reason: None,
+        }
+    }
+
+    /// The name of the copy, 1 to 100 characters. Without it, the copy has
+    /// the name of the original.
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// The category the copy goes into. Without it, the category of the
+    /// original.
+    pub fn parent(mut self, category: ChannelId) -> Self {
+        self.parent = Some(category);
+        self
+    }
+
+    /// The reason shown in the guild's audit log, up to 512 characters.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+}
+
+impl fmt::Debug for CloneChannel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CloneChannel")
+            .field("channel", &self.channel)
+            .field("name", &self.name)
+            .field("parent", &self.parent)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The request for a channel like `channel`.
+fn copy_of(channel: &GuildChannel, name: String) -> CreateGuildChannelRequest {
+    // Every setting of the original that the endpoint takes. `None` and an
+    // empty value are left to Discord's defaults.
+    macro_rules! copy {
+        ($body:ident, $($field:ident),* $(,)?) => {
+            $(if let Some(value) = channel.$field.clone() {
+                $body = $body.$field(value);
+            })*
+        };
+    }
+    let mut body = CreateGuildChannelRequest::new(name)
+        .kind(channel.kind)
+        .position(channel.position);
+    copy!(
+        body,
+        bitrate,
+        default_auto_archive_duration,
+        default_forum_layout,
+        default_sort_order,
+        default_tag_setting,
+        default_thread_rate_limit_per_user,
+        nsfw,
+        parent_id,
+        rate_limit_per_user,
+        rtc_region,
+        topic,
+        user_limit,
+        video_quality_mode,
+    );
+    if let Some(overwrites) = &channel.permission_overwrites {
+        body = body.permission_overwrites(overwrites.iter().map(|overwrite| {
+            ChannelPermissionOverwriteRequest::new(overwrite.id)
+                .kind(overwrite.kind)
+                .allow(overwrite.allow)
+                .deny(overwrite.deny)
+        }));
+    }
+    if let Some(emoji) = &channel.default_reaction_emoji {
+        let mut request = UpdateDefaultReactionEmojiRequest::new();
+        // Only one of the two may be set.
+        if let Some(id) = emoji.emoji_id {
+            request = request.emoji_id(id);
+        } else if let Some(name) = &emoji.emoji_name {
+            request = request.emoji_name(name.clone());
+        }
+        body = body.default_reaction_emoji(request);
+    }
+    if let Some(tags) = &channel.available_tags {
+        body = body.available_tags(tags.iter().map(|tag| {
+            let mut request =
+                CreateOrUpdateThreadTagRequest::new(tag.name.clone()).moderated(tag.moderated);
+            if let Some(id) = tag.emoji_id {
+                request = request.emoji_id(id);
+            } else if let Some(name) = &tag.emoji_name {
+                request = request.emoji_name(name.clone());
+            }
+            Some(request)
+        }));
+    }
+    body
+}
+
+impl IntoFuture for CloneChannel {
+    type Output = Result<GuildChannel>;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Fetches the original and creates the copy.
+    ///
+    /// # Errors
+    ///
+    /// A user error for a name that is empty or too long, or for a channel
+    /// that is a thread or a direct message; a `MissingPermissions` user
+    /// error when the preflight knows the bot lacks Manage Channels;
+    /// otherwise when Discord rejects a request, for example because an
+    /// overwrite holds a permission the bot does not have.
+    // discord: developers/resources/guild.mdx, "Create Guild Channel"
+    // (MANAGE_CHANNELS, X-Audit-Log-Reason).
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            if let Some(name) = &self.name {
+                check_name(name)?;
+            }
+            let required = ChannelAction::Require(Permissions::MANAGE_CHANNELS);
+            self.gate.channel(self.channel, required)?;
+            let Channel::Guild(original) = self.http.api().get_channel(self.channel).await? else {
+                return Err(Error::user(
+                    "Only a server's channels can be copied, not threads or direct messages.",
+                ));
+            };
+            let name = self.name.unwrap_or_else(|| original.name.to_string());
+            let mut body = copy_of(&original, name);
+            if let Some(parent) = self.parent {
+                body = body.parent_id(parent);
+            }
+            let mut request = self
+                .http
+                .api()
+                .create_guild_channel(original.guild_id, body);
+            if let Some(reason) = &self.reason {
+                request = request.reason(reason);
+            }
+            Ok(request.await?)
+        })
+    }
+}
