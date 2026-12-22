@@ -42,7 +42,7 @@ use rda_http::route::Method;
 use rda_model::json::FromJson as _;
 use rda_model::monetization::Entitlement;
 use rda_model::secret::Token;
-use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -84,6 +84,7 @@ pub struct TestBot {
     /// The entitlements granted with `grant_entitlement`, as Discord
     /// would list them; shared with the mock's entitlement routes.
     entitlements: Granted,
+    killed: Cancellation,
 }
 
 /// Entitlements granted to test users, in the order granted (so by ID).
@@ -100,6 +101,8 @@ impl std::fmt::Debug for TestBot {
 struct Tracked {
     router: Router,
     done: mpsc::UnboundedSender<()>,
+    /// Drops the handlers that still run; see [`TestBot::kill`].
+    killed: Cancellation,
 }
 
 struct Notify(mpsc::UnboundedSender<()>);
@@ -114,8 +117,9 @@ impl InteractionHandler for Tracked {
     fn handle(&self, interaction: IncomingInteraction) -> BoxFuture<'static, ()> {
         let notify = Notify(self.done.clone());
         let work = self.router.handle(interaction);
+        let killed = self.killed.clone();
         Box::pin(async move {
-            work.await;
+            killed.run_until_cancelled(work).await;
             drop(notify);
         })
     }
@@ -131,8 +135,9 @@ impl InteractionHandler for Tracked {
     ) -> BoxFuture<'static, ()> {
         let notify = Notify(self.done.clone());
         let work = self.router.handle_view(interaction, views);
+        let killed = self.killed.clone();
         Box::pin(async move {
-            work.await;
+            killed.run_until_cancelled(work).await;
             drop(notify);
         })
     }
@@ -171,9 +176,11 @@ impl TestBot {
             .expect("the test client builds");
         let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
         let (sender, receiver) = mpsc::unbounded_channel();
+        let killed = Cancellation::new();
         let handler = Tracked {
             router: routes(Router::new(Arc::clone(&clock))),
             done: sender,
+            killed: killed.clone(),
         };
         let worker = InteractionWorker::new(http.clone(), handler, Arc::clone(&clock), tracker, {
             let mut config = WorkerConfig::default();
@@ -191,7 +198,14 @@ impl TestBot {
             done: tokio::sync::Mutex::new(receiver),
             next_id: AtomicU64::new(1000),
             entitlements,
+            killed,
         }
+    }
+
+    /// Ends the handlers that still run where they are, like the end of
+    /// the process would.
+    pub(crate) fn kill(&self) {
+        self.killed.cancel();
     }
 
     /// Grants `user` an entitlement to `sku`, as if they bought it, and

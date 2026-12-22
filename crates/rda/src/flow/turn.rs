@@ -25,6 +25,7 @@ use crate::interaction::ctx::States;
 use crate::interaction::modal::Modal;
 use crate::interaction::view::Ui;
 use crate::store::Store;
+use crate::sync::{Either, first};
 
 /// How long an ended flow's record, and a prompt's signed custom IDs, stay
 /// past their time, so a late click is told the flow ended instead of
@@ -270,6 +271,35 @@ impl Turn {
         let until = self.now().saturating_add(HOLD);
         let mut state = self.lock();
         state.record.deadline = until.min(state.record.expires);
+    }
+
+    /// Runs the work of a step, renewing the [`hold`](Self::hold) while it
+    /// takes: otherwise another process would take a step that outlasts the
+    /// hold for one whose process died, and run it a second time.
+    pub(super) async fn holding<F: Future>(&self, work: F) -> F::Output {
+        let mut work = std::pin::pin!(work);
+        loop {
+            let tick = self.store.clock().sleep(HOLD / 3);
+            if let Either::Left(done) = first(work.as_mut(), tick).await {
+                return done;
+            }
+            self.hold();
+            let mut saving = std::pin::pin!(self.save());
+            match first(work.as_mut(), saving.as_mut()).await {
+                Either::Left(done) => {
+                    // The next save needs to know this one's version.
+                    let _ = saving.await;
+                    return done;
+                }
+                Either::Right(Ok(())) => {}
+                Either::Right(Err(error)) => {
+                    tracing::warn!(flow = self.def.name(), %error, "could not renew the hold on a flow while a step runs");
+                    if self.is_overtaken() {
+                        return work.await;
+                    }
+                }
+            }
+        }
     }
 
     pub(super) fn is_replay(&self) -> bool {

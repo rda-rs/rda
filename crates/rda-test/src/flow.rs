@@ -287,7 +287,8 @@ impl FlowHarness {
 
     /// Simulates a restart of the bot: drops the current process (its
     /// router, its per-instance locks and its jobs) and starts a new one
-    /// with the same routes, store, clock and signing key. The answers
+    /// with the same routes, store, clock and signing key. A handler that
+    /// still runs ends where it is, as in a crash. The answers
     /// sent afterwards are handled from the flow records alone.
     pub fn restart(&mut self) {
         self.restart_with_routes(Arc::clone(&self.routes));
@@ -313,6 +314,7 @@ impl FlowHarness {
         // Every handle to the old store goes first: the process's bot and
         // jobs hold some. The stand-ins only live until the reopened store
         // replaces them.
+        self.bot.kill();
         let stand_in = Store::memory(Arc::new(self.clock.clone()));
         self.bot = TestBot::new(|router| router);
         self.jobs = Jobs::new(stand_in.clone());
@@ -322,6 +324,7 @@ impl FlowHarness {
     }
 
     fn restart_with_routes(&mut self, routes: Routes) {
+        self.bot.kill();
         self.routes = routes;
         self.jobs = Jobs::new(self.store.clone()).register(FlowTimeouts);
         self.bot = start_bot(&self.clock, &self.store, &self.jobs, &self.routes);

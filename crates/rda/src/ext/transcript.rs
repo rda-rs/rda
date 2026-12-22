@@ -111,7 +111,9 @@ impl Transcript {
 
     /// The transcript as plain text. Each message starts a line with its time
     /// and author; the rest of its text, its files, embeds, components and
-    /// polls, and what it forwards, follow on indented lines.
+    /// polls, and what it forwards, follow on indented lines, those after
+    /// the text with a `*`: a second line of the text that reads like a file
+    /// or an embed cannot be taken for one.
     pub fn to_text(&self) -> String {
         let mut out = String::new();
         for message in &self.messages {
@@ -126,7 +128,7 @@ impl Transcript {
             );
             for Extra { kind, text, link } in extras(message) {
                 let text = indented(&text, "        ");
-                let line = format!("    {kind}: {text} {link}");
+                let line = format!("  * {kind}: {text} {link}");
                 let _ = writeln!(out, "{}", line.trim_end());
             }
         }
@@ -503,16 +505,16 @@ mod tests {
         let expected = [
             "a",
             "    b",
-            "    Forwarded: from elsewhere",
-            "    Embed: Rules",
+            "  * Forwarded: from elsewhere",
+            "  * Embed: Rules",
             "        Staff",
             "        Be nice",
             "        First: No spam",
             "        v2",
-            "    Media: image or video https://x/i.png",
-            "    Text: Hello @kim",
-            "    Button: Site https://x/site",
-            "    Poll: Lunch?",
+            "  * Media: image or video https://x/i.png",
+            "  * Text: Hello @kim",
+            "  * Button: Site https://x/site",
+            "  * Poll: Lunch?",
             "        - Soup (0)",
             "        - Bread (3)",
         ];
@@ -530,7 +532,7 @@ mod tests {
         assert_eq!(lines.len(), 4, "{text}");
         assert!(lines[0].ends_with("Sam <b> (sam): hi @kim"), "{text}");
         assert!(
-            lines[2].starts_with("    File: a<b>.png https://"),
+            lines[2].starts_with("  * File: a<b>.png https://"),
             "{text}"
         );
     }

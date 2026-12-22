@@ -908,15 +908,20 @@ impl Router {
     /// client uses it to add translations.
     #[cfg_attr(not(feature = "i18n"), allow(dead_code))]
     pub(crate) fn map_specs(&mut self, mut change: impl FnMut(CommandSpec) -> CommandSpec) {
-        self.specs = std::mem::take(&mut self.specs)
-            .into_iter()
-            .map(&mut change)
-            .collect();
+        let before = std::mem::take(&mut self.specs);
+        self.specs = before.iter().cloned().map(&mut change).collect();
         if let Ok(catalog) = self.states.get::<Catalog>() {
-            // The catalog also holds the prefix-only commands, which
-            // `specs` leaves out.
             for listed in catalog.write().iter_mut() {
-                listed.spec = change(listed.spec.clone());
+                // Each command is changed once: `change` may count or
+                // collect them. The catalog also holds the prefix-only
+                // commands, which `specs` leaves out.
+                let place = before.iter().position(|spec| {
+                    spec.kind() == listed.spec.kind() && spec.name() == listed.spec.name()
+                });
+                listed.spec = match place {
+                    Some(place) => self.specs[place].clone(),
+                    None => change(listed.spec.clone()),
+                };
             }
         }
     }
@@ -1659,7 +1664,8 @@ mod tests {
             mapped.push(spec.name().to_owned());
             spec
         });
-        assert!(mapped.contains(&"whisper".to_owned()), "help shows it");
+        mapped.sort();
+        assert_eq!(mapped, ["roll", "whisper"], "each once, as help shows both");
         let catalog = router.states.get::<Catalog>().unwrap();
         for listed in catalog.read().iter() {
             assert_eq!(listed.spec.name(), listed.command.spec().name());

@@ -439,7 +439,7 @@ impl Flow {
         let span = self.turn.live_span(key, StepKind::Once);
         async {
             self.turn.allow_slow_work();
-            let value = work().await?;
+            let value = self.turn.holding(work()).await?;
             self.turn
                 .record(key, StepKind::Once, rda_model::json::to_vec(&value)?)
                 .await?;

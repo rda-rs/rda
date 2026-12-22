@@ -82,8 +82,9 @@ async fn expire(store: &Store, http: &Http, id: &str, turn: u32) -> Result {
     let Some(mut record) = Record::decode(&entry.value) else {
         return Ok(());
     };
-    if record.status != Status::Running || record.turn != turn {
-        // Answered, or ended otherwise, in the meantime.
+    if record.status != Status::Running || record.turn != turn || record.pending.is_none() {
+        // Answered (the turn's number stays until the next prompt), or
+        // ended otherwise, in the meantime.
         return Ok(());
     }
     if store.clock().wall() < record.deadline {
