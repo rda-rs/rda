@@ -50,7 +50,7 @@ first in handlers that do slow work, and never block the async runtime.
 ## The bot does not see messages or members
 
 Usually an intent: message content and member events need privileged
-intents, enabled in the Developer Portal. See [Intents](events.md#intents)
+intents, enabled in the Developer Portal. See [Intents](intents.md)
 and [privileged intent not enabled](errors/disallowed-intents.md).
 
 ## Compiler errors around handlers

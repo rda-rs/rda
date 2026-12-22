@@ -29,11 +29,11 @@ the most surprises:
   in the placeholder. You rarely call `defer` yourself.
 - **Intents are worked out for you.** Registering a handler for an event
   adds the intent it needs. Only Message Content must be asked for by
-  hand; see [Intents](events.md#intents).
+  hand; see [Intents](intents.md).
 - **Messages ping nobody by default.** A mention in the text shows the
   name, but no user, role or `@everyone` is notified unless the message
   allows it. The other libraries leave this to Discord by default,
-  which notifies the users, roles and `@everyone` written in the text. See [Mentions and pings](messages.md#mentions-and-pings).
+  which notifies the users, roles and `@everyone` written in the text. See [Mentions and pings](formatting.md#mentions-and-pings).
 - **Errors are values for the user.** A handler returns `rda::Result`.
   A *user error* (`rda::bail!("..")`, `rda::ensure!(..)`,
   `.or_user("..")`) is shown to the user as is; any other error shows a
@@ -56,16 +56,16 @@ the most surprises:
 | `deferReply()`, `editReply()`, `followUp()` | Automatic defer; `handle.edit(..)` on the returned `ReplyHandle`; `ctx.followup(..)` ([Answering](replying.md)) |
 | `client.on(Events.InteractionCreate)` with `isButton()` and `customId` checks | `#[component("prefix:{field}")]` handlers, routed by custom ID ([Handling clicks](components-and-modals.md#handling-clicks)) |
 | `ButtonBuilder`, `ActionRowBuilder`, `StringSelectMenuBuilder` | `Button`, `Select` and `Component` builders ([Components and modals](components-and-modals.md)) |
-| `ModalBuilder` and `TextInputBuilder` | `#[derive(Modal)]` on a struct, `ctx.modal::<M>()` or a `#[modal]` handler ([Modals](components-and-modals.md#modals)) |
+| `ModalBuilder` and `TextInputBuilder` | `#[derive(Modal)]` on a struct, `ctx.modal::<M>()` or a `#[modal]` handler ([Modals](forms.md)) |
 | `EmbedBuilder`, `AttachmentBuilder` | `Embed`, `Upload` ([Messages](messages.md)) |
 | `channel.send(..)`, `message.edit(..)`, `message.react(..)` | `channel.send(&ctx, ..)`, `message.edit(&ctx, ..)`, `message.react(&ctx, ..)` ([Messages](messages.md)) |
 | `client.on(Events.GuildMemberAdd, member => ..)` | `.on(async \|member: GuildMemberAdd\| ..)`: the parameter's type selects the event ([Events](events.md)) |
-| `client.guilds.cache`, `guild.members.cache` (a `Collection`) | The cache: an `Arc<Cache>` handler parameter ([The cache](events.md#the-cache)) |
-| `guild.members.fetch(id)`, `guild.channels.fetch(id)` (cache first, then the API) | `ctx.resolve().member(guild, id)`, `.channel(id)`: the cache first, then Discord ([Cache first, then Discord](events.md#cache-first-then-discord)) |
+| `client.guilds.cache`, `guild.members.cache` (a `Collection`) | The cache: an `Arc<Cache>` handler parameter ([The cache](cache.md)) |
+| `guild.members.fetch(id)`, `guild.channels.fetch(id)` (cache first, then the API) | `ctx.resolve().member(guild, id)`, `.channel(id)`: the cache first, then Discord ([Cache first, then Discord](cache.md#cache-first-then-discord)) |
 | `Partials` for uncached messages, reactions and members | Not needed: events always carry Discord's data and IDs; the cached value before a change or deletion is the `old` field, `None` when the cache did not have it ([Handlers](events.md#handlers)) |
 | `awaitMessageComponent()`, `createMessageComponentCollector()` | `handle.wait_for_click()`, `handle.clicks()` on a reply ([Answering](replying.md)) |
-| `channel.awaitMessages()`, `createMessageCollector()`, `awaitReactions()` | `ctx.wait_for(..)` and `ctx.collect(..)` with a filter and a timeout ([Waiting for an event](events.md#waiting-for-an-event)) |
-| `member.permissionsIn(channel)`, `PermissionsBitField` | `ctx.permissions_in(user, channel)`, `Permissions` ([Permissions](messages.md#permissions)) |
+| `channel.awaitMessages()`, `createMessageCollector()`, `awaitReactions()` | `ctx.wait_for(..)` and `ctx.collect(..)` with a filter and a timeout ([Waiting for an event](waiting.md#waiting-for-an-event)) |
+| `member.permissionsIn(channel)`, `PermissionsBitField` | `ctx.permissions_in(user, channel)`, `Permissions` ([Permissions](permission-checks.md)) |
 | `setDefaultMemberPermissions(..)` | `#[command(default_permissions = BAN_MEMBERS)]`, plus `user_permissions` and `bot_permissions` checked on every use ([Required permissions](command-permissions.md#required-permissions)) |
 | `setInterval` for periodic work | `#[task(every = mins(5))]` ([Recurring tasks](tasks.md)) |
 | `ShardingManager` | The client runs every shard itself; [shard ranges](sharding.md) split them across processes |
@@ -90,7 +90,7 @@ the most surprises:
 | `@command.error`, `cog_command_error`, `on_command_error` | `on_error = handler` on the command, `app.on_error(..)` in a plugin, `.on_error(..)` on the client ([Errors](command-errors.md)). discord.py calls all three; RDA stops at the first handler that returns `Ok` |
 | `before_invoke`, `after_invoke`, `bot.check` | Middleware (`rda::middleware::command`) on the client, a plugin, a group or a command |
 | The built-in `!help` (`HelpCommand`) | `rda::builtins::help()`: a `/help` command that lists every command ([Ready-made commands](plugins.md#ready-made-commands)) |
-| `bot.wait_for("message", check=.., timeout=..)` | `ctx.wait_for(\|message: &MessageCreate\| ..).timeout(secs(30))`; `None` when the time runs out ([Waiting for an event](events.md#waiting-for-an-event)) |
+| `bot.wait_for("message", check=.., timeout=..)` | `ctx.wait_for(\|message: &MessageCreate\| ..).timeout(secs(30))`; `None` when the time runs out ([Waiting for an event](waiting.md#waiting-for-an-event)) |
 | `@tasks.loop(minutes=5)` | `#[task(every = mins(5))]` added with `.tasks(..)` ([Recurring tasks](tasks.md)) |
 | `@tasks.loop(time=datetime.time(9, 0, tzinfo=..))` | `#[task(cron = "0 9 * * *", tz = "Europe/Berlin")]` (feature `cron`) |
 | Attributes on the bot (`bot.db = pool`) | `.state(pool)` on the builder and a `State<Pool>` parameter ([Shared state](commands.md#shared-state)) |
@@ -113,10 +113,10 @@ the most surprises:
 | `await bot.tree.sync()` | Automatic at start-up ([Command sync](command-sync.md)) |
 | `interaction.response.send_message(..)`, `response.defer()`, `followup.send(..)` | `ctx.reply(..)`, automatic defer (or `ctx.defer()`), `ctx.followup(..)` |
 | `@command.error`, `tree.on_error` | `on_error = handler` on the command, `.on_error(..)` on the client |
-| `discord.ui.View` with `@discord.ui.button` | `#[view]` on the state struct's impl block with `#[action]` methods, opened with `ctx.reply_view(..)` ([Views](components-and-modals.md#views)); or a routed `#[component]` handler |
+| `discord.ui.View` with `@discord.ui.button` | `#[view]` on the state struct's impl block with `#[action]` methods, opened with `ctx.reply_view(..)` ([Views](views.md)); or a routed `#[component]` handler |
 | `View.on_error`, `View.interaction_check` | Action errors go to the usual error handlers; `ctx.reply_view` lets only the invoking user click |
-| Persistent views (`timeout=None`, a fixed `custom_id`, `bot.add_view(..)`) | Routed `#[component]` handlers survive restarts by themselves; `#[view(persistent)]` keeps a whole state struct in signed custom IDs ([Views that survive a restart](components-and-modals.md#views-that-survive-a-restart)) |
-| `discord.ui.Modal` | `#[derive(Modal)]` ([Modals](components-and-modals.md#modals)) |
+| Persistent views (`timeout=None`, a fixed `custom_id`, `bot.add_view(..)`) | Routed `#[component]` handlers survive restarts by themselves; `#[view(persistent)]` keeps a whole state struct in signed custom IDs ([Views that survive a restart](persistent-views.md)) |
+| `discord.ui.Modal` | `#[derive(Modal)]` ([Modals](forms.md)) |
 | `discord.Embed`, `discord.File`, `discord.AllowedMentions` | `Embed`, `Upload`, `AllowedMentions` ([Messages](messages.md)) |
 
 ## From Serenity and Poise
@@ -126,7 +126,7 @@ the most surprises:
 | Serenity | RDA |
 |---|---|
 | `impl EventHandler` with `async fn message(&self, ctx, msg)` | `.on(async \|message: MessageCreate\| ..)`, one closure or function per event ([Events](events.md)) |
-| `GatewayIntents` passed to `Client::builder` | Worked out from your handlers; add Message Content with `.intents(..)` ([Intents](events.md#intents)) |
+| `GatewayIntents` passed to `Client::builder` | Worked out from your handlers; add Message Content with `.intents(..)` ([Intents](intents.md)) |
 | `Context` with `ctx.http` and `ctx.cache` | Handler parameters: `Http`, `Arc<Cache>`, `EventCtx`, `State<T>` |
 | `ctx.data` (a `TypeMap` behind a lock) | `.state(value)` on the builder and a `State<T>` parameter, with no lock or key type ([Shared state](commands.md#shared-state)) |
 | `ChannelId::say`, `send_message` with `CreateMessage` | `channel.send(&ctx, ..)` with a `Reply` ([Messages](messages.md)) |
@@ -162,7 +162,7 @@ The keys mostly keep their meaning:
 | `#[autocomplete = "fn"]` | `#[option(autocomplete = fn)]` |
 | `#[derive(poise::ChoiceParameter)]`, `#[derive(poise::Modal)]` | `#[derive(Choice)]`, `#[derive(Modal)]` |
 | `poise::builtins::register_globally`, `register_application_commands_buttons` | Automatic sync at start-up; `rda::builtins::register()` for an owner-only command that syncs on demand ([Ready-made commands](plugins.md#ready-made-commands)) |
-| `poise::builtins::paginate` | `ctx.paginate(..)` with a `Paginator` ([Confirmations and pages](components-and-modals.md#confirmations-and-pages)) |
+| `poise::builtins::paginate` | `ctx.paginate(..)` with a `Paginator` ([Confirmations and pages](prompts.md)) |
 | `serenity::ComponentInteractionCollector` inside a command | `handle.wait_for_click()` and `handle.clicks()` |
 
 ## Where to go next

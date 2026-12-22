@@ -1,7 +1,7 @@
 //! Keeps the code in the guide identical to the compiled examples: every
-//! `<!-- file: PATH -->` marker in the cookbook and the tutorial must be
+//! `<!-- file: PATH -->` marker in the recipes and the tutorial must be
 //! followed by a code block holding exactly that file, and every
-//! `cookbook_*` example must appear in the cookbook.
+//! `cookbook_*` example must appear on a recipe page.
 
 use std::path::Path;
 
@@ -71,7 +71,14 @@ fn the_tutorial_shows_the_finished_bot() {
 
 #[test]
 fn cookbook_snippets_match_the_examples() {
-    let snippets = checked_snippets("cookbook.md");
+    let mut snippets = Vec::new();
+    for page in std::fs::read_dir(root().join("docs/guide")).expect("guide folder") {
+        let name = page.expect("guide folder entry").file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("recipe-") || name == "database.md" {
+            snippets.extend(checked_snippets(&name));
+        }
+    }
     let examples = std::fs::read_dir(root().join("examples/examples")).expect("examples folder");
     for entry in examples {
         let name = entry.expect("examples folder entry").file_name();
@@ -80,7 +87,7 @@ fn cookbook_snippets_match_the_examples() {
             let path = format!("examples/examples/{name}");
             assert!(
                 snippets.iter().any(|(shown, _)| *shown == path),
-                "{path} is not in the cookbook"
+                "{path} is on no recipe page"
             );
         }
     }

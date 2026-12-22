@@ -1,0 +1,90 @@
+# Wait for events
+
+A handler can also stop and wait: for the next message of a user, for a
+few reactions, or for a stream of events.
+
+## Waiting for an event
+
+Inside a command or event handler, `wait_for` waits for the first event
+that matches a filter, for at most the time you set. `.await` gives
+`None` when the time runs out:
+
+```rust
+# let ctx: Ctx = any();
+let user = ctx.user_id();
+let channel = ctx.channel_id();
+// Start waiting before asking, so a quick answer is not missed.
+let answer = ctx
+    .wait_for(move |message: &MessageCreate| {
+        message.author.id == user && message.channel_id == channel
+    })
+    .timeout(secs(30));
+ctx.reply("I am thinking of a number from 1 to 10. Type it!").await?;
+let Some(message) = answer.await? else {
+    ctx.followup("Too slow!").await?;
+    return Ok(());
+};
+message.reply(format!("You said {}.", message.content)).await?;
+```
+
+The wait starts when `wait_for` is called, not at `.await`: create it
+before you prompt the user. Waits see events before handlers do. Reading
+another user's message text needs the Message Content intent. A wait for
+an event the client's intents never deliver fails at once with an error
+naming the intent to add (`listen::<E>()` on the builder adds it).
+
+## Collecting events
+
+`collect` gathers every matching event until a limit is reached:
+`.max(n)` events, the `.timeout(..)`, or an `.idle(..)` gap without a new
+event. `.await` gives the events in arrival order (possibly none):
+
+```rust
+# Client::from_env()?
+.on(async |message: MessageCreate, ctx: EventCtx| {
+    if message.content == "!count" {
+        let sent = message
+            .reply("React to this message in the next 30 seconds!")
+            .await?;
+        let id = sent.id;
+        let reactions = ctx
+            .collect(move |reaction: &ReactionAdd| reaction.message_id == id)
+            .max(100)
+            .timeout(secs(30))
+            .await?;
+        message
+            .channel_id
+            .send(&ctx, format!("Time is up: {} reactions.", reactions.len()))
+            .await?;
+    }
+    Ok(())
+})
+```
+
+Call `.stream()` instead of awaiting to handle the events one at a time
+as they arrive.
+
+## Event streams
+
+For a loop instead of a handler, build the client first and open a stream
+of one event type. A stream does not add intents by itself: `listen`
+adds the ones its event needs (privileged ones such as `MESSAGE_CONTENT`
+still need asking for):
+
+```rust
+let client = Client::from_env()?
+    .listen::<MessageCreate>()
+    .intents(Intents::MESSAGE_CONTENT)
+    .build()?;
+let mut messages = client.events::<MessageCreate>();
+tokio::spawn(async move {
+    while let Some(message) = messages.next().await {
+        println!("{}", message.content);
+    }
+});
+client.run().await?;
+```
+
+The stream ends when the client stops. It holds a limited number of
+events; while it is full, new events are dropped and `messages.dropped()`
+counts them.

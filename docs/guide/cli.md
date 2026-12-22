@@ -333,7 +333,7 @@ the deployed one on a machine that can reach the production store:
 rda jobs dead --exec ./target/release/my-bot
 ```
 
-When jobs are [shard-affine](jobs.md#running-a-job-where-its-shard-runs),
+When jobs are [shard-affine](bulk-jobs.md#running-a-job-where-its-shard-runs),
 pass the bot's shard count with `--shards <N>` so the shard queues are
 included; the tool cannot ask a bot that does not connect.
 

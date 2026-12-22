@@ -13,7 +13,7 @@ deferred or answered. Discord allows a modal only as the first answer.
 Open the modal before anything else in the handler: no defer and no reply
 before it. If something must be looked up first, keep it well under 3
 seconds, or show a button that opens the modal. See
-[Modals](../components-and-modals.md#modals).
+[Modals](../forms.md).
 
 ## Seen as
 

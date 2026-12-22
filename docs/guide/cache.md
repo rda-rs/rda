@@ -1,0 +1,96 @@
+# Use the cache
+
+With the default `cache` feature, the client keeps an in-memory cache of
+servers, channels, roles and members, filled from gateway events. Take it
+as `Arc<Cache>` in any handler:
+
+```rust
+fn system_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
+    cache.guild(guild)?.structure().guild()?.system_channel_id
+}
+```
+
+A few lookups save the usual walks: `cache.channel(id)` finds a channel
+without its guild, `cache.guild_ids()` lists the cached guilds, and
+`cache.mutual_guilds(user)` the guilds where the user is a cached member.
+On a guild's structure, `role_named`, `channel_named` and `emoji_named`
+find by exact name, and `display_color(&member.roles)` gives the color a
+member is shown in; `guild.member_named(name)` matches a cached member's
+username, then nickname, then global name:
+
+```rust
+fn rules_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
+    let structure = cache.guild(guild)?.structure();
+    structure.channel_named("rules").map(|channel| channel.id())
+}
+```
+
+Names change and are not unique, so keep IDs in configuration. Member
+lookups only see the members the cache keeps (see the policy below):
+with the default policy only the bot, so `mutual_guilds` and
+`member_named` need cached members to be useful.
+
+The cache only knows what the bot's intents let Discord send: members
+need the Server Members intent. It is empty until the bot is ready.
+`.cache(policy)` changes what it keeps and `.without_cache()` turns it
+off.
+
+Each kind of data is a `CacheResource`. Servers, channels, roles,
+threads, emojis, stickers, stage instances and scheduled events are
+always kept; members besides the bot, presences, voice states, bans,
+invites, messages and a few others are off until you turn them on.
+Sweepers remove what no event ever removes (archived threads, expired
+invites, ...); `.sweep(..)` changes how often they run:
+
+```rust
+use rda::cache::{CachePolicy, CacheResource, Lru, MemberPolicy, Sweep};
+use rda::prelude::*; // `hours`, `mins`
+
+let policy = CachePolicy::default()
+    .members(MemberPolicy::voice().or(MemberPolicy::owner()))
+    .messages(Lru(200))
+    .resource(CacheResource::Bans, true)
+    .sweep(CacheResource::Threads, Sweep::every(mins(10)).older_than(hours(2)));
+
+Client::from_env()?.cache(policy)
+```
+
+`cache.stats()` counts what the cache holds per resource. With the
+`memstats` feature, `cache.stats().bytes_by_resource()` estimates the
+memory of each resource, which tells you what is worth turning off.
+
+## Cache first, then Discord
+
+When the cache may not have what a handler needs (a role of a guild
+that is still loading, a member the policy does not keep), ask the
+resolver: `ctx.resolve()` in every handler context, or a `Resolver`
+parameter. It answers from the cache when it can and fetches from
+Discord otherwise; a channel, thread or role it fetched goes into the
+cache, so the next lookup is local:
+
+```rust
+/// Shows a role's name
+#[command]
+async fn role_name(ctx: Ctx, role: RoleId) -> Result {
+    let role = ctx.resolve().role(ctx.guild_id()?, role).await?;
+    ctx.reply(format!("That role is called {}.", role.name)).await?;
+    Ok(())
+}
+```
+
+`guild`, `channel`, `thread`, `role`, `member`, `emoji`, `sticker` and
+`voice_state` are available; `voice_state` gives `None` for a user who
+is not in a voice channel. A guild whose
+cache is stale or being repaired is skipped and fetched instead. Values
+fetched from Discord are as fresh as the request; for a check that must
+see the newest state, fetch it with `ctx.http()` directly.
+
+A bot that runs several processes can put a shared store between the
+cache and Discord with `.external_store(store)` on the client builder,
+such as the cache projection a gateway proxy writes to Redis (see
+[Deploying](gateway-proxy.md)).
+The resolver then asks the cache, the store, and Discord, in that order;
+a store that cannot answer counts as a miss. HTTP-mode bots have no
+gateway cache: with the `cache` feature, `ctx.resolve()` asks the
+store given with `HttpBot::builder(..).external_store(..)` and then
+Discord.

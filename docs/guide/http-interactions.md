@@ -191,7 +191,7 @@ Any `Store` works (Redis, Postgres, a local file); each interaction ID is
 recorded with a compare-and-set write that expires after the replay
 window. If the store fails, the interaction is handled after the local
 check and a warning is logged. On Cloudflare Workers, use
-[`D1ReplayStore`](workers.md#refusing-replays-across-requests).
+[`D1ReplayStore`](workers-limits.md#refusing-replays-across-requests).
 
 ## Webhook events
 

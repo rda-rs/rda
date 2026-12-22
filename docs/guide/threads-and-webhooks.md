@@ -1,0 +1,134 @@
+# Reactions, threads and webhooks
+
+## Reactions
+
+```rust
+# let (ctx, message): (Ctx, Message) = any();
+message.react(&ctx, "👍").await?;                 // a Unicode emoji
+message.react(&ctx, "party:123456789012345678").await?; // a custom emoji
+message.unreact(&ctx, "👍").await?;               // the bot's own reaction
+message.clear_reaction(&ctx, "👍").await?;        // everyone's 👍
+message.clear_reactions(&ctx).await?;             // every reaction
+
+let mut voters = message.reaction_users(&ctx, "👍");
+while let Some(user) = voters.next().await {
+    let user = user?;
+    // ..
+}
+```
+
+`react`, `unreact`, `clear_reaction` and `reaction_users` take a Unicode
+emoji, a custom one as `"name:id"` or `"<:name:id>"`, a guild `Emoji`, an
+`EmojiId` with its name as `(id, "name")`, or the emoji of a received
+reaction. Reacting needs Add
+Reactions and Read Message History; clearing others' reactions needs
+Manage Messages. The same calls work on a received `MessageCreate`:
+take an `EventCtx` in the handler and pass it, as in
+`message.react(&ctx, "👋")`.
+
+To react to reactions, handle `ReactionAdd` and `ReactionRemove` (see
+[Events](events.md)), wait for one with `handle.wait_for_reaction(..)` on
+a command's reply, or gather them with `collect` (see
+[Collecting events](waiting.md#collecting-events)). Reaction events need
+the Guild Message Reactions intent, which RDA adds when you register a
+handler for them.
+
+## Threads and forum posts
+
+```rust
+# let (ctx, channel, message): (Ctx, ChannelId, Message) = any();
+use rda::model::channel::ThreadAutoArchiveDuration;
+
+// A thread from a message.
+let thread = message.start_thread(&ctx, "Discussion").await?;
+
+// A thread without a starter message, here a private one.
+let ticket = channel
+    .create_thread(&ctx, "ticket-1234")
+    .private()
+    .invitable(false)
+    .auto_archive(ThreadAutoArchiveDuration::OneDay)
+    .reason("Ticket opened")
+    .await?;
+ticket.id.add_thread_member(&ctx, ctx.user_id()).await?;
+ticket.id.send(&ctx, "A moderator will be with you shortly.").await?;
+
+// Closing it.
+ticket.id.archive(&ctx).locked(true).reason("Ticket closed").await?;
+```
+
+A thread is a channel, so `send`, `messages` and the other channel
+helpers work on its ID. `edit_thread(&ctx)` changes the name, slowmode,
+auto-archive time and a forum post's tags; `archive`, `lock` and
+`unarchive` are shortcuts for the common changes. Thread names are 1 to
+100 characters.
+
+The bot joins and leaves threads with `join_thread` and `leave_thread`
+(the thread must not be archived), and `guild.active_threads(&ctx)` lists
+a guild's active threads with the bot's memberships in them:
+
+```rust
+# let (ctx, guild): (Ctx, GuildId) = any();
+let active = guild.active_threads(&ctx).await?;
+for thread in &active.threads {
+    thread.id.join_thread(&ctx).await?;
+}
+```
+
+Forum and media channels hold **posts**: threads that start with a
+message. `create_post` creates one, with the first message and the
+forum's tags:
+
+```rust
+# use rda::model::channel::ThreadAutoArchiveDuration;
+# let (ctx, forum, question_tag): (Ctx, ChannelId, rda::model::id::TagId) = any();
+let post = forum
+    .create_post(&ctx, "Bot does not answer")
+    .content("Since the update the bot ignores slash commands.")
+    .tag(question_tag)                 // a TagId from the channel's available tags
+    .auto_archive(ThreadAutoArchiveDuration::SevenDay)
+    .await?;
+ctx.reply(format!("Posted: {}", post.id.mention())).ephemeral().await?;
+```
+
+The first message is required; set it with `content`, `embed`, `file`
+(the images of a media channel post go here), or a whole `Reply` with
+`message(..)` for components and allowed mentions. A post takes up to 5
+tags, and a forum that requires a tag refuses a post without one.
+
+## Webhooks
+
+A webhook posts in one channel with its own name and avatar, and needs
+no bot token: its URL holds an ID and a token, and the token alone is
+enough to send, edit and delete its messages. That makes webhooks the
+simplest way to post from a script or a CI job. `WebhookHttp` (in the
+prelude) is the client:
+
+```rust
+let webhook = WebhookHttp::new(&std::env::var("WEBHOOK_URL")?)?;
+
+// Fire and forget: Discord answers before the message is saved.
+webhook.send("Build #42 passed").username("CI").await?;
+
+// Wait for the message to keep its ID, then edit it.
+let message = webhook.send("Deploying...").wait().await?;
+webhook.edit(message.id, "Deployed.").await?;
+webhook.delete(message.id).await?;
+```
+
+- `username` and `avatar_url` change the name and avatar for one
+  message. `thread(id)` posts in a thread of the webhook's channel;
+  in a forum or media channel `thread_name(..)` with `applied_tags(..)`
+  starts a new post instead.
+- A bot that creates webhooks itself (`http.api().create_webhook(..)`,
+  which needs the Manage Webhooks permission) can share its connection
+  pool and rate limiter with `WebhookHttp::with_http(&http, credentials)`,
+  where `WebhookCredentials::new(webhook.id, token)` holds the ID and the
+  token Discord returned. The bot token is still not sent with webhook
+  requests.
+- The token is a permanent secret: anyone who has it can post in the
+  channel. It never appears in `Debug` output, logs or errors.
+- Once Discord answers that the webhook was deleted or its token is
+  invalid, every further request fails with `HttpError::WebhookGone`
+  without being sent (`webhook.is_gone()` tells), since repeated tries
+  get the IP restricted.

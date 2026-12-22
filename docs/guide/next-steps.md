@@ -36,6 +36,7 @@ like this, with tests and a CI workflow.
 
 ## Stuck?
 
+[How do I ...?](how-do-i.md) answers common questions, and
 [Troubleshooting](troubleshooting.md) lists the usual problems. If yours is
 not there, [open an issue](https://github.com/rda-rs/rda/issues).
 Questions are welcome.

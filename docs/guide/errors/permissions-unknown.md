@@ -17,7 +17,7 @@ says what was missing.
   `rda-permissions-unknown`; see [RDA's own texts](../translations.md#rdas-own-texts).
 - If it keeps happening, check that the cache keeps guilds, channels,
   roles and the bot's member, and that the bot has the `GUILDS` intent;
-  see [The cache](../events.md#the-cache).
+  see [The cache](../cache.md).
 
 ## Seen as
 

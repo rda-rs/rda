@@ -11,7 +11,7 @@ bits or read from configuration.
 ## What to do
 
 Use the named constants (`Intents::GUILDS | Intents::GUILD_MESSAGES`) and
-check where configured intents come from. See [Intents](../events.md#intents).
+check where configured intents come from. See [Intents](../intents.md).
 
 ## Seen as
 

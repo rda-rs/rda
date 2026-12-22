@@ -12,5 +12,5 @@ check that needs interaction data (`requires_sku`, `nsfw`).
 ## What to do
 
 Use the slash command, or make the prefix path work without the
-interaction-only part. See [Answering](../prefix-commands.md#answering)
+interaction-only part. See [Answering](../prefix-answers.md)
 and [Limits](../prefix-commands.md#limits).

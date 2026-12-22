@@ -49,7 +49,7 @@ Fields Discord adds later do not break parsing.
 
 | Feature | Default | What it enables |
 |---|---|---|
-| `gateway` | yes | The gateway `Client`, event handlers, prefix commands, tasks and jobs, and persistent Views (`rda::interaction::persistent`, whose buttons keep working after a restart; see [Views that survive a restart](components-and-modals.md#views-that-survive-a-restart)) (native targets). Implies `framework`. |
+| `gateway` | yes | The gateway `Client`, event handlers, prefix commands, tasks and jobs, and persistent Views (`rda::interaction::persistent`, whose buttons keep working after a restart; see [Views that survive a restart](persistent-views.md)) (native targets). Implies `framework`. |
 | `framework` | yes | Commands, components, modals, middleware and the prelude: the part gateway bots and HTTP-mode bots share. |
 | `cache` | yes | The in-memory cache (`rda::cache`, `Arc<Cache>` parameters, old values on update events). |
 | `memstats` | no | Estimated cache memory per resource: `cache.stats().bytes_by_resource()` and the `rda_cache_bytes_estimate` metric. Implies `cache`. |
@@ -75,7 +75,7 @@ Fields Discord adds later do not break parsing.
 | `redis-cluster` | no | `redis` on a Redis Cluster: `redis+cluster://host:port,host:port` URLs and `RedisStore::cluster`. |
 | `redis` | no | `Store::redis` and `rda::redis`: Redis as the bot's store (state, leases, queues and identify pacing shared by several processes; `rediss://` URLs use TLS), and the Redis cache projection for `rda::resolve`. |
 | `postgres` | no | `Store::postgres` and `rda::postgres`: PostgreSQL as the bot's store (state, leases and queues shared by several processes; `sslmode=require` URLs use TLS). |
-| `tokio-postgres-07` | no | Adds a job inside a `tokio_postgres` 0.7 transaction of your own in one call (`TransactionalJob::execute`). Implies `postgres`. See [Jobs in your own Postgres transaction](jobs.md#jobs-in-your-own-postgres-transaction). |
+| `tokio-postgres-07` | no | Adds a job inside a `tokio_postgres` 0.7 transaction of your own in one call (`TransactionalJob::execute`). Implies `postgres`. See [Jobs in your own Postgres transaction](jobs-postgres.md). |
 | `record` | no | `rda::record` and `ClientBuilder::record`: write a redacted recording of the bot's gateway dispatches and REST calls, for replay with the `replay` feature of `rda-test`. See [Recording, replay and dry runs](debugging.md). |
 | `broker`, `nats`, `kafka` | no | `rda::broker`, `ClientBuilder::source`: workers of a split deployment, fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`. See [Deploying](gateway-proxy.md). |
 | `unstable-event-source` | no | `Broker::custom`, `Broker::log`: workers on an event source or log of your own (the gateway's event source API). Unstable: may change in a minor release. |

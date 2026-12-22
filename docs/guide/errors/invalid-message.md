@@ -13,7 +13,7 @@ is too long. The error names the field and the limit.
 
 Text from users or data (names, descriptions, lists) can grow past the
 limits: shorten it before sending, or split long lists into pages (see
-[Confirmations and pages](../components-and-modals.md#confirmations-and-pages)).
+[Confirmations and pages](../prompts.md)).
 The builders' API documentation lists the limits.
 
 ## Seen as

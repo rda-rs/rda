@@ -6,22 +6,7 @@
 
 # Pages that are longer than their part's `words` and still have to be split
 # or shortened. Do not add pages here.
-over_budget = [
-    "prefix-commands.md",
-    "components-and-modals.md",
-    "messages.md",
-    "events.md",
-    "guild-features.md",
-    "tasks.md",
-    "jobs.md",
-    "music.md",
-    "voice.md",
-    "monetization.md",
-    "oauth2.md",
-    "cookbook.md",
-    "metrics.md",
-    "workers.md",
-]
+over_budget = []
 
 [[part]]
 title = "Start here"
@@ -38,6 +23,7 @@ pages = [
 [[part]]
 title = "Build your bot"
 words = 1200
+pages = ["how-do-i.md"]
 
 [[part.group]]
 title = "Commands"
@@ -52,6 +38,10 @@ pages = [
     "command-errors.md",
     "translations.md",
     "prefix-commands.md",
+    "prefix-options.md",
+    "prefix-triggers.md",
+    "prefix-answers.md",
+    "prefix-permissions.md",
     "plugins.md",
     "testing.md",
 ]
@@ -60,6 +50,11 @@ pages = [
 title = "Buttons, menus and forms"
 pages = [
     "components-and-modals.md",
+    "forms.md",
+    "prompts.md",
+    "views.md",
+    "persistent-views.md",
+    "components-v2.md",
     "flows.md",
 ]
 
@@ -67,8 +62,18 @@ pages = [
 title = "Messages and events"
 pages = [
     "messages.md",
+    "reading-messages.md",
+    "embeds-and-files.md",
+    "formatting.md",
+    "threads-and-webhooks.md",
+    "permission-checks.md",
     "polls.md",
     "events.md",
+    "intents.md",
+    "waiting.md",
+    "audit-log.md",
+    "cache.md",
+    "cache-states.md",
 ]
 
 [[part.group]]
@@ -76,6 +81,8 @@ title = "Server features"
 pages = [
     "moderation.md",
     "guild-features.md",
+    "scheduled-events.md",
+    "auto-moderation.md",
 ]
 
 [[part.group]]
@@ -84,27 +91,49 @@ pages = [
     "settings.md",
     "stores.md",
     "tasks.md",
+    "cluster-tasks.md",
     "jobs.md",
+    "bulk-jobs.md",
+    "job-operations.md",
+    "jobs-postgres.md",
 ]
 
 [[part.group]]
 title = "Music and voice"
 pages = [
     "music.md",
+    "music-queue.md",
+    "lavalink-nodes.md",
     "voice.md",
+    "voice-encryption.md",
+    "voice-recording.md",
 ]
 
 [[part.group]]
 title = "Money and accounts"
 pages = [
     "monetization.md",
+    "consumables.md",
+    "purchases.md",
     "oauth2.md",
+    "linked-roles.md",
 ]
 
 [[part.group]]
 title = "Recipes"
 pages = [
     "cookbook.md",
+    "recipe-welcome.md",
+    "recipe-role-menu.md",
+    "recipe-reaction-roles.md",
+    "recipe-tickets.md",
+    "recipe-moderation.md",
+    "recipe-reminders.md",
+    "recipe-leaderboard.md",
+    "recipe-autocomplete.md",
+    "recipe-cooldowns.md",
+    "recipe-translations.md",
+    "database.md",
 ]
 
 [[part]]
@@ -145,6 +174,8 @@ pages = [
     "rest-only.md",
     "http-interactions.md",
     "workers.md",
+    "workers-jobs.md",
+    "workers-limits.md",
     "debugging.md",
 ]
 
@@ -258,3 +289,139 @@ api-versions = "stability-1.0.md#api-versions"
 minimum-rust-version-msrv = "stability-1.0.md#minimum-rust-version-msrv"
 dependencies-in-the-public-api = "stability-1.0.md#dependencies-in-the-public-api"
 supported-releases = "stability-1.0.md#supported-releases"
+
+[moved."events.md"]
+
+[moved."events.md".anchors]
+cache-states-and-repairs = "cache-states.md#cache-states-and-repairs"
+slim-models = "cache-states.md#slim-models"
+intents = "intents.md"
+waiting-for-an-event = "waiting.md#waiting-for-an-event"
+collecting-events = "waiting.md#collecting-events"
+event-streams = "waiting.md#event-streams"
+who-did-it-the-audit-log = "audit-log.md"
+the-cache = "cache.md"
+cache-first-then-discord = "cache.md#cache-first-then-discord"
+
+[moved."messages.md"]
+
+[moved."messages.md".anchors]
+reading-editing-and-deleting = "reading-messages.md"
+searching-messages = "reading-messages.md#searching-messages"
+embeds = "embeds-and-files.md#embeds"
+files = "embeds-and-files.md#files"
+stickers-and-voice-messages = "embeds-and-files.md#stickers-and-voice-messages"
+formatting = "formatting.md#formatting"
+repeating-user-text-safely = "formatting.md#repeating-user-text-safely"
+mentions-and-pings = "formatting.md#mentions-and-pings"
+reactions = "threads-and-webhooks.md#reactions"
+threads-and-forum-posts = "threads-and-webhooks.md#threads-and-forum-posts"
+webhooks = "threads-and-webhooks.md#webhooks"
+permissions = "permission-checks.md"
+
+[moved."components-and-modals.md"]
+
+[moved."components-and-modals.md".anchors]
+modals = "forms.md"
+routed-modal-handlers = "forms.md#routed-modal-handlers"
+inline-ctxmodal = "forms.md#inline-ctxmodal"
+other-modal-inputs = "forms.md#other-modal-inputs"
+confirmations-and-pages = "prompts.md"
+views = "views.md"
+views-that-survive-a-restart = "persistent-views.md"
+components-v2 = "components-v2.md#components-v2"
+overflow-menus = "components-v2.md#overflow-menus"
+rules-of-a-v2-message = "components-v2.md#rules-of-a-v2-message"
+accessibility = "components-v2.md#accessibility"
+
+[moved."prefix-commands.md"]
+
+[moved."prefix-commands.md".anchors]
+options-from-text = "prefix-options.md"
+triggers = "prefix-triggers.md"
+a-prefix-per-server = "prefix-triggers.md#a-prefix-per-server"
+answering = "prefix-answers.md"
+commands-that-take-a-while = "prefix-answers.md#commands-that-take-a-while"
+permissions-and-checks = "prefix-permissions.md"
+server-command-permissions-integrations = "prefix-permissions.md#server-command-permissions-integrations"
+
+[moved."jobs.md"]
+
+[moved."jobs.md".anchors]
+bulk-jobs = "bulk-jobs.md#bulk-jobs"
+pacing-the-requests = "bulk-jobs.md#pacing-the-requests"
+queues = "bulk-jobs.md#queues"
+limiting-a-queue-across-processes = "bulk-jobs.md#limiting-a-queue-across-processes"
+running-a-job-where-its-shard-runs = "bulk-jobs.md#running-a-job-where-its-shard-runs"
+catching-up-after-an-outage = "job-operations.md#catching-up-after-an-outage"
+dead-jobs = "job-operations.md#dead-jobs"
+looking-into-the-queue = "job-operations.md#looking-into-the-queue"
+changing-a-payload = "job-operations.md#changing-a-payload"
+running-jobs-elsewhere = "job-operations.md#running-jobs-elsewhere"
+jobs-in-your-own-postgres-transaction = "jobs-postgres.md"
+
+[moved."guild-features.md"]
+
+[moved."guild-features.md".anchors]
+scheduled-events = "scheduled-events.md"
+auto-moderation = "auto-moderation.md"
+
+[moved."music.md"]
+
+[moved."music.md".anchors]
+the-queue = "music-queue.md#the-queue"
+events = "music-queue.md#events"
+filters = "music-queue.md#filters"
+several-nodes-and-failover = "lavalink-nodes.md"
+
+[moved."voice.md"]
+
+[moved."voice.md".anchors]
+end-to-end-encryption-dave = "voice-encryption.md#end-to-end-encryption-dave"
+connection-behaviour = "voice-encryption.md#connection-behaviour"
+receiving-and-recording = "voice-recording.md"
+saving-recordings-to-files = "voice-recording.md#saving-recordings-to-files"
+
+[moved."monetization.md"]
+
+[moved."monetization.md".anchors]
+consumable-items = "consumables.md"
+on-postgres-credit-and-record-in-one-transaction = "consumables.md#on-postgres-credit-and-record-in-one-transaction"
+entitlement-events = "purchases.md"
+one-stream-for-the-gateway-and-webhook-events = "purchases.md#one-stream-for-the-gateway-and-webhook-events"
+reconciliation = "purchases.md#reconciliation"
+
+[moved."oauth2.md"]
+
+[moved."oauth2.md".anchors]
+linked-roles = "linked-roles.md"
+
+[moved."tasks.md"]
+
+[moved."tasks.md".anchors]
+one-process-only-singletons = "cluster-tasks.md#one-process-only-singletons"
+once-per-occurrence-cluster-tasks = "cluster-tasks.md#once-per-occurrence-cluster-tasks"
+choosing = "cluster-tasks.md#choosing"
+
+[moved."workers.md"]
+
+[moved."workers.md".anchors]
+cron-triggers = "workers-jobs.md#cron-triggers"
+durable-jobs = "workers-jobs.md#durable-jobs"
+shared-rate-limits = "workers-limits.md#shared-rate-limits"
+refusing-replays-across-requests = "workers-limits.md#refusing-replays-across-requests"
+
+[moved."cookbook.md"]
+
+[moved."cookbook.md".anchors]
+welcome-message = "recipe-welcome.md"
+role-menu = "recipe-role-menu.md"
+reaction-roles = "recipe-reaction-roles.md"
+tickets = "recipe-tickets.md"
+moderation-commands = "recipe-moderation.md"
+reminders = "recipe-reminders.md"
+leaderboard = "recipe-leaderboard.md"
+autocomplete-from-a-list = "recipe-autocomplete.md"
+cooldowns = "recipe-cooldowns.md"
+translated-commands-and-replies = "recipe-translations.md"
+a-database = "database.md"

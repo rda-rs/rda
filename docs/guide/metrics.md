@@ -1,14 +1,11 @@
 # Metrics and dashboards
 
-What RDA counts and measures, and how to get it into Prometheus and
-Grafana.
-
 RDA names what it measures with stable metric names, listed in
 `rda_base::metrics` (`CATALOG` holds all of them with their type and
 labels): `rda_gateway_shard_status{shard,state}`,
 `rda_rest_requests_total{route,method,status}`, `rda_jobs_dead{queue}`
 and so on. Renaming one is a breaking change, so dashboards and alerts
-built on them keep working across minor versions. Labels are kept to low
+keep working. Labels are kept to low
 cardinality: shard numbers and route templates, never guild or user IDs.
 
 ## The bot's `/metrics` endpoint
@@ -80,9 +77,9 @@ What the bot exports, and where each value comes from:
 | Tasks | `rda_task_runs_total{task,outcome}`, `rda_task_overruns_total{task}` | per run or tick |
 | Voice | `rda_voice_dave_transitions_total`, `rda_voice_dave_failures_total{kind}`, `rda_voice_dave_required_total` | per DAVE transition executed; per failure (`encrypt`, `decrypt`, `commit`, `transition`, `recovery`); per connection refused with close code 4017 |
 | Cache | `rda_cache_entities{resource}`; with the `memstats` feature `rda_cache_bytes_estimate{resource}` | on each scrape |
-| | `rda_cache_guilds{state}` | on each scrape: the cached guilds in each [state](events.md#cache-states-and-repairs) (`loading`, `ready`, `stale`, `suspect`, `unavailable`, `partial`) |
+| | `rda_cache_guilds{state}` | on each scrape: the cached guilds in each [state](cache-states.md#cache-states-and-repairs) (`loading`, `ready`, `stale`, `suspect`, `unavailable`, `partial`) |
 | | `rda_cache_evictions_total{resource}` | brought up to date on each scrape: entities the cache's sweepers removed and messages its byte budget or per-channel limit pushed out; removals that follow a Discord event are not counted |
-| | `rda_cache_refresh_total{outcome}` | per REST refresh of a [suspect guild](events.md#cache-states-and-repairs) (`fetched`, `failed`, or `gone` when the bot is no longer in the guild and it was removed) |
+| | `rda_cache_refresh_total{outcome}` | per REST refresh of a [suspect guild](cache-states.md#cache-states-and-repairs) (`fetched`, `failed`, or `gone` when the bot is no longer in the guild and it was removed) |
 
 The `handler` label is the command name, or the registered custom ID
 prefix of a component or modal handler (never the whole custom ID), or

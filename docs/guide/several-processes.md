@@ -64,16 +64,16 @@ let store = Store::from_postgres(postgres.clone(), clock.clone());
 
 A job can be added in the same transaction as your own writes, so it
 exists exactly when they do; see
-[jobs in your own transaction](jobs.md#jobs-in-your-own-postgres-transaction).
+[jobs in your own transaction](jobs-postgres.md).
 
 With a shared store:
 
 - [jobs](jobs.md) enqueued by one process run in whichever process has a
   free worker; a job whose process dies runs again elsewhere once its
   claim lapses;
-- [singleton tasks](tasks.md#one-process-only-singletons) run in one
+- [singleton tasks](cluster-tasks.md#one-process-only-singletons) run in one
   process, and another takes over when it stops;
-- [cluster tasks](tasks.md#once-per-occurrence-cluster-tasks) run once
+- [cluster tasks](cluster-tasks.md#once-per-occurrence-cluster-tasks) run once
   per occurrence across all processes;
 - [per-guild settings](settings.md) are the same everywhere.
 

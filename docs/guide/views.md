@@ -1,0 +1,74 @@
+# Views
+
+A View is a message whose buttons drive a state struct. Put `#[view]`
+on an impl block of the struct: `render` builds the message, and each
+`#[action] async fn` is something a button or select does. Actions get
+the click's `ComponentCtx`, return `Result` like any handler, and may
+take extractors after the context:
+
+```rust
+struct Counter {
+    count: i64,
+}
+
+#[view]
+impl Counter {
+    fn render(&self, ui: &mut Ui<Self>) {
+        ui.content(format!("Count: **{}**", self.count));
+        ui.button("+1", Self::inc).button("-1", Self::dec);
+        ui.button_with(CounterAction::Reset, |id| Button::danger("Reset", id));
+    }
+
+    #[action]
+    async fn inc(&mut self, _ctx: ComponentCtx) -> Result {
+        self.count += 1;
+        Ok(())
+    }
+
+    #[action]
+    async fn dec(&mut self, _ctx: ComponentCtx) -> Result {
+        ensure!(self.count > 0, "The count cannot go below zero.");
+        self.count -= 1;
+        Ok(())
+    }
+
+    #[action]
+    async fn reset(&mut self, ctx: ComponentCtx) -> Result {
+        self.count = 0;
+        ctx.reply("Reset.").ephemeral().await?;
+        Ok(())
+    }
+}
+
+/// Shows a counter
+#[command]
+async fn counter(ctx: Ctx) -> Result {
+    ctx.reply_view(Counter { count: 0 }).await?;
+    Ok(())
+}
+```
+
+- After an action the message is updated to the new render. If the
+  action answered itself (`ctx.reply(..)`), the message is edited to the
+  new render by its ID instead.
+- `ui.button("+1", Self::inc)` names the action by its method, so
+  go-to-definition works. The macro also generates `CounterAction` with
+  one variant per action (`Inc`, `Dec`, `Reset`); use it where a value
+  is easier, as in `button_with`. Buttons share a row until it holds
+  five; `ui.select(action, |id| Select::string(id)..)` gets a row of its
+  own, and the action reads the choice with `ctx.values::<T>()`.
+- An error from an action goes to your error handlers like a command's
+  (`❌ The count cannot go below zero.` by default), and the message
+  keeps its old render.
+- Clicks on one View run one at a time, so `&mut self` needs no lock.
+  `ctx.reply_view` makes the View the invoking user's: others get "This
+  menu isn't yours.". `ctx.views()?.open(view, None)` opens one anyone
+  may click.
+- A View is kept in memory: it closes after five minutes without clicks
+  and with the process, and later clicks get "This menu expired.".
+
+Without the macro, implement `View` yourself: `type Action` (an enum
+with `#[derive(ViewAction)]`, a type of your own that implements
+`ViewAction` for actions that carry data, or `String`), `render` and an
+`async fn on_action(&mut self, ctx: ComponentCtx, action: Self::Action)
+-> Result` that matches on the action.

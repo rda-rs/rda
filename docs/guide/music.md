@@ -5,8 +5,9 @@ audio server. Lavalink loads tracks, decodes and encodes them and sends the
 audio to Discord; the bot only tells it what to play. The bot itself needs
 no audio libraries, and the audio work can run on another machine.
 
-This chapter sets up a Lavalink server, connects a bot to it, and builds a
-small music bot with a queue. The complete bot is the `music` example.
+This page sets up a Lavalink server, connects a bot to it and plays a
+song; [The music queue](music-queue.md) comes next. The complete bot is
+the `music` example.
 
 ## Running a Lavalink server
 
@@ -189,108 +190,6 @@ async fn skip_ahead<P: PlaybackControl>(player: &P, by: Duration) -> Result<Stri
   player was destroyed. A seek on a track that cannot seek (a live
   stream) is ignored by Lavalink and does not fail.
 - Queue, filters, search and nodes stay Lavalink-only.
-
-## The queue
-
-Every player has a queue. `enqueue(track)` adds a track (`enqueue_all`
-adds a playlist's tracks), and the next one starts by itself when a track
-finishes or fails to load:
-
-| Call | What it does |
-|---|---|
-| `player.enqueue(track)` | Plays now (`Enqueued::Playing`), or queues it (`Enqueued::Queued { position }`, 1 is next) |
-| `player.skip()` | Plays the next queued track and returns it; `None` (and stops) when the queue is empty |
-| `player.stop()` | Stops and empties the queue; the bot stays in the channel |
-| `player.now_playing()` | The current track |
-| `player.queue()` | The queued tracks, next first |
-| `player.set_repeat(Repeat::Track)` | Repeats the current track; `Repeat::Queue` puts finished and skipped tracks back at the end |
-| `player.with_queue(\|queue\| queue.remove(2))` | Any other change, on the `Queue` itself |
-
-The queue belongs to the player: it ends when the bot leaves the channel
-(or is disconnected), and moves with the player when its node goes down.
-After `stop()`, a replacing `play()` or `skip()`, nothing starts by
-itself, so a command that changes the track never skips twice.
-
-To keep queues of your own instead (for example in a database), use
-`rda::lavalink::queue::Queue` directly and advance it when a track ends:
-
-```rust
-# use rda::lavalink::LavalinkEvent;
-# use rda::lavalink::model::Event;
-# use rda::lavalink::queue::Queue;
-# let lavalink: rda::lavalink::Lavalink = any();
-# let queues: std::sync::Mutex<std::collections::HashMap<GuildId, Queue>> = any();
-let mut events = lavalink.events();
-while let Some(event) = events.recv().await {
-    if let LavalinkEvent::Player(Event::TrackEnd { guild_id, track, reason, .. }) = event {
-        let next = queues.lock().unwrap().entry(guild_id).or_default().advance(Some(&track), &reason);
-        if let (Some(next), Some(player)) = (next, lavalink.player(guild_id)) {
-            player.play(&next).await?;
-        }
-    }
-}
-```
-
-A player whose own queue is empty, with repeat off, never starts a track
-by itself, so the two do not get in each other's way.
-
-## Events
-
-`lavalink.events()` gives a stream of `LavalinkEvent`s:
-
-| Event | Meaning |
-|---|---|
-| `Player(Event::TrackStart { .. })` | A track started |
-| `Player(Event::TrackEnd { reason, .. })` | A track ended: finished, failed to load, stopped, replaced or cleaned up |
-| `Player(Event::TrackException { exception, .. })` | A track failed while playing; `exception.severity` says whether the message is meant for users |
-| `Player(Event::TrackStuck { .. })` | No audio arrived for a while |
-| `Player(Event::WebSocketClosed { code, .. })` | Discord closed the node's voice connection |
-| `PlayerDisconnected { guild_id }` | The bot left voice (kicked, channel deleted); the player is gone |
-| `NodeReady`, `NodeDown`, `PlayerMoved` | Node connections and failover |
-
-## Filters
-
-Filters change the sound: volume, a 15-band equalizer, timescale (speed,
-pitch, rate), tremolo, vibrato, rotation, distortion, channel mix, low pass,
-and plugin filters. `set_filters` replaces all filters at once:
-
-```rust
-# let player: rda::lavalink::Player = any();
-use rda::lavalink::model::filters::{EqualizerBand, Filters, Timescale};
-
-// A bass boost and a faster, higher "nightcore" sound.
-let filters = Filters::default()
-    .equalizer([EqualizerBand::new(0, 0.25), EqualizerBand::new(1, 0.2)])
-    .timescale(Timescale::new(1.2, 1.2, 1.0));
-player.set_filters(filters).await?;
-// All off again:
-player.set_filters(Filters::default()).await?;
-```
-
-## Several nodes and failover
-
-Add more nodes to spread the load and survive a node going down:
-
-```rust
-# use rda::lavalink::Lavalink;
-# use rda::lavalink::node::NodeConfig;
-Lavalink::builder()
-    .node(NodeConfig::new("eu-1", "lavalink-1.internal:2333", "change-me"))
-    .node(NodeConfig::new("eu-2", "lavalink-2.internal:2333", "change-me"))
-    .build()?
-```
-
-- New players go to the least loaded connected node, judged by the load
-  each node reports (playing players, CPU, missing audio frames).
-- Each node session is resumable for 60 seconds
-  (`NodeConfig::resume_timeout`): after a short network drop the node keeps
-  playing and the client resumes the session.
-- When a node's connection drops and another node is connected, its
-  players move there and continue at the same position (a short gap is
-  audible). If the node comes back with its session, the moved players are
-  removed from it so nothing plays twice. A node that restarted gets its
-  remaining players back.
-- `lavalink.nodes()` shows each node's state and load.
 
 ## Troubleshooting
 

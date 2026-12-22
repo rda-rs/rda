@@ -20,6 +20,9 @@ All crates in the workspace share one version and one changelog.
   tells how long a file is. Decoding runs on its own thread, so it does not
   delay the call. The `decode` feature is on by default; `rda`'s `voice`
   feature includes it.
+- Guild templates: `fetch_templates`, `create_template`, `edit_template`,
+  `sync_template` and `delete_template` on `GuildIdExt`, and
+  `rda::ext::fetch_template` for the code or link of any template.
 - `GuildIdExt::search_messages` searches a server's messages and waits while
   Discord builds the search index. `HttpError::search_index_not_ready`
   recognizes that answer for direct users of `Api::guild_search`.
@@ -43,10 +46,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
-- The guide is sorted by topic, with one question per page: "Deploying" and
-  "Commands" are split into 30 pages, and what only large bots need has its
-  own part. Old addresses lead to the new pages. "Versions and stability"
-  starts with the rules that apply to 0.x.
+- The guide is sorted by topic, with one question per page: the long
+  pages are split, every recipe has its own page, "How do I ...?" gives
+  short answers, and what only large bots need has its own part. Old
+  addresses lead to the new pages. "Versions and stability" starts with
+  the rules that apply to 0.x.
 
 ### Fixed
 

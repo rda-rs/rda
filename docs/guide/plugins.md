@@ -108,4 +108,4 @@ A closure is a plugin too, added with `plugin_fn`:
 
 RDA ships one ready-made plugin: `rda::plugin::ReactionRoles` gives
 members roles for reacting to a message (see the
-[cookbook](cookbook.md#reaction-roles)).
+[cookbook](recipe-reaction-roles.md)).

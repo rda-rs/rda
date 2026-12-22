@@ -1,0 +1,113 @@
+# Forms
+
+A modal is a form with up to five text inputs. Describe it with a struct:
+
+```rust
+#[derive(Modal)]
+#[modal(title = "Feedback")]
+struct Feedback {
+    #[input(label = "Subject", max_length = 100)]
+    subject: String,
+    #[input(label = "Details", paragraph, placeholder = "What happened?")]
+    details: Option<String>,
+}
+```
+
+A `String` field is a required input; `Option<String>` is optional
+(`None` when left empty). Input keys: `label` (required), `description`,
+`placeholder`, `paragraph` (a multi-line box), `min_length`, `max_length`.
+Titles, labels and limits are checked at compile time.
+
+A modal must be the **first** answer to an interaction, within three
+seconds: open it before doing anything slow, and not after `reply` or
+`defer`. There are two ways to receive the submission.
+
+## Routed: `#[modal]` handlers
+
+Open the form with a custom ID built by a `#[modal]` handler, which
+receives the parsed form like a component handler:
+
+```rust
+# #[derive(Modal)]
+# #[modal(title = "Feedback")]
+# struct Feedback {
+#     #[input(label = "Subject", max_length = 100)]
+#     subject: String,
+#     #[input(label = "Details", paragraph)]
+#     details: Option<String>,
+# }
+/// Sends feedback to the developers
+#[command]
+async fn feedback(ctx: Ctx) -> Result {
+    ctx.show_modal(Feedback::form(feedback_sent::id())).await
+}
+
+#[modal("feedback")]
+async fn feedback_sent(ctx: ModalCtx, form: Feedback) -> Result {
+    let details = form.details.as_deref().unwrap_or("no details");
+    ctx.reply(format!("Thanks! Got “{}” ({details}).", form.subject))
+        .ephemeral()
+        .await?;
+    Ok(())
+}
+
+// Client::from_env()?.commands(feedback).modals(feedback_sent)
+```
+
+Templates with placeholders work as for components
+(`#[modal("feedback:{is_bug}")]`). This style works even if the bot
+restarts while the user is typing.
+
+## Inline: `ctx.modal()`
+
+For a short exchange, open the form and wait for it in the same handler:
+
+```rust
+# #[derive(Modal)]
+# #[modal(title = "Nickname")]
+# struct Nickname {
+#     #[input(label = "Nickname", max_length = 32)]
+#     name: String,
+# }
+/// Suggests a nickname for yourself
+#[command]
+async fn rename(ctx: Ctx) -> Result {
+    let (form, submitted) = ctx.modal::<Nickname>().timeout(mins(5)).await?;
+    submitted
+        .reply(format!("“{}” is a fine name.", form.name))
+        .ephemeral()
+        .await?;
+    Ok(())
+}
+```
+
+The second value is a `ModalCtx` for answering the submission. Closing the
+form sends nothing to the bot, so a user who closes it is seen only when
+the time runs out: the call then returns a timeout error, and nothing is
+shown to the user. `.prefill(value)` fills the inputs with
+earlier values. An inline wait does not survive a restart.
+
+See the [`modal_feedback`](../../examples/examples/modal_feedback.rs)
+example for both styles.
+
+## Other modal inputs
+
+Besides text inputs and selects, a modal label can hold a file picker
+(`FileUpload::new("shots").max(3).file_types(["image"])`), a radio
+group (`RadioGroup::new("severity", [ChoiceOption::new("Low", "low"), ..])`),
+a checkbox group (`CheckboxGroup::new(..)`), a single `Checkbox` or a
+color picker (`ColorPicker::new("accent").initial(Color::BLURPLE)`). The
+handler reads them from `ModalCtx`:
+
+```rust
+#[modal("report")]
+async fn report_sent(ctx: ModalCtx) -> Result {
+    let severity = ctx.choice("severity"); // Option<&str>
+    let areas = ctx.values("areas");       // Vec<&str>
+    let contact = ctx.checked("contact");  // bool
+    let accent = ctx.color("accent");      // Option<Color>
+    let shots = ctx.files("shots")?;       // Vec<Attachment>
+    ctx.reply(format!("Thanks! {} file(s) received.", shots.len())).await?;
+    Ok(())
+}
+```
