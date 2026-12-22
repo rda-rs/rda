@@ -144,7 +144,7 @@ publishes a new API version, RDA adds it behind an `unstable-api-v11`
 - The MSRV is raised only in minor releases, never in a patch release, and
   the raise is noted in the changelog.
 - It stays at least four stable Rust releases behind the newest one.
-- CI builds and tests with the MSRV, the current stable and beta.
+- CI builds and tests with the MSRV and the current stable Rust.
 
 ## Dependencies in the public API
 

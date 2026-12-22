@@ -47,38 +47,46 @@ What the bot exports, and where each value comes from:
 | | `rda_gateway_reconnects_total{shard,code,kind}`, `rda_gateway_zombie_total{shard}`, `rda_gateway_reconnect_budget_exhausted_total{shard}` | when a connection ends |
 | | `rda_gateway_session_lease_lost_total{shard,reason}` | when a shard with a persisted session loses its lease and stops |
 | | `rda_gateway_events_total{event}` | per dispatch Discord sends |
-| | `rda_gateway_oversized_total{event}` | per gateway message dropped for being larger than the message limit (`event` is `unknown` for compressed messages, whose contents are not kept); the event is lost |
-| | `rda_gateway_guild_oversized_repeated_total{shard}` | once each time a guild's `GUILD_CREATE` is lost (too large, or did not parse) for the third time in a row; the count is per guild across all the process's shards and survives a reshard, and `shard` is the shard of the third loss. The guild is fetched over REST each time and stays `Partial` |
+| | `rda_gateway_oversized_total{event}` | per gateway message dropped for being larger than the message limit; the event is lost |
+| | `rda_gateway_identify_queue_wait_seconds` | per IDENTIFY: how long the shard waited for its turn |
+| | `rda_gateway_backpressure_resumes_total{shard}` | per connection closed because the handlers fell behind; Discord sends the missed events again |
+| | `rda_gateway_decompress_errors_total{shard}`, `rda_gateway_seq_gaps_total{shard}`, `rda_gateway_seq_duplicates_total{shard}` | per message that could not be decompressed, and per event whose sequence number skipped ahead or came twice |
+| | `rda_events_dropped_total{reason}`, `rda_events_quarantined_total` | per event that reached no handler: `oversized`, `interactions_full`, or set aside after it made the pipeline panic twice |
+| | `rda_gateway_guild_oversized_repeated_total{shard}` | once each time a guild's `GUILD_CREATE` is lost for the third time in a row; the guild is fetched over REST each time |
 | | `rda_gateway_session_starts_remaining` | from `GET /gateway/bot`, then on every IDENTIFY and refresh |
-| | `rda_gateway_shard_generation` | the shard generation the process serves, when it reshards together with other processes; set at start-up (generation above 0) and at every cut-over |
+| | `rda_gateway_shard_generation` | the shard generation the process serves, when several processes reshard together |
 | | `rda_gateway_reshards_total{outcome}` | resharding across processes: `requested` (this process asked for a new generation), `cut_over`, `aborted` (a generation it prepared was given up) |
 | Process | `rda_build_info{version,features}`, `rda_fatal_state{reason}`, `rda_degraded_mode{mode}`, `rda_clock_skew_seconds` | at start-up, on a fatal stop, on each scrape |
 | REST | `rda_rest_requests_total{route,method,status}`, `rda_rest_request_duration_seconds{route}`, `rda_rest_ratelimit_wait_seconds{priority}`, `rda_rest_429_total{scope}`, `rda_cloudflare_ban_total`, `rda_rest_retries_total`, `rda_rest_timeouts_total` | per request |
 | | `rda_rest_invalid_requests_window` | on each scrape |
 | | `rda_rest_coalesced_total{route}` | per `GET` that joined an identical one already in flight instead of being sent |
+| | `rda_rest_pagination_pages_total{route}` | per page a pager fetched |
 | | `rda_rest_circuit_state{class}` | when a [circuit breaker](startup-problems.md#rest-outages-and-circuit-breakers) changes state |
 | | `rda_rest_gateway_only_queued`, `rda_rest_gateway_only_dropped_total{reason}` | when a message send, edit or reaction starts or stops [waiting for the breakers](startup-problems.md#rest-outages-and-circuit-breakers) while the bot is gateway-only, and per one given up (`expired`, `queue_full`) |
 | Executor | `rda_executor_active_keys` | on each scrape |
-| | `rda_executor_key_queue_depth` | per event queued: how many events its key (channel, guild, member) then has waiting, the new one included |
-| | `rda_executor_key_stuck_total` | per event handler that held its key longer than 3 seconds, so the key's later events waited; move slow work into a task of its own |
+| | `rda_executor_key_queue_depth` | per event queued: how many events of its key (channel, guild, member) wait |
+| | `rda_executor_key_stuck_total` | per event handler that held its key longer than 3 seconds; move slow work into a task |
 | | `rda_rest_dry_run_blocked_total{method}` | per request a [dry run](debugging.md#dry-runs) refused |
 | Tooling | `rda_dry_run`, `rda_recording_active`, `rda_recording_dropped_total` | at start-up and on each scrape |
 | Handlers | `rda_handler_duration_seconds{handler}`, `rda_handler_errors_total{handler,kind}`, `rda_handler_panics_total{handler}`, `rda_events_unknown_total`, `rda_events_parse_failed_total{event}` | per handler run or event |
 | | `rda_handler_circuit_open{handler}` | `1` when an interaction handler's panic breaker opens (20 panics within a minute), `0` once its cooldown is over; read again on each scrape. Only handlers whose breaker opened have a series |
-| Payload drift | `rda_model_missing_field_total{type,field}` | per field a received message, guild, channel, member, user, role, emoji or sticker lacked although RDA expects it; the object was kept with the field at its default (empty, zero, `false`) |
-| | `rda_model_elements_degraded_total{type,reason}` | per list element that did not parse and was left out, keeping the rest of the payload (`dropped`), per enum value this version does not know (`unknown_value`) and per object shape it does not know (`unknown_variant`). Counted for every gateway event and REST response the bot parses; `type` is the model type's Rust name. Rising counts mean Discord changed something: update RDA |
+| Payload drift | `rda_model_missing_field_total{type,field}` | per field a received message, guild, channel, member, user, role, emoji or sticker lacked although RDA expects it; the field has its default then |
+| | `rda_model_elements_degraded_total{type,reason}` | per list element left out because it did not parse (`dropped`), and per enum value or object shape this version does not know (`unknown_value`, `unknown_variant`). Rising counts: update RDA |
 | Interactions | `rda_interaction_ack_latency_seconds{kind}`, `rda_interactions_expired_total`, `rda_interaction_callback_failures_total`, `rda_interactions_autodeferred_total`, `rda_interaction_claims_lost_total` | per interaction |
+| | `rda_interaction_parse_partial_total` | per interaction with a part RDA could not read; its handler ran all the same |
+| | `rda_collectors_active`, `rda_views_active`, `rda_collectors_rejected_total` | on each scrape: open waits and Views, and waits refused because too many were open |
 | Jobs | `rda_jobs_enqueued_total{kind}` | per enqueue that saved a job |
 | | `rda_jobs_claimed_total{queue}`, `rda_jobs_finished_total{kind,outcome}`, `rda_job_lease_lost_total{kind}` | as workers run jobs |
-| | `rda_job_schedule_lag_seconds{queue}` | per claimed job: how long after it became due it was picked up, on the store's clock |
-| | `rda_job_duration_seconds{kind}`, `rda_job_attempts{kind}` | per run that ended, and once per job when it completes or moves to the dead set: how many attempts it used |
+| | `rda_job_schedule_lag_seconds{queue}` | per claimed job: how long after it became due it was picked up |
+| | `rda_job_duration_seconds{kind}`, `rda_job_attempts{kind}` | per run, and per finished or dead job: how many attempts it used |
 | | `rda_jobs_due{queue}`, `rda_jobs_running{queue}`, `rda_jobs_dead{queue}` | from the store on each scrape |
 | | `rda_jobs_catch_up{queue}` | `1` while a worker of the queue is behind and catching up at a paced rate, `0` once it has caught up |
 | Tasks | `rda_task_runs_total{task,outcome}`, `rda_task_overruns_total{task}` | per run or tick |
 | Voice | `rda_voice_dave_transitions_total`, `rda_voice_dave_failures_total{kind}`, `rda_voice_dave_required_total` | per DAVE transition executed; per failure (`encrypt`, `decrypt`, `commit`, `transition`, `recovery`); per connection refused with close code 4017 |
 | Cache | `rda_cache_entities{resource}`; with the `memstats` feature `rda_cache_bytes_estimate{resource}` | on each scrape |
 | | `rda_cache_guilds{state}` | on each scrape: the cached guilds in each [state](cache-states.md#cache-states-and-repairs) (`loading`, `ready`, `stale`, `suspect`, `unavailable`, `partial`) |
-| | `rda_cache_evictions_total{resource}` | brought up to date on each scrape: entities the cache's sweepers removed and messages its byte budget or per-channel limit pushed out; removals that follow a Discord event are not counted |
+| | `rda_channel_visibility_changes_total{direction}` | per channel the bot can see again (`revealed`) or no longer (`hidden`) |
+| | `rda_cache_evictions_total{resource}` | on each scrape: what the sweepers, the byte budget and the per-channel limits removed |
 | | `rda_cache_refresh_total{outcome}` | per REST refresh of a [suspect guild](cache-states.md#cache-states-and-repairs) (`fetched`, `failed`, or `gone` when the bot is no longer in the guild and it was removed) |
 
 The `handler` label is the command name, or the registered custom ID
@@ -105,8 +113,8 @@ its own.
 `rda-proxy` serves `rda_rest_requests_total`, `rda_rest_429_total`,
 `rda_rest_invalid_requests_window`, `rda_proxy_refusals_total` and
 `rda_proxy_upstream_errors_total` on its metrics port (`/metrics`).
-Behind a proxy, a request is counted by the bot and by the proxy; give
-the two scrape jobs different `job` names and filter by one of them.
+A request is counted by the bot and by the proxy: give
+the two scrape jobs different `job` names.
 
 `rda-proxy gateway` serves the shard metrics of a bot
 (`rda_gateway_reconnects_total`, `rda_gateway_latency_seconds`,

@@ -4,7 +4,8 @@ A bot acts with its own token. OAuth2 lets your application act on behalf
 of a *user*, within the permissions (scopes) the user grants: read who
 they are, list their servers, or store values for linked roles. This
 chapter walks through the authorization code grant, using the user's
-token, and linked roles. Everything here lives in `rda_http::oauth`.
+token, and linked roles. Everything here lives in `rda::http::oauth`; the `oauth` feature adds `rda::oauth`
+for user authorizations that are kept.
 
 You need the application's **client ID** and **client secret** (the OAuth2
 page of the Developer Portal) and at least one **redirect URI** registered

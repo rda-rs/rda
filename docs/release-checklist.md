@@ -8,7 +8,7 @@ together; a release is started by hand and nothing is published automatically.
 The crates with `publish = false` in their `Cargo.toml` are never uploaded:
 examples, benchmarks and internal tools. `cargo xtask publish-check` lists
 the crates that are published, in the order they must be uploaded (each
-crate after the crates it depends on). For 0.1.0 that is:
+crate after the crates it depends on). They are:
 
 1. `rda-base`
 2. `rda-macros`
@@ -36,30 +36,21 @@ into its directory (and
 `release-plz.toml` with `version_group = "rda"`. `cargo xtask publish-check`
 reports anything that is missing.
 
-## One-time setup (before the first release)
+## Setup of a new crate
 
-- [ ] **Crate names are still free** on crates.io: open
-      `https://crates.io/crates/<name>` for every crate above. If a name is
-      taken, stop and rename before releasing anything.
-- [ ] **`crates-io` environment** exists in the repository settings
-      (Settings > Environments), with the maintainer as a required reviewer
-      and deployments limited to the `main` branch.
-- [ ] **Trusted Publishing is configured** on crates.io for every published
-      crate (crate settings > Trusted Publishing > GitHub): owner `rda-rs`,
+- [ ] **The name is free** on crates.io: open
+      `https://crates.io/crates/<name>`.
+- [ ] **Trusted Publishing is configured** on crates.io once the crate
+      exists (crate settings > Trusted Publishing > GitHub): owner `rda-rs`,
       repository `rda`, workflow `release.yml`, environment `crates-io`.
-      If crates.io only allows this for crates that already exist, publish
-      0.1.0 with a token instead:
-      1. Create an API token on crates.io with the `publish-new` and
-         `publish-update` scopes, limited to the crate names above, with a
-         short expiry.
-      2. Store it as the `CARGO_REGISTRY_TOKEN` secret of the `crates-io`
-         environment.
-      3. Run the publish step below with **use-api-token** checked.
-      4. Delete the secret, revoke the token, then configure Trusted
-         Publishing for every crate.
-- [ ] **A second owner** is added on crates.io after the first publish
-      (`cargo owner --add github:rda-rs:owners <crate>` for every crate), so
-      publishing never depends on one account.
+      The first version of a crate needs an API token: create one with the
+      `publish-new` scope for this crate and a short expiry, store it as the
+      `CARGO_REGISTRY_TOKEN` secret of the `crates-io` environment, publish
+      with **use-api-token** checked, then delete the secret and revoke the
+      token.
+- [ ] **A second owner** is added on crates.io
+      (`cargo owner --add github:rda-rs:owners <crate>`), so publishing never
+      depends on one account.
 
 ## Before every release
 
@@ -78,14 +69,11 @@ reports anything that is missing.
       Fixes). Rename the section to `## [X.Y.Z] - YYYY-MM-DD` and start a new
       empty "Unreleased" section. `git cliff --unreleased` drafts the list of
       user-visible commits to compare against.
-- [ ] **Migration note** written for every breaking change (not needed for
-      0.1.0).
+- [ ] **Migration note** written for every breaking change.
 - [ ] **Compatibility matrix current** in `README.md` and
       `docs/guide/compatibility.md`: Rust version, Tokio, Discord API version,
       compression modes, platforms and wasm32 crates, features.
-- [ ] **README status** matches the release (for 0.1.0: remove the "not
-      released yet, don't depend on it" note, and depend on `rda = "0.1"`
-      instead of the git repository in "A first bot").
+- [ ] **README status** matches the release.
 - [ ] **Local checks pass**:
 
       ```sh
@@ -109,8 +97,7 @@ All steps run from **Actions > Release > Run workflow** on `main`.
    versions of all published crates together, based on the conventional
    commits since the last release, and opens a pull request. Review the new
    version, commit the CHANGELOG edits from the checklist above to the same
-   branch and merge it. For 0.1.0 the versions are already `0.1.0` and
-   release-plz may open no pull request; merge the CHANGELOG edits normally.
+   branch and merge it.
    Pull requests opened by the workflow do not trigger CI by themselves; push
    an empty commit or re-run CI on them before merging.
 2. **Dry run** (mode `dry-run`). Runs `publish-check` and

@@ -116,8 +116,7 @@ What workers cannot do: their cache holds only what their partitions
 carry. Voice events go to the worker that holds the guild, so drive
 voice from that worker (it is the one that receives the guild's
 interactions and commands anyway). Interactions work as usual; REST goes to
-Discord or the [REST proxy](rest-proxy.md). Redis
-Cluster is not supported by the broker yet. `rda-proxy gateway --help`
+Discord or the [REST proxy](rest-proxy.md). `rda-proxy gateway --help`
 lists every option; each has an `RDA_PROXY_*` variable. It exits with 0
 after a clean shutdown, 1 when it failed, 2 for a wrong command line, 75
 when the session start limit does not allow its shards to start before

@@ -127,6 +127,9 @@ All crates in the workspace share one version and one changelog.
   `rda::ext::fetch_sticker_packs`.
 - `PremiumGuildTier::max_emojis`, `max_stickers`, `max_bitrate` and
   `max_upload_bytes`, and `Guild::max_bitrate`, tell what a server can have.
+- `clear_*` setters on more requests whose fields Discord lets you empty,
+  such as scheduled events, incident actions and voice channel statuses.
+- `Registry::rejected` in `rda_gateway::waiter` counts refused waits.
 
 ### Changed
 
@@ -135,6 +138,12 @@ All crates in the workspace share one version and one changelog.
   short answers, and what only large bots need has its own part. Old
   addresses lead to the new pages. "Versions and stability" starts with
   the rules that apply to 0.x.
+- Metrics that had a name but no value are recorded now: the wait for an
+  IDENTIFY, reconnects because the handlers fell behind, decompression
+  errors, sequence gaps and repeats, dropped and quarantined events, channel
+  visibility, pages fetched, partly read interactions, and open waits and
+  Views. The documentation of `rda::metrics` says which names are still
+  reserved.
 
 ### Fixed
 
@@ -152,6 +161,41 @@ All crates in the workspace share one version and one changelog.
   `internal` or `http`.
 - The error an `#[rda::main]` bot stops with is printed with a link to the
   page that explains it, and logged with its `error_code` and `docs`.
+- Voice: a silent call keeps its UDP connection open, a repeated Opus file
+  starts again when it is mixed with other audio, joining a call that has
+  ended starts a new one, and a radio stream gives up only after several
+  failures in a row, not after several in total.
+- Lavalink: a player that was left and joined again at once is no longer
+  ended by the late answer to the leave, a failed skip changes nothing, a
+  track the node refuses is passed over, and the queue goes on when the node
+  was away for a moment.
+- Two commands from one function keep their own definitions when a
+  `Commands` value is mapped.
+- `delete_after` works for replies sent from error handlers.
+- A flow goes on when the process that handled its last step died: a click
+  takes it over after a minute.
+- Transcripts keep embeds, Components V2 texts, forwarded messages, polls
+  and buttons, and `clone_channel` copies the channel's flags.
+- Changing a message to Components V2 from a component clears its old text
+  and embeds, which Discord requires. An upload keeps the attachments the
+  request lists already.
+- Archived threads can be read with `limit(1)`.
+- A bot started while the network is down tries again at least once a
+  minute; before, it paused for half an hour after a few attempts.
+- A shard that closed because the handlers fell behind waits until there is
+  room again, also when many small events filled its queue.
+- A worker whose handlers are busy still tells the broker that it is alive,
+  and workers and the gateway go on by themselves when Redis lost its data.
+- Postgres: the longest time to live (`Duration::MAX`) no longer fails.
+  Redis: an empty unique key of a job is a key like any other. Stores in
+  memory and in a file skip an unreadable entry when they remove expired
+  ones.
+- A guild that became unavailable while it was fetched stays unavailable in
+  the cache.
+- `rda-proxy` stops using a shared count of invalid requests it could not
+  read for ten minutes.
+- Templates: a failed greeting no longer stops the welcome role, the staff's
+  role can close tickets, and the music bot announces each song once.
 
 ## [0.1.0] - 2026-12-21
 
