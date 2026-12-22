@@ -33,6 +33,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Reading a list of messages, such as the pinned messages, needs far less
+  stack: in debug builds on Windows it could overflow the main thread.
 - `http.api().get_guild_join_requests(..)` can filter by `status`.
 - A bot token that is missing, malformed or rejected at start-up has the
   error code `token-invalid`, like one refused by the gateway, instead of

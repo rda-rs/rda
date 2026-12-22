@@ -612,6 +612,46 @@ fn collect_after_first<T, E>(mut next: impl FnMut() -> Result<Option<T>, E>) -> 
     Ok(items)
 }
 
+/// The largest element, in bytes, a list passes by value from the parser.
+const MAX_ELEMENT_BYTES_ON_STACK: usize = 4096;
+
+/// Reads a list of very large elements, such as messages (11 KiB each).
+///
+/// Every function between the list and its element would return the
+/// element by value, and without optimizations each keeps several copies in
+/// its frame while the element is parsed: a list of messages took half of
+/// the 1 MiB stack a Windows program's main thread has. Each element is
+/// therefore built in a box and moved into the list once it is complete.
+/// The extra allocation is small next to parsing such an element.
+#[inline(never)]
+fn collect_boxed<'de, T: Decode<'de>, A: serde_core::de::SeqAccess<'de>>(
+    mut seq: A,
+    cx: &mut Context,
+) -> Result<Vec<T>, A::Error> {
+    let mut items = Vec::new();
+    while let Some(item) = seq.next_element_seed(In::<Box<T>>::new(cx))? {
+        push_boxed(&mut items, item);
+    }
+    Ok(items)
+}
+
+/// Moves the element out of its box. Not inlined, so the copy on the stack
+/// is gone before the next element is parsed.
+#[inline(never)]
+#[expect(
+    clippy::boxed_local,
+    reason = "the caller must not hold the element by value"
+)]
+fn push_boxed<T>(items: &mut Vec<T>, item: Box<T>) {
+    // Like `collect`: room for one element, then for four.
+    match items.len() {
+        0 => items.reserve_exact(1),
+        1 => items.reserve_exact(3),
+        _ => {}
+    }
+    items.push(*item);
+}
+
 /// [`collect`] for small elements without a size hint. Not inlined, so
 /// only lists that use it pay for the buffer on the stack.
 #[inline(never)]
@@ -654,7 +694,11 @@ impl<'de, T: Decode<'de>> Decode<'de> for Vec<T> {
                 mut seq: A,
             ) -> Result<Vec<T>, A::Error> {
                 let cx = self.0;
-                collect(seq.size_hint(), || seq.next_element_seed(In::<T>::new(cx)))
+                if std::mem::size_of::<T>() > MAX_ELEMENT_BYTES_ON_STACK {
+                    collect_boxed(seq, cx)
+                } else {
+                    collect(seq.size_hint(), || seq.next_element_seed(In::<T>::new(cx)))
+                }
             }
         }
 
