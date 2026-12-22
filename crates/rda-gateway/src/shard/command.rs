@@ -1,6 +1,7 @@
 //! Gateway commands a bot sends: its presence (opcode 3, also part of
 //! IDENTIFY), its voice state (opcode 4) and requests for guild members
-//! (opcode 8).
+//! (opcode 8), soundboard sounds (opcode 31) and channel information
+//! (opcode 43).
 //!
 //! The types here only describe and serialize a command and check it
 //! against Discord's rules; sending goes through a shard's
@@ -670,6 +671,28 @@ impl VoiceStateRequest {
         self.channel_id
     }
 
+    /// Reads a voice state back from its serialized opcode 4 command, as
+    /// [`payload`](Self::payload) writes it: for a process that receives
+    /// the command from elsewhere, such as a gateway process sending a
+    /// worker's voice state. `None` when `payload` is not one.
+    pub fn from_payload(payload: &[u8]) -> Option<Self> {
+        let value: Value = serde_json::from_slice(payload).ok()?;
+        if value.get("op")?.as_u64()? != 4 {
+            return None;
+        }
+        let data = value.get("d")?;
+        let flag = |name: &str| data.get(name).and_then(Value::as_bool).unwrap_or(false);
+        Some(Self {
+            guild_id: data.get("guild_id")?.as_str()?.parse().ok()?,
+            channel_id: match data.get("channel_id")? {
+                Value::Null => None,
+                id => Some(id.as_str()?.parse().ok()?),
+            },
+            self_mute: flag("self_mute"),
+            self_deaf: flag("self_deaf"),
+        })
+    }
+
     /// The serialized opcode 4 command.
     ///
     /// # Errors
@@ -690,6 +713,95 @@ impl VoiceStateRequest {
                 "self_deaf": self.self_deaf,
             }),
         )
+    }
+}
+
+/// Asks for the voice status and call start of a guild's channels (opcode
+/// 43, Request Channel Info), which no other request or event of the start
+/// contains. Discord answers with one `CHANNEL_INFO` event for the guild.
+///
+/// # Examples
+///
+/// ```
+/// use rda_gateway::shard::command::ChannelInfoRequest;
+/// use rda_model::id::GuildId;
+///
+/// let request = ChannelInfoRequest::new(GuildId::new(41).unwrap());
+/// assert!(request.payload().is_ok());
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChannelInfoRequest {
+    guild_id: GuildId,
+}
+
+impl ChannelInfoRequest {
+    /// Asks for everything Discord offers about the channels of `guild`:
+    /// the voice status and when the current call started.
+    pub fn new(guild_id: GuildId) -> Self {
+        Self { guild_id }
+    }
+
+    /// The guild asked about.
+    pub fn guild_id(&self) -> GuildId {
+        self.guild_id
+    }
+
+    /// The serialized opcode 43 command.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice: the command is far below Discord's size limit.
+    pub fn payload(&self) -> Result<Bytes, GatewayCommandError> {
+        // discord: discord-api-docs developers/events/gateway-events.mdx,
+        // "Request Channel Info": the fields are `status` and
+        // `voice_start_time`; developers/topics/opcodes-and-status-codes.mdx:
+        // opcode 43.
+        encode(
+            43,
+            json!({
+                "guild_id": self.guild_id.to_string(),
+                "fields": ["status", "voice_start_time"],
+            }),
+        )
+    }
+}
+
+/// Asks for the soundboard sounds of guilds (opcode 31, Request Soundboard
+/// Sounds). Discord answers with one `SOUNDBOARD_SOUNDS` event per guild.
+///
+/// Cheaper than REST for many guilds: one command covers them all. For one
+/// guild, listing its sounds over REST gives the answer directly.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoundboardSoundsRequest {
+    guild_ids: Vec<GuildId>,
+}
+
+impl SoundboardSoundsRequest {
+    /// Asks for the sounds of `guilds`, which must all belong to the shard
+    /// the request is sent on. The size limit of a gateway command allows
+    /// about 180 of them.
+    pub fn new(guilds: impl IntoIterator<Item = GuildId>) -> Self {
+        Self {
+            guild_ids: guilds.into_iter().collect(),
+        }
+    }
+
+    /// The guilds asked about.
+    pub fn guild_ids(&self) -> &[GuildId] {
+        &self.guild_ids
+    }
+
+    /// The serialized opcode 31 command.
+    ///
+    /// # Errors
+    ///
+    /// [`GatewayCommandError::PayloadTooLarge`] for too many guilds: split
+    /// them over several requests.
+    pub fn payload(&self) -> Result<Bytes, GatewayCommandError> {
+        // discord: discord-api-docs developers/events/gateway-events.mdx,
+        // "Request Soundboard Sounds"; opcode 31.
+        let ids: Vec<String> = self.guild_ids.iter().map(ToString::to_string).collect();
+        encode(31, json!({ "guild_ids": ids }))
     }
 }
 
@@ -723,6 +835,33 @@ mod tests {
             Value::Null
         );
         assert_eq!(leave.guild_id(), guild());
+        for state in [join, leave] {
+            let payload = state.payload().unwrap();
+            assert_eq!(VoiceStateRequest::from_payload(&payload), Some(state));
+        }
+        let presence = BotPresence::online().payload().unwrap();
+        assert_eq!(VoiceStateRequest::from_payload(&presence), None);
+    }
+
+    #[test]
+    fn channel_info_and_soundboard_requests_have_discords_shape() {
+        assert_eq!(
+            text(&ChannelInfoRequest::new(guild()).payload().unwrap()),
+            json!({"op": 43, "d": {"guild_id": "41", "fields": ["status", "voice_start_time"]}})
+        );
+        let sounds = SoundboardSoundsRequest::new([guild(), GuildId::new(42).unwrap()]);
+        assert_eq!(
+            text(&sounds.payload().unwrap()),
+            json!({"op": 31, "d": {"guild_ids": ["41", "42"]}})
+        );
+        let id = GuildId::new(u64::MAX - 1).unwrap();
+        let fits = SoundboardSoundsRequest::new(std::iter::repeat_n(id, 175));
+        assert!(fits.payload().is_ok());
+        let many = SoundboardSoundsRequest::new(std::iter::repeat_n(id, 200));
+        assert!(matches!(
+            many.payload(),
+            Err(GatewayCommandError::PayloadTooLarge { .. })
+        ));
     }
 
     fn text(bytes: &Bytes) -> Value {

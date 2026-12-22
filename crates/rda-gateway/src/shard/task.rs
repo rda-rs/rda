@@ -844,7 +844,8 @@ impl Shard {
     /// A request while the shard is offline and about to reconnect. A
     /// reconnect request can only turn the coming resume into an identify;
     /// it does not cut a backoff short. Commands other than the presence
-    /// fail, as there is no session to send them on.
+    /// and queued voice states fail, as there is no session to send them
+    /// on.
     fn on_request_offline(&mut self, request: Request) {
         match request {
             Request::Reconnect(Reconnect::Identify) => self.session.forget(),
@@ -854,7 +855,8 @@ impl Shard {
     }
 
     /// A command from a handle. The presence goes into its slot and
-    /// becomes the one IDENTIFY carries; other commands are queued while
+    /// becomes the one IDENTIFY carries, and a voice state nobody waits for
+    /// is queued at any time; other commands are queued while
     /// the session is `connected` (READY or RESUMED arrived), and fail
     /// otherwise.
     fn on_command(&mut self, kind: CommandKind, reply: Reply, connected: bool) {
@@ -864,6 +866,7 @@ impl Shard {
                 self.outbox.set_presence(payload);
                 let _ = reply.send(Ok(()));
             }
+            CommandKind::Voice(state, payload) => self.outbox.push_voice(&state, payload, reply),
             CommandKind::Send(payload) if connected => self.outbox.push(payload, reply),
             CommandKind::Send(_) => {
                 let _ = reply.send(Err(GatewayCommandError::SessionInactive));

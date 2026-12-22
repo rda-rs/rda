@@ -14,7 +14,9 @@ use bytes::Bytes;
 use rda_rt::tokio::Cancellation;
 use tokio::sync::{mpsc, oneshot};
 
-use super::command::{BotPresence, MemberRequest, VoiceStateRequest};
+use super::command::{
+    BotPresence, ChannelInfoRequest, MemberRequest, SoundboardSoundsRequest, VoiceStateRequest,
+};
 use super::outbound::GatewayCommandError;
 use super::outbox::Reply;
 
@@ -62,6 +64,10 @@ pub(crate) enum Request {
 pub(crate) enum CommandKind {
     /// A presence update and its serialized opcode 3 payload.
     Presence(BotPresence, Bytes),
+    /// The bot's voice state for a guild and its serialized opcode 4
+    /// payload, which nobody waits for: it is kept until a session can take
+    /// it.
+    Voice(VoiceStateRequest, Bytes),
     /// Any other serialized command.
     Send(Bytes),
 }
@@ -209,6 +215,35 @@ impl ShardHandle {
         self.command(CommandKind::Send(payload)).await
     }
 
+    /// Asks for the voice status and call start of a guild's channels
+    /// (opcode 43) on this shard, which must be the guild's. The answer
+    /// arrives as a `CHANNEL_INFO` event.
+    ///
+    /// # Errors
+    ///
+    /// As [`request_members`](Self::request_members).
+    pub async fn request_channel_info(
+        &self,
+        request: &ChannelInfoRequest,
+    ) -> Result<(), GatewayCommandError> {
+        let payload = request.payload()?;
+        self.command(CommandKind::Send(payload)).await
+    }
+
+    /// Asks for the soundboard sounds of guilds of this shard (opcode 31).
+    /// The answers arrive as one `SOUNDBOARD_SOUNDS` event per guild.
+    ///
+    /// # Errors
+    ///
+    /// As [`request_members`](Self::request_members).
+    pub async fn request_soundboard_sounds(
+        &self,
+        request: &SoundboardSoundsRequest,
+    ) -> Result<(), GatewayCommandError> {
+        let payload = request.payload()?;
+        self.command(CommandKind::Send(payload)).await
+    }
+
     /// Sends the bot's voice state for a guild (opcode 4) on this shard,
     /// and waits until it was written to the connection. Send it on the
     /// shard of its guild.
@@ -231,7 +266,12 @@ impl ShardHandle {
     /// and returns at once, without waiting for the outcome. For callers
     /// that cannot wait, such as a voice backend reacting to an event; the
     /// answer to a join is a pair of voice events, which they wait for
-    /// anyway. A command the shard later fails to send is dropped silently.
+    /// anyway.
+    ///
+    /// While the shard is disconnected the voice state waits, and goes out
+    /// once the shard has a session again. A newer state for the guild
+    /// replaces those that still wait, except that a join keeps a leave
+    /// before it, since the two together give the bot a new voice session.
     ///
     /// # Errors
     ///
@@ -246,7 +286,7 @@ impl ShardHandle {
         let (reply, _outcome) = oneshot::channel();
         self.sender
             .send(Request::Command {
-                kind: CommandKind::Send(payload),
+                kind: CommandKind::Voice(*request, payload),
                 reply,
             })
             .map_err(|_| GatewayCommandError::ShardStopped)
@@ -403,12 +443,13 @@ mod tests {
         let join = VoiceStateRequest::join(GuildId::new(1).unwrap(), ChannelId::new(2).unwrap());
         handle.queue_voice_state(&join).unwrap();
         let Request::Command {
-            kind: CommandKind::Send(payload),
+            kind: CommandKind::Voice(state, payload),
             reply,
         } = requested(&mut control).await
         else {
-            panic!("expected a command");
+            panic!("expected a voice state");
         };
+        assert_eq!(state, join);
         assert_eq!(payload, join.payload().unwrap());
         // Nobody waits for a queued command's outcome.
         assert!(reply.send(Ok(())).is_err());

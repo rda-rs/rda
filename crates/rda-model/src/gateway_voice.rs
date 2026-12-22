@@ -68,9 +68,10 @@ pub trait VoiceShardSender: MaybeSend + MaybeSync + 'static {
     ///
     /// The command is queued on the guild's shard and the call returns at
     /// once: the answer arrives as voice events through
-    /// [`VoiceConnector`]. If the shard cannot send it in the end (it
-    /// disconnected first), no events follow, so callers wait for them with
-    /// a timeout.
+    /// [`VoiceConnector`]. A shard that is disconnected sends it once it has
+    /// a session again. No events follow when Discord refuses the command
+    /// (the bot may not connect to the channel) or the connection breaks
+    /// right after it was sent, so callers wait for them with a timeout.
     ///
     /// # Errors
     ///

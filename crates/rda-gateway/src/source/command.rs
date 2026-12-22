@@ -16,8 +16,9 @@
 //! command back and [`deliver`] sends it on the shard's handle.
 //!
 //! Only presence updates (opcode 3), voice state updates (opcode 4) and
-//! member requests (opcode 8) are forwarded; the gateway process refuses
-//! anything else, so a worker can never make it identify, resume or
+//! requests for members (opcode 8), soundboard sounds (opcode 31) and
+//! channel information (opcode 43) are forwarded; the gateway process
+//! refuses anything else, so a worker can never make it identify, resume or
 //! heartbeat. Commands are signed with the same [`EnvelopeKeys`] as
 //! envelopes, under a different leading byte, so neither can be passed off
 //! as the other.
@@ -34,7 +35,7 @@ use rda_rt::tokio::Cancellation;
 use serde_json::Value;
 
 use super::codec::{self, DecodeError, EnvelopeKeys, FLAG_MAC, Reader};
-use crate::shard::command::BotPresence;
+use crate::shard::command::{BotPresence, VoiceStateRequest};
 use crate::shard::control::{self, CommandKind as Queued, Request, ShardControl, ShardHandle};
 use crate::shard::outbound::{GatewayCommandError, check_size};
 
@@ -56,6 +57,12 @@ pub enum CommandKind {
     /// Opcode 8: request guild members; answered by `GUILD_MEMBERS_CHUNK`
     /// events carrying the request's nonce.
     RequestMembers,
+    /// Opcode 31: request the soundboard sounds of guilds; answered by a
+    /// `SOUNDBOARD_SOUNDS` event per guild.
+    RequestSoundboardSounds,
+    /// Opcode 43: request the voice status and call start of a guild's
+    /// channels; answered by a `CHANNEL_INFO` event.
+    RequestChannelInfo,
 }
 
 impl CommandKind {
@@ -63,12 +70,14 @@ impl CommandKind {
     /// opcode a worker may not send.
     // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
     // "Gateway Opcodes": 3 Presence Update, 4 Voice State Update, 8 Request
-    // Guild Members.
+    // Guild Members, 31 Request Soundboard Sounds, 43 Request Channel Info.
     pub fn from_opcode(op: u64) -> Option<Self> {
         match op {
             3 => Some(Self::Presence),
             4 => Some(Self::VoiceState),
             8 => Some(Self::RequestMembers),
+            31 => Some(Self::RequestSoundboardSounds),
+            43 => Some(Self::RequestChannelInfo),
             _ => None,
         }
     }
@@ -79,6 +88,8 @@ impl CommandKind {
             Self::Presence => 3,
             Self::VoiceState => 4,
             Self::RequestMembers => 8,
+            Self::RequestSoundboardSounds => 31,
+            Self::RequestChannelInfo => 43,
         }
     }
 
@@ -115,7 +126,7 @@ impl ShardCommand {
     ///
     /// [`GatewayCommandError::PayloadTooLarge`] for a payload over 4096 bytes;
     /// [`GatewayCommandError::Unsupported`] when it is not a JSON object whose
-    /// `op` is 3, 4 or 8.
+    /// `op` is 3, 4, 8, 31 or 43.
     pub fn new(shard: u32, payload: Bytes, sent_at: Wall) -> Result<Self, GatewayCommandError> {
         check_size(&payload)?;
         let kind = parse(&payload)
@@ -138,7 +149,8 @@ impl ShardCommand {
         self
     }
 
-    /// The guild a voice state or member request is for.
+    /// The guild a voice state, member or channel information request is
+    /// for.
     pub fn guild_id(&self) -> Option<u64> {
         let value = parse(&self.payload)?;
         let guild = value.get("d")?.get("guild_id")?;
@@ -300,7 +312,9 @@ pub fn remote_shards(
                 }
             };
             let payload = match kind {
-                Queued::Presence(_, payload) | Queued::Send(payload) => payload,
+                Queued::Presence(_, payload)
+                | Queued::Voice(_, payload)
+                | Queued::Send(payload) => payload,
             };
             let outcome = match ShardCommand::new(shard, payload, clock.wall()) {
                 Ok(command) => tokio::select! {
@@ -348,13 +362,13 @@ fn poll_any(
 
 /// Sends `command` on `handle`, the shard it names, as if a handler of this
 /// process had: a presence goes into the shard's presence slot (and becomes
-/// the one it identifies with), anything else waits for the outgoing
-/// limit.
+/// the one it identifies with), a voice state is queued and also survives a
+/// reconnect of the shard, and anything else waits for the outgoing limit.
 ///
 /// # Errors
 ///
 /// The [`GatewayCommandError`] the shard reports; [`GatewayCommandError::Unsupported`]
-/// for a presence payload that does not read back as a presence.
+/// for a presence or voice state payload that does not read back as one.
 pub async fn deliver(
     handle: &ShardHandle,
     command: ShardCommand,
@@ -365,7 +379,14 @@ pub async fn deliver(
                 .ok_or(GatewayCommandError::Unsupported)?;
             Queued::Presence(presence, command.payload)
         }
-        CommandKind::VoiceState | CommandKind::RequestMembers => Queued::Send(command.payload),
+        CommandKind::VoiceState => {
+            let state = VoiceStateRequest::from_payload(&command.payload)
+                .ok_or(GatewayCommandError::Unsupported)?;
+            return handle.queue_voice_state(&state);
+        }
+        CommandKind::RequestMembers
+        | CommandKind::RequestSoundboardSounds
+        | CommandKind::RequestChannelInfo => Queued::Send(command.payload),
     };
     handle.command(kind).await
 }
@@ -378,7 +399,7 @@ mod tests {
     use tokio::sync::Mutex;
 
     use super::*;
-    use crate::shard::command::{BotActivity, MemberRequest, VoiceStateRequest};
+    use crate::shard::command::{BotActivity, MemberRequest};
 
     fn keys(id: u32, fill: u8) -> EnvelopeKeys {
         EnvelopeKeys::new(id, [fill; 32]).unwrap()

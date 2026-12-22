@@ -5,14 +5,19 @@
 //! they came. The presence is not queued: it is a single slot, where a
 //! newer presence replaces one not yet sent, and it is paced on its own so
 //! a bot that changes its presence in a loop cannot use up the window.
+//!
+//! Voice states that nobody waits for stay queued while the shard has no
+//! session, so a join or leave during a short outage is not lost.
 
 use std::collections::VecDeque;
 use std::time::Duration;
 
 use bytes::Bytes;
 use rda_base::time::Mono;
+use rda_model::id::GuildId;
 use tokio::sync::oneshot;
 
+use super::command::VoiceStateRequest;
 use super::outbound::GatewayCommandError;
 use super::session::Session;
 
@@ -44,12 +49,23 @@ pub(crate) enum Next {
     Idle,
 }
 
+/// A command waiting for its turn.
+#[derive(Debug)]
+struct Queued {
+    payload: Bytes,
+    reply: Reply,
+    /// The guild of a voice state to keep across connections, and whether
+    /// it is a leave.
+    voice: Option<(GuildId, bool)>,
+}
+
 /// The commands waiting on one shard. It outlives connections: the
-/// presence slot and its pacing are per shard, queued commands are failed
-/// when a connection ends.
+/// presence slot and its pacing are per shard and queued voice states wait
+/// for the next session; other queued commands are failed when a
+/// connection ends.
 #[derive(Debug, Default)]
 pub(crate) struct Outbox {
-    queue: VecDeque<(Bytes, Reply)>,
+    queue: VecDeque<Queued>,
     presence: Option<Bytes>,
     /// The presence pacing's theoretical arrival time (a GCRA); `None`
     /// before the first presence update.
@@ -59,10 +75,37 @@ pub(crate) struct Outbox {
 impl Outbox {
     /// Queues a command, or refuses it when the queue is full.
     pub(crate) fn push(&mut self, payload: Bytes, reply: Reply) {
-        if self.queue.len() >= QUEUE_CAP {
-            let _ = reply.send(Err(GatewayCommandError::QueueFull));
+        self.enqueue(Queued {
+            payload,
+            reply,
+            voice: None,
+        });
+    }
+
+    /// Queues a voice state that waits for a session, in place of the
+    /// guild's older ones. A join keeps a leave before it: a session that
+    /// resumes may still have the bot in that channel, and the join alone
+    /// would then change nothing and bring no new voice server.
+    pub(crate) fn push_voice(&mut self, state: &VoiceStateRequest, payload: Bytes, reply: Reply) {
+        let guild = state.guild_id();
+        let leaves = state.channel_id().is_none();
+        self.queue
+            .retain(|queued| !matches!(queued.voice, Some((of, leave)) if of == guild && (leaves || !leave)));
+        self.enqueue(Queued {
+            payload,
+            reply,
+            voice: Some((guild, leaves)),
+        });
+    }
+
+    fn enqueue(&mut self, queued: Queued) {
+        // Voice states kept from an outage do not count: they are bounded
+        // by the shard's guilds, and must not keep other commands out.
+        let kept = |queued: &Queued| queued.voice.is_some();
+        if !kept(&queued) && self.queue.iter().filter(|other| !kept(other)).count() >= QUEUE_CAP {
+            let _ = queued.reply.send(Err(GatewayCommandError::QueueFull));
         } else {
-            self.queue.push_back((payload, reply));
+            self.queue.push_back(queued);
         }
     }
 
@@ -76,11 +119,16 @@ impl Outbox {
         self.presence = None;
     }
 
-    /// Fails every queued command, for when the connection ended. The
-    /// presence slot is kept for the next connection.
+    /// Fails the queued commands, for when the connection ended. The
+    /// presence slot and the voice states are kept for the next
+    /// connection.
     pub(crate) fn fail_queued(&mut self) {
-        for (_, reply) in self.queue.drain(..) {
-            let _ = reply.send(Err(GatewayCommandError::SessionInactive));
+        for queued in std::mem::take(&mut self.queue) {
+            if queued.voice.is_some() {
+                self.queue.push_back(queued);
+            } else {
+                let _ = queued.reply.send(Err(GatewayCommandError::SessionInactive));
+            }
         }
     }
 
@@ -111,10 +159,10 @@ impl Outbox {
         if !self.queue.is_empty() {
             match session.acquire_user(now) {
                 Ok(()) => {
-                    if let Some((payload, reply)) = self.queue.pop_front() {
+                    if let Some(queued) = self.queue.pop_front() {
                         return Next::Send {
-                            payload,
-                            reply: Some(reply),
+                            payload: queued.payload,
+                            reply: Some(queued.reply),
                         };
                     }
                 }
@@ -204,6 +252,36 @@ mod tests {
         assert_eq!(first.try_recv().unwrap(), Ok(()));
         outbox.fail_queued();
         assert!(matches!(outbox.next(at(2), &mut session), Next::Idle));
+    }
+
+    #[test]
+    fn voice_states_wait_for_the_next_session_and_replace_older_ones() {
+        let guild = |id| GuildId::new(id).unwrap();
+        let channel = |id| rda_model::id::ChannelId::new(id).unwrap();
+        let mut outbox = Outbox::default();
+        let queue = |outbox: &mut Outbox, state: VoiceStateRequest| {
+            let payload = state.payload().unwrap();
+            outbox.push_voice(&state, payload.clone(), oneshot::channel().0);
+            payload
+        };
+        queue(&mut outbox, VoiceStateRequest::join(guild(1), channel(5)));
+        let other = queue(&mut outbox, VoiceStateRequest::join(guild(2), channel(6)));
+        let leave = queue(&mut outbox, VoiceStateRequest::leave(guild(1)));
+        queue(&mut outbox, VoiceStateRequest::join(guild(1), channel(7)));
+        let join = queue(&mut outbox, VoiceStateRequest::join(guild(1), channel(8)));
+        let (reply, mut command) = oneshot::channel();
+        outbox.push(Bytes::from_static(b"members"), reply);
+
+        outbox.fail_queued();
+        assert_eq!(
+            command.try_recv().unwrap(),
+            Err(GatewayCommandError::SessionInactive)
+        );
+        let mut session = connected();
+        for expected in [other, leave, join] {
+            assert_eq!(sent(outbox.next(at(1), &mut session)).0, expected);
+        }
+        assert!(matches!(outbox.next(at(1), &mut session), Next::Idle));
     }
 
     #[test]
