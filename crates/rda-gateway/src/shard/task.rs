@@ -477,19 +477,35 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
             metrics.disconnected(failure, code, plan.action);
         }
         reconnects = reconnects.saturating_add(1);
-        if shard
-            .events
-            .try_send(ShardEvent::Disconnected {
-                code,
-                will_reconnect,
-            })
-            .is_err()
-            && shard.events.is_closed()
-        {
+        let told = shard.events.try_send(ShardEvent::Disconnected {
+            code,
+            will_reconnect,
+        });
+        if matches!(told, Err(mpsc::error::TrySendError::Closed(_))) {
             return ShardExit::EventsClosed;
         }
         if let CloseAction::Fatal(reason) = plan.action {
             return ShardExit::Fatal(reason);
+        }
+        if let Err(mpsc::error::TrySendError::Full(event)) = told {
+            // The consumer is behind, which is when it matters most that it
+            // learns the shard is offline: wait for one free place.
+            let events = shard.events.clone();
+            let telling = events.send(event);
+            tokio::pin!(telling);
+            let give_up_at = now.saturating_add(MAX_BACKPRESSURE_OFFLINE);
+            loop {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return ShardExit::Cancelled,
+                    request = control::requested(&mut shard.control) => shard.on_request_offline(request),
+                    told = &mut telling => match told {
+                        Ok(()) => break,
+                        Err(_) => return ShardExit::EventsClosed,
+                    },
+                    () = shard.clock.sleep_until(give_up_at) => break,
+                }
+            }
         }
         if plan.budget_exhausted {
             // Counted from when the connection ended, so a slow event
@@ -509,7 +525,7 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
             );
             // Stay offline until the consumer caught up (low watermark), for
             // at most a minute; Discord replays the missed events on resume.
-            let give_up_at = shard.clock.mono().saturating_add(MAX_BACKPRESSURE_OFFLINE);
+            let give_up_at = now.saturating_add(MAX_BACKPRESSURE_OFFLINE);
             // Many small events fill the channel long before the byte budget:
             // it has caught up once half of the channel is free too.
             let (events, budget) = (shard.events.clone(), shard.budget.clone());
@@ -724,7 +740,9 @@ fn reconnect_kind(failure: Failure, action: CloseAction) -> Option<&'static str>
         (_, CloseAction::Fatal(_)) => None,
         (Failure::Zombie, _) => Some("zombie"),
         (Failure::Backpressure, _) => Some("backpressure"),
-        (Failure::Connect | Failure::Tls | Failure::CloudflareBan, _) => Some("connect_fail"),
+        (Failure::Connect | Failure::Unready | Failure::Tls | Failure::CloudflareBan, _) => {
+            Some("connect_fail")
+        }
         (_, CloseAction::Resume) => Some("resume"),
         (_, CloseAction::Identify) => Some("identify"),
     }

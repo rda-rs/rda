@@ -68,6 +68,11 @@ pub enum Failure {
     /// The connection could not be established (DNS, TCP, a non-101 upgrade
     /// response).
     Connect,
+    /// The connection stood and the shard identified, but Discord did not
+    /// send READY in time. Unlike [`Connect`](Self::Connect), each of these
+    /// may have used a session start, so they count towards the pause that
+    /// keeps an outage from spending the day's session starts.
+    Unready,
     /// The TLS handshake failed: possibly an intercepting proxy or a wrong
     /// system clock. Never downgraded, retried only slowly.
     Tls,
@@ -289,6 +294,7 @@ impl Governor {
                 return self.escalated(resume_or_identify, repeats, delay);
             }
             Failure::Connect
+            | Failure::Unready
             | Failure::Zombie
             | Failure::Decompress
             | Failure::Backpressure
@@ -472,6 +478,22 @@ mod tests {
             assert_eq!(plan.action, CloseAction::Identify);
             assert!(!plan.budget_exhausted && plan.delay <= MAX_BACKOFF);
         }
+    }
+
+    #[test]
+    fn identifying_without_a_ready_pauses_instead_of_spending_the_session_starts() {
+        let mut governor = Governor::new();
+        // Discord accepts every IDENTIFY and never answers, for a day.
+        let (mut now, mut identified) = (0, 0);
+        while now < 24 * 60 * 60 {
+            let plan = governor.on_failure(Failure::Unready, false, at(now), 1.0);
+            assert_eq!(plan.action, CloseAction::Identify);
+            identified += 1;
+            now += 15 + plan.delay.as_secs();
+        }
+        // discord: developers/events/gateway.mdx, "Session Start Limit": a
+        // bot has 1000 a day at first.
+        assert!(identified < 400, "{identified} session starts in a day");
     }
 
     #[test]

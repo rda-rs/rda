@@ -551,10 +551,11 @@ impl Session {
             && now >= deadline
         {
             self.deadline = None;
-            let failure = if self.phase == Phase::Resuming {
-                Failure::Zombie
-            } else {
-                Failure::Connect
+            let failure = match self.phase {
+                Phase::Resuming => Failure::Zombie,
+                // The IDENTIFY went out: it may have used a session start.
+                Phase::Identifying => Failure::Unready,
+                _ => Failure::Connect,
             };
             return Step::Reconnect {
                 code: 4000,
@@ -790,7 +791,7 @@ mod tests {
             session.poll(at(15_000)),
             Step::Reconnect {
                 code: 4000,
-                failure: Failure::Connect
+                failure: Failure::Unready
             },
             "no READY"
         );
