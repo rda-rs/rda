@@ -17,10 +17,14 @@ use super::{Decoded, InputError};
 /// half a minute of a usual station.
 const PIECES: usize = 32;
 pub(super) const PIECE: usize = 16 * 1024;
-/// How often in a row a broken connection is made again, without audio in
-/// between, before the stream ends.
+/// How often in a row a broken connection is made again before the stream
+/// ends.
 pub(super) const RECONNECTS: u32 = 3;
-/// How long the first audio may take to arrive.
+/// How long a connection must have lasted for its end not to count as one
+/// more break in a row. A server that sends a little and breaks every time
+/// would otherwise be asked again for ever.
+const STEADY: Duration = Duration::from_secs(60);
+/// How long the first audio may take to arrive, from the first request on.
 const START: Duration = Duration::from_secs(15);
 
 /// The connection's data for the decoder, which waits for it on a thread of
@@ -47,6 +51,19 @@ impl Read for Reader {
 
 /// Opens the stream at `url` and starts decoding it.
 pub(super) async fn open(fetcher: &Fetcher, url: &str) -> Result<Decoded, InputError> {
+    // Around all of it: a server that sends a byte now and then would
+    // otherwise hold up the requests, each of which only limits the time
+    // without data.
+    tokio::select! {
+        opened = connect(fetcher, url) => opened,
+        () = RealClock::new().sleep(START) => {
+            Err(InputError::new("the stream sent no audio in time"))
+        }
+    }
+}
+
+/// [`open`] without its time limit.
+async fn connect(fetcher: &Fetcher, url: &str) -> Result<Decoded, InputError> {
     let failed = |error: FetchError| InputError::new(error.to_string());
     let mut stream = fetcher.open(url).await.map_err(failed)?;
     // Enough to tell a playlist from audio.
@@ -81,13 +98,8 @@ pub(super) async fn open(fetcher: &Fetcher, url: &str) -> Result<Decoded, InputE
         pieces,
         piece: io::Cursor::default(),
     };
-    let decoded = crate::queue::open(move || Decoded::live(Box::new(ReadOnlySource::new(reader))));
-    let decoded = tokio::select! {
-        decoded = decoded => decoded?,
-        () = RealClock::new().sleep(START) => {
-            return Err(InputError::new("the stream sent no audio in time"));
-        }
-    };
+    let decoded =
+        crate::queue::open(move || Decoded::live(Box::new(ReadOnlySource::new(reader)))).await?;
     // From here on it ends when the decoder drops the reader.
     download.detach_all();
     Ok(decoded)
@@ -109,6 +121,7 @@ async fn receive(
         0
     };
     let mut left = attempts;
+    let mut since = clock.mono();
     for piece in start.chunks(PIECE) {
         if pieces.send(Ok(piece.to_vec())).await.is_err() {
             return;
@@ -121,8 +134,6 @@ async fn receive(
         };
         let error = match next {
             Ok(Some(data)) => {
-                // A station may run for weeks: only breaks in a row count.
-                left = attempts;
                 for piece in data.chunks(PIECE) {
                     if pieces.send(Ok(piece.to_vec())).await.is_err() {
                         return;
@@ -133,6 +144,10 @@ async fn receive(
             Ok(None) => return,
             Err(error) => error,
         };
+        // A station may run for weeks: only breaks in a row count.
+        if clock.mono().saturating_duration_since(since) >= STEADY {
+            left = attempts;
+        }
         tracing::debug!(%error, left, "the connection of an audio stream broke");
         loop {
             if left == 0 {
@@ -146,6 +161,7 @@ async fn receive(
             }
             if let Ok(again) = fetcher.open(&url).await {
                 stream = again;
+                since = clock.mono();
                 break;
             }
         }

@@ -19,6 +19,17 @@ const SEGMENT: usize = 16 * 1024 * 1024;
 /// How often a live playlist may come without anything new before the
 /// station counts as gone.
 const STALLED: u32 = 12;
+/// How many segments in a row may be missing before the stream ends.
+const MISSING: u32 = 8;
+/// How long a playlist or a segment may take to arrive. A segment lasts a
+/// few seconds, so a station that needs longer cannot be listened to.
+const LOAD: Duration = Duration::from_secs(30);
+/// How many segments beyond its own length a playlist may end before the
+/// place reached, and how often in a row it may end before it at all,
+/// until the station counts as having started again. Before that it is an
+/// old copy from a cache.
+const BEHIND: u64 = 10;
+const OLD_COPIES: u32 = 3;
 
 /// Loads what a playlist names.
 pub(super) trait Load: Send + 'static {
@@ -34,15 +45,23 @@ pub(super) trait Load: Send + 'static {
 impl Load for Fetcher {
     async fn load(&self, url: &str, limit: usize) -> Result<(String, Vec<u8>), InputError> {
         let failed = |error: rda_http::fetch::FetchError| InputError::new(error.to_string());
-        let mut stream = self.open(url).await.map_err(failed)?;
-        let mut data = Vec::new();
-        while let Some(piece) = stream.next().await.map_err(failed)? {
-            if data.len() + piece.len() > limit {
-                return Err(InputError::new("a part of the stream is too large"));
+        let load = async {
+            let mut stream = self.open(url).await.map_err(failed)?;
+            let mut data = Vec::new();
+            while let Some(piece) = stream.next().await.map_err(failed)? {
+                if data.len() + piece.len() > limit {
+                    return Err(InputError::new("a part of the stream is too large"));
+                }
+                data.extend_from_slice(&piece);
             }
-            data.extend_from_slice(&piece);
+            Ok((stream.url().to_owned(), data))
+        };
+        tokio::select! {
+            loaded = load => loaded,
+            () = RealClock::new().sleep(LOAD) => {
+                Err(InputError::new("a part of the stream took too long to arrive"))
+            }
         }
-        Ok((stream.url().to_owned(), data))
     }
 }
 
@@ -275,15 +294,17 @@ impl<L: Load> Stream<L> {
         let mut unpacker = Unpacker::default();
         let mut next = self.media.start();
         let mut header: Option<String> = None;
+        // Playlists, and segments, that did not load, in a row.
         let mut failures = 0;
+        let mut missing = 0;
         let mut stalled = 0;
+        let mut old_copies = 0;
         loop {
             let mut news = false;
             for segment in std::mem::take(&mut self.media.segments) {
                 if segment.number < next {
                     continue;
                 }
-                news = true;
                 next = segment.number.saturating_add(1);
                 let mut data = Vec::new();
                 let loaded = async {
@@ -296,17 +317,18 @@ impl<L: Load> Stream<L> {
                 };
                 let audio = match loaded.await {
                     Ok((_, audio)) => audio,
-                    Err(error) if self.media.complete || failures == RECONNECTS => {
+                    Err(error) if self.media.complete || missing == MISSING => {
                         return Err(error);
                     }
                     Err(error) => {
                         // A live station goes on; so does the next piece.
                         tracing::debug!(%error, "a piece of an audio stream is missing");
-                        failures += 1;
+                        missing += 1;
                         continue;
                     }
                 };
-                failures = 0;
+                news = true;
+                missing = 0;
                 header.clone_from(&segment.header);
                 unpacker.unpack(&audio, &mut data)?;
                 for piece in data.chunks(PIECE) {
@@ -330,9 +352,13 @@ impl<L: Load> Stream<L> {
                     failures = 0;
                     self.media = media;
                     let last = self.media.segments.last();
-                    if last.is_some_and(|last| last.number.saturating_add(1) < next) {
+                    let end = last.map_or(next, |last| last.number.saturating_add(1));
+                    old_copies = if end < next { old_copies + 1 } else { 0 };
+                    let far = self.media.segments.len() as u64 + BEHIND;
+                    if old_copies == OLD_COPIES || next.saturating_sub(end) > far {
                         // The station counts from the beginning again.
                         next = self.media.start();
+                        old_copies = 0;
                     }
                 }
                 Err(error) if failures == RECONNECTS => return Err(error),
@@ -715,6 +741,44 @@ mod tests {
         let (audio, error) = collect(&files, &first).await;
         assert_eq!(error, None);
         assert_eq!(audio, [1, 1, 1, 2, 2, 2, 3, 3, 3, 5, 5, 5, 6, 6, 6]);
+    }
+
+    /// A live playlist of the segments `first` to `last`, each a second.
+    fn live(first: u32, last: u32, end: &str) -> Vec<u8> {
+        let mut text = format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:{first}\n");
+        for number in first..=last {
+            text += &format!("#EXTINF:1,\n{number}.aac\n");
+        }
+        (text + end).into_bytes()
+    }
+
+    #[tokio::test]
+    async fn an_old_copy_of_the_playlist_plays_nothing_again() {
+        let piece = |byte: u8| vec![vec![byte; 3]];
+        let files = Files::new([
+            (
+                "main.m3u8?key=1",
+                vec![live(1, 1, ""), live(3, 4, "#EXT-X-ENDLIST")],
+            ),
+            ("1.aac", piece(1)),
+            ("2.aac", piece(2)),
+            ("3.aac", piece(3)),
+            ("4.aac", piece(4)),
+        ]);
+        let first = String::from_utf8(live(1, 3, "")).unwrap();
+        let (audio, error) = collect(&files, &first).await;
+        assert_eq!(error, None);
+        assert_eq!(audio, [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]);
+    }
+
+    #[tokio::test]
+    async fn a_station_whose_pieces_are_all_missing_ends() {
+        let lists = (0..6).map(|step| live(1 + 3 * step, 3 + 3 * step, ""));
+        let files = Files::new([("main.m3u8?key=1", lists.skip(1).collect())]);
+        let first = String::from_utf8(live(1, 3, "")).unwrap();
+        let (audio, error) = collect(&files, &first).await;
+        assert!(audio.is_empty());
+        assert!(error.is_some_and(|error| error.starts_with("no ")));
     }
 
     #[tokio::test]
