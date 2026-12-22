@@ -859,6 +859,25 @@ impl<'a> Invocation<'a> {
         self
     }
 
+    /// The message the interaction comes from. A click and a select have
+    /// one already; a modal submission has one only when the form was
+    /// opened from a button or menu, and its handler can then edit that
+    /// message with `ModalCtx::update`.
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) {
+    /// let out = bot
+    ///     .submit("rejected:7", &[("reason", "A duplicate.")])
+    ///     .on_message(900)
+    ///     .send()
+    ///     .await;
+    /// # }
+    /// ```
+    pub fn on_message(mut self, message: u64) -> Self {
+        self.payload["message"] = json!({"id": message.to_string()});
+        self
+    }
+
     /// Delivers the interaction and waits for its handler to finish.
     pub async fn send(self) -> TestOutcome {
         self.bot.run(self.payload).await
