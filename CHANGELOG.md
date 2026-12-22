@@ -117,6 +117,16 @@ All crates in the workspace share one version and one changelog.
 - `Message::system_text` says in English what a system message means, such
   as "Nelly pinned a message."; transcripts show it.
 - `GuildCache::members` and `members_with_role` list the cached members.
+- `GuildIdExt::edit_incident_actions` pauses invites and direct messages
+  during a raid.
+- `GuildIdExt::set_stage_speaker`, `set_my_stage_speaker` and
+  `request_to_speak` decide who speaks on a stage.
+- `ChannelIdExt::sync_overwrites` gives a channel the permissions of its
+  category.
+- `GuildIdExt::fetch_preview`, `fetch_voice_regions` and
+  `rda::ext::fetch_sticker_packs`.
+- `PremiumGuildTier::max_emojis`, `max_stickers`, `max_bitrate` and
+  `max_upload_bytes`, and `Guild::max_bitrate`, tell what a server can have.
 
 ### Changed
 

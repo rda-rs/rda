@@ -1,16 +1,21 @@
 //! Stage instance builders from [`ChannelIdExt`](super::ChannelIdExt):
-//! starting, changing and ending the live stage of a stage channel.
+//! starting, changing and ending the live stage of a stage channel; and who
+//! speaks on it, from [`GuildIdExt`](super::GuildIdExt).
 
 use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::{CreateStageInstanceRequest, UpdateStageInstanceRequest};
+use rda_http::api::{
+    CreateStageInstanceRequest, UpdateSelfVoiceStateRequestPartial, UpdateStageInstanceRequest,
+    UpdateVoiceStateRequestPartial,
+};
 use rda_http::client::Http;
 use rda_model::channel::StageInstance;
-use rda_model::id::{ChannelId, ScheduledEventId};
+use rda_model::id::{ChannelId, GuildId, ScheduledEventId, UserId};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
+use rda_model::timestamp::Timestamp;
 
 use super::Gate;
 use crate::error::{Error, Result};
@@ -269,4 +274,51 @@ impl IntoFuture for DeleteStageInstance {
             Ok(())
         })
     }
+}
+
+// The bot's permissions are not checked beforehand: they are those in the
+// stage channel, which the caller does not name.
+// discord: developers/resources/voice.mdx, "Modify User Voice State".
+pub(super) fn set_speaker(
+    http: Http,
+    guild: GuildId,
+    user: UserId,
+    speaker: bool,
+) -> BoxFuture<'static, Result> {
+    Box::pin(async move {
+        let body = UpdateVoiceStateRequestPartial::new().suppress(!speaker);
+        Ok(http.api().update_voice_state(guild, user, body).await?)
+    })
+}
+
+// discord: developers/resources/voice.mdx, "Modify Current User Voice State".
+pub(super) fn set_my_speaker(
+    http: Http,
+    guild: GuildId,
+    speaker: bool,
+) -> BoxFuture<'static, Result> {
+    Box::pin(async move {
+        let body = UpdateSelfVoiceStateRequestPartial::new().suppress(!speaker);
+        Ok(http.api().update_self_voice_state(guild, body).await?)
+    })
+}
+
+// discord: developers/resources/voice.mdx, "Modify Current User Voice State"
+// (request_to_speak_timestamp: any present or future time, null to clear).
+pub(super) fn request_to_speak(
+    http: Http,
+    guild: GuildId,
+    request: bool,
+) -> BoxFuture<'static, Result> {
+    Box::pin(async move {
+        let mut body = UpdateSelfVoiceStateRequestPartial::new();
+        body = if request {
+            let now = Timestamp::from_unix_millis(http.clock().wall().as_unix_millis())
+                .ok_or_else(|| Error::internal("the clock's time is out of range"))?;
+            body.request_to_speak_timestamp(now)
+        } else {
+            body.clear_request_to_speak_timestamp()
+        };
+        Ok(http.api().update_self_voice_state(guild, body).await?)
+    })
 }

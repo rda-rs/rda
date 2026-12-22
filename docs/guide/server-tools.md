@@ -1,4 +1,4 @@
-# Invites, join requests and channel copies
+# Invites, raids and channel copies
 
 Smaller helpers for running a server. All of them start on a `GuildId` or
 `ChannelId`, and `.await` sends the request.
@@ -32,6 +32,29 @@ guild.approve_join_request(&ctx, request).await?;
 guild.reject_join_request(&ctx, request).because("Please fill in the form").await?;
 ```
 
+## During a raid
+
+Discord can keep new members out and turn off direct messages between
+members, for up to 24 hours. It needs Manage Server:
+
+```rust
+# let (ctx, guild): (Ctx, GuildId) = any();
+guild.edit_incident_actions(&ctx).pause_invites(hours(2)).pause_dms(hours(2)).await?;
+
+// When it is over:
+guild.edit_incident_actions(&ctx).resume_invites().resume_dms().await?;
+```
+
+## Permissions of the category
+
+`sync_overwrites` replaces a channel's permissions with those of its
+category, like "Sync Now" in the Discord app:
+
+```rust
+# let (ctx, channel): (Ctx, ChannelId) = any();
+channel.sync_overwrites(&ctx).reason("Back to the defaults").await?;
+```
+
 ## Copies of a channel
 
 `clone_channel` makes a channel with the same settings, permissions and
@@ -59,6 +82,24 @@ println!("The vanity invite was used {} times", vanity.uses);
 
 `fetch_role_member_counts` needs no permission and no intent. The others
 need Manage Server, as do `fetch_integrations` and `delete_integration`.
+
+## What a server can have
+
+The boost level (`premium_tier`) of a guild tells its limits:
+
+```rust
+# let guild: rda::model::guild::Guild = any();
+let used = guild.emojis.iter().filter(|emoji| !emoji.animated).count();
+println!("{used} of {} emojis", guild.premium_tier.max_emojis());
+println!("Voice channels go up to {} bit/s", guild.max_bitrate());
+```
+
+`max_stickers` and `max_upload_bytes` work the same way. A few servers have
+more than their level gives.
+
+`guild.fetch_voice_regions(&ctx)` lists the regions for voice channels,
+`guild.fetch_preview(&ctx)` shows a public server the bot is not in, and
+`rda::ext::fetch_sticker_packs(&ctx)` lists Discord's own stickers.
 
 ## Lobbies
 

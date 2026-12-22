@@ -33,6 +33,11 @@ moderator: Manage Channels, Mute Members and Move Members in the
 channel. Discord ends a stage by itself a few minutes after its last
 speaker left.
 
+Whoever joins a stage listens first, the bot included.
+`guild.set_stage_speaker(&ctx, user, true)` lets a member speak and
+`false` sends them back; `set_my_stage_speaker` does it for the bot. Both
+need Mute Members. Without it, `request_to_speak` raises the bot's hand.
+
 ## Soundboard
 
 A guild's own sounds are MP3 or Ogg files of up to 512 KiB and 5.2

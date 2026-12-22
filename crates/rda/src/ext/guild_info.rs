@@ -1,5 +1,6 @@
 //! Smaller guild requests from [`GuildIdExt`](super::GuildIdExt): members
-//! per role, the vanity invite, the widget and integrations.
+//! per role, the vanity invite, the widget, integrations, the preview and
+//! voice regions.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -8,9 +9,10 @@ use std::future::IntoFuture;
 use rda_base::rt::BoxFuture;
 use rda_http::api::UpdateGuildWidgetSettingsRequest;
 use rda_http::client::Http;
-use rda_model::guild::{Integration, VanityUrl, WidgetSettings};
+use rda_model::guild::{GuildPreview, Integration, VanityUrl, WidgetSettings};
 use rda_model::id::{ChannelId, GuildId, IntegrationId, RoleId};
 use rda_model::permissions::Permissions;
+use rda_model::voice::VoiceRegion;
 
 use super::Gate;
 use crate::error::Result;
@@ -64,6 +66,21 @@ pub(super) fn integrations(
         gate.guild(guild, Permissions::MANAGE_GUILD)?;
         Ok(http.api().list_guild_integrations(guild).await?)
     })
+}
+
+// discord: developers/resources/guild.mdx, "Get Guild Preview" (no
+// permission; a guild the bot is not in must be discoverable).
+pub(super) fn preview(http: Http, guild: GuildId) -> BoxFuture<'static, Result<GuildPreview>> {
+    Box::pin(async move { Ok(http.api().get_guild_preview(guild).await?) })
+}
+
+// discord: developers/resources/guild.mdx, "Get Guild Voice Regions" (no
+// permission listed).
+pub(super) fn voice_regions(
+    http: Http,
+    guild: GuildId,
+) -> BoxFuture<'static, Result<Vec<VoiceRegion>>> {
+    Box::pin(async move { Ok(http.api().list_guild_voice_regions(guild).await?) })
 }
 
 /// A change to a guild's widget, from

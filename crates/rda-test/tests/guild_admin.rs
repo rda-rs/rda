@@ -1,6 +1,6 @@
 //! Join requests, single occurrences of events, role counts, the widget,
-//! integrations, limited invites, copied channels and lobbies, against a
-//! mock Discord.
+//! integrations, limited invites, copied and synced channels, pauses during a
+//! raid, stage speakers and lobbies, against a mock Discord.
 
 use rda_base::time::Wall;
 use rda_rt::test::TestClock;
@@ -20,6 +20,8 @@ use rda_model::secret::Token;
 use rda_model::timestamp::Timestamp;
 use rda_test::mock::{MockDiscord, MockResponse};
 use serde_json::{Value, json};
+
+const GUILD_FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
 
 fn client(discord: &MockDiscord) -> Http {
     let runtime = TokioRuntime::new(TaskTracker::new());
@@ -269,6 +271,148 @@ async fn a_channel_is_copied_with_its_settings() {
     discord.respond_always(Method::Get, CHANNEL, ok(&dm));
     assert!(channel.clone_channel(&http).await.is_err());
     assert_eq!(discord.calls_to(Method::Post, CHANNELS).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_channel_takes_over_the_permissions_of_its_category() {
+    const CHANNEL: &str = "/channels/{channel_id}";
+    let discord = MockDiscord::new();
+    let channel = |id: &str, kind: u8, parent: Value, overwrites: Value| {
+        ok(
+            &json!({"id": id, "guild_id": "9", "type": kind, "name": "x", "position": 3,
+            "flags": 0, "parent_id": parent, "permission_overwrites": overwrites}),
+        )
+    };
+    let private = json!([{"id": "9", "type": 0, "allow": "0", "deny": "1024"}]);
+    discord.respond(Method::Get, CHANNEL, channel("5", 0, json!("2"), json!([])));
+    discord.respond(
+        Method::Get,
+        CHANNEL,
+        channel("2", 4, Value::Null, private.clone()),
+    );
+    discord.respond(
+        Method::Patch,
+        CHANNEL,
+        channel("5", 0, json!("2"), private.clone()),
+    );
+    let http = client(&discord);
+
+    let id = ChannelId::new(5).unwrap();
+    let synced = id.sync_overwrites(&http).reason("Reset").await.unwrap();
+    assert_eq!(synced.id, id);
+    let calls = discord.calls_to(Method::Patch, CHANNEL);
+    assert_eq!(calls[0].headers["x-audit-log-reason"], "Reset");
+    assert_eq!(calls[0].json(), json!({"permission_overwrites": private}));
+
+    discord.respond(
+        Method::Get,
+        CHANNEL,
+        channel("5", 0, Value::Null, json!([])),
+    );
+    assert!(id.sync_overwrites(&http).await.is_err());
+    assert_eq!(discord.calls_to(Method::Patch, CHANNEL).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn invites_and_direct_messages_are_paused_for_a_time() {
+    const ACTIONS: &str = "/guilds/{guild_id}/incident-actions";
+    let discord = MockDiscord::new();
+    let answer = json!({"invites_disabled_until": "1970-01-01T01:00:00+00:00",
+        "dms_disabled_until": null});
+    discord.respond_always(Method::Put, ACTIONS, ok(&answer));
+    let http = client(&discord);
+
+    let hour = Duration::from_secs(60 * 60);
+    let change = || guild().edit_incident_actions(&http);
+    let now = change().pause_invites(hour).resume_dms().await.unwrap();
+    assert!(now.invites_disabled_until.is_some());
+    let sent = discord.calls_to(Method::Put, ACTIONS)[0].json();
+    assert_eq!(sent["dms_disabled_until"], Value::Null);
+    assert_eq!(sent.as_object().unwrap().len(), 2);
+    let until: Timestamp = serde_json::from_value(sent["invites_disabled_until"].clone()).unwrap();
+    assert_eq!(until.as_unix_millis(), 3_600_000);
+
+    // Discord ends what the body leaves out, so the other pause is kept.
+    let mut server: Value = serde_json::from_str(GUILD_FIXTURE).unwrap();
+    server["incidents_data"] = json!({"dms_disabled_until": "1970-01-01T02:00:00+00:00",
+        "invites_disabled_until": "1970-01-01T01:00:00+00:00"});
+    discord.respond_always(Method::Get, "/guilds/{guild_id}", ok(&server));
+    change().resume_invites().await.unwrap();
+    let sent = discord.calls_to(Method::Put, ACTIONS)[1].json();
+    assert_eq!(sent["invites_disabled_until"], Value::Null);
+    let until: Timestamp = serde_json::from_value(sent["dms_disabled_until"].clone()).unwrap();
+    assert_eq!(until.as_unix_millis(), 7_200_000);
+
+    assert!(change().await.is_err(), "nothing to do");
+    assert!(change().pause_dms(hour * 25).await.is_err());
+    assert!(change().pause_dms(Duration::ZERO).await.is_err());
+    assert_eq!(discord.calls_to(Method::Put, ACTIONS).len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn people_are_made_speakers_on_a_stage() {
+    const MEMBER: &str = "/guilds/{guild_id}/voice-states/{user_id}";
+    const ME: &str = "/guilds/{guild_id}/voice-states/@me";
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Patch, MEMBER, MockResponse::no_content());
+    discord.respond_always(Method::Patch, ME, MockResponse::no_content());
+    let http = client(&discord);
+
+    let user = UserId::new(7).unwrap();
+    guild().set_stage_speaker(&http, user, true).await.unwrap();
+    let calls = discord.calls_to(Method::Patch, MEMBER);
+    assert_eq!(calls[0].json(), json!({"suppress": false}));
+
+    guild().set_my_stage_speaker(&http, false).await.unwrap();
+    guild().request_to_speak(&http, true).await.unwrap();
+    guild().request_to_speak(&http, false).await.unwrap();
+    let mine: Vec<Value> = discord
+        .calls_to(Method::Patch, ME)
+        .iter()
+        .map(|call| call.json())
+        .collect();
+    assert_eq!(mine[0], json!({"suppress": true}));
+    assert!(mine[1]["request_to_speak_timestamp"].is_string());
+    assert_eq!(mine[2], json!({"request_to_speak_timestamp": null}));
+}
+
+#[tokio::test(start_paused = true)]
+async fn previews_regions_and_sticker_packs_are_fetched() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        "/guilds/{guild_id}/preview",
+        ok(
+            &json!({"id": "9", "name": "Club", "icon": null, "splash": null,
+            "discovery_splash": null, "home_header": null, "emojis": [], "features": [],
+            "approximate_member_count": 60, "approximate_presence_count": 20,
+            "description": null, "stickers": []}),
+        ),
+    );
+    discord.respond(
+        Method::Get,
+        "/guilds/{guild_id}/regions",
+        ok(
+            &json!([{"id": "rotterdam", "name": "Rotterdam", "optimal": true,
+            "deprecated": false, "custom": false}]),
+        ),
+    );
+    discord.respond(
+        Method::Get,
+        "/sticker-packs",
+        ok(
+            &json!({"sticker_packs": [{"id": "1", "stickers": [], "name": "Wumpus",
+            "sku_id": "2", "cover_sticker_id": null, "description": null,
+            "banner_asset_id": null}]}),
+        ),
+    );
+    let http = client(&discord);
+    let preview = guild().fetch_preview(&http).await.unwrap();
+    assert_eq!(preview.approximate_member_count, 60);
+    let regions = guild().fetch_voice_regions(&http).await.unwrap();
+    assert!(regions[0].optimal);
+    let packs = rda::ext::fetch_sticker_packs(&http).await.unwrap();
+    assert_eq!(packs[0].name.as_str(), "Wumpus");
 }
 
 #[tokio::test(start_paused = true)]

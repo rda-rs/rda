@@ -338,3 +338,29 @@ impl IntoFuture for DeleteSticker {
         })
     }
 }
+
+/// Fetches the sticker packs of Discord itself, whose stickers every bot can
+/// send. Packs change seldom, so keep the answer.
+///
+/// Low-level equivalent: [`Api::list_sticker_packs`](rda_http::client::Api::list_sticker_packs).
+///
+/// # Errors
+///
+/// When Discord rejects the request.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+/// let packs = rda::ext::fetch_sticker_packs(&ctx).await?;
+/// let hello = packs.iter().flat_map(|pack| &pack.stickers).find(|s| &*s.name == "Hello");
+/// # let _ = hello;
+/// # Ok(()) }
+/// ```
+// discord: developers/resources/sticker.mdx, "List Sticker Packs".
+pub fn fetch_sticker_packs(
+    via: &impl super::AsHttp,
+) -> rda_base::rt::BoxFuture<'static, Result<Vec<rda_model::message::StickerPack>>> {
+    let http = via.as_http().clone();
+    Box::pin(async move { Ok(http.api().list_sticker_packs().await?.sticker_packs) })
+}

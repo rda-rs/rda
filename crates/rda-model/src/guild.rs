@@ -92,6 +92,20 @@ impl Guild {
         let hash = self.banner.as_ref()?;
         Some(CdnUrl::guild_banner(self.id, hash))
     }
+
+    /// The highest bitrate a voice channel of the guild can have, in bits per
+    /// second, from its boost level and its features. A stage channel has at
+    /// most 64 000. The other limits are on
+    /// [`premium_tier`](Self::premium_tier), such as
+    /// [`max_emojis`](crate::user::PremiumGuildTier::max_emojis).
+    // discord: developers/resources/channel.mdx, "Modify Channel" (bitrate:
+    // VIP_REGIONS allows 384000).
+    pub fn max_bitrate(&self) -> usize {
+        if self.features.contains(&GuildFeature::VipRegions) {
+            return crate::user::PremiumGuildTier::Tier3.max_bitrate();
+        }
+        self.premium_tier.max_bitrate()
+    }
 }
 
 impl GuildMember {

@@ -7,6 +7,64 @@ pub use crate::generated::user::*;
 use crate::cdn::{CdnUrl, default_avatar_index};
 use crate::format::{Mention, Mentionable};
 
+/// What a server may have at its boost level.
+///
+/// These are the limits of the level alone. Discord gives some servers more
+/// through features of their own, so treat a full server as a reason to warn,
+/// not to refuse. A level this version does not know counts as level 3.
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::guild::Guild;
+///
+/// fn free_emoji_slots(guild: &Guild) -> usize {
+///     let used = guild.emojis.iter().filter(|emoji| !emoji.animated).count();
+///     guild.premium_tier.max_emojis().saturating_sub(used)
+/// }
+/// ```
+// discord: support.discord.com, "Discord Account Caps, Server Caps, and More"
+// and "Server Boosting" (emojis, stickers, upload size);
+// developers/resources/channel.mdx, "Modify Channel" (bitrate);
+// developers/reference.mdx, "Uploading Files" (20 MiB by default).
+impl PremiumGuildTier {
+    /// The value for this level out of those of level 0 to 3.
+    const fn pick(self, levels: [usize; 4]) -> usize {
+        match self {
+            Self::None => levels[0],
+            Self::Tier1 => levels[1],
+            Self::Tier2 => levels[2],
+            _ => levels[3],
+        }
+    }
+
+    /// How many custom emojis the server can have. Static and animated ones
+    /// are counted apart: this many of each.
+    pub const fn max_emojis(self) -> usize {
+        self.pick([50, 100, 150, 250])
+    }
+
+    /// How many custom stickers the server can have.
+    pub const fn max_stickers(self) -> usize {
+        self.pick([5, 15, 30, 60])
+    }
+
+    /// The highest bitrate of a voice channel, in bits per second. A stage
+    /// channel has at most 64 000 at every level.
+    /// [`Guild::max_bitrate`](crate::guild::Guild::max_bitrate) also looks at
+    /// the server's features.
+    pub const fn max_bitrate(self) -> usize {
+        self.pick([96_000, 128_000, 256_000, 384_000])
+    }
+
+    /// The largest file everybody can upload in the server, in bytes. A
+    /// request of a bot has at most 25 MiB in all, whatever this says.
+    pub const fn max_upload_bytes(self) -> usize {
+        const MIB: usize = 1024 * 1024;
+        self.pick([20 * MIB, 20 * MIB, 50 * MIB, 100 * MIB])
+    }
+}
+
 impl User {
     /// Whether the user is a bot (an application's bot user). Discord
     /// leaves the `bot` flag out for people, so `false` also stands for
@@ -143,5 +201,22 @@ impl User {
 impl Mentionable for User {
     fn to_mention(&self) -> Mention {
         self.mention()
+    }
+}
+
+#[cfg(test)]
+mod boost_tests {
+    use super::PremiumGuildTier;
+
+    #[test]
+    fn a_boost_level_never_has_less_than_the_one_before() {
+        let levels = [0, 1, 2, 3, 9].map(PremiumGuildTier::from_value);
+        for pair in levels.windows(2) {
+            assert!(pair[0].max_emojis() <= pair[1].max_emojis());
+            assert!(pair[0].max_stickers() <= pair[1].max_stickers());
+            assert!(pair[0].max_bitrate() <= pair[1].max_bitrate());
+            assert!(pair[0].max_upload_bytes() <= pair[1].max_upload_bytes());
+        }
+        assert_eq!(PremiumGuildTier::Tier2.max_emojis(), 150);
     }
 }

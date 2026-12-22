@@ -1,5 +1,6 @@
 //! Copying a channel with its settings and permission overwrites, from
-//! [`ChannelIdExt::clone_channel`](super::ChannelIdExt::clone_channel).
+//! [`ChannelIdExt::clone_channel`](super::ChannelIdExt::clone_channel), and
+//! giving a channel the overwrites of its category.
 
 use std::fmt;
 use std::future::IntoFuture;
@@ -7,7 +8,7 @@ use std::future::IntoFuture;
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
     ChannelPermissionOverwriteRequest, CreateGuildChannelRequest, CreateOrUpdateThreadTagRequest,
-    UpdateDefaultReactionEmojiRequest,
+    UpdateDefaultReactionEmojiRequest, UpdateGuildChannelRequestPartial,
 };
 use rda_http::client::Http;
 use rda_model::channel::Channel;
@@ -77,6 +78,19 @@ impl fmt::Debug for CloneChannel {
     }
 }
 
+/// The permission overwrites of `channel`, to send for another one.
+fn overwrites_of(
+    channel: &GuildChannel,
+) -> impl Iterator<Item = ChannelPermissionOverwriteRequest> + '_ {
+    let overwrites = channel.permission_overwrites.iter().flatten();
+    overwrites.map(|overwrite| {
+        ChannelPermissionOverwriteRequest::new(overwrite.id)
+            .kind(overwrite.kind)
+            .allow(overwrite.allow)
+            .deny(overwrite.deny)
+    })
+}
+
 /// The request for a channel like `channel`.
 fn copy_of(channel: &GuildChannel, name: String) -> CreateGuildChannelRequest {
     // Every setting of the original that the endpoint takes. `None` and an
@@ -107,13 +121,8 @@ fn copy_of(channel: &GuildChannel, name: String) -> CreateGuildChannelRequest {
         user_limit,
         video_quality_mode,
     );
-    if let Some(overwrites) = &channel.permission_overwrites {
-        body = body.permission_overwrites(overwrites.iter().map(|overwrite| {
-            ChannelPermissionOverwriteRequest::new(overwrite.id)
-                .kind(overwrite.kind)
-                .allow(overwrite.allow)
-                .deny(overwrite.deny)
-        }));
+    if channel.permission_overwrites.is_some() {
+        body = body.permission_overwrites(overwrites_of(channel));
     }
     if let Some(emoji) = &channel.default_reaction_emoji {
         let mut request = UpdateDefaultReactionEmojiRequest::new();
@@ -180,6 +189,89 @@ impl IntoFuture for CloneChannel {
                 request = request.reason(reason);
             }
             Ok(request.await?)
+        })
+    }
+}
+
+/// A change of a channel's permission overwrites to those of its category,
+/// from [`ChannelIdExt::sync_overwrites`](super::ChannelIdExt::sync_overwrites);
+/// await it for the channel as it is afterwards.
+#[must_use = "nothing changes until it is awaited"]
+pub struct SyncOverwrites {
+    http: Http,
+    gate: Gate,
+    channel: ChannelId,
+    reason: Option<String>,
+}
+
+impl SyncOverwrites {
+    pub(super) fn new(http: Http, gate: Gate, channel: ChannelId) -> Self {
+        Self {
+            http,
+            gate,
+            channel,
+            reason: None,
+        }
+    }
+
+    /// The reason shown in the guild's audit log, up to 512 characters.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+}
+
+impl fmt::Debug for SyncOverwrites {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SyncOverwrites")
+            .field("channel", &self.channel)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoFuture for SyncOverwrites {
+    type Output = Result<GuildChannel>;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Fetches the channel and its category, and changes the channel.
+    ///
+    /// # Errors
+    ///
+    /// A user error for a channel that is in no category, a thread or a
+    /// direct message; a `MissingPermissions` user error when the preflight
+    /// knows the bot lacks Manage Roles in the channel; otherwise when
+    /// Discord rejects a request, for example because an overwrite holds a
+    /// permission the bot does not have.
+    // discord: developers/resources/channel.mdx, "Modify Channel" (changing
+    // overwrites needs MANAGE_ROLES; X-Audit-Log-Reason).
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let required = ChannelAction::Require(Permissions::MANAGE_ROLES);
+            self.gate.channel(self.channel, required)?;
+            let api = self.http.api();
+            let category = match api.get_channel(self.channel).await? {
+                Channel::Guild(channel) => channel.parent_id,
+                _ => None,
+            };
+            let Some(category) = category else {
+                return Err(Error::user(
+                    "Only a channel in a category can take over its permissions.",
+                ));
+            };
+            let Channel::Guild(category) = api.get_channel(category).await? else {
+                return Err(Error::internal("the parent of a channel is no category"));
+            };
+            let body = UpdateGuildChannelRequestPartial::new()
+                .permission_overwrites(overwrites_of(&category));
+            let mut request = api.update_channel(self.channel, body.into());
+            if let Some(reason) = &self.reason {
+                request = request.reason(reason);
+            }
+            match request.await? {
+                Channel::Guild(channel) => Ok(channel),
+                _ => Err(Error::internal("a server's channel became something else")),
+            }
         })
     }
 }

@@ -63,7 +63,7 @@ use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEven
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{DmChannel, StageInstance, Thread, Threads};
 use rda_model::guild::{
-    Emoji, GuildBan, GuildJoinRequest, GuildMember, GuildSticker, GuildTemplate,
+    Emoji, GuildBan, GuildJoinRequest, GuildMember, GuildPreview, GuildSticker, GuildTemplate,
     GuildWelcomeScreen, Integration, SoundboardSound, VanityUrl, WidgetSettings,
 };
 use rda_model::id::marker::GenericMarker;
@@ -77,6 +77,7 @@ use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::{ChannelAction, MemberAction, RoleAction};
 use rda_model::timestamp::Timestamp;
 use rda_model::user::{User, UserGuildOnboarding};
+use rda_model::voice::VoiceRegion;
 use rda_model::webhook::Webhook;
 
 use crate::error::{Error, Result};
@@ -101,6 +102,7 @@ pub(crate) mod emojis;
 mod guild_edit;
 mod guild_info;
 mod image;
+mod incidents;
 mod invite_users;
 mod invites;
 mod join_requests;
@@ -132,10 +134,11 @@ pub use channel_actions::{DeleteOverwrite, FollowChannel, SetVoiceStatus};
 pub use channels::{
     CreateChannel, CreatePost, CreateThread, DeleteChannel, EditChannel, EditThread, Purge,
 };
-pub use clone_channel::CloneChannel;
+pub use clone_channel::{CloneChannel, SyncOverwrites};
 pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
 pub use guild_edit::EditGuild;
 pub use guild_info::{DeleteIntegration, EditWidget};
+pub use incidents::EditIncidentActions;
 pub use invite_users::{InviteUsers, invite_users};
 pub use invites::{CreateInvite, DeleteInvite, FetchInvite, fetch_invite};
 pub use join_requests::{FetchJoinRequests, RejectJoinRequest};
@@ -159,7 +162,7 @@ pub use soundboard::{
     default_soundboard_sounds,
 };
 pub use stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
-pub use stickers::{CreateSticker, DeleteSticker, EditSticker};
+pub use stickers::{CreateSticker, DeleteSticker, EditSticker, fetch_sticker_packs};
 pub use templates::{CreateTemplate, EditTemplate, fetch_template};
 pub use transcript::{FetchTranscript, Transcript, transcript};
 pub use webhooks::CreateWebhook;
@@ -1394,6 +1397,32 @@ pub trait ChannelIdExt {
         Self: Sized + Into<ChannelId>,
     {
         CloneChannel::new(via.as_http().clone(), Gate::of(via), self.into())
+    }
+
+    /// Gives the channel the permission overwrites of its category, like the
+    /// "Sync Now" button of the client: its own overwrites are replaced.
+    /// Changing the category later does not change the channel again. Set an
+    /// audit log reason on the returned [`SyncOverwrites`], then await it.
+    /// Needs the Manage Roles permission in the channel.
+    ///
+    /// To sync a channel while moving it into a category, use
+    /// [`ChannelPosition::lock_permissions`](rda_http::positions::ChannelPosition::lock_permissions).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::ext::ChannelIdExt as _;
+    ///
+    /// ctx.channel_id().sync_overwrites(&ctx).reason("Reset permissions").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Modify Channel".
+    fn sync_overwrites(self, via: &impl AsHttp) -> SyncOverwrites
+    where
+        Self: Sized + Into<ChannelId>,
+    {
+        SyncOverwrites::new(via.as_http().clone(), Gate::of(via), self.into())
     }
 }
 
@@ -4210,6 +4239,139 @@ pub trait GuildIdExt {
             self.into(),
             integration,
         )
+    }
+
+    /// Pauses invites, direct messages between members, or both, during a
+    /// raid; or ends a pause early. What you do not name stays as it is.
+    /// Choose on the returned
+    /// [`EditIncidentActions`], then await it. Needs the Manage Guild
+    /// permission.
+    ///
+    /// The guild's `incidents_data` tells what is paused now.
+    ///
+    /// Low-level equivalent: [`Api::update_guild_incident_actions`](rda_http::client::Api::update_guild_incident_actions).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let guild = ctx.guild_id()?;
+    /// guild
+    ///     .edit_incident_actions(&ctx)
+    ///     .pause_invites(hours(1))
+    ///     .pause_dms(hours(1))
+    ///     .await?;
+    /// // The raid is over:
+    /// guild.edit_incident_actions(&ctx).resume_invites().resume_dms().await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Guild Incident
+    // Actions" (MANAGE_GUILD).
+    fn edit_incident_actions(self, via: &impl AsHttp) -> EditIncidentActions
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        EditIncidentActions::new(via.as_http().clone(), Gate::of(via), self.into())
+    }
+
+    /// Makes `user` a speaker on the stage they are in (`true`), or moves
+    /// them back to the audience (`false`). A person made a speaker is
+    /// invited and still has to accept; a bot speaks at once. Needs the Mute
+    /// Members permission in the stage channel.
+    ///
+    /// Low-level equivalent: [`Api::update_voice_state`](rda_http::client::Api::update_voice_state).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example because the user is in
+    /// no stage channel or the bot lacks Mute Members there.
+    // discord: developers/resources/voice.mdx, "Modify User Voice State".
+    fn set_stage_speaker(
+        self,
+        via: &impl AsHttp,
+        user: UserId,
+        speaker: bool,
+    ) -> BoxFuture<'static, Result>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        stage::set_speaker(via.as_http().clone(), self.into(), user, speaker)
+    }
+
+    /// Makes the bot a speaker on the stage it is in (`true`), or moves it
+    /// back to the audience (`false`). A bot that joins a stage is in the
+    /// audience and cannot be heard until then. Becoming a speaker needs the
+    /// Mute Members permission in the stage channel; without it, use
+    /// [`request_to_speak`](Self::request_to_speak).
+    ///
+    /// Low-level equivalent: [`Api::update_self_voice_state`](rda_http::client::Api::update_self_voice_state).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example because the bot is in
+    /// no stage channel or lacks Mute Members there.
+    // discord: developers/resources/voice.mdx, "Modify Current User Voice
+    // State".
+    fn set_my_stage_speaker(self, via: &impl AsHttp, speaker: bool) -> BoxFuture<'static, Result>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        stage::set_my_speaker(via.as_http().clone(), self.into(), speaker)
+    }
+
+    /// Raises the bot's hand on the stage it is in, so that a moderator can
+    /// let it speak (`true`), or lowers it again (`false`). Raising it needs
+    /// the Request to Speak permission in the stage channel.
+    ///
+    /// Low-level equivalent: [`Api::update_self_voice_state`](rda_http::client::Api::update_self_voice_state).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example because the bot is in
+    /// no stage channel or lacks Request to Speak there.
+    // discord: developers/resources/voice.mdx, "Modify Current User Voice
+    // State".
+    fn request_to_speak(self, via: &impl AsHttp, request: bool) -> BoxFuture<'static, Result>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        stage::request_to_speak(via.as_http().clone(), self.into(), request)
+    }
+
+    /// Fetches what everybody can see of the guild: its name, images,
+    /// emojis, stickers and approximate member counts. The bot need not be
+    /// in the guild if it is listed in Server Discovery.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_preview`](rda_http::client::Api::get_guild_preview).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example because the guild is
+    /// neither one of the bot's nor discoverable.
+    // discord: developers/resources/guild.mdx, "Get Guild Preview".
+    fn fetch_preview(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildPreview>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        guild_info::preview(via.as_http().clone(), self.into())
+    }
+
+    /// Fetches the voice regions the guild can choose for a voice channel
+    /// (`rtc_region`), including those only it has.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_voice_regions`](rda_http::client::Api::list_guild_voice_regions).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request.
+    // discord: developers/resources/guild.mdx, "Get Guild Voice Regions".
+    fn fetch_voice_regions(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<VoiceRegion>>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        guild_info::voice_regions(via.as_http().clone(), self.into())
     }
 }
 
