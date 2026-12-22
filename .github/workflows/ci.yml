@@ -14,7 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The nightly run has a group of its own, so that a push does not cancel
+  # its Windows and macOS jobs.
+  group: ci-${{ github.event_name == 'schedule' && 'nightly-' || '' }}${{ github.ref }}
   # A newer push supersedes the run of an older one: its result covers the
   # older commits too.
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
