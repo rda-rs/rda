@@ -189,11 +189,14 @@ jobs:
         run: |
           docker run -d --name nats -p 4222:4222 nats:2.15-alpine -js
           docker run -d --name kafka -p 9092:9092 apache/kafka:4.4.0
+      # Without the image's start script, which loads modules the tests do
+      # not use.
       - name: Start a Redis Cluster
         run: |
           for port in 7001 7002 7003; do
-            docker run -d --network host redis:8-alpine \
-              redis-server --port $port --cluster-enabled yes --save ''
+            docker run -d --name redis-$port --network host \
+              --entrypoint redis-server redis:8-alpine \
+              --port $port --cluster-enabled yes --save ''
           done
           for port in 7001 7002 7003; do
             timeout 30 sh -c "until nc -z 127.0.0.1 $port; do sleep 1; done"
@@ -221,9 +224,13 @@ jobs:
         env:
           RDA_TEST_REDIS_CLUSTER_URLS: redis://127.0.0.1:7001,redis://127.0.0.1:7002,redis://127.0.0.1:7003
         run: cargo +stable test -p rda-redis --all-features --lib --tests
-      - name: Broker logs
+      - name: Server logs
         if: failure()
-        run: docker logs nats; docker logs kafka
+        run: |
+          for name in nats kafka redis-7001 redis-7002 redis-7003; do
+            echo "== $name"
+            docker logs "$name" 2>&1 || true
+          done
 
   msrv:
     name: Minimum Rust version

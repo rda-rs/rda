@@ -295,7 +295,9 @@ async fn a_full_event_channel_keeps_the_shard_offline_until_half_of_it_is_free()
     drop(server);
     let early = timeout(Duration::from_millis(300), accept(&harness.listener)).await;
     assert!(early.is_err(), "it must not resume into a full channel");
-    for _ in 0..8 {
+    // Half of the channel, and the place the waiting `Disconnected` event
+    // takes as soon as there is one.
+    for _ in 0..9 {
         timeout(LIMIT, harness.events.recv()).await.unwrap();
     }
     use rda_base::metrics as names;

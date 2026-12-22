@@ -105,7 +105,7 @@
     "micro_http::interaction::autocomplete::choices_25": 32443,
     "micro_http::interaction::deferred": 604,
     "micro_http::interaction::message_reply::embed_and_buttons": 42591,
-    "micro_http::interaction::message_reply::text": 3379,
+    "micro_http::interaction::message_reply::text": 3485,
     "micro_http::ratelimit::rate_limiter::known_bucket": 16186,
     "micro_http::ratelimit::rate_limiter::new_route": 18917,
     "micro_http::rest::create_message::rich": 16310,
