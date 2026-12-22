@@ -1,0 +1,240 @@
+//! A starboard: messages with enough ⭐ reactions are copied to a channel.
+//! Each server sets it up with `/starboard`. Only messages from channels
+//! that everyone can see are shown.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
+use rda::config::ConfigSection;
+use rda::ext::MessageRef;
+use rda::interaction::resolved::TextChannel;
+use rda::model::format::message_link;
+use rda::model::permissions::MemberView;
+use rda::prelude::*;
+use serde::{Deserialize, Serialize};
+
+const STAR: &str = "⭐";
+const STARS: u32 = 3;
+/// How many copies are kept up to date.
+const REMEMBERED: usize = 500;
+
+/// What a server chose, and the messages on its board.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Board {
+    pub channel: Option<ChannelId>,
+    pub stars: Option<u32>,
+    copies: Vec<Copied>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Copied {
+    message: MessageId,
+    /// Where the copy is; `None` while it is being posted.
+    copy: Option<(ChannelId, MessageId)>,
+}
+
+impl ConfigSection for Board {
+    const NAME: &'static str = "starboard";
+}
+
+/// The messages that will be looked at in a moment.
+#[derive(Default)]
+struct Waiting(Mutex<HashSet<MessageId>>);
+
+pub fn plugin(app: &mut App<'_>) -> Result {
+    app.requires_store();
+    app.state(Waiting::default());
+    app.commands(starboard).on(star_added).on(star_removed);
+    Ok(())
+}
+
+/// Shows popular messages in a channel
+#[command(guild_only, ephemeral, default_permissions = MANAGE_GUILD)]
+async fn starboard(
+    ctx: Ctx,
+    mut board: GuildConfig<Board>,
+    #[option(desc = "Where to show them")] channel: Option<TextChannel>,
+    #[option(desc = "How many stars a message needs", min = 1, max = 1000)] stars: Option<u32>,
+    #[option(desc = "Turns the starboard off")] off: Option<bool>,
+) -> Result {
+    board
+        .update(|board| {
+            board.channel = match off {
+                Some(true) => None,
+                _ => channel.as_ref().map(|c| c.id).or(board.channel),
+            };
+            board.stars = stars.or(board.stars);
+        })
+        .await?;
+    ctx.reply(match board.channel {
+        Some(channel) => format!(
+            "Messages with {} or more stars are shown in {}.",
+            board.stars.unwrap_or(STARS),
+            channel.mention()
+        ),
+        None => "The starboard is off; choose a `channel` to turn it on.".to_owned(),
+    })
+    .await?;
+    Ok(())
+}
+
+async fn star_added(reaction: ReactionAdd, ctx: EventCtx, cache: Arc<Cache>) -> Result {
+    match reaction.guild_id {
+        Some(guild) if reaction.emoji == STAR => {
+            update_soon(ctx, cache, guild, reaction.channel_id, reaction.message_id)
+        }
+        _ => Ok(()),
+    }
+}
+
+async fn star_removed(reaction: ReactionRemove, ctx: EventCtx, cache: Arc<Cache>) -> Result {
+    match reaction.guild_id {
+        Some(guild) if reaction.emoji == STAR => {
+            update_soon(ctx, cache, guild, reaction.channel_id, reaction.message_id)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Updates the copy of a message in two seconds, once for all the stars it
+/// gets until then.
+fn update_soon(
+    ctx: EventCtx,
+    cache: Arc<Cache>,
+    guild: GuildId,
+    channel: ChannelId,
+    id: MessageId,
+) -> Result {
+    let State(waiting) = ctx.state::<Waiting>()?;
+    if !waiting.0.lock().expect("no panic").insert(id) {
+        return Ok(());
+    }
+    // Runs in the background, so that the server's next events do not wait.
+    let _ = ctx.clone().spawn(async move {
+        ctx.http().clock().sleep(secs(2)).await;
+        waiting.0.lock().expect("no panic").remove(&id);
+        if let Err(error) = update(&ctx, &cache, guild, channel, id).await {
+            eprintln!("the starboard could not be updated: {error}");
+        }
+    });
+    Ok(())
+}
+
+/// Posts, updates or removes the copy of a message.
+async fn update(
+    ctx: &EventCtx,
+    cache: &Cache,
+    guild: GuildId,
+    channel: ChannelId,
+    id: MessageId,
+) -> Result {
+    let mut board = ctx.guild_config::<Board>(guild).await?;
+    let Some(place) = board.channel.filter(|place| *place != channel) else {
+        return Ok(());
+    };
+    if !everyone_sees(ctx, cache, guild, channel) {
+        return Ok(());
+    }
+    let message = channel.message(ctx, id).await?;
+    let stars = message
+        .reactions
+        .iter()
+        .flatten()
+        .find(|reaction| reaction.emoji == STAR)
+        .map_or(0, |reaction| reaction.count);
+    let enough = stars >= i64::from(board.stars.unwrap_or(STARS));
+    let text = format!(
+        "{STAR} **{stars}** · {}",
+        message_link(Some(guild), channel, id)
+    );
+    let known = board.copies.iter().find(|one| one.message == id).cloned();
+    match known {
+        None if enough => {
+            // Noted first, so that the next star does not post it again.
+            let new = board
+                .update(|board| {
+                    let new = board.copies.iter().all(|one| one.message != id);
+                    if new {
+                        let old = (board.copies.len() + 1).saturating_sub(REMEMBERED);
+                        board.copies.drain(..old);
+                        board.copies.push(Copied {
+                            message: id,
+                            copy: None,
+                        });
+                    }
+                    new
+                })
+                .await?;
+            if !new {
+                return Ok(());
+            }
+            let reply = Reply::new().content(text).embed(copy_of(&message));
+            let sent = place.send(ctx, reply).await;
+            board
+                .update(|board| match &sent {
+                    Ok(sent) => {
+                        for one in board.copies.iter_mut().filter(|one| one.message == id) {
+                            one.copy = Some((place, sent.id));
+                        }
+                    }
+                    Err(_) => board.copies.retain(|one| one.message != id),
+                })
+                .await?;
+            sent?;
+            Ok(())
+        }
+        Some(Copied {
+            copy: Some((place, copy)),
+            ..
+        }) => {
+            let copy = MessageRef::new(place, copy);
+            if enough {
+                copy.edit(ctx, Reply::new().content(text)).await?;
+            } else {
+                board
+                    .update(|board| board.copies.retain(|one| one.message != id))
+                    .await?;
+                copy.delete(ctx).await?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether a member without any role sees `channel`. Threads are left out,
+/// since they may be private.
+fn everyone_sees(ctx: &EventCtx, cache: &Cache, guild: GuildId, channel: ChannelId) -> bool {
+    // An ID nobody has, so that no overwrite for a member applies.
+    let Some(nobody) = UserId::new(1) else {
+        return false;
+    };
+    let is_thread = cache
+        .guild(guild)
+        .is_none_or(|cached| cached.thread(channel).is_some());
+    let now = ctx.http().clock().wall();
+    let everyone = cache.permissions_in(guild, &MemberView::new(nobody, &[]), channel, now);
+    !is_thread && everyone.contains(Permissions::VIEW_CHANNEL) == Some(true)
+}
+
+/// The copy shown on the board.
+fn copy_of(message: &Message) -> Embed {
+    let mut embed = Embed::new()
+        .author(&message.author)
+        .color(Color::GOLD)
+        .timestamp(message.timestamp);
+    if !message.content.is_empty() {
+        let text: String = message.content.chars().take(2000).collect();
+        embed = embed.description(text);
+    }
+    let image = message.attachments.iter().find(|file| {
+        let kind = file.content_type.as_deref().unwrap_or_default();
+        // A spoiler stays hidden.
+        kind.starts_with("image/") && !file.filename.starts_with("SPOILER_")
+    });
+    if let Some(image) = image {
+        embed = embed.image(image.url.clone());
+    }
+    embed
+}

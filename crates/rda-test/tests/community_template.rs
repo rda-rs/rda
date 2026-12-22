@@ -1,14 +1,16 @@
-//! The ready-made plugins (`ServerLog`, `Welcome`, `Starboard`,
-//! `Giveaways`, `Tickets`) through a running client, against a fake gateway
-//! and a mock Discord.
+//! The features of `rda new --template community` through a running client,
+//! against a fake gateway and a mock Discord. The modules are the files the
+//! template writes.
 
 #![cfg(all(feature = "gateway", feature = "cache"))]
+// The files are written for a binary of their own.
+#![allow(unreachable_pub, clippy::print_stderr)]
 
 use std::time::Duration;
 
 use rda::cache::{CachePolicy, Lru};
 use rda::client::{Client, ClientBuilder};
-use rda::plugin::{Giveaways, ServerLog, Starboard, Tickets, Welcome};
+use rda::config::{ConfigSection, GuildConfig};
 use rda::store::Store;
 use rda_base::time::Clock as _;
 use rda_http::route::Method;
@@ -20,6 +22,17 @@ use rda_test::sent::SentMessage;
 use serde_json::{Value, json};
 
 mod support;
+
+#[path = "../../rda-cli/templates/community/giveaways.rs.tmpl"]
+mod giveaways;
+#[path = "../../rda-cli/templates/community/server_log.rs.tmpl"]
+mod server_log;
+#[path = "../../rda-cli/templates/community/starboard.rs.tmpl"]
+mod starboard;
+#[path = "../../rda-cli/templates/community/tickets.rs.tmpl"]
+mod tickets;
+#[path = "../../rda-cli/templates/community/welcome.rs.tmpl"]
+mod welcome;
 
 const GUILD: u64 = 197_038_439_483_310_086;
 const TEXT: u64 = 41_771_983_423_143_937;
@@ -42,6 +55,17 @@ fn board() -> ChannelId {
 
 fn builder() -> ClientBuilder {
     Client::builder(Token::new("test.token").unwrap()).dev_guild(guild())
+}
+
+/// A store in which the guild has saved `settings`.
+async fn store_with<T: ConfigSection>(settings: T) -> Store {
+    let store = Store::in_memory();
+    let mut saved = GuildConfig::<T>::load(&store, guild()).await.unwrap();
+    saved
+        .update(|saved| *saved = settings.clone())
+        .await
+        .unwrap();
+    store
 }
 
 /// The fixture guild, in which everyone can see and write.
@@ -138,7 +162,13 @@ fn click(id: u64, permissions: u64, message: u64, custom_id: &str) -> String {
 async fn the_server_log_reports_moderation_and_messages() {
     let client = builder()
         .cache(CachePolicy::default().messages(Lru(10)))
-        .plugin(ServerLog::new().channel(guild(), board()))
+        .store(
+            store_with(server_log::Settings {
+                channel: Some(board()),
+            })
+            .await,
+        )
+        .plugin_fn(server_log::plugin)
         .build()
         .unwrap();
     let mut running = support::connected_with_flags(&client, APPROVED).await;
@@ -209,13 +239,16 @@ async fn the_server_log_reports_moderation_and_messages() {
 async fn new_members_are_greeted_and_get_their_role() {
     let role = RoleId::new(30).unwrap();
     let client = builder()
-        .plugin(
-            Welcome::new()
-                .channel(guild(), board())
-                .role(guild(), role)
-                .message("Hi {member} ({name}), this is {server}")
-                .goodbye("Bye {name}"),
+        .store(
+            store_with(welcome::Settings {
+                channel: Some(board()),
+                message: Some("Hi {member} ({name}), this is {server}".to_owned()),
+                goodbye: Some("Bye {name}".to_owned()),
+                role: Some(role),
+            })
+            .await,
         )
+        .plugin_fn(welcome::plugin)
         .build()
         .unwrap();
     let mut running = support::connected_with_flags(&client, APPROVED).await;
@@ -256,9 +289,12 @@ async fn new_members_are_greeted_and_get_their_role() {
 
 #[tokio::test]
 async fn popular_messages_reach_the_starboard_once_and_private_ones_never() {
+    let mut settings = starboard::Board::default();
+    settings.channel = Some(board());
+    settings.stars = Some(2);
     let client = builder()
-        .store(Store::in_memory())
-        .plugin(Starboard::new().channel(guild(), board()).threshold(2))
+        .store(store_with(settings).await)
+        .plugin_fn(starboard::plugin)
         .build()
         .unwrap();
     let mut running = support::connected(&client).await;
@@ -357,7 +393,7 @@ async fn a_giveaway_is_started_entered_ended_and_drawn_again() {
     const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
     let client = builder()
         .store(Store::in_memory())
-        .plugin(Giveaways::new())
+        .plugin_fn(giveaways::plugin)
         .build()
         .unwrap();
     let mut running = support::connected(&client).await;
@@ -439,8 +475,8 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
     const ACTIVE: &str = "/guilds/{guild_id}/threads/active";
     const MEMBER: &str = "/channels/{channel_id}/thread-members/{user_id}";
     const CHANNEL: &str = "/channels/{channel_id}";
-    let client = builder().plugin(Tickets::new()).build().unwrap();
-    let mut running = support::connected(&client).await;
+    let client = builder().plugin_fn(tickets::plugin).build().unwrap();
+    let mut running = support::connected_with_flags(&client, APPROVED).await;
     let discord = running.discord.clone();
     accept_messages(&discord);
     let answer = message(902, TEXT, "", &json!({})).to_string();
@@ -496,7 +532,7 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
         .custom_id
         .clone()
         .unwrap();
-    assert_eq!(open, "rda-ticket-open:30:600");
+    assert_eq!(open, "ticket-open:30:600");
 
     running
         .interaction(&click(2, 0, 1_400_000_000_000_000_901, &open))
@@ -553,15 +589,8 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
 }
 
 #[test]
-fn a_plugin_without_a_place_or_a_store_is_a_build_error() {
-    let problems = |builder: ClientBuilder| {
-        let error = builder.build().expect_err("the setup is not complete");
-        error.problems().join("\n")
-    };
-    let bot = || Client::builder(Token::new("test.token").unwrap());
-    assert!(problems(bot().plugin(ServerLog::new())).contains("no channel to report to"));
-    assert!(problems(bot().plugin(Welcome::new())).contains("has nothing to do"));
-    let starboard = Starboard::new().channel(guild(), board());
-    assert!(problems(bot().plugin(starboard)).contains("needs a store"));
-    assert!(problems(bot().plugin(Giveaways::new())).contains("needs a store"));
+fn a_missing_store_is_a_build_error() {
+    let bot = Client::builder(Token::new("test.token").unwrap());
+    let error = bot.plugin_fn(welcome::plugin).build().unwrap_err();
+    assert!(error.problems().join("\n").contains("needs a store"));
 }

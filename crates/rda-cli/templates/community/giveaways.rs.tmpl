@@ -1,0 +1,310 @@
+//! Giveaways: `/giveaway start` posts a message with a button, members enter
+//! with a click, and a background job draws the winners when the time is up,
+//! also when the bot was restarted in between.
+
+use rda::config::ConfigSection;
+use rda::ext::MessageRef;
+use rda::jobs::Jobs;
+use rda::model::format::{escape_markdown, message_link};
+use rda::model::utils::args::MessageLink;
+use rda::prelude::*;
+use serde::{Deserialize, Serialize};
+
+/// The giveaways of a server.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Giveaways {
+    list: Vec<Giveaway>,
+}
+
+impl ConfigSection for Giveaways {
+    const NAME: &'static str = "giveaways";
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Giveaway {
+    message: MessageId,
+    channel: ChannelId,
+    prize: String,
+    winners: usize,
+    /// In Unix milliseconds.
+    ends: i64,
+    entered: Vec<UserId>,
+    /// Whether the winners were drawn.
+    ended: bool,
+    /// Whether they were named.
+    announced: bool,
+    /// Everyone drawn so far.
+    drawn: Vec<UserId>,
+}
+
+impl Giveaways {
+    fn get(&mut self, message: MessageId) -> Option<&mut Giveaway> {
+        self.list.iter_mut().find(|one| one.message == message)
+    }
+}
+
+pub fn plugin(app: &mut App<'_>) -> Result {
+    app.requires_store();
+    app.commands(Commands).components(enter).jobs(end_later);
+    Ok(())
+}
+
+/// Runs giveaways
+#[group(
+    name = "giveaway",
+    subcommands(start, end, reroll),
+    guild_only,
+    default_permissions = MANAGE_GUILD
+)]
+pub struct Commands;
+
+/// Starts a giveaway in this channel
+#[command(ephemeral)]
+async fn start(
+    ctx: Ctx,
+    State(jobs): State<Jobs>,
+    mut giveaways: GuildConfig<Giveaways>,
+    #[option(desc = "What can be won", max_length = 200)] prize: String,
+    #[option(desc = "How long it runs, such as 2h or 7d")] duration: Duration,
+    #[option(desc = "How many win, 1 by default", min = 1, max = 20)] winners: Option<u32>,
+) -> Result {
+    ensure!(
+        duration >= secs(10) && duration <= days(90),
+        "A giveaway runs for at least 10 seconds and at most 90 days."
+    );
+    ctx.defer_ephemeral().await?;
+    let winners = winners.unwrap_or(1);
+    let ends = ctx.now() + duration;
+    let embed = Embed::new()
+        .title(format!("Giveaway: {prize}"))
+        .color(Color::BLURPLE)
+        .description(format!(
+            "Ends {}\nWinners: **{winners}**\nStarted by {}",
+            ends.relative(),
+            ctx.user_id().mention()
+        ));
+    let button = Button::primary("Enter", enter::id());
+    let message = ctx
+        .channel_id()
+        .send(
+            &ctx,
+            Reply::new()
+                .embed(embed)
+                .component(Component::row([button])),
+        )
+        .await?;
+    let new = Giveaway {
+        message: message.id,
+        channel: ctx.channel_id(),
+        prize,
+        winners: winners as usize,
+        ends: ends.as_unix_millis(),
+        entered: Vec::new(),
+        ended: false,
+        announced: false,
+        drawn: Vec::new(),
+    };
+    // Those that ended long ago cannot be drawn again.
+    let old = (ctx.now().as_unix_millis()) - 30 * 24 * 60 * 60 * 1000;
+    giveaways
+        .update(|giveaways| {
+            giveaways.list.retain(|one| !one.ended || one.ends > old);
+            giveaways.list.push(new.clone());
+        })
+        .await?;
+    jobs.enqueue(end_later, (ctx.guild_id()?, message.id))
+        .after(duration)
+        .await?;
+    ctx.reply("The giveaway has started.").await?;
+    Ok(())
+}
+
+/// A click on the button: enters the member, or takes them out again.
+#[component("giveaway-enter")]
+async fn enter(ctx: ComponentCtx) -> Result {
+    ctx.defer_ephemeral().await?;
+    let message = ctx.message_id().or_user("This giveaway is not open.")?;
+    let (user, now) = (ctx.user_id(), ctx.now().as_unix_millis());
+    let State(store) = ctx.state::<Store>()?;
+    let mut giveaways = GuildConfig::<Giveaways>::load(&store, ctx.guild_id()?).await?;
+    // The closure runs again when two members click at the same time.
+    let entered = giveaways
+        .update(|giveaways| {
+            let giveaway = giveaways.get(message)?;
+            if giveaway.ended || giveaway.ends <= now {
+                return None;
+            }
+            let before = giveaway.entered.len();
+            giveaway.entered.retain(|entered| *entered != user);
+            let new = giveaway.entered.len() == before;
+            if new {
+                giveaway.entered.push(user);
+            }
+            Some(new)
+        })
+        .await?
+        .or_user("This giveaway is over.")?;
+    ctx.reply(if entered {
+        "You are in, good luck! Click again to leave the giveaway."
+    } else {
+        "You have left the giveaway."
+    })
+    .ephemeral()
+    .await?;
+    Ok(())
+}
+
+/// Ends a giveaway now
+#[command(ephemeral)]
+async fn end(
+    ctx: Ctx,
+    giveaways: GuildConfig<Giveaways>,
+    #[option(desc = "The link to the giveaway's message")] giveaway: MessageLink,
+) -> Result {
+    ctx.defer_ephemeral().await?;
+    finish(
+        ctx.http(),
+        giveaways,
+        ctx.guild_id()?,
+        giveaway.message_id(),
+    )
+    .await?;
+    ctx.reply("The giveaway is over.").await?;
+    Ok(())
+}
+
+/// Draws a new winner of a giveaway that ended
+#[command(ephemeral)]
+async fn reroll(
+    ctx: Ctx,
+    mut giveaways: GuildConfig<Giveaways>,
+    #[option(desc = "The link to the giveaway's message")] giveaway: MessageLink,
+) -> Result {
+    ctx.defer_ephemeral().await?;
+    let message = giveaway.message_id();
+    let drawn = giveaways
+        .update(|giveaways| {
+            let giveaway = giveaways.get(message)?;
+            if !giveaway.ended {
+                return Some((giveaway.clone(), Vec::new()));
+            }
+            let left = giveaway.entered.iter().copied();
+            let left = left.filter(|user| !giveaway.drawn.contains(user)).collect();
+            let winner = draw(left, 1);
+            giveaway.drawn.extend(&winner);
+            Some((giveaway.clone(), winner))
+        })
+        .await?;
+    let (giveaway, winner) = drawn.or_user("There is no giveaway at this message.")?;
+    ensure!(
+        giveaway.ended,
+        "This giveaway still runs; `/giveaway end` ends it."
+    );
+    ensure!(!winner.is_empty(), "Everyone who entered has already won.");
+    announce(ctx.http(), ctx.guild_id()?, &giveaway, &winner).await?;
+    ctx.reply("A new winner was drawn.").await?;
+    Ok(())
+}
+
+/// Ends a giveaway when its time is up.
+#[job(name = "giveaway-end", max_attempts = 5, timeout = secs(60))]
+async fn end_later(ctx: JobCtx, Job((guild, message)): Job<(GuildId, MessageId)>) -> Result {
+    let giveaways = GuildConfig::<Giveaways>::load(ctx.jobs().store(), guild).await?;
+    finish(ctx.http(), giveaways, guild, message).await
+}
+
+/// Draws the winners and names them; both only once, however often it runs.
+async fn finish(
+    http: &Http,
+    mut giveaways: GuildConfig<Giveaways>,
+    guild: GuildId,
+    message: MessageId,
+) -> Result {
+    let giveaway = giveaways
+        .update(|giveaways| {
+            let giveaway = giveaways.get(message)?;
+            if !giveaway.ended {
+                giveaway.ended = true;
+                giveaway.drawn = draw(giveaway.entered.clone(), giveaway.winners);
+            }
+            Some(giveaway.clone())
+        })
+        .await?
+        .or_user("There is no giveaway at this message.")?;
+    if giveaway.announced {
+        return Ok(());
+    }
+    let embed = Embed::new()
+        .title(format!("Giveaway: {}", giveaway.prize))
+        .color(Color::DARK_GREY)
+        .description(format!(
+            "Ended\nEntries: **{}**\nWinners: {}",
+            giveaway.entered.len(),
+            names(&giveaway.drawn)
+        ));
+    // Someone may have deleted the message: the winners are named all the same.
+    let _ = MessageRef::new(giveaway.channel, message)
+        .edit(http, Reply::new().embed(embed).clear_components())
+        .await;
+    announce(http, guild, &giveaway, &giveaway.drawn).await?;
+    giveaways
+        .update(|giveaways| {
+            if let Some(giveaway) = giveaways.get(message) {
+                giveaway.announced = true;
+            }
+        })
+        .await
+}
+
+/// Names `winners` in the giveaway's channel.
+async fn announce(http: &Http, guild: GuildId, giveaway: &Giveaway, winners: &[UserId]) -> Result {
+    let link = message_link(Some(guild), giveaway.channel, giveaway.message);
+    let text = if winners.is_empty() {
+        format!("The giveaway is over, but nobody entered: {link}")
+    } else {
+        format!(
+            "Congratulations {}, you won **{}**! {link}",
+            names(winners),
+            escape_markdown(&giveaway.prize)
+        )
+    };
+    let reply = Reply::new()
+        .content(text)
+        .mentions(AllowedMentions::none().users(winners.iter().copied()));
+    giveaway.channel.send(http, reply).await?;
+    Ok(())
+}
+
+fn names(users: &[UserId]) -> String {
+    if users.is_empty() {
+        return "nobody entered".to_owned();
+    }
+    let names: Vec<String> = users
+        .iter()
+        .map(|user| user.mention().to_string())
+        .collect();
+    names.join(", ")
+}
+
+/// Up to `count` of `users` at random, each with the same chance.
+fn draw(mut users: Vec<UserId>, count: usize) -> Vec<UserId> {
+    fastrand::shuffle(&mut users);
+    users.truncate(count);
+    users
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_wins_twice() {
+        let users: Vec<_> = (1..=5).filter_map(UserId::new).collect();
+        let mut drawn = draw(users.clone(), 9);
+        drawn.sort();
+        assert_eq!(drawn, users);
+        assert_eq!(draw(users, 2).len(), 2);
+        assert!(draw(Vec::new(), 1).is_empty());
+    }
+}

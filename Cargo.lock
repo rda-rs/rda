@@ -3074,7 +3074,6 @@ dependencies = [
  "rda-voice",
  "redis",
  "serde",
- "serde_core",
  "serde_json",
  "tokio",
  "tokio-postgres",

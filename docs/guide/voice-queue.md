@@ -1,7 +1,8 @@
 # A queue for the voice client
 
 Every call of [the voice client](voice.md) has a queue: songs that play one
-after the other.
+after the other. `rda new my-bot --template music` creates a bot that uses
+all of this page.
 
 ```rust
 use rda::prelude::*;

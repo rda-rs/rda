@@ -71,15 +71,8 @@
 //!
 //! [`ReactionRoles`] hands out roles for reactions on messages.
 
-mod giveaways;
 mod reaction_roles;
-mod server_log;
-mod settings;
-#[cfg(feature = "cache")]
-mod starboard;
-mod tickets;
 mod toggle;
-mod welcome;
 
 use std::any::TypeId;
 
@@ -92,14 +85,8 @@ use crate::event::{Event, EventFn};
 use crate::interaction::router::ErrorHandler;
 use crate::middleware::{Invocation, Middleware, point};
 
-pub use giveaways::Giveaways;
 pub use reaction_roles::{ReactionRoleMode, ReactionRoles};
-pub use server_log::{LogKind, ServerLog};
-#[cfg(feature = "cache")]
-pub use starboard::Starboard;
-pub use tickets::Tickets;
 pub use toggle::{PluginToggles, Toggle};
-pub use welcome::Welcome;
 
 /// A feature that registers itself on a client: commands, components,
 /// modals, event handlers, middleware, shared state and intents.

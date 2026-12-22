@@ -27,6 +27,10 @@ Templates:
   minimal      One file with one command
   moderation   /ban, /kick and /timeout with a confirmation, permission
                defaults, a role hierarchy check and audit log reasons
+  community    A server log, welcome messages, a starboard, giveaways and
+               tickets, one file each to keep, change or delete
+  music        Plays files, uploads and radio stations in voice channels,
+               with a queue; needs CMake to build
   http-worker  A Cloudflare Worker that receives interactions over HTTP,
                with wrangler.toml; the token is a Worker secret
   production   A sharded bot for Kubernetes: Redis store, a shard range
@@ -36,8 +40,8 @@ Templates:
                TestBot
 
 Options:
-  --template <NAME>   standard, minimal, moderation, http-worker,
-                      production or plugin
+  --template <NAME>   standard, minimal, moderation, community, music,
+                      http-worker, production or plugin
                       [default: standard]
   --path <DIR>        Create the project in DIR instead of ./NAME
   --rda-path <DIR>    Depend on a local RDA checkout (its root folder)
@@ -53,6 +57,10 @@ pub(crate) enum Template {
     Standard,
     /// Moderation commands in a module.
     Moderation,
+    /// The features many servers ask for, one module each.
+    Community,
+    /// Music commands on the built-in voice client.
+    Music,
     /// A Cloudflare Worker in HTTP mode, with `wrangler.toml`.
     HttpWorker,
     /// A sharded bot on Redis with a Dockerfile and a StatefulSet.
@@ -107,6 +115,48 @@ const MODERATION: &[(&str, &str)] = &[
         "src/moderation.rs",
         include_str!("../../templates/moderation/moderation.rs.tmpl"),
     ),
+];
+
+/// The files only the community template has.
+const COMMUNITY: &[(&str, &str)] = &[
+    (
+        "src/main.rs",
+        include_str!("../../templates/community/main.rs.tmpl"),
+    ),
+    (
+        "src/giveaways.rs",
+        include_str!("../../templates/community/giveaways.rs.tmpl"),
+    ),
+    (
+        "src/server_log.rs",
+        include_str!("../../templates/community/server_log.rs.tmpl"),
+    ),
+    (
+        "src/starboard.rs",
+        include_str!("../../templates/community/starboard.rs.tmpl"),
+    ),
+    (
+        "src/tickets.rs",
+        include_str!("../../templates/community/tickets.rs.tmpl"),
+    ),
+    (
+        "src/welcome.rs",
+        include_str!("../../templates/community/welcome.rs.tmpl"),
+    ),
+];
+
+/// The files only the music template has. The empty file keeps the folder for
+/// the songs in Git.
+const MUSIC: &[(&str, &str)] = &[
+    (
+        "src/main.rs",
+        include_str!("../../templates/music/main.rs.tmpl"),
+    ),
+    (
+        "src/player.rs",
+        include_str!("../../templates/music/player.rs.tmpl"),
+    ),
+    ("music/.gitkeep", ""),
 ];
 
 /// Every file of the production template: the shared manifest, ignore
@@ -189,6 +239,21 @@ fn try_it(template: Template) -> &'static str {
              above the roles of the members it should moderate. The commands are shown to \
              members with the Ban Members, Kick Members or Moderate Members permission; \
              server admins can change that in Server Settings › Integrations."
+        }
+        Template::Community => {
+            "Turn on the Server Members and Message Content intents on the Bot page of the \
+             Developer Portal; the bot does not start without them. Then set the features up \
+             with `/welcome`, `/server-log`, `/starboard` and `/ticket-panel`, and start a \
+             giveaway with `/giveaway start`. Members see these commands only with the Manage \
+             Server permission. Each feature is one file in `src`: change it as you like, or \
+             delete it together with its two lines in `src/main.rs`."
+        }
+        Template::Music => {
+            "Building it takes CMake and a C compiler. Put audio files (MP3, AAC, FLAC, Ogg or \
+             WAV) into the `music` folder, join a voice channel and type `/play`, `/upload` or \
+             `/radio`. The bot needs the Connect and Speak permissions there. The stations are \
+             a list in `src/player.rs`. Playing from video sites is not part of it: see the \
+             music chapter of the RDA guide for that. Play only what you have the rights to."
         }
         Template::Minimal
         | Template::Standard
@@ -302,6 +367,9 @@ const RESERVED: &[&str] = &[
     "rda",
     "rda_rt",
     "rda_store",
+    "fastrand",
+    "serde",
+    "serde_json",
     "tokio",
     "worker",
     "rda_test",
@@ -340,6 +408,8 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         "standard" => Template::Standard,
         "minimal" => Template::Minimal,
         "moderation" => Template::Moderation,
+        "community" => Template::Community,
+        "music" => Template::Music,
         "http-worker" => Template::HttpWorker,
         "production" => Template::Production,
         "plugin" => Template::Plugin,
@@ -349,7 +419,8 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
                 USAGE,
                 &format!(
                     "unknown template `{other}`; \
-                     use `standard`, `minimal`, `moderation`, `http-worker`, `production` or `plugin`"
+                     use `standard`, `minimal`, `moderation`, `community`, `music`, \
+                     `http-worker`, `production` or `plugin`"
                 ),
             );
         }
@@ -386,7 +457,11 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
             "start Redis, copy .env.example to .env and set DISCORD_TOKEN\n  \
              rda dev  (see README.md for Docker and Kubernetes)"
         }
-        Template::Minimal | Template::Standard | Template::Moderation => {
+        Template::Minimal
+        | Template::Standard
+        | Template::Moderation
+        | Template::Community
+        | Template::Music => {
             "copy .env.example to .env and set DISCORD_TOKEN (and RDA_DEV_GUILD)\n  \
              rda dev"
         }
@@ -464,6 +539,8 @@ pub(crate) fn render(
         Template::Minimal => (COMMON, MINIMAL),
         Template::Standard => (COMMON, STANDARD),
         Template::Moderation => (COMMON, MODERATION),
+        Template::Community => (COMMON, COMMUNITY),
+        Template::Music => (COMMON, MUSIC),
         Template::HttpWorker => (&[][..], HTTP_WORKER),
         Template::Production => (&[][..], PRODUCTION),
         Template::Plugin => (&[][..], PLUGIN),
@@ -492,6 +569,13 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
             dependency(source, "rda", true, &[])?
         }
         Template::Standard => dependency(source, "rda", true, &["persist", "local-store"])?,
+        Template::Community => {
+            dependency(source, "rda", true, &["persist", "local-store"])?
+                + "fastrand = \"2\"\n"
+                + "serde = { version = \"1\", features = [\"derive\"] }\n"
+                + "\n[dev-dependencies]\nserde_json = \"1\"\n"
+        }
+        Template::Music => dependency(source, "rda", true, &["voice"])?,
         Template::Production => {
             dependency(source, "rda", true, &["persist", "redis", "telemetry"])?
         }

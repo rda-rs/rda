@@ -89,7 +89,8 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }})
-    timeout-minutes: 30
+    # Windows needs more than half an hour without a cache.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -377,6 +378,22 @@ jobs:
       # Compares every published crate against its latest version on
       # crates.io; unpublished crates are skipped.
       - run: cargo +stable semver-checks --workspace
+
+  templates:
+    name: Projects of rda new
+    # Nightly and by hand only: it formats, tests and lints one project of
+    # each template against this checkout. The community template's features
+    # also run in the tests of rda-test on every push.
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo +stable test -p rda-cli --test new_project -- --ignored
 
   fuzz:
     name: Fuzz (${{ matrix.target }})

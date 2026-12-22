@@ -1,0 +1,146 @@
+//! Support tickets: `/ticket-panel` posts a button, and a click opens a
+//! private thread with the member and the staff. A closed ticket can be
+//! saved as a file in a log channel.
+//!
+//! The custom IDs of the buttons hold everything a ticket needs, so old
+//! panels keep working after a restart. The bot needs Create Private
+//! Threads, Send Messages in Threads and Manage Threads.
+
+use rda::ext::transcript;
+use rda::interaction::resolved::TextChannel;
+use rda::prelude::*;
+
+pub fn plugin(app: &mut App<'_>) -> Result {
+    // Without it the saved tickets show who wrote when, but no texts.
+    app.intents(Intents::MESSAGE_CONTENT);
+    app.commands(ticket_panel)
+        .components((open_ticket, close_ticket));
+    Ok(())
+}
+
+/// Posts a button that opens tickets
+#[command(
+    name = "ticket-panel",
+    guild_only,
+    ephemeral,
+    default_permissions = MANAGE_GUILD,
+    bot_permissions = CREATE_PRIVATE_THREADS | SEND_MESSAGES_IN_THREADS | MANAGE_THREADS,
+)]
+async fn ticket_panel(
+    ctx: Ctx,
+    #[option(desc = "Who answers the tickets")] staff: Option<RoleId>,
+    #[option(desc = "Where closed tickets are saved")] log: Option<TextChannel>,
+    #[option(desc = "The text above the button", max_length = 1000)] text: Option<String>,
+) -> Result {
+    let text = text.unwrap_or_else(|| {
+        "Need help? Open a ticket and the team will answer you privately.".to_owned()
+    });
+    // `0` stands for "none" in the custom IDs.
+    let staff = staff.map_or(0, |role| role.get());
+    let log = log.map_or(0, |channel| channel.id.get());
+    let button = Button::primary("Open a ticket", open_ticket::id(staff, log));
+    let panel = Reply::new()
+        .content(text)
+        .component(Component::row([button]));
+    ctx.channel_id().send(&ctx, panel).await?;
+    ctx.reply("The panel is posted.").await?;
+    Ok(())
+}
+
+/// A click on "Open a ticket".
+#[component("ticket-open:{staff}:{log}")]
+async fn open_ticket(ctx: ComponentCtx, staff: u64, log: u64) -> Result {
+    let (member, panel) = (ctx.user_id(), ctx.channel_id());
+    ctx.defer_ephemeral().await?;
+    let username = ctx
+        .interaction()
+        .user()
+        .map_or("member", |user| &user.username);
+    // Usernames are unique, so the name says whose ticket it is.
+    let name = format!("ticket-{username}");
+    let open = ctx.guild_id()?.active_threads(&ctx).await?;
+    if let Some(ticket) = open
+        .threads
+        .iter()
+        .find(|thread| thread.parent_id == Some(panel) && *thread.name == *name)
+    {
+        bail!("You already have an open ticket: {}", ticket.id.mention());
+    }
+    let thread = panel
+        .create_thread(&ctx, name)
+        .private()
+        // Only the staff can add more people.
+        .invitable(false)
+        .reason("Ticket opened")
+        .await?;
+    thread.id.add_thread_member(&ctx, member).await?;
+    // Mentioning the staff's role adds its members to the thread.
+    let staff = RoleId::new(staff);
+    let greeting = format!(
+        "{}{} Tell us what you need; the team will be with you soon.",
+        staff.map_or_else(String::new, |staff| format!("{} ", staff.mention())),
+        member.mention(),
+    );
+    let close = Button::danger("Close", close_ticket::id(member, log));
+    thread
+        .id
+        .send(
+            &ctx,
+            Reply::new()
+                .content(greeting)
+                .mentions(AllowedMentions::none().users([member]).roles(staff))
+                .component(Component::row([close])),
+        )
+        .await?;
+    ctx.reply(format!("Your ticket is open: {}", thread.id.mention()))
+        .ephemeral()
+        .await?;
+    Ok(())
+}
+
+/// A click on "Close", by the member who opened the ticket or the staff.
+#[component("ticket-close:{opener}:{log}")]
+async fn close_ticket(ctx: ComponentCtx, opener: UserId, log: u64) -> Result {
+    let closer = ctx.user_id();
+    let staff = ctx
+        .member()
+        .is_ok_and(|member| member.has_permission(Permissions::MANAGE_THREADS));
+    ensure!(
+        closer == opener || staff,
+        "Only the member who opened this ticket or the staff can close it."
+    );
+    let thread = ctx.channel_id();
+    // Edited before archiving: an archived thread takes no edits.
+    ctx.update(format!("Ticket closed by {}.", closer.mention()))
+        .clear_components()
+        .await?;
+    let saved = match ChannelId::new(log) {
+        Some(log) => save(&ctx, thread, log, opener).await,
+        None => Ok(()),
+    };
+    // Locked: only the staff can open it again.
+    thread
+        .archive(&ctx)
+        .locked(true)
+        .reason("Ticket closed")
+        .await?;
+    // The ticket is closed even when it could not be saved.
+    saved
+}
+
+/// Sends the conversation to `log` as a file.
+async fn save(ctx: &ComponentCtx, thread: ChannelId, log: ChannelId, opener: UserId) -> Result {
+    let messages = transcript(thread, ctx).limit(2000).await?;
+    let text = format!(
+        "{} opened by {}, closed by {}",
+        thread.mention(),
+        opener.mention(),
+        ctx.user_id().mention()
+    );
+    let reply = Reply::new()
+        .content(text)
+        .mentions(AllowedMentions::none())
+        .file(messages.html_file(format!("ticket-{thread}.html")));
+    log.send(ctx, reply).await?;
+    Ok(())
+}

@@ -1,0 +1,36 @@
+mod giveaways;
+mod server_log;
+mod starboard;
+mod tickets;
+mod welcome;
+
+use rda::cache::{CachePolicy, Lru};
+use rda::persist::Persistence;
+use rda::prelude::*;
+
+// `#[rda::main]` starts the async runtime and turns an error into an exit
+// code that says whether the setup is wrong (78) or a retry may work (75).
+#[rda::main]
+async fn main() -> Result {
+    // Reads the token from `DISCORD_TOKEN` (or `RDA_TOKEN`) and the test
+    // server from `RDA_DEV_GUILD`, if set; the error message says which
+    // variable to set or fix.
+    Client::from_env()?
+        // Holds what the servers chose with the commands, the giveaways and
+        // the gateway sessions, so nothing is lost when the bot restarts.
+        .store(Store::local("data/bot.redb")?)
+        .persist_sessions(Persistence::new())
+        // Remembers the last 200 messages of each channel, so that the
+        // server log can show the text of deleted ones.
+        .cache(CachePolicy::default().messages(Lru(200)))
+        // One file per feature: to drop one, delete the file, its `mod`
+        // line above and its line here.
+        .plugin_fn(giveaways::plugin)
+        .plugin_fn(server_log::plugin)
+        .plugin_fn(starboard::plugin)
+        .plugin_fn(tickets::plugin)
+        .plugin_fn(welcome::plugin)
+        // Runs until Ctrl-C, then shuts down cleanly.
+        .run()
+        .await
+}

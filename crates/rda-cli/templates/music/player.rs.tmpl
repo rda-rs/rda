@@ -1,0 +1,315 @@
+//! The music commands. Songs come from the `music` folder next to the bot,
+//! from files members upload, and from radio stations.
+
+use std::path::Path;
+
+use rda::http::fetch::{FetchPolicy, Fetcher};
+use rda::interaction::autocomplete::filter_by;
+use rda::prelude::*;
+use rda::voice::queue::{Repeat, Song};
+use rda::voice::{Call, CallEvent, Equalizer, Voice};
+
+/// The folder the songs of `/play` are in.
+const FOLDER: &str = "music";
+
+/// The stations of `/radio`: the name and the link to the MP3 or AAC stream
+/// itself. Put your own here, and their hosts into `plugin` below.
+const STATIONS: &[(&str, &str)] = &[
+    (
+        "Groove Salad (SomaFM)",
+        "https://ice1.somafm.com/groovesalad-128-mp3",
+    ),
+    (
+        "Drone Zone (SomaFM)",
+        "https://ice1.somafm.com/dronezone-128-mp3",
+    ),
+];
+
+/// Opens links, only to the hosts in its policy.
+struct Links {
+    uploads: Fetcher,
+    radio: Fetcher,
+}
+
+pub fn plugin(app: &mut App<'_>) -> Result {
+    let uploads = FetchPolicy::discord_cdn().max_bytes(25 * 1024 * 1024);
+    let radio = FetchPolicy::hosts(["*.somafm.com"]);
+    app.state(Links {
+        uploads: Fetcher::new(uploads)?,
+        radio: Fetcher::new(radio)?,
+    });
+    app.commands((
+        play,
+        upload,
+        radio_station,
+        skip,
+        show_queue,
+        pause,
+        resume,
+        volume,
+        bass,
+        repeat,
+        shuffle,
+        leave,
+    ));
+    Ok(())
+}
+
+/// Joins the member's voice channel. A new call announces its songs in the
+/// channel the command was used in.
+async fn join(ctx: &Ctx, voice: &Voice) -> Result<Call> {
+    let guild = ctx.guild_id()?;
+    let channel = ctx.voice_channel().await?;
+    let new = voice.call(guild).is_none();
+    let call = voice.join(guild, channel).await?;
+    if new {
+        call.queue().set_crossfade(secs(3));
+        let (events, text, http) = (call.events(), ctx.channel_id(), ctx.http().clone());
+        let _ = ctx.spawn(async move {
+            let mut events = events;
+            while let Some(event) = events.next().await {
+                let message = match event {
+                    CallEvent::SongStart { song } => format!("Now playing {}.", name(&song)),
+                    CallEvent::SongFailed { song, error } => {
+                        format!("Skipped {}: {error}.", name(&song))
+                    }
+                    _ => continue,
+                };
+                let _ = text.send(&http, message).await;
+            }
+        });
+    }
+    Ok(call)
+}
+
+/// The call of this server, or a message for the member.
+fn playing(ctx: &Ctx, voice: &Voice) -> Result<Call> {
+    voice.call(ctx.guild_id()?).or_user("Nothing is playing.")
+}
+
+/// Adds `song` to the queue and answers.
+async fn enqueue(ctx: &Ctx, voice: &Voice, song: Song) -> Result {
+    let call = join(ctx, voice).await?;
+    let title = name(&song);
+    let answer = match call.queue().push(song.requested_by(ctx.user_id())) {
+        0 => format!("Playing {title}."),
+        1 => format!("Added {title}; one song comes first."),
+        ahead => format!("Added {title}; {ahead} songs come first."),
+    };
+    ctx.reply(answer).await?;
+    Ok(())
+}
+
+/// A song's title and artist, without effect as Markdown or mention.
+fn name(song: &Song) -> String {
+    use rda::model::format::{escape_markdown, escape_mentions};
+    let title = match song.artist() {
+        Some(artist) => format!("{} by {artist}", song.title()),
+        None => song.title().to_owned(),
+    };
+    format!("**{}**", escape_mentions(&escape_markdown(&title)))
+}
+
+/// The files in `folder`, by name.
+fn songs(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().is_file())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        // Such as `.gitkeep`.
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    names.sort();
+    names
+}
+
+async fn complete_song(_ctx: AutocompleteCtx, typed: String) -> Vec<String> {
+    let names = songs(Path::new(FOLDER)).into_iter();
+    // Discord takes at most 100 characters.
+    let names = names.filter(|name| name.chars().count() <= 100);
+    filter_by(names, &typed, |name| name.as_str())
+}
+
+/// Plays a song from the bot's music folder
+#[command(guild_only)]
+async fn play(
+    ctx: Ctx,
+    State(voice): State<Voice>,
+    #[option(desc = "Start typing its name", autocomplete = complete_song)] song: String,
+) -> Result {
+    ctx.defer().await?;
+    // Members can send any text: only a name from the folder becomes a path.
+    let known = songs(Path::new(FOLDER)).contains(&song);
+    ensure!(known, "There is no such song; pick one of the suggestions.");
+    let song = Song::open_file(Path::new(FOLDER).join(song))
+        .await
+        .or_user("That file cannot be played.")?;
+    enqueue(&ctx, &voice, song).await
+}
+
+/// Plays an audio file you upload
+#[command(guild_only)]
+async fn upload(
+    ctx: Ctx,
+    State(voice): State<Voice>,
+    State(links): State<Links>,
+    #[option(desc = "MP3, AAC, FLAC, Ogg or WAV")] file: Attachment,
+) -> Result {
+    ctx.defer().await?;
+    let song = Song::open_url(&links.uploads, file.url.to_string())
+        .await
+        .or_user("That file cannot be played: use MP3, AAC, FLAC, Ogg or WAV.")?;
+    enqueue(&ctx, &voice, song).await
+}
+
+async fn complete_station(_ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
+    filter_by(STATIONS.iter().map(|(name, _)| *name), &typed, |name| *name)
+}
+
+/// Plays a radio station until it is skipped
+#[command(name = "radio", guild_only)]
+async fn radio_station(
+    ctx: Ctx,
+    State(voice): State<Voice>,
+    State(links): State<Links>,
+    #[option(desc = "Which one", autocomplete = complete_station)] station: String,
+) -> Result {
+    ctx.defer().await?;
+    let (title, link) = STATIONS
+        .iter()
+        .find(|(name, _)| *name == station)
+        .or_user("Pick one of the suggested stations.")?;
+    enqueue(&ctx, &voice, Song::stream(*title, &links.radio, *link)).await
+}
+
+/// Goes on with the next song
+#[command(guild_only)]
+async fn skip(ctx: Ctx, State(voice): State<Voice>) -> Result {
+    let skipped = playing(&ctx, &voice)?.queue().skip();
+    let song = skipped.or_user("Nothing is playing.")?;
+    ctx.reply(format!("Skipped {}.", name(&song))).await?;
+    Ok(())
+}
+
+/// Shows what plays and what comes next
+#[command(name = "queue", guild_only)]
+async fn show_queue(ctx: Ctx, State(voice): State<Voice>) -> Result {
+    let queue = playing(&ctx, &voice)?.queue();
+    let now = queue.current().or_user("Nothing is playing.")?;
+    let mut text = format!("Now: {}", name(&now));
+    let next = queue.upcoming();
+    for (index, song) in next.iter().take(10).enumerate() {
+        text.push_str(&format!("\n{}. {}", index + 1, name(song)));
+    }
+    if next.len() > 10 {
+        text.push_str(&format!("\nand {} more", next.len() - 10));
+    }
+    ctx.reply(text).await?;
+    Ok(())
+}
+
+/// Pauses the music
+#[command(guild_only)]
+async fn pause(ctx: Ctx, State(voice): State<Voice>) -> Result {
+    playing(&ctx, &voice)?.queue().pause();
+    ctx.reply("Paused.").await?;
+    Ok(())
+}
+
+/// Goes on after a pause
+#[command(guild_only)]
+async fn resume(ctx: Ctx, State(voice): State<Voice>) -> Result {
+    playing(&ctx, &voice)?.queue().resume();
+    ctx.reply("Resumed.").await?;
+    Ok(())
+}
+
+/// Sets the volume
+#[command(guild_only)]
+async fn volume(
+    ctx: Ctx,
+    State(voice): State<Voice>,
+    #[option(desc = "Percent", min = 0, max = 200)] percent: u8,
+) -> Result {
+    let queue = playing(&ctx, &voice)?.queue();
+    queue.set_volume(f32::from(percent) / 100.0);
+    ctx.reply(format!("The volume is {percent}%.")).await?;
+    Ok(())
+}
+
+/// Turns the bass up or down
+#[command(guild_only)]
+async fn bass(
+    ctx: Ctx,
+    State(voice): State<Voice>,
+    #[option(desc = "Decibels, 0 for the original sound", min = -12, max = 12)] gain: i8,
+) -> Result {
+    let queue = playing(&ctx, &voice)?.queue();
+    queue.set_equalizer(Equalizer::new().bass(f32::from(gain)));
+    ctx.reply(format!("The bass is at {gain:+} dB.")).await?;
+    Ok(())
+}
+
+#[derive(Choice, Clone, Copy, Debug)]
+enum What {
+    Nothing,
+    Song,
+    Queue,
+}
+
+/// Repeats the song or the queue
+#[command(guild_only)]
+async fn repeat(
+    ctx: Ctx,
+    State(voice): State<Voice>,
+    #[option(desc = "What to repeat")] what: What,
+) -> Result {
+    let (mode, answer) = match what {
+        What::Nothing => (Repeat::Off, "Nothing is repeated."),
+        What::Song => (Repeat::Song, "This song is repeated."),
+        What::Queue => (Repeat::Queue, "The queue is repeated."),
+    };
+    playing(&ctx, &voice)?.queue().set_repeat(mode);
+    ctx.reply(answer).await?;
+    Ok(())
+}
+
+/// Mixes up the waiting songs
+#[command(guild_only)]
+async fn shuffle(ctx: Ctx, State(voice): State<Voice>) -> Result {
+    playing(&ctx, &voice)?.queue().shuffle();
+    ctx.reply("Shuffled.").await?;
+    Ok(())
+}
+
+/// Stops the music and leaves the voice channel
+#[command(guild_only)]
+async fn leave(ctx: Ctx, State(voice): State<Voice>) -> Result {
+    playing(&ctx, &voice)?;
+    voice.leave(ctx.guild_id()?).await?;
+    ctx.reply("Bye!").await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_setup_is_valid() {
+        let client = Client::builder(Token::new("test.token").unwrap())
+            .voice(Voice::new())
+            .plugin_fn(plugin)
+            .build();
+        assert!(client.is_ok(), "{:?}", client.err());
+    }
+
+    #[test]
+    fn songs_are_listed_by_name() {
+        // A folder that has files in every project.
+        assert!(songs(Path::new("src")).contains(&"player.rs".to_owned()));
+        assert!(songs(Path::new("no such folder")).is_empty());
+    }
+}

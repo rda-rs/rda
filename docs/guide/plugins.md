@@ -106,6 +106,9 @@ A closure is a plugin too, added with `plugin_fn`:
 - Middleware a plugin adds runs around every call of its point, not only
   around the plugin's own commands.
 
-RDA ships plugins for a server log, welcome messages, a starboard,
-giveaways, tickets and reaction roles: see
-[Ready-made plugins](ready-plugins.md).
+RDA has one plugin of its own, `ReactionRoles`
+([recipe](recipe-reaction-roles.md)). For a server log, welcome messages, a
+starboard, giveaways and tickets, `rda new my-bot --template community`
+writes the code into your project, where you can change it. Each feature is a
+function for `plugin_fn` in a file of its own, so you can also copy a single
+one into a bot you have.

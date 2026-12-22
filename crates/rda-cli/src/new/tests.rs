@@ -352,3 +352,44 @@ fn the_plugin_template_is_a_tested_library() {
     let error = check_name("rda-test").unwrap_err();
     assert!(error.contains("reserved"), "{error}");
 }
+
+#[test]
+fn the_community_template_has_one_file_per_feature() {
+    let files = render(Template::Community, "club-bot", &Source::Registry).unwrap();
+    let main = file(&files, "src/main.rs");
+    for feature in ["giveaways", "server_log", "starboard", "tickets", "welcome"] {
+        assert!(
+            main.contains(&format!("\nmod {feature};\n"))
+                || main.starts_with(&format!("mod {feature};\n"))
+        );
+        assert!(main.contains(&format!(".plugin_fn({feature}::plugin)\n")));
+        let module = file(&files, &format!("src/{feature}.rs"));
+        assert!(module.contains("pub fn plugin(app: &mut App<'_>)"));
+    }
+    for (path, content) in &files {
+        // `{{` is also an escaped brace in Rust.
+        let left = path.ends_with(".rs") || !content.contains("{{");
+        assert!(
+            left && !content.contains("name}}"),
+            "{path} has a placeholder left"
+        );
+        assert!(content.ends_with('\n'), "{path}");
+    }
+    let manifest = file(&files, "Cargo.toml");
+    assert!(manifest.contains("\nserde = {"), "{manifest}");
+    assert!(manifest.contains("\"local-store\""), "{manifest}");
+    let readme = file(&files, "README.md");
+    assert!(readme.contains("Server Members and Message Content"));
+}
+
+#[test]
+fn the_music_template_plays_from_a_folder() {
+    let files = render(Template::Music, "jukebox", &Source::Registry).unwrap();
+    assert_eq!(file(&files, "music/.gitkeep"), "");
+    let manifest = file(&files, "Cargo.toml");
+    assert!(manifest.contains("features = [\"voice\"]"), "{manifest}");
+    let player = file(&files, "src/player.rs");
+    assert!(player.contains("const FOLDER: &str = \"music\";"));
+    assert!(file(&files, "src/main.rs").contains(".plugin_fn(player::plugin)"));
+    assert!(file(&files, "README.md").contains("CMake"));
+}

@@ -133,3 +133,20 @@ Notes:
 - A locked thread can only be reopened by members with Manage Threads.
   Threads are archived by Discord too after a period without messages;
   sending a message in an archived thread that is not locked reopens it.
+
+## Saving the conversation
+
+`rda::ext::transcript` turns a channel or thread into a file:
+
+```rust
+# async fn save(ctx: Ctx, thread: ChannelId, log: ChannelId) -> Result {
+let transcript = rda::ext::transcript(thread, &ctx).limit(500).await?;
+log.send(&ctx, Reply::new().file(transcript.html_file("ticket.html")))
+    .await?;
+# Ok(())
+# }
+```
+
+Without the *Message Content* intent the file shows who wrote when, but no
+texts. `rda new my-bot --template community` has tickets with a staff role
+and saved conversations.

@@ -15,11 +15,10 @@ All crates in the workspace share one version and one changelog.
   (`ColorPicker`, read with `ModalCtx::color`) and thumbnail sizes
   (`Thumbnail::size`). Menu items are handled by `#[component]` like
   buttons, and `rda-test` finds them in sent messages.
-- Five ready-made plugins in `rda::plugin`: `ServerLog` reports moderation,
-  changes and messages, `Welcome` greets members and gives them a role,
-  `Starboard` collects popular messages, `Giveaways` draws winners and
-  `Tickets` opens private threads with the staff. Servers can set them up
-  with commands.
+- `rda new --template community` writes a bot with a server log, welcome
+  messages, a starboard, giveaways and tickets, each in a file of its own,
+  and `rda new --template music` one that plays files, uploads and radio
+  stations in voice channels.
 - `CreateInvite::only_users` and `role` limit an invite to certain users
   and give a role to those who join; `rda::ext::invite_users` changes the
   list later.

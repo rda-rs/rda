@@ -1,0 +1,163 @@
+//! Greets new members, gives them a role and says goodbye. Each server sets
+//! it up with `/welcome`.
+//!
+//! Needs the Server Members intent, and Manage Roles with a role above the
+//! one it gives.
+
+use std::sync::Arc;
+
+use rda::config::ConfigSection;
+use rda::interaction::resolved::TextChannel;
+use rda::model::format::{escape_markdown, escape_mentions};
+use rda::prelude::*;
+use serde::{Deserialize, Serialize};
+
+const GREETING: &str = "Welcome to {server}, {member}!";
+
+/// What a server chose.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub channel: Option<ChannelId>,
+    pub message: Option<String>,
+    pub goodbye: Option<String>,
+    pub role: Option<RoleId>,
+}
+
+impl ConfigSection for Settings {
+    const NAME: &'static str = "welcome";
+}
+
+pub fn plugin(app: &mut App<'_>) -> Result {
+    app.requires_store();
+    app.commands(welcome).on(greet).on(say_goodbye);
+    Ok(())
+}
+
+/// Greets new members of this server
+#[command(guild_only, ephemeral, default_permissions = MANAGE_GUILD)]
+async fn welcome(
+    ctx: Ctx,
+    mut settings: GuildConfig<Settings>,
+    #[option(desc = "Where to greet them")] channel: Option<TextChannel>,
+    #[option(
+        desc = "The greeting; {member}, {name} and {server} are filled in",
+        max_length = 1000
+    )]
+    message: Option<String>,
+    #[option(desc = "The text when a member leaves", max_length = 1000)] goodbye: Option<String>,
+    #[option(desc = "A role new members get")] role: Option<RoleId>,
+    #[option(desc = "Turns all of it off")] off: Option<bool>,
+) -> Result {
+    settings
+        .update(|settings| {
+            if off == Some(true) {
+                *settings = Settings::default();
+                return;
+            }
+            settings.channel = channel.as_ref().map(|c| c.id).or(settings.channel);
+            settings.message = message.clone().or(settings.message.take());
+            settings.goodbye = goodbye.clone().or(settings.goodbye.take());
+            settings.role = role.or(settings.role);
+        })
+        .await?;
+    let mut answer = match settings.channel {
+        Some(channel) => format!("New members are greeted in {}.", channel.mention()),
+        None => "New members are not greeted; choose a `channel` to turn it on.".to_owned(),
+    };
+    if let Some(role) = settings.role {
+        answer.push_str(&format!("\nThey get {}.", role.mention()));
+    }
+    ctx.reply(answer).await?;
+    Ok(())
+}
+
+async fn greet(member: GuildMemberAdd, ctx: EventCtx, cache: Arc<Cache>) -> Result {
+    let settings = ctx.guild_config::<Settings>(member.guild_id).await?;
+    if let Some(channel) = settings.channel {
+        let text = settings.message.as_deref().unwrap_or(GREETING);
+        let text = fill(text, &member.user, &server_name(&cache, member.guild_id));
+        channel.send(&ctx, about(text, &member.user)).await?;
+    }
+    if let Some(role) = settings.role
+        && !member.user.is_bot()
+    {
+        member
+            .guild_id
+            .add_role(&ctx, member.user.id, role)
+            .reason("Role for new members")
+            .await?;
+    }
+    Ok(())
+}
+
+async fn say_goodbye(member: GuildMemberRemove, ctx: EventCtx, cache: Arc<Cache>) -> Result {
+    let settings = ctx.guild_config::<Settings>(member.guild_id).await?;
+    if let (Some(channel), Some(text)) = (settings.channel, &settings.goodbye) {
+        let text = fill(text, &member.user, &server_name(&cache, member.guild_id));
+        channel.send(&ctx, about(text, &member.user)).await?;
+    }
+    Ok(())
+}
+
+/// A message that pings nobody but `user`, whatever it contains.
+fn about(text: String, user: &User) -> Reply {
+    // Discord takes up to 2000 characters.
+    let text: String = text.chars().take(2000).collect();
+    Reply::new()
+        .content(text)
+        .mentions(AllowedMentions::none().users([user.id]))
+}
+
+fn server_name(cache: &Cache, guild: GuildId) -> String {
+    cache
+        .guild(guild)
+        .and_then(|cached| Some(cached.structure().guild()?.name.to_string()))
+        .unwrap_or_else(|| "the server".to_owned())
+}
+
+/// `text` with its placeholders filled in. It goes through the text once, so
+/// a name that contains a placeholder is shown as it is.
+fn fill(text: &str, user: &User, server: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('{') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let (value, length) = if rest.starts_with("{member}") {
+            (user.id.mention().to_string(), "{member}".len())
+        } else if rest.starts_with("{name}") {
+            (plain(user.display_name()), "{name}".len())
+        } else if rest.starts_with("{server}") {
+            (plain(server), "{server}".len())
+        } else {
+            ("{".to_owned(), 1)
+        };
+        out.push_str(&value);
+        rest = &rest[length..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A name without effect as Markdown or mention.
+fn plain(name: &str) -> String {
+    escape_mentions(&escape_markdown(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_are_filled_once() {
+        let user: User = serde_json::from_str(
+            r#"{"id": "7", "username": "sam", "global_name": "{server} *x*", "discriminator": "0"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            fill("{member} {name} {server} {other} {", &user, "Lounge"),
+            "<@7> {server} \\*x\\* Lounge {other} {"
+        );
+    }
+}

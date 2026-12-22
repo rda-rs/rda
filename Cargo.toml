@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["crates/*", "codegen", "xtask", "examples", "examples/workers", "benches", "tools/contract-bot", "tools/guide-check"]
 default-members = ["crates/*", "codegen", "xtask"]
-exclude = ["fuzz"]
+exclude = ["fuzz", "target"]
 
 [workspace.package]
 version = "0.1.0"

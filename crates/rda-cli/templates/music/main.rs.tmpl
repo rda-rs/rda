@@ -1,0 +1,23 @@
+mod player;
+
+use rda::cache::CachePolicy;
+use rda::prelude::*;
+use rda::voice::Voice;
+
+// `#[rda::main]` starts the async runtime and turns an error into an exit
+// code that says whether the setup is wrong (78) or a retry may work (75).
+#[rda::main]
+async fn main() -> Result {
+    // Reads the token from `DISCORD_TOKEN` (or `RDA_TOKEN`) and the test
+    // server from `RDA_DEV_GUILD`, if set; the error message says which
+    // variable to set or fix.
+    Client::from_env()?
+        // Connects to voice channels; the bot leaves when it is alone.
+        .voice(Voice::builder().leave_when_empty(mins(5)).build())
+        // Knows who is in which voice channel without asking Discord.
+        .cache(CachePolicy::default().voice_states(true))
+        .plugin_fn(player::plugin)
+        // Runs until Ctrl-C, then shuts down cleanly.
+        .run()
+        .await
+}
