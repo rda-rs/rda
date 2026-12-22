@@ -1576,7 +1576,8 @@ impl ClientBuilder {
         crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
         #[cfg(feature = "flows")]
         crate::flow::check(&self.router.states(), &self.components, &mut problems);
-        crate::plugin::check(&self.plugins, &mut problems);
+        let has_store = self.router.states().get::<crate::store::Store>().is_ok();
+        crate::plugin::check(&self.plugins, has_store, &mut problems);
         let shards = self
             .shards
             .or_else(|| self.config.as_ref().and_then(crate::config::Config::shards));

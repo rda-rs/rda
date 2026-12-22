@@ -50,7 +50,7 @@ memstats = ["cache", "rda-cache/memstats"]
 # state lives in signed custom IDs or the store, so they survive
 # restarts; the signing uses the TLS backend's library, so it adds no
 # dependency). Includes `framework`.
-gateway = ["dep:rda-gateway", "dep:tokio", "framework", "rda-rt/crypto"]
+gateway = ["dep:rda-gateway", "dep:serde_core", "dep:tokio", "framework", "rda-rt/crypto"]
 # The command and component framework (`rda::interaction`, middleware,
 # plugins): the part shared by gateway bots and HTTP-mode bots.
 framework = ["dep:tokio", "dep:async-lock", "dep:event-listener", "dep:serde_json"]
@@ -229,6 +229,8 @@ rda-nats = { workspace = true, optional = true }
 rda-kafka = { workspace = true, optional = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
+# The saved settings of the ready-made plugins (`gateway`).
+serde_core = { workspace = true, optional = true }
 # The recording file format (`record`).
 serde_json = { workspace = true, optional = true }
 tracing = { workspace = true }

@@ -106,6 +106,6 @@ A closure is a plugin too, added with `plugin_fn`:
 - Middleware a plugin adds runs around every call of its point, not only
   around the plugin's own commands.
 
-RDA ships one ready-made plugin: `rda::plugin::ReactionRoles` gives
-members roles for reacting to a message (see the
-[cookbook](recipe-reaction-roles.md)).
+RDA ships plugins for a server log, welcome messages, a starboard,
+giveaways, tickets and reaction roles: see
+[Ready-made plugins](ready-plugins.md).

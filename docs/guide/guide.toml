@@ -43,6 +43,7 @@ pages = [
     "prefix-answers.md",
     "prefix-permissions.md",
     "plugins.md",
+    "ready-plugins.md",
     "testing.md",
 ]
 

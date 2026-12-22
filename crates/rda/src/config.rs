@@ -164,6 +164,12 @@ impl<T: ConfigSection> GuildConfig<T> {
         self.guild
     }
 
+    /// Whether the guild has saved settings; without any, they are the
+    /// default.
+    pub(crate) fn is_saved(&self) -> bool {
+        self.version.is_some()
+    }
+
     /// The settings as read (or as last written through this value).
     pub fn get(&self) -> &T {
         &self.value

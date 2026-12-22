@@ -30,9 +30,6 @@
 //! Frequent order-insensitive events (presences, typing) go to one
 //! low-priority lane with a small cap: when it is full, its oldest events are
 //! dropped and counted.
-//!
-//! Not yet in this version: per-handler concurrency limits, the panic circuit
-//! breaker, stuck-key warnings and the outbox for abandoned events.
 
 mod barrier;
 mod lanes;

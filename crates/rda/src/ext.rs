@@ -110,6 +110,7 @@ mod soundboard;
 mod stage;
 mod stickers;
 mod templates;
+mod transcript;
 mod webhooks;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -146,6 +147,7 @@ pub use soundboard::{
 pub use stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
 pub use stickers::{CreateSticker, DeleteSticker, EditSticker};
 pub use templates::{CreateTemplate, EditTemplate, fetch_template};
+pub use transcript::{FetchTranscript, Transcript, transcript};
 pub use webhooks::CreateWebhook;
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects

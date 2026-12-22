@@ -1740,7 +1740,7 @@ fn valid_name(name: &str) -> bool {
 }
 
 /// A random number for jitter and worker names; no generator needed.
-fn random(seed: impl std::hash::Hash) -> u64 {
+pub(crate) fn random(seed: impl std::hash::Hash) -> u64 {
     RandomState::new().hash_one(seed)
 }
 

@@ -71,8 +71,15 @@
 //!
 //! [`ReactionRoles`] hands out roles for reactions on messages.
 
+mod giveaways;
 mod reaction_roles;
+mod server_log;
+mod settings;
+#[cfg(feature = "cache")]
+mod starboard;
+mod tickets;
 mod toggle;
+mod welcome;
 
 use std::any::TypeId;
 
@@ -85,8 +92,14 @@ use crate::event::{Event, EventFn};
 use crate::interaction::router::ErrorHandler;
 use crate::middleware::{Invocation, Middleware, point};
 
+pub use giveaways::Giveaways;
 pub use reaction_roles::{ReactionRoleMode, ReactionRoles};
+pub use server_log::{LogKind, ServerLog};
+#[cfg(feature = "cache")]
+pub use starboard::Starboard;
+pub use tickets::Tickets;
 pub use toggle::{PluginToggles, Toggle};
+pub use welcome::Welcome;
 
 /// A feature that registers itself on a client: commands, components,
 /// modals, event handlers, middleware, shared state and intents.
@@ -134,6 +147,8 @@ pub(crate) struct PluginRecord {
     type_id: TypeId,
     /// The plugin types this one depends on, with their names.
     needs: Vec<(TypeId, &'static str)>,
+    /// Whether it needs the client to have a store.
+    needs_store: bool,
     /// The error its `build` returned.
     failure: Option<String>,
 }
@@ -145,6 +160,7 @@ pub(crate) fn add<P: Plugin>(builder: &mut ClientBuilder, plugin: P) {
         closure: false,
         type_id: TypeId::of::<P>(),
         needs: Vec::new(),
+        needs_store: false,
         failure: None,
     };
     set_up(builder, record, |app| plugin.build(app));
@@ -161,6 +177,7 @@ where
         closure: true,
         type_id: TypeId::of::<F>(),
         needs: Vec::new(),
+        needs_store: false,
         failure: None,
     };
     set_up(builder, record, build);
@@ -189,9 +206,10 @@ fn set_up(
     }
 }
 
-/// Adds a sentence to `problems` for each failed plugin, duplicate name and
-/// missing dependency, in the order the plugins were added.
-pub(crate) fn check(plugins: &[PluginRecord], problems: &mut Vec<String>) {
+/// Adds a sentence to `problems` for each failed plugin, duplicate name,
+/// missing dependency and missing store, in the order the plugins were
+/// added.
+pub(crate) fn check(plugins: &[PluginRecord], has_store: bool, problems: &mut Vec<String>) {
     for (index, plugin) in plugins.iter().enumerate() {
         if let Some(failure) = &plugin.failure {
             problems.push(format!(
@@ -206,6 +224,13 @@ pub(crate) fn check(plugins: &[PluginRecord], problems: &mut Vec<String>) {
             problems.push(format!(
                 "the plugin `{}` is added more than once; add each plugin once, and give \
                  different plugins different names (`Plugin::name`)",
+                plugin.name
+            ));
+        }
+        if plugin.needs_store && !has_store {
+            problems.push(format!(
+                "the plugin `{}` needs a store; give the client one with \
+                 `ClientBuilder::store`",
                 plugin.name
             ));
         }
@@ -508,6 +533,15 @@ impl App<'_> {
     /// this plugin's `build`.
     pub fn plugin_fn(&mut self, build: impl FnOnce(&mut App<'_>) -> Result + 'static) -> &mut Self {
         add_fn(self.builder, build);
+        self
+    }
+
+    /// Declares that this plugin keeps data in the client's
+    /// [`Store`](crate::store::Store). If the client has none,
+    /// [`ClientBuilder::build`] fails naming this plugin, instead of its
+    /// handlers failing later.
+    pub fn requires_store(&mut self) -> &mut Self {
+        self.builder.plugins[self.index].needs_store = true;
         self
     }
 

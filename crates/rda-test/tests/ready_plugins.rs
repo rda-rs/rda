@@ -1,0 +1,567 @@
+//! The ready-made plugins (`ServerLog`, `Welcome`, `Starboard`,
+//! `Giveaways`, `Tickets`) through a running client, against a fake gateway
+//! and a mock Discord.
+
+#![cfg(all(feature = "gateway", feature = "cache"))]
+
+use std::time::Duration;
+
+use rda::cache::{CachePolicy, Lru};
+use rda::client::{Client, ClientBuilder};
+use rda::plugin::{Giveaways, ServerLog, Starboard, Tickets, Welcome};
+use rda::store::Store;
+use rda_base::time::Clock as _;
+use rda_http::route::Method;
+use rda_model::id::{ChannelId, GuildId, RoleId};
+use rda_model::secret::Token;
+use rda_rt::tokio::RealClock;
+use rda_test::mock::{MockCall, MockDiscord, MockResponse};
+use rda_test::sent::SentMessage;
+use serde_json::{Value, json};
+
+mod support;
+
+const GUILD: u64 = 197_038_439_483_310_086;
+const TEXT: u64 = 41_771_983_423_143_937;
+/// Where the plugins post.
+const BOARD: u64 = 600;
+const MESSAGES: &str = "/channels/{channel_id}/messages";
+const MESSAGE: &str = "/channels/{channel_id}/messages/{message_id}";
+/// Approved privileged intents: GATEWAY_GUILD_MEMBERS_LIMITED and
+/// GATEWAY_MESSAGE_CONTENT_LIMITED.
+// discord: developers/resources/application.mdx, "Application Flags".
+const APPROVED: u64 = (1 << 15) | (1 << 19);
+
+fn guild() -> GuildId {
+    GuildId::new(GUILD).unwrap()
+}
+
+fn board() -> ChannelId {
+    ChannelId::new(BOARD).unwrap()
+}
+
+fn builder() -> ClientBuilder {
+    Client::builder(Token::new("test.token").unwrap()).dev_guild(guild())
+}
+
+/// The fixture guild, in which everyone can see and write.
+fn guild_create() -> String {
+    let mut payload: Value = serde_json::from_str(include_str!(
+        "../../rda-model/tests/fixtures/guild_create.json"
+    ))
+    .unwrap();
+    payload["roles"] = json!([{"id": GUILD.to_string(), "name": "@everyone", "color": 0,
+        "colors": {"primary_color": 0, "secondary_color": null, "tertiary_color": null},
+        "hoist": false, "position": 0, "permissions": "3072", "managed": false,
+        "mentionable": false, "flags": 0}]);
+    payload.to_string()
+}
+
+fn message(id: u64, channel: u64, content: &str, extra: &Value) -> Value {
+    let mut message = json!({"id": id.to_string(), "channel_id": channel.to_string(),
+        "author": {"id": "7", "username": "sam", "discriminator": "0"}, "content": content,
+        "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null, "tts": false,
+        "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
+        "embeds": [], "pinned": false, "type": 0});
+    for (key, value) in extra.as_object().unwrap() {
+        message[key] = value.clone();
+    }
+    message
+}
+
+/// Lets the bot send messages, which all get the ID 1400000000000000901.
+fn accept_messages(discord: &MockDiscord) {
+    let sent = message(1_400_000_000_000_000_901, BOARD, "", &json!({})).to_string();
+    discord.respond_always(
+        Method::Post,
+        MESSAGES,
+        MockResponse::json(200, sent.clone()),
+    );
+    discord.respond_always(Method::Patch, MESSAGE, MockResponse::json(200, sent));
+    discord.respond_always(Method::Delete, MESSAGE, MockResponse::no_content());
+}
+
+/// The calls to an operation once there are `count` of them.
+async fn calls(
+    discord: &MockDiscord,
+    method: Method,
+    template: &str,
+    count: usize,
+) -> Vec<MockCall> {
+    let clock = RealClock::new();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let calls = discord.calls_to(method, template);
+            if calls.len() >= count {
+                return calls;
+            }
+            clock.sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        let calls: Vec<_> = discord
+            .calls()
+            .iter()
+            .map(|call| format!("{call} {}", call.json()))
+            .collect();
+        panic!("{count} x {template}, but got:\n{}", calls.join("\n"))
+    })
+}
+
+async fn sent(discord: &MockDiscord, count: usize) -> Vec<SentMessage> {
+    let calls = calls(discord, Method::Post, MESSAGES, count).await;
+    calls.iter().map(MockCall::message).collect()
+}
+
+/// An interaction in the guild, by a member with `permissions`.
+fn interaction(id: u64, kind: u8, permissions: u64, data: &Value, message: Option<u64>) -> String {
+    let mut payload = json!({"id": id.to_string(), "application_id": "3", "type": kind,
+        "token": format!("tok-{id}"), "version": 1, "guild_id": GUILD.to_string(),
+        "channel_id": TEXT.to_string(), "app_permissions": "2251799813685247",
+        "member": {"user": {"id": "7", "username": "sam", "discriminator": "0"}, "roles": [],
+            "joined_at": "2026-01-01T00:00:00Z", "deaf": false, "mute": false, "flags": 0,
+            "permissions": permissions.to_string()},
+        "data": data});
+    if let Some(message) = message {
+        payload["message"] = json!({"id": message.to_string()});
+    }
+    payload.to_string()
+}
+
+fn click(id: u64, permissions: u64, message: u64, custom_id: &str) -> String {
+    let data = json!({"custom_id": custom_id, "component_type": 2});
+    interaction(id, 3, permissions, &data, Some(message))
+}
+
+#[tokio::test]
+async fn the_server_log_reports_moderation_and_messages() {
+    let client = builder()
+        .cache(CachePolicy::default().messages(Lru(10)))
+        .plugin(ServerLog::new().channel(guild(), board()))
+        .build()
+        .unwrap();
+    let mut running = support::connected_with_flags(&client, APPROVED).await;
+    accept_messages(&running.discord);
+    let written = |id: u64, text: &str, bot: bool| {
+        message(
+            id,
+            TEXT,
+            text,
+            &json!({"guild_id": GUILD.to_string(), "author":
+            {"id": "7", "username": "sam", "discriminator": "0", "bot": bot}}),
+        )
+        .to_string()
+    };
+    let entry = |guild: u64| {
+        json!({"id": "50", "guild_id": guild.to_string(), "action_type": 22, "user_id": "8",
+            "target_id": "7", "reason": "*spam*"})
+        .to_string()
+    };
+    let gone = |id: u64| {
+        json!({"id": id.to_string(), "channel_id": TEXT.to_string(),
+            "guild_id": GUILD.to_string()})
+        .to_string()
+    };
+    for (event, data) in [
+        ("GUILD_CREATE", guild_create()),
+        ("MESSAGE_CREATE", written(100, "secret", false)),
+        ("MESSAGE_CREATE", written(101, "from a bot", true)),
+        // Not reported: another server, a bot's message, and an update that
+        // left the text as it was.
+        ("GUILD_AUDIT_LOG_ENTRY_CREATE", entry(1)),
+        ("MESSAGE_DELETE", gone(101)),
+        ("MESSAGE_UPDATE", written(100, "secret", false)),
+        ("MESSAGE_UPDATE", written(100, "changed", false)),
+        ("MESSAGE_DELETE", gone(100)),
+        ("GUILD_AUDIT_LOG_ENTRY_CREATE", entry(GUILD)),
+    ] {
+        running.connection.dispatch(event, &data).await.unwrap();
+    }
+    let mut reports: Vec<_> = sent(&running.discord, 3)
+        .await
+        .iter()
+        .map(|message| {
+            assert_eq!(message.channel_id, Some(board()));
+            let embed = &message.embeds[0];
+            let fields: Vec<_> = embed
+                .fields
+                .iter()
+                .flatten()
+                .map(|field| format!("{}={}", field.name, field.value))
+                .collect();
+            format!("{}: {}", embed.title.as_deref().unwrap(), fields.join(", "))
+        })
+        .collect();
+    reports.sort();
+    assert_eq!(
+        reports,
+        [
+            "Member banned: Reason=\\*spam\\*",
+            "Message deleted: Text=changed",
+            "Message edited: Before=secret, After=changed",
+        ]
+    );
+    running.stop_within(support::LIMIT).await;
+}
+
+#[tokio::test]
+async fn new_members_are_greeted_and_get_their_role() {
+    let role = RoleId::new(30).unwrap();
+    let client = builder()
+        .plugin(
+            Welcome::new()
+                .channel(guild(), board())
+                .role(guild(), role)
+                .message("Hi {member} ({name}), this is {server}")
+                .goodbye("Bye {name}"),
+        )
+        .build()
+        .unwrap();
+    let mut running = support::connected_with_flags(&client, APPROVED).await;
+    let discord = running.discord.clone();
+    accept_messages(&discord);
+    const ROLE: &str = "/guilds/{guild_id}/members/{user_id}/roles/{role_id}";
+    discord.respond_always(Method::Put, ROLE, MockResponse::no_content());
+    let member = |guild: u64| {
+        json!({"guild_id": guild.to_string(), "roles": [], "deaf": false, "mute": false,
+            "flags": 0, "pending": false, "joined_at": "2026-01-01T00:00:00Z",
+            "user": {"id": "7", "username": "@everyone", "discriminator": "0"}})
+        .to_string()
+    };
+    for (event, data) in [
+        ("GUILD_CREATE", guild_create()),
+        ("GUILD_MEMBER_ADD", member(1)),
+        ("GUILD_MEMBER_ADD", member(GUILD)),
+    ] {
+        running.connection.dispatch(event, &data).await.unwrap();
+    }
+    let added = calls(&discord, Method::Put, ROLE, 1).await;
+    assert!(added[0].path_and_query.ends_with("/members/7/roles/30"));
+    running
+        .connection
+        .dispatch("GUILD_MEMBER_REMOVE", &member(GUILD))
+        .await
+        .unwrap();
+    let messages = sent(&discord, 2).await;
+    let greeting = messages[0].content.as_deref().unwrap();
+    assert!(greeting.starts_with("Hi <@7> ("), "{greeting}");
+    assert!(greeting.ends_with("this is Discord Testers"), "{greeting}");
+    assert!(!greeting.contains("@everyone"), "{greeting}");
+    assert_eq!(messages[0].body["allowed_mentions"]["users"], json!(["7"]));
+    assert_eq!(messages[0].body["allowed_mentions"]["parse"], json!([]));
+    assert!(messages[1].content.as_deref().unwrap().starts_with("Bye "));
+    running.stop_within(support::LIMIT).await;
+}
+
+#[tokio::test]
+async fn popular_messages_reach_the_starboard_once_and_private_ones_never() {
+    let client = builder()
+        .store(Store::in_memory())
+        .plugin(Starboard::new().channel(guild(), board()).threshold(2))
+        .build()
+        .unwrap();
+    let mut running = support::connected(&client).await;
+    let discord = running.discord.clone();
+    accept_messages(&discord);
+    let starred = |stars: u64| {
+        let reactions = if stars == 0 {
+            json!([])
+        } else {
+            json!([{"count": stars, "count_details": {"burst": 0, "normal": stars},
+                "burst_colors": [], "me_burst": false, "me": false,
+                "emoji": {"id": null, "name": "⭐"}}])
+        };
+        MockResponse::json(
+            200,
+            message(100, TEXT, "a joke", &json!({"reactions": reactions})).to_string(),
+        )
+    };
+    let reaction = |channel: u64, emoji: &str| {
+        json!({"user_id": "8", "channel_id": channel.to_string(), "message_id": "100",
+            "guild_id": GUILD.to_string(), "emoji": {"id": null, "name": emoji},
+            "burst": false, "type": 0})
+        .to_string()
+    };
+    // A channel everyone but the members of a role is kept out of.
+    let private = json!({"id": "20", "guild_id": GUILD.to_string(), "type": 0, "name": "staff",
+        "position": 2, "flags": 0, "permission_overwrites":
+        [{"id": GUILD.to_string(), "type": 0, "allow": "0", "deny": "1024"}]});
+    let add = "MESSAGE_REACTION_ADD";
+    discord.respond_always(Method::Get, MESSAGE, starred(2));
+    for (event, data) in [
+        ("GUILD_CREATE", guild_create()),
+        ("CHANNEL_CREATE", private.to_string()),
+        (add, reaction(20, "⭐")),
+        (add, reaction(TEXT, "👍")),
+    ] {
+        running.connection.dispatch(event, &data).await.unwrap();
+    }
+    RealClock::new().sleep(Duration::from_millis(2500)).await;
+    assert!(discord.calls_to(Method::Get, MESSAGE).is_empty());
+
+    // Many reactions at once are one update.
+    for _ in 0..5 {
+        running
+            .connection
+            .dispatch(add, &reaction(TEXT, "⭐"))
+            .await
+            .unwrap();
+    }
+    let copies = sent(&discord, 1).await;
+    assert_eq!(copies[0].channel_id, Some(board()));
+    assert!(
+        copies[0]
+            .content
+            .as_deref()
+            .unwrap()
+            .starts_with("⭐ **2** · https://")
+    );
+    assert_eq!(copies[0].embeds[0].description.as_deref(), Some("a joke"));
+    assert_eq!(discord.calls_to(Method::Get, MESSAGE).len(), 1);
+
+    discord.respond_always(Method::Get, MESSAGE, starred(3));
+    running
+        .connection
+        .dispatch(add, &reaction(TEXT, "⭐"))
+        .await
+        .unwrap();
+    let edits = calls(&discord, Method::Patch, MESSAGE, 1).await;
+    assert!(
+        edits[0]
+            .path_and_query
+            .contains("/600/messages/1400000000000000901")
+    );
+    assert!(edits[0].message().content.unwrap().starts_with("⭐ **3**"));
+    // The embed stays, as the edit does not name it.
+    assert!(edits[0].json().get("embeds").is_none());
+
+    discord.respond_always(Method::Get, MESSAGE, starred(0));
+    running
+        .connection
+        .dispatch("MESSAGE_REACTION_REMOVE", &reaction(TEXT, "⭐"))
+        .await
+        .unwrap();
+    let deleted = calls(&discord, Method::Delete, MESSAGE, 1).await;
+    assert!(
+        deleted[0]
+            .path_and_query
+            .contains("/600/messages/1400000000000000901")
+    );
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 1);
+    running.stop_within(support::LIMIT).await;
+}
+
+#[tokio::test]
+async fn a_giveaway_is_started_entered_ended_and_drawn_again() {
+    const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+    let client = builder()
+        .store(Store::in_memory())
+        .plugin(Giveaways::new())
+        .build()
+        .unwrap();
+    let mut running = support::connected(&client).await;
+    let discord = running.discord.clone();
+    accept_messages(&discord);
+    let answer = message(902, TEXT, "", &json!({})).to_string();
+    discord.respond_always(Method::Patch, FOLLOWUP, MockResponse::json(200, answer));
+    let command = |id: u64, name: &str, options: Value| {
+        let data = json!({"id": "11", "name": "giveaway", "type": 1,
+            "options": [{"name": name, "type": 1, "options": options}]});
+        interaction(id, 2, 32, &data, None)
+    };
+    let link = format!("https://discord.com/channels/{GUILD}/{TEXT}/1400000000000000901");
+    let named = json!([{"name": "giveaway", "type": 3, "value": link}]);
+    let answers = async |count: usize| {
+        let calls = calls(&discord, Method::Patch, FOLLOWUP, count).await;
+        calls[count - 1].message().content.unwrap()
+    };
+
+    let options = json!([{"name": "prize", "type": 3, "value": "a book"},
+        {"name": "duration", "type": 3, "value": "1h"}]);
+    running.interaction(&command(1, "start", options)).await;
+    assert_eq!(answers(1).await, "The giveaway has started.");
+    let posted = &sent(&discord, 1).await[0];
+    let button = posted.button("Enter").unwrap().custom_id.clone().unwrap();
+
+    running
+        .interaction(&command(2, "reroll", named.clone()))
+        .await;
+    let text = answers(2).await;
+    assert!(text.contains("still runs"), "{text}");
+    running
+        .interaction(&click(3, 0, 1_400_000_000_000_000_901, &button))
+        .await;
+    let text = answers(3).await;
+    assert!(text.starts_with("You are in"), "{text}");
+    running
+        .interaction(&click(4, 0, 1_400_000_000_000_000_901, &button))
+        .await;
+    assert_eq!(answers(4).await, "You have left the giveaway.");
+    running
+        .interaction(&click(5, 0, 1_400_000_000_000_000_901, &button))
+        .await;
+    let text = answers(5).await;
+    assert!(text.starts_with("You are in"), "{text}");
+
+    running.interaction(&command(6, "end", named.clone())).await;
+    assert_eq!(answers(6).await, "The giveaway is over.");
+    let winner = &sent(&discord, 2).await[1];
+    assert!(
+        winner
+            .content
+            .as_deref()
+            .unwrap()
+            .starts_with("Congratulations <@7>, you won **a book**!")
+    );
+    assert_eq!(winner.body["allowed_mentions"]["users"], json!(["7"]));
+    let closed = calls(&discord, Method::Patch, MESSAGE, 1).await[0].message();
+    assert!(closed.components.is_empty() && closed.body["components"] == json!([]));
+
+    // Ending it again names nobody twice, and the entry is closed.
+    running.interaction(&command(7, "end", named.clone())).await;
+    assert_eq!(answers(7).await, "The giveaway is over.");
+    running
+        .interaction(&click(8, 0, 1_400_000_000_000_000_901, &button))
+        .await;
+    assert_eq!(answers(8).await, "❌ This giveaway is over.");
+    running.interaction(&command(9, "reroll", named)).await;
+    let text = answers(9).await;
+    assert!(text.contains("already won"), "{text}");
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 2);
+    running.stop_within(support::LIMIT).await;
+}
+
+#[tokio::test]
+async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
+    const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+    const THREADS: &str = "/channels/{channel_id}/threads";
+    const ACTIVE: &str = "/guilds/{guild_id}/threads/active";
+    const MEMBER: &str = "/channels/{channel_id}/thread-members/{user_id}";
+    const CHANNEL: &str = "/channels/{channel_id}";
+    let client = builder().plugin(Tickets::new()).build().unwrap();
+    let mut running = support::connected(&client).await;
+    let discord = running.discord.clone();
+    accept_messages(&discord);
+    let answer = message(902, TEXT, "", &json!({})).to_string();
+    discord.respond_always(Method::Patch, FOLLOWUP, MockResponse::json(200, answer));
+    let thread = json!({"id": "700", "guild_id": GUILD.to_string(), "parent_id": TEXT.to_string(),
+        "owner_id": "3", "type": 12, "name": "ticket-sam", "message_count": 0, "member_count": 1,
+        "rate_limit_per_user": 0, "flags": 0, "last_message_id": null, "total_message_sent": 0,
+        "thread_metadata": {"archived": false, "auto_archive_duration": 1440,
+            "archive_timestamp": "2026-01-01T00:00:00Z", "locked": false, "invitable": false}});
+    let threads = |threads: Value| {
+        let list = json!({"threads": threads, "members": [], "has_more": false});
+        MockResponse::json(200, list.to_string())
+    };
+    discord.respond_always(Method::Get, ACTIVE, threads(json!([])));
+    discord.respond_always(
+        Method::Post,
+        THREADS,
+        MockResponse::json(201, thread.to_string()),
+    );
+    discord.respond_always(
+        Method::Patch,
+        CHANNEL,
+        MockResponse::json(200, thread.to_string()),
+    );
+    discord.respond_always(Method::Put, MEMBER, MockResponse::no_content());
+    let history = json!([
+        message(12, 700, "bye", &json!({})),
+        message(11, 700, "hello", &json!({}))
+    ]);
+    discord.respond_always(
+        Method::Get,
+        MESSAGES,
+        MockResponse::json(200, history.to_string()),
+    );
+
+    let data = json!({"id": "11", "name": "ticket-panel", "type": 1, "options": [
+        {"name": "staff", "type": 8, "value": "30"},
+        {"name": "log", "type": 7, "value": BOARD.to_string()}],
+        "resolved": {"channels": {BOARD.to_string(): {"id": BOARD.to_string(), "type": 0,
+            "name": "log", "permissions": "0", "position": 1, "guild_id": GUILD.to_string(),
+            "flags": 0, "parent_id": null}},
+            "roles": {"30": {"id": "30", "name": "staff", "color": 0, "colors":
+            {"primary_color": 0, "secondary_color": null, "tertiary_color": null},
+            "hoist": false, "position": 1, "permissions": "0", "managed": false,
+            "mentionable": true, "flags": 0}}}});
+    running
+        .interaction(&interaction(1, 2, 32, &data, None))
+        .await;
+    let panel = &sent(&discord, 1).await[0];
+    let open = panel
+        .button("Open a ticket")
+        .unwrap()
+        .custom_id
+        .clone()
+        .unwrap();
+    assert_eq!(open, "rda-ticket-open:30:600");
+
+    running
+        .interaction(&click(2, 0, 1_400_000_000_000_000_901, &open))
+        .await;
+    let greeting = &sent(&discord, 2).await[1];
+    assert_eq!(greeting.channel_id, ChannelId::new(700));
+    assert!(
+        greeting
+            .content
+            .as_deref()
+            .unwrap()
+            .starts_with("<@&30> <@7> ")
+    );
+    assert_eq!(greeting.body["allowed_mentions"]["roles"], json!(["30"]));
+    let opened = calls(&discord, Method::Patch, FOLLOWUP, 1).await[0].message();
+    assert_eq!(
+        opened.content.as_deref(),
+        Some("Your ticket is open: <#700>")
+    );
+    let made = &discord.calls_to(Method::Post, THREADS)[0];
+    assert_eq!(made.json()["type"], 12);
+    let close = greeting.button("Close").unwrap().custom_id.clone().unwrap();
+
+    discord.respond_always(Method::Get, ACTIVE, threads(json!([thread])));
+    running
+        .interaction(&click(3, 0, 1_400_000_000_000_000_901, &open))
+        .await;
+    let answers = calls(&discord, Method::Patch, FOLLOWUP, 2).await;
+    let refused = answers[1].message().content.unwrap();
+    assert!(
+        refused.contains("already have an open ticket: <#700>"),
+        "{refused}"
+    );
+
+    // Someone else without the permission to manage threads.
+    let other = click(4, 0, 903, &close).replace(r#""id":"7""#, r#""id":"8""#);
+    running.interaction(&other).await;
+    running.callbacks(4).await;
+    assert!(discord.calls_to(Method::Patch, CHANNEL).is_empty());
+    running.interaction(&click(5, 0, 903, &close)).await;
+    let locked = calls(&discord, Method::Patch, CHANNEL, 1).await[0].json();
+    assert_eq!(
+        (&locked["archived"], &locked["locked"]),
+        (&json!(true), &json!(true))
+    );
+    let log = &sent(&discord, 3).await[2];
+    assert_eq!(log.channel_id, Some(board()));
+    let page = String::from_utf8(log.files[0].1.to_vec()).unwrap();
+    assert!(
+        page.find("hello").unwrap() < page.find("bye").unwrap(),
+        "{page}"
+    );
+    running.stop_within(support::LIMIT).await;
+}
+
+#[test]
+fn a_plugin_without_a_place_or_a_store_is_a_build_error() {
+    let problems = |builder: ClientBuilder| {
+        let error = builder.build().expect_err("the setup is not complete");
+        error.problems().join("\n")
+    };
+    let bot = || Client::builder(Token::new("test.token").unwrap());
+    assert!(problems(bot().plugin(ServerLog::new())).contains("no channel to report to"));
+    assert!(problems(bot().plugin(Welcome::new())).contains("has nothing to do"));
+    let starboard = Starboard::new().channel(guild(), board());
+    assert!(problems(bot().plugin(starboard)).contains("needs a store"));
+    assert!(problems(bot().plugin(Giveaways::new())).contains("needs a store"));
+}

@@ -27,7 +27,7 @@ pub(crate) fn later(
     let _ = via.spawn(async move {
         race(async { clock.sleep(after).await }, stop).await;
         if let Err(error) = work.await {
-            tracing::debug!(%error, "a message could not be deleted later");
+            tracing::debug!(%error, "work left for later failed");
         }
     })?;
     Ok(())

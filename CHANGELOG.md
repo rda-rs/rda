@@ -15,6 +15,13 @@ All crates in the workspace share one version and one changelog.
   (`ColorPicker`, read with `ModalCtx::color`) and thumbnail sizes
   (`Thumbnail::size`). Menu items are handled by `#[component]` like
   buttons, and `rda-test` finds them in sent messages.
+- Five ready-made plugins in `rda::plugin`: `ServerLog` reports moderation,
+  changes and messages, `Welcome` greets members and gives them a role,
+  `Starboard` collects popular messages, `Giveaways` draws winners and
+  `Tickets` opens private threads with the staff. Servers can set them up
+  with commands.
+- `rda::ext::transcript` turns a channel or thread into a text or HTML file.
+- `App::requires_store` lets a plugin say that it needs a store.
 - `rda-voice` plays MP3, AAC, FLAC and Ogg Vorbis files, and WAV files at
   any usual sample rate: `Input::bytes` recognizes them, and `Decoded` also
   tells how long a file is. Decoding runs on its own thread, so it does not
