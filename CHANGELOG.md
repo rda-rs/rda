@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Discord's new components: overflow menus (`OverflowMenu`, `MenuItem`),
+  collapsibles (`Collapsible`, `CollapsibleItem`), color pickers in modals
+  (`ColorPicker`, read with `ModalCtx::color`) and thumbnail sizes
+  (`Thumbnail::size`). Menu items are handled by `#[component]` like
+  buttons, and `rda-test` finds them in sent messages.
 - `http.api().guild_search(..)` takes every filter Discord offers: authors,
   author types, channels, mentions, replies, `has`, embeds, links,
   attachments and the sort order. `thread_search(..)` takes the sort order

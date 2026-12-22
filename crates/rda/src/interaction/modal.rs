@@ -209,6 +209,15 @@ impl ModalCtx {
         )
     }
 
+    /// The color chosen in the color picker `custom_id`: `None` when none
+    /// was chosen or the form has no such picker.
+    pub fn color(&self, custom_id: &str) -> Option<rda_model::color::Color> {
+        match submitted(&self.interaction, custom_id)? {
+            ModalComponent::ColorPicker { value, .. } => *value,
+            _ => None,
+        }
+    }
+
     /// The files uploaded with the file upload `custom_id`, in the order
     /// the user chose them; empty when none were uploaded.
     ///

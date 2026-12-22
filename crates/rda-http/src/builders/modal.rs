@@ -1,5 +1,6 @@
 //! Modals: popup forms opened as the answer to an interaction.
 
+use rda_model::color::Color;
 use rda_model::component::{MessageComponentType, TextInputStyleType};
 use rda_model::interaction::InteractionCallbackType;
 use rda_model::str::Str;
@@ -95,6 +96,8 @@ pub enum ModalInput {
     CheckboxGroup(CheckboxGroup),
     /// One yes/no box.
     Checkbox(Checkbox),
+    /// A color.
+    ColorPicker(ColorPicker),
 }
 
 impl ModalInput {
@@ -106,6 +109,7 @@ impl ModalInput {
             Self::RadioGroup(input) => &input.custom_id,
             Self::CheckboxGroup(input) => &input.custom_id,
             Self::Checkbox(input) => &input.custom_id,
+            Self::ColorPicker(input) => &input.custom_id,
         }
     }
 }
@@ -120,7 +124,7 @@ macro_rules! into_input {
     )*};
 }
 
-into_input!(FileUpload, RadioGroup, CheckboxGroup, Checkbox);
+into_input!(FileUpload, RadioGroup, CheckboxGroup, Checkbox, ColorPicker);
 
 // discord: developers/components/reference.mdx, "File Upload", "Radio
 // Group", "Checkbox Group" and "Checkbox": up to 10 files and 10 file
@@ -363,6 +367,60 @@ impl Checkbox {
     /// ```
     pub fn checked_if(mut self, condition: bool) -> Self {
         self.default = condition;
+        self
+    }
+}
+
+// discord: developers/components/reference.mdx, "Color Picker Structure".
+/// A color picker in a modal. Required unless made
+/// [`optional`](Self::optional).
+///
+/// # Examples
+///
+/// ```
+/// use rda_http::builders::modal::{ColorPicker, Modal};
+/// use rda_model::color::Color;
+///
+/// let modal = Modal::new("team", "Team setup").label(
+///     "Accent color",
+///     ColorPicker::new("accent").initial(Color::BLURPLE),
+/// );
+/// assert!(modal.validate().is_ok());
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct ColorPicker {
+    custom_id: Str,
+    initial: Option<Color>,
+    required: bool,
+}
+
+impl ColorPicker {
+    /// A picker without a chosen color, sending `custom_id`.
+    pub fn new(custom_id: impl Into<Str>) -> Self {
+        Self {
+            custom_id: custom_id.into(),
+            initial: None,
+            required: true,
+        }
+    }
+
+    /// The color chosen when the modal opens: a [`Color`], or `0xRRGGBB`
+    /// as a `u32`.
+    pub fn initial(mut self, color: impl Into<Color>) -> Self {
+        self.initial = Some(color.into());
+        self
+    }
+
+    /// Lets the modal be submitted without a color.
+    pub fn optional(self) -> Self {
+        self.optional_if(true)
+    }
+
+    /// Makes the picker optional if `condition` is true and required if it
+    /// is false, undoing an earlier [`optional`](Self::optional).
+    pub fn optional_if(mut self, condition: bool) -> Self {
+        self.required = !condition;
         self
     }
 }
@@ -722,7 +780,7 @@ impl Modal {
                         ));
                     }
                 }
-                ModalInput::Checkbox(_) => {}
+                ModalInput::Checkbox(_) | ModalInput::ColorPicker(_) => {}
             }
             let input_id = label.input.custom_id();
             if ids.contains(&input_id) {
@@ -768,6 +826,7 @@ impl serde_core::Serialize for ModalComponent {
                         map.serialize_entry("component", input)?;
                     }
                     ModalInput::Checkbox(input) => map.serialize_entry("component", input)?,
+                    ModalInput::ColorPicker(input) => map.serialize_entry("component", input)?,
                 }
                 map.end()
             }
@@ -880,9 +939,36 @@ impl serde_core::Serialize for Checkbox {
     }
 }
 
+impl serde_core::Serialize for ColorPicker {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("type", &MessageComponentType::ColorPicker)?;
+        map.serialize_entry("custom_id", &self.custom_id)?;
+        if !self.required {
+            map.serialize_entry("required", &false)?;
+        }
+        if let Some(color) = self.initial {
+            map.serialize_entry("default", &color)?;
+        }
+        map.end()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn color_pickers_serialize_as_discord_documents_them() {
+        assert_eq!(
+            serde_json::to_value(ColorPicker::new("accent").initial(0x58_65F2)).unwrap(),
+            serde_json::json!({"type": 28, "custom_id": "accent", "default": 0x58_65F2})
+        );
+        assert_eq!(
+            serde_json::to_value(ColorPicker::new("banner").optional()).unwrap(),
+            serde_json::json!({"type": 28, "custom_id": "banner", "required": false})
+        );
+    }
 
     #[test]
     fn flag_setters_with_a_condition_match_the_plain_ones() {

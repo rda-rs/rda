@@ -345,8 +345,8 @@ impl TestBot {
         )
     }
 
-    /// Starts a click on the component with `custom_id` on message
-    /// `message`.
+    /// Starts a click on the button or menu item with `custom_id` on
+    /// message `message`.
     pub fn click(&self, custom_id: &str, message: u64) -> Invocation<'_> {
         let mut invocation = Invocation::new(
             self,

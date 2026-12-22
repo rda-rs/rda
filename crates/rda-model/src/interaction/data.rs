@@ -3,6 +3,7 @@
 
 use super::read::{Fields, Reader, enum_value};
 use super::resolved::{Parsed, ResolvedData};
+use crate::color::Color;
 use crate::component::MessageComponentType;
 use crate::decode::{DecodeReport, Degradation};
 use crate::generated::interaction::{
@@ -614,6 +615,11 @@ impl ModalSubmitData {
     }
 }
 
+/// Whether `value` is an RGB color without transparency.
+fn is_rgb(value: i64) -> bool {
+    (0..=0xFF_FFFF).contains(&value)
+}
+
 /// One submitted component of a modal, with what the user entered.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -704,6 +710,16 @@ pub enum ModalComponent {
         /// Whether it was checked.
         value: bool,
     },
+    /// A color picker and the color chosen.
+    #[non_exhaustive]
+    ColorPicker {
+        /// The component's numeric ID.
+        id: Option<i64>,
+        /// The picker's custom ID.
+        custom_id: String,
+        /// The color; `None` when none was chosen.
+        value: Option<Color>,
+    },
     /// A component of a type this version of RDA does not know, as
     /// Discord sent it.
     Unknown(RawValue),
@@ -715,8 +731,9 @@ impl ModalComponent {
     // Row (1, `components`), Label (18, `component`), Text Display (10),
     // Text Input (4, `value`), the selects (3, 5-8, `values`), File
     // Upload (19, `values`), Radio Group (21, `value` or null), Checkbox
-    // Group (22, `values`) and Checkbox (23, boolean `value`); every
-    // input has a `custom_id`.
+    // Group (22, `values`), Checkbox (23, boolean `value`) and Color
+    // Picker (28, RGB integer `value` or null); every input has a
+    // `custom_id`.
     fn read(reader: &mut Reader, raw: &RawValue) -> Parsed<Self> {
         let Some(kind) = raw.get("type").and_then(RawValue::as_i64) else {
             return reader.unparsed(raw, "ModalComponent");
@@ -749,6 +766,13 @@ impl ModalComponent {
                 named && matches!(value, None | Some(RawValue::Null | RawValue::String(_)))
             }
             MessageComponentType::Checkbox => named && matches!(value, Some(RawValue::Bool(_))),
+            MessageComponentType::ColorPicker => {
+                named
+                    && match value {
+                        None | Some(RawValue::Null) => true,
+                        Some(value) => value.as_i64().is_some_and(is_rgb),
+                    }
+            }
             _ => {
                 reader.unknown_variant("ModalComponent");
                 return Parsed::Value(Self::Unknown(raw.clone()));
@@ -805,6 +829,14 @@ impl ModalComponent {
                 custom_id,
                 value: r.bool(value).unwrap_or(false),
             },
+            MessageComponentType::ColorPicker => Self::ColorPicker {
+                id,
+                custom_id,
+                value: r
+                    .int(value)
+                    .and_then(|value| u32::try_from(value).ok())
+                    .map(Color::new),
+            },
             kind => Self::Select {
                 id,
                 kind,
@@ -824,7 +856,8 @@ impl ModalComponent {
             | Self::FileUpload { custom_id, .. }
             | Self::RadioGroup { custom_id, .. }
             | Self::CheckboxGroup { custom_id, .. }
-            | Self::Checkbox { custom_id, .. } => Some(custom_id),
+            | Self::Checkbox { custom_id, .. }
+            | Self::ColorPicker { custom_id, .. } => Some(custom_id),
             Self::ActionRow { .. }
             | Self::Label { .. }
             | Self::TextDisplay { .. }
@@ -1027,6 +1060,33 @@ mod tests {
             Parsed::Value(ModalComponent::Unknown(_))
         ));
         assert!(data.component("missing").is_none());
+    }
+
+    #[test]
+    fn a_color_picker_gives_the_color_or_none() {
+        let data = parse(
+            InteractionType::ModalSubmit,
+            r#"{"custom_id": "team", "components": [
+                {"type": 18, "id": 1, "component":
+                    {"type": 28, "id": 2, "custom_id": "accent", "value": 5793266}},
+                {"type": 18, "id": 3, "component":
+                    {"type": 28, "id": 4, "custom_id": "banner", "value": null}},
+                {"type": 28, "id": 5, "custom_id": "bad", "value": 16777216}]}"#,
+        );
+        assert_eq!(data.unparsed_fields(), 1);
+        let data = data.as_modal_submit().unwrap();
+        assert!(matches!(
+            data.component("accent"),
+            Some(ModalComponent::ColorPicker {
+                value: Some(Color::BLURPLE),
+                ..
+            })
+        ));
+        assert!(matches!(
+            data.component("banner"),
+            Some(ModalComponent::ColorPicker { value: None, .. })
+        ));
+        assert!(data.component("bad").is_none());
     }
 
     #[test]

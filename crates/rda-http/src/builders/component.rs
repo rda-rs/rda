@@ -1,6 +1,7 @@
 //! Message components: buttons, select menus and action rows, and the
 //! layout components of Components V2 (text displays, sections,
-//! containers, separators, thumbnails, media galleries and files).
+//! containers, collapsibles, separators, thumbnails, media galleries,
+//! files and overflow menus).
 //!
 //! A [`Component`] serializes to the JSON Discord expects, with the right
 //! `type`. Whether a message uses Components V2 follows from its components:
@@ -10,7 +11,7 @@ use super::accessibility::{AccessibilityIssue, AccessibilityProblem, emoji_only,
 use rda_model::channel::ChannelType;
 use rda_model::color::Color;
 use rda_model::component::{
-    ButtonStyleType, MessageComponentSeparatorSpacingSize, MessageComponentType,
+    ButtonStyleType, MessageComponentSeparatorSpacingSize, MessageComponentType, ThumbnailSize,
 };
 use rda_model::id::{ChannelId, EmojiId, RoleId, SkuId, UserId};
 use rda_model::raw::RawValue;
@@ -18,12 +19,15 @@ use rda_model::str::Str;
 use serde_core::ser::{SerializeMap, Serializer};
 
 use super::ValidationError;
+pub use super::collapsible::{Collapsible, CollapsibleItem, MAX_COLLAPSIBLE_ITEMS};
+pub use super::overflow_menu::{MAX_MENU_ITEMS, MenuItem, OverflowMenu};
 
 /// One message component.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Component {
-    /// A row of up to five buttons, or a single select menu.
+    /// A row of up to five buttons and overflow menus, or a single select
+    /// menu.
     ActionRow(Vec<Component>),
     /// A button.
     Button(Button),
@@ -43,12 +47,17 @@ pub enum Component {
     MediaGallery(MediaGallery),
     /// A file attached to the message, shown in place (Components V2).
     File(FileDisplay),
+    /// A button that opens a menu of actions (Components V2).
+    OverflowMenu(OverflowMenu),
+    /// Items users expand to see more (Components V2).
+    Collapsible(Collapsible),
     /// Any component, as raw JSON; RDA does not look inside it.
     Raw(RawValue),
 }
 
 impl Component {
-    /// A row of components: up to five buttons, or one select menu.
+    /// A row of components: up to five buttons and overflow menus, or one
+    /// select menu.
     pub fn row(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
         Self::ActionRow(components.into_iter().map(Into::into).collect())
     }
@@ -58,7 +67,8 @@ impl Component {
         Self::TextDisplay(content.into())
     }
 
-    /// Whether the component needs Components V2.
+    /// Whether the component needs Components V2. An action row needs it
+    /// when it holds an overflow menu.
     pub fn is_v2(&self) -> bool {
         match self {
             Self::TextDisplay(_)
@@ -67,8 +77,11 @@ impl Component {
             | Self::Separator(_)
             | Self::Thumbnail(_)
             | Self::MediaGallery(_)
-            | Self::File(_) => true,
-            Self::ActionRow(_) | Self::Button(_) | Self::Select(_) | Self::Raw(_) => false,
+            | Self::File(_)
+            | Self::OverflowMenu(_)
+            | Self::Collapsible(_) => true,
+            Self::ActionRow(children) => children.iter().any(Self::is_v2),
+            Self::Button(_) | Self::Select(_) | Self::Raw(_) => false,
         }
     }
 
@@ -123,15 +136,19 @@ pub fn validate(components: &[Component]) -> Result<(), ValidationError> {
 /// - Without Components V2, only action rows sit at the top, at most
 ///   [`MAX_LEGACY_ROWS`] of them.
 /// - With Components V2, the top holds action rows, text displays,
-///   sections, containers, separators, media galleries and files, at
-///   most [`MAX_COMPONENTS`] components in all, nested ones included.
-/// - An action row holds one to five buttons, or a single select menu,
-///   and nothing else.
-/// - A button sits in an action row or is a section's accessory; a select
-///   menu sits in an action row; a thumbnail is a section's accessory.
-/// - A section's accessory is a button or a thumbnail.
+///   sections, containers, collapsibles, separators, media galleries and
+///   files, at most [`MAX_COMPONENTS`] components in all, nested ones
+///   included.
+/// - An action row holds one to five buttons and overflow menus, or a
+///   single select menu, and nothing else.
+/// - A button or an overflow menu sits in an action row or is a section's
+///   accessory; a select menu sits in an action row; a thumbnail is a
+///   section's accessory.
+/// - A section's accessory is a button, an overflow menu or a thumbnail.
 /// - A container holds what the top of a V2 message holds, except other
 ///   containers.
+/// - An item of a collapsible holds what a container holds, except other
+///   collapsibles.
 ///
 /// [`Component::Raw`] components are not looked into and may sit anywhere.
 ///
@@ -180,7 +197,7 @@ pub fn validate_message(
 }
 
 /// Adds the accessibility problems of `components` to `issues`: emoji-only
-/// button and select option labels, and thumbnails and media gallery items
+/// button, menu item and select option labels, and thumbnails and media gallery items
 /// without alt text. File components are left out: Discord gives them no
 /// description field.
 // discord: developers/components/reference.mdx, "Thumbnail" and "Media
@@ -239,6 +256,24 @@ pub(crate) fn accessibility(components: &[Component], issues: &mut Vec<Accessibi
                     }
                 }
             }
+            Component::OverflowMenu(menu) => {
+                for (path, item) in menu.items(path) {
+                    if emoji_only(&item.label) {
+                        issues.push(AccessibilityIssue::new(
+                            path,
+                            AccessibilityProblem::EmojiOnlyLabel,
+                        ));
+                    }
+                }
+            }
+            Component::Collapsible(collapsible) => {
+                for (item, entry) in collapsible.items.iter().enumerate() {
+                    for (index, child) in entry.children.iter().enumerate() {
+                        let path = format!("{path}.items[{item}].components[{index}]");
+                        visit(child, &path, issues);
+                    }
+                }
+            }
             Component::TextDisplay(_)
             | Component::Separator(_)
             | Component::File(_)
@@ -262,12 +297,16 @@ enum Place {
     Row,
     /// In a container.
     Container,
+    /// In an item of a collapsible.
+    Collapsible,
     /// A section's accessory.
     Accessory,
 }
 
 // discord: developers/components/reference.mdx: the child components of
-// "Action Row", "Section" (accessory) and "Container", buttons "inside an
+// "Action Row", "Section" (accessory), "Container" and "Collapsible
+// Item", overflow menus "inside an Action Row or a Section's accessory
+// field", buttons "inside an
 // Action Row or a Section's accessory", selects "inside an Action Row in
 // messages", thumbnails "as an accessory in a section".
 /// Why `component` cannot sit at `place`, if it cannot.
@@ -275,8 +314,8 @@ fn misplaced(component: &Component, place: Place) -> Option<&'static str> {
     use Component as C;
     match (place, component) {
         (_, C::Raw(_))
-        | (Place::Row, C::Button(_) | C::Select(_))
-        | (Place::Accessory, C::Button(_) | C::Thumbnail(_))
+        | (Place::Row, C::Button(_) | C::Select(_) | C::OverflowMenu(_))
+        | (Place::Accessory, C::Button(_) | C::Thumbnail(_) | C::OverflowMenu(_))
         | (Place::TopLegacy, C::ActionRow(_))
         | (
             Place::TopV2,
@@ -286,10 +325,12 @@ fn misplaced(component: &Component, place: Place) -> Option<&'static str> {
             | C::Container(_)
             | C::Separator(_)
             | C::MediaGallery(_)
-            | C::File(_),
+            | C::File(_)
+            | C::Collapsible(_),
         )
+        | (Place::Container, C::Collapsible(_))
         | (
-            Place::Container,
+            Place::Container | Place::Collapsible,
             C::ActionRow(_)
             | C::TextDisplay(_)
             | C::Section(_)
@@ -297,12 +338,22 @@ fn misplaced(component: &Component, place: Place) -> Option<&'static str> {
             | C::MediaGallery(_)
             | C::File(_),
         ) => None,
-        (Place::Row, _) => Some("an action row holds only buttons or a single select menu"),
-        (Place::Accessory, _) => Some("a section's accessory must be a button or a thumbnail"),
+        (Place::Row, _) => {
+            Some("an action row holds only buttons and overflow menus, or a single select menu")
+        }
+        (Place::Accessory, _) => {
+            Some("a section's accessory must be a button, an overflow menu or a thumbnail")
+        }
         (_, C::Button(_)) => Some("a button must sit in an action row or be a section's accessory"),
+        (_, C::OverflowMenu(_)) => {
+            Some("an overflow menu must sit in an action row or be a section's accessory")
+        }
         (_, C::Select(_)) => Some("a select menu must sit alone in an action row"),
         (_, C::Thumbnail(_)) => Some("a thumbnail can only be a section's accessory"),
         (Place::Container, C::Container(_)) => Some("a container cannot hold another container"),
+        (Place::Collapsible, _) => {
+            Some("an item of a collapsible cannot hold a container or another collapsible")
+        }
         // Only an action row can sit at the top of a legacy message; the
         // other V2 components make a message V2 unless the caller said
         // otherwise.
@@ -321,6 +372,24 @@ struct Check {
 }
 
 impl Check {
+    /// Checks the length of a custom ID and that no other component has it.
+    fn custom_id(&mut self, path: &str, id: &str) -> Result<(), ValidationError> {
+        let chars = id.chars().count();
+        if !(1..=MAX_CUSTOM_ID_CHARS).contains(&chars) {
+            return Err(ValidationError::new(
+                path,
+                "custom_id characters (1 to 100)",
+                MAX_CUSTOM_ID_CHARS,
+                chars,
+            ));
+        }
+        if self.custom_ids.iter().any(|seen| &**seen == id) {
+            return Err(ValidationError::duplicate(path, id));
+        }
+        self.custom_ids.push(id.into());
+        Ok(())
+    }
+
     fn visit(
         &mut self,
         component: &Component,
@@ -332,19 +401,7 @@ impl Check {
         }
         self.count += 1;
         if let Some(id) = component.custom_id() {
-            let chars = id.chars().count();
-            if !(1..=MAX_CUSTOM_ID_CHARS).contains(&chars) {
-                return Err(ValidationError::new(
-                    path,
-                    "custom_id characters (1 to 100)",
-                    MAX_CUSTOM_ID_CHARS,
-                    chars,
-                ));
-            }
-            if self.custom_ids.iter().any(|seen| &**seen == id) {
-                return Err(ValidationError::duplicate(path, id));
-            }
-            self.custom_ids.push(id.into());
+            self.custom_id(path, id)?;
         }
         match component {
             Component::ActionRow(children) => {
@@ -436,6 +493,24 @@ impl Check {
                     )?;
                 }
             }
+            Component::OverflowMenu(menu) => {
+                menu.check(path)?;
+                for (path, item) in menu.items(path) {
+                    self.count += 1;
+                    if let Some(id) = &item.custom_id {
+                        self.custom_id(&path, id)?;
+                    }
+                }
+            }
+            Component::Collapsible(collapsible) => {
+                collapsible.check(path)?;
+                for (item, entry) in collapsible.items.iter().enumerate() {
+                    for (index, child) in entry.children.iter().enumerate() {
+                        let path = format!("{path}.items[{item}].components[{index}]");
+                        self.visit(child, &path, Place::Collapsible)?;
+                    }
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -481,7 +556,9 @@ into_component!(
     Separator(Separator),
     Thumbnail(Thumbnail),
     MediaGallery(MediaGallery),
-    File(FileDisplay)
+    File(FileDisplay),
+    OverflowMenu(OverflowMenu),
+    Collapsible(Collapsible)
 );
 
 /// A button: it sends an interaction with its custom ID when clicked, or
@@ -498,9 +575,9 @@ pub struct Button {
     disabled: bool,
 }
 
-/// The emoji of a button or select option.
+/// The emoji of a button, menu item or select option.
 #[derive(Clone, Debug, PartialEq)]
-enum Emoji {
+pub(super) enum Emoji {
     Unicode(Str),
     Custom {
         id: EmojiId,
@@ -1091,7 +1168,8 @@ impl Select {
     }
 }
 
-/// Up to three texts next to an accessory: a button or a thumbnail.
+/// Up to three texts next to an accessory: a button, an overflow menu or a
+/// thumbnail.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Section {
@@ -1212,6 +1290,7 @@ pub struct Thumbnail {
     url: Str,
     description: Option<Str>,
     spoiler: bool,
+    size: Option<ThumbnailSize>,
 }
 
 impl Thumbnail {
@@ -1221,7 +1300,28 @@ impl Thumbnail {
             url: url.into(),
             description: None,
             spoiler: false,
+            size: None,
         }
+    }
+
+    /// How large the image is shown. Without it Discord shows the image
+    /// large, and smaller where there is little room
+    /// ([`ThumbnailSize::LargeResponsive`]).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::component::Thumbnail;
+    /// use rda_model::component::ThumbnailSize;
+    ///
+    /// let icon = Thumbnail::new("https://example.com/icon.png")
+    ///     .description("The bot's icon")
+    ///     .size(ThumbnailSize::Small);
+    /// # let _ = icon;
+    /// ```
+    pub fn size(mut self, size: ThumbnailSize) -> Self {
+        self.size = Some(size);
+        self
     }
 
     /// Alt text for the image, read by screen readers (up to 1024
@@ -1347,8 +1447,11 @@ impl FileDisplay {
 // component type.
 impl serde_core::Serialize for Component {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if let Self::Raw(raw) = self {
-            return raw.serialize(serializer);
+        match self {
+            Self::Raw(raw) => return raw.serialize(serializer),
+            Self::OverflowMenu(menu) => return menu.serialize(serializer),
+            Self::Collapsible(collapsible) => return collapsible.serialize(serializer),
+            _ => {}
         }
         let mut map = serializer.serialize_map(None)?;
         match self {
@@ -1457,6 +1560,9 @@ impl serde_core::Serialize for Component {
                 if thumbnail.spoiler {
                     map.serialize_entry("spoiler", &true)?;
                 }
+                if let Some(size) = &thumbnail.size {
+                    map.serialize_entry("size", size)?;
+                }
             }
             Self::MediaGallery(gallery) => {
                 map.serialize_entry("type", &MessageComponentType::MediaGallery)?;
@@ -1469,7 +1575,9 @@ impl serde_core::Serialize for Component {
                     map.serialize_entry("spoiler", &true)?;
                 }
             }
-            Self::Raw(_) => unreachable!("handled above"),
+            Self::Raw(_) | Self::OverflowMenu(_) | Self::Collapsible(_) => {
+                unreachable!("handled above")
+            }
         }
         map.end()
     }

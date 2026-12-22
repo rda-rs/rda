@@ -9,10 +9,12 @@
 //! message may ping.
 
 pub mod accessibility;
+mod collapsible;
 pub mod component;
 pub mod embed;
 mod mentions;
 pub mod modal;
+mod overflow_menu;
 pub mod poll;
 pub mod role;
 pub mod upload;

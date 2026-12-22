@@ -113,8 +113,8 @@ impl SentMessage {
         self.flags & (1 << 6) != 0
     }
 
-    /// The custom IDs of the interactive components (buttons other than
-    /// links, select menus), in display order.
+    /// The custom IDs of the interactive components (buttons and menu items
+    /// other than links, select menus), in display order.
     pub fn custom_ids(&self) -> Vec<&str> {
         self.components
             .iter()
@@ -126,6 +126,14 @@ impl SentMessage {
     pub fn button(&self, label: &str) -> Option<&SentComponent> {
         self.components.iter().find(|component| {
             component.kind == MessageComponentType::Button
+                && component.label.as_deref() == Some(label)
+        })
+    }
+
+    /// The first item of an overflow menu labelled `label`.
+    pub fn menu_item(&self, label: &str) -> Option<&SentComponent> {
+        self.components.iter().find(|component| {
+            component.kind == MessageComponentType::MenuActionItem
                 && component.label.as_deref() == Some(label)
         })
     }
@@ -156,11 +164,11 @@ impl SentMessage {
 pub struct SentComponent {
     /// What it is: a button, a select menu, a text display, ...
     pub kind: MessageComponentType,
-    /// The custom ID of a button or select menu (not of a link button).
+    /// The custom ID of a button, menu item or select menu (not of a link).
     pub custom_id: Option<String>,
-    /// The label of a button.
+    /// The label of a button or menu item.
     pub label: Option<String>,
-    /// The URL of a link button.
+    /// The URL of a link button or link item.
     pub url: Option<String>,
     /// The text of a text display.
     pub content: Option<String>,
@@ -195,14 +203,16 @@ fn flatten(component: &Value, out: &mut Vec<SentComponent>) {
         return;
     };
     let kind = MessageComponentType::from_value(kind);
-    let children = |out: &mut Vec<SentComponent>| {
-        for child in component
-            .get("components")
+    let list = |value: &Value, key: &str| {
+        value
+            .get(key)
             .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            flatten(child, out);
+            .cloned()
+            .unwrap_or_default()
+    };
+    let children = |out: &mut Vec<SentComponent>| {
+        for child in list(component, "components") {
+            flatten(&child, out);
         }
     };
     match kind {
@@ -211,6 +221,21 @@ fn flatten(component: &Value, out: &mut Vec<SentComponent>) {
             children(out);
             if let Some(accessory) = component.get("accessory") {
                 flatten(accessory, out);
+            }
+        }
+        // The labels of groups and items are read from the component itself,
+        // which comes before what it holds.
+        MessageComponentType::OverflowMenu | MessageComponentType::Collapsible => {
+            out.push(SentComponent::from_json(component, kind));
+            let key = if kind == MessageComponentType::OverflowMenu {
+                "groups"
+            } else {
+                "items"
+            };
+            for group in list(component, key) {
+                for child in list(&group, "components") {
+                    flatten(&child, out);
+                }
             }
         }
         _ => out.push(SentComponent::from_json(component, kind)),
@@ -317,6 +342,26 @@ mod tests {
         assert!(message.components[3].disabled);
         assert!(message.ephemeral());
         assert!(message.content.is_none());
+    }
+
+    #[test]
+    fn menus_and_collapsibles_are_looked_into() {
+        let message = SentMessage::from_json(json!({"components": [
+            {"type": 24, "items": [{"label": "More", "components": [
+                {"type": 10, "content": "Hidden"},
+                {"type": 1, "components": [{"type": 25, "groups": [{"components": [
+                    {"type": 26, "label": "Ban", "custom_id": "ban"}
+                ]}]}]}
+            ]}]}
+        ]}));
+        assert_eq!(message.texts(), ["Hidden"]);
+        assert_eq!(message.custom_ids(), ["ban"]);
+        assert!(message.menu_item("Ban").is_some());
+        assert!(message.button("Ban").is_none());
+        assert_eq!(
+            message.components[0].kind,
+            MessageComponentType::Collapsible
+        );
     }
 
     #[test]

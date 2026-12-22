@@ -244,7 +244,8 @@ example for both styles.
 Besides text inputs and selects, a modal label can hold a file picker
 (`FileUpload::new("shots").max(3).file_types(["image"])`), a radio
 group (`RadioGroup::new("severity", [ChoiceOption::new("Low", "low"), ..])`),
-a checkbox group (`CheckboxGroup::new(..)`) or a single `Checkbox`. The
+a checkbox group (`CheckboxGroup::new(..)`), a single `Checkbox` or a
+color picker (`ColorPicker::new("accent").initial(Color::BLURPLE)`). The
 handler reads them from `ModalCtx`:
 
 ```rust
@@ -253,6 +254,7 @@ async fn report_sent(ctx: ModalCtx) -> Result {
     let severity = ctx.choice("severity"); // Option<&str>
     let areas = ctx.values("areas");       // Vec<&str>
     let contact = ctx.checked("contact");  // bool
+    let accent = ctx.color("accent");      // Option<Color>
     let shots = ctx.files("shots")?;       // Vec<Attachment>
     ctx.reply(format!("Thanks! {} file(s) received.", shots.len())).await?;
     Ok(())
@@ -480,8 +482,9 @@ are also in the prelude.
 |---|---|---|
 | Text display | `Component::text("**Markdown**")` | A block of Markdown text |
 | Container | `Container::new([..]).accent_color(Color::BLURPLE)` | A box around other components with an optional colored bar, like an embed; `.spoiler()` blurs it |
-| Section | `Section::new(["text", ..], accessory)` | One to three texts next to a thumbnail or a button |
-| Thumbnail | `Thumbnail::new(url).description("alt text")` | A small image, as a section's accessory |
+| Collapsible | `Collapsible::new([CollapsibleItem::new("Label", [..])])` | Up to ten items users click to see what is inside |
+| Section | `Section::new(["text", ..], accessory)` | One to three texts next to a thumbnail, a button or an overflow menu |
+| Thumbnail | `Thumbnail::new(url).description("alt text")` | A small image, as a section's accessory; `.size(..)` picks one of five sizes |
 | Media gallery | `MediaGallery::new([MediaItem::new(url).description("alt text")])` | One to ten images or videos |
 | File | `FileDisplay::new("report.pdf")` | A file uploaded with the same message |
 | Separator | `Separator::new()`, `.large()`, `.invisible()` | Space between components, with a line unless invisible |
@@ -514,6 +517,27 @@ ctx.reply(Reply::new().component(notes)).await?;
 A container takes a list of one type, so mixed components go through
 `Component::from(..)` or `.into()`.
 
+### Overflow menus
+
+An overflow menu is a button that opens a menu of up to eight actions. It
+sits next to buttons in an action row, or beside the text of a section:
+
+```rust
+use rda::builders::component::{MenuItem, OverflowMenu};
+
+let actions = Component::row([
+    Component::from(Button::primary("Mute", "case:mute")),
+    OverflowMenu::new([MenuItem::new("Kick", "case:kick"), MenuItem::danger("Ban", "case:ban")])
+        .group("More", [MenuItem::link("Rules", "https://example.com/rules")])
+        .into(),
+]);
+```
+
+Choosing an item works like clicking a button: a `#[component]` handler
+receives it by its custom ID.
+
+### Rules of a V2 message
+
 **The `IS_COMPONENTS_V2` flag.** A reply with any of these components is
 sent with the `IS_COMPONENTS_V2` message flag; RDA sets it for you
 (`reply.is_v2()` tells whether it will). Setting the flag changes the
@@ -535,7 +559,8 @@ message's rules, and RDA checks them before sending:
 
 - Up to 40 components in all, nested ones and section texts included,
   and up to 4000 characters across all text displays.
-- Buttons sit in action rows or as a section's accessory, select menus
+- Buttons and overflow menus sit in action rows or as a section's
+  accessory, select menus
   in action rows, thumbnails only as an accessory; a container holds no
   other container.
 - Alt text (`.description(..)`) of thumbnails and gallery items has up to
