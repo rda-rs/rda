@@ -2,10 +2,11 @@
 //! Not a public API: the macro's generated code calls these.
 
 use rda_base::rt::{BoxFuture, MaybeSend};
-use rda_model::utils::args::{ArgError, ArgToken, Args, FromArg};
+use rda_model::utils::args::{ArgError, ArgErrorKind, ArgToken, Args, FromArg};
 
 use crate::error::{Error, Result};
 use crate::interaction::ctx::{Ctx, HybridExtract};
+use crate::texts::{self, Value};
 
 /// Marks parameters read as one argument ([`FromArg`]).
 pub struct ArgMarker;
@@ -184,7 +185,11 @@ pub fn prefix_flags(text: &str, flags: &[(&str, bool)]) -> Result<(String, Vec<O
             continue;
         }
         if found[index].is_some() {
-            return Err(Error::user(format!("Use `--{name}` only once.")));
+            return Err(flag_error(
+                texts::FLAG_REPEATED,
+                name,
+                &format!("Use `--{name}` only once."),
+            ));
         }
         // `--name=value` is one argument up to the first space, but the
         // value may be quoted: read it again from after the `=`.
@@ -201,9 +206,11 @@ pub fn prefix_flags(text: &str, flags: &[(&str, bool)]) -> Result<(String, Vec<O
                 .filter(|value| find_flag(value, flags).is_none()),
         };
         let Some(value) = value else {
-            return Err(Error::user(format!(
-                "`--{name}` needs a value after it, such as `--{name} value`."
-            )));
+            return Err(flag_error(
+                texts::FLAG_NEEDS_VALUE,
+                name,
+                &format!("`--{name}` needs a value after it, such as `--{name} value`."),
+            ));
         };
         found[index] = Some(value.raw().to_owned());
         copied = base + value.span().end;
@@ -256,7 +263,7 @@ pub async fn prefix_flag_value<T: PrefixParam<M>, M>(
                 .user_message()
                 .and_then(|text| text.strip_prefix("Argument 1"))
             {
-                Some(rest) => Error::user(format!("`--{name}`{rest}")),
+                Some(rest) => flag_error(texts::FLAG_INVALID, name, &format!("`--{name}`{rest}")),
                 None => error,
             },
         ),
@@ -270,9 +277,11 @@ pub async fn prefix_flag_value<T: PrefixParam<M>, M>(
 /// A user error when the flag was not there.
 pub fn prefix_required_flag<T>(name: &str, value: Option<T>) -> Result<T> {
     value.ok_or_else(|| {
-        Error::user(format!(
-            "This command needs `--{name}` with a value, such as `--{name} value`."
-        ))
+        flag_error(
+            texts::FLAG_NEEDS_VALUE,
+            name,
+            &format!("This command needs `--{name}` with a value, such as `--{name} value`."),
+        )
     })
 }
 
@@ -326,7 +335,60 @@ pub(crate) fn arg_error(error: ArgError) -> Error {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => text,
     };
-    Error::user(format!("{text}."))
+    let english = format!("{text}.");
+    let number = argument_number(error.argument().unwrap_or(0));
+    let input = || Value::Text(error.input().unwrap_or_default().to_owned());
+    match error.kind() {
+        ArgErrorKind::Missing { expected } => Error::user_text_with(
+            texts::ARGUMENT_MISSING,
+            &english,
+            vec![
+                ("number", number),
+                ("expected", Value::Text((*expected).to_owned())),
+            ],
+        ),
+        ArgErrorKind::Invalid { expected } | ArgErrorKind::OutOfRange { expected } => {
+            Error::user_text_with(
+                texts::ARGUMENT_INVALID,
+                &english,
+                vec![
+                    ("number", number),
+                    ("expected", Value::Text((*expected).to_owned())),
+                    ("input", input()),
+                ],
+            )
+        }
+        ArgErrorKind::Unexpected => Error::user_text_with(
+            texts::ARGUMENT_EXTRA,
+            &english,
+            vec![("number", number), ("input", input())],
+        ),
+        _ => Error::user_text(texts::ARGUMENTS_UNREADABLE, &english),
+    }
+}
+
+/// The `$number` of an argument, counted from 1.
+pub(super) fn argument_number(number: usize) -> Value {
+    Value::Number(u64::try_from(number).unwrap_or(u64::MAX))
+}
+
+/// The user error `key` about the flag `name`.
+fn flag_error(key: &'static str, name: &str, english: &str) -> Error {
+    Error::user_text_with(key, english, vec![("flag", Value::Text(name.to_owned()))])
+}
+
+/// The user error `key` about the option `name`, whose `bound` is `limit`.
+fn bound_error(
+    key: &'static str,
+    name: &str,
+    (bound, limit): (&'static str, Value),
+    english: &str,
+) -> Error {
+    Error::user_text_with(
+        key,
+        english,
+        vec![("option", Value::Text(name.to_owned())), (bound, limit)],
+    )
 }
 
 /// A value with bounds that `#[option(min, max, min_length,
@@ -390,22 +452,38 @@ pub fn check_bounds<T: PrefixBound>(
 ) -> Result {
     if let Some(number) = value.bound_number() {
         if let Some(min) = min.filter(|min| number < *min) {
-            return Err(Error::user(format!("`{name}` must be at least {min}.")));
+            return Err(bound_error(
+                texts::VALUE_TOO_SMALL,
+                name,
+                ("min", Value::Text(min.to_string())),
+                &format!("`{name}` must be at least {min}."),
+            ));
         }
         if let Some(max) = max.filter(|max| number > *max) {
-            return Err(Error::user(format!("`{name}` must be at most {max}.")));
+            return Err(bound_error(
+                texts::VALUE_TOO_LARGE,
+                name,
+                ("max", Value::Text(max.to_string())),
+                &format!("`{name}` must be at most {max}."),
+            ));
         }
     }
     if let Some(length) = value.bound_length() {
         if let Some(min) = min_length.filter(|min| length < *min) {
-            return Err(Error::user(format!(
-                "`{name}` must be at least {min} characters long."
-            )));
+            return Err(bound_error(
+                texts::VALUE_TOO_SHORT,
+                name,
+                ("min", argument_number(min)),
+                &format!("`{name}` must be at least {min} characters long."),
+            ));
         }
         if let Some(max) = max_length.filter(|max| length > *max) {
-            return Err(Error::user(format!(
-                "`{name}` must be at most {max} characters long."
-            )));
+            return Err(bound_error(
+                texts::VALUE_TOO_LONG,
+                name,
+                ("max", argument_number(max)),
+                &format!("`{name}` must be at most {max} characters long."),
+            ));
         }
     }
     Ok(())

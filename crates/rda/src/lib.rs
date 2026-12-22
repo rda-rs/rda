@@ -1385,7 +1385,7 @@ pub mod __private {
     pub use crate::interaction::component::{Component, ComponentCtx, ComponentId, IdSegment};
     pub use crate::interaction::ctx::sealed::EntryImpl;
     pub use crate::interaction::ctx::{Ctx, Entry, Extract, HybridExtract};
-    pub use crate::interaction::modal::Modal;
+    pub use crate::interaction::modal::{Modal, ModalField};
     #[cfg(feature = "gateway")]
     pub use crate::interaction::persistent::PersistentView;
     pub use crate::interaction::prefix::param::{
@@ -1442,7 +1442,8 @@ pub mod __private {
         EnableTheCronFeatureOfRda
     }
     pub use crate::{Error, Result};
-    pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};
+    pub use rda_http::builders::modal::{Label, Modal as ModalForm, ModalInput, TextInput};
+    pub use rda_model::interaction::ModalSubmitData;
 
     // Hooks of generated code and of rda-test. They forward to
     // crate-private functions, so the public modules do not carry them.
@@ -1506,6 +1507,32 @@ pub mod __private {
     /// For a prefix command.
     pub fn take_interaction(ctx: Ctx) -> Result<IncomingInteraction> {
         crate::interaction::ctx::take_interaction(ctx)
+    }
+
+    /// The value of a modal field that is not a text.
+    ///
+    /// # Errors
+    ///
+    /// When a required field is missing or the value cannot be read.
+    pub fn modal_field<T: crate::interaction::modal::ModalField>(
+        submission: &IncomingInteraction,
+        custom_id: &str,
+    ) -> Result<T> {
+        crate::interaction::modal::field(submission, custom_id)
+    }
+
+    /// See `rda::interaction::modal::choice_input`.
+    pub fn choice_input(
+        custom_id: &str,
+        options: &[(&'static str, &'static str)],
+        current: Option<&str>,
+    ) -> ModalInput {
+        crate::interaction::modal::choice_input(custom_id, options, current)
+    }
+
+    /// See `rda::interaction::modal::chosen`.
+    pub fn chosen<'a>(submission: &'a ModalSubmitData, custom_id: &str) -> Option<&'a str> {
+        crate::interaction::modal::chosen(submission, custom_id)
     }
 
     /// The text of a required modal field.

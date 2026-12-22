@@ -73,7 +73,7 @@ fn issues_are_found_in_files_rows_containers_sections_and_selects() {
         found,
         [
             (
-                "files[0]".to_owned(),
+                "attachments[0]".to_owned(),
                 AccessibilityProblem::ImageFileWithoutDescription
             ),
             (
@@ -109,7 +109,7 @@ async fn strict_checks_refuse_the_message_and_send_nothing() {
         .await
         .unwrap_err();
     let message = error.to_string();
-    assert!(message.contains("files[0]"), "{message}");
+    assert!(message.contains("attachments[0]"), "{message}");
     assert!(message.contains("alt text"), "{message}");
     assert!(discord.calls().is_empty(), "nothing is sent");
 }

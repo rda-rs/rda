@@ -7,10 +7,11 @@ use rda_model::id::{GuildId, RoleId, UserId};
 use rda_model::user::User;
 use rda_model::utils::args::{Args, FromArg as _};
 
-use super::param::{ObjectMarker, PrefixParam, arg_error};
+use super::param::{ObjectMarker, PrefixParam, arg_error, argument_number};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::Ctx;
 use crate::interaction::resolved::Member;
+use crate::texts::{self, Value};
 
 /// How many members one name search asks Discord for. The search matches
 /// the start of names, so a short name can match many members; the exact
@@ -56,19 +57,30 @@ async fn read<T: Object>(ctx: &Ctx, args: &mut Args<'_>, optional: bool) -> Resu
         if optional {
             return Ok(None);
         }
-        return Err(Error::user(format!(
-            "Argument {number}: missing {}.",
-            T::EXPECTED
-        )));
+        return Err(Error::user_text_with(
+            texts::ARGUMENT_MISSING,
+            &format!("Argument {number}: missing {}.", T::EXPECTED),
+            vec![
+                ("number", argument_number(number)),
+                ("expected", Value::Text(T::EXPECTED.to_owned())),
+            ],
+        ));
     };
     let text = token.text().to_owned();
     if let Some(id) = T::id(&text) {
         return match T::by_id(ctx, id).await? {
             Some(found) => Ok(Some(found)),
-            None => Err(Error::user(format!(
-                "Argument {number}: there is no {} with the ID `{id}` here.",
-                T::NOUN
-            ))),
+            None => Err(Error::user_text_with(
+                texts::ARGUMENT_NOT_FOUND,
+                &format!(
+                    "Argument {number}: there is no {} with the ID `{id}` here.",
+                    T::NOUN
+                ),
+                vec![
+                    ("number", argument_number(number)),
+                    ("input", Value::Text(id.to_string())),
+                ],
+            )),
         };
     }
     let mut found = T::by_name(ctx, &text).await?;
@@ -80,15 +92,30 @@ async fn read<T: Object>(ctx: &Ctx, args: &mut Args<'_>, optional: bool) -> Resu
             *args = saved;
             Ok(None)
         }
-        0 => Err(Error::user(format!(
-            "Argument {number}: expected {}, got `{shown}`, and no {} has that name.",
-            T::EXPECTED,
-            T::NOUN
-        ))),
-        many => Err(Error::user(format!(
-            "Argument {number}: {many} {}s are named `{shown}`; use a mention or an ID.",
-            T::NOUN
-        ))),
+        0 => Err(Error::user_text_with(
+            texts::ARGUMENT_NOT_FOUND,
+            &format!(
+                "Argument {number}: expected {}, got `{shown}`, and no {} has that name.",
+                T::EXPECTED,
+                T::NOUN
+            ),
+            vec![
+                ("number", argument_number(number)),
+                ("input", Value::Text(shown.to_string())),
+            ],
+        )),
+        many => Err(Error::user_text_with(
+            texts::ARGUMENT_AMBIGUOUS,
+            &format!(
+                "Argument {number}: {many} {}s are named `{shown}`; use a mention or an ID.",
+                T::NOUN
+            ),
+            vec![
+                ("number", argument_number(number)),
+                ("input", Value::Text(shown.to_string())),
+                ("count", argument_number(many)),
+            ],
+        )),
     }
 }
 

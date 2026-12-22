@@ -1195,7 +1195,17 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
             ));
         }
         check_kind_fields(option, &path)?;
-        for (name, value) in &option.choices {
+        for (index, (name, value)) in option.choices.iter().enumerate() {
+            let earlier = &option.choices[..index];
+            if earlier
+                .iter()
+                .any(|(other, same)| other.default == name.default || same == value)
+            {
+                return Err(CommandError::new(
+                    &path,
+                    "two choices have the same name or value",
+                ));
+            }
             check_locales(name, &path)?;
             let texts = name.localized.values().chain([&name.default]);
             let long_value = matches!(value, ChoiceValue::String(text)

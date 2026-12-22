@@ -129,6 +129,33 @@ impl AutocompleteCtx {
         self.ctx.user_id()
     }
 
+    /// The user typing, as Discord sent it with the request; see
+    /// [`Ctx::user`].
+    pub fn user(&self) -> &rda_model::user::User {
+        self.ctx.user()
+    }
+
+    /// The server membership of the user typing, for example to suggest
+    /// only what their roles allow; see [`Ctx::member`].
+    ///
+    /// # Errors
+    ///
+    /// As for [`Ctx::member`]: a user error in a DM.
+    pub fn member(&self) -> Result<&super::resolved::Member> {
+        self.ctx.member()
+    }
+
+    /// The language the user has Discord set to, to suggest translated
+    /// names; see [`Ctx::locale`].
+    pub fn locale(&self) -> Option<&rda_model::user::Locale> {
+        self.ctx.locale()
+    }
+
+    /// The guild's preferred language; see [`Ctx::guild_locale`].
+    pub fn guild_locale(&self) -> Option<&rda_model::user::Locale> {
+        self.ctx.guild_locale()
+    }
+
     /// The guild the command is used in.
     ///
     /// # Errors

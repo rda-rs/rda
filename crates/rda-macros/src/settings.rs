@@ -101,6 +101,11 @@ fn permissions(expr: &Expr, private: &TokenStream) -> syn::Result<TokenStream> {
             }
             Ok(quote!(#private::Permissions::#path))
         }
+        // `admins_only` is an empty set, so other flags would replace it.
+        Expr::Binary(_) if mentions_admins_only(expr) => Err(syn::Error::new_spanned(
+            expr,
+            "`admins_only` stands alone; it cannot be combined with permission flags",
+        )),
         Expr::Binary(binary) if matches!(binary.op, syn::BinOp::BitOr(_)) => {
             let (left, right) = (
                 permissions(&binary.left, private)?,

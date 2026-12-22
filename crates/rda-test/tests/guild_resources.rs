@@ -108,6 +108,82 @@ async fn a_role_is_created_with_its_settings_and_reason() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn roles_take_gradients_and_icons() {
+    let discord = MockDiscord::new();
+    let answer = MockResponse::json(200, role_json("Boosters"));
+    discord.respond_always(Method::Patch, ROLE, answer);
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let role = RoleId::new(5).unwrap();
+
+    let edit = || guild.edit_role(&http, role);
+    edit().gradient(1, 2).await.unwrap();
+    edit().holographic().await.unwrap();
+    edit().icon(*b"\x89PNG\r\n\x1a\n").await.unwrap();
+    edit().clear_icon().await.unwrap();
+    assert!(edit().icon(*b"text").await.unwrap_err().is_user());
+
+    let edits = discord.calls_to(Method::Patch, ROLE);
+    assert_eq!(
+        body(&edits[0])["colors"],
+        json!({"primary_color": 1, "secondary_color": 2, "tertiary_color": null})
+    );
+    assert_eq!(body(&edits[1])["colors"]["tertiary_color"], 16_761_760);
+    let icon = body(&edits[2])["icon"].as_str().unwrap().to_owned();
+    assert!(icon.starts_with("data:image/png;base64,"), "{icon}");
+    assert_eq!(body(&edits[3]), json!({"icon": null}));
+    assert_eq!(edits.len(), 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn roles_are_removed_and_channel_settings_changed() {
+    const MEMBER_ROLE: &str = "/guilds/{guild_id}/members/{user_id}/roles/{role_id}";
+    const CHANNEL: &str = "/channels/{channel_id}";
+    const REACTION: &str =
+        "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}";
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Delete, MEMBER_ROLE, MockResponse::no_content());
+    discord.respond_always(Method::Delete, REACTION, MockResponse::no_content());
+    discord.respond_always(Method::Patch, CHANNEL, MockResponse::json(403, "{}"));
+    let http = client(&discord);
+    let user = rda_model::id::UserId::new(7).unwrap();
+    let roles = [5, 6, 5].map(|id| RoleId::new(id).unwrap());
+
+    GuildId::new(9)
+        .unwrap()
+        .remove_roles(&http, user, roles)
+        .await
+        .unwrap();
+    assert_eq!(discord.calls_to(Method::Delete, MEMBER_ROLE).len(), 2);
+
+    let channel = rda_model::id::ChannelId::new(3).unwrap();
+    // Only the requests matter here.
+    let half = std::time::Duration::from_millis(500);
+    let _ = channel
+        .edit(&http)
+        .bitrate(96_000)
+        .user_limit(5)
+        .slowmode(half)
+        .thread_slowmode(half)
+        .await;
+    let _ = channel.unlock(&http).await;
+    let edits = discord.calls_to(Method::Patch, CHANNEL);
+    assert_eq!(
+        body(&edits[0]),
+        json!({"bitrate": 96_000, "user_limit": 5, "rate_limit_per_user": 1,
+            "default_thread_rate_limit_per_user": 1})
+    );
+    assert_eq!(body(&edits[1]), json!({"locked": false}));
+
+    let message = rda::ext::MessageRef::new(channel, rda_model::id::MessageId::new(4).unwrap());
+    rda::ext::MessageExt::remove_reaction(&message, &http, "⭐", user)
+        .await
+        .unwrap();
+    let removed = &discord.calls_to(Method::Delete, REACTION)[0];
+    assert!(removed.path_and_query.ends_with("/7"), "{removed:?}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_role_is_edited_and_deleted_with_a_reason() {
     let discord = MockDiscord::new();
     discord.respond_always(
@@ -140,7 +216,7 @@ async fn a_role_is_edited_and_deleted_with_a_reason() {
     assert_eq!(edits[0].path_and_query, "/api/v10/guilds/9/roles/5");
     assert_eq!(
         body(&edits[0]),
-        json!({"name": "Moderator", "colors": {"primary_color": 0x12_3456}, "unicode_emoji": null})
+        json!({"name": "Moderator", "colors": {"primary_color": 0x12_3456, "secondary_color": null, "tertiary_color": null}, "unicode_emoji": null})
     );
     assert_eq!(edits[0].headers["x-audit-log-reason"], "Promotion");
     let deletes = discord.calls_to(Method::Delete, ROLE);

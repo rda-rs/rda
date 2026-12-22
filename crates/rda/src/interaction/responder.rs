@@ -576,7 +576,7 @@ impl Responder {
             .outgoing(OutgoingKind::InteractionResponse, self.with_default(reply))
             .await?;
         reply
-            .validate_for(self.http())
+            .validate_new_for(self.http())
             .map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let wanted = reply.is_ephemeral();
@@ -648,7 +648,7 @@ impl Responder {
             .outgoing(OutgoingKind::InteractionResponse, self.with_default(reply))
             .await?;
         reply
-            .validate_for(self.http())
+            .validate_new_for(self.http())
             .map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let wanted = reply.is_ephemeral();

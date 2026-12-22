@@ -143,6 +143,59 @@ All crates in the workspace share one version and one changelog.
   other generation's copy
 - `TaskTracker::child` (rda-rt, wasm): a tracker for a part of the tasks,
   stopped without the rest
+- Application identity profiles: `Api::update_application_identity_profile`
+  and `get_application_identity_profile` store and read the game data Discord
+  shows on a user's profile; `list_user_application_identities`,
+  `list_application_identities_by_external_id` and
+  `delete_application_identity` manage the identities.
+- `OAuthHttp::get_my_guild_member` (the user's roles in a server, with the
+  `guilds.members.read` scope) and
+  `get_current_user_application_entitlements`.
+- `Request::optional`, also on the request builders: `None` when Discord
+  answers without a body, as `add_guild_member` does for someone who is in
+  the server already.
+- Request builders with query parameters, such as `ExecuteWebhook`, have
+  `files`, `reject_on_ratelimit`, `header`, `query` and `send_with_stats`, as
+  plain requests do.
+- Typed setters for request fields that take raw JSON:
+  `CreateGuildInviteRequest::with_role_ids` and `with_target_user_ids`,
+  `PruneGuildRequest::with_include_roles` and
+  `ApplicationUpdateFormPartial::with_description`.
+- `nsfw` on the raw requests that create and edit commands, `flags` on
+  `CreateGuildChannelRequest`, `metadata` on `SdkMessageRequest`,
+  `dm_spam_detected_at` and `raid_detected_at` on `GuildIncidentsData`, and
+  `clear_secondary_color` and `clear_tertiary_color` on `RoleColors`.
+- Values Discord documents but its schema leaves out: five guild features,
+  `MessageType::PurchaseNotification` and two connected account providers.
+- `#[derive(Modal)]` fields can be more than text: `bool` (a checkbox),
+  string enums with `#[derive(Choice)]` (radio buttons), `UserId`, `RoleId`,
+  `ChannelId` and lists of them (select menus), `Attachment` and
+  `Vec<Attachment>` (file uploads) and `Color`. The new `ModalField` trait
+  names what a field shows and reads; an `Option` makes any of them optional.
+- More for channels, roles and members: `EditChannel` sets the bitrate, user
+  limit, video quality, voice region and all forum settings; role builders
+  take `icon`, `gradient` and `holographic`; `GuildIdExt::remove_roles`,
+  `ChannelIdExt::unlock`, `MessageExt::remove_reaction` (somebody else's
+  reaction) and `MessageExt::link`.
+- Component builders have `id`, the number Discord sends back with a
+  message's components. `Container::component` and `text`, `Section::text`
+  and `MediaGallery::item` add children one by one, so a container can mix
+  component types; `Reply::components` and `Reply::attach_files` add several
+  at once.
+- `ValidationError::kind` with `ValidationKind`, so code can tell a value
+  that is too long from a duplicate.
+- `Error::http_error` returns the REST error behind an error however it was
+  wrapped. `Error::into_user` and `ResultExt::user_context` turn an error
+  into a message for the user and keep the original for the log, which
+  `or_user` drops.
+- `AutocompleteCtx::user`, `member`, `locale` and `guild_locale`.
+- Errors about the arguments of prefix commands (missing, wrong form, out of
+  bounds, repeated flags, a missing subcommand) are translatable `rda-` texts
+  and built in for German.
+- A warning at start-up when a `MessageCreate` handler is registered without
+  the `MESSAGE_CONTENT` intent, which leaves the text of most messages empty.
+- Guide: *Call a web API* (websites, links from users, `Fetcher`) and
+  *Outages*.
 
 ### Changed
 
@@ -157,6 +210,26 @@ All crates in the workspace share one version and one changelog.
   visibility, pages fetched, partly read interactions, and open waits and
   Views. The documentation of `rda::metrics` says which names are still
   reserved.
+- Every endpoint method of `Api` says what it does, which permission it needs
+  and what it returns; the query setters name the range Discord accepts, and
+  request types the methods that take them.
+- The three old pin endpoints, `delete_message_days` of a ban and `color` of
+  a role request are marked `#[deprecated]`, as Discord documents them; the
+  note names what to use instead.
+- Replies are checked for more of Discord's limits before they are sent:
+  empty messages, text displays, containers, embed fields and option labels,
+  attachment descriptions over 1024 characters, more than 100 listed
+  mentions, duplicate option values and more preselected options than
+  allowed. A single file may be as large as the whole request allows; the
+  lower limit of 20 MiB per file is gone.
+- The command and modal macros refuse at compile time what used to fail or be
+  ignored at run time: a key given twice, an empty description, `min_length`
+  above `max_length`, two choices with the same name, and `admins_only`
+  combined with other permissions.
+- `rda dev` restarts the bot when a Fluent file changes, also when the binary
+  stays the same. `rda invite --from <FILE>` implies `--from-commands`.
+- `rda new` writes container, Kubernetes and Worker names in lowercase with
+  `-`, as those need, and pins the version of `worker-build`.
 
 ### Fixed
 
@@ -282,6 +355,27 @@ All crates in the workspace share one version and one changelog.
   process would
 - `#[command]`: clippy no longer reports a command with many options for its
   number of parameters
+- `Api::execute_webhook` waits for the message by default. Without `wait`, it
+  sent the message and then failed to read the empty answer.
+- Errors of `ctx.reply`, `followup` and `update` have the retry class and
+  culprit of the REST error behind them; a 503 was reported as a mistake of
+  the developer that must not be retried.
+- `split_message` never returns an empty message or an empty code block.
+  `strip_markdown` keeps markers that are never closed, such as the `||` in
+  `a || b`.
+- Durations with a fraction of a second are rounded up, not down, in bans,
+  invites, slowmode, lobbies and AutoMod: 500 ms no longer means 0.
+- The `rda` tool reads `.env` files with a byte order mark, a comment after a
+  quoted value, and `NAME= # comment` as empty.
+- `rda jobs` keeps job payloads in a folder only you can read, and errors
+  about `--newer-than` name that option.
+- `TestBot` fails with a message for a payload that is not an interaction
+  instead of waiting forever.
+- The gateway proxy's `/readyz` stays ready when a shard that a reshard
+  replaced disconnects last.
+- The guide: which intents a message handler needs, what prefix commands can
+  do, when privileged intents need Discord's approval (10,000 users, not 100
+  servers), `Store::in_memory()`, and other outdated statements and examples.
 
 ## [0.1.0] - 2026-12-21
 

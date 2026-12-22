@@ -14,6 +14,7 @@ use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::RoleAction;
 
 use super::Gate;
+use super::image::{NO_LIMIT, data_uri};
 use crate::error::{Error, Result};
 
 // discord: discord-api-spec openapi.json, `CreateRoleRequest` and
@@ -31,11 +32,21 @@ fn check_name(name: &str) -> Result {
     Ok(())
 }
 
+/// The colors of a role with one color: the others are cleared, or an edit
+/// of a gradient role would keep them.
+fn solid(color: Color) -> RoleColors {
+    RoleColors::new()
+        .primary_color(color.into())
+        .clear_secondary_color()
+        .clear_tertiary_color()
+}
+
 /// The settings shared by [`CreateRole`] and [`EditRole`].
 #[derive(Clone, Debug, Default)]
 struct Settings {
     permissions: Option<Permissions>,
-    color: Option<Color>,
+    colors: Option<RoleColors>,
+    icon: Option<Vec<u8>>,
     hoist: Option<bool>,
     mentionable: Option<bool>,
     unicode_emoji: Option<String>,
@@ -78,7 +89,45 @@ impl CreateRole {
     /// The role's color, shown on its members' names. Without it the role
     /// has no color.
     pub fn color(mut self, color: impl Into<Color>) -> Self {
-        self.settings.color = Some(color.into());
+        self.settings.colors = Some(RoleColors::new().primary_color(color.into().into()));
+        self
+    }
+
+    /// Colors the role's names with a gradient from `from` to `to`. Needs
+    /// the guild's `ENHANCED_ROLE_COLORS` feature. Replaces an earlier
+    /// [`color`](Self::color).
+    // discord: developers/topics/permissions.mdx, "Role Colors Object".
+    pub fn gradient(mut self, from: impl Into<Color>, to: impl Into<Color>) -> Self {
+        self.settings.colors = Some(
+            RoleColors::new()
+                .primary_color(from.into().into())
+                .secondary_color(to.into().into())
+                .clear_tertiary_color(),
+        );
+        self
+    }
+
+    /// Gives the role's names Discord's holographic style, whose three
+    /// colors are fixed. Needs the guild's `ENHANCED_ROLE_COLORS` feature.
+    /// Replaces an earlier [`color`](Self::color).
+    // discord: same section: these are the only values taken together with
+    // a `tertiary_color`.
+    pub fn holographic(mut self) -> Self {
+        self.settings.colors = Some(
+            RoleColors::new()
+                .primary_color(11_127_295)
+                .secondary_color(16_759_788)
+                .tertiary_color(16_761_760),
+        );
+        self
+    }
+
+    /// An image shown next to the role's members: a PNG, JPEG or WebP
+    /// file. Needs the guild's `ROLE_ICONS` feature (boost level
+    /// 2). A role shows an icon or a
+    /// [standard emoji](Self::unicode_emoji), not both.
+    pub fn icon(mut self, image: impl Into<Vec<u8>>) -> Self {
+        self.settings.icon = Some(image.into());
         self
     }
 
@@ -138,7 +187,8 @@ impl IntoFuture for CreateRole {
             check_name(&self.name)?;
             let Settings {
                 permissions,
-                color,
+                colors,
+                icon,
                 hoist,
                 mentionable,
                 unicode_emoji,
@@ -153,8 +203,11 @@ impl IntoFuture for CreateRole {
             if let Some(permissions) = permissions {
                 body = body.permissions(permissions);
             }
-            if let Some(color) = color {
-                body = body.colors(RoleColors::new().primary_color(color.into()));
+            if let Some(colors) = colors {
+                body = body.colors(colors);
+            }
+            if let Some(icon) = icon {
+                body = body.icon(data_uri(&icon, NO_LIMIT, "role icon")?);
             }
             if let Some(hoist) = hoist {
                 body = body.hoist(hoist);
@@ -186,6 +239,7 @@ pub struct EditRole {
     name: Option<String>,
     settings: Settings,
     clear_unicode_emoji: bool,
+    clear_icon: bool,
     reason: Option<String>,
 }
 
@@ -199,6 +253,7 @@ impl EditRole {
             name: None,
             settings: Settings::default(),
             clear_unicode_emoji: false,
+            clear_icon: false,
             reason: None,
         }
     }
@@ -218,7 +273,54 @@ impl EditRole {
 
     /// The role's color; [`Color::BLACK`] (0) removes it.
     pub fn color(mut self, color: impl Into<Color>) -> Self {
-        self.settings.color = Some(color.into());
+        self.settings.colors = Some(solid(color.into()));
+        self
+    }
+
+    /// Colors the role's names with a gradient from `from` to `to`. Needs
+    /// the guild's `ENHANCED_ROLE_COLORS` feature. Replaces an earlier
+    /// [`color`](Self::color).
+    // discord: developers/topics/permissions.mdx, "Role Colors Object".
+    pub fn gradient(mut self, from: impl Into<Color>, to: impl Into<Color>) -> Self {
+        self.settings.colors = Some(
+            RoleColors::new()
+                .primary_color(from.into().into())
+                .secondary_color(to.into().into())
+                .clear_tertiary_color(),
+        );
+        self
+    }
+
+    /// Gives the role's names Discord's holographic style, whose three
+    /// colors are fixed. Needs the guild's `ENHANCED_ROLE_COLORS` feature.
+    /// Replaces an earlier [`color`](Self::color).
+    // discord: same section: these are the only values taken together with
+    // a `tertiary_color`.
+    pub fn holographic(mut self) -> Self {
+        self.settings.colors = Some(
+            RoleColors::new()
+                .primary_color(11_127_295)
+                .secondary_color(16_759_788)
+                .tertiary_color(16_761_760),
+        );
+        self
+    }
+
+    /// An image shown next to the role's members: a PNG, JPEG or WebP
+    /// file. Needs the guild's `ROLE_ICONS` feature (boost level
+    /// 2). A role shows an icon or a
+    /// [standard emoji](Self::unicode_emoji), not both.
+    pub fn icon(mut self, image: impl Into<Vec<u8>>) -> Self {
+        self.settings.icon = Some(image.into());
+        self.clear_icon = false;
+        self
+    }
+
+    /// Removes the role's icon image. Overrides an earlier
+    /// [`icon`](Self::icon).
+    pub fn clear_icon(mut self) -> Self {
+        self.settings.icon = None;
+        self.clear_icon = true;
         self
     }
 
@@ -268,6 +370,7 @@ impl fmt::Debug for EditRole {
             .field("name", &self.name)
             .field("settings", &self.settings)
             .field("clear_unicode_emoji", &self.clear_unicode_emoji)
+            .field("clear_icon", &self.clear_icon)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -295,7 +398,8 @@ impl IntoFuture for EditRole {
             }
             let Settings {
                 permissions,
-                color,
+                colors,
+                icon,
                 hoist,
                 mentionable,
                 unicode_emoji,
@@ -309,8 +413,11 @@ impl IntoFuture for EditRole {
                 self.gate.guild(self.guild, permissions)?;
                 body = body.permissions(permissions);
             }
-            if let Some(color) = color {
-                body = body.colors(RoleColors::new().primary_color(color.into()));
+            if let Some(colors) = colors {
+                body = body.colors(colors);
+            }
+            if let Some(icon) = icon {
+                body = body.icon(data_uri(&icon, NO_LIMIT, "role icon")?);
             }
             if let Some(hoist) = hoist {
                 body = body.hoist(hoist);
@@ -320,7 +427,11 @@ impl IntoFuture for EditRole {
             }
             if let Some(emoji) = unicode_emoji {
                 body = body.unicode_emoji(emoji);
-            } else if self.clear_unicode_emoji {
+            }
+            if self.clear_icon {
+                body = body.clear_icon();
+            }
+            if self.clear_unicode_emoji {
                 body = body.clear_unicode_emoji();
             }
             let mut request = self

@@ -169,9 +169,8 @@ rda_base::__error_codes! {
             sku: rda_model::id::SkuId,
         } => "missing-sku",
         /// Something only an interaction can do was asked of a prefix command
-        /// (a message): opening a modal, a View, waiting for a component, an
-        /// ephemeral answer under
-        /// [`EphemeralFallback::Error`],
+        /// (a message): opening a modal or an Activity, an ephemeral answer
+        /// under [`EphemeralFallback::Error`], a confirmation shown in place
         /// or a check that needs interaction data (`requires_sku`, `nsfw`). A
         /// user error asking to use the slash command instead.
         ///
@@ -635,7 +634,7 @@ impl Error {
     /// assert_eq!(Error::internal("broken").culprit(), Culprit::Developer);
     /// ```
     pub fn retry_class(&self) -> RetryClass {
-        if let Some(error) = self.downcast_ref::<HttpError>() {
+        if let Some(error) = self.http_error() {
             return error.retry_class();
         }
         if let Some(error) = self.downcast_ref::<rda_store::StoreError>() {
@@ -675,7 +674,11 @@ impl Error {
     /// [`Developer`](Culprit::Developer) for the rest (internal errors,
     /// handler timeouts, a modal opened too late, an invalid message).
     pub fn culprit(&self) -> Culprit {
-        if let Some(error) = self.downcast_ref::<HttpError>() {
+        // A user error stays the user's, whatever request it came from.
+        if self.inner.kind == ErrorKind::User {
+            return Culprit::User;
+        }
+        if let Some(error) = self.http_error() {
             return error.culprit();
         }
         if let Some(error) = self.downcast_ref::<rda_store::StoreError>() {
@@ -796,8 +799,22 @@ impl Error {
     }
 
     /// The REST error this error came from, directly or through a failed
-    /// interaction response.
-    fn http_error(&self) -> Option<&HttpError> {
+    /// interaction response; `None` for every other error.
+    ///
+    /// Use it to read more than [`discord_code`](Self::discord_code) and
+    /// [`is_not_found`](Self::is_not_found) tell, such as the HTTP status or
+    /// the fields Discord refused. Unlike
+    /// [`downcast_ref`](Self::downcast_ref), it also finds the REST error
+    /// inside a `ResponseError`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::Error;
+    ///
+    /// assert!(Error::user("Pick a song first.").http_error().is_none());
+    /// ```
+    pub fn http_error(&self) -> Option<&HttpError> {
         let source = self.inner.source.as_deref()?;
         if let Some(error) = source.downcast_ref::<HttpError>() {
             return Some(error);
@@ -809,6 +826,34 @@ impl Error {
             return Some(error);
         }
         None
+    }
+
+    /// Turns the error into a user error that shows `message`, keeping what
+    /// went wrong for the log: the source stays reachable (see
+    /// [`downcast_ref`](Self::downcast_ref)), and an earlier message becomes
+    /// [context](Self::context).
+    ///
+    /// Unlike [`or_user`](OrUser::or_user), which drops the error it
+    /// replaces. [`ResultExt::user_context`] does the same on a `Result`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::Error;
+    ///
+    /// let error = Error::from("x".parse::<u8>().unwrap_err()).into_user("That is not a number.");
+    /// assert!(error.is_user());
+    /// assert_eq!(error.user_message(), Some("That is not a number."));
+    /// assert!(error.downcast_ref::<std::num::ParseIntError>().is_some());
+    /// ```
+    #[must_use]
+    pub fn into_user(mut self, message: impl Into<String>) -> Self {
+        self.inner.kind = ErrorKind::User;
+        self.inner.text = None;
+        if let Some(earlier) = self.inner.message.replace(message.into()) {
+            self.inner.context.push(earlier);
+        }
+        self
     }
 
     /// Adds `context` (what was being done) to the error, for the log.
@@ -1073,7 +1118,8 @@ impl fmt::Debug for Error {
 
 /// Turns a missing value into a user error.
 pub trait OrUser<T> {
-    /// The value, or a user error with `message`.
+    /// The value, or a user error with `message`. The error of a `Result`
+    /// is dropped; keep it for the log with [`ResultExt::user_context`].
     ///
     /// # Errors
     ///
@@ -1101,11 +1147,39 @@ pub trait ResultExt<T> {
     ///
     /// The converted error, with `context`, when there was one.
     fn context(self, context: impl Into<String>) -> Result<T>;
+
+    /// Converts the error into a user error that shows `message` and keeps
+    /// the error as its source, for the log; see [`Error::into_user`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::error::ResultExt;
+    ///
+    /// let error = "x".parse::<u8>().user_context("That is not a number.").unwrap_err();
+    /// assert_eq!(error.user_message(), Some("That is not a number."));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The user error, when there was an error.
+    fn user_context(self, message: impl Into<String>) -> Result<T>
+    where
+        Self: Sized,
+    {
+        let message = message.into();
+        self.context(message.clone())
+            .map_err(|error| error.into_user(message))
+    }
 }
 
 impl<T, E: Into<Error>> ResultExt<T> for core::result::Result<T, E> {
     fn context(self, context: impl Into<String>) -> Result<T> {
         self.map_err(|error| error.into().context(context))
+    }
+
+    fn user_context(self, message: impl Into<String>) -> Result<T> {
+        self.map_err(|error| error.into().into_user(message))
     }
 }
 

@@ -153,6 +153,12 @@ async fn sharding_required_starts_a_new_generation_without_losing_or_repeating_e
         .dispatch("MESSAGE_DELETE", &deleted(3))
         .await
         .unwrap();
+    // The new generation's copy of event 7 comes late, after the cut-over.
+    old[0]
+        .dispatch("MESSAGE_DELETE", &deleted(7))
+        .await
+        .unwrap();
+    wait_for(&seen, 4).await;
     // Event 5 reaches both generations around the cut-over.
     old[0]
         .dispatch("MESSAGE_DELETE", &deleted(5))
@@ -175,21 +181,23 @@ async fn sharding_required_starts_a_new_generation_without_losing_or_repeating_e
         .await
         .unwrap();
     // A late copy from the new generation of what the old one delivered.
+    // Each generation delivers an event once; a second copy from the same
+    // one would be another event.
     new[0]
-        .dispatch("MESSAGE_DELETE", &deleted(3))
+        .dispatch("MESSAGE_DELETE", &deleted(7))
         .await
         .unwrap();
     new[2]
         .dispatch("MESSAGE_DELETE", &deleted(6))
         .await
         .unwrap();
-    wait_for(&seen, 6).await;
+    wait_for(&seen, 7).await;
     // Room for any repeat to show up.
     tokio::time::sleep(Duration::from_millis(500)).await;
 
     let mut ids = seen.lock().unwrap().clone();
     ids.sort_unstable();
-    assert_eq!(ids, [1, 2, 3, 4, 5, 6], "each event exactly once");
+    assert_eq!(ids, [1, 2, 3, 4, 5, 6, 7], "each event exactly once");
     assert_eq!(
         discord.calls_to(Method::Get, "/gateway/bot").len(),
         2,

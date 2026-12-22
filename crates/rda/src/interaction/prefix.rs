@@ -833,7 +833,7 @@ impl MessageSource {
         let mut reply =
             crate::ext::run_outgoing(self.outgoing.as_ref(), OutgoingKind::ChannelMessage, reply)
                 .await?;
-        reply.validate_for(&self.http)?;
+        reply.validate_new_for(&self.http)?;
         let files = reply.take_files();
         // discord: developers/resources/message.mdx, "Message Reference
         // Structure": `fail_if_not_exists: false` still sends the message

@@ -1659,6 +1659,9 @@ impl ClientBuilder {
                 .as_ref()
                 .and_then(|config| config.current().dev_guild())
         });
+        let wants_messages = self
+            .events
+            .handles(rda_model::gateway::EventKind::MessageCreate);
         #[cfg(feature = "cache")]
         let cache_intents = cache_intents(
             self.cache.as_ref(),
@@ -1696,6 +1699,9 @@ impl ClientBuilder {
             &router,
         )?;
         let intents = self.intents | self.listened | self.events.intents() | cache_intents;
+        if let Some(warning) = hidden_text_warning(wants_messages, intents) {
+            tracing::warn!("{warning}");
+        }
         let mut intent_sources = intent_sources::IntentSources::default();
         intent_sources.add(self.intents, "`intents(..)`");
         intent_sources.extend(&self.listened_by);
@@ -1931,6 +1937,23 @@ fn privileged_cache_gap(intent: Intents) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// A warning for a bot with a `MessageCreate` handler that gets the
+/// messages of servers without their text: a common reason why "nothing
+/// happens". A bot that reads only direct messages, for which Discord always
+/// sends the text, gets none.
+// discord: developers/events/gateway.mdx, "Message Content Intent".
+fn hidden_text_warning(wants_messages: bool, intents: Intents) -> Option<&'static str> {
+    (wants_messages
+        && intents.contains(Intents::GUILD_MESSAGES)
+        && !intents.contains(Intents::MESSAGE_CONTENT))
+    .then_some(
+        "a `MessageCreate` handler is registered, but the MESSAGE_CONTENT intent is off: \
+         `content`, embeds, attachments and components are empty for messages in servers that \
+         do not mention the bot; if you read them, add \
+         `.intents(Intents::MESSAGE_CONTENT)` and turn the intent on in the Developer Portal",
+    )
 }
 
 /// Routes messages to the prefix commands of `router`, if it has any: a
@@ -4953,6 +4976,15 @@ mod tests {
         assert!(text.contains("`ping` is registered 2 times"), "{text}");
         assert!(text.contains("`Bad Name`"), "{text}");
         assert!(text.contains("`vote:` and `vote:yes:` overlap"), "{text}");
+    }
+
+    #[test]
+    fn a_message_handler_without_message_text_is_warned_about() {
+        let guilds = Intents::GUILD_MESSAGES;
+        assert!(super::hidden_text_warning(true, guilds).is_some());
+        assert!(super::hidden_text_warning(false, guilds).is_none());
+        assert!(super::hidden_text_warning(true, guilds | Intents::MESSAGE_CONTENT).is_none());
+        assert!(super::hidden_text_warning(true, Intents::DIRECT_MESSAGES).is_none());
     }
 
     #[test]

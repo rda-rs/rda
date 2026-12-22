@@ -444,8 +444,13 @@ impl TestBot {
 
     async fn run(&self, payload: Value) -> TestOutcome {
         let before = self.discord.calls().len();
+        let malformed = self.worker.stats().malformed;
         self.accept(&payload);
-        // The worker drops malformed interactions without running anything.
+        // Nothing would run, and the wait below would never end.
+        assert!(
+            self.worker.stats().malformed == malformed,
+            "this is not an interaction Discord sends, so no handler ran: {payload}"
+        );
         let mut done = self.done.lock().await;
         let _ = done.recv().await;
         let calls = self.discord.calls().split_off(before);

@@ -16,8 +16,11 @@ use rda_model::permissions::preflight::ChannelAction;
 use rda_model::raw::RawValue;
 use rda_model::utils::args::InviteCode;
 
-use super::{AsHttp, Gate};
+use super::{AsHttp, Gate, whole_seconds};
 use crate::error::{Error, Result};
+
+/// The longest an invite may last.
+const MAX_AGE: Duration = Duration::from_secs(604_800);
 
 // discord: developers/resources/channel.mdx, "Create Channel Invite":
 // `max_uses` is 0 (unlimited) to 100.
@@ -63,7 +66,7 @@ impl CreateInvite {
 
     /// How long the invite works, in whole seconds; [`Duration::ZERO`]
     /// for an invite that never expires. Discord's default is 24 hours,
-    /// and its documentation gives 7 days as the longest.
+    /// and 7 days the longest; a longer time fails before sending.
     pub fn max_age(mut self, max_age: Duration) -> Self {
         self.max_age = Some(max_age);
         self
@@ -173,7 +176,14 @@ impl IntoFuture for CreateInvite {
             // The route needs a JSON body, `{}` when nothing is set.
             let mut body = CreateGuildInviteRequest::new();
             if let Some(max_age) = self.max_age {
-                body = body.max_age(i64::try_from(max_age.as_secs()).unwrap_or(i64::MAX));
+                // discord: developers/resources/channel.mdx, "Create Channel
+                // Invite": between 0 and 604800 (7 days).
+                if max_age > MAX_AGE {
+                    return Err(Error::user(
+                        "An invite lasts at most 7 days; use 0 for one that never expires.",
+                    ));
+                }
+                body = body.max_age(whole_seconds(max_age));
             }
             if let Some(max_uses) = self.max_uses {
                 body = body.max_uses(max_uses.into());

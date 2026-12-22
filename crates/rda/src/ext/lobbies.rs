@@ -15,7 +15,7 @@ use rda_model::id::{LobbyId, UserId};
 use rda_model::lobby::{Lobby, LobbyMember};
 use rda_model::str::Str;
 
-use super::AsHttp;
+use super::{AsHttp, whole_seconds};
 use crate::error::{Error, Result};
 
 // discord: developers/resources/lobby.mdx, "Create Lobby" and "Bulk Update
@@ -160,9 +160,7 @@ impl IntoFuture for SaveLobby {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             self.check()?;
-            let idle = self
-                .idle_timeout
-                .map(|timeout| i64::try_from(timeout.as_secs()).unwrap_or(i64::MAX));
+            let idle = self.idle_timeout.map(whole_seconds);
             macro_rules! fill {
                 ($body:expr) => {{
                     let mut body = $body;

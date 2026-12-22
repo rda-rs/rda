@@ -1,20 +1,23 @@
 //! `#[derive(Modal)]`: a struct with named fields becomes a typed modal
-//! form. Each field is a text input inside a label; the field name is the
-//! input's custom ID.
+//! form. Each field is an input inside a label; the field name is the
+//! input's custom ID. Texts are handled here, every other type by its
+//! `ModalField` impl.
 
 use proc_macro2::{Span, TokenStream};
-use quote::quote;
+use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Expr, Fields, LitStr, Path, Type};
 
-use crate::command::Errors;
+use crate::command::{Errors, Seen};
 use crate::limits::{
     LABEL, LABEL_DESCRIPTION, MODAL_COMPONENTS, MODAL_TITLE, TEXT_INPUT_PLACEHOLDER,
 };
 
-/// One text input field.
+/// One field of the form.
 struct Input {
     ident: syn::Ident,
+    /// The type, for a field that is not a text.
+    other: Option<Type>,
     optional: bool,
     label: Option<LitStr>,
     description: Option<LitStr>,
@@ -41,6 +44,18 @@ fn text_kind(ty: &Type) -> Option<bool> {
         syn::GenericArgument::Type(inner) => (!text_kind(inner)?).then_some(true),
         _ => None,
     }
+}
+
+/// The value of an integer literal; `None` for any other expression.
+fn literal(expr: &Expr) -> Option<u64> {
+    let Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Int(value),
+        ..
+    }) = expr
+    else {
+        return None;
+    };
+    value.base10_parse().ok()
 }
 
 fn check_length(text: &LitStr, max: usize, what: &str, errors: &mut Errors) {
@@ -111,16 +126,11 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
         let Some(field_ident) = field.ident.clone() else {
             continue;
         };
-        let Some(optional) = text_kind(&field.ty) else {
-            errors.at(
-                field.ty.span(),
-                "modal fields are `String` (required) or `Option<String>` (optional) for now",
-            );
-            continue;
-        };
+        let text = text_kind(&field.ty);
         let mut item = Input {
             ident: field_ident,
-            optional,
+            other: text.is_none().then(|| field.ty.clone()),
+            optional: text.unwrap_or_default(),
             label: None,
             description: None,
             placeholder: None,
@@ -128,6 +138,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             min_length: None,
             max_length: None,
         };
+        let mut seen = Seen::default();
         for attr in field
             .attrs
             .iter()
@@ -139,6 +150,13 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                     .get_ident()
                     .map(ToString::to_string)
                     .unwrap_or_default();
+                seen.check(&meta)?;
+                let for_text = ["placeholder", "paragraph", "min_length", "max_length"];
+                if item.other.is_some() && for_text.contains(&key.as_str()) {
+                    return Err(meta.error(format!(
+                        "`{key}` is for text fields (`String` or `Option<String>`)"
+                    )));
+                }
                 match key.as_str() {
                     "label" => item.label = Some(meta.value()?.parse()?),
                     "description" => item.description = Some(meta.value()?.parse()?),
@@ -182,6 +200,15 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                 &mut errors,
             );
         }
+        if let (Some(min), Some(max)) = (&item.min_length, &item.max_length)
+            && let (Some(low), Some(high)) = (literal(min), literal(max))
+            && low > high
+        {
+            errors.at(
+                min.span(),
+                format!("`min_length` ({low}) is more than `max_length` ({high})"),
+            );
+        }
         inputs.push(item);
     }
     if let Some(error) = errors.0 {
@@ -192,6 +219,22 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
     // `prefill`: whether the input starts with the field's value in `self`.
     let field_tokens = |item: &Input, prefill: bool| {
         let id = item.ident.to_string();
+        let label = &item.label;
+        let description = item
+            .description
+            .as_ref()
+            .map(|description| quote!(.description(#description)));
+        if let Some(ty) = &item.other {
+            let name = &item.ident;
+            let current = if prefill {
+                quote!(::core::option::Option::Some(&self.#name))
+            } else {
+                quote!(::core::option::Option::None)
+            };
+            // The type's span, so a type without the trait is underlined.
+            let input = quote_spanned!(ty.span()=> <#ty as #private::ModalField>::input);
+            return quote!(.field(#private::Label::new(#label, #input(#id, #current))#description));
+        }
         let constructor = if item.paragraph {
             quote!(paragraph)
         } else {
@@ -225,19 +268,16 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                 }
             }};
         }
-        let label = &item.label;
-        let mut field = quote!(#private::Label::new(#label, #input));
-        if let Some(description) = &item.description {
-            field = quote!(#field.description(#description));
-        }
-        quote!(.field(#field))
+        quote!(.field(#private::Label::new(#label, #input)#description))
     };
     let fields = inputs.iter().map(|item| field_tokens(item, false));
     let prefilled = inputs.iter().map(|item| field_tokens(item, true));
     let reads = inputs.iter().map(|item| {
         let field = &item.ident;
         let id = field.to_string();
-        if item.optional {
+        if item.other.is_some() {
+            quote!(#field: #private::modal_field(submission, #id)?)
+        } else if item.optional {
             quote!(#field: #private::optional_text(submission, #id))
         } else {
             quote!(#field: #private::required_text(submission, #id)?)
@@ -259,6 +299,34 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             ) -> #private::Result<Self> {
                 ::core::result::Result::Ok(Self { #(#reads),* })
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broken_inputs_are_reported() {
+        let output = expand(quote! {
+            #[modal(title = "Form")]
+            struct Bad {
+                #[input(label = "A", min_length = 5, max_length = 2)]
+                a: String,
+                #[input(label = "B", label = "C")]
+                b: String,
+                #[input(label = "D", paragraph)]
+                d: bool,
+            }
+        })
+        .to_string();
+        for message in [
+            "is more than `max_length`",
+            "`label` is given twice",
+            "`paragraph` is for text fields",
+        ] {
+            assert!(output.contains(message), "{output}");
         }
     }
 }

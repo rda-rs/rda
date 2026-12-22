@@ -34,7 +34,9 @@
 //! ```
 //!
 //! Field types: `String` is a required text input, `Option<String>` an
-//! optional one (`None` when left empty).
+//! optional one (`None` when left empty). Every type with [`ModalField`]
+//! works too: a checkbox, pickers for users, roles, channels, files and
+//! colors, and the variants of a `#[derive(rda::Choice)]` enum.
 
 #[cfg(feature = "gateway")]
 use std::future::IntoFuture;
@@ -46,9 +48,14 @@ use std::time::Duration;
 #[cfg(feature = "gateway")]
 use rda_base::rt::MaybeSend;
 use rda_http::builders::Reply;
-use rda_http::builders::modal::Modal as Form;
-use rda_model::id::AttachmentId;
+use rda_http::builders::component::{Select, SelectOption};
+use rda_http::builders::modal::{
+    Checkbox, ChoiceOption, ColorPicker, FileUpload, Modal as Form, ModalInput, RadioGroup,
+};
+use rda_model::color::Color;
+use rda_model::id::{AttachmentId, ChannelId, RoleId, UserId};
 use rda_model::interaction::{ModalComponent, ModalSubmitData, Parsed};
+use rda_model::message::Attachment;
 
 use super::IncomingInteraction;
 use super::component::ComponentId;
@@ -77,6 +84,278 @@ pub trait Modal: Sized {
     /// An internal [`Error`] when a required field is missing: the form
     /// sent and the struct no longer match.
     fn read(submission: &IncomingInteraction) -> Result<Self>;
+}
+
+/// A type a `#[derive(rda::Modal)]` field can have, besides `String` and
+/// `Option<String>`: it knows which input to show and how to read it back.
+///
+/// | Type | Input |
+/// |---|---|
+/// | `bool` | a checkbox |
+/// | `UserId`, `RoleId`, `ChannelId` | a menu to pick one |
+/// | `Vec<UserId>`, `Vec<RoleId>`, `Vec<ChannelId>` | a menu to pick up to 25, or none |
+/// | [`Attachment`] | an upload of one file |
+/// | `Vec<Attachment>` | an upload of up to 10 files, or none |
+/// | [`Color`] | a color picker |
+/// | a `#[derive(rda::Choice)]` enum of strings | radio buttons for 2 to 10 variants, else a menu |
+/// | `Option` of any of these | the same input, which may be left empty |
+///
+/// Implement it for your own type to give it an input.
+///
+/// [`Attachment`]: rda_model::message::Attachment
+/// [`Color`]: rda_model::color::Color
+///
+/// # Examples
+///
+/// ```
+/// use rda::model::id::UserId;
+/// use rda::model::message::Attachment;
+///
+/// #[derive(rda::Choice)]
+/// enum Severity {
+///     Low,
+///     High,
+/// }
+///
+/// #[derive(rda::Modal)]
+/// #[modal(title = "Report")]
+/// struct Report {
+///     #[input(label = "Who is it about?")]
+///     user: UserId,
+///     #[input(label = "How bad is it?")]
+///     severity: Severity,
+///     #[input(label = "Screenshots", description = "Up to ten files")]
+///     proof: Vec<Attachment>,
+///     #[input(label = "Stay anonymous")]
+///     anonymous: bool,
+///     #[input(label = "What happened?", paragraph)]
+///     details: Option<String>,
+/// }
+/// # let _ = Report::form;
+/// # use rda::interaction::modal::Modal;
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be a modal field",
+    label = "not a modal field type",
+    note = "modal fields are `String`, `bool`, `UserId`, `RoleId`, `ChannelId`, `Attachment`, \
+            `Color`, a `#[derive(Choice)]` enum of strings, an `Option` of these, or a `Vec` of \
+            IDs or attachments"
+)]
+pub trait ModalField: Sized {
+    /// The input to show, which sends `custom_id`; filled in with
+    /// `current` where there is a value (an upload cannot be filled in).
+    fn input(custom_id: &str, current: Option<&Self>) -> ModalInput;
+
+    /// Reads the input `custom_id` from a submission: `None` when the user
+    /// left it empty or the submission does not have it.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when what was submitted cannot be read.
+    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>>;
+}
+
+impl<T: ModalField> ModalField for Option<T> {
+    fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+        match T::input(custom_id, current.and_then(Option::as_ref)) {
+            ModalInput::TextInput(input) => input.optional().into(),
+            ModalInput::Select(input) => input.optional().into(),
+            ModalInput::FileUpload(input) => input.optional().into(),
+            ModalInput::RadioGroup(input) => input.optional().into(),
+            ModalInput::CheckboxGroup(input) => input.optional().into(),
+            ModalInput::ColorPicker(input) => input.optional().into(),
+            // A checkbox always has an answer.
+            input => input,
+        }
+    }
+
+    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+        T::read(submission, custom_id).map(Some)
+    }
+}
+
+impl ModalField for bool {
+    fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+        Checkbox::new(custom_id.to_owned())
+            .checked_if(current.copied().unwrap_or_default())
+            .into()
+    }
+
+    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+        Ok(match submission.component(custom_id) {
+            Some(ModalComponent::Checkbox { value, .. }) => Some(*value),
+            _ => None,
+        })
+    }
+}
+
+impl ModalField for Color {
+    fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+        let picker = ColorPicker::new(custom_id.to_owned());
+        match current {
+            Some(color) => picker.initial(*color).into(),
+            None => picker.into(),
+        }
+    }
+
+    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+        Ok(match submission.component(custom_id) {
+            Some(ModalComponent::ColorPicker { value, .. }) => *value,
+            _ => None,
+        })
+    }
+}
+
+impl ModalField for Attachment {
+    fn input(custom_id: &str, _current: Option<&Self>) -> ModalInput {
+        FileUpload::new(custom_id.to_owned()).into()
+    }
+
+    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+        Ok(uploaded(submission, custom_id)?.into_iter().next())
+    }
+}
+
+impl ModalField for Vec<Attachment> {
+    fn input(custom_id: &str, _current: Option<&Self>) -> ModalInput {
+        FileUpload::new(custom_id.to_owned())
+            .min(0)
+            .max(10)
+            .optional()
+            .into()
+    }
+
+    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+        uploaded(submission, custom_id).map(Some)
+    }
+}
+
+/// The select menu fields: one ID, or any number of them.
+macro_rules! id_fields {
+    ($($id:ty => $menu:ident),* $(,)?) => {$(
+        impl ModalField for $id {
+            fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+                Select::$menu(custom_id.to_owned())
+                    .default_values(current.copied())
+                    .into()
+            }
+
+            fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+                Ok(Vec::<$id>::read(submission, custom_id)?
+                    .and_then(|picked| picked.into_iter().next()))
+            }
+        }
+
+        impl ModalField for Vec<$id> {
+            fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+                Select::$menu(custom_id.to_owned())
+                    .min(0)
+                    .max(25)
+                    .optional()
+                    .default_values(current.into_iter().flatten().copied())
+                    .into()
+            }
+
+            fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+                let values = submission
+                    .component(custom_id)
+                    .map(ModalComponent::values)
+                    .unwrap_or_default();
+                values
+                    .iter()
+                    .map(|value| {
+                        value.parse().map_err(|_| {
+                            Error::internal(format!(
+                                "`{value}`, submitted for `{custom_id}`, is not an ID"
+                            ))
+                        })
+                    })
+                    .collect::<Result<_>>()
+                    .map(Some)
+            }
+        }
+    )*};
+}
+
+id_fields! {
+    UserId => users,
+    RoleId => roles,
+    ChannelId => channels,
+}
+
+/// The input of a `#[derive(Choice)]` enum: radio buttons where they fit,
+/// else a menu. `options` are the names and values of the variants.
+// discord: developers/components/reference.mdx, "Radio Group Structure": 2
+// to 10 options.
+pub(crate) fn choice_input(
+    custom_id: &str,
+    options: &[(&'static str, &'static str)],
+    current: Option<&str>,
+) -> ModalInput {
+    if (2..=10).contains(&options.len()) {
+        let options = options.iter().map(|(name, value)| {
+            ChoiceOption::new(*name, *value).selected_if(current == Some(*value))
+        });
+        return RadioGroup::new(custom_id.to_owned(), options).into();
+    }
+    let options = options
+        .iter()
+        .map(|(name, value)| SelectOption::new(*name, *value).selected_if(current == Some(*value)));
+    Select::string(custom_id.to_owned()).options(options).into()
+}
+
+/// The value picked in an input made by [`choice_input`].
+pub(crate) fn chosen<'a>(submission: &'a ModalSubmitData, custom_id: &str) -> Option<&'a str> {
+    let input = submission.component(custom_id)?;
+    input
+        .text()
+        .or_else(|| input.values().first().map(String::as_str))
+}
+
+/// Reads a derived form's field.
+///
+/// # Errors
+///
+/// The field's own error, or an internal [`Error`] when a required field is
+/// missing.
+pub(crate) fn field<T: ModalField>(submission: &IncomingInteraction, custom_id: &str) -> Result<T> {
+    let value = match submission.data().as_modal_submit() {
+        Some(data) => T::read(data, custom_id)?,
+        None => None,
+    };
+    value.ok_or_else(|| missing(custom_id))
+}
+
+/// The error for a required field the submission does not have.
+fn missing(custom_id: &str) -> Error {
+    Error::internal(format!(
+        "the modal submission has no field `{custom_id}`; does the form still match?"
+    ))
+}
+
+/// The files uploaded with the input `custom_id`, in the user's order.
+fn uploaded(submission: &ModalSubmitData, custom_id: &str) -> Result<Vec<Attachment>> {
+    let ids = submission
+        .component(custom_id)
+        .map(ModalComponent::values)
+        .unwrap_or_default();
+    ids.iter()
+        .map(|id| {
+            let entry = id
+                .parse::<AttachmentId>()
+                .ok()
+                .and_then(|id| submission.resolved.attachments.get(&id));
+            match entry {
+                Some(Parsed::Value(file)) => Ok(file.clone()),
+                Some(Parsed::Unparsed(_)) => Err(Error::internal(format!(
+                    "the uploaded file {id} of `{custom_id}` could not be read"
+                ))),
+                None => Err(Error::internal(format!(
+                    "the uploaded file {id} of `{custom_id}` is missing from the resolved data"
+                ))),
+            }
+        })
+        .collect()
 }
 
 /// The submitted input with `custom_id`, if the submission has it: in a
@@ -113,11 +392,7 @@ fn submitted_values<'a>(submission: &'a IncomingInteraction, custom_id: &str) ->
 pub(crate) fn required_text(submission: &IncomingInteraction, custom_id: &str) -> Result<String> {
     submitted_text(submission, custom_id)
         .map(str::to_owned)
-        .ok_or_else(|| {
-            Error::internal(format!(
-                "the modal submission has no field `{custom_id}`; does the form still match?"
-            ))
-        })
+        .ok_or_else(|| missing(custom_id))
 }
 
 /// Reads an optional text field: `None` when missing or left empty.
@@ -226,26 +501,8 @@ impl ModalCtx {
     /// An internal [`Error`] when a submitted file is missing from the
     /// interaction's resolved data or cannot be read.
     pub fn files(&self, custom_id: &str) -> Result<Vec<rda_model::message::Attachment>> {
-        let interaction = &self.interaction;
-        let attachments = self.data().map(|data| &data.resolved.attachments);
-        submitted_values(interaction, custom_id)
-            .into_iter()
-            .map(|id| {
-                let entry = id
-                    .parse::<AttachmentId>()
-                    .ok()
-                    .and_then(|id| attachments?.get(&id));
-                match entry {
-                    Some(Parsed::Value(file)) => Ok(file.clone()),
-                    Some(Parsed::Unparsed(_)) => Err(Error::internal(format!(
-                        "the uploaded file {id} of `{custom_id}` could not be read"
-                    ))),
-                    None => Err(Error::internal(format!(
-                        "the uploaded file {id} of `{custom_id}` is missing from the resolved data"
-                    ))),
-                }
-            })
-            .collect()
+        self.data()
+            .map_or_else(|| Ok(Vec::new()), |data| uploaded(data, custom_id))
     }
 
     /// Edits the message of the component that opened the modal, as the

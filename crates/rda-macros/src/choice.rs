@@ -173,6 +173,15 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
                 format!("two choices have the value `{}`", parsed.value),
             ));
         }
+        if variants
+            .iter()
+            .any(|other: &Variant| other.name == parsed.name)
+        {
+            push(syn::Error::new(
+                parsed.span,
+                format!("two choices have the name `{}`", parsed.name),
+            ));
+        }
         variants.push(parsed);
     }
     if data.variants.is_empty() {
@@ -238,6 +247,33 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
                 match self {
                     #( Self::#idents => #values, )*
                 }
+            }
+        }
+
+        impl #private::ModalField for #ident {
+            fn input(
+                custom_id: &str,
+                current: ::core::option::Option<&Self>,
+            ) -> #private::ModalInput {
+                #private::choice_input(
+                    custom_id,
+                    &[ #( (#names, #values) ),* ],
+                    current.map(|choice| choice.choice_value()),
+                )
+            }
+
+            fn read(
+                submission: &#private::ModalSubmitData,
+                custom_id: &str,
+            ) -> #private::Result<::core::option::Option<Self>> {
+                ::core::result::Result::Ok(
+                    match #private::chosen(submission, custom_id) {
+                        #( ::core::option::Option::Some(#values) => {
+                            ::core::option::Option::Some(Self::#idents)
+                        } )*
+                        _ => ::core::option::Option::None,
+                    },
+                )
             }
         }
 
@@ -400,5 +436,10 @@ mod tests {
         .to_string();
         assert!(output.contains("cannot have fields"), "{output}");
         assert!(output.contains("two choices have the value"), "{output}");
+        let output = expand(quote! {
+            enum Bad { #[choice(name = "Same")] A, #[choice(name = "Same")] B }
+        })
+        .to_string();
+        assert!(output.contains("two choices have the name"), "{output}");
     }
 }

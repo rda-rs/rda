@@ -507,3 +507,119 @@ impl IntoFuture for AddRoles {
         Box::pin(self.send())
     }
 }
+
+/// Several roles taken from a member, from
+/// [`GuildIdExt::remove_roles`](super::GuildIdExt::remove_roles); await it
+/// to take them.
+///
+/// It works like [`AddRoles`]: with the member in the client's cache, one
+/// request sends the roles that stay; without it, one request per role
+/// (Remove Guild Member Role), one after the other. The same note about a
+/// role given a moment ago applies.
+#[must_use = "no role is taken until it is awaited"]
+pub struct RemoveRoles {
+    http: Http,
+    gate: Gate,
+    guild: GuildId,
+    user: UserId,
+    roles: Vec<RoleId>,
+    reason: Option<String>,
+}
+
+impl RemoveRoles {
+    pub(super) fn new(
+        http: Http,
+        gate: Gate,
+        guild: GuildId,
+        user: UserId,
+        roles: impl IntoIterator<Item = RoleId>,
+    ) -> Self {
+        let mut list: Vec<RoleId> = Vec::new();
+        for role in roles {
+            if !list.contains(&role) {
+                list.push(role);
+            }
+        }
+        Self {
+            http,
+            gate,
+            guild,
+            user,
+            roles: list,
+            reason: None,
+        }
+    }
+
+    /// The reason shown in the guild's audit log, up to 512 characters.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+
+    async fn send(self) -> Result {
+        let Self {
+            http,
+            gate,
+            guild,
+            user,
+            mut roles,
+            reason,
+        } = self;
+        let current = gate.member_roles(guild, user);
+        if let Some(current) = &current {
+            roles.retain(|role| current.contains(role));
+        }
+        if roles.is_empty() {
+            return Ok(());
+        }
+        for role in &roles {
+            gate.role(guild, *role, RoleAction::Assign)?;
+        }
+        if let Some(current) = current {
+            let left = current.into_iter().filter(|role| !roles.contains(role));
+            let body = UpdateGuildMemberRequest::new().roles(left.map(Some));
+            let mut request = http.api().update_guild_member(guild, user, body);
+            if let Some(reason) = &reason {
+                request = request.reason(reason);
+            }
+            request.await?;
+            return Ok(());
+        }
+        for role in roles {
+            let mut request = http.api().delete_guild_member_role(guild, user, role);
+            if let Some(reason) = &reason {
+                request = request.reason(reason);
+            }
+            request.await?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for RemoveRoles {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemoveRoles")
+            .field("guild", &self.guild)
+            .field("user", &self.user)
+            .field("roles", &self.roles)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoFuture for RemoveRoles {
+    type Output = Result;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Takes the roles.
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error, with nothing sent, when the
+    /// preflight knows the bot cannot take one of the roles; otherwise when
+    /// Discord rejects a request. With one request per role, the roles
+    /// taken before the failing one stay taken.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.send())
+    }
+}

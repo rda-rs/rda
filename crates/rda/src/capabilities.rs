@@ -23,9 +23,12 @@ const GUILD_MEMBERS: u64 = 1 << 14;
 const GUILD_MEMBERS_LIMITED: u64 = 1 << 15;
 const MESSAGE_CONTENT: u64 = 1 << 18;
 const MESSAGE_CONTENT_LIMITED: u64 = 1 << 19;
-/// Unverified apps are limited to this many servers, and the "limited"
-/// intent approvals apply below it.
-const UNVERIFIED_GUILD_LIMIT: u64 = 100;
+/// From this many servers on, a bot is warned that its privileged intents
+/// will need an approval. Discord counts the users who can see the bot,
+/// which it does not tell; the servers are only a hint.
+// discord: developers/events/gateway.mdx, "Privileged Intent Access
+// Review": review is needed above 10,000 unique users.
+const LARGE_BOT_GUILDS: u64 = 100;
 /// The key of the user-install entry in `integration_types_config`.
 const USER_INSTALL: &str = "1";
 
@@ -35,10 +38,10 @@ const USER_INSTALL: &str = "1";
 pub enum Approval {
     /// Not enabled; requesting it closes the gateway (4014).
     Off,
-    /// Enabled for a bot in fewer than 100 servers (a switch in the
-    /// Developer Portal).
+    /// Switched on in the Developer Portal, without a review. That is
+    /// enough while fewer than 10,000 users can see the bot.
     Limited,
-    /// Approved by Discord for a verified bot.
+    /// Approved by Discord after a review.
     Approved,
 }
 
@@ -211,10 +214,11 @@ impl Capabilities {
             .privileged()
             .into_iter()
             .any(|(intent, approval, _)| intents.contains(intent) && approval == Approval::Limited);
-        if limited && self.guild_count >= UNVERIFIED_GUILD_LIMIT {
+        if limited && self.guild_count >= LARGE_BOT_GUILDS {
             warnings.push(
-                "some privileged intents are enabled only for bots in fewer than 100 servers; \
-                 apply for them during verification"
+                "some privileged intents are switched on without Discord's approval, which is \
+                 enough only while fewer than 10,000 users can see the bot; apply for them in \
+                 the Developer Portal before it grows past that"
                     .to_owned(),
             );
         }
@@ -268,7 +272,7 @@ mod tests {
         assert!(capabilities.warnings(Intents::GUILD_MEMBERS).is_empty());
         let warnings = capabilities.warnings(Intents::GUILD_PRESENCES | Intents::MESSAGE_CONTENT);
         assert_eq!(warnings.len(), 2, "{warnings:?}");
-        assert!(warnings[0].contains("4014") && warnings[1].contains("100 servers"));
+        assert!(warnings[0].contains("4014") && warnings[1].contains("10,000 users"));
 
         let endpoint = Capabilities::from_application(&application(0, "https://example.com/i"));
         assert!(endpoint.warnings(Intents::empty())[0].contains("Interactions Endpoint URL"));

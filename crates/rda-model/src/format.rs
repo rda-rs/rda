@@ -461,7 +461,9 @@ const MAX_REOPENED_LANGUAGE: usize = 16;
 /// closed at the end of that chunk and reopened, with its language, at the
 /// start of the next, so every chunk renders on its own (a language of more
 /// than 16 characters is left out there). Line breaks at a cut are dropped;
-/// text that fits is returned whole.
+/// text that fits is returned whole. No chunk is blank, since Discord
+/// refuses such messages; only a text that is blank itself comes back as
+/// one blank chunk.
 ///
 /// # Panics
 ///
@@ -491,7 +493,7 @@ pub fn split_message(text: &str, limit: usize) -> Vec<String> {
         let prefix = open.as_ref().map(|language| format!("```{language}\n"));
         let prefix_len = prefix.as_ref().map_or(0, |prefix| prefix.chars().count());
         if prefix_len + rest.chars().count() <= limit {
-            if !rest.is_empty() || prefix.is_none() {
+            if chunks.is_empty() || carries_text(rest, open.as_deref()) {
                 chunks.push(format!("{}{rest}", prefix.unwrap_or_default()));
             }
             break;
@@ -503,12 +505,20 @@ pub fn split_message(text: &str, limit: usize) -> Vec<String> {
             .nth(budget)
             .map_or(rest.len(), |(index, _)| index);
         let window = &rest[..window_end];
-        let cut = window
-            .rfind('\n')
-            .or_else(|| window.rfind(' '))
-            .filter(|&index| index > 0)
-            .map_or(window_end, |index| index + 1);
+        // A cut that leaves only whitespace or a fence before it would send
+        // a blank message.
+        let cut = ['\n', ' ']
+            .into_iter()
+            .filter_map(|separator| window.rfind(separator))
+            .map(|index| index + 1)
+            .find(|&cut| carries_text(&rest[..cut], open.as_deref()))
+            .unwrap_or(window_end);
         let piece = &rest[..cut];
+        if !carries_text(piece, open.as_deref()) {
+            open = fence_state(piece, open);
+            rest = rest[cut..].trim_start_matches('\n');
+            continue;
+        }
         open = fence_state(piece, open);
         let mut chunk = prefix.unwrap_or_default();
         chunk.push_str(piece.trim_end_matches(['\n', ' ']));
@@ -517,8 +527,44 @@ pub fn split_message(text: &str, limit: usize) -> Vec<String> {
         }
         chunks.push(chunk);
         rest = rest[cut..].trim_start_matches('\n');
+        // The block ends right at the cut: it is closed already, so its own
+        // closing fence would only open a new one.
+        if open.is_some()
+            && let Some(after) = rest.strip_prefix("```")
+        {
+            open = None;
+            rest = after.trim_start_matches('\n');
+        }
+    }
+    if chunks.is_empty() {
+        chunks.push(String::new());
     }
     chunks
+}
+
+/// Whether `piece` shows something: more than whitespace, code fences and
+/// the language line of a block it opens. `open` is the block open before
+/// it.
+fn carries_text(piece: &str, open: Option<&str>) -> bool {
+    let mut in_block = open.is_some();
+    for (index, part) in piece.split("```").enumerate() {
+        if index > 0 {
+            in_block = !in_block;
+        }
+        // The first line of a block just opened is its language.
+        let shown = match part.split_once('\n') {
+            Some((first, code))
+                if index > 0 && in_block && !first.contains(char::is_whitespace) =>
+            {
+                code
+            }
+            _ => part,
+        };
+        if !shown.trim().is_empty() {
+            return true;
+        }
+    }
+    false
 }
 
 /// Which code block is open after `piece`, given the one open before it:
@@ -611,6 +657,32 @@ mod tests {
         assert_eq!(isolate(""), "\u{2068}\u{2069}");
         assert_eq!(isolate(&isolate("Ana")), isolate("Ana"));
         assert_eq!(isolate("\u{2068}"), "\u{2068}\u{2068}\u{2069}");
+    }
+
+    #[test]
+    fn split_never_makes_blank_chunks() {
+        let word = "x".repeat(60);
+        for text in [
+            format!("\n{word}"),
+            format!(" {word}"),
+            format!("{word}\n\n   \n{word}"),
+            format!("```rs\n{word}\n```"),
+            format!("{}\n```\n{}\n```\nend", "a".repeat(25), "b".repeat(24)),
+            format!("{word}{}", " ".repeat(80)),
+        ] {
+            for limit in 32..70 {
+                let chunks = split_message(&text, limit);
+                for chunk in &chunks {
+                    assert!(chunk.chars().count() <= limit, "{limit} {chunks:?}");
+                    assert!(carries_text(chunk, None), "{limit} {chunks:?}");
+                    assert_eq!(chunk.matches("```").count() % 2, 0, "{limit} {chunks:?}");
+                }
+                let letters = |text: &str| text.matches(['x', 'a', 'b']).count();
+                let kept: usize = chunks.iter().map(|chunk| letters(chunk)).sum();
+                assert_eq!(kept, letters(&text), "{limit} {chunks:?}");
+            }
+        }
+        assert_eq!(split_message(&" ".repeat(50), 32).len(), 1);
     }
 
     #[test]

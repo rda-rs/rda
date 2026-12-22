@@ -13,7 +13,8 @@ use crate::id::{ChannelId, RoleId, UserId};
 /// - **Emphasis**: `**bold**`, `*italic*`, `_italic_`, `__underline__`,
 ///   `~~strike~~` and `||spoiler||` keep their text. A `*` with whitespace
 ///   on both sides (`10 * 5`) and a `_` inside a word (`snake_case`) are
-///   not markdown and stay, as do a single `~` and `|`.
+///   not markdown and stay, as do a single `~` and `|` and a marker that
+///   is never closed (`2 ** 8`, `*shrugs`).
 /// - **Code**: the backticks of `` `code` `` and of code blocks, and a
 ///   block's language line. The code inside is kept exactly, markers
 ///   included. A backtick run that is never closed stays as typed.
@@ -40,6 +41,7 @@ use crate::id::{ChannelId, RoleId, UserId};
 /// assert_eq!(strip_markdown("> # Title\n- item one"), "Title\nitem one");
 /// assert_eq!(strip_markdown("see [the docs](https://example.com/a_b)"), "see the docs");
 /// assert_eq!(strip_markdown("```rs\nlet a_b = 2 * 3;\n```"), "let a_b = 2 * 3;\n");
+/// assert_eq!(strip_markdown("2 ** 8 and *shrugs"), "2 ** 8 and *shrugs");
 /// assert_eq!(strip_markdown(r"10 * 5 and snake_case \*kept\*"), "10 * 5 and snake_case *kept*");
 /// ```
 pub fn strip_markdown(text: &str) -> String {
@@ -48,6 +50,8 @@ pub fn strip_markdown(text: &str) -> String {
     let mut line_start = true;
     // The input character before `rest`, for the rules of `*` and `_`.
     let mut prev: Option<char> = None;
+    // The markers opened and not closed yet.
+    let mut open: Vec<&str> = Vec::new();
     while !rest.is_empty() {
         if line_start {
             line_start = false;
@@ -76,8 +80,12 @@ pub fn strip_markdown(text: &str) -> String {
             .into_iter()
             .find(|pair| rest.starts_with(pair))
         {
+            let after = &rest[2..];
+            if !toggle(&mut open, pair, || after.contains(pair)) {
+                out.push_str(pair);
+            }
             prev = pair.chars().last();
-            rest = &rest[2..];
+            rest = after;
             continue;
         }
         let mut chars = rest.chars();
@@ -92,8 +100,10 @@ pub fn strip_markdown(text: &str) -> String {
                 rest = &after[escaped.len_utf8()..];
                 continue;
             }
-            '*' if !(is_space(prev) && is_space(next)) => {}
-            '_' if !(is_word(prev) && is_word(next) || is_space(prev) && is_space(next)) => {}
+            '*' if !(is_space(prev) && is_space(next))
+                && toggle(&mut open, "*", || closes(after, '*')) => {}
+            '_' if !(is_word(prev) && is_word(next) || is_space(prev) && is_space(next))
+                && toggle(&mut open, "_", || closes(after, '_')) => {}
             '\n' => {
                 out.push(c);
                 line_start = true;
@@ -104,6 +114,39 @@ pub fn strip_markdown(text: &str) -> String {
         rest = after;
     }
     out
+}
+
+/// Whether `marker` is part of the formatting here: it closes one in
+/// `open`, or opens one that `closed_later` says has an end.
+fn toggle(
+    open: &mut Vec<&'static str>,
+    marker: &'static str,
+    closed_later: impl FnOnce() -> bool,
+) -> bool {
+    if let Some(index) = open.iter().rposition(|opened| *opened == marker) {
+        open.remove(index);
+        return true;
+    }
+    let opens = closed_later();
+    if opens {
+        open.push(marker);
+    }
+    opens
+}
+
+/// Whether `text` has a `marker` that can end emphasis: one after text,
+/// and for `_` not one inside a word.
+fn closes(text: &str, marker: char) -> bool {
+    let mut prev = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let next = chars.peek().copied();
+        if c == marker && !is_space(prev) && !(marker == '_' && is_word(prev) && is_word(next)) {
+            return true;
+        }
+        prev = Some(c);
+    }
+    false
 }
 
 /// Whitespace, or the start or end of the text.

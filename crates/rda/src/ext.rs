@@ -143,7 +143,7 @@ pub use invite_users::{InviteUsers, invite_users};
 pub use invites::{CreateInvite, DeleteInvite, FetchInvite, fetch_invite};
 pub use join_requests::{FetchJoinRequests, RejectJoinRequest};
 pub use lobbies::{LobbyIdExt, SaveLobby, create_lobby};
-pub use member_edit::{AddRoles, EditMember};
+pub use member_edit::{AddRoles, EditMember, RemoveRoles};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState, Reference};
 pub use message_search::{FoundMessages, SearchMessages};
@@ -1018,6 +1018,26 @@ pub trait ChannelIdExt {
     /// unarchiving), then await it.
     fn unarchive(self, via: &impl AsHttp) -> EditThread;
 
+    /// Unlocks the thread, so members can write in it again. Needs the
+    /// Manage Threads permission. A locked thread is often archived too;
+    /// chain [`archived(false)`](EditThread::archived) then.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, thread: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// thread.unlock(&ctx).archived(false).reason("Ticket reopened").await?;
+    /// # Ok(()) }
+    /// ```
+    fn unlock(self, via: &impl AsHttp) -> EditThread
+    where
+        Self: Sized,
+    {
+        self.edit_thread(via).locked(false)
+    }
+
     /// Changes the thread: chain what to change (name, slowmode,
     /// auto-archive, archived, locked, a forum post's tags) on the
     /// returned [`EditThread`],
@@ -1426,6 +1446,16 @@ pub trait ChannelIdExt {
     }
 }
 
+/// `duration` in whole seconds, as Discord takes it. A part of a second
+/// counts as one, so a short duration does not become 0, which often means
+/// "none" or "forever".
+fn whole_seconds(duration: Duration) -> i64 {
+    let seconds = duration
+        .as_secs()
+        .saturating_add(u64::from(duration.subsec_nanos() > 0));
+    i64::try_from(seconds).unwrap_or(i64::MAX)
+}
+
 /// The newest creation time, in Unix milliseconds on `http`'s clock, of a
 /// message too old to be deleted in bulk. A small margin keeps a message
 /// that ages during the request out of the batch.
@@ -1773,7 +1803,7 @@ impl IntoFuture for SendMessage {
                 self.reply,
             )
             .await?;
-            reply.validate_for(&self.http)?;
+            reply.validate_new_for(&self.http)?;
             let channel = match self.to {
                 To::Channel(channel) => {
                     self.gate.channel(channel, ChannelAction::SendMessage)?;
@@ -1963,6 +1993,70 @@ pub trait MessageExt {
         via: &impl AsHttp,
         emoji: impl Into<ReactionEmoji>,
     ) -> BoxFuture<'static, Result>;
+
+    /// Removes the `emoji` reaction of `user` (any emoji
+    /// [`react`](Self::react) takes), for example so a reaction menu can be
+    /// clicked again. Needs the Manage Messages permission; for the bot's
+    /// own reaction use [`unreact`](Self::unreact).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, message: rda::model::message::Message) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// message.remove_reaction(&ctx, "👍", ctx.user_id()).await?;
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it: an unknown emoji, missing that permission,
+    /// or a message in a DM.
+    // discord: developers/resources/message.mdx, "Delete User Reaction".
+    fn remove_reaction(
+        &self,
+        via: &impl AsHttp,
+        emoji: impl Into<ReactionEmoji>,
+        user: UserId,
+    ) -> BoxFuture<'static, Result>
+    where
+        Self: AsMessage,
+    {
+        let (http, gate, message) = (via.as_http().clone(), Gate::of(via), self.message_ref());
+        let emoji = emoji.into().to_string();
+        Box::pin(async move {
+            gate.channel(message.channel_id, CLEAR_REACTIONS)?;
+            Ok(http
+                .api()
+                .delete_user_message_reaction(message.channel_id, message.id, &emoji, user)
+                .await?)
+        })
+    }
+
+    /// The link that opens the message in Discord. Give the server the
+    /// message is in, or `None` for a DM: Discord does not send it with
+    /// every message.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::ext::{MessageExt, MessageRef};
+    /// use rda::model::id::{ChannelId, GuildId, MessageId};
+    ///
+    /// let message = MessageRef::new(ChannelId::new(2).unwrap(), MessageId::new(3).unwrap());
+    /// assert_eq!(
+    ///     message.link(GuildId::new(1).unwrap()),
+    ///     "https://discord.com/channels/1/2/3"
+    /// );
+    /// ```
+    fn link(&self, guild: impl Into<Option<GuildId>>) -> String
+    where
+        Self: AsMessage,
+    {
+        let message = self.message_ref();
+        rda_model::format::message_link(guild.into(), message.channel_id, message.id)
+    }
 
     /// Removes every reaction from the message, everyone's and every
     /// emoji's. Needs the Manage Messages permission. To remove only one
@@ -2795,6 +2889,40 @@ pub trait GuildIdExt {
         user: UserId,
         roles: impl IntoIterator<Item = RoleId>,
     ) -> AddRoles;
+
+    /// Takes the roles `roles` from member `user`, keeping the others.
+    /// Works like [`add_roles`](Self::add_roles): one request with the
+    /// member in the cache, else one per role; the same permissions are
+    /// needed. Chain an audit log reason, then await it.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, muted: rda::model::id::RoleId, new: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.remove_roles(&ctx, ctx.user_id(), [muted, new]).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Remove Guild Member Role"
+    // and "Modify Guild Member" (roles: MANAGE_ROLES).
+    fn remove_roles(
+        self,
+        via: &impl AsHttp,
+        user: UserId,
+        roles: impl IntoIterator<Item = RoleId>,
+    ) -> RemoveRoles
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        RemoveRoles::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.into(),
+            user,
+            roles,
+        )
+    }
 
     /// Makes the bot leave the guild. It needs a new invite to come back,
     /// and its guild commands there stay registered until removed.
@@ -4834,7 +4962,7 @@ impl IntoFuture for Ban {
             }
             self.gate.member(self.guild, self.user, MemberAction::Ban)?;
             let mut body = BanUserFromGuildRequest::new();
-            let seconds = i64::try_from(self.delete_messages.as_secs()).unwrap_or(i64::MAX);
+            let seconds = whole_seconds(self.delete_messages);
             if seconds > 0 {
                 body = body.delete_message_seconds(seconds);
             }
@@ -5171,7 +5299,7 @@ impl IntoFuture for BulkBan {
                 let affected = u64::try_from(self.users.len()).unwrap_or(u64::MAX);
                 guard_mass_action(&self.http, self.guild, affected, "ban").await?;
             }
-            let seconds = i64::try_from(self.delete_messages.as_secs()).unwrap_or(i64::MAX);
+            let seconds = whole_seconds(self.delete_messages);
             let mut outcome = BulkOutcome::default();
             for batch in self.users.chunks(BULK_BAN_MAX) {
                 let mut body = BulkBanUsersRequest::new(batch.iter().copied());

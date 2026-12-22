@@ -621,10 +621,11 @@ fn resolve_path(
             names.sort_unstable();
             names.dedup();
             let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
-            return Err(Error::user(format!(
-                "Choose a subcommand: {}.",
-                names.join(", ")
-            )));
+            return Err(Error::user_text_with(
+                crate::texts::CHOOSE_SUBCOMMAND,
+                &format!("Choose a subcommand: {}.", names.join(", ")),
+                vec![("names", crate::texts::Value::Text(names.join(", ")))],
+            ));
         };
         path.push(name.clone());
         node = below;

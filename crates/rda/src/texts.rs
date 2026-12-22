@@ -37,6 +37,20 @@
 //! | `rda-page-indicator` | `$page`, `$pages` | Page 1 of 3 |
 //! | `rda-page-next` | | Next |
 //! | `rda-page-last` | | Last |
+//! | `rda-argument-missing` | `$number`, `$expected` (in English) | Argument 2: missing an integer. |
+//! | `rda-argument-invalid` | `$number`, `$expected` (in English), `$input` | Argument 2: expected an integer, got `x`. |
+//! | `rda-argument-extra` | `$number`, `$input` | Argument 3: unexpected extra text `x`; remove it, or quote text that contains spaces. |
+//! | `rda-arguments-unreadable` | | The quote " is never closed; add the closing quote. |
+//! | `rda-argument-not-found` | `$number`, `$input` | Argument 1: there is no role with the ID `5` here. |
+//! | `rda-argument-ambiguous` | `$number`, `$input`, `$count` | Argument 1: 2 members are named `sam`; use a mention or an ID. |
+//! | `rda-flag-repeated` | `$flag` | Use `--days` only once. |
+//! | `rda-flag-needs-value` | `$flag` | `--days` needs a value after it, such as `--days value`. |
+//! | `rda-flag-invalid` | `$flag` | `--days`: expected an integer, got `x`. |
+//! | `rda-value-too-small` | `$option`, `$min` | `sides` must be at least 2. |
+//! | `rda-value-too-large` | `$option`, `$max` | `sides` must be at most 100. |
+//! | `rda-value-too-short` | `$option`, `$min` | `name` must be at least 2 characters long. |
+//! | `rda-value-too-long` | `$option`, `$max` | `name` must be at most 20 characters long. |
+//! | `rda-choose-subcommand` | `$names` | Choose a subcommand: `add`, `list`. |
 //!
 //! The texts of the ready-made commands have `rda-help-`, `rda-ping-`,
 //! `rda-register-` and `rda-servers-` keys, listed in `rda::builtins`.
@@ -131,6 +145,51 @@ pub const NEEDS_INTERACTION: &str = "rda-needs-interaction";
 /// The key of the text for a click on a component whose signed custom ID
 /// does not verify (altered, made up, or signed with a retired key).
 pub const COMPONENT_INVALID: &str = "rda-component-invalid";
+/// The key of the text for an argument a prefix command needs that is not
+/// there, with the variables `$number`, `$expected`.
+pub const ARGUMENT_MISSING: &str = "rda-argument-missing";
+/// The key of the text for an argument of a prefix command that has the
+/// wrong form or range, with the variables `$number`, `$expected`,
+/// `$input`.
+pub const ARGUMENT_INVALID: &str = "rda-argument-invalid";
+/// The key of the text for text after the last argument of a prefix
+/// command, with the variables `$number`, `$input`.
+pub const ARGUMENT_EXTRA: &str = "rda-argument-extra";
+/// The key of the text for a prefix command whose text cannot be split into
+/// arguments: an unclosed quote, or too long.
+pub const ARGUMENTS_UNREADABLE: &str = "rda-arguments-unreadable";
+/// The key of the text for an argument of a prefix command naming a user,
+/// member or role that does not exist, with the variables `$number`,
+/// `$input`.
+pub const ARGUMENT_NOT_FOUND: &str = "rda-argument-not-found";
+/// The key of the text for an argument of a prefix command naming several
+/// users, members or roles, with the variables `$number`, `$input`,
+/// `$count`.
+pub const ARGUMENT_AMBIGUOUS: &str = "rda-argument-ambiguous";
+/// The key of the text for a flag given twice to a prefix command, with the
+/// variable `$flag`.
+pub const FLAG_REPEATED: &str = "rda-flag-repeated";
+/// The key of the text for a flag of a prefix command without its value,
+/// with the variable `$flag`.
+pub const FLAG_NEEDS_VALUE: &str = "rda-flag-needs-value";
+/// The key of the text for a flag of a prefix command whose value has the
+/// wrong form, with the variable `$flag`.
+pub const FLAG_INVALID: &str = "rda-flag-invalid";
+/// The key of the text for an option of a prefix command below its `min`,
+/// with the variables `$option`, `$min`.
+pub const VALUE_TOO_SMALL: &str = "rda-value-too-small";
+/// The key of the text for an option of a prefix command above its `max`,
+/// with the variables `$option`, `$max`.
+pub const VALUE_TOO_LARGE: &str = "rda-value-too-large";
+/// The key of the text for an option of a prefix command shorter than its
+/// `min_length`, with the variables `$option`, `$min`.
+pub const VALUE_TOO_SHORT: &str = "rda-value-too-short";
+/// The key of the text for an option of a prefix command longer than its
+/// `max_length`, with the variables `$option`, `$max`.
+pub const VALUE_TOO_LONG: &str = "rda-value-too-long";
+/// The key of the text for a command group used as a prefix command without
+/// a subcommand, with the variable `$names`.
+pub const CHOOSE_SUBCOMMAND: &str = "rda-choose-subcommand";
 /// The key of the label of the button that answers a confirmation with
 /// yes.
 pub const CONFIRM_YES: &str = "rda-confirm-yes";
@@ -350,6 +409,56 @@ fn words<'t>(text: &'t Text, name: &str) -> &'t str {
 /// The German texts.
 fn german(text: &Text) -> Option<String> {
     Some(match text.key {
+        ARGUMENT_MISSING => format!("Argument {} fehlt.", number(text, "number")),
+        ARGUMENT_INVALID => format!(
+            "Argument {}: `{}` passt hier nicht.",
+            number(text, "number"),
+            words(text, "input")
+        ),
+        ARGUMENT_EXTRA => format!(
+            "Argument {}: `{}` ist zu viel. Entferne es, oder setze Text mit Leerzeichen in \
+             Anführungszeichen.",
+            number(text, "number"),
+            words(text, "input")
+        ),
+        ARGUMENTS_UNREADABLE => "Der Text nach dem Befehl ist zu lang, oder ein \
+             Anführungszeichen wird nicht geschlossen."
+            .to_owned(),
+        ARGUMENT_NOT_FOUND => format!(
+            "Argument {}: `{}` gibt es hier nicht.",
+            number(text, "number"),
+            words(text, "input")
+        ),
+        ARGUMENT_AMBIGUOUS => format!(
+            "Argument {}: `{}` passt {} Mal. Benutze eine Erwähnung oder eine ID.",
+            number(text, "number"),
+            words(text, "input"),
+            number(text, "count")
+        ),
+        FLAG_REPEATED => format!("Benutze `--{}` nur einmal.", words(text, "flag")),
+        FLAG_NEEDS_VALUE => format!("Nach `--{}` fehlt ein Wert.", words(text, "flag")),
+        FLAG_INVALID => format!("Der Wert von `--{}` passt nicht.", words(text, "flag")),
+        VALUE_TOO_SMALL => format!(
+            "`{}` muss mindestens {} sein.",
+            words(text, "option"),
+            words(text, "min")
+        ),
+        VALUE_TOO_LARGE => format!(
+            "`{}` darf höchstens {} sein.",
+            words(text, "option"),
+            words(text, "max")
+        ),
+        VALUE_TOO_SHORT => format!(
+            "`{}` muss mindestens {} Zeichen lang sein.",
+            words(text, "option"),
+            number(text, "min")
+        ),
+        VALUE_TOO_LONG => format!(
+            "`{}` darf höchstens {} Zeichen lang sein.",
+            words(text, "option"),
+            number(text, "max")
+        ),
+        CHOOSE_SUBCOMMAND => format!("Wähle einen Unterbefehl: {}.", words(text, "names")),
         COOLDOWN => {
             let seconds = number(text, "seconds");
             if seconds <= 1 {

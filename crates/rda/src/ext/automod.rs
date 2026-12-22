@@ -26,7 +26,7 @@ use rda_model::id::{AutoModerationRuleId, ChannelId, GuildId, RoleId};
 use rda_model::permissions::Permissions;
 use rda_model::str::Str;
 
-use super::Gate;
+use super::{Gate, whole_seconds};
 use crate::error::{Error, Result};
 
 // discord: discord-api-spec openapi.json, `KeywordUpsertRequest` and the
@@ -384,7 +384,7 @@ impl AutoModAction {
                         "An auto moderation timeout lasts from 1 second to 28 days.",
                     ));
                 }
-                let seconds = i64::try_from(duration.as_secs()).unwrap_or(i64::MAX);
+                let seconds = whole_seconds(*duration);
                 UserCommunicationDisabledAction::new(
                     UserCommunicationDisabledActionMetadata::new().duration_seconds(seconds),
                     AutomodActionType::UserCommunicationDisabled,

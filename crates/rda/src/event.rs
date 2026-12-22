@@ -893,7 +893,7 @@ impl std::future::IntoFuture for MessageReply {
                 self.reply,
             )
             .await?;
-            reply.validate_for(&http)?;
+            reply.validate_new_for(&http)?;
             let files = reply.take_files();
             let body = reply.into_message(Some(reference), self.ping_reply);
             Ok(http

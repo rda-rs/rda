@@ -77,13 +77,12 @@ use rda_gateway::waiter::MAX_TIMEOUT;
 use rda_http::api::RichEmbed;
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component};
-use rda_http::error::HttpError;
 use rda_model::id::MessageId;
 
+use super::IncomingInteraction;
 use super::component::ComponentCtx;
 use super::ctx::Ctx;
 use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
-use super::{IncomingInteraction, ResponseError};
 use crate::error::{Error, Result};
 use crate::sync::SharedFn;
 use crate::texts::{self, Text, Translator, Value};
@@ -1039,20 +1038,9 @@ async fn finish(handle: &ReplyHandle, reply: Reply) {
     }
 }
 
-/// Discord's JSON error code of a failed request, if `error` is one.
-fn http_code(error: &Error) -> Option<u32> {
-    if let Some(error) = error.downcast_ref::<HttpError>() {
-        return error.code();
-    }
-    match error.downcast_ref::<ResponseError>() {
-        Some(ResponseError::Http(error)) => error.code(),
-        _ => None,
-    }
-}
-
 /// Whether `error` says the message is gone (deleted).
 fn is_gone(error: &Error) -> bool {
-    http_code(error) == Some(rda_http::error::codes::UNKNOWN_MESSAGE)
+    error.discord_code() == Some(rda_http::error::codes::UNKNOWN_MESSAGE)
 }
 
 /// Logs a failed request of a prompt: quietly when the message is gone

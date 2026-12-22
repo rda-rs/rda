@@ -415,7 +415,9 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
         aliases: Vec::new(),
         typing: None,
     };
+    let mut seen = Seen::default();
     let parser = syn::meta::parser(|meta| {
+        seen.check(&meta)?;
         let key = meta
             .path
             .get_ident()
@@ -423,7 +425,7 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
             .unwrap_or_default();
         match key.as_str() {
             "name" => args.name = Some(meta.value()?.parse()?),
-            "desc" => args.desc = Some(meta.value()?.parse()?),
+            "desc" => args.desc = Some(description(&meta)?),
             "user_menu" => args.kind = Kind::UserMenu(meta.value()?.parse()?),
             "message_menu" => args.kind = Kind::MessageMenu(meta.value()?.parse()?),
             "entry_point" => args.kind = Kind::EntryPoint,
@@ -1159,7 +1161,9 @@ fn last_segment(ty: &Type) -> Option<String> {
 }
 
 pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> syn::Result<()> {
+    let mut seen = Seen::default();
     attr.parse_nested_meta(|meta| {
+        seen.check(&meta)?;
         let key = meta
             .path
             .get_ident()
@@ -1167,7 +1171,7 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             .unwrap_or_default();
         match key.as_str() {
             "name" => option.name = meta.value()?.parse::<LitStr>()?.value(),
-            "desc" => option.desc = meta.value()?.parse::<LitStr>()?.value(),
+            "desc" => option.desc = description(&meta)?.value(),
             "min" => option.min = Some(meta.value()?.parse()?),
             "max" => option.max = Some(meta.value()?.parse()?),
             "min_length" => option.min_length = Some(meta.value()?.parse()?),
@@ -1323,6 +1327,40 @@ pub(crate) fn check_slash_name(name: &str, span: Span, errors: &mut Errors) {
     if let Some(problem) = slash_name_problem(name) {
         errors.at(span, format!("invalid name `{name}`: {problem}"));
     }
+}
+
+/// The keys an attribute has given, to refuse one given twice: the last
+/// would silently win.
+#[derive(Default)]
+pub(crate) struct Seen(Vec<String>);
+
+impl Seen {
+    pub(crate) fn check(&mut self, meta: &syn::meta::ParseNestedMeta<'_>) -> syn::Result<()> {
+        let Some(key) = meta.path.get_ident().map(ToString::to_string) else {
+            return Ok(());
+        };
+        // These add up, or refuse a second use themselves.
+        if ["check", "middleware", "aliases", "on_error"].contains(&key.as_str()) {
+            return Ok(());
+        }
+        if self.0.contains(&key) {
+            return Err(meta.error(format!("`{key}` is given twice")));
+        }
+        self.0.push(key);
+        Ok(())
+    }
+}
+
+/// The value of a `desc` key, which must say something.
+fn description(meta: &syn::meta::ParseNestedMeta<'_>) -> syn::Result<LitStr> {
+    let text: LitStr = meta.value()?.parse()?;
+    if text.value().trim().is_empty() {
+        return Err(syn::Error::new(
+            text.span(),
+            "a description cannot be empty",
+        ));
+    }
+    Ok(text)
 }
 
 pub(crate) fn check_description(desc: &str, span: Span, errors: &mut Errors) {
@@ -1589,6 +1627,12 @@ mod tests {
             (quote!(prefix, aliases = ["two words"]), "one word"),
             (quote!(prefix, user_menu = "Roll"), "only slash commands"),
             (quote!(typing), "add `prefix`"),
+            (quote!(desc = " "), "cannot be empty"),
+            (quote!(name = "a", name = "b"), "`name` is given twice"),
+            (
+                quote!(default_permissions = admins_only | BAN_MEMBERS),
+                "stands alone",
+            ),
         ];
         for (attr, message) in failures {
             let output = expand_with(

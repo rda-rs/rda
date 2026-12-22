@@ -13,19 +13,23 @@ use rda_base::rt::BoxFuture;
 use rda_http::api::{
     BaseCreateMessageCreateRequest, BulkDeleteMessagesRequest, ChannelPermissionOverwriteRequest,
     CreateForumThreadRequest, CreateGuildChannelRequest, CreateTextThreadWithoutMessageRequest,
-    RichEmbed, UpdateGuildChannelRequestPartial, UpdateThreadRequestPartial,
+    RichEmbed, UpdateDefaultReactionEmojiRequest, UpdateGuildChannelRequestPartial,
+    UpdateThreadRequestPartial, UpdateThreadTagRequest,
 };
 use rda_http::builders::Reply;
 use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
-use rda_model::channel::{Channel, ChannelType, CreatedThread, ThreadAutoArchiveDuration};
+use rda_model::channel::{
+    Channel, ChannelType, CreatedThread, ForumLayout, ThreadAutoArchiveDuration, ThreadSortOrder,
+    VideoQualityMode,
+};
 use rda_model::guild::GuildChannel;
 use rda_model::id::{ChannelId, GuildId, MessageId, TagId};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::str::Str;
 
-use super::{BULK_DELETE_MAX, Gate, bulk_delete_cutoff};
+use super::{BULK_DELETE_MAX, Gate, bulk_delete_cutoff, whole_seconds};
 use crate::error::{Error, Result};
 use crate::helpers::overwrites::{OverwriteEdit, OverwriteTarget};
 
@@ -81,8 +85,7 @@ fn slowmode_seconds(slowmode: Duration) -> Result<i64> {
             "A slowmode is at most 6 hours (21600 seconds); choose a shorter one.",
         ));
     }
-    // At most 21600, so it fits.
-    Ok(i64::try_from(slowmode.as_secs()).unwrap_or(i64::MAX))
+    Ok(whole_seconds(slowmode))
 }
 
 /// Deletes the most recent messages of a channel, from
@@ -966,6 +969,10 @@ pub struct EditChannel {
     settings: Settings,
     /// Take the channel out of its category (`parent_id: null`).
     clear_parent: bool,
+    /// The settings only some channel types have.
+    body: UpdateGuildChannelRequestPartial,
+    /// The slowmode new threads start with.
+    thread_slowmode: Option<Duration>,
     reason: Option<String>,
 }
 
@@ -978,6 +985,8 @@ impl EditChannel {
             name: None,
             settings: Settings::default(),
             clear_parent: false,
+            body: UpdateGuildChannelRequestPartial::new(),
+            thread_slowmode: None,
             reason: None,
         }
     }
@@ -1044,6 +1053,102 @@ impl EditChannel {
         self
     }
 
+    /// A voice or stage channel's sound quality in bits per second: 8000 up
+    /// to the server's limit
+    /// ([`max_bitrate`](rda_model::user::PremiumGuildTier::max_bitrate)),
+    /// at most 64000 for stage channels.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// channel.edit(&ctx).bitrate(96_000).user_limit(5).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Modify Channel", "JSON
+    // Params (Guild channel)", for this and the setters below.
+    pub fn bitrate(mut self, bits_per_second: u32) -> Self {
+        self.body = self.body.bitrate(bits_per_second.into());
+        self
+    }
+
+    /// How many users fit in a voice channel (up to 99) or a stage channel
+    /// (up to 10,000); 0 for no limit.
+    pub fn user_limit(mut self, users: u32) -> Self {
+        self.body = self.body.user_limit(users.into());
+        self
+    }
+
+    /// The video quality of a voice or stage channel.
+    pub fn video_quality(mut self, quality: VideoQualityMode) -> Self {
+        self.body = self.body.video_quality_mode(quality);
+        self
+    }
+
+    /// The voice region of a voice or stage channel, by its ID; Discord
+    /// picks one by itself unless this is set.
+    pub fn rtc_region(mut self, region: impl Into<String>) -> Self {
+        self.body = self.body.rtc_region(region.into());
+        self
+    }
+
+    /// Lets Discord pick the voice region again.
+    pub fn automatic_rtc_region(mut self) -> Self {
+        self.body = self.body.clear_rtc_region();
+        self
+    }
+
+    /// Replaces the tags of a forum or media channel with `tags`, at most
+    /// 20. Give an existing tag its ID (`tag.id`), or its posts lose it.
+    pub fn available_tags(
+        mut self,
+        tags: impl IntoIterator<Item = UpdateThreadTagRequest>,
+    ) -> Self {
+        self.body = self.body.available_tags(tags);
+        self
+    }
+
+    /// The emoji on the reaction button of a forum or media channel's
+    /// posts.
+    pub fn default_reaction(mut self, emoji: UpdateDefaultReactionEmojiRequest) -> Self {
+        self.body = self.body.default_reaction_emoji(emoji);
+        self
+    }
+
+    /// Removes the reaction button's emoji.
+    pub fn clear_default_reaction(mut self) -> Self {
+        self.body = self.body.clear_default_reaction_emoji();
+        self
+    }
+
+    /// How a forum or media channel orders its posts by default.
+    pub fn default_sort_order(mut self, order: ThreadSortOrder) -> Self {
+        self.body = self.body.default_sort_order(order);
+        self
+    }
+
+    /// How a forum channel shows its posts by default.
+    pub fn default_layout(mut self, layout: ForumLayout) -> Self {
+        self.body = self.body.default_forum_layout(layout);
+        self
+    }
+
+    /// After how much inactivity new threads in the channel archive
+    /// themselves, unless their creator picks another time.
+    pub fn default_auto_archive(mut self, after: ThreadAutoArchiveDuration) -> Self {
+        self.body = self.body.default_auto_archive_duration(after);
+        self
+    }
+
+    /// The [`slowmode`](Self::slowmode) new threads in the channel start
+    /// with, at most 6 hours. Existing threads keep theirs.
+    pub fn thread_slowmode(mut self, slowmode: Duration) -> Self {
+        self.thread_slowmode = Some(slowmode);
+        self
+    }
+
     /// The reason shown in the guild's audit log, up to 512 characters.
     pub fn reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
@@ -1058,6 +1163,8 @@ impl fmt::Debug for EditChannel {
             .field("name", &self.name)
             .field("settings", &self.settings)
             .field("clear_parent", &self.clear_parent)
+            .field("body", &self.body)
+            .field("thread_slowmode", &self.thread_slowmode)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -1079,7 +1186,7 @@ impl IntoFuture for EditChannel {
     /// that is not a category.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut body = UpdateGuildChannelRequestPartial::new();
+            let mut body = self.body;
             if let Some(name) = self.name {
                 check_name(&name)?;
                 body = body.name(name);
@@ -1093,6 +1200,9 @@ impl IntoFuture for EditChannel {
             } = self.settings;
             if let Some(slowmode) = slowmode {
                 body = body.rate_limit_per_user(slowmode_seconds(slowmode)?);
+            }
+            if let Some(slowmode) = self.thread_slowmode {
+                body = body.default_thread_rate_limit_per_user(slowmode_seconds(slowmode)?);
             }
             // discord: developers/resources/channel.mdx, "Modify Channel",
             // "JSON Params (Guild channel)" (MANAGE_CHANNELS).
