@@ -629,7 +629,43 @@ impl GuildStructure {
         self.channels.get(&id)
     }
 
-    /// The guild's channels, in no particular order.
+    /// The channels of the category `category`, or those outside every
+    /// category for `None`, in the order the client shows them: text-like
+    /// channels before voice and stage channels, each by position. The
+    /// categories themselves are among those outside, after the others.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildStructure;
+    /// use rda_model::id::ChannelId;
+    ///
+    /// fn names(guild: &GuildStructure, category: ChannelId) -> Vec<&str> {
+    ///     let channels = guild.channels_in(Some(category));
+    ///     let visible = channels.iter().filter_map(|channel| channel.visible());
+    ///     visible.map(|channel| channel.name.as_str()).collect()
+    /// }
+    /// # let _ = names;
+    /// ```
+    pub fn channels_in(&self, category: Option<ChannelId>) -> Vec<&CachedChannel> {
+        // The client groups channels by what they are before it looks at
+        // the position; equal positions are ordered by ID.
+        let group = |channel: &CachedChannel| match channel.kind() {
+            ChannelType::GuildCategory => 2,
+            ChannelType::GuildVoice | ChannelType::GuildStageVoice => 1,
+            _ => 0,
+        };
+        let mut channels: Vec<_> = self
+            .channels
+            .values()
+            .filter(|channel| channel.parent_id() == category)
+            .collect();
+        channels.sort_by_key(|channel| (group(channel), channel.position(), channel.id()));
+        channels
+    }
+
+    /// The guild's channels, in no particular order;
+    /// [`channels_in`](Self::channels_in) gives those of a category in order.
     pub fn channels(&self) -> impl Iterator<Item = &CachedChannel> {
         self.channels.values()
     }
@@ -952,6 +988,29 @@ impl GuildCache {
             .values()
             .filter(|member| everyone || member.roles.contains(&role));
         having.cloned().collect()
+    }
+
+    /// The cached members who can see channel or thread `channel` at time
+    /// `now` (which decides whether a timeout is over), in no particular
+    /// order. Members the cache cannot answer for are left out.
+    ///
+    /// Only cached members count, so the list is complete only when the
+    /// cache keeps all members (see
+    /// [`CachePolicy::members`](crate::CachePolicy::members)) and has them.
+    /// It computes the permissions of every member: meant for a command,
+    /// not for every message of a large server.
+    pub fn members_who_can_view(&self, channel: ChannelId, now: Wall) -> Vec<Arc<CachedMember>> {
+        let needed = Permissions::VIEW_CHANNEL;
+        self.members()
+            .into_iter()
+            .filter(|member| {
+                self.permissions_in(&member.view(), channel, now, None)
+                    .known()
+                    .is_some_and(|granted| {
+                        granted.contains(needed) || granted.contains(Permissions::ADMINISTRATOR)
+                    })
+            })
+            .collect()
     }
 
     /// The custom model `M` of member `user`, if the cache keeps one:

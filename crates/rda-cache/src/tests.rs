@@ -2840,3 +2840,82 @@ fn members_are_found_by_their_role() {
     assert_eq!(with(GUILD), [5, 6, 7], "everyone");
     assert_eq!(guild.members().len(), 3);
 }
+
+/// The guild fixture with an empty channel list.
+fn cache_fixture_without_channels() -> String {
+    let start = FIXTURE.find(r#""channels": ["#).unwrap() + r#""channels": "#.len();
+    let mut depth = 0;
+    let length = FIXTURE[start..]
+        .find(|c: char| {
+            match c {
+                '[' => depth += 1,
+                ']' => depth -= 1,
+                _ => {}
+            }
+            depth == 0
+        })
+        .unwrap();
+    format!("{}[]{}", &FIXTURE[..start], &FIXTURE[start + length + 1..])
+}
+
+#[test]
+fn channels_are_listed_by_category_and_viewers_by_permission() {
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    let hidden = format!(
+        r#"{{"id":"{GUILD}","type":0,"allow":"0","deny":"1024"}},
+           {{"id":"5","type":1,"allow":"1024","deny":"0"}}"#
+    );
+    let channels = [
+        (100, 4, 0, "null", ""),
+        (101, 2, 0, r#""100""#, ""),
+        (102, 0, 5, r#""100""#, hidden.as_str()),
+        (103, 0, 2, r#""100""#, ""),
+        (104, 0, 9, "null", ""),
+    ]
+    .map(|(id, kind, position, parent, overwrites)| {
+        format!(
+            r#"{{"id":"{id}","type":{kind},"name":"c{id}","position":{position},"flags":0,
+                "permission_overwrites":[{overwrites}],"nsfw":false,"parent_id":{parent},
+                "topic":null,"rate_limit_per_user":0,"last_message_id":null}}"#
+        )
+    });
+    let everyone = format!(
+        r#"{{"id":"{GUILD}","name":"@everyone","color":0,"hoist":false,"position":0,
+            "permissions":"1024","managed":false,"mentionable":false,"flags":0,
+            "colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},
+            "description":null,"icon":null,"unicode_emoji":null}}"#
+    );
+    // The last `roles` are the guild's; the ones before are a member's.
+    let template = cache_fixture_without_channels();
+    let (before, after) = template.rsplit_once(r#""roles": []"#).unwrap();
+    let json = format!(r#"{before}"roles": [{everyone}]{after}"#).replace(
+        r#""channels": []"#,
+        &format!(r#""channels": [{}]"#, channels.join(",")),
+    );
+    cache.apply(&event(EventKind::GuildCreate, &json));
+    cache.apply(&member_add(GUILD, 5, "null"));
+    cache.apply(&member_add(GUILD, 6, "null"));
+    let guild = cache.guild(guild_id()).unwrap();
+
+    let channel = |id: u64| ChannelId::new(id).unwrap();
+    let structure = guild.structure();
+    let ids = |category| -> Vec<u64> {
+        let channels = structure.channels_in(category);
+        channels.iter().map(|channel| channel.id().get()).collect()
+    };
+    assert_eq!(ids(Some(channel(100))), [103, 102, 101], "voice comes last");
+    assert_eq!(ids(None), [104, 100], "categories come last");
+    assert!(ids(Some(channel(104))).is_empty());
+
+    let viewers = |id: u64| -> Vec<u64> {
+        let members = guild.members_who_can_view(channel(id), Wall::from_unix_millis(0));
+        let mut users: Vec<u64> = members.iter().map(|member| member.user_id.get()).collect();
+        users.retain(|user| [5, 6].contains(user));
+        users.sort_unstable();
+        users
+    };
+    assert_eq!(viewers(103), [5, 6]);
+    assert_eq!(viewers(102), [5], "hidden from @everyone");
+    assert!(viewers(999).is_empty());
+}
