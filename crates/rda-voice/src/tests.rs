@@ -58,6 +58,8 @@ pub(crate) fn voice_server(token: &str, endpoint: Option<&str>) -> VoiceServerUp
 /// answers each with a voice state and a voice server update.
 pub(crate) struct Gateway {
     pub(crate) sent: Mutex<Vec<Option<ChannelId>>>,
+    /// The mute and deafen flags of each voice state.
+    flags: Mutex<Vec<(bool, bool)>>,
     /// Whether the bot should join undeafened (it receives audio).
     receive: bool,
     pub(crate) answer: AtomicBool,
@@ -71,13 +73,15 @@ impl VoiceShardSender for Gateway {
         &self,
         _guild: GuildId,
         channel: Option<ChannelId>,
-        _mute: bool,
+        mute: bool,
         deaf: bool,
     ) -> Result<(), VoiceSendError> {
+        let first = self.sent.lock().unwrap().is_empty();
         assert!(
-            deaf != self.receive || channel.is_none(),
+            deaf != self.receive || !first,
             "the bot joins deafened unless it receives audio"
         );
+        self.flags.lock().unwrap().push((mute, deaf));
         self.sent.lock().unwrap().push(channel);
         let voice = self.voice.lock().unwrap().upgrade();
         if let (Some(voice), true) = (voice, self.answer.load(Ordering::SeqCst)) {
@@ -113,6 +117,7 @@ pub(crate) async fn setup_with(builder: crate::VoiceBuilder, receive: bool) -> S
     let voice = Arc::new(builder.plain().build());
     let gateway = Arc::new(Gateway {
         sent: Mutex::default(),
+        flags: Mutex::default(),
         receive,
         answer: AtomicBool::new(true),
         tokens: AtomicU32::new(0),
@@ -201,6 +206,52 @@ async fn plays_encrypted_frames_then_silence() {
     );
     assert!(voice.call(guild()).is_none());
     assert_eq!(gateway.sent.lock().unwrap().last(), Some(&None));
+}
+
+#[tokio::test]
+async fn a_call_shows_its_own_flags_channel_and_latency() {
+    let Setup {
+        fake,
+        gateway,
+        voice,
+    } = setup(Duration::from_secs(5)).await;
+    fake.state().heartbeat_ms = 30.0;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    assert_eq!(call.channel_id(), Some(channel(CHANNEL)));
+    assert!(!call.is_self_muted());
+    assert!(call.is_self_deafened());
+    until("a latency", || call.latency().is_some()).await;
+
+    gateway.answer.store(false, Ordering::SeqCst);
+    call.set_self_mute(true);
+    until("the mute", || gateway.sent.lock().unwrap().len() == 2).await;
+    // The same value again sends nothing.
+    call.set_self_mute(true);
+    call.set_self_deaf(false);
+    until("the undeafen", || gateway.sent.lock().unwrap().len() == 3).await;
+    assert_eq!(
+        *gateway.flags.lock().unwrap(),
+        [(false, true), (true, true), (true, false)]
+    );
+    assert_eq!(
+        *gateway.sent.lock().unwrap(),
+        [Some(channel(CHANNEL)); 3],
+        "it stays in its channel"
+    );
+    assert_eq!(call.state(), CallState::Connected);
+
+    // A move keeps the flags.
+    gateway.answer.store(true, Ordering::SeqCst);
+    voice.join(guild(), channel(CHANNEL + 1)).await.unwrap();
+    until("the move", || {
+        call.channel_id() == Some(channel(CHANNEL + 1))
+    })
+    .await;
+    assert_eq!(gateway.flags.lock().unwrap().last(), Some(&(true, false)));
+
+    call.leave().await;
+    assert_eq!(call.channel_id(), None);
+    assert_eq!(call.latency(), None);
 }
 
 #[tokio::test]
@@ -565,6 +616,76 @@ async fn a_4014_while_still_in_a_channel_waits_for_the_new_server() {
         next(&mut events).await,
         CallEvent::Disconnected(DisconnectReason::CallTerminated)
     );
+}
+
+#[tokio::test]
+async fn a_join_during_a_shard_outage_reaches_the_channel_once_the_shard_is_back() {
+    let Setup {
+        fake,
+        gateway,
+        voice,
+    } = setup(Duration::from_secs(5)).await;
+    let session = |change| voice.on_shard_session(0, change);
+    let reidentified = ShardSessionChange::Reidentified {
+        user_id: UserId::new(USER).unwrap(),
+    };
+    let sent = || gateway.sent.lock().unwrap().clone();
+
+    // The first join is lost with the old main gateway session.
+    gateway.answer.store(false, Ordering::SeqCst);
+    let joining = tokio::spawn({
+        let voice = Arc::clone(&voice);
+        async move { voice.join(guild(), channel(CHANNEL)).await }
+    });
+    until("the join", || sent().len() == 1).await;
+    gateway.answer.store(true, Ordering::SeqCst);
+    session(reidentified);
+    let call = joining.await.unwrap().unwrap();
+
+    // So is a move, and the voice session of the old channel is not taken
+    // for the new one.
+    gateway.answer.store(false, Ordering::SeqCst);
+    let moving = tokio::spawn({
+        let voice = Arc::clone(&voice);
+        async move { voice.join(guild(), channel(CHANNEL + 1)).await }
+    });
+    until("the move", || sent().len() == 3).await;
+    voice.on_voice_state(&voice_state(Some(CHANNEL)));
+    gateway.answer.store(true, Ordering::SeqCst);
+    session(ShardSessionChange::Resumed);
+    moving.await.unwrap().unwrap();
+    let (first, second) = (Some(channel(CHANNEL)), Some(channel(CHANNEL + 1)));
+    assert_eq!(sent(), [first, first, second, second]);
+    assert_eq!(call.state(), CallState::Connected);
+
+    // Nothing is lost: nothing is sent again.
+    session(ShardSessionChange::Resumed);
+    session(reidentified);
+    until("the rejoin", || sent().len() == 5).await;
+    assert_eq!(sent()[4], second);
+    until("the connection", || fake.sent(0).len() == 3).await;
+}
+
+#[tokio::test]
+async fn sessions_that_end_right_after_they_are_ready_are_not_joined_forever() {
+    let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    // discord: opcodes-and-status-codes.mdx, "Voice Close Event Codes":
+    // 4006, the session is no longer valid.
+    for _ in 0..3 {
+        fake.close(4006);
+        assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+        assert_eq!(next(&mut events).await, CallEvent::Connected);
+    }
+    fake.close(4006);
+    assert_eq!(
+        next(&mut events).await,
+        CallEvent::Disconnected(DisconnectReason::Unreachable)
+    );
+    // The handles still exist, but there is nothing more to come.
+    assert_eq!(events.next().await, None);
+    assert_eq!(call.events().next().await, None);
 }
 
 #[tokio::test]
@@ -951,6 +1072,17 @@ mod receiving {
         recording.announce_again().await.unwrap();
         assert_eq!(posted.load(Ordering::SeqCst), 2);
         assert!(recording.records(user(OTHER)));
+
+        // One who leaves needs a new notice, also when nobody told that
+        // they left: a new voice session only tells who is there.
+        let shared = call.receive_shared().unwrap();
+        fake.push(&json!({"op": 13, "d": {"user_id": OTHER.to_string()}}));
+        until("the leave", || !recording.records(user(OTHER))).await;
+        assert!(recording.records(user(SPEAKER)));
+        shared.clear();
+        assert!(recording.records(user(SPEAKER)), "not known yet");
+        shared.forget_absent();
+        assert!(!recording.records(user(SPEAKER)));
 
         let per_user = Recording::start(&call, Consent::per_user([user(OTHER)]))
             .await

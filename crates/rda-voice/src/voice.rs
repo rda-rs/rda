@@ -322,11 +322,8 @@ impl Voice {
                 break (sender, call);
             }
         };
-        #[cfg(feature = "receive")]
-        let deaf = !self.inner.receive;
-        #[cfg(not(feature = "receive"))]
-        let deaf = true;
-        if let Err(error) = sender.update_voice_state(guild, Some(channel), false, deaf) {
+        let (mute, deaf) = call.own().flags();
+        if let Err(error) = sender.update_voice_state(guild, Some(channel), mute, deaf) {
             call.leave().await;
             return Err(error.into());
         }
@@ -456,12 +453,13 @@ impl VoiceConnector for Voice {
         if let ShardSessionChange::Reidentified { user_id } = change {
             state.user = Some(user_id);
         }
-        let rejoin = match change {
+        let control = || match change {
             // A new main gateway session ends the old one's voice
             // connections: join again for new ones.
-            ShardSessionChange::Reidentified { .. } => true,
-            ShardSessionChange::Closed => false,
-            _ => return,
+            ShardSessionChange::Reidentified { .. } => Some(Control::Rejoin),
+            ShardSessionChange::Resumed => Some(Control::ShardResumed),
+            ShardSessionChange::Closed => Some(Control::ShardClosed),
+            _ => None,
         };
         let sender = state.sender.clone();
         let on_shard: Vec<Call> = state
@@ -477,11 +475,9 @@ impl VoiceConnector for Voice {
             .collect();
         drop(state);
         for call in on_shard {
-            call.send(if rejoin {
-                Control::Rejoin
-            } else {
-                Control::ShardClosed
-            });
+            if let Some(control) = control() {
+                call.send(control);
+            }
         }
     }
 }

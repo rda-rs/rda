@@ -153,6 +153,8 @@ pub(crate) enum Event {
     Resuming,
     /// The session was resumed.
     Resumed,
+    /// The voice gateway answered a heartbeat after this time.
+    Latency(Duration),
     /// Who is in the call, and which SSRC carries whose audio.
     Member(MemberEvent),
     /// The connection ended; the task has stopped.
@@ -357,7 +359,8 @@ impl Task {
         }
         let mut handshake = Some(self.clock.mono() + HANDSHAKE_TIMEOUT);
         let mut heartbeat: Option<(Duration, Mono)> = None;
-        let mut awaiting_ack = false;
+        // When the heartbeat still waiting for its answer was sent.
+        let mut awaiting_ack: Option<Mono> = None;
         // The UDP side between Ready and Session Description.
         let mut pending: Option<(u32, Arc<std::net::UdpSocket>)> = None;
         loop {
@@ -385,7 +388,7 @@ impl Task {
                         return Outcome::Closed(None);
                     }
                     if let Some((interval, next)) = &mut heartbeat && now >= *next {
-                        if awaiting_ack {
+                        if awaiting_ack.is_some() {
                             tracing::debug!("the voice gateway did not acknowledge a heartbeat");
                             return Outcome::Closed(None);
                         }
@@ -393,7 +396,7 @@ impl Task {
                         if send(&*self.clock, socket, payload::heartbeat(nonce, self.seq_ack)).await.is_err() {
                             return Outcome::Closed(None);
                         }
-                        awaiting_ack = true;
+                        awaiting_ack = Some(now);
                         *next = next.saturating_add(*interval);
                     }
                     continue;
@@ -493,7 +496,12 @@ impl Task {
                     let interval = self::heartbeat_interval(heartbeat_interval);
                     heartbeat = Some((interval, self.clock.mono() + interval));
                 }
-                Incoming::HeartbeatAck => awaiting_ack = false,
+                Incoming::HeartbeatAck => {
+                    if let Some(sent) = awaiting_ack.take() {
+                        let latency = self.clock.mono().saturating_duration_since(sent);
+                        let _ = self.events.send(Event::Latency(latency));
+                    }
+                }
                 Incoming::Ready(ready) => {
                     if self.ssrc.is_some() || pending.is_some() {
                         continue;

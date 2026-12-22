@@ -381,6 +381,15 @@ impl Track {
     }
 }
 
+/// Runs code of a track's source, which may be the application's own: a
+/// panic there fails the track instead of ending the call's audio for good.
+fn guarded<T>(run: impl FnOnce() -> T) -> Result<T, InputError> {
+    // The track is dropped after a panic (or, after one in a seek, asked
+    // for its next frame), so no half-changed state is relied on.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+        .map_err(|_| InputError::new("the audio source panicked"))
+}
+
 /// Adds `samples` to `mix`, with the volume going from `start` to `end`
 /// over a whole frame.
 #[cfg(feature = "mixer")]
@@ -472,7 +481,8 @@ impl Mixer {
                 reply,
             } => {
                 let result = match self.tracks.iter_mut().find(|t| t.id == track) {
-                    Some(track) => track.seek(position),
+                    Some(track) => guarded(|| track.seek(position))
+                        .unwrap_or_else(|error| Err(SeekError::Failed(error))),
                     None => Err(SeekError::Ended),
                 };
                 let _ = reply.send(result);
@@ -596,7 +606,8 @@ impl Mixer {
         let track = &mut self.tracks[index];
         // The volume has no effect here, but a fade still ends its track.
         track.volumes();
-        match track.pass_through(&mut self.packet) {
+        let packet = &mut self.packet;
+        match guarded(|| track.pass_through(packet)).and_then(|result| result) {
             Ok(true) => {
                 track.shared.played();
                 true
@@ -628,8 +639,15 @@ impl Mixer {
                 continue;
             }
             let (start, end) = track.volumes();
-            let filled = track.fill(&mut mixing.track);
-            self.underruns += track.new_underruns();
+            let samples = &mut mixing.track;
+            let filled = guarded(|| {
+                let filled = track.fill(samples);
+                (filled, track.new_underruns())
+            });
+            let filled = filled.and_then(|(filled, underruns)| {
+                self.underruns += underruns;
+                filled
+            });
             if let Ok(count) = &filled
                 && *count > 0
             {

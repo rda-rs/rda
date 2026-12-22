@@ -142,7 +142,9 @@ impl Shared {
         for allowed in recordings.iter() {
             match &*lock(allowed) {
                 Allowed::Everyone => return EVERYONE,
-                Allowed::Users(allowed) => users.extend(allowed.iter().copied()),
+                Allowed::Announced(allowed) | Allowed::Users(allowed) => {
+                    users.extend(allowed.iter().copied());
+                }
             }
         }
         if recordings.is_empty() {
@@ -225,7 +227,12 @@ impl Shared {
     /// Applies a member change from the voice gateway; returns the user
     /// that left, if one did.
     pub(crate) fn member(&self, event: MemberEvent) -> Option<UserId> {
-        let changed = self.apply_member(event);
+        let mut changed = self.apply_member(event);
+        if let Some(left) = changed.0 {
+            // Here rather than where the recording runs: an event it missed
+            // must not keep a user recorded who joins again.
+            changed.1 |= self.forget_announced(|user| user == left);
+        }
         if changed.1 {
             self.touch();
         }
@@ -260,6 +267,35 @@ impl Shared {
                 let changed = members.ssrcs.insert(ssrc, user) != Some(user);
                 (None, changed)
             }
+        }
+    }
+
+    /// Takes the users for whom `gone` holds out of the announced
+    /// recordings: they need a new notice to be recorded again. Returns
+    /// whether there were any.
+    fn forget_announced(&self, gone: impl Fn(UserId) -> bool) -> bool {
+        let recordings = self
+            .recordings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut changed = false;
+        for allowed in recordings.iter() {
+            if let Allowed::Announced(users) = &mut *lock(allowed) {
+                let before = users.len();
+                users.retain(|user| !gone(*user));
+                changed |= users.len() != before;
+            }
+        }
+        changed
+    }
+
+    /// Takes the users who are not in the call out of the announced
+    /// recordings. For a new voice session once its members are known: the
+    /// server does not tell who left while the connection was away.
+    pub(crate) fn forget_absent(&self) {
+        let connected = self.connected();
+        if self.forget_announced(|user| !connected.contains(&user)) {
+            self.touch();
         }
     }
 
@@ -404,6 +440,9 @@ impl std::error::Error for RecordError {}
 /// Whose audio a recording may take.
 #[derive(Debug)]
 enum Allowed {
+    /// The users who were in the call when the notice was posted; one who
+    /// leaves is taken out.
+    Announced(HashSet<UserId>),
     Users(HashSet<UserId>),
     Everyone,
 }
@@ -411,7 +450,7 @@ enum Allowed {
 impl Allowed {
     fn contains(&self, user: UserId) -> bool {
         match self {
-            Self::Users(users) => users.contains(&user),
+            Self::Announced(users) | Self::Users(users) => users.contains(&user),
             Self::Everyone => true,
         }
     }
@@ -460,7 +499,10 @@ impl Recording {
                 announce(notice.clone())
                     .await
                     .map_err(RecordError::Announce)?;
-                (Allowed::Users(shared.connected()), Some((notice, announce)))
+                (
+                    Allowed::Announced(shared.connected()),
+                    Some((notice, announce)),
+                )
             }
             ConsentKind::PerUser(users) => (Allowed::Users(users), None),
             ConsentKind::External => {
@@ -475,11 +517,9 @@ impl Recording {
         shared.add_recording(&allowed);
         let (live_sender, live) = mpsc::channel(LIVE_BUFFER);
         let task = tokio::spawn(record(
-            Arc::clone(&shared),
             shared.frames.subscribe(),
             shared.events.subscribe(),
             Arc::clone(&allowed),
-            announcement.is_some(),
             live_sender,
         ));
         Ok(Self {
@@ -509,7 +549,7 @@ impl Recording {
             .await
             .map_err(RecordError::Announce)?;
         let connected = self.shared.connected();
-        if let Allowed::Users(users) = &mut *lock(&self.allowed) {
+        if let Allowed::Announced(users) = &mut *lock(&self.allowed) {
             users.extend(connected);
         }
         self.shared.touch();
@@ -554,11 +594,9 @@ fn lock(allowed: &Mutex<Allowed>) -> MutexGuard<'_, Allowed> {
 /// The task of a recording: takes the call's frames and keeps those of
 /// recorded users.
 async fn record(
-    shared: Arc<Shared>,
     mut frames: broadcast::Receiver<Arc<VoiceFrame>>,
     mut events: broadcast::Receiver<CallEvent>,
     allowed: Arc<Mutex<Allowed>>,
-    announced: bool,
     live: mpsc::Sender<Arc<VoiceFrame>>,
 ) {
     loop {
@@ -577,14 +615,6 @@ async fn record(
                 Err(broadcast::error::RecvError::Closed) => return,
             },
             event = events.recv() => match event {
-                // A user who leaves an announced recording needs a new
-                // notice to be recorded again.
-                Ok(CallEvent::ClientDisconnect { user }) if announced => {
-                    if let Allowed::Users(users) = &mut *lock(&allowed) {
-                        users.remove(&user);
-                    }
-                    shared.touch();
-                }
                 Ok(CallEvent::Disconnected(_)) | Err(broadcast::error::RecvError::Closed) => {
                     return;
                 }

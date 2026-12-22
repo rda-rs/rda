@@ -21,6 +21,7 @@
 //!   in memory, or a WAV file at any sample rate.
 //! - [`Ffmpeg`] (feature `mixer`): anything an installed FFmpeg can play,
 //!   with its filters.
+//! - [`Shared`]: one input that plays in many calls at once.
 //!
 //! [`Input::bytes`] picks the reader for a file's bytes. Implement
 //! [`OpusSource`] or [`PcmSource`] for anything else, such as audio your
@@ -43,6 +44,7 @@ mod live;
 mod pcm;
 #[cfg(feature = "decode")]
 mod resample;
+mod shared;
 #[cfg(feature = "decode")]
 mod tags;
 #[cfg(feature = "decode")]
@@ -55,6 +57,7 @@ pub use ffmpeg::Ffmpeg;
 pub(crate) use hls::exhaust as exhaust_hls;
 #[cfg(feature = "mixer")]
 pub use pcm::{Pcm, PcmSource, Wav};
+pub use shared::Shared;
 #[cfg(feature = "decode")]
 pub use tags::Metadata;
 

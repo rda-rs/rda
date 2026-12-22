@@ -99,6 +99,27 @@ fn reports_failed_tracks_and_replaced_ones() {
 }
 
 #[test]
+fn a_source_that_panics_only_fails_its_track() {
+    struct Panics;
+    impl crate::input::OpusSource for Panics {
+        fn next_frame(&mut self, _: &mut Vec<u8>) -> Result<bool, InputError> {
+            panic!("a bug in the source")
+        }
+    }
+
+    let mut setup = Setup::new();
+    let broken = setup.play(Input::opus(Panics), false);
+    assert!(!setup.mixer.frame());
+    let ended = setup.ended();
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0].0, broken.id());
+    assert!(matches!(ended[0].1, TrackEnd::Failed(_)));
+
+    setup.play(input::frames([vec![1]]), false);
+    assert!(setup.mixer.frame());
+}
+
+#[test]
 fn pauses_stops_and_seeks_tracks() {
     let mut setup = Setup::new();
     let frames: Vec<Vec<u8>> = (1..=5).map(|n| vec![n]).collect();

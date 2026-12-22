@@ -172,8 +172,36 @@ pub(crate) enum Control {
     },
     /// The shard started a new session: voice connections are gone.
     Rejoin,
+    /// The shard resumed its session: voice connections are still valid,
+    /// but a voice state sent right before the outage may be lost.
+    ShardResumed,
     ShardClosed,
+    /// The call's own mute or deafen flag changed.
+    OwnFlags,
     Leave,
+}
+
+/// What the handles and the driver of a call both know about the bot in
+/// its channel.
+#[derive(Debug, Default)]
+pub(crate) struct Own {
+    mute: AtomicBool,
+    deaf: AtomicBool,
+    /// The channel the bot is in; 0 for none.
+    channel: AtomicU64,
+    /// The latest round trip to the voice gateway in nanoseconds; 0 while
+    /// it was not measured.
+    latency: AtomicU64,
+}
+
+impl Own {
+    /// Whether the bot is muted and deafened by its own choice.
+    pub(crate) fn flags(&self) -> (bool, bool) {
+        (
+            self.mute.load(Ordering::Relaxed),
+            self.deaf.load(Ordering::Relaxed),
+        )
+    }
 }
 
 /// Where a driver gets the current voice state sender.
@@ -223,6 +251,7 @@ pub struct Call {
     state: watch::Receiver<CallState>,
     events: broadcast::Sender<CallEvent>,
     counters: Arc<Counters>,
+    own: Arc<Own>,
     #[cfg(feature = "receive")]
     receive: Option<Arc<receive::Shared>>,
     #[cfg(feature = "dave")]
@@ -302,6 +331,70 @@ impl Call {
         self.state.borrow().clone()
     }
 
+    /// The voice channel the bot is in, also after someone moved it;
+    /// `None` until Discord answered the join, and once the call has ended.
+    pub fn channel_id(&self) -> Option<ChannelId> {
+        ChannelId::new(self.own.channel.load(Ordering::Relaxed))
+    }
+
+    /// How long the voice gateway took to answer the last heartbeat: a
+    /// measure of the connection to the voice server. `None` until the
+    /// first answer of a connection, which takes some seconds.
+    pub fn latency(&self) -> Option<Duration> {
+        match self.own.latency.load(Ordering::Relaxed) {
+            0 => None,
+            nanos => Some(Duration::from_nanos(nanos)),
+        }
+    }
+
+    /// Shows the bot as muted by itself, or no longer. A call starts
+    /// unmuted.
+    ///
+    /// It is the icon the members see. The tracks go on, so
+    /// [`pause`](Self::pause) them as well when the bot should fall silent.
+    ///
+    /// The setting stays for the life of the call, across moves and
+    /// reconnects. Nothing happens once the call has ended.
+    pub fn set_self_mute(&self, mute: bool) {
+        if self.own.mute.swap(mute, Ordering::Relaxed) != mute {
+            self.send(Control::OwnFlags);
+        }
+    }
+
+    /// Shows the bot as deafened by itself, or no longer. A call starts
+    /// deafened, which tells the members that nobody listens to them; it
+    /// starts undeafened when the voice manager receives audio
+    /// (`VoiceBuilder::receive`).
+    ///
+    /// Discord sends a deafened bot no audio, so deafening it also stops
+    /// receiving. Undeafening does not turn receiving on.
+    ///
+    /// The setting stays for the life of the call, across moves and
+    /// reconnects. Nothing happens once the call has ended.
+    pub fn set_self_deaf(&self, deaf: bool) {
+        if self.own.deaf.swap(deaf, Ordering::Relaxed) != deaf {
+            self.send(Control::OwnFlags);
+        }
+    }
+
+    /// Whether the bot is muted by its own choice
+    /// ([`set_self_mute`](Self::set_self_mute)). A moderator's mute is not
+    /// included; the bot's voice state has it.
+    pub fn is_self_muted(&self) -> bool {
+        self.own.flags().0
+    }
+
+    /// Whether the bot is deafened by its own choice; see
+    /// [`set_self_deaf`](Self::set_self_deaf).
+    pub fn is_self_deafened(&self) -> bool {
+        self.own.flags().1
+    }
+
+    /// What the driver of the call shares with its handles.
+    pub(crate) fn own(&self) -> &Own {
+        &self.own
+    }
+
     /// The counters of the call's outgoing audio.
     pub fn stats(&self) -> CallStats {
         CallStats {
@@ -313,10 +406,13 @@ impl Call {
     }
 
     /// The call's events from now on. Each call of this method makes its
-    /// own receiver.
+    /// own receiver. For a call that has ended there are none.
     pub fn events(&self) -> CallEvents {
         CallEvents {
             receiver: self.events.subscribe(),
+            // Read after subscribing: the state changes before the last
+            // event goes out.
+            ended: matches!(&*self.state.borrow(), CallState::Disconnected(_)),
         }
     }
 
@@ -542,20 +638,27 @@ impl Call {
 #[derive(Debug)]
 pub struct CallEvents {
     receiver: broadcast::Receiver<CallEvent>,
+    /// Whether the last event was received. The channel itself stays open
+    /// as long as a handle of the call exists.
+    ended: bool,
 }
 
 impl CallEvents {
     /// The next event, or `None` once the call has ended and every event
-    /// was received. A receiver that falls far behind skips the oldest
-    /// events.
+    /// was received; [`CallEvent::Disconnected`] is the last one. A receiver
+    /// that falls far behind skips the oldest events.
     pub async fn next(&mut self) -> Option<CallEvent> {
-        loop {
+        while !self.ended {
             match self.receiver.recv().await {
-                Ok(event) => return Some(event),
+                Ok(event) => {
+                    self.ended = matches!(event, CallEvent::Disconnected(_));
+                    return Some(event);
+                }
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
-                Err(broadcast::error::RecvError::Closed) => return None,
+                Err(broadcast::error::RecvError::Closed) => self.ended = true,
             }
         }
+        None
     }
 }
 
@@ -568,6 +671,15 @@ pub(crate) fn spawn(settings: Settings) -> Call {
     let (events, _) = broadcast::channel(64);
     let counters = Arc::new(Counters::default());
     let active = Arc::new(AtomicBool::new(false));
+    // Undeafened only to receive audio.
+    #[cfg(feature = "receive")]
+    let deaf = !settings.receive;
+    #[cfg(not(feature = "receive"))]
+    let deaf = true;
+    let own = Arc::new(Own {
+        deaf: AtomicBool::new(deaf),
+        ..Own::default()
+    });
     #[cfg(feature = "dave")]
     let dave = DaveSlot::default();
     #[cfg(feature = "receive")]
@@ -598,6 +710,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         state: state_receiver,
         events: events.clone(),
         counters,
+        own: Arc::clone(&own),
         #[cfg(feature = "receive")]
         receive: receive.clone(),
         #[cfg(feature = "dave")]
@@ -605,6 +718,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
     };
     let driver = Driver {
         settings,
+        own,
         control: receiver,
         mixer,
         speaking,
@@ -612,6 +726,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         state,
         events,
         channel: None,
+        target: None,
         session_id: None,
         server: None,
         fresh_server: false,
@@ -624,6 +739,9 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         keepalive: None,
         shut_down: false,
         failed_sessions: 0,
+        ready_at: None,
+        #[cfg(feature = "receive")]
+        members_settle_at: None,
         sink: SinkWatch {
             #[cfg(feature = "receive")]
             receive: receive.clone(),
@@ -643,6 +761,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
 
 struct Driver {
     settings: Settings,
+    own: Arc<Own>,
     control: mpsc::UnboundedReceiver<Control>,
     /// The mixer thread.
     mixer: mpsc::UnboundedSender<mixer::Command>,
@@ -652,7 +771,11 @@ struct Driver {
     active: Arc<AtomicBool>,
     state: watch::Sender<CallState>,
     events: broadcast::Sender<CallEvent>,
+    /// The channel the bot is in, as Discord told.
     channel: Option<ChannelId>,
+    /// The channel the bot should be in: the one of the latest join, or
+    /// where it was moved since.
+    target: Option<ChannelId>,
     /// The bot's voice session ID from the latest voice state; `None`
     /// while a join or a new main gateway session waits for a new one.
     session_id: Option<String>,
@@ -680,8 +803,14 @@ struct Driver {
     /// Whether the mixer thread was told to stop.
     shut_down: bool,
     /// Connections that ended asking for a new session since the last
-    /// one that got ready or resumed.
+    /// one that stayed up for [`STABLE_AFTER`].
     failed_sessions: u32,
+    /// Since when the current session is ready or resumed.
+    ready_at: Option<Mono>,
+    /// When the members of a new session are known, so that recordings
+    /// forget the users who left while the connection was away.
+    #[cfg(feature = "receive")]
+    members_settle_at: Option<Mono>,
     #[cfg(feature = "receive")]
     receive: Option<Arc<receive::Shared>>,
     /// Wakes the driver to update whose audio it receives.
@@ -700,8 +829,18 @@ struct Driver {
 
 /// New sessions in a row (each a fresh join for new credentials) that may
 /// fail before the call ends with [`DisconnectReason::Unreachable`]; a
-/// session that gets ready or resumes starts the count again.
+/// session that stays up for [`STABLE_AFTER`] starts the count again.
 const MAX_NEW_SESSIONS: u32 = 3;
+
+/// How long a session must be up before its end counts as a new problem
+/// rather than as one more failure in a row.
+const STABLE_AFTER: Duration = Duration::from_secs(30);
+
+/// How long after a new session its voice server has told who is in the
+/// channel. It sends the members right after the session is set up, with
+/// nothing that marks the last of them.
+#[cfg(feature = "receive")]
+const MEMBERS_SETTLE: Duration = Duration::from_secs(5);
 
 /// How long the end of a call waits for the mixer thread's closing
 /// silence before the voice gateway closes.
@@ -730,6 +869,8 @@ impl Driver {
                 .chain(self.keepalive.as_ref().map(|keepalive| keepalive.next))
                 .min()
                 .unwrap_or(Mono::from_nanos(u64::MAX));
+            #[cfg(feature = "receive")]
+            let wake = self.members_settle_at.map_or(wake, |at| at.min(wake));
             let ended = tokio::select! {
                 control = self.control.recv() => match control {
                     Some(control) => self.on_control(control),
@@ -776,20 +917,14 @@ impl Driver {
     fn disconnect_audio(&mut self) {
         let _ = self.mixer.send(mixer::Command::Disconnect);
         self.keepalive = None;
+        self.own.latency.store(0, Ordering::Relaxed);
         #[cfg(feature = "dave")]
         lock(&self.dave).take();
         #[cfg(feature = "receive")]
         {
             self.receiving = None;
+            self.members_settle_at = None;
         }
-    }
-
-    /// Whether the bot joins deafened: unless it receives audio.
-    fn deaf(&self) -> bool {
-        #[cfg(feature = "receive")]
-        return !self.settings.receive;
-        #[cfg(not(feature = "receive"))]
-        return true;
     }
 
     fn wait_for_server(&mut self, reason: DisconnectReason) {
@@ -804,8 +939,8 @@ impl Driver {
         let Some(sender) = (self.settings.sender)() else {
             return;
         };
-        let deaf = self.deaf();
-        if let Err(error) = sender.update_voice_state(self.settings.guild, channel, false, deaf) {
+        let (mute, deaf) = self.own.flags();
+        if let Err(error) = sender.update_voice_state(self.settings.guild, channel, mute, deaf) {
             tracing::warn!(guild = %self.settings.guild, %error, "could not send the voice state");
         }
     }
@@ -813,6 +948,7 @@ impl Driver {
     fn on_control(&mut self, control: Control) -> bool {
         match control {
             Control::Join { channel, ack } => {
+                self.target = Some(channel);
                 if self.channel != Some(channel) {
                     // discord: voice-connections.mdx, "Retrieving Voice
                     // Server Information": the answer is a voice state and
@@ -852,7 +988,16 @@ impl Driver {
                     // Out of voice without a leave from us.
                     return self.finish(DisconnectReason::Kicked, false);
                 };
+                if self.awaiting_channel
+                    && self.channel == Some(channel)
+                    && self.target != Some(channel)
+                {
+                    // Still about the channel this call moves away from (the
+                    // bot was muted there, for example).
+                    return false;
+                }
                 self.awaiting_channel = false;
+                self.target = Some(channel);
                 // A connection set up before this state (the voice server
                 // update came first) used another session or channel: set
                 // it up again with this one.
@@ -864,6 +1009,7 @@ impl Driver {
                     self.fresh_server = true;
                 }
                 self.channel = Some(channel);
+                self.own.channel.store(channel.get(), Ordering::Relaxed);
                 self.session_id = Some(session_id);
                 self.connect();
             }
@@ -892,7 +1038,21 @@ impl Driver {
                 self.session_id = None;
                 self.fresh_server = false;
                 self.wait_for_server(DisconnectReason::Unreachable);
-                self.send_voice_state(self.channel);
+                self.send_voice_state(self.target);
+            }
+            Control::ShardResumed => {
+                // An answer that came before the outage was replayed by now:
+                // the join never reached Discord.
+                if self.awaiting_channel && self.target.is_some() {
+                    self.send_voice_state(self.target);
+                }
+            }
+            Control::OwnFlags => {
+                // Before the first join there is no channel yet: the join
+                // carries the flags.
+                if self.target.is_some() {
+                    self.send_voice_state(self.target);
+                }
             }
             Control::ShardClosed => return self.finish(DisconnectReason::ShardClosed, false),
             Control::Leave => return self.finish(DisconnectReason::Left, true),
@@ -945,7 +1105,7 @@ impl Driver {
     fn on_connection(&mut self, event: Event) -> bool {
         match event {
             Event::Ready(session) => {
-                self.failed_sessions = 0;
+                self.ready_at = Some(self.settings.clock.mono());
                 #[cfg(feature = "dave")]
                 {
                     *lock(&self.dave) = Some(Arc::clone(&session.dave));
@@ -956,6 +1116,7 @@ impl Driver {
                     // A new session starts with the server's default.
                     self.sink_sent = None;
                     self.send_sink_wants();
+                    self.members_settle_at = Some(self.settings.clock.mono() + MEMBERS_SETTLE);
                 }
                 self.keepalive = Some(Keepalive::new(
                     Arc::clone(&session.sender),
@@ -967,6 +1128,10 @@ impl Driver {
                 self.watch_members();
             }
             Event::Resuming => self.reconnecting(),
+            Event::Latency(latency) => {
+                let nanos = u64::try_from(latency.as_nanos()).unwrap_or(u64::MAX);
+                self.own.latency.store(nanos.max(1), Ordering::Relaxed);
+            }
             Event::Member(event) => {
                 match &event {
                     MemberEvent::Connected(users) => {
@@ -990,7 +1155,7 @@ impl Driver {
                 let _ = event;
             }
             Event::Resumed => {
-                self.failed_sessions = 0;
+                self.ready_at = Some(self.settings.clock.mono());
                 // Whether the server kept the wants across the resume is
                 // not documented: send them again.
                 #[cfg(feature = "receive")]
@@ -1011,6 +1176,11 @@ impl Driver {
                 self.connection = None;
                 match action {
                     CloseAction::Resume | CloseAction::NewSession => {
+                        let up_since = self.ready_at.take();
+                        let now = self.settings.clock.mono();
+                        if up_since.is_some_and(|at| now >= at + STABLE_AFTER) {
+                            self.failed_sessions = 0;
+                        }
                         self.failed_sessions += 1;
                         if self.failed_sessions > MAX_NEW_SESSIONS {
                             return self.finish(DisconnectReason::Unreachable, true);
@@ -1018,7 +1188,7 @@ impl Driver {
                         // Fresh credentials come from the main gateway.
                         self.fresh_server = false;
                         self.wait_for_server(DisconnectReason::Unreachable);
-                        self.send_voice_state(self.channel);
+                        self.send_voice_state(self.target);
                     }
                     CloseAction::WaitForServer => {
                         self.wait_for_server(DisconnectReason::ServerNotFound);
@@ -1038,6 +1208,13 @@ impl Driver {
         let now = self.settings.clock.mono();
         if let Some(keepalive) = &mut self.keepalive {
             keepalive.tick(now);
+        }
+        #[cfg(feature = "receive")]
+        if self.members_settle_at.is_some_and(|at| now >= at) {
+            self.members_settle_at = None;
+            if let Some(receive) = &self.receive {
+                receive.forget_absent();
+            }
         }
         if let Some((deadline, reason)) = &self.waiting
             && now >= *deadline
@@ -1151,6 +1328,8 @@ impl Driver {
         if leave {
             self.send_voice_state(None);
         }
+        self.own.channel.store(0, Ordering::Relaxed);
+        self.own.latency.store(0, Ordering::Relaxed);
         self.set_state(CallState::Disconnected(reason.clone()));
         self.emit(CallEvent::Disconnected(reason));
         let on_end = std::mem::replace(&mut self.settings.on_end, Box::new(|| {}));
