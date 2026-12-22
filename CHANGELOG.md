@@ -15,6 +15,11 @@ All crates in the workspace share one version and one changelog.
   (`ColorPicker`, read with `ModalCtx::color`) and thumbnail sizes
   (`Thumbnail::size`). Menu items are handled by `#[component]` like
   buttons, and `rda-test` finds them in sent messages.
+- `rda-voice` plays MP3, AAC, FLAC and Ogg Vorbis files, and WAV files at
+  any usual sample rate: `Input::bytes` recognizes them, and `Decoded` also
+  tells how long a file is. Decoding runs on its own thread, so it does not
+  delay the call. The `decode` feature is on by default; `rda`'s `voice`
+  feature includes it.
 - `GuildIdExt::search_messages` searches a server's messages and waits while
   Discord builds the search index. `HttpError::search_index_not_ready`
   recognizes that answer for direct users of `Api::guild_search`.

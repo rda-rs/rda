@@ -110,7 +110,7 @@ lavalink = ["gateway", "dep:rda-lavalink"]
 # Voice without Lavalink (`rda::voice::Voice`, `ClientBuilder::voice`):
 # joins voice channels, plays and mixes Opus and PCM, with DAVE end-to-end
 # encryption. Builds libopus from source: needs CMake and a C compiler.
-voice = ["gateway", "dep:rda-voice", "rda-voice/dave", "rda-voice/mixer"]
+voice = ["gateway", "dep:rda-voice", "rda-voice/dave", "rda-voice/decode", "rda-voice/mixer"]
 # Receiving and recording other members' audio, with their consent
 # (`rda::voice::receive`).
 voice-receive = ["voice", "rda-voice/receive"]

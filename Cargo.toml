@@ -77,6 +77,8 @@ openmls_rust_crypto = "0.5.1"
 # Opus encoding and decoding for rda-voice (mixing PCM, receiving audio):
 # the reference libopus, built from its bundled source with CMake and the C
 # compiler and linked statically. Kept out of rda-voice's public API.
+# Decoders for MP3, AAC, FLAC, Vorbis and WAV files (pure Rust).
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "flac", "id3v1", "id3v2", "isomp4", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 opus2 = { version = "0.4.0", default-features = false, features = ["backend-libopus", "bundled", "static"] }
 # Test-only: rda-voice checks that its audio hot path does not allocate.
 allocation-counter = "0.8.1"

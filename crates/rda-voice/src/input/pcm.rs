@@ -8,9 +8,9 @@ use super::{InputError, SeekError};
 /// Samples per second of the mix.
 // discord: discord-api-docs developers/topics/voice-connections.mdx,
 // "Transport Encryption and Sending Voice": Opus, two channels, 48 kHz.
-const SAMPLE_RATE: u32 = 48_000;
+pub(super) const SAMPLE_RATE: u32 = 48_000;
 /// Channels of the mix.
-const CHANNELS: usize = 2;
+pub(super) const CHANNELS: usize = 2;
 
 /// A source of raw audio samples, mixed with the call's other tracks and
 /// encoded to Opus.
@@ -145,8 +145,8 @@ enum Encoding {
 /// Reads uncompressed WAV (RIFF `WAVE`): 8-, 16-, 24- or 32-bit integer
 /// or 32-bit float samples, mono or stereo, at 48 kHz (mono is played on
 /// both channels). Other sample rates are refused rather than played at
-/// the wrong speed: convert them first, for example with
-/// `ffmpeg -i in.wav -ar 48000 out.wav`.
+/// the wrong speed: play those with `Decoded` (feature `decode`), as
+/// [`Input::bytes`](super::Input::bytes) does.
 ///
 /// # Examples
 ///
@@ -196,7 +196,16 @@ const FORMAT_PCM: u16 = 1;
 const FORMAT_FLOAT: u16 = 3;
 const FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 
+/// The encoding, the channels and the bytes per sample frame.
+type Format = (Encoding, usize, usize);
+
 impl Wav {
+    /// Whether [`new`](Self::new) reads `data`.
+    #[cfg(feature = "decode")]
+    pub(super) fn is_playable(data: &[u8]) -> bool {
+        Self::layout(data).is_ok()
+    }
+
     /// Reads the WAV file `data`.
     ///
     /// # Errors
@@ -206,33 +215,39 @@ impl Wav {
     /// than 48 kHz.
     pub fn new(data: impl Into<Vec<u8>>) -> Result<Self, InputError> {
         let data = data.into();
+        let (start, end, (encoding, channels, block)) = Self::layout(&data)?;
+        Ok(Self {
+            data,
+            start,
+            end,
+            position: start,
+            encoding,
+            channels,
+            block,
+        })
+    }
+
+    /// Where the samples start and end, and how they are stored.
+    fn layout(data: &[u8]) -> Result<(usize, usize, Format), InputError> {
         if data.get(..4) != Some(b"RIFF") || data.get(8..12) != Some(b"WAVE") {
             return Err(InputError::new("the data is not a WAV file"));
         }
         let mut format = None;
         let mut at = 12;
         // Chunks: 4-byte ID, 4-byte size, data padded to an even length.
-        while let (Some(id), Some(size)) = (data.get(at..at + 4), u32_at(&data, at + 4)) {
+        while let (Some(id), Some(size)) = (data.get(at..at + 4), u32_at(data, at + 4)) {
             let body = at + 8;
             let size = usize::try_from(size).unwrap_or(usize::MAX);
             match id {
-                b"fmt " => format = Some(Self::format(&data, body, size)?),
+                b"fmt " => format = Some(Self::format(data, body, size)?),
                 b"data" => {
-                    let (encoding, channels, block) = format
+                    let format @ (_, _, block) = format
                         .ok_or_else(|| InputError::new("the WAV file has no format chunk"))?;
                     // Files written while streaming may carry a size
                     // larger than the file; play what is there.
                     let end = body.saturating_add(size).min(data.len());
                     let end = body + (end - body) / block * block;
-                    return Ok(Self {
-                        data,
-                        start: body,
-                        end,
-                        position: body,
-                        encoding,
-                        channels,
-                        block,
-                    });
+                    return Ok((body, end, format));
                 }
                 _ => {}
             }
@@ -242,11 +257,7 @@ impl Wav {
     }
 
     /// Reads a `fmt ` chunk: encoding, channels and block size.
-    fn format(
-        data: &[u8],
-        body: usize,
-        size: usize,
-    ) -> Result<(Encoding, usize, usize), InputError> {
+    fn format(data: &[u8], body: usize, size: usize) -> Result<Format, InputError> {
         let cut = || InputError::new("the WAV file is cut off");
         if size < 16 {
             return Err(cut());

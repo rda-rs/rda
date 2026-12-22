@@ -17,6 +17,8 @@
 //!   `ffmpeg -c:a libopus`), read from memory.
 //! - [`Pcm`] (feature `mixer`): interleaved stereo samples in memory.
 //! - [`Wav`] (feature `mixer`): a WAV file in memory.
+//! - [`Decoded`] (feature `decode`): an MP3, AAC, FLAC or Ogg Vorbis file
+//!   in memory, or a WAV file at any sample rate.
 //!
 //! [`Input::bytes`] picks the reader for a file's bytes. Implement
 //! [`OpusSource`] or [`PcmSource`] for anything else, such as audio your
@@ -25,8 +27,14 @@
 use std::fmt;
 use std::time::Duration;
 
+#[cfg(feature = "decode")]
+mod decode;
 #[cfg(feature = "mixer")]
 mod pcm;
+#[cfg(feature = "decode")]
+mod resample;
+#[cfg(feature = "decode")]
+pub use decode::Decoded;
 #[cfg(feature = "mixer")]
 pub use pcm::{Pcm, PcmSource, Wav};
 
@@ -81,8 +89,9 @@ impl Input {
     }
 
     /// An input that reads the audio file `data` from memory, picking the
-    /// reader by the file's first bytes: Ogg Opus (`OggS`) or, with the
-    /// `mixer` feature, WAV (`RIFF`).
+    /// reader by the file's contents: Ogg Opus; with the `mixer` feature,
+    /// WAV; with the `decode` feature, also MP3, AAC (`.m4a`, `.aac`),
+    /// FLAC and Ogg Vorbis (see `Decoded`).
     ///
     /// Only trusted files belong here, such as files shipped with the
     /// bot; the readers check their input, but they are not meant for
@@ -94,6 +103,27 @@ impl Input {
     /// malformed.
     pub fn bytes(data: impl Into<Vec<u8>>) -> Result<Self, InputError> {
         let data = data.into();
+        #[cfg(feature = "decode")]
+        return Self::decoded(data);
+        #[cfg(not(feature = "decode"))]
+        Self::undecoded(data)
+    }
+
+    /// Ogg Opus and 48 kHz WAV files need no decoder thread; everything
+    /// else does.
+    #[cfg(feature = "decode")]
+    fn decoded(data: Vec<u8>) -> Result<Self, InputError> {
+        if OggOpus::is_opus(&data) {
+            return OggOpus::new(data).map(Self::opus);
+        }
+        if data.starts_with(b"RIFF") && Wav::is_playable(&data) {
+            return Wav::new(data).map(Self::pcm);
+        }
+        Decoded::new(data).map(Self::pcm)
+    }
+
+    #[cfg(not(feature = "decode"))]
+    fn undecoded(data: Vec<u8>) -> Result<Self, InputError> {
         if data.starts_with(b"OggS") {
             return OggOpus::new(data).map(Self::opus);
         }
@@ -102,7 +132,8 @@ impl Input {
             return Wav::new(data).map(Self::pcm);
         }
         Err(InputError::new(if cfg!(feature = "mixer") {
-            "the audio is neither Ogg Opus nor WAV"
+            "the audio is neither Ogg Opus nor WAV (MP3, AAC, FLAC and Ogg Vorbis need the \
+             `decode` feature of rda-voice)"
         } else {
             "the audio is not Ogg Opus (WAV needs the `mixer` feature of rda-voice)"
         }))
@@ -141,6 +172,13 @@ impl From<Pcm> for Input {
 #[cfg(feature = "mixer")]
 impl From<Wav> for Input {
     fn from(source: Wav) -> Self {
+        Self::pcm(source)
+    }
+}
+
+#[cfg(feature = "decode")]
+impl From<Decoded> for Input {
+    fn from(source: Decoded) -> Self {
         Self::pcm(source)
     }
 }
@@ -341,6 +379,20 @@ const CAPTURE: &[u8; 4] = b"OggS";
 const PAGE_HEADER_LEN: usize = 27;
 
 impl OggOpus {
+    /// Whether `data` is an Ogg file whose first stream is Opus, and not
+    /// Vorbis or FLAC.
+    #[cfg(feature = "decode")]
+    fn is_opus(data: &[u8]) -> bool {
+        // The first page holds only the header packet, right after the
+        // page's segment table.
+        data.starts_with(CAPTURE)
+            && data.get(PAGE_HEADER_LEN - 1).is_some_and(|segments| {
+                data[PAGE_HEADER_LEN..]
+                    .get(usize::from(*segments)..)
+                    .is_some_and(|body| body.starts_with(b"OpusHead"))
+            })
+    }
+
     /// Reads the Ogg Opus file `data`.
     ///
     /// # Errors
@@ -558,7 +610,7 @@ pub(crate) mod tests {
         let file = page(1, &[b"OpusHead\x01\x02", b"OpusTags"], false);
         assert!(Input::bytes(file).unwrap().is_opus());
         let error = Input::bytes(b"ID3\x04 an mp3 file".to_vec()).unwrap_err();
-        assert!(error.to_string().contains("Ogg Opus"));
+        assert!(error.to_string().contains("Ogg Opus"), "{error}");
     }
 
     #[test]

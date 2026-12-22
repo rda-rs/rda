@@ -159,9 +159,11 @@ first bytes. The readers, also usable on their own:
   ffmpeg -i song.mp3 -c:a libopus -b:a 96k -ar 48000 -ac 2 song.opus
   ```
 
-- `Wav` plays an uncompressed WAV file (8/16/24/32-bit integer or 32-bit
-  float, mono or stereo) sampled at 48 kHz. Other rates are refused;
-  convert them with `ffmpeg -i in.wav -ar 48000 out.wav`.
+- `Decoded` plays MP3, AAC (`.m4a`, `.aac`), FLAC, Ogg Vorbis and WAV
+  files, mono or stereo, at any usual sample rate. It decodes on a thread
+  of its own while the track plays, and `duration()` says how long the file
+  is. A file that is played often is cheaper as Ogg Opus.
+- `Wav` plays an uncompressed 48 kHz WAV file without that thread.
 - `input::frames(iter)` plays Opus packets you already have in memory.
 - `Pcm` plays interleaved stereo `f32` samples at 48 kHz.
 
@@ -346,9 +348,10 @@ knowledge.
 |---|---|
 | Joining, moving, leaving; resume and reconnect | Works |
 | Playing Opus frames, Ogg Opus, WAV and PCM | Works |
+| Playing MP3, AAC, FLAC and Ogg Vorbis files; other sample rates | Works |
+| Playing from a URL | Not yet: download the file first |
 | Several tracks at once, volume, pause, seek | Works (`mixer` feature) |
 | End-to-end encryption (DAVE), sending | Works (protocol version 1) |
 | Voice privacy codes and member verification | Works (`dave` feature) |
-| Decoding MP3, AAC, FLAC; resampling | Not yet: inputs must be Opus or 48 kHz PCM |
 | Receiving and recording audio, with consent | Works (`voice-receive` feature) |
 | Saving recordings to files (Ogg Opus, WAV) | Works (`receive::writer`) |
