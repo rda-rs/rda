@@ -33,6 +33,7 @@ json-sonic = ["dep:sonic-rs"]
 retain-unknown = []
 
 [dev-dependencies]
+fastrand = { workspace = true }
 
 [lints]
 workspace = true

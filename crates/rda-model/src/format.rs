@@ -448,14 +448,20 @@ pub fn isolate(text: &str) -> String {
 /// block fence, its closing fence and some text.
 pub const MIN_SPLIT_LIMIT: usize = 32;
 
+/// The longest language repeated when [`split_message`] reopens a code
+/// block: with both fences it leaves room for text within
+/// [`MIN_SPLIT_LIMIT`]. No language Discord highlights has a longer name.
+const MAX_REOPENED_LANGUAGE: usize = 16;
+
 /// Splits `text` into messages of at most `limit` characters (Discord's is
 /// 2000 for message content).
 ///
 /// It cuts after the last line break that fits, else after the last
 /// space, else in the middle of a word. A code block open at a cut is
 /// closed at the end of that chunk and reopened, with its language, at the
-/// start of the next, so every chunk renders on its own. Line breaks at a
-/// cut are dropped; text that fits is returned whole.
+/// start of the next, so every chunk renders on its own (a language of more
+/// than 16 characters is left out there). Line breaks at a cut are dropped;
+/// text that fits is returned whole.
 ///
 /// # Panics
 ///
@@ -516,18 +522,21 @@ pub fn split_message(text: &str, limit: usize) -> Vec<String> {
 }
 
 /// Which code block is open after `piece`, given the one open before it:
-/// each ``` toggles, and an opening fence's language is the word after it.
+/// each ``` toggles, and an opening fence's language is the word after it,
+/// or nothing when that is too long to repeat.
 fn fence_state(piece: &str, mut open: Option<String>) -> Option<String> {
     let mut rest = piece;
     while let Some(index) = rest.find("```") {
         rest = &rest[index + 3..];
         open = match open {
             Some(_) => None,
-            None => Some(
-                rest.chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '_'))
-                    .collect(),
-            ),
+            None => {
+                let language = rest
+                    .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '-' | '_'))
+                    .next()
+                    .filter(|language| language.len() <= MAX_REOPENED_LANGUAGE);
+                Some(language.unwrap_or_default().to_owned())
+            }
         };
     }
     open
@@ -619,6 +628,19 @@ mod tests {
         let word = "x".repeat(70);
         let parts = split_message(&word, 32);
         assert_eq!(parts.concat(), word);
+    }
+
+    #[test]
+    fn split_leaves_out_a_language_that_takes_all_the_room() {
+        for length in [16, 17, 23, 24, 25, 60] {
+            let text = format!("```{}\n{}", "x".repeat(length), "let x = 1;\n".repeat(20));
+            let chunks = split_message(&text, MIN_SPLIT_LIMIT);
+            for chunk in &chunks {
+                assert!(chunk.chars().count() <= MIN_SPLIT_LIMIT, "{chunk:?}");
+            }
+            let repeated = chunks.last().unwrap().starts_with("```x");
+            assert_eq!(repeated, length == 16, "{length}: {chunks:?}");
+        }
     }
 
     #[test]
