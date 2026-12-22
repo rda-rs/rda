@@ -1,0 +1,28 @@
+name: Discord schema
+
+# Compares the vendored OpenAPI schema (codegen/spec.lock) with the newest one
+# Discord published. A difference fails the run, which notifies the
+# maintainer, and the run's summary lists what changed. It is separate from CI:
+# a new schema is news, not a broken build.
+
+on:
+  schedule:
+    # Mondays, at an off-peak minute.
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare with Discord
+    if: github.repository == 'rda-rs/rda'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare
+        run: python3 codegen/compare_schema.py
