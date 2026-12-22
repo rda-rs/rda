@@ -200,6 +200,51 @@ async fn a_probe_closes_the_breaker_or_doubles_the_wait() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_request_waiting_for_its_rate_limit_does_not_hold_the_probe() {
+    let discord = MockDiscord::new();
+    let (http, clock, _) = client(&discord, true);
+    // The bucket for sending is empty for the next minute.
+    discord.respond(
+        Method::Post,
+        MESSAGES,
+        MockResponse::json(200, "{}")
+            .header("x-ratelimit-bucket", "send")
+            .header("x-ratelimit-limit", "1")
+            .header("x-ratelimit-remaining", "0")
+            .header("x-ratelimit-reset-after", "50"),
+    );
+    http.request(&messages(Method::Post), None, WAIT)
+        .await
+        .unwrap();
+    discord.respond_always(
+        Method::Get,
+        MESSAGES,
+        MockResponse::error(500, 0, "500: Internal Server Error"),
+    );
+    fail_until_open(&http).await;
+    clock.advance(secs(16)).await;
+    assert_eq!(
+        http.circuit_state(CircuitClass::Messages),
+        CircuitState::HalfOpen
+    );
+
+    let sending = spawn_send(&http, &clock);
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!sending.is_finished(), "it waits for its bucket");
+    discord.respond(Method::Get, MESSAGES, MockResponse::json(200, "[]"));
+    http.request(&messages(Method::Get), None, WAIT)
+        .await
+        .expect("this one is the probe");
+    assert_eq!(
+        http.circuit_state(CircuitClass::Messages),
+        CircuitState::Closed
+    );
+    sending.abort();
+}
+
+#[tokio::test(start_paused = true)]
 async fn rate_limits_and_client_errors_never_open_a_breaker() {
     let discord = MockDiscord::new();
     let (http, _clock, _registry) = client(&discord, true);

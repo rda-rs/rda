@@ -46,7 +46,7 @@ impl RateLimitHeaders {
             bucket: header("x-ratelimit-bucket").map(|value| value.trim().to_owned()),
             limit: number("x-ratelimit-limit")?,
             remaining: number("x-ratelimit-remaining")?,
-            reset_after: seconds(header("x-ratelimit-reset-after")?)?,
+            reset_after: seconds(header("x-ratelimit-reset-after")?)?.min(MAX_RETRY_AFTER),
             scope: scope(header("x-ratelimit-scope")),
             global: header("x-ratelimit-global").is_some_and(|value| value.trim() == "true"),
         })
@@ -84,7 +84,8 @@ const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(5);
 /// The wait when a Cloudflare ban gives no `Retry-After`.
 const DEFAULT_BAN: Duration = Duration::from_secs(3600);
 
-/// The longest wait a 429 is trusted with. Discord's waits are seconds to
+/// The longest wait a response is trusted with, for a 429 as for the end of
+/// a bucket's window. Discord's waits are seconds to
 /// minutes and a Cloudflare ban lasts about an hour; a larger value (from
 /// a broken proxy, say) would otherwise close a bucket or the global gate
 /// until the process restarts.

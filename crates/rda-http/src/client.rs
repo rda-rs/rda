@@ -1519,6 +1519,7 @@ impl Http {
         inner.lock().budget.request(inner.clock.mono());
         let sublimit = SublimitKey::of(route.key(), body.as_ref().map(|body| &body.bytes[..]));
         let mut attempt = 0;
+        let mut refused = 0;
         loop {
             attempt += 1;
             // Read on every attempt: a coalesced request is raised when a
@@ -1527,7 +1528,11 @@ impl Http {
             inner
                 .wait_sublimit(route, &sublimit, max_wait, stats)
                 .await?;
-            let ticket = inner.pass_breakers_waiting(route, max_wait).await?;
+            // Only asked here, and passed right before the request is sent:
+            // a half-open breaker lets one probe through, which must not
+            // sit in the rate limiter while it turns every other request
+            // away.
+            drop(inner.pass_breakers_waiting(route, max_wait).await?);
             inner
                 .pace_background(route, priority, max_wait, stats)
                 .await?;
@@ -1552,6 +1557,20 @@ impl Http {
                 stats.waited = stats.waited.saturating_add(waited);
                 inner.metrics.waited(priority, waited);
                 Some(permit)
+            };
+            let ticket = match inner.pass_breakers(route) {
+                Ok(ticket) => ticket,
+                Err(error) => {
+                    // The breaker opened, or another request became the
+                    // probe, during the waits.
+                    drop(permit);
+                    refused += 1;
+                    if refused < MAX_ATTEMPTS && waits_in_gateway_only(route) {
+                        attempt -= 1;
+                        continue;
+                    }
+                    return Err(error);
+                }
             };
             let request = inner.build(route, query, body.as_ref(), &headers, priority)?;
             stats.attempts += 1;
