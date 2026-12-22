@@ -6,8 +6,9 @@
 //! on the call's mixer thread ([`player`](crate::player)), which the
 //! driver hands each established session. [`Call`] is the handle to both.
 
-use std::sync::Arc;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rda_base::time::{Clock, Mono};
@@ -22,13 +23,14 @@ use crate::error::DisconnectReason;
 #[cfg(feature = "dave")]
 use crate::error::VerificationError;
 use crate::gateway::close::CloseAction;
-use crate::gateway::connection::{self, Command, Connection, Event, Target};
+use crate::gateway::connection::{self, Command, Connection, Event, MemberEvent, Target};
 use crate::gateway::payload::{Credentials, SPEAKING_MICROPHONE};
-use crate::input::Input;
+use crate::input::{Input, InputError};
 use crate::metrics::Metrics;
 use crate::mixer::{self, Track};
 use crate::player::{self, Counters};
 use crate::pool::MixerPool;
+use crate::queue::{self, Queue, Song};
 #[cfg(feature = "receive")]
 use crate::receive::{self, task::ReceiveTask};
 use crate::track::{Shared, TrackEnd, TrackHandle, TrackId};
@@ -82,6 +84,21 @@ pub enum CallEvent {
         /// The member.
         user: UserId,
     },
+    /// A song of the call's [`Queue`] started playing.
+    SongStart {
+        /// The song.
+        song: Song,
+    },
+    /// A song of the call's [`Queue`] could not be loaded or failed while
+    /// it played; the queue goes on with the next one.
+    SongFailed {
+        /// The song.
+        song: Song,
+        /// What went wrong.
+        error: InputError,
+    },
+    /// The last song of the call's [`Queue`] ended and none is waiting.
+    QueueEnd,
 }
 
 /// Counters of a call's outgoing audio.
@@ -98,6 +115,12 @@ pub struct CallStats {
     /// server re-adds the bot to the group). Such frames are never sent
     /// unencrypted.
     pub frames_dropped: u64,
+    /// Frames in which a track was silent because its audio was not
+    /// decoded in time: the machine is too busy. The moment a track needs
+    /// at its start and after seeking does not count. Only sources that
+    /// decode while they play have such frames, see
+    /// `input::Decoded`.
+    pub frames_underrun: u64,
 }
 
 /// The DAVE state of a call's current voice session, if it has one.
@@ -165,6 +188,8 @@ pub(crate) struct Settings {
     pub(crate) runtime: Option<Handle>,
     /// How long to wait for a voice server after a disconnect.
     pub(crate) join_timeout: Duration,
+    /// How long the bot stays alone in the channel.
+    pub(crate) leave_when_empty: Option<Duration>,
     /// Connect with `ws://` (tests).
     pub(crate) plain: bool,
     /// The manager's metrics sink.
@@ -189,9 +214,11 @@ pub(crate) struct Settings {
 pub struct Call {
     guild: GuildId,
     control: mpsc::UnboundedSender<Control>,
-    mixer: mpsc::UnboundedSender<mixer::Command>,
-    /// The number of the last track started.
-    tracks: Arc<AtomicU64>,
+    audio: Audio,
+    /// Made when it is first used.
+    queue: Arc<OnceLock<Queue>>,
+    /// Where the queue's task runs.
+    runtime: Handle,
     state: watch::Receiver<CallState>,
     events: broadcast::Sender<CallEvent>,
     counters: Arc<Counters>,
@@ -199,6 +226,56 @@ pub struct Call {
     receive: Option<Arc<receive::Shared>>,
     #[cfg(feature = "dave")]
     dave: DaveSlot,
+}
+
+/// Starts tracks in a call.
+#[derive(Clone, Debug)]
+pub(crate) struct Audio {
+    mixer: mpsc::UnboundedSender<mixer::Command>,
+    /// The number of the last track started.
+    tracks: Arc<AtomicU64>,
+}
+
+/// How a track starts.
+pub(crate) struct Start {
+    /// End the call's other tracks.
+    pub(crate) only: bool,
+    pub(crate) volume: f32,
+    pub(crate) paused: bool,
+    /// Rise from silence to `volume` over this time.
+    pub(crate) fade_in: Duration,
+}
+
+impl Default for Start {
+    fn default() -> Self {
+        Self {
+            only: false,
+            volume: 1.0,
+            paused: false,
+            fade_in: Duration::ZERO,
+        }
+    }
+}
+
+impl Audio {
+    pub(crate) fn start(&self, input: Input, start: &Start) -> TrackHandle {
+        let id = TrackId(self.tracks.fetch_add(1, Ordering::Relaxed) + 1);
+        let shared = Arc::new(Shared::new());
+        let mut track = Track::new(id, Arc::clone(&shared), input);
+        if start.fade_in.is_zero() {
+            shared.begin(start.volume, start.paused);
+        } else {
+            shared.begin(0.0, start.paused);
+            track.fade_to(start.volume, start.fade_in, false);
+        }
+        let handle = TrackHandle::new(id, shared, self.mixer.clone());
+        let only = start.only;
+        if let Err(error) = self.mixer.send(mixer::Command::Play { track, only }) {
+            // The call has ended: the track ends at once.
+            drop(error);
+        }
+        handle
+    }
 }
 
 impl Call {
@@ -218,6 +295,7 @@ impl Call {
             frames_sent: self.counters.sent.load(Ordering::Relaxed),
             frames_late: self.counters.late.load(Ordering::Relaxed),
             frames_dropped: self.counters.dropped.load(Ordering::Relaxed),
+            frames_underrun: self.counters.underrun.load(Ordering::Relaxed),
         }
     }
 
@@ -252,44 +330,85 @@ impl Call {
     /// # Ok(()) }
     /// ```
     pub fn play(&self, input: impl Into<Input>) -> TrackHandle {
-        self.start(input.into(), false)
+        self.audio.start(input.into(), &Start::default())
+    }
+
+    /// Like [`play`](Self::play), but the track starts silent and reaches
+    /// its full volume after the time `over`. See
+    /// [`TrackHandle::fade_out`] for the other end.
+    pub fn fade_in(&self, input: impl Into<Input>, over: Duration) -> TrackHandle {
+        let start = Start {
+            fade_in: over,
+            ..Start::default()
+        };
+        self.audio.start(input.into(), &start)
     }
 
     /// Starts a track playing `input` and ends every other track
-    /// ([`TrackEnd::Replaced`]). Resumes a paused call.
+    /// ([`TrackEnd::Replaced`]). Resumes a paused call. A
+    /// [`queue`](Self::queue) that was playing is paused: its songs wait
+    /// until [`Queue::resume`].
     pub fn play_only(&self, input: impl Into<Input>) -> TrackHandle {
-        let _ = self.mixer.send(mixer::Command::Pause(false));
-        self.start(input.into(), true)
-    }
-
-    fn start(&self, input: Input, only: bool) -> TrackHandle {
-        let id = TrackId(self.tracks.fetch_add(1, Ordering::Relaxed) + 1);
-        let shared = Arc::new(Shared::new());
-        let track = Track::new(id, Arc::clone(&shared), input);
-        let handle = TrackHandle::new(id, shared, self.mixer.clone());
-        if let Err(error) = self.mixer.send(mixer::Command::Play { track, only }) {
-            // The call has ended: the track ends at once.
-            drop(error);
+        if let Some(queue) = self.queue.get() {
+            queue.interrupt();
         }
-        handle
+        let _ = self.audio.mixer.send(mixer::Command::Pause(false));
+        let start = Start {
+            only: true,
+            ..Start::default()
+        };
+        self.audio.start(input.into(), &start)
     }
 
-    /// Stops every track ([`TrackEnd::Stopped`]); five frames of silence
-    /// end the audio cleanly.
+    /// The call's queue: songs that play one after the other. Every call
+    /// of this method returns the same queue; it is empty at first and
+    /// ends with the call.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn example(call: rda_voice::Call) {
+    /// use rda_voice::queue::Song;
+    ///
+    /// let queue = call.queue();
+    /// queue.push(Song::file("Intro", "intro.opus"));
+    /// let ahead = queue.push(Song::file("Ode to Joy", "ode.mp3"));
+    /// println!("{ahead} songs come first");
+    /// # }
+    /// ```
+    pub fn queue(&self) -> Queue {
+        self.queue
+            .get_or_init(|| {
+                queue::start(
+                    self.audio.clone(),
+                    self.events.clone(),
+                    self.state.clone(),
+                    &self.runtime,
+                )
+            })
+            .clone()
+    }
+
+    /// Stops every track ([`TrackEnd::Stopped`]) and empties the
+    /// [`queue`](Self::queue); five frames of silence end the audio
+    /// cleanly.
     pub fn stop(&self) {
-        let _ = self.mixer.send(mixer::Command::StopAll);
+        if let Some(queue) = self.queue.get() {
+            queue.stop();
+        }
+        let _ = self.audio.mixer.send(mixer::Command::StopAll);
     }
 
     /// Pauses the whole call: no track advances until
     /// [`resume`](Self::resume). Tracks paused on their own stay paused
     /// after it.
     pub fn pause(&self) {
-        let _ = self.mixer.send(mixer::Command::Pause(true));
+        let _ = self.audio.mixer.send(mixer::Command::Pause(true));
     }
 
     /// Resumes a paused call.
     pub fn resume(&self) {
-        let _ = self.mixer.send(mixer::Command::Pause(false));
+        let _ = self.audio.mixer.send(mixer::Command::Pause(false));
     }
 
     /// Leaves the voice channel and ends the call
@@ -433,8 +552,12 @@ pub(crate) fn spawn(settings: Settings) -> Call {
     let call = Call {
         guild: settings.guild,
         control,
-        mixer: mixer.clone(),
-        tracks: Arc::default(),
+        audio: Audio {
+            mixer: mixer.clone(),
+            tracks: Arc::default(),
+        },
+        queue: Arc::default(),
+        runtime: Handle::current(),
         state: state_receiver,
         events: events.clone(),
         counters,
@@ -459,6 +582,8 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         connected_as: None,
         awaiting_channel: true,
         waiting: None,
+        members: HashSet::new(),
+        empty_at: None,
         shut_down: false,
         failed_sessions: 0,
         sink: SinkWatch {
@@ -508,6 +633,10 @@ struct Driver {
     /// Waiting for a new voice server until then; the call ends with the
     /// reason if none comes.
     waiting: Option<(Mono, DisconnectReason)>,
+    /// The other users in the call, as the current voice session told.
+    members: HashSet<u64>,
+    /// When the bot leaves because it is alone.
+    empty_at: Option<Mono>,
     /// Whether the mixer thread was told to stop.
     shut_down: bool,
     /// Connections that ended asking for a new session since the last
@@ -555,7 +684,11 @@ impl Driver {
             let wake = self
                 .waiting
                 .as_ref()
-                .map_or(Mono::from_nanos(u64::MAX), |(at, _)| *at);
+                .map(|(at, _)| *at)
+                .into_iter()
+                .chain(self.empty_at)
+                .min()
+                .unwrap_or(Mono::from_nanos(u64::MAX));
             let ended = tokio::select! {
                 control = self.control.recv() => match control {
                     Some(control) => self.on_control(control),
@@ -748,6 +881,9 @@ impl Driver {
         self.fresh_server = false;
         self.connected_as = Some((session_id.clone(), self.channel));
         self.waiting = None;
+        // The new session tells its members again.
+        self.members.clear();
+        self.empty_at = None;
         self.disconnect_audio();
         #[cfg(feature = "receive")]
         if let Some(receive) = &self.receive {
@@ -779,9 +915,22 @@ impl Driver {
                 let _ = self.mixer.send(mixer::Command::Connect(Box::new(session)));
                 self.set_state(CallState::Connected);
                 self.emit(CallEvent::Connected);
+                self.watch_members();
             }
             Event::Resuming => self.reconnecting(),
             Event::Member(event) => {
+                match &event {
+                    MemberEvent::Connected(users) => {
+                        let own = self.settings.user.get();
+                        self.members
+                            .extend(users.iter().filter(|user| **user != own));
+                    }
+                    MemberEvent::Disconnected(user) => {
+                        self.members.remove(user);
+                    }
+                    MemberEvent::Speaking { .. } => {}
+                }
+                self.watch_members();
                 #[cfg(feature = "receive")]
                 if let Some(receive) = &self.receive
                     && let Some(user) = receive.member(event)
@@ -842,7 +991,26 @@ impl Driver {
             let reason = reason.clone();
             return self.finish(reason, true);
         }
+        if self.empty_at.is_some_and(|at| now >= at) {
+            return self.finish(DisconnectReason::Empty, true);
+        }
         false
+    }
+
+    /// Starts or stops the time after which the bot leaves an empty
+    /// channel. It only starts in a connected call: a session that is
+    /// being set up does not know its members yet.
+    // discord: opcodes-and-status-codes.mdx, "Voice Opcodes": 11 Clients
+    // Connect and 13 Client Disconnect.
+    fn watch_members(&mut self) {
+        let Some(after) = self.settings.leave_when_empty else {
+            return;
+        };
+        if !self.members.is_empty() {
+            self.empty_at = None;
+        } else if self.empty_at.is_none() && *self.state.borrow() == CallState::Connected {
+            self.empty_at = Some(self.settings.clock.mono() + after);
+        }
     }
 
     /// Starts the receive task of a new session.

@@ -105,6 +105,7 @@ pages = [
     "music-queue.md",
     "lavalink-nodes.md",
     "voice.md",
+    "voice-queue.md",
     "voice-encryption.md",
     "voice-recording.md",
 ]
@@ -379,6 +380,7 @@ several-nodes-and-failover = "lavalink-nodes.md"
 [moved."voice.md".anchors]
 end-to-end-encryption-dave = "voice-encryption.md#end-to-end-encryption-dave"
 connection-behaviour = "voice-encryption.md#connection-behaviour"
+commands-for-both-backends = "voice-queue.md#commands-for-both-backends"
 receiving-and-recording = "voice-recording.md"
 saving-recordings-to-files = "voice-recording.md#saving-recordings-to-files"
 

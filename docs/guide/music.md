@@ -155,7 +155,7 @@ let player = lavalink.player(ctx.guild_id()?).or_user("Nothing is playing.")?;
 
 `rda::playback::PlaybackControl` is the playback control a Lavalink
 `Player` and a `TrackHandle` of RDA's own voice client (see
-[Voice without Lavalink](voice.md#commands-for-both-backends)) share:
+[Voice without Lavalink](voice-queue.md#commands-for-both-backends)) share:
 `pause()`, `resume()`, `stop()`, `seek(position)`, `set_volume(percent)`
 and `state()`. A command written against it works with either backend:
 

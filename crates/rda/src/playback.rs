@@ -214,6 +214,44 @@ impl PlaybackControl for rda_voice::TrackHandle {
     }
 }
 
+/// Controls the queue's current song. `stop` empties the queue, and the
+/// volume holds for the next songs too.
+#[cfg(feature = "voice")]
+impl PlaybackControl for rda_voice::Queue {
+    type Error = rda_voice::input::SeekError;
+
+    async fn pause(&self) -> Result<(), Self::Error> {
+        rda_voice::Queue::pause(self);
+        Ok(())
+    }
+
+    async fn resume(&self) -> Result<(), Self::Error> {
+        rda_voice::Queue::resume(self);
+        Ok(())
+    }
+
+    async fn stop(&self) -> Result<(), Self::Error> {
+        rda_voice::Queue::stop(self);
+        Ok(())
+    }
+
+    async fn seek(&self, position: Duration) -> Result<(), Self::Error> {
+        match self.track() {
+            Some(track) => track.seek(position).await,
+            None => Err(rda_voice::input::SeekError::Ended),
+        }
+    }
+
+    async fn set_volume(&self, percent: u16) -> Result<(), Self::Error> {
+        rda_voice::Queue::set_volume(self, gain(percent));
+        Ok(())
+    }
+
+    fn state(&self) -> Option<PlaybackState> {
+        PlaybackControl::state(&self.track()?)
+    }
+}
+
 #[cfg(feature = "lavalink")]
 impl PlaybackControl for rda_lavalink::Player {
     type Error = rda_lavalink::Error;

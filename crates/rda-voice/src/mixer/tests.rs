@@ -11,15 +11,17 @@ use crate::track::{Shared, TrackEnd, TrackHandle, TrackId};
 struct Setup {
     mixer: Mixer,
     commands: mpsc::UnboundedSender<Command>,
+    received: mpsc::UnboundedReceiver<Command>,
     next: u64,
 }
 
 impl Setup {
     fn new() -> Self {
-        let (commands, _) = mpsc::unbounded_channel();
+        let (commands, received) = mpsc::unbounded_channel();
         Self {
             mixer: Mixer::new(),
             commands,
+            received,
             next: 1,
         }
     }
@@ -31,6 +33,13 @@ impl Setup {
         let track = Track::new(id, Arc::clone(&shared), input.into());
         self.mixer.command(Command::Play { track, only });
         TrackHandle::new(id, shared, self.commands.clone())
+    }
+
+    /// Hands the mixer what the track handles sent.
+    fn run_commands(&mut self) {
+        while let Ok(command) = self.received.try_recv() {
+            self.mixer.command(command);
+        }
     }
 
     fn ended(&mut self) -> Vec<(TrackId, TrackEnd)> {
@@ -132,6 +141,27 @@ fn pauses_stops_and_seeks_tracks() {
 }
 
 #[test]
+fn a_track_that_fades_out_ends_with_the_fade() {
+    let mut setup = Setup::new();
+    // Also without the mixer, where the volume has no effect.
+    let track = setup.play(input::frames(vec![[0xF8, 0xFF, 0xFE]; 50]), false);
+    track.fade_out(Duration::from_millis(40));
+    setup.run_commands();
+    assert!(setup.mixer.frame());
+    assert!(setup.mixer.frame());
+    assert!(track.end().is_none());
+    assert!(!setup.mixer.frame());
+    assert_eq!(track.end(), Some(TrackEnd::Stopped));
+
+    // Nobody hears a paused track fade.
+    let paused = setup.play(input::frames(vec![[0xF8, 0xFF, 0xFE]; 50]), false);
+    paused.pause();
+    paused.fade_out(Duration::from_secs(60));
+    setup.run_commands();
+    assert_eq!(paused.end(), Some(TrackEnd::Stopped));
+}
+
+#[test]
 fn dropping_the_mixer_ends_its_tracks() {
     let mut setup = Setup::new();
     let track = setup.play(input::frames(vec![vec![1]]), false);
@@ -200,6 +230,90 @@ mod mixing {
         assert!(setup.mixer.frame());
         assert!(!setup.mixer.frame());
         assert_eq!(setup.ended().len(), 2);
+    }
+
+    /// The loudest sample of the first and the last 2 ms of the mix.
+    fn edges(setup: &Setup) -> (f32, f32) {
+        let mix = mixed(setup);
+        (mix[0].abs(), mix[FRAME_LEN - 1].abs())
+    }
+
+    #[test]
+    fn fades_change_the_volume_evenly_and_can_end_the_track() {
+        let mut setup = Setup::new();
+        let track = setup.play(Pcm::new(vec![0.5; FRAME_LEN * 50]), false);
+        assert!(setup.mixer.frame());
+        track.fade_to(0.0, Duration::from_millis(80));
+        setup.run_commands();
+        // From one frame to the next without a jump.
+        for (start, end) in [(0.5, 0.375), (0.375, 0.25), (0.25, 0.125), (0.125, 0.0)] {
+            assert!(setup.mixer.frame());
+            let (first, last) = edges(&setup);
+            assert!((first - start).abs() < 1e-3, "{first} is not {start}");
+            assert!((last - end).abs() < 1e-3, "{last} is not {end}");
+        }
+        assert_eq!(track.volume(), 0.0);
+        assert!(setup.mixer.frame());
+        assert_eq!(edges(&setup), (0.0, 0.0));
+        assert!(track.end().is_none());
+
+        // Setting a volume ends a fade; a new one starts from there.
+        track.fade_to(1.0, Duration::from_secs(5));
+        setup.run_commands();
+        assert!(setup.mixer.frame());
+        track.set_volume(1.0);
+        assert!(setup.mixer.frame());
+        assert!(setup.mixer.frame());
+        assert_eq!(edges(&setup), (0.5, 0.5));
+
+        track.fade_out(Duration::from_millis(40));
+        setup.run_commands();
+        assert!(setup.mixer.frame());
+        assert!(setup.mixer.frame());
+        assert!(track.end().is_none());
+        assert!(!setup.mixer.frame());
+        assert_eq!(track.end(), Some(TrackEnd::Stopped));
+    }
+
+    #[test]
+    fn an_opus_track_is_decoded_only_while_it_fades() {
+        let mut setup = Setup::new();
+        let frames = opus_tone(0.5, 6);
+        let track = setup.play(input::frames(frames.clone()), false);
+        assert!(setup.mixer.frame());
+        assert_eq!(setup.mixer.packet, frames[0]);
+        track.set_volume(0.5);
+        track.fade_to(1.0, Duration::from_millis(40));
+        setup.run_commands();
+        for frame in &frames[1..3] {
+            assert!(setup.mixer.frame());
+            assert_ne!(&setup.mixer.packet, frame);
+        }
+        assert!(setup.mixer.frame());
+        assert_eq!(setup.mixer.packet, frames[3], "passed through again");
+    }
+
+    #[test]
+    fn frames_without_audio_are_counted() {
+        /// Has its audio every other time.
+        struct Slow(u64);
+        impl crate::input::PcmSource for Slow {
+            fn read(&mut self, samples: &mut [f32]) -> Result<usize, InputError> {
+                samples.fill(0.0);
+                self.0 += 1;
+                Ok(samples.len())
+            }
+
+            fn underruns(&self) -> u64 {
+                self.0 / 2
+            }
+        }
+        let mut setup = Setup::new();
+        setup.play(Input::pcm(Slow(0)), false);
+        for _ in 0..10 {
+            assert!(setup.mixer.frame());
+        }
+        assert_eq!(setup.mixer.underruns, 5);
     }
 
     #[test]

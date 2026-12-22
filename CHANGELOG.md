@@ -20,6 +20,22 @@ All crates in the workspace share one version and one changelog.
   tells how long a file is. Decoding runs on its own thread, so it does not
   delay the call. The `decode` feature is on by default; `rda`'s `voice`
   feature includes it.
+- `Call::queue` in `rda-voice` plays songs one after the other: add, skip,
+  shuffle, remove, pause and repeat the song or the queue. Songs come from
+  files, bytes, links or your own code, and `CallEvent::SongStart`,
+  `SongFailed` and `QueueEnd` tell what happens. `PlaybackControl` works on
+  the queue too.
+- `TrackHandle::fade_to` and `fade_out`, and `Call::fade_in`, change the
+  volume evenly over a time.
+- `Input::url` and `Song::url` play audio files from links. `rda-http`'s new
+  `fetch` module downloads them: a `Fetcher` opens only `https` links to the
+  hosts its `FetchPolicy` allows (Discord's CDN by default), never addresses
+  in the bot's own network, and limits size, time and redirects. Use it for
+  any link a user gives the bot.
+- `VoiceBuilder::leave_when_empty` lets the bot leave a voice channel in
+  which it has been alone for a while (`DisconnectReason::Empty`).
+- `CallStats::frames_underrun` counts the frames that were silent because
+  the audio was not decoded in time.
 - `GuildIdExt::edit` changes a guild's name, icon, banner, channels and
   other settings, and `edit_my_profile` how the bot looks in that guild;
   `rda::ext::edit_profile` changes the bot's name, avatar and banner
@@ -65,6 +81,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A paused voice track ends when it is stopped; before, its `TrackEnd` came
+  only when other audio played.
 - Reading a list of messages, such as the pinned messages, needs far less
   stack: in debug builds on Windows it could overflow the main thread.
 - `http.api().get_guild_join_requests(..)` can filter by `status`.

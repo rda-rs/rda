@@ -48,6 +48,16 @@ pub trait PcmSource: Send + 'static {
         let _ = position;
         Err(SeekError::Unsupported)
     }
+
+    /// How many reads so far found no audio ready and were answered with
+    /// silence, for sources that produce their audio elsewhere. The call
+    /// adds them up in
+    /// [`CallStats::frames_underrun`](crate::CallStats::frames_underrun).
+    ///
+    /// The default is 0: a source that always has its audio.
+    fn underruns(&self) -> u64 {
+        0
+    }
 }
 
 impl PcmSource for Box<dyn PcmSource> {
@@ -57,6 +67,10 @@ impl PcmSource for Box<dyn PcmSource> {
 
     fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
         (**self).seek(position)
+    }
+
+    fn underruns(&self) -> u64 {
+        (**self).underruns()
     }
 }
 

@@ -67,6 +67,30 @@ impl Shared {
         }
     }
 
+    /// Sets the volume and pause state a track starts with.
+    pub(crate) fn begin(&self, volume: f32, paused: bool) {
+        self.volume.store(gain(volume).to_bits(), Ordering::Relaxed);
+        self.paused.store(paused, Ordering::Relaxed);
+    }
+
+    /// Changes the volume from `from` to `to`; `false` when it is not
+    /// `from` any more because a handle set another one.
+    pub(crate) fn move_volume(&self, from: f32, to: f32) -> bool {
+        self.volume
+            .compare_exchange(
+                from.to_bits(),
+                to.to_bits(),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            )
+            .is_ok()
+    }
+
+    /// Ends the track at its next frame.
+    pub(crate) fn request_stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
     pub(crate) fn volume(&self) -> f32 {
         f32::from_bits(self.volume.load(Ordering::Relaxed))
     }
@@ -99,6 +123,15 @@ impl Shared {
             *end = Some(reason);
             true
         });
+    }
+}
+
+/// A volume that can be played: negative and non-finite ones are silent.
+pub(crate) fn gain(volume: f32) -> f32 {
+    if volume.is_finite() {
+        volume.max(0.0)
+    } else {
+        0.0
     }
 }
 
@@ -171,15 +204,55 @@ impl TrackHandle {
     /// Without the `mixer` feature the volume has no effect: Opus input
     /// is sent as it is.
     pub fn set_volume(&self, volume: f32) {
-        let volume = if volume.is_finite() {
-            volume.max(0.0)
-        } else {
-            0.0
-        };
         self.shared
             .volume
-            .store(volume.to_bits(), Ordering::Relaxed);
+            .store(gain(volume).to_bits(), Ordering::Relaxed);
         self.changed();
+    }
+
+    /// Changes the volume to `volume` evenly over the time `over`, from
+    /// what it is now. [`volume`](Self::volume) follows along.
+    ///
+    /// Another fade replaces a running one, and
+    /// [`set_volume`](Self::set_volume) ends it. A fade advances with the
+    /// audio: it waits while the track or the call is paused.
+    ///
+    /// Without the `mixer` feature the volume has no effect, so neither
+    /// has a fade.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(call: rda_voice::Call, music: rda_voice::TrackHandle) -> Result<(), Box<dyn std::error::Error>> {
+    /// use std::time::Duration;
+    /// use rda_voice::input::Input;
+    ///
+    /// // Lower the music while an announcement plays.
+    /// music.fade_to(0.2, Duration::from_millis(500));
+    /// call.play(Input::bytes(std::fs::read("news.opus")?)?).ended().await;
+    /// music.fade_to(1.0, Duration::from_millis(500));
+    /// # Ok(()) }
+    /// ```
+    pub fn fade_to(&self, volume: f32, over: Duration) {
+        self.fade(volume, over, false);
+    }
+
+    /// Fades the track to silence over the time `over` and then stops it
+    /// ([`TrackEnd::Stopped`]). A paused track stops at once.
+    ///
+    /// Without the `mixer` feature the track plays on unchanged for that
+    /// time and then stops.
+    pub fn fade_out(&self, over: Duration) {
+        self.fade(0.0, over, true);
+    }
+
+    fn fade(&self, volume: f32, over: Duration, stop: bool) {
+        let _ = self.mixer.send(Command::Fade {
+            track: self.id,
+            volume: gain(volume),
+            over,
+            stop,
+        });
     }
 
     /// The volume set last.

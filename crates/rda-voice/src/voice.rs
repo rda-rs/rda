@@ -32,6 +32,7 @@ struct Inner {
     /// frames on the caller's runtime, where its timers live).
     custom_clock: bool,
     join_timeout: Duration,
+    leave_when_empty: Option<Duration>,
     plain: bool,
     #[cfg(feature = "receive")]
     receive: bool,
@@ -93,6 +94,7 @@ impl Default for Voice {
 pub struct VoiceBuilder {
     clock: Option<Arc<dyn Clock>>,
     join_timeout: Duration,
+    leave_when_empty: Option<Duration>,
     plain: bool,
     #[cfg(feature = "receive")]
     receive: bool,
@@ -155,6 +157,31 @@ impl VoiceBuilder {
         self
     }
 
+    /// Lets the bot leave a voice channel in which it has been alone for
+    /// `after` ([`DisconnectReason::Empty`](crate::DisconnectReason::Empty)).
+    /// Off by default: the bot stays until it leaves or is disconnected.
+    ///
+    /// When someone joins in time, the bot stays, and the time starts
+    /// again when they leave. The voice server tells who is in the call,
+    /// so this needs no cache; other bots count as members, because the
+    /// voice server does not tell them apart.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use rda_voice::Voice;
+    ///
+    /// let voice = Voice::builder()
+    ///     .leave_when_empty(Duration::from_secs(5 * 60))
+    ///     .build();
+    /// ```
+    #[must_use]
+    pub fn leave_when_empty(mut self, after: Duration) -> Self {
+        self.leave_when_empty = Some(after);
+        self
+    }
+
     /// Reports the manager's metrics (`rda_voice_*`, see
     /// [`rda_base::metrics`]) to `sink`. Default: none, unless the `rda`
     /// client the manager is given to attaches its own registry (see
@@ -200,6 +227,7 @@ impl VoiceBuilder {
                     .clock
                     .unwrap_or_else(|| Arc::new(rda_rt::tokio::RealClock::new())),
                 join_timeout: self.join_timeout,
+                leave_when_empty: self.leave_when_empty,
                 plain: self.plain,
                 #[cfg(feature = "receive")]
                 receive: self.receive,
@@ -222,6 +250,7 @@ impl Voice {
         VoiceBuilder {
             clock: None,
             join_timeout: Duration::from_secs(10),
+            leave_when_empty: None,
             plain: false,
             #[cfg(feature = "receive")]
             receive: false,
@@ -345,6 +374,7 @@ impl Voice {
                 .then(tokio::runtime::Handle::try_current)
                 .and_then(Result::ok),
             join_timeout: self.inner.join_timeout,
+            leave_when_empty: self.inner.leave_when_empty,
             plain: self.inner.plain,
             metrics: Arc::clone(&self.inner.metrics),
             mixers: Arc::clone(&self.inner.mixers),

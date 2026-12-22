@@ -93,9 +93,10 @@ impl Input {
     /// WAV; with the `decode` feature, also MP3, AAC (`.m4a`, `.aac`),
     /// FLAC and Ogg Vorbis (see `Decoded`).
     ///
-    /// Only trusted files belong here, such as files shipped with the
-    /// bot; the readers check their input, but they are not meant for
-    /// files uploaded by users.
+    /// The readers check what they read, so a broken or hostile file ends
+    /// in an error. Reading its start takes a moment of CPU time; for files
+    /// from users, [`Song::bytes`](crate::queue::Song::bytes) and
+    /// `Input::url` do that on a blocking thread.
     ///
     /// # Errors
     ///
@@ -107,6 +108,46 @@ impl Input {
         return Self::decoded(data);
         #[cfg(not(feature = "decode"))]
         Self::undecoded(data)
+    }
+
+    /// An input that plays the audio file at the link `url`: downloads it
+    /// with `fetcher` into memory and reads it like
+    /// [`bytes`](Self::bytes).
+    ///
+    /// The fetcher decides what may be opened. Its
+    /// [`FetchPolicy`](rda_http::fetch::FetchPolicy) allows files on
+    /// Discord by default, never opens addresses in the bot's own network,
+    /// and limits the size (10 MiB) and the time. A broken file ends in an
+    /// error. The link must lead to the audio file itself: a page with a
+    /// player, such as a video site, is no audio file, and a radio stream
+    /// never ends, so it runs into the limits.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError`] when the policy forbids the link, the download
+    /// fails, or the file is no audio [`bytes`](Self::bytes) can read. Its
+    /// text can be shown to users.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(call: rda_voice::Call, link: &str) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::fetch::{FetchPolicy, Fetcher};
+    /// use rda_voice::input::Input;
+    ///
+    /// // Make it once, for example in `main`.
+    /// let fetcher = Fetcher::new(FetchPolicy::discord_cdn().max_bytes(25 * 1024 * 1024))?;
+    ///
+    /// call.play(Input::url(&fetcher, link).await?);
+    /// # Ok(()) }
+    /// ```
+    #[cfg(feature = "url")]
+    pub async fn url(fetcher: &rda_http::fetch::Fetcher, url: &str) -> Result<Self, InputError> {
+        let data = fetcher
+            .get(url)
+            .await
+            .map_err(|error| InputError::new(error.to_string()))?;
+        crate::queue::open(move || Self::bytes(data)).await
     }
 
     /// Ogg Opus and 48 kHz WAV files need no decoder thread; everything

@@ -43,6 +43,7 @@ pub(crate) struct Counters {
     pub(crate) sent: AtomicU64,
     pub(crate) late: AtomicU64,
     pub(crate) dropped: AtomicU64,
+    pub(crate) underrun: AtomicU64,
 }
 
 /// What a mixer thread needs.
@@ -241,6 +242,12 @@ impl Player {
     /// The hot path: one frame.
     fn tick(&mut self, tick: Tick) {
         let audio = self.mixer.frame();
+        let underruns = std::mem::take(&mut self.mixer.underruns);
+        if underruns > 0 {
+            self.counters
+                .underrun
+                .fetch_add(underruns, Ordering::Relaxed);
+        }
         self.report_ended();
         if audio {
             // Five silence frames follow the audio when it stops.

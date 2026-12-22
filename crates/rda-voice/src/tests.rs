@@ -1008,3 +1008,53 @@ mod receiving {
         assert!(recording.undecryptable_packets() > 36);
     }
 }
+
+#[tokio::test]
+async fn a_paused_track_ends_when_it_is_stopped() {
+    let Setup { voice, .. } = setup(Duration::from_secs(5)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    let track = call.play(input::frames(vec![[0xF8, 0xFF, 0xFE]; 1_000]));
+    track.pause();
+    track.stop();
+    assert_eq!(
+        next(&mut events).await,
+        CallEvent::TrackEnd {
+            track: track.id(),
+            reason: TrackEnd::Stopped
+        }
+    );
+    assert_eq!(track.ended().await, TrackEnd::Stopped);
+}
+
+#[tokio::test]
+async fn the_bot_leaves_a_channel_in_which_it_is_alone() {
+    let alone = Duration::from_millis(300);
+    let builder = Voice::builder()
+        .join_timeout(Duration::from_secs(5))
+        .leave_when_empty(alone);
+    let Setup {
+        fake,
+        gateway,
+        voice,
+    } = setup_with(builder, false).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    // Somebody is there: the bot itself does not count.
+    fake.push(&json!({"op": 11, "seq": 10, "d": {"user_ids": ["5", USER.to_string()]}}));
+    let clock = RealClock::new();
+    clock.sleep(alone * 3).await;
+    assert_eq!(call.state(), CallState::Connected);
+
+    let left = clock.mono();
+    fake.push(&json!({"op": 13, "seq": 11, "d": {"user_id": "5"}}));
+    loop {
+        if let CallEvent::Disconnected(reason) = next(&mut events).await {
+            assert_eq!(reason, DisconnectReason::Empty);
+            break;
+        }
+    }
+    assert!(clock.mono().saturating_duration_since(left) >= alone);
+    assert_eq!(gateway.sent.lock().unwrap().last(), Some(&None));
+    assert!(voice.call(guild()).is_none());
+}

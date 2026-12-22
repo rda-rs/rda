@@ -4,8 +4,10 @@
 //! tracks ([`Call::play`]), each with a [`TrackHandle`] to pause, seek,
 //! change its volume or stop it. Several tracks play at once, mixed; a
 //! single Opus track at volume 1.0 is sent as it is, without re-encoding.
-//! The [`input`] module has the sources: Opus frames, Ogg Opus and WAV
-//! files, raw PCM, and traits for your own.
+//! The [`input`] module has the sources: audio files, Opus frames, raw PCM
+//! and traits for your own. [`Call::queue`] plays songs one after the other
+//! (the [`queue`] module).
+//!
 //! [`Voice`] is a
 //! [`VoiceConnector`](rda_model::gateway::voice::VoiceConnector): the
 //! `rda` client hands it the bot's voice events and a way to send voice
@@ -35,17 +37,16 @@
 //! # Features
 //!
 //! - `dave` (default): DAVE end-to-end encryption.
+//! - `decode` (default): MP3, AAC, FLAC and Ogg Vorbis files, and WAV files
+//!   at any sample rate.
 //! - `mixer` (default): PCM input, mixing of several tracks, per-track
 //!   volume, and Opus encoding with libopus, which is built from source
 //!   and linked statically (the build needs CMake and a C compiler). Without it a call sends Opus input as it is, one track at a
 //!   time.
 //! - `receive`: receiving the other members' audio, with their consent
 //!   (the [`receive`] module); off by default. Also builds libopus.
-//!
-//! # Not supported yet
-//!
-//! - Decoding compressed formats other than Opus (MP3, AAC, FLAC) and
-//!   resampling: inputs must be Opus or 48 kHz PCM.
+//! - `url`: playing from links (`Input::url` and `Song::url`); on when the
+//!   crate is used through `rda`.
 #![doc(
     html_logo_url = "https://rda.rs/brand/mark.svg",
     html_favicon_url = "https://rda.rs/brand/favicon.svg"
@@ -66,6 +67,7 @@ mod mixer;
 mod pacer;
 mod player;
 mod pool;
+pub mod queue;
 #[cfg(feature = "receive")]
 pub mod receive;
 mod rtp;
@@ -77,6 +79,7 @@ pub use call::{Call, CallEvent, CallEvents, CallState, CallStats};
 #[cfg(feature = "dave")]
 pub use error::VerificationError;
 pub use error::{DisconnectReason, VoiceError};
+pub use queue::{Queue, Repeat, Song};
 pub use track::{TrackEnd, TrackHandle, TrackId};
 pub use voice::{Voice, VoiceBuilder};
 

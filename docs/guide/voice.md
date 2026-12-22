@@ -6,7 +6,7 @@ Vorbis, WAV) and raw PCM, mixes several tracks with their own volume, and
 speaks Discord's end-to-end encryption (DAVE), which Discord requires in
 voice channels. Read
 [What works and what does not](#what-works-and-what-does-not) before you
-build on it. Music bots that search for songs or play from a URL use
+build on it. Music bots that search for songs or play from video sites use
 [Lavalink](music.md).
 
 Enable the feature:
@@ -99,7 +99,12 @@ music.set_volume(1.0);
   (1.0 is unchanged, 0.5 half the amplitude), seeks (`seek(position)`,
   for inputs that can) and reports its `position()` and why it ended
   (`end()`, or wait with `ended().await`).
+- `music.fade_to(0.3, secs(1))` changes the volume evenly,
+  `music.fade_out(secs(3))` ends the track that way, and
+  `call.fade_in(input, secs(3))` starts one.
 - `call.pause()`, `call.resume()` and `call.stop()` act on all tracks.
+- To play songs one after the other, use
+  [the call's queue](voice-queue.md).
 - A single Opus track at volume 1.0 is sent as it is, without decoding:
   the cheapest way to play. Anything else is decoded, mixed, clipped and
   encoded again with libopus. Mixing needs the `mixer` feature (on by
@@ -107,45 +112,6 @@ music.set_volume(1.0);
   a C compiler (on Windows, Visual Studio's C++ tools). Without the
   feature, only Opus input plays, one track at a time, and the volume is
   ignored.
-
-## Commands for both backends
-
-`rda::playback::PlaybackControl` is the playback control a voice
-`TrackHandle` and a Lavalink `Player` share: `pause()`, `resume()`,
-`stop()`, `seek(position)`, `set_volume(percent)` and `state()`. Write a
-command once against it and it works with either backend, for example
-when a bot moves from its own voice client to Lavalink:
-
-```rust
-use rda::playback::PlaybackControl;
-
-/// Pauses what plays, or resumes it.
-async fn toggle_pause<P: PlaybackControl>(player: &P) -> Result<&'static str, P::Error> {
-    match player.state() {
-        None => Ok("Nothing is playing."),
-        Some(state) if state.paused => {
-            player.resume().await?;
-            Ok("Resumed.")
-        }
-        Some(_) => {
-            player.pause().await?;
-            Ok("Paused.")
-        }
-    }
-}
-```
-
-- On a `TrackHandle` the commands act on that one track (the call's other
-  tracks go on) and never wait: the change takes effect at the next 20 ms
-  frame. Only `seek` fails, with `SeekError` (the input cannot seek, or
-  the track ended).
-- The volume is a percentage here: 100 is unchanged (gain 1.0), 50 half,
-  up to 1000 (gain 10.0); higher values are lowered to 1000.
-- `state()` gives `paused`, `position` and `volume`, or `None` once the
-  track ended.
-- Starting tracks, inputs, mixing and the call itself stay on the voice
-  client's own types; the trait has no call-wide seek because a call
-  mixes tracks with their own positions.
 
 ## Audio inputs
 
@@ -176,8 +142,8 @@ hand out audio from memory. Implement `seek` to make a source seekable;
 the default refuses with `SeekError::Unsupported` (a source is never
 restarted instead).
 
-Only pass trusted files: the readers check their input, but they are not
-meant for files uploaded by users.
+Files from links are on the next page:
+[Songs from links](voice-queue.md#songs-from-links).
 
 ## What works and what does not
 
@@ -186,7 +152,9 @@ meant for files uploaded by users.
 | Joining, moving, leaving; resume and reconnect | Works |
 | Playing Opus frames, Ogg Opus, WAV and PCM | Works |
 | Playing MP3, AAC, FLAC and Ogg Vorbis files; other sample rates | Works |
-| Playing from a URL | Not yet: download the file first |
+| Queue with skip, shuffle and repeat; fades | Works |
+| Playing audio files from links | Works |
+| Radio streams, video sites, searching for songs | No: use [Lavalink](music.md) |
 | Several tracks at once, volume, pause, seek | Works (`mixer` feature) |
 | End-to-end encryption (DAVE), sending | Works (protocol version 1) |
 | Voice privacy codes and member verification | Works (`dave` feature) |

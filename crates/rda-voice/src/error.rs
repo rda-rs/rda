@@ -47,6 +47,9 @@ pub enum DisconnectReason {
     Unreachable,
     /// The shard that serves the guild stopped for good.
     ShardClosed,
+    /// Nobody else was in the channel for the time set with
+    /// [`VoiceBuilder::leave_when_empty`](crate::VoiceBuilder::leave_when_empty).
+    Empty,
 }
 
 impl fmt::Display for DisconnectReason {
@@ -80,6 +83,7 @@ impl fmt::Display for DisconnectReason {
             ),
             Self::Unreachable => f.write_str("the voice server could not be reached"),
             Self::ShardClosed => f.write_str("the shard serving the guild stopped"),
+            Self::Empty => f.write_str("the bot left because nobody else was in the channel"),
         }
     }
 }

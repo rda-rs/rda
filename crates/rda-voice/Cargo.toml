@@ -15,11 +15,13 @@ categories = ["api-bindings"]
 [dependencies]
 # DAVE end-to-end encryption (MLS group, frame cryptor), behind `dave`.
 davey = { workspace = true, optional = true }
+fastrand = { workspace = true }
 futures-core = { workspace = true }
 # Opus encoder and decoder (libopus), behind `mixer` and `receive`.
 opus2 = { workspace = true, optional = true }
 futures-sink = { workspace = true }
 rda-base = { workspace = true }
+rda-http = { workspace = true, optional = true }
 rda-model = { workspace = true }
 # `tls`: the `wss://` connector and, from the TLS backend's library,
 # AES-256-GCM and ChaCha20-Poly1305 for transport encryption.
@@ -52,6 +54,9 @@ decode = ["mixer", "dep:symphonia"]
 # Receiving and recording the other members' audio, with their consent.
 # Off by default; also builds libopus.
 receive = ["dep:opus2"]
+# Playing from links (`Input::url`, `Song::url`), downloaded with
+# `rda_http::fetch`, which keeps users' links out of the bot's network.
+url = ["dep:rda-http"]
 
 [dev-dependencies]
 # Counts the allocations of the audio hot path in tests.

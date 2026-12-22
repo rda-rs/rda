@@ -1,0 +1,225 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use super::*;
+use crate::tests::{CHANNEL, Setup, channel, guild, next, setup};
+use crate::{Call, CallEvents, DisconnectReason, input};
+
+/// A song of `frames` frames.
+fn song(title: &str, frames: usize) -> Song {
+    Song::new(title, move || async move {
+        Ok(input::frames(vec![[0xF8, 0xFF, 0xFE]; frames]).into())
+    })
+}
+
+/// The next thing the queue reports, leaving the tracks' own events out.
+async fn report(events: &mut CallEvents) -> String {
+    loop {
+        match next(events).await {
+            CallEvent::SongStart { song } => return song.title().to_owned(),
+            CallEvent::SongFailed { song, error } => return format!("{}: {error}", song.title()),
+            CallEvent::QueueEnd => return "end".to_owned(),
+            _ => {}
+        }
+    }
+}
+
+async fn joined() -> (Setup, Call, CallEvents) {
+    let setup = setup(Duration::from_secs(5)).await;
+    let call = setup.voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let events = call.events();
+    (setup, call, events)
+}
+
+fn titles(queue: &Queue) -> Vec<String> {
+    let songs = queue.upcoming();
+    songs.iter().map(|song| song.title().to_owned()).collect()
+}
+
+const LONG: usize = 100_000;
+
+#[tokio::test]
+async fn songs_play_in_order_and_broken_ones_are_passed_over() {
+    let (_setup, call, mut events) = joined().await;
+    let queue = call.queue();
+    assert_eq!(queue.push(song("a", 2)), 0);
+    queue.extend([
+        Song::new("broken", || async { Err(InputError::new("no audio")) }),
+        Song::new("panics", || async { panic!("on purpose") }),
+        song("silent", 0),
+        song("b", 2),
+    ]);
+    assert_eq!(report(&mut events).await, "a");
+    assert_eq!(report(&mut events).await, "broken: no audio");
+    assert_eq!(report(&mut events).await, "panics: loading the song failed");
+    assert_eq!(report(&mut events).await, "silent");
+    assert_eq!(report(&mut events).await, "silent: the song has no audio");
+    assert_eq!(report(&mut events).await, "b");
+    assert_eq!(report(&mut events).await, "end");
+    assert!(queue.current().is_none() && queue.is_empty());
+
+    // It goes on with whatever comes later, from every handle.
+    call.queue().push(song("c", 1));
+    assert_eq!(report(&mut events).await, "c");
+}
+
+#[tokio::test]
+async fn songs_are_skipped_reordered_and_removed() {
+    let (_setup, call, mut events) = joined().await;
+    let queue = call.queue();
+    let user = UserId::new(5).unwrap();
+    queue.push(song("a", LONG).requested_by(user));
+    assert_eq!(report(&mut events).await, "a");
+    assert_eq!(queue.current().unwrap().requester(), Some(user));
+    assert_eq!(queue.push(song("b", LONG)), 1);
+    assert_eq!(queue.push(song("c", LONG)), 2);
+    queue.push_next(song("first", LONG));
+    assert_eq!(titles(&queue), ["first", "b", "c"]);
+    assert_eq!(queue.remove(1).unwrap().title(), "b");
+    assert!(queue.remove(7).is_none());
+
+    // Also while it repeats the song or is paused.
+    queue.set_repeat(Repeat::Song);
+    queue.pause();
+    assert_eq!(queue.skip().unwrap().title(), "a");
+    assert_eq!(report(&mut events).await, "first");
+    assert!(!queue.is_paused());
+
+    queue.extend((0..50).map(|n| song(&n.to_string(), 1)));
+    let before = titles(&queue);
+    queue.shuffle();
+    let mut after = titles(&queue);
+    assert_ne!(after, before);
+    after.sort();
+    let mut sorted = before;
+    sorted.sort();
+    assert_eq!(after, sorted);
+    queue.clear();
+    assert!(queue.is_empty());
+    assert_eq!(queue.current().unwrap().title(), "first");
+}
+
+#[tokio::test]
+async fn the_song_or_the_queue_repeats() {
+    let (_setup, call, mut events) = joined().await;
+    let queue = call.queue();
+    queue.set_repeat(Repeat::Song);
+    queue.push(song("a", 2));
+    queue.push(song("b", LONG));
+    for _ in 0..3 {
+        assert_eq!(report(&mut events).await, "a");
+    }
+    queue.set_repeat(Repeat::Queue);
+    assert_eq!(report(&mut events).await, "b");
+    // A skipped song stays in the queue, a stopped queue is empty.
+    queue.skip();
+    assert_eq!(report(&mut events).await, "a");
+    assert_eq!(report(&mut events).await, "b");
+    queue.stop();
+    assert_eq!(report(&mut events).await, "end");
+    assert!(queue.is_empty() && queue.current().is_none());
+}
+
+#[tokio::test]
+async fn a_paused_queue_waits_and_its_volume_holds_for_every_song() {
+    let (_setup, call, mut events) = joined().await;
+    let queue = call.queue();
+    queue.set_volume(0.5);
+    queue.pause();
+    queue.push(song("a", 3));
+    queue.push(song("b", LONG));
+    tokio::task::yield_now().await;
+    assert!(queue.current().is_none());
+    queue.resume();
+    assert_eq!(report(&mut events).await, "a");
+    assert_eq!(report(&mut events).await, "b");
+    let track = queue.track().unwrap();
+    assert_eq!(track.volume(), 0.5);
+    queue.set_volume(0.25);
+    assert_eq!(track.volume(), 0.25);
+    queue.pause();
+    assert!(track.is_paused());
+
+    // Another track takes over; the queue waits until it is resumed.
+    queue.push(song("c", LONG));
+    call.play_only(input::frames(vec![[0xF8, 0xFF, 0xFE]; 2]))
+        .ended()
+        .await;
+    assert_eq!(track.end(), Some(TrackEnd::Replaced));
+    assert!(queue.is_paused());
+    assert_eq!(titles(&queue), ["c"]);
+    queue.resume();
+    assert_eq!(report(&mut events).await, "c");
+}
+
+#[tokio::test]
+async fn a_song_is_skipped_while_it_loads() {
+    let (_setup, call, mut events) = joined().await;
+    let queue = call.queue();
+    let loads = Arc::new(AtomicU32::new(0));
+    let counted = Arc::clone(&loads);
+    queue.push(Song::new("slow", move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        std::future::pending()
+    }));
+    queue.push(song("b", LONG));
+    crate::fake::until("loading", || loads.load(Ordering::SeqCst) == 1).await;
+    assert_eq!(queue.current().unwrap().title(), "slow");
+    assert!(queue.track().is_none());
+    // A change that does not concern the song leaves it loading.
+    queue.push(song("c", LONG));
+    assert_eq!(queue.skip().unwrap().title(), "slow");
+    assert_eq!(report(&mut events).await, "b");
+    assert_eq!(loads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn the_queue_ends_with_the_call() {
+    let (_setup, call, mut events) = joined().await;
+    let queue = call.queue();
+    queue.push(song("a", LONG));
+    queue.push(song("b", LONG));
+    assert_eq!(report(&mut events).await, "a");
+    call.leave().await;
+    crate::fake::until("the queue to end", || queue.is_empty()).await;
+    assert!(queue.current().is_none());
+    assert_eq!(queue.push(song("c", 1)), 0);
+    assert!(queue.is_empty());
+    loop {
+        match events.next().await {
+            Some(CallEvent::Disconnected(reason)) => {
+                assert_eq!(reason, DisconnectReason::Left);
+            }
+            Some(CallEvent::SongStart { song }) => panic!("{song:?} started"),
+            Some(_) => {}
+            None => break,
+        }
+        if call.state() == CallState::Disconnected(DisconnectReason::Left) {
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn songs_come_from_files_and_bytes() {
+    let missing = Song::file("missing", "no/such/file.opus");
+    let error = (missing.0.load)().await.unwrap_err();
+    assert!(
+        error.to_string().contains("no/such/file.opus") || error.to_string().contains("file.opus")
+    );
+    let garbage = Song::bytes("garbage", vec![1, 2, 3]);
+    assert!((garbage.0.load)().await.is_err());
+    let song = Song::bytes("a", vec![]).with_duration(Duration::from_secs(3));
+    assert_eq!(song.duration(), Some(Duration::from_secs(3)));
+    assert_eq!(song, song.clone());
+    assert_ne!(song, garbage);
+}
+
+/// The types these are part of had these traits before the queue.
+#[test]
+fn calls_and_events_stay_unwind_safe() {
+    fn check<T: Send + Sync + Unpin + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+    check::<CallEvent>();
+    check::<Call>();
+    check::<Song>();
+    check::<Queue>();
+}

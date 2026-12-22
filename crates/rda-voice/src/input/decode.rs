@@ -40,7 +40,9 @@ const RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
 /// Decoding runs on a thread of its own, half a second ahead of what plays,
 /// so it never delays the call. The thread waits while the track is paused
 /// and ends with the track. If it cannot keep up, on an overloaded machine,
-/// the track is silent for a moment and then goes on where it was.
+/// the track is silent for a moment and then goes on where it was;
+/// [`CallStats::frames_underrun`](crate::CallStats::frames_underrun) counts
+/// those frames.
 ///
 /// Files that will be played often are cheaper as Ogg Opus, which Discord
 /// takes as it is: see [`OggOpus`](super::OggOpus).
@@ -68,6 +70,10 @@ pub struct Decoded {
     /// Samples of `block` already played.
     played: usize,
     ended: bool,
+    /// Whether the decoder is expected to need a moment: at the start and
+    /// after a jump.
+    starting: bool,
+    underruns: u64,
     duration: Option<Duration>,
 }
 
@@ -127,6 +133,8 @@ impl Decoded {
             block: Vec::new(),
             played: 0,
             ended: false,
+            starting: true,
+            underruns: 0,
             duration,
         })
     }
@@ -167,6 +175,9 @@ impl PcmSource for Decoded {
                 },
                 Err(TryRecvError::Empty) => {
                     // Not decoded yet. 0 would end the track.
+                    if !self.starting {
+                        self.underruns += 1;
+                    }
                     samples[..wanted].fill(0.0);
                     return Ok(wanted);
                 }
@@ -180,6 +191,7 @@ impl PcmSource for Decoded {
         let count = rest.len().min(wanted);
         samples[..count].copy_from_slice(&rest[..count]);
         self.played += count;
+        self.starting = false;
         Ok(count)
     }
 
@@ -193,6 +205,7 @@ impl PcmSource for Decoded {
         self.jump.number.store(self.number, Ordering::Release);
         self.played = self.block.len();
         self.ended = false;
+        self.starting = true;
         // The decoder may be waiting for room or, at the end, for a block.
         while let Ok(message) = self.messages.try_recv() {
             if let Content::Samples(block) = message.content {
@@ -201,6 +214,12 @@ impl PcmSource for Decoded {
         }
         self.give_back(Vec::new());
         Ok(())
+    }
+
+    /// The silent frames since the start, without the moment the decoder
+    /// needs at the start and after a jump.
+    fn underruns(&self) -> u64 {
+        self.underruns
     }
 }
 
@@ -630,6 +649,46 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn hostile_files_neither_panic_nor_take_much_memory() {
+        let mut random = fastrand::Rng::with_seed(7);
+        for (name, file) in FILES {
+            for round in 0..ROUNDS {
+                let mut file = file.to_vec();
+                // Mostly the headers, which tell the readers sizes and
+                // counts.
+                let area = if round % 4 == 0 { file.len() } else { 256 };
+                for _ in 0..random.usize(1..6) {
+                    let at = random.usize(..area.min(file.len()));
+                    let any = random.u8(..);
+                    file[at] = random.choice([0, 1, 0x7F, 0xFF, any]).unwrap();
+                }
+                let used = allocation_counter::measure(|| {
+                    let Ok(mut decoder) = Decoder::new(file.into()) else {
+                        return;
+                    };
+                    let mut output = Vec::new();
+                    // A few seconds: longer than any of the files.
+                    for _ in 0..500 {
+                        output.clear();
+                        if !matches!(decoder.next(&mut output), Ok(true)) {
+                            break;
+                        }
+                    }
+                    let _ = decoder.seek(Duration::from_millis(300));
+                });
+                assert!(
+                    used.bytes_max < 32 * 1024 * 1024,
+                    "{name}, round {round}: {} bytes",
+                    used.bytes_max
+                );
+            }
+        }
+    }
+
+    /// Changed files per format.
+    const ROUNDS: u32 = 40;
 
     #[test]
     fn input_bytes_recognizes_the_files() {

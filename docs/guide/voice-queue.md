@@ -1,0 +1,164 @@
+# A queue for the voice client
+
+Every call of [the voice client](voice.md) has a queue: songs that play one
+after the other.
+
+```rust
+use rda::prelude::*;
+use rda::voice::Voice;
+use rda::voice::queue::Song;
+
+/// Adds a song to the queue
+#[command(guild_only)]
+async fn play(ctx: Ctx, State(voice): State<Voice>) -> Result {
+    let channel = ctx.voice_channel().await?;
+    ctx.defer().await?;
+    let call = voice.join(ctx.guild_id()?, channel).await?;
+    let song = Song::file("Ode to Joy", "music/ode.mp3").requested_by(ctx.user_id());
+    match call.queue().push(song) {
+        0 => ctx.reply("Playing it now.").await?,
+        ahead => ctx.reply(format!("{ahead} songs come first.")).await?,
+    };
+    Ok(())
+}
+
+/// Skips the current song
+#[command(guild_only)]
+async fn skip(ctx: Ctx, State(voice): State<Voice>) -> Result {
+    let call = voice.call(ctx.guild_id()?).or_user("Nothing is playing.")?;
+    match call.queue().skip() {
+        Some(song) => ctx.reply(format!("Skipped {}.", song.title())).await?,
+        None => ctx.reply("Nothing is playing.").await?,
+    };
+    Ok(())
+}
+```
+
+A song is a title and a way to load its audio. The queue loads it when its
+turn comes, so a long queue takes little memory:
+
+| Song | Where the audio comes from |
+|---|---|
+| `Song::file(title, path)` | A file on the bot's machine. Never build the path from what a user typed |
+| `Song::bytes(title, data)` | A file in memory |
+| `Song::url(title, &fetcher, link)` | [A link](#songs-from-links) |
+| `Song::new(title, \|\| async { .. })` | Your own code, which returns an `Input` |
+
+## Controlling it
+
+| Call | What it does |
+|---|---|
+| `queue.push(song)` | Adds a song at the end and returns how many come first |
+| `queue.push_next(song)` | Adds it right after the current one |
+| `queue.skip()` | Goes on with the next song |
+| `queue.stop()` | Stops and empties the queue; the bot stays in the channel |
+| `queue.pause()`, `queue.resume()` | Pause and resume |
+| `queue.set_volume(0.5)` | Sets the volume, for the next songs too |
+| `queue.set_repeat(Repeat::Queue)` | Repeats the queue; `Repeat::Song` repeats the current song |
+| `queue.shuffle()`, `remove(index)`, `clear()` | Change the waiting songs |
+| `queue.current()`, `queue.upcoming()` | The current song and the waiting ones |
+| `queue.track()` | The current song's `TrackHandle`: its position, `seek`, `fade_out` |
+
+A sound played with `call.play(..)` is mixed over the queue. The queue ends
+with the call.
+
+## Announcing songs
+
+The call's events tell what the queue does:
+
+```rust
+# let (ctx, call): (Ctx, rda::voice::Call) = any();
+use rda::voice::CallEvent;
+
+let mut events = call.events();
+let channel = ctx.channel_id();
+let http = ctx.http().clone();
+ctx.spawn(async move {
+    while let Some(event) = events.next().await {
+        let text = match event {
+            CallEvent::SongStart { song } => format!("Now playing {}.", song.title()),
+            CallEvent::SongFailed { song, error } => format!("Skipped {}: {error}.", song.title()),
+            CallEvent::QueueEnd => "The queue is empty.".to_owned(),
+            _ => continue,
+        };
+        let _ = channel.send(&http, text).await;
+    }
+});
+```
+
+Start this once per call, for example when the bot joins.
+
+## Songs from links
+
+A link from a user can point into the network the bot runs in. A `Fetcher`
+opens only what its policy allows:
+
+```rust
+# let (call, link): (rda::voice::Call, String) = any();
+use rda::http::fetch::{FetchPolicy, Fetcher};
+use rda::voice::queue::Song;
+
+// Make it once and keep it in the bot's state.
+let fetcher = Fetcher::new(FetchPolicy::discord_cdn().max_bytes(25 * 1024 * 1024))?;
+
+call.queue().push(Song::url("Your song", &fetcher, link));
+```
+
+- `FetchPolicy::discord_cdn()` allows files uploaded to Discord,
+  `FetchPolicy::hosts(["*.example.com"])` the hosts you name, and
+  `any_public_host()` every server on the internet.
+- Whatever the policy, only `https` links to public servers are opened, up
+  to 10 MiB and 10 seconds. Change that with `max_bytes` and `timeout`.
+- The link must lead to an audio file. Video sites and radio streams do not
+  work; use [Lavalink](music.md) for them.
+
+## Leaving an empty channel
+
+```rust
+use rda::voice::Voice;
+
+let voice = Voice::builder().leave_when_empty(mins(5)).build();
+```
+
+The bot leaves when it has been alone for five minutes. Other bots count as
+members.
+
+## Commands for both backends
+
+`rda::playback::PlaybackControl` is the playback control a voice
+`TrackHandle` and a Lavalink `Player` share: `pause()`, `resume()`,
+`stop()`, `seek(position)`, `set_volume(percent)` and `state()`. Write a
+command once against it and it works with either backend, for example
+when a bot moves from its own voice client to Lavalink:
+
+```rust
+use rda::playback::PlaybackControl;
+
+/// Pauses what plays, or resumes it.
+async fn toggle_pause<P: PlaybackControl>(player: &P) -> Result<&'static str, P::Error> {
+    match player.state() {
+        None => Ok("Nothing is playing."),
+        Some(state) if state.paused => {
+            player.resume().await?;
+            Ok("Resumed.")
+        }
+        Some(_) => {
+            player.pause().await?;
+            Ok("Paused.")
+        }
+    }
+}
+```
+
+- The call's `Queue` has it too, for its current song.
+- On a `TrackHandle` the commands act on that one track (the call's other
+  tracks go on) and never wait: the change takes effect at the next 20 ms
+  frame. Only `seek` fails, with `SeekError` (the input cannot seek, or
+  the track ended).
+- The volume is a percentage here: 100 is unchanged (gain 1.0), 50 half,
+  up to 1000 (gain 10.0); higher values are lowered to 1000.
+- `state()` gives `paused`, `position` and `volume`, or `None` once the
+  track ended.
+- Starting tracks, inputs, mixing and the call itself stay on the voice
+  client's own types; the trait has no call-wide seek because a call
+  mixes tracks with their own positions.

@@ -21,6 +21,7 @@ use crate::gateway::connection::Session;
 #[cfg(feature = "mixer")]
 use crate::input::PcmSource;
 use crate::input::{Input, InputError, InputKind, OpusSource, SeekError};
+use crate::pacer::FRAME;
 use crate::track::{Shared, TrackEnd, TrackId};
 
 /// What a call's handles ask of its mixer.
@@ -36,6 +37,14 @@ pub(crate) enum Command {
         track: TrackId,
         position: Duration,
         reply: oneshot::Sender<Result<(), SeekError>>,
+    },
+    /// Changes a track's volume to `volume` over a time, and then ends it
+    /// with `stop`.
+    Fade {
+        track: TrackId,
+        volume: f32,
+        over: Duration,
+        stop: bool,
     },
     /// A track's controls changed.
     Changed,
@@ -75,11 +84,42 @@ enum Source {
     Pcm(Box<dyn PcmSource>),
 }
 
+/// A change of a track's volume over several frames.
+struct Fade {
+    from: f32,
+    to: f32,
+    /// Frames played since it started, of `frames`.
+    frame: u32,
+    /// At least 1.
+    frames: u32,
+    /// Whether the track ends with it.
+    stop: bool,
+}
+
+impl Fade {
+    /// The volume at the start of `frame`.
+    fn at(&self, frame: u32) -> f32 {
+        if frame >= self.frames {
+            return self.to;
+        }
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a rounding error in the volume is not audible"
+        )]
+        let part = frame as f32 / self.frames as f32;
+        self.from + (self.to - self.from) * part
+    }
+}
+
 /// A track as the mixer owns it.
 pub(crate) struct Track {
     id: TrackId,
     shared: Arc<Shared>,
     source: Source,
+    fade: Option<Fade>,
+    /// The source's underruns counted so far.
+    #[cfg(feature = "mixer")]
+    underruns: u64,
 }
 
 impl Drop for Track {
@@ -113,7 +153,70 @@ impl Track {
             #[cfg(feature = "mixer")]
             InputKind::Pcm(source) => Source::Pcm(source),
         };
-        Self { id, shared, source }
+        Self {
+            id,
+            shared,
+            source,
+            fade: None,
+            #[cfg(feature = "mixer")]
+            underruns: 0,
+        }
+    }
+
+    /// Starts a fade from the current volume.
+    pub(crate) fn fade_to(&mut self, volume: f32, over: Duration, stop: bool) {
+        let from = self.shared.volume();
+        let frames = u32::try_from(over.as_nanos().div_ceil(FRAME.as_nanos())).unwrap_or(u32::MAX);
+        if frames == 0 || (stop && self.shared.is_paused()) {
+            self.fade = None;
+            self.shared.move_volume(from, volume);
+            if stop {
+                self.shared.request_stop();
+            }
+            return;
+        }
+        self.fade = Some(Fade {
+            from,
+            to: volume,
+            frame: 0,
+            frames,
+            stop,
+        });
+    }
+
+    /// The volumes at the start and at the end of the next frame; moves a
+    /// running fade on by that frame.
+    fn volumes(&mut self) -> (f32, f32) {
+        if let Some(fade) = &mut self.fade {
+            let start = fade.at(fade.frame);
+            let end = fade.at(fade.frame + 1);
+            if self.shared.move_volume(start, end) {
+                fade.frame += 1;
+                if fade.frame >= fade.frames {
+                    if fade.stop {
+                        self.shared.request_stop();
+                    }
+                    self.fade = None;
+                }
+                return (start, end);
+            }
+            // A handle set another volume.
+            self.fade = None;
+        }
+        let volume = self.shared.volume();
+        (volume, volume)
+    }
+
+    /// The source's underruns since the last call.
+    #[cfg(feature = "mixer")]
+    fn new_underruns(&mut self) -> u64 {
+        let Source::Pcm(source) = &self.source else {
+            return 0;
+        };
+        let total = source.underruns();
+        let new = total.saturating_sub(self.underruns);
+        self.underruns = total;
+        new
     }
 
     /// Whether the track takes part in the next frame.
@@ -222,6 +325,29 @@ impl Track {
     }
 }
 
+/// Adds `samples` to `mix`, with the volume going from `start` to `end`
+/// over a whole frame.
+#[cfg(feature = "mixer")]
+fn add(mix: &mut [f32; FRAME_LEN], samples: &[f32], start: f32, end: f32) {
+    if start == end {
+        for (mixed, sample) in mix.iter_mut().zip(samples) {
+            *mixed += sample * start;
+        }
+        return;
+    }
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a frame has far fewer samples than an f32 can count"
+    )]
+    let step = (end - start) / (FRAME_LEN / 2) as f32;
+    let mut volume = start;
+    for (mixed, pair) in mix.chunks_exact_mut(2).zip(samples.chunks_exact(2)) {
+        mixed[0] += pair[0] * volume;
+        mixed[1] += pair[1] * volume;
+        volume += step;
+    }
+}
+
 /// The tracks of one call and the buffers to mix them.
 pub(crate) struct Mixer {
     tracks: Vec<Track>,
@@ -230,6 +356,9 @@ pub(crate) struct Mixer {
     pub(crate) packet: Vec<u8>,
     /// Tracks that ended, for the call's events.
     ended: Vec<(TrackId, TrackEnd)>,
+    /// Frames in which a track's audio was not ready, since the player
+    /// took them last.
+    pub(crate) underruns: u64,
     #[cfg(feature = "mixer")]
     mixing: Option<Mixing>,
 }
@@ -249,6 +378,7 @@ impl Mixer {
             paused: false,
             packet: Vec::with_capacity(FRAME_CAPACITY.max(Self::max_packet())),
             ended: Vec::with_capacity(TRACK_CAPACITY),
+            underruns: 0,
             #[cfg(feature = "mixer")]
             mixing: Encoder::new()
                 .inspect_err(|error| tracing::warn!(%error, "no Opus encoder; mixing is off"))
@@ -290,8 +420,32 @@ impl Mixer {
                 };
                 let _ = reply.send(result);
             }
+            Command::Fade {
+                track,
+                volume,
+                over,
+                stop,
+            } => {
+                if let Some(track) = self.tracks.iter_mut().find(|t| t.id == track) {
+                    track.fade_to(volume, over, stop);
+                }
+            }
             // The others concern the mixer thread, which handles them.
             Command::Changed | Command::Connect(_) | Command::Disconnect | Command::Shutdown(_) => {
+            }
+        }
+        // Not left to the next frame: without audio to send there is none.
+        self.end_stopped();
+    }
+
+    /// Ends the tracks stopped through their handles.
+    fn end_stopped(&mut self) {
+        let mut index = 0;
+        while index < self.tracks.len() {
+            if self.tracks[index].shared.stop_requested() {
+                self.end(index, TrackEnd::Stopped);
+            } else {
+                index += 1;
             }
         }
     }
@@ -329,15 +483,7 @@ impl Mixer {
     /// there is no audio this frame (nothing plays, or everything is
     /// paused or just ended).
     pub(crate) fn frame(&mut self) -> bool {
-        // Tracks stopped through their handles end first.
-        let mut index = 0;
-        while index < self.tracks.len() {
-            if self.tracks[index].shared.stop_requested() {
-                self.end(index, TrackEnd::Stopped);
-            } else {
-                index += 1;
-            }
-        }
+        self.end_stopped();
         if self.paused {
             return false;
         }
@@ -349,7 +495,8 @@ impl Mixer {
         #[cfg(feature = "mixer")]
         {
             let track = &self.tracks[first];
-            let pass = !several && track.is_opus() && track.shared.volume() == 1.0;
+            let pass =
+                !several && track.is_opus() && track.fade.is_none() && track.shared.volume() == 1.0;
             if pass || self.mixing.is_none() {
                 return self.pass_through(first);
             }
@@ -372,6 +519,8 @@ impl Mixer {
 
     fn pass_through(&mut self, index: usize) -> bool {
         let track = &mut self.tracks[index];
+        // The volume has no effect here, but a fade still ends its track.
+        track.volumes();
         match track.pass_through(&mut self.packet) {
             Ok(true) => {
                 track.shared.played();
@@ -403,14 +552,13 @@ impl Mixer {
                 index += 1;
                 continue;
             }
-            let volume = track.shared.volume();
+            let (start, end) = track.volumes();
             let filled = track.fill(&mut mixing.track);
+            self.underruns += track.new_underruns();
             if let Ok(count) = &filled
                 && *count > 0
             {
-                for (mixed, sample) in mixing.mix.iter_mut().zip(&mixing.track[..*count]) {
-                    *mixed += sample * volume;
-                }
+                add(&mut mixing.mix, &mixing.track[..*count], start, end);
                 track.shared.played();
                 contributed = true;
             }
