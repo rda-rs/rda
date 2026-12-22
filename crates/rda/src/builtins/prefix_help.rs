@@ -217,7 +217,9 @@ fn detail(
             .iter()
             .map(|arg| {
                 let name = match arg.kind {
-                    PrefixArgKind::Flag => format!("--{}", arg.name),
+                    PrefixArgKind::Flag | PrefixArgKind::ValueFlag => {
+                        format!("--{}", arg.name)
+                    }
                     _ => arg.name.clone(),
                 };
                 (name, arg.description.clone(), arg.required)

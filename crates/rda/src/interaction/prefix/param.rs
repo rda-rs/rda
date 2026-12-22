@@ -2,7 +2,7 @@
 //! Not a public API: the macro's generated code calls these.
 
 use rda_base::rt::{BoxFuture, MaybeSend};
-use rda_model::utils::args::{ArgError, Args, FromArg};
+use rda_model::utils::args::{ArgError, ArgToken, Args, FromArg};
 
 use crate::error::{Error, Result};
 use crate::interaction::ctx::{Ctx, HybridExtract};
@@ -152,39 +152,128 @@ where
     }
 }
 
-/// Takes the `--name` flags of `names` out of `text`: the text without
-/// them, and for each name whether it was there. Only unquoted arguments
-/// that are exactly `--name`, ignoring case, count; a quoted `"--name"`
-/// stays text. `—name` counts too: phone keyboards turn `--` into an em
-/// dash.
+/// Takes the `--name` flags out of `text`. `flags` lists each flag's name
+/// and whether it takes a value (`--days 7` or `--days=7`; quotes group
+/// words). Returns the text without the flags and, for each flag, `None`
+/// if it was not there, or its value as typed (empty for one without).
+///
+/// Only unquoted arguments count, ignoring case; a quoted `"--name"` stays
+/// text. `—name` counts too: phone keyboards turn `--` into an em dash.
 ///
 /// # Errors
 ///
-/// A user error when the text is too long or has an unclosed quote.
-pub fn prefix_flags(text: &str, names: &[&str]) -> Result<(String, Vec<bool>)> {
-    let mut found = vec![false; names.len()];
+/// A user error when the text is too long or has an unclosed quote, and
+/// for a flag that has no value or, with a value, comes twice.
+pub fn prefix_flags(text: &str, flags: &[(&str, bool)]) -> Result<(String, Vec<Option<String>>)> {
+    let mut found = vec![None; flags.len()];
     let mut kept = String::with_capacity(text.len());
-    let mut args = Args::new(text).map_err(arg_error)?;
     let mut copied = 0;
+    // `args` reads `text` from `base` on.
+    let mut base = 0;
+    let mut args = Args::new(text).map_err(arg_error)?;
     while let Some(token) = args.token().map_err(arg_error)? {
-        let flag = token
-            .raw()
-            .strip_prefix("--")
-            .or_else(|| token.raw().strip_prefix('\u{2014}'))
-            .filter(|_| !token.is_quoted())
-            .and_then(|flag| {
-                names
-                    .iter()
-                    .position(|name| name.eq_ignore_ascii_case(flag))
-            });
-        if let Some(index) = flag {
-            found[index] = true;
-            kept.push_str(&text[copied..token.span().start]);
-            copied = token.span().end;
+        let Some((index, inline)) = find_flag(&token, flags) else {
+            continue;
+        };
+        let (name, takes_value) = flags[index];
+        kept.push_str(&text[copied..base + token.span().start]);
+        let end = base + token.span().end;
+        if !takes_value {
+            found[index] = Some(String::new());
+            copied = end;
+            continue;
         }
+        if found[index].is_some() {
+            return Err(Error::user(format!("Use `--{name}` only once.")));
+        }
+        // `--name=value` is one argument up to the first space, but the
+        // value may be quoted: read it again from after the `=`.
+        if let Some(inline) = inline {
+            base = end - inline.len();
+            args = Args::new(&text[base..]).map_err(arg_error)?;
+        }
+        let value = match inline {
+            Some("") => None,
+            Some(_) => args.token().map_err(arg_error)?,
+            None => args
+                .token()
+                .map_err(arg_error)?
+                .filter(|value| find_flag(value, flags).is_none()),
+        };
+        let Some(value) = value else {
+            return Err(Error::user(format!(
+                "`--{name}` needs a value after it, such as `--{name} value`."
+            )));
+        };
+        found[index] = Some(value.raw().to_owned());
+        copied = base + value.span().end;
     }
     kept.push_str(&text[copied..]);
     Ok((kept, found))
+}
+
+/// Which of `flags` the argument `token` is, and the text after `=` if the
+/// flag takes a value and has one there.
+fn find_flag<'a>(token: &ArgToken<'a>, flags: &[(&str, bool)]) -> Option<(usize, Option<&'a str>)> {
+    if token.is_quoted() {
+        return None;
+    }
+    let raw = token.raw();
+    let flag = raw
+        .strip_prefix("--")
+        .or_else(|| raw.strip_prefix('\u{2014}'))?;
+    flags
+        .iter()
+        .enumerate()
+        .find_map(|(index, (name, takes_value))| {
+            if name.eq_ignore_ascii_case(flag) {
+                return Some((index, None));
+            }
+            let (before, value) = flag.split_once('=')?;
+            (*takes_value && name.eq_ignore_ascii_case(before)).then_some((index, Some(value)))
+        })
+}
+
+/// Reads the value of the flag `name`, `None` if the flag was not there.
+///
+/// # Errors
+///
+/// A user error naming the flag for a value that does not parse.
+pub async fn prefix_flag_value<T: PrefixParam<M>, M>(
+    ctx: &Ctx,
+    name: &str,
+    value: Option<&str>,
+) -> Result<Option<T>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let mut args = Args::new(value).map_err(arg_error)?;
+    match T::prefix_read(ctx, &mut args).await {
+        Ok(value) => Ok(Some(value)),
+        // The reader counts arguments; the value is the only one it saw.
+        Err(error) => Err(
+            match error
+                .user_message()
+                .and_then(|text| text.strip_prefix("Argument 1"))
+            {
+                Some(rest) => Error::user(format!("`--{name}`{rest}")),
+                None => error,
+            },
+        ),
+    }
+}
+
+/// The value of the flag `name`, which the command needs.
+///
+/// # Errors
+///
+/// A user error when the flag was not there.
+pub fn prefix_required_flag<T>(name: &str, value: Option<T>) -> Result<T> {
+    value.ok_or_else(|| {
+        Error::user(format!(
+            "This command needs `--{name}` with a value, such as `--{name} value`."
+        ))
+    })
 }
 
 /// The slash read of an option only prefix uses fill (`greedy`): never

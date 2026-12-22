@@ -1801,6 +1801,65 @@ async fn greedy_lists_and_flags_are_read_from_the_text() {
     running.stop_within(LIMIT).await;
 }
 
+/// Lists warnings
+#[command(prefix)]
+async fn warnings(
+    ctx: Ctx,
+    #[option(flag, max = 30)] days: Option<u8>,
+    #[option(flag, default = "all")] kind: String,
+    #[option(rest)] text: Option<String>,
+) -> Result {
+    ctx.reply(format!("{days:?} {kind:?} {text:?}")).await?;
+    Ok(())
+}
+
+/// Closes a case
+#[command(prefix)]
+async fn close(ctx: Ctx, #[option(flag)] case: u64, #[option(flag)] quiet: bool) -> Result {
+    ctx.reply(format!("{case} {quiet}")).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn flags_with_a_value_are_read_from_the_text() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((warnings, close))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    // The message text (escaped for JSON) and the start of the reply.
+    let script = [
+        ("!warnings", r#"None "all" None"#),
+        ("!warnings a --days 7 b", r#"Some(7) "all" Some("a  b")"#),
+        ("!warnings --DAYS=7 --kind spam", r#"Some(7) "spam" None"#),
+        (
+            r#"!warnings —days 7 --kind=\"two words\" x"#,
+            r#"Some(7) "two words" Some("x")"#,
+        ),
+        (
+            r#"!warnings \"--days\" 7"#,
+            r#"None "all" Some("\"--days\" 7")"#,
+        ),
+        ("!warnings --days", "❌ `--days` needs a value"),
+        ("!warnings --days --kind x", "❌ `--days` needs a value"),
+        ("!warnings --days= 7", "❌ `--days` needs a value"),
+        ("!warnings --days soon", "❌ `--days`: "),
+        ("!warnings --days 1 --days 2", "❌ Use `--days` only once"),
+        ("!warnings --days 31", "❌ "),
+        ("!close --quiet --case 5", "5 true"),
+        ("!close", "❌ This command needs `--case`"),
+    ];
+    for (offset, (content, _)) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, "").await;
+    }
+    let bodies = posted(&running, script.len()).await;
+    for (offset, (content, expected)) in script.iter().enumerate() {
+        let reply = reply_to(&bodies, &(100 + offset).to_string());
+        assert!(reply.starts_with(expected), "{content}: {reply}");
+    }
+    running.stop_within(LIMIT).await;
+}
+
 /// Creates an embed
 #[command(prefix)]
 async fn make_embed(

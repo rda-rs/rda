@@ -72,8 +72,8 @@ pub(crate) struct OptionParam {
     /// `#[option(greedy)]`: a prefix invocation fills the `Vec` with as
     /// many arguments as parse.
     greedy: bool,
-    /// `#[option(flag)]`: a `bool` a prefix invocation sets with
-    /// `--name` anywhere in the text.
+    /// `#[option(flag)]`: a prefix invocation sets a `bool` with `--name`
+    /// and any other type with `--name value`, anywhere in the text.
     flag: bool,
     /// `#[option(default = ..)]`: the value used when the option is left
     /// out; the parameter has the plain type and the option is optional.
@@ -149,6 +149,12 @@ impl OptionParam {
         } else {
             None
         }
+    }
+
+    /// Whether the parameter is a plain `bool`; a `flag` of any other type
+    /// takes a value.
+    fn is_bool(&self) -> bool {
+        last_segment(&self.ty).is_some_and(|name| name == "bool")
     }
 
     /// Whether a key that only a single option can take is set; such a
@@ -904,7 +910,10 @@ fn prefix_methods(
     let private = quote!(#krate::__private);
     let aliases = &args.aliases;
     let flags: Vec<_> = options.iter().filter(|option| option.flag).collect();
-    let flag_names = flags.iter().map(|option| &option.name);
+    let flag_names = flags.iter().map(|option| {
+        let (name, takes_value) = (&option.name, !option.is_bool());
+        quote!((#name, #takes_value))
+    });
     let take_flags = (!flags.is_empty()).then(|| {
         quote! {
             let (__text, __flags) = #private::prefix_flags(&__text, &[#(#flag_names),*])?;
@@ -936,7 +945,7 @@ fn prefix_methods(
                 .iter()
                 .position(|flag| std::ptr::eq(*flag, option))
                 .unwrap_or_default();
-            quote!(::core::option::Option::Some(__flags[#index]))
+            read_flag(option, index, &private)
         } else {
             quote!(<#ty as #private::PrefixParam<_>>::prefix_read(&__ctx, &mut __args).await?)
         };
@@ -989,6 +998,25 @@ fn prefix_methods(
     })
 }
 
+/// Reads flag number `index` as the option's `read_ty`.
+fn read_flag(option: &OptionParam, index: usize, private: &TokenStream) -> TokenStream {
+    if option.is_bool() {
+        return quote!(::core::option::Option::Some(__flags[#index].is_some()));
+    }
+    let name = &option.name;
+    let value_ty = option_value(&option.ty).unwrap_or(&option.ty);
+    let value = quote! {
+        #private::prefix_flag_value::<#value_ty, _>(
+            &__ctx, #name, __flags[#index].as_deref(),
+        ).await?
+    };
+    if option.optional {
+        value
+    } else {
+        quote!(#private::prefix_required_flag(#name, #value)?)
+    }
+}
+
 /// The `PrefixArg` of an option: how the help shows it in the usage line.
 fn prefix_arg(option: &OptionParam, private: &TokenStream) -> TokenStream {
     let OptionParam { name, desc, .. } = option;
@@ -1004,7 +1032,14 @@ fn prefix_arg(option: &OptionParam, private: &TokenStream) -> TokenStream {
             quote!(<#ty as #private::PrefixGreedy<_>>::USAGE_HINT),
         )
     } else if option.flag {
-        (quote!(Flag), quote!(::core::option::Option::None))
+        if option.is_bool() {
+            (quote!(Flag), quote!(::core::option::Option::None))
+        } else {
+            (
+                quote!(ValueFlag),
+                quote!(<#ty as #private::PrefixParam<_>>::USAGE_HINT),
+            )
+        }
     } else {
         (
             quote!(One),
@@ -1088,6 +1123,23 @@ fn innermost_segment(ty: &Type) -> Option<String> {
     Some(last.ident.to_string())
 }
 
+/// The `T` of an `Option<T>`.
+fn option_value(ty: &Type) -> Option<&Type> {
+    let Type::Path(path) = ty else {
+        return None;
+    };
+    let last = path.path.segments.last()?;
+    match &last.arguments {
+        syn::PathArguments::AngleBracketed(arguments) if last.ident == "Option" => {
+            match arguments.args.first()? {
+                syn::GenericArgument::Type(inner) => Some(inner),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// `Option<..>` by its last path segment: the macro cannot resolve types,
 /// and this decides only the option order check (the runtime uses the
 /// type's own `REQUIRED`).
@@ -1147,12 +1199,12 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             "`rest`, `greedy` and `flag` exclude each other",
         ));
     }
-    if option.flag {
-        if last_segment(&option.ty).is_none_or(|name| name != "bool") || option.default.is_some() {
+    if option.flag && innermost_segment(&option.ty).is_some_and(|name| name == "bool") {
+        if !option.is_bool() || option.default.is_some() {
             return Err(syn::Error::new_spanned(
                 attr,
-                "a `flag` is a plain `bool`, `false` unless the text has `--name`; remove \
-                 `default` and `Option`",
+                "a `flag` without a value is a plain `bool`, `false` unless the text has \
+                 `--name`; remove `default` and `Option`",
             ));
         }
         // The slash form is an optional boolean option.
@@ -1582,6 +1634,17 @@ mod tests {
             output.contains("PrefixGreedy < _ >> :: USAGE_HINT"),
             "{output}"
         );
+        let output = tag(
+            quote!(prefix),
+            quote!(#[option(flag)] id: u64, #[option(flag)] days: Option<u8>),
+        );
+        assert!(!output.contains("compile_error"), "{output}");
+        assert!(output.contains("PrefixArgKind :: ValueFlag"), "{output}");
+        assert!(
+            output.contains("prefix_flag_value :: < u8 , _ >"),
+            "{output}"
+        );
+        assert!(output.contains("prefix_required_flag (\"id\""), "{output}");
         let failures = [
             (
                 quote!(prefix),

@@ -17,7 +17,8 @@ use std::fmt;
 /// | optional (`Option<T>`, a default) | `[name]` |
 /// | `#[option(rest)]` | `<name...>` or `[name...]` |
 /// | `#[option(greedy)]` | `<name...>` |
-/// | `#[option(flag)]` | `[--name]` |
+/// | `#[option(flag)]` on a `bool` | `[--name]` |
+/// | `#[option(flag)]` on another type | `--name <value>` or `[--name <value>]` |
 /// | with a [hint](Self::hint) | `<name (hint)>` |
 ///
 /// # Examples
@@ -32,6 +33,8 @@ use std::fmt;
 /// assert_eq!(user.to_string(), "<user>");
 /// assert_eq!(reason.to_string(), "[reason...]");
 /// assert_eq!(silent.to_string(), "[--silent]");
+/// let days = PrefixArg::new("days", PrefixArgKind::ValueFlag).optional();
+/// assert_eq!(days.to_string(), "[--days <value>]");
 /// assert_eq!(fields.to_string(), "<fields (key=value ...)>");
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,8 +65,12 @@ pub enum PrefixArgKind {
     Rest,
     /// As many arguments as parse, at least one (`#[option(greedy)]`).
     Greedy,
-    /// `--name` anywhere in the text, or nothing (`#[option(flag)]`).
+    /// `--name` anywhere in the text, or nothing (`#[option(flag)]` on a
+    /// `bool`).
     Flag,
+    /// `--name value` anywhere in the text (`#[option(flag)]` on a type
+    /// other than `bool`).
+    ValueFlag,
 }
 
 impl PrefixArg {
@@ -123,6 +130,14 @@ impl fmt::Display for PrefixArg {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.kind == PrefixArgKind::Flag {
             return write!(f, "[--{}]", self.name);
+        }
+        if self.kind == PrefixArgKind::ValueFlag {
+            let value = self.hint.as_deref().unwrap_or("value");
+            return if self.required {
+                write!(f, "--{} <{value}>", self.name)
+            } else {
+                write!(f, "[--{} <{value}>]", self.name)
+            };
         }
         let (open, close) = if self.required {
             ('<', '>')

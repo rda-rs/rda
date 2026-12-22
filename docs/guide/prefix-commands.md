@@ -146,7 +146,7 @@ The usage line shows each parameter as it is typed:
 | optional (`Option<T>`, a default) | `[name]` |
 | `#[option(rest)]` | `<name...>` (or `[name...]` when optional) |
 | `#[option(greedy)]` | `<name...>` |
-| `#[option(flag)]` | `[--name]` |
+| `#[option(flag)]` | `[--name]`, or `[--name <value>]` |
 | `CodeBlock`, `KeyValueArgs` | `<code (code block)>`, `<fields (key=value ...)>` |
 
 `#[command(prefix)]` records this in the command's `PrefixSpec::args`.
@@ -264,6 +264,10 @@ with RDA's argument reader (`rda_model::utils::args`):
   since phone keyboards turn `--` into an em dash, and a quoted
   `"--name"` is plain text. In the slash form a flag is an optional
   boolean option.
+- `#[option(flag)]` on any other type takes a value: with
+  `#[option(flag)] days: Option<u8>`, both `!warnings --days 7` and
+  `!warnings --days=7` give `Some(7)`. Quotes group words, as in
+  `--kind "two words"`. In the slash form it is an ordinary option.
 
   ```rust
   /// Tags users

@@ -18,6 +18,8 @@ All crates in the workspace share one version and one changelog.
 - `GuildIdExt::search_messages` searches a server's messages and waits while
   Discord builds the search index. `HttpError::search_index_not_ready`
   recognizes that answer for direct users of `Api::guild_search`.
+- `#[option(flag)]` on a type other than `bool` reads a value from a prefix
+  command: `--days 7` or `--days=7`.
 - `GuildIdExt::create_sticker` uploads a sticker, and `rda-http` gained the
   three endpoints that take a file in a form: `create_guild_sticker`,
   `update_invite_target_users` and `upload_application_attachment`.

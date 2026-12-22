@@ -1384,7 +1384,7 @@ pub mod __private {
     pub use crate::interaction::persistent::PersistentView;
     pub use crate::interaction::prefix::param::{
         PrefixGreedy, PrefixParam, PrefixRest, check_bounds, prefix_args, prefix_finish,
-        prefix_flags, prefix_only_option, prefix_text,
+        prefix_flag_value, prefix_flags, prefix_only_option, prefix_required_flag, prefix_text,
     };
     pub use crate::interaction::prefix::{
         PrefixArg, PrefixArgKind, PrefixSpec, prefix_subcommand_at,
