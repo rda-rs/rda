@@ -1155,3 +1155,93 @@ async fn bad_onboarding_and_welcome_screens_are_refused_before_sending() {
     }
     assert!(discord.calls().is_empty());
 }
+
+#[tokio::test]
+async fn guild_templates_send_what_was_set() {
+    const TEMPLATES: &str = "/guilds/{guild_id}/templates";
+    const TEMPLATE: &str = "/guilds/{guild_id}/templates/{code}";
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let template = json!({
+        "code": "hgM48av5Q69A", "name": "Study group", "description": null,
+        "usage_count": 3, "creator_id": "5", "creator": null,
+        "created_at": "2027-01-01T18:00:00+00:00",
+        "updated_at": "2027-01-01T18:00:00+00:00", "source_guild_id": "9",
+        "serialized_source_guild": {
+            "name": "Course", "description": null, "region": null,
+            "verification_level": 0, "default_message_notifications": 0,
+            "explicit_content_filter": 0, "preferred_locale": "en-US",
+            "afk_timeout": 300, "roles": [], "channels": [],
+            "afk_channel_id": null, "system_channel_id": 2,
+            "system_channel_flags": 0, "icon_hash": null
+        },
+        "is_dirty": true
+    });
+    let one = || MockResponse::json(200, template.to_string());
+    discord.respond(
+        Method::Get,
+        TEMPLATES,
+        MockResponse::json(200, format!("[{template}]")),
+    );
+    discord.respond(Method::Get, "/guilds/templates/{code}", one());
+    discord.respond(Method::Post, TEMPLATES, one());
+    discord.respond_always(Method::Patch, TEMPLATE, one());
+    discord.respond(Method::Put, TEMPLATE, one());
+    discord.respond(Method::Delete, TEMPLATE, one());
+    let link = "https://discord.new/hgM48av5Q69A";
+
+    assert_eq!(
+        guild.fetch_templates(&http).await.unwrap()[0].usage_count,
+        3
+    );
+    let found = rda::ext::fetch_template(&http, link).await.unwrap();
+    assert_eq!(found.is_dirty, Some(true));
+    guild
+        .create_template(&http, "Study group")
+        .description("For a course")
+        .await
+        .unwrap();
+    guild
+        .edit_template(&http, link)
+        .name("Course")
+        .await
+        .unwrap();
+    guild
+        .edit_template(&http, link)
+        .description("")
+        .await
+        .unwrap();
+    guild.sync_template(&http, link).await.unwrap();
+    guild.delete_template(&http, link).await.unwrap();
+
+    let calls = discord.calls();
+    assert_eq!(
+        body(&calls[2]),
+        json!({"name": "Study group", "description": "For a course"})
+    );
+    assert_eq!(body(&calls[3]), json!({"name": "Course"}));
+    assert_eq!(body(&calls[4]), json!({"description": null}));
+    assert!(calls[5].path_and_query.ends_with("/templates/hgM48av5Q69A"));
+    assert_eq!(calls.len(), 7);
+
+    // Refused before anything is sent.
+    for error in [
+        guild.create_template(&http, "").await.unwrap_err(),
+        guild
+            .create_template(&http, "Course")
+            .description("x".repeat(121))
+            .await
+            .unwrap_err(),
+        guild
+            .edit_template(&http, link)
+            .name("x".repeat(101))
+            .await
+            .unwrap_err(),
+        guild.sync_template(&http, "../roles").await.unwrap_err(),
+        guild.delete_template(&http, "").await.unwrap_err(),
+    ] {
+        assert!(error.is_user(), "{error}");
+    }
+    assert_eq!(discord.calls().len(), 7);
+}

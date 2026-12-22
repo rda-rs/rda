@@ -61,7 +61,7 @@ use rda_http::client::Http;
 use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEventUsers};
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{DmChannel, StageInstance, Thread, Threads};
-use rda_model::guild::{Emoji, GuildMember, GuildWelcomeScreen, SoundboardSound};
+use rda_model::guild::{Emoji, GuildMember, GuildTemplate, GuildWelcomeScreen, SoundboardSound};
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId,
     SoundboardSoundId, UserId,
@@ -103,6 +103,7 @@ mod scheduled_events;
 mod soundboard;
 mod stage;
 mod stickers;
+mod templates;
 mod webhooks;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -135,6 +136,7 @@ pub use soundboard::{
 };
 pub use stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
 pub use stickers::CreateSticker;
+pub use templates::{CreateTemplate, EditTemplate, fetch_template};
 pub use webhooks::CreateWebhook;
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects
@@ -2688,6 +2690,133 @@ pub trait GuildIdExt {
         Self: Sized + Into<GuildId>,
     {
         SearchMessages::new(via.as_http().clone(), self.into())
+    }
+
+    /// Fetches the guild's templates, with their usage counts. A template
+    /// is a copy of the guild's settings, roles and channels that others
+    /// create a guild from. Needs the Manage Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_templates`](rda_http::client::Api::list_guild_templates).
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the client's permission
+    /// preflight knows the bot lacks Manage Guild; otherwise when Discord
+    /// rejects the request.
+    // discord: developers/resources/guild-template.mdx, "Get Guild Templates".
+    fn fetch_templates(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<GuildTemplate>>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        templates::list(via.as_http().clone(), Gate::of(via), self.into())
+    }
+
+    /// Makes a template called `name` (1 to 100 characters) from the guild
+    /// as it is now. Set a description on the returned [`CreateTemplate`],
+    /// then await it for the template. Needs the Manage Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::create_guild_template`](rda_http::client::Api::create_guild_template).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let template = ctx
+    ///     .guild_id()?
+    ///     .create_template(&ctx, "Study group")
+    ///     .description("Channels and roles for a course")
+    ///     .await?;
+    /// ctx.reply(format!("https://discord.new/{}", template.code)).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild-template.mdx, "Create Guild Template".
+    fn create_template(self, via: &impl AsHttp, name: impl Into<String>) -> CreateTemplate
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        CreateTemplate::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.into(),
+            name.into(),
+        )
+    }
+
+    /// Changes the name or description of the guild's template `template`,
+    /// given as its code or link (`https://discord.new/abc`): set them on
+    /// the returned [`EditTemplate`], then await it. Needs the Manage Guild
+    /// permission.
+    ///
+    /// Low-level equivalent: [`Api::update_guild_template`](rda_http::client::Api::update_guild_template).
+    // discord: developers/resources/guild-template.mdx, "Modify Guild Template".
+    fn edit_template(self, via: &impl AsHttp, template: impl Into<String>) -> EditTemplate
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        EditTemplate::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.into(),
+            template.into(),
+        )
+    }
+
+    /// Updates the guild's template `template`, given as its code or link,
+    /// to the guild as it is now. A template does not follow its guild by
+    /// itself; [`is_dirty`](GuildTemplate::is_dirty) tells that they
+    /// differ. Needs the Manage Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::sync_guild_template`](rda_http::client::Api::sync_guild_template).
+    ///
+    /// # Errors
+    ///
+    /// A user error, before anything is sent, when `template` is neither a
+    /// code nor a link, and a `MissingPermissions` one when the preflight
+    /// knows the bot lacks Manage Guild; otherwise when Discord rejects the
+    /// request.
+    // discord: developers/resources/guild-template.mdx, "Sync Guild Template".
+    fn sync_template(
+        self,
+        via: &impl AsHttp,
+        template: impl Into<String>,
+    ) -> BoxFuture<'static, Result<GuildTemplate>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        templates::sync(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.into(),
+            template.into(),
+        )
+    }
+
+    /// Deletes the guild's template `template`, given as its code or link,
+    /// and returns it. Guilds made from it stay as they are. Needs the
+    /// Manage Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_template`](rda_http::client::Api::delete_guild_template).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`sync_template`](Self::sync_template).
+    // discord: developers/resources/guild-template.mdx, "Delete Guild Template".
+    fn delete_template(
+        self,
+        via: &impl AsHttp,
+        template: impl Into<String>,
+    ) -> BoxFuture<'static, Result<GuildTemplate>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        templates::delete(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.into(),
+            template.into(),
+        )
     }
 
     /// Reads the guild's audit log, newest entry first, a page at a time
