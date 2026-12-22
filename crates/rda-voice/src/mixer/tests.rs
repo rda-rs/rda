@@ -406,3 +406,97 @@ mod mixing {
         drop(opus);
     }
 }
+
+#[test]
+fn a_repeated_track_starts_again_as_often_as_asked() {
+    let mut setup = Setup::new();
+    let file = crate::input::tests::ogg(&[vec![1], vec![2]]);
+    let track = setup.play(input::OggOpus::new(file).unwrap(), false);
+    track.repeat(2);
+    for left in [2, 1, 0] {
+        for packet in [1, 2] {
+            assert!(setup.mixer.frame());
+            assert_eq!(setup.mixer.packet, [packet]);
+            assert_eq!(track.repeats_left(), left);
+            assert_eq!(track.position(), Duration::from_millis(20) * packet.into());
+        }
+    }
+    assert!(!setup.mixer.frame());
+    assert_eq!(setup.ended(), [(track.id(), TrackEnd::Finished)]);
+}
+
+#[test]
+fn an_endless_repeat_goes_on_until_it_is_taken_back() {
+    let mut setup = Setup::new();
+    let file = crate::input::tests::ogg(&[vec![1]]);
+    let track = setup.play(input::OggOpus::new(file).unwrap(), false);
+    track.repeat(TrackHandle::ENDLESS);
+    for _ in 0..50 {
+        assert!(setup.mixer.frame());
+    }
+    assert_eq!(track.repeats_left(), TrackHandle::ENDLESS);
+    track.repeat(0);
+    assert!(!setup.mixer.frame());
+    assert_eq!(track.end(), Some(TrackEnd::Finished));
+}
+
+#[test]
+fn inputs_that_cannot_start_again_end() {
+    let mut setup = Setup::new();
+    let once = setup.play(input::frames(vec![vec![1]]), false);
+    once.repeat(5);
+    assert!(setup.mixer.frame());
+    assert!(!setup.mixer.frame());
+    assert_eq!(once.end(), Some(TrackEnd::Finished));
+    // No audio at all: it must not go round for ever.
+    let empty = crate::input::tests::ogg(&[]);
+    let empty = setup.play(input::OggOpus::new(empty).unwrap(), false);
+    empty.repeat(TrackHandle::ENDLESS);
+    assert!(!setup.mixer.frame());
+    assert_eq!(empty.end(), Some(TrackEnd::Finished));
+}
+
+#[cfg(feature = "mixer")]
+#[test]
+fn repeated_samples_follow_without_a_gap() {
+    let mut setup = Setup::new();
+    // A third of a frame, so that several playbacks share one.
+    let track = setup.play(input::Pcm::new(vec![0.25; FRAME_LEN / 3]), false);
+    track.repeat(6);
+    setup.mixer.frame();
+    let mix = setup.mixer.mixing.as_ref().unwrap();
+    assert!(mix.mix.iter().all(|sample| *sample == 0.25));
+    assert_eq!(track.repeats_left(), 4);
+    let mut frames = 1;
+    while setup.mixer.frame() {
+        frames += 1;
+    }
+    assert_eq!(frames, 3);
+    let nothing = setup.play(input::Pcm::new(Vec::new()), false);
+    nothing.repeat(TrackHandle::ENDLESS);
+    assert!(!setup.mixer.frame());
+}
+
+#[tokio::test]
+async fn several_tasks_wait_for_positions() {
+    let mut setup = Setup::new();
+    let track = setup.play(input::frames(vec![vec![1]; 5]), false);
+    let wait = |milliseconds| {
+        let track = track.clone();
+        tokio::spawn(async move { track.reached(Duration::from_millis(milliseconds)).await })
+    };
+    let (late, early, never) = (wait(80), wait(30), wait(500));
+    tokio::task::yield_now().await;
+    for frame in 1..=4 {
+        assert!(setup.mixer.frame());
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(early.is_finished(), frame >= 2, "frame {frame}");
+        assert_eq!(late.is_finished(), frame >= 4, "frame {frame}");
+    }
+    assert!(early.await.unwrap() && late.await.unwrap());
+    assert!(track.reached(Duration::from_millis(40)).await, "long ago");
+    while setup.mixer.frame() {}
+    assert!(!never.await.unwrap(), "it ended before");
+}

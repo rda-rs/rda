@@ -142,7 +142,8 @@ call.queue().push(Song::stream("Example Radio", &fetcher, link));
 ```
 
 - MP3 and AAC streams play, over `https` on the standard port. The link must
-  lead to the audio itself, not to a playlist (`.m3u`, `.pls`).
+  lead to the audio itself or to an HLS playlist (`.m3u8`), whose hosts the
+  fetcher must allow as well. Lists of stations (`.m3u`, `.pls`) do not work.
 - A stream plays until the station ends it or it is skipped. A broken
   connection is made again a few times.
 - For a single track without the queue, use `Input::stream(&fetcher, link)`.

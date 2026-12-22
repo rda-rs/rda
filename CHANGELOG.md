@@ -58,7 +58,15 @@ All crates in the workspace share one version and one changelog.
   `Song::open_file`, `open_bytes` and `open_url` name songs after them.
   `Song::artist`, `Input::duration`, `OpusSource::duration` and
   `PcmSource::duration` are new too.
-- `Input::stream` and `Song::stream` play MP3 and AAC radio streams.
+- `Input::stream` and `Song::stream` play MP3 and AAC radio streams, also
+  HLS ones (`.m3u8`).
+- `input::Ffmpeg` plays anything an installed FFmpeg can read, with its
+  filters and your own arguments.
+- `TrackHandle::repeat` plays a track again a number of times,
+  `TrackHandle::reached` waits until it has reached a position, and
+  `TrackHandle::duration` tells its length.
+- `Call::set_bitrate` sets the bitrate of the encoded audio.
+- `FetchStream::url` tells where a link led to.
   `Fetcher::open` in `rda-http` reads any link piece by piece.
 - `Input::url` and `Song::url` play audio files from links. `rda-http`'s new
   `fetch` module downloads them: a `Fetcher` opens only `https` links to the

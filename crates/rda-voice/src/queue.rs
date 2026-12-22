@@ -707,6 +707,10 @@ impl State {
         let Some(Ok(input)) = &ahead.result else {
             return None;
         };
+        if track.repeats_left() > 0 {
+            // This is not the end yet.
+            return None;
+        }
         let wanted = self
             .current
             .as_ref()
@@ -844,6 +848,7 @@ impl Shared {
             if ahead.as_ref().map(|ahead| &ahead.song) != following.as_ref() {
                 *ahead = following.as_ref().map(Loading::start);
             }
+            let repeats = track.repeats_left();
             let blend = length.and_then(|length| {
                 let over = self.state().blend(track, length, ahead.as_ref()?)?;
                 Some((length, over))
@@ -862,6 +867,7 @@ impl Shared {
                         return Watched::Blended(next, over);
                     }
                 }
+                () = track.repeats_change(repeats) => {}
                 () = self.changed.notified() => {}
                 () = async {
                     match ahead {
@@ -937,6 +943,7 @@ impl Shared {
                 volume,
                 paused,
                 fade_in,
+                duration: length,
                 #[cfg(feature = "mixer")]
                 equalizer,
             },

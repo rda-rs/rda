@@ -1,6 +1,7 @@
 //! Tracks: the inputs a call plays, and the handles that control them.
 
 use std::fmt;
+use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
@@ -53,8 +54,12 @@ pub(crate) struct Shared {
     stop: AtomicBool,
     /// Frames played, for the position.
     frames: AtomicU64,
-    /// The number of frames at which `reached` is notified.
+    /// How often the track plays again after its end.
+    repeats: AtomicU32,
+    /// The lowest number of frames somebody waits for.
     cue: AtomicU64,
+    /// Wakes everyone who waits, at the cue and when `repeats` changes;
+    /// each looks again and sets the cue anew.
     reached: Notify,
     end: watch::Sender<Option<TrackEnd>>,
 }
@@ -66,6 +71,7 @@ impl Shared {
             paused: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             frames: AtomicU64::new(0),
+            repeats: AtomicU32::new(0),
             cue: AtomicU64::new(u64::MAX),
             reached: Notify::new(),
             end: watch::Sender::new(None),
@@ -117,18 +123,66 @@ impl Shared {
     fn check_cue(&self, frames: u64) {
         if frames >= self.cue.load(Ordering::SeqCst) {
             self.cue.store(u64::MAX, Ordering::SeqCst);
-            self.reached.notify_one();
+            self.reached.notify_waiters();
         }
     }
 
     /// Returns once the track has played up to `position`.
     async fn reaches(&self, position: Duration) {
-        let cue = u64::try_from(position.as_nanos() / FRAME.as_nanos()).unwrap_or(u64::MAX);
-        // One of the two sides sees what the other wrote last.
-        self.cue.store(cue, Ordering::SeqCst);
-        while self.frames.load(Ordering::SeqCst) < cue {
-            self.reached.notified().await;
-            self.cue.store(cue, Ordering::SeqCst);
+        let cue = u64::try_from(position.as_nanos().div_ceil(FRAME.as_nanos()));
+        let cue = cue.unwrap_or(u64::MAX);
+        loop {
+            let mut woken = pin!(self.reached.notified());
+            // From here on no wake-up is missed, so one of the two sides
+            // sees what the other wrote last.
+            woken.as_mut().enable();
+            self.cue.fetch_min(cue, Ordering::SeqCst);
+            if self.frames.load(Ordering::SeqCst) >= cue {
+                return;
+            }
+            woken.await;
+        }
+    }
+
+    /// Whether nothing has been played since the start or the last jump to
+    /// it.
+    pub(crate) fn at_start(&self) -> bool {
+        self.frames.load(Ordering::Relaxed) == 0
+    }
+
+    pub(crate) fn repeats(&self) -> u32 {
+        self.repeats.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_repeats(&self, times: u32) {
+        self.repeats.store(times, Ordering::SeqCst);
+        self.reached.notify_waiters();
+    }
+
+    /// Takes one of the repeats; `false` when there is none left.
+    pub(crate) fn take_repeat(&self) -> bool {
+        let left = self.repeats();
+        if left == 0 {
+            return false;
+        }
+        if left != TrackHandle::ENDLESS {
+            // A number set at this very moment counts from now on.
+            let order = Ordering::SeqCst;
+            let _ = self.repeats.compare_exchange(left, left - 1, order, order);
+        }
+        self.reached.notify_waiters();
+        true
+    }
+
+    /// Returns once the number of repeats is not `known` any more.
+    async fn repeats_change(&self, known: u32) {
+        loop {
+            let mut woken = pin!(self.reached.notified());
+            woken.as_mut().enable();
+            if self.repeats() != known {
+                return;
+            }
+            woken.await;
         }
     }
 
@@ -171,6 +225,7 @@ pub struct TrackHandle {
     id: TrackId,
     shared: Arc<Shared>,
     mixer: mpsc::UnboundedSender<Command>,
+    duration: Option<Duration>,
 }
 
 impl fmt::Debug for TrackHandle {
@@ -190,7 +245,17 @@ impl TrackHandle {
         shared: Arc<Shared>,
         mixer: mpsc::UnboundedSender<Command>,
     ) -> Self {
-        Self { id, shared, mixer }
+        Self {
+            id,
+            shared,
+            mixer,
+            duration: None,
+        }
+    }
+
+    pub(crate) fn with_duration(mut self, duration: Option<Duration>) -> Self {
+        self.duration = duration;
+        self
     }
 
     /// The track's ID; [`CallEvent::TrackEnd`](crate::CallEvent::TrackEnd)
@@ -301,10 +366,96 @@ impl TrackHandle {
         });
     }
 
+    /// Waits until the track has played up to `position`: `true` when it
+    /// is there, also when it already was or when a seek went past it, and
+    /// `false` when the track ended before.
+    ///
+    /// Any number of tasks can wait, each for its own position. While the
+    /// track is paused they wait on. With [`duration`](Self::duration) a bot
+    /// can act a while before the end.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(music: rda_voice::TrackHandle) {
+    /// use std::time::Duration;
+    ///
+    /// if let Some(length) = music.duration()
+    ///     && music.reached(length.saturating_sub(Duration::from_secs(10))).await
+    /// {
+    ///     println!("ten seconds left");
+    /// }
+    /// # }
+    /// ```
+    pub async fn reached(&self, position: Duration) -> bool {
+        tokio::select! {
+            // A track that ends at the position has reached it.
+            biased;
+            () = self.shared.reaches(position) => true,
+            _ = self.ended() => false,
+        }
+    }
+
     /// Returns once the track has played up to `position`; never when it
     /// ends before.
     pub(crate) async fn reaches(&self, position: Duration) {
         self.shared.reaches(position).await;
+    }
+
+    /// Returns once the number of repeats is not `known` any more; never
+    /// when the track ends before.
+    pub(crate) async fn repeats_change(&self, known: u32) {
+        self.shared.repeats_change(known).await;
+    }
+
+    /// Repeats without an end, for [`repeat`](Self::repeat).
+    pub const ENDLESS: u32 = u32::MAX;
+
+    /// Plays the track again from the start when it has reached its end,
+    /// `times` times: 1 lets it be heard twice in all,
+    /// [`ENDLESS`](Self::ENDLESS) repeats it until it is stopped, and 0
+    /// lets it end (the default). A call replaces what was set before and
+    /// counts from the current playback.
+    ///
+    /// Ogg Opus files and WAV files at 48 kHz go on without a gap, other
+    /// inputs after a frame or two. The input must be able to seek:
+    /// one that cannot, such as a radio stream, ends as usual. The track
+    /// stays the same one, so its volume and equalizer stay,
+    /// [`position`](Self::position) starts at zero again, and
+    /// [`ended`](Self::ended) waits for the last end.
+    ///
+    /// To repeat songs of a queue, see
+    /// [`Queue::set_repeat`](crate::Queue::set_repeat); a song's track
+    /// repeated here holds up the songs after it until it is done.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn example(call: rda_voice::Call) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_voice::TrackHandle;
+    /// use rda_voice::input::Input;
+    ///
+    /// // Rain in the background, for as long as the call lasts.
+    /// let rain = call.play(Input::bytes(std::fs::read("rain.opus")?)?);
+    /// rain.repeat(TrackHandle::ENDLESS);
+    /// // The bell rings three times.
+    /// call.play(Input::bytes(std::fs::read("bell.wav")?)?).repeat(2);
+    /// # Ok(()) }
+    /// ```
+    pub fn repeat(&self, times: u32) {
+        self.shared.set_repeats(times);
+    }
+
+    /// How often the track still plays again after its current playback.
+    pub fn repeats_left(&self) -> u32 {
+        self.shared.repeats()
+    }
+
+    /// How long the input plays once, if that is known: files usually tell,
+    /// streams do not. In a queue, also what
+    /// [`Song::with_duration`](crate::Song::with_duration) says.
+    pub fn duration(&self) -> Option<Duration> {
+        self.duration
     }
 
     /// The volume set last.

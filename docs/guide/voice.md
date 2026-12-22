@@ -102,6 +102,12 @@ music.set_volume(1.0);
 - `music.fade_to(0.3, secs(1))` changes the volume evenly,
   `music.fade_out(secs(3))` ends the track that way, and
   `call.fade_in(input, secs(3))` starts one.
+- `music.repeat(2)` plays the track two more times,
+  `music.repeat(TrackHandle::ENDLESS)` until it is stopped.
+- `music.reached(position).await` waits until the track is there, so with
+  `music.duration()` the bot can act ten seconds before the end.
+- `call.set_bitrate(64_000)` changes the quality of what the call encodes
+  (128 000 bits per second by default).
 - `call.pause()`, `call.resume()` and `call.stop()` act on all tracks.
 - To play songs one after the other, use
   [the call's queue](voice-queue.md).
@@ -149,6 +155,9 @@ first bytes. The readers, also usable on their own:
 - `input::frames(iter)` plays Opus packets you already have in memory.
 - `Pcm` plays interleaved stereo `f32` samples at 48 kHz.
 
+An installed FFmpeg plays other formats and applies filters: see
+[Playing through FFmpeg](voice-ffmpeg.md).
+
 For anything else implement `OpusSource` (one 20 ms Opus packet at a
 time) or `PcmSource` (interleaved 48 kHz stereo `f32` samples), and wrap
 it with `Input::opus` or `Input::pcm`. Sources run on the call's mixer
@@ -169,7 +178,8 @@ Files from links are on the next page:
 | Playing MP3, AAC, FLAC and Ogg Vorbis files; other sample rates | Works |
 | Queue with skip, shuffle and repeat; fades and crossfade; equalizer | Works |
 | Playing audio files from links | Works |
-| MP3 and AAC radio streams | Works |
+| MP3 and AAC radio streams, also HLS (`.m3u8`) | Works |
+| Other formats and filters | Works with [FFmpeg](voice-ffmpeg.md) installed |
 | Video sites, searching for songs | No: use [Lavalink](music.md) |
 | Several tracks at once, volume, pause, seek | Works (`mixer` feature) |
 | End-to-end encryption (DAVE), sending | Works (protocol version 1) |

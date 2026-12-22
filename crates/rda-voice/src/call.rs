@@ -244,6 +244,8 @@ pub(crate) struct Start {
     pub(crate) paused: bool,
     /// Rise from silence to `volume` over this time.
     pub(crate) fade_in: Duration,
+    /// How long the input plays, should it not know.
+    pub(crate) duration: Option<Duration>,
     #[cfg(feature = "mixer")]
     pub(crate) equalizer: crate::Equalizer,
 }
@@ -255,6 +257,7 @@ impl Default for Start {
             volume: 1.0,
             paused: false,
             fade_in: Duration::ZERO,
+            duration: None,
             #[cfg(feature = "mixer")]
             equalizer: crate::Equalizer::new(),
         }
@@ -265,6 +268,7 @@ impl Audio {
     pub(crate) fn start(&self, input: Input, start: &Start) -> TrackHandle {
         let id = TrackId(self.tracks.fetch_add(1, Ordering::Relaxed) + 1);
         let shared = Arc::new(Shared::new());
+        let duration = input.duration().or(start.duration);
         let mut track = Track::new(id, Arc::clone(&shared), input);
         #[cfg(feature = "mixer")]
         {
@@ -276,7 +280,7 @@ impl Audio {
             shared.begin(0.0, start.paused);
             track.fade_to(start.volume, start.fade_in, false);
         }
-        let handle = TrackHandle::new(id, shared, self.mixer.clone());
+        let handle = TrackHandle::new(id, shared, self.mixer.clone()).with_duration(duration);
         let only = start.only;
         if let Err(error) = self.mixer.send(mixer::Command::Play { track, only }) {
             // The call has ended: the track ends at once.
@@ -405,6 +409,30 @@ impl Call {
             queue.stop();
         }
         let _ = self.audio.mixer.send(mixer::Command::StopAll);
+    }
+
+    /// Encodes the call's audio with `bits` per second from the next frame
+    /// on. Default 128 000, which is transparent for most music.
+    ///
+    /// Lower it (say, to 64 000) to save bandwidth or for speech, raise it for
+    /// music in a channel whose own bitrate is higher. Values outside
+    /// Opus' range of 6 000 to 510 000 are moved into it. The setting stays
+    /// for the life of the call.
+    ///
+    /// It concerns what the call encodes: a single Opus track at volume 1.0
+    /// is sent as it is, with the bitrate of its file.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn example(call: rda_voice::Call, channel_bitrate: Option<u32>) {
+    /// // As good as the voice channel is set to.
+    /// call.set_bitrate(channel_bitrate.unwrap_or(64_000));
+    /// # }
+    /// ```
+    #[cfg(feature = "mixer")]
+    pub fn set_bitrate(&self, bits: u32) {
+        let _ = self.audio.mixer.send(mixer::Command::Bitrate(bits));
     }
 
     /// Pauses the whole call: no track advances until

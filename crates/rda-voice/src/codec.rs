@@ -32,10 +32,13 @@ pub(crate) const MAX_PACKET_LEN: usize = 6 * FRAME_LEN;
 /// per frame, three frames of 20 ms at most).
 #[cfg(any(feature = "mixer", test))]
 pub(crate) const MAX_PACKET_BYTES: usize = 3 * 1275;
-/// The bitrate of encoded audio. Discord does not re-encode, so audio
-/// keeps this quality up to the listener's channel limit.
+/// The bitrates Opus is made for (RFC 6716, section 2.1.1).
 #[cfg(any(feature = "mixer", test))]
-const BITRATE: i32 = 128_000;
+const BITRATES: std::ops::RangeInclusive<u32> = 6_000..=510_000;
+/// The bitrate of encoded audio unless the call sets another one. Discord
+/// does not re-encode, so audio keeps this quality.
+#[cfg(any(feature = "mixer", test))]
+const BITRATE: u32 = 128_000;
 
 /// The codec failed; it says which step.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,12 +69,20 @@ impl fmt::Debug for Encoder {
 impl Encoder {
     /// An encoder for music and speech at the crate's bitrate.
     pub(crate) fn new() -> Result<Self, CodecError> {
-        let mut encoder = opus2::Encoder::new(SAMPLE_RATE, Channels::Stereo, Application::Audio)
+        let encoder = opus2::Encoder::new(SAMPLE_RATE, Channels::Stereo, Application::Audio)
             .map_err(|e| error("encoder setup", e))?;
-        encoder
-            .set_bitrate(Bitrate::Bits(BITRATE))
-            .map_err(|e| error("encoder setup", e))?;
-        Ok(Self(encoder))
+        let mut encoder = Self(encoder);
+        encoder.set_bitrate(BITRATE)?;
+        Ok(encoder)
+    }
+
+    /// Encodes from the next frame on with `bits` per second, or the
+    /// nearest bitrate Opus has.
+    pub(crate) fn set_bitrate(&mut self, bits: u32) -> Result<(), CodecError> {
+        let bits = bits.clamp(*BITRATES.start(), *BITRATES.end()).cast_signed();
+        self.0
+            .set_bitrate(Bitrate::Bits(bits))
+            .map_err(|e| error("encoder setup", e))
     }
 
     /// Encodes one frame into `packet`, which is cleared first. Does not
@@ -186,6 +197,32 @@ pub(crate) mod tests {
         // keeps it within a few percent.
         let decoded_energy = energy(&pcm[..FRAME_LEN]);
         assert!((0.1..0.15).contains(&decoded_energy), "{decoded_energy}");
+    }
+
+    #[test]
+    fn the_bitrate_decides_the_size() {
+        let size = |bits| {
+            let mut encoder = Encoder::new().unwrap();
+            encoder.set_bitrate(bits).unwrap();
+            let mut packet = Vec::new();
+            let mut total = 0;
+            for n in 0..50 {
+                let mut frame = sine(0.5, n * FRAME_SAMPLES);
+                for (at, sample) in frame.iter_mut().enumerate() {
+                    *sample += (at * 7919 % 1000) as f32 / 5000.0;
+                }
+                encoder.encode(&frame, &mut packet).unwrap();
+                total += packet.len();
+            }
+            // Bits per second.
+            total * 8
+        };
+        let (low, usual, high) = (size(24_000), size(128_000), size(256_000));
+        assert!(
+            low < 40_000 && usual > 80_000 && high > 160_000,
+            "{low} {usual} {high}"
+        );
+        assert!(size(1) <= low && size(u32::MAX) >= high, "clamped");
     }
 
     #[test]

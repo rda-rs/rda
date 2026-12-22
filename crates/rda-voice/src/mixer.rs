@@ -48,6 +48,9 @@ pub(crate) enum Command {
         over: Duration,
         stop: bool,
     },
+    /// Encodes from now on with this many bits per second.
+    #[cfg(feature = "mixer")]
+    Bitrate(u32),
     /// Changes how a track sounds; `None` leaves it as it is in the input.
     #[cfg(feature = "mixer")]
     Equalize {
@@ -236,9 +239,35 @@ impl Track {
         !self.shared.is_paused()
     }
 
+    /// Goes back to the start at the end of the input, if the track repeats;
+    /// `false` when it ends. `heard` says that this playback already gave
+    /// audio to the frame being made.
+    fn again(&mut self, heard: bool) -> Result<bool, InputError> {
+        // An input without audio would go round without an end.
+        if !heard && self.shared.at_start() || !self.shared.take_repeat() {
+            return Ok(false);
+        }
+        match self.seek(Duration::ZERO) {
+            Ok(()) => Ok(true),
+            Err(SeekError::Failed(error)) => Err(error),
+            Err(_) => Ok(false),
+        }
+    }
+
     /// Sends the next frame of an Opus track as it is. `Ok(false)` at the
     /// end.
     fn pass_through(&mut self, packet: &mut Vec<u8>) -> Result<bool, InputError> {
+        loop {
+            if self.next_packet(packet)? {
+                return Ok(true);
+            }
+            if !self.again(false)? {
+                return Ok(false);
+            }
+        }
+    }
+
+    fn next_packet(&mut self, packet: &mut Vec<u8>) -> Result<bool, InputError> {
         match &mut self.source {
             Source::Opus {
                 source,
@@ -265,6 +294,8 @@ impl Track {
     #[cfg(feature = "mixer")]
     fn fill(&mut self, pcm: &mut [f32; FRAME_LEN]) -> Result<usize, InputError> {
         let mut filled = 0;
+        // Where this playback starts in the frame, if the track repeats.
+        let mut from = 0;
         while filled < FRAME_LEN {
             let written = match &mut self.source {
                 Source::Pcm(source) => source.read(&mut pcm[filled..])?,
@@ -302,6 +333,10 @@ impl Track {
                 }
             };
             if written == 0 {
+                if self.again(filled > from)? {
+                    from = filled;
+                    continue;
+                }
                 break;
             }
             filled += written;
@@ -444,6 +479,14 @@ impl Mixer {
             } => {
                 if let Some(track) = self.tracks.iter_mut().find(|t| t.id == track) {
                     track.fade_to(volume, over, stop);
+                }
+            }
+            #[cfg(feature = "mixer")]
+            Command::Bitrate(bits) => {
+                if let Some(mixing) = &mut self.mixing
+                    && let Err(error) = mixing.encoder.set_bitrate(bits)
+                {
+                    tracing::warn!(%error, bits, "the bitrate stays as it is");
                 }
             }
             #[cfg(feature = "mixer")]

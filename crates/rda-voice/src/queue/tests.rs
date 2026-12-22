@@ -314,6 +314,26 @@ async fn a_blend_follows_jumps_pauses_and_repeats() {
     assert_eq!(report(&mut events).await, "end");
 }
 
+#[cfg(feature = "mixer")]
+#[tokio::test]
+async fn a_repeated_track_blends_only_at_its_last_end() {
+    let (_setup, call, mut events) = joined().await;
+    let queue = call.queue();
+    queue.set_crossfade(Duration::from_millis(200));
+    queue.push(Song::new("a", || async {
+        Ok(input::Pcm::new(vec![0.1; 1_920 * 50]).into())
+    }));
+    queue.push(song("b", LONG));
+    assert_eq!(report(&mut events).await, "a");
+    let first = queue.track().unwrap();
+    assert_eq!(first.duration(), Some(Duration::from_secs(1)));
+    first.repeat(1);
+    assert_eq!(report(&mut events).await, "b");
+    assert_eq!(first.repeats_left(), 0);
+    assert!(first.position() >= Duration::from_millis(780));
+    assert_eq!(first.end(), None, "the last playback blends");
+}
+
 #[cfg(feature = "decode")]
 #[tokio::test]
 async fn songs_know_what_their_files_say() {
