@@ -383,6 +383,25 @@ def prepare_source(guide, src, link_ref):
     return pages
 
 
+def fix_edit_links(out):
+    """mdBook builds from a scratch folder, so its "edit this page" links name
+    that folder's `src/` and the index.md files that are README.md in the
+    repository."""
+    for folder, _, names in os.walk(out):
+        for name in names:
+            if not name.endswith(".html"):
+                continue
+            path = os.path.join(folder, name)
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            fixed = re.sub(r"(/edit/[^\"\s]*?/docs/guide/)src/([^\"\s]*)",
+                           lambda m: m[1] + re.sub(r"(^|/)index\.md$", r"\1README.md", m[2]), text)
+            fixed = fixed.replace("/docs/guide/changelog.md", "/CHANGELOG.md")
+            if fixed != text:
+                with open(path, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(fixed)
+
+
 def build_guide(mdbook, source, out, site_url, link_ref):
     """Builds docs/guide of the exported `source` folder into `out`; returns its error codes."""
     guide = os.path.join(source, "docs", "guide")
@@ -419,6 +438,7 @@ def build_guide(mdbook, source, out, site_url, link_ref):
             f.write(book_toml(site_url, link_ref))
         subprocess.run([mdbook, "build", work], check=True)
         shutil.copytree(os.path.join(work, "out"), out)
+        fix_edit_links(out)
         write_moves(moved, out)
     return [code for _, code, _ in pages]
 
