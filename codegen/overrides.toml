@@ -2563,6 +2563,7 @@ verify their email; `None` when Discord sends `null`."""
 "InviteGuildResponse.vanity_url_code" = "The code of the guild's vanity invite URL; `None` when it has none."
 "InviteGuildResponse.nsfw_level" = "The guild's age-restriction level; `None` when Discord sends `null`."
 "InviteGuildResponse.nsfw" = "Whether the guild is marked as age-restricted; `None` when Discord sends `null`."
+"InviteGuildResponse.welcome_screen" = "The welcome screen new members see; `None` when the guild has none."
 "InviteGuildResponse.premium_subscription_count" = "How many boosts the guild has right now; `None` when Discord leaves it out."
 
 # discord: discord-api-docs developers/topics/permissions.mdx, "Role

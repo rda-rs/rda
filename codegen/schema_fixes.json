@@ -231,5 +231,196 @@
         "label"
       ]
     }
+  },
+  {
+    "schema": "InviteGuildResponse",
+    "source": "discord-api-docs developers/resources/guild.mdx, Guild Structure (`welcome_screen?`, returned in an invite's guild object)",
+    "published": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "name": {
+          "type": "string"
+        },
+        "splash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "banner": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/GuildFeatures"
+          },
+          "uniqueItems": true
+        },
+        "verification_level": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/VerificationLevels"
+            }
+          ]
+        },
+        "vanity_url_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nsfw_level": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/GuildNSFWContentLevel"
+            }
+          ]
+        },
+        "nsfw": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "premium_subscription_count": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "splash",
+        "banner",
+        "description",
+        "icon",
+        "features",
+        "verification_level",
+        "vanity_url_code",
+        "nsfw_level",
+        "nsfw",
+        "premium_subscription_count"
+      ]
+    },
+    "replacement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "name": {
+          "type": "string"
+        },
+        "splash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "banner": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/GuildFeatures"
+          },
+          "uniqueItems": true
+        },
+        "verification_level": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/VerificationLevels"
+            }
+          ]
+        },
+        "vanity_url_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nsfw_level": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/GuildNSFWContentLevel"
+            }
+          ]
+        },
+        "nsfw": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "premium_subscription_count": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "welcome_screen": {
+          "$ref": "#/components/schemas/GuildWelcomeScreenResponse"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "splash",
+        "banner",
+        "description",
+        "icon",
+        "features",
+        "verification_level",
+        "vanity_url_code",
+        "nsfw_level",
+        "nsfw",
+        "premium_subscription_count"
+      ]
+    }
   }
 ]

@@ -23,8 +23,8 @@ pub(crate) const BUTTON_URL: usize = 512;
 pub(crate) const CHOICE_NAME: usize = 100;
 /// Characters in a string choice value.
 ///
-/// Source: OpenAPI `ApplicationCommandOptionStringChoice.value` `maxLength`. Provisional: the docs say 100; a contract test settles it.
-pub(crate) const CHOICE_VALUE: usize = 6000;
+/// Source: discord-api-docs interactions/application-commands.mdx (Application Command Option Choice Structure).
+pub(crate) const CHOICE_VALUE: usize = 100;
 /// Choices of one option, and autocomplete results.
 ///
 /// Source: OpenAPI `ApplicationCommandStringOption.choices` `maxItems`.
@@ -115,8 +115,8 @@ pub(crate) const LABEL_DESCRIPTION: usize = 100;
 pub(crate) const MEDIA_GALLERY_ITEMS: usize = 10;
 /// Characters in the content of a message sent by a bot.
 ///
-/// Source: OpenAPI `MessageCreateRequest.content` `maxLength`. Provisional: the docs and common knowledge say 2,000 for bot messages; a contract test settles it.
-pub(crate) const MESSAGE_CONTENT: usize = 4000;
+/// Source: discord-api-docs resources/message.mdx (Create Message, content).
+pub(crate) const MESSAGE_CONTENT: usize = 2000;
 /// Top-level components (labels) in one modal.
 ///
 /// Source: discord-api-docs interactions/receiving-and-responding.mdx (modal: 1 to 5 components); the spec allows 40. Provisional: the spec allows 40; a contract test settles it.

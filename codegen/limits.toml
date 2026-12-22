@@ -10,8 +10,9 @@
 # --- Messages ---------------------------------------------------------------
 
 [MESSAGE_CONTENT]
-spec = "MessageCreateRequest.content.maxLength"
-provisional = "the docs and common knowledge say 2,000 for bot messages"
+# The OpenAPI document says 4000, which holds for users with Nitro.
+value = 2000
+source = "discord-api-docs resources/message.mdx (Create Message, content)"
 doc = "Characters in the content of a message sent by a bot."
 
 [WEBHOOK_CONTENT]
@@ -182,8 +183,9 @@ spec = "ApplicationCommandOptionStringChoice.name.maxLength"
 doc = "Characters in a choice name."
 
 [CHOICE_VALUE]
-spec = "ApplicationCommandOptionStringChoice.value.maxLength"
-provisional = "the docs say 100"
+# The OpenAPI document says 6000, the limit of a typed-in value.
+value = 100
+source = "discord-api-docs interactions/application-commands.mdx (Application Command Option Choice Structure)"
 doc = "Characters in a string choice value."
 
 [GLOBAL_CHAT_COMMANDS]

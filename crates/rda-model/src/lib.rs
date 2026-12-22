@@ -56,6 +56,7 @@ pub mod command;
 pub mod command_lock;
 pub mod component;
 pub mod decode;
+pub mod flags;
 pub mod format;
 pub mod gateway;
 pub mod guild;

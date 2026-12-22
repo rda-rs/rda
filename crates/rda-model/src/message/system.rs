@@ -1,6 +1,7 @@
-//! What system messages say.
+//! What system messages say, and whom messages mention.
 
 use super::{Message, MessageType};
+use crate::id::UserId;
 
 /// The type of a purchase notification, which the generated enum does not
 /// name.
@@ -156,6 +157,23 @@ impl Message {
             }
             _ => return None,
         })
+    }
+}
+
+impl Message {
+    /// Whether the message mentions `user` by name: with `<@id>` in its
+    /// text, or as a reply that pings its author. Mentions through a role,
+    /// `@everyone` or `@here` do not count.
+    pub fn mentions_user(&self, user: UserId) -> bool {
+        self.mentions.iter().any(|mentioned| mentioned.id == user)
+    }
+}
+
+impl crate::gateway::MessageCreate {
+    /// Whether the message mentions `user` by name; see
+    /// [`Message::mentions_user`].
+    pub fn mentions_user(&self, user: UserId) -> bool {
+        self.mentions.iter().any(|mentioned| mentioned.id == user)
     }
 }
 

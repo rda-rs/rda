@@ -4,6 +4,7 @@
 
 pub use crate::generated::message::*;
 
+mod attachment;
 mod reaction;
 mod system;
 

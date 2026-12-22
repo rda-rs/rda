@@ -1590,6 +1590,8 @@ pub struct InviteGuild {
     /// What a member must have done before they can talk in the guild, such as
     /// verify their email; `None` when Discord sends `null`.
     pub verification_level: Option<crate::guild::VerificationLevel>,
+    /// The welcome screen new members see; `None` when the guild has none.
+    pub welcome_screen: Option<crate::guild::GuildWelcomeScreen>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -1632,6 +1634,9 @@ impl serde_core::Serialize for InviteGuild {
         }
         if let Some(value) = &self.verification_level {
             state.serialize_entry("verification_level", value)?;
+        }
+        if let Some(value) = &self.welcome_screen {
+            state.serialize_entry("welcome_screen", value)?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -1685,6 +1690,7 @@ impl InviteGuild {
                 "splash" => 9u16,
                 "vanity_url_code" => 10u16,
                 "verification_level" => 11u16,
+                "welcome_screen" => 12u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
@@ -1715,6 +1721,7 @@ impl InviteGuild {
                 let mut field_9: Option<crate::image_hash::ImageHash> = None;
                 let mut field_10: Option<crate::str::Str> = None;
                 let mut field_11: Option<crate::guild::VerificationLevel> = None;
+                let mut field_12: Option<crate::guild::GuildWelcomeScreen> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -1732,6 +1739,7 @@ impl InviteGuild {
                         9u16 => field_9 = crate::de::next(&mut map, cx)?,
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
                         11u16 => field_11 = crate::de::next(&mut map, cx)?,
+                        12u16 => field_12 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1756,6 +1764,7 @@ impl InviteGuild {
                         splash: field_9,
                         vanity_url_code: field_10,
                         verification_level: field_11,
+                        welcome_screen: field_12,
                         extra: extra.finish(),
                     }),
                 )

@@ -210,9 +210,10 @@ impl CdnAsset {
             | Self::UserAvatar
             | Self::GuildMemberAvatar
             | Self::GuildMemberBanner => ANIMATABLE,
-            Self::DefaultUserAvatar | Self::AvatarDecoration => PNG_ONLY,
+            Self::DefaultUserAvatar => PNG_ONLY,
             Self::Sticker => STICKER,
-            Self::GuildSplash
+            Self::AvatarDecoration
+            | Self::GuildSplash
             | Self::GuildDiscoverySplash
             | Self::ApplicationIcon
             | Self::ApplicationCover
@@ -366,7 +367,7 @@ pub fn default_avatar_index(user: UserId, discriminator: &str) -> u8 {
 /// # Defaults
 ///
 /// - **Format:** WebP for endpoints that serve it, otherwise PNG (stickers keep
-///   the format they were created with).
+///   the format they were created with, avatar decorations come as PNG).
 /// - **Animation:** an image with an animated version (a hash starting with
 ///   `a_`, or an animated emoji) is requested animated: WebP and AVIF get the
 ///   `animated=true` parameter, GIF is animated by nature.
@@ -482,7 +483,8 @@ impl CdnUrl {
     }
 
     /// An avatar decoration, from the `asset` of the user's avatar decoration
-    /// data. Always PNG.
+    /// data. PNG by default, which is animated when the decoration is;
+    /// [`format`](Self::format) also takes JPEG, WebP and AVIF.
     pub fn avatar_decoration(asset: &str) -> Self {
         Self::build(
             CdnAsset::AvatarDecoration,
@@ -690,7 +692,13 @@ impl CdnUrl {
     }
 
     fn default_format(&self) -> ImageFormat {
-        if self.asset.supports(Webp) { Webp } else { Png }
+        match self.asset {
+            // An animated decoration is an animated PNG; the other formats
+            // are there on request.
+            CdnAsset::AvatarDecoration => Png,
+            asset if asset.supports(Webp) => Webp,
+            _ => Png,
+        }
     }
 
     /// The size the URL will request, if any.

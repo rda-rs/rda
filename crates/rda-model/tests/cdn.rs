@@ -69,6 +69,13 @@ fn user_urls() {
         format!("https://cdn.discordapp.com/avatar-decoration-presets/{HASH}.png")
     );
     assert_eq!(
+        user.avatar_decoration_url()
+            .unwrap()
+            .format(ImageFormat::Avif)
+            .to_string(),
+        format!("https://cdn.discordapp.com/avatar-decoration-presets/{HASH}.avif")
+    );
+    assert_eq!(
         user.primary_guild
             .as_ref()
             .unwrap()
