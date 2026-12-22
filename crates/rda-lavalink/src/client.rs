@@ -244,6 +244,12 @@ pub(crate) struct Slot {
     pub(crate) state: PlayerState,
     /// When `state` arrived, to estimate the position since.
     pub(crate) state_at: Option<Mono>,
+    /// When the connection to the player's node was lost, until the node
+    /// reports on the player again.
+    lost_at: Option<Mono>,
+    /// Counts the restores and the tracks played since: a restore that is
+    /// tried again stops once something newer happened.
+    restores: u64,
     /// The built-in queue ([`Player::enqueue`]); played on when a track
     /// finishes.
     pub(crate) queue: Queue,
@@ -260,6 +266,17 @@ pub(crate) struct Skipped {
 /// How often the next queued track is tried when its node does not answer,
 /// waiting 1, 2, 4, ... seconds in between.
 const PLAY_ATTEMPTS: u32 = 5;
+
+/// Whether `error` is the node's answer about the track itself. A node (or
+/// a proxy in front of it) that is overloaded or restarting would refuse
+/// every other track as well.
+fn is_refused(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Status { status, .. }
+            if (400..500).contains(status) && !matches!(status, 401 | 403 | 404 | 408 | 429)
+    )
+}
 
 impl Slot {
     fn new(node: usize) -> Self {
@@ -282,6 +299,8 @@ impl Slot {
             filters: None,
             state: PlayerState::default(),
             state_at: None,
+            lost_at: None,
+            restores: 0,
             queue: Queue::new(),
         }
     }
@@ -313,12 +332,23 @@ impl Slot {
             .is_some_and(|current| current.encoded == track.encoded)
     }
 
-    /// Takes the node's view of the player after an update.
-    fn apply(&mut self, info: &PlayerInfo) {
-        self.track.clone_from(&info.track);
-        self.paused = info.paused;
-        self.volume = info.volume;
-        self.filters = Some(info.filters.clone());
+    /// Takes the node's answer to `update`: only what the update changed.
+    /// The rest may be older than what the client knows, such as the track
+    /// while the queue is starting the next one.
+    fn apply(&mut self, update: &PlayerUpdate, info: &PlayerInfo) {
+        if update.track.is_some() {
+            self.track.clone_from(&info.track);
+            self.restores += 1;
+        }
+        if update.paused.is_some() {
+            self.paused = info.paused;
+        }
+        if update.volume.is_some() {
+            self.volume = info.volume;
+        }
+        if update.filters.is_some() {
+            self.filters = Some(info.filters.clone());
+        }
     }
 
     /// The position now, estimated from the last update while playing.
@@ -327,7 +357,21 @@ impl Slot {
             Some(at) if !self.paused && self.track.is_some() => now.saturating_duration_since(at),
             _ => Duration::ZERO,
         };
-        self.state.position + elapsed
+        let position = self.state.position.saturating_add(elapsed);
+        match &self.track {
+            // A node that reports late must not take it past the end. Some
+            // sources do not know the length.
+            Some(Track { info, .. }) if !info.is_stream && !info.length.is_zero() => {
+                position.min(info.length.max(self.state.position))
+            }
+            _ => position,
+        }
+    }
+
+    /// Where to go on when the player is restored: where it was when its
+    /// node was lost, as nothing played since.
+    fn restore_position(&self, now: Mono) -> Duration {
+        self.position(self.lost_at.map_or(now, |lost| lost.min(now)))
     }
 }
 
@@ -573,10 +617,11 @@ impl Lavalink {
             .update_player(&session, guild, &update, false)
             .await?;
         if let Some(slot) = self.state().players.get_mut(&guild) {
-            slot.apply(&info);
+            slot.apply(&update, &info);
             if update.position.is_some() || matches!(update.track, Some(TrackUpdate::Play { .. })) {
                 slot.state.position = update.position.unwrap_or_default();
                 slot.state_at = Some(self.inner.clock.mono());
+                slot.lost_at = None;
             }
         }
         Ok(info)
@@ -609,15 +654,7 @@ impl Lavalink {
                     return;
                 };
                 tracing::warn!(%guild, %error, "could not play the next queued track");
-                // Only an answer about the track itself: a node (or a proxy
-                // in front of it) that is overloaded or restarting would
-                // refuse every other track of the queue as well.
-                let refused = matches!(
-                    error,
-                    Error::Status { status, .. }
-                        if (400..500).contains(&status)
-                            && !matches!(status, 401 | 403 | 404 | 408 | 429)
-                );
+                let refused = is_refused(&error);
                 if !refused && attempts + 1 < PLAY_ATTEMPTS {
                     let wait = Duration::from_secs(1 << attempts);
                     attempts += 1;
@@ -804,15 +841,54 @@ impl Lavalink {
         });
     }
 
-    /// Puts `guild`'s player on `to` and restores what it played there.
+    /// Puts `guild`'s player on `to` and restores what it played there. A
+    /// node that does not take it is asked again for a while, in the
+    /// background.
     async fn restore(&self, guild: GuildId, to: usize) {
-        let (from, update) = {
+        let Some(Err((error, restore))) = self.try_restore(guild, to).await else {
+            return;
+        };
+        let client = self.clone();
+        tokio::spawn(async move {
+            let (mut error, mut restore) = (error, restore);
+            for attempt in 0..PLAY_ATTEMPTS {
+                let track = client.with_slot(guild, |slot| slot.track.clone()).flatten();
+                if let (true, Some(track)) = (is_refused(&error), track) {
+                    // The voice connection was refused along with the track.
+                    client.send_voice(guild);
+                    client.play_next(guild, track);
+                    return;
+                }
+                client
+                    .inner
+                    .clock
+                    .sleep(Duration::from_secs(1 << attempt))
+                    .await;
+                let current =
+                    client.with_slot(guild, |slot| slot.node == to && slot.restores == restore);
+                // Without a session the node is down again: its return, or
+                // the end of its grace period, restores the player.
+                if current != Some(true) || client.inner.nodes[to].session().is_none() {
+                    return;
+                }
+                match client.try_restore(guild, to).await {
+                    Some(Err(next)) => (error, restore) = next,
+                    _ => return,
+                }
+            }
+            tracing::error!(node = client.node_name(to), %guild, "gave up restoring a Lavalink player");
+        });
+    }
+
+    /// One attempt of [`restore`](Self::restore): `None` without a player,
+    /// and the error with the number of this restore when it failed.
+    async fn try_restore(&self, guild: GuildId, to: usize) -> Option<Result<(), (Error, u64)>> {
+        let (from, restore, update) = {
             let mut state = self.state();
             let now = self.inner.clock.mono();
-            let Some(slot) = state.players.get_mut(&guild) else {
-                return;
-            };
+            let slot = state.players.get_mut(&guild)?;
             let from = std::mem::replace(&mut slot.node, to);
+            slot.restores += 1;
             // The restore carries the voice connection: it is the latest
             // one sent.
             slot.voice_generation += 1;
@@ -821,29 +897,27 @@ impl Lavalink {
             if from != to {
                 state.left_behind.push((from, guild));
             }
-            let Some(slot) = state.players.get(&guild) else {
-                return;
-            };
+            let slot = state.players.get(&guild)?;
             let update = PlayerUpdate {
                 track: slot.track.as_ref().map(|track| TrackUpdate::Play {
                     encoded: track.encoded.clone(),
                     user_data: track.user_data.clone(),
                 }),
-                position: slot.track.as_ref().map(|_| slot.position(now)),
+                position: slot.track.as_ref().map(|_| slot.restore_position(now)),
                 volume: Some(slot.volume),
                 paused: Some(slot.paused),
                 filters: slot.filters.clone(),
                 voice: slot.voice(),
                 ..PlayerUpdate::default()
             };
-            (from, update)
+            (from, slot.restores, update)
         };
         if let Err(error) = self.update(guild, update).await {
             if let Some(slot) = self.state().players.get_mut(&guild) {
                 slot.voice_latest = None;
             }
             tracing::warn!(node = self.node_name(to), %guild, %error, "could not restore a Lavalink player");
-            return;
+            return Some(Err((error, restore)));
         }
         if from != to {
             let _ = self.inner.events.send(LavalinkEvent::PlayerMoved {
@@ -852,6 +926,7 @@ impl Lavalink {
                 to: self.node_name(to).to_owned(),
             });
         }
+        Some(Ok(()))
     }
 
     /// Moves the players of nodes that are down past their grace period
@@ -892,6 +967,14 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                     // Back: a grace period still running is over.
                     state.node_drops[node] += 1;
                     state.grace_over[node] = false;
+                    if resumed {
+                        // It played on meanwhile.
+                        for slot in state.players.values_mut() {
+                            if slot.node == node {
+                                slot.lost_at = None;
+                            }
+                        }
+                    }
                     let (here, elsewhere) = std::mem::take(&mut state.left_behind)
                         .into_iter()
                         .partition(|(from, _)| *from == node);
@@ -932,9 +1015,15 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                 // playing there: they move only if it stays down.
                 let grace = client.inner.nodes[node].config.rehome_grace();
                 let down = {
+                    let now = client.inner.clock.mono();
                     let mut state = client.state();
                     state.node_drops[node] += 1;
                     state.grace_over[node] = grace.is_zero();
+                    for slot in state.players.values_mut() {
+                        if slot.node == node && slot.lost_at.is_none() {
+                            slot.lost_at = Some(now);
+                        }
+                    }
                     state.node_drops[node]
                 };
                 if grace.is_zero() {
@@ -977,6 +1066,7 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                     {
                         slot.state = update.state;
                         slot.state_at = Some(now);
+                        slot.lost_at = None;
                     }
                 }
                 Incoming::Event(event) => {

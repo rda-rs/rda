@@ -219,7 +219,9 @@ pub enum Event {
         /// What went wrong.
         exception: Exception,
     },
-    /// A track got stuck: no audio for longer than the threshold.
+    /// A track got stuck: no audio for longer than the threshold. It may
+    /// still go on, so the client's queue does not move by itself; call
+    /// [`Player::skip`](crate::Player::skip) to give the track up.
     TrackStuck {
         /// The player's guild.
         guild_id: GuildId,

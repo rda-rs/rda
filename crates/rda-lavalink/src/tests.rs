@@ -740,6 +740,61 @@ async fn a_node_that_is_busy_does_not_use_up_the_queue() {
 }
 
 #[tokio::test]
+async fn changing_the_volume_while_the_next_track_waits_keeps_the_queue_going() {
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let mut events = setup.lavalink.events();
+    let player = join(&setup).await;
+    for title in ["A", "B"] {
+        player.enqueue(load(&setup, title).await).await.unwrap();
+    }
+    // The node plays nothing until B is tried again a second later, and
+    // says so in its answers.
+    fake.state().busy = 1;
+    fake.state().players.get_mut("7").unwrap()["track"] = serde_json::Value::Null;
+    fake.push(&track_end("A", "finished"));
+    next_player_event(&mut events).await;
+    until("the refused attempt", || fake.state().busy == 0).await;
+    player.set_volume(50).await.unwrap();
+    assert_eq!(player.now_playing().unwrap().info.title, "B");
+    until("the next track", || {
+        playing_on(fake).as_deref() == Some("enc-B")
+    })
+    .await;
+    assert_eq!(player.snapshot().unwrap().volume, 50);
+}
+
+#[tokio::test]
+async fn a_restore_is_tried_again_and_goes_on_where_the_node_was_lost() {
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let player = join(&setup).await;
+    player.play(&load(&setup, "Song").await).await.unwrap();
+    player.seek(Duration::from_secs(30)).await.unwrap();
+    fake.kill();
+    until("the node is down", || !setup.lavalink.nodes()[0].connected).await;
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_millis(1500))
+        .await;
+    fake.state().busy = 1;
+    fake.state().down = false;
+    until("the restored player", || {
+        playing_on(fake).as_deref() == Some("enc-Song")
+    })
+    .await;
+    let restores = fake.requests(&Method::PATCH, "/v4/sessions/session-2/players");
+    assert_eq!(restores.len(), 2, "the first one failed");
+    for restore in restores {
+        let position = restore.body["position"].as_u64().unwrap();
+        assert!(
+            (30_000..31_000).contains(&position),
+            "the outage is not skipped: {position}"
+        );
+        assert_eq!(restore.body["voice"]["sessionId"], "voice-session");
+    }
+}
+
+#[tokio::test]
 async fn a_replaced_track_does_not_stop_the_same_song() {
     let setup = setup(1).await;
     let fake = &setup.nodes[0];
