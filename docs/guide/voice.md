@@ -109,6 +109,9 @@ music.set_volume(1.0);
 - `call.set_bitrate(64_000)` changes the quality of what the call encodes
   (128 000 bits per second by default).
 - `call.pause()`, `call.resume()` and `call.stop()` act on all tracks.
+- `call.set_self_mute(true)` and `call.set_self_deaf(true)` change what
+  Discord shows for the bot; `call.channel_id()` is its channel now and
+  `call.latency()` the round trip to the voice server.
 - To play songs one after the other, use
   [the call's queue](voice-queue.md).
 - A single Opus track at volume 1.0 is sent as it is, without decoding:
@@ -166,8 +169,8 @@ hand out audio from memory. Implement `duration` if the length is known, and `se
 the default refuses with `SeekError::Unsupported` (a source is never
 restarted instead).
 
-Files from links are on the next page:
-[Songs from links](voice-queue.md#songs-from-links).
+Next: [Songs from links](voice-queue.md#songs-from-links) and
+[One source in many calls](voice-queue.md#one-source-in-many-calls).
 
 ## What works and what does not
 

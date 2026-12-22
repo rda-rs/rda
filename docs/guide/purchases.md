@@ -23,8 +23,8 @@ Discord reports entitlement changes as events:
 
 They need no intent. They have no server the bot must be in, so they
 arrive on shard 0. Bots that receive interactions over HTTP get the same
-events as webhook events (feature `webhook-events`, see the HTTP
-interactions chapter).
+events as webhook events (feature `webhook-events`, see
+[HTTP interactions and webhook events](http-interactions.md)).
 
 ## One stream for the gateway and webhook events
 

@@ -69,6 +69,9 @@ reports anything that is missing.
       Fixes). Rename the section to `## [X.Y.Z] - YYYY-MM-DD` and start a new
       empty "Unreleased" section. `git cliff --unreleased` drafts the list of
       user-visible commits to compare against.
+- [ ] **Helm chart**: `version` and `appVersion` in
+      `deploy/helm/rda/Chart.yaml` match the release. release-plz does not
+      change them.
 - [ ] **Migration note** written for every breaking change.
 - [ ] **Compatibility matrix current** in `README.md` and
       `docs/guide/compatibility.md`: Rust version, Tokio, Discord API version,
@@ -97,7 +100,9 @@ All steps run from **Actions > Release > Run workflow** on `main`.
    versions of all published crates together, based on the conventional
    commits since the last release, and opens a pull request. Review the new
    version, commit the CHANGELOG edits from the checklist above to the same
-   branch and merge it.
+   branch and merge it. The mode needs **Settings > Actions > General > Allow
+   GitHub Actions to create and approve pull requests**; without it, run
+   `release-plz update` on a branch and open the pull request by hand.
    Pull requests opened by the workflow do not trigger CI by themselves; push
    an empty commit or re-run CI on them before merging.
 2. **Dry run** (mode `dry-run`). Runs `publish-check` and
@@ -132,5 +137,7 @@ checkout of the release commit (one command, in dependency order):
 
 ```sh
 cargo publish -p rda-base -p rda-macros -p rda-model -p rda-rt \
-  -p rda-store -p rda-cache -p rda-http -p rda-gateway -p rda -p rda-test
+  -p rda-store -p rda-cache -p rda-http -p rda-postgres -p rda-voice \
+  -p rda-cli -p rda-gateway -p rda-lavalink -p rda-kafka -p rda-nats \
+  -p rda-redis -p rda -p rda-proxy -p rda-test
 ```

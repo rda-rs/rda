@@ -65,7 +65,7 @@ Fields Discord adds later do not break parsing.
 | `worker-09` | no | `rda::workers`: answer interactions from a Cloudflare Worker's `fetch` handler, on the `worker` 0.9 crate (`wasm32` only; adds nothing elsewhere). Implies `http-mode`. See [Serverless and Cloudflare Workers](workers.md). |
 | `webhook-events` | no | `rda::webhook_events`: receive webhook events (app authorizations, entitlements and more) over HTTP. |
 | `flows` | no | `rda::flow`: one `async fn` that spans several interactions and is resumed after a restart by replaying its recorded steps. Implies `gateway`. See [Flows](flows.md). |
-| `config-file` | no | `Config::load` also reads `rda.toml`, with typed sections of your own that are read again on a reload. Implies `gateway`. See [Deploying](configuration.md). |
+| `config-file` | no | `Config::load` also reads `rda.toml`, with typed sections of your own that are read again on a reload. Implies `gateway`. See [Configuration](configuration.md). |
 | `persist` | no | `rda::persist`: zero-downtime deploys that save the gateway sessions on shutdown and resume them at the next start. Implies `gateway`. See [Zero-downtime deploys](updating.md#zero-downtime-deploys). |
 | `lavalink` | no | `rda::lavalink` and `ClientBuilder::lavalink`: play music through Lavalink v4 servers (implies `gateway`). See [Music with Lavalink](music.md). |
 | `voice` | no | `rda::voice::Voice` and `ClientBuilder::voice`: join voice channels and play audio without Lavalink, with DAVE end-to-end encryption. Builds libopus from source: needs CMake and a C compiler. Implies `gateway`. See [Voice without Lavalink](voice.md). |
@@ -77,7 +77,7 @@ Fields Discord adds later do not break parsing.
 | `postgres` | no | `Store::postgres` and `rda::postgres`: PostgreSQL as the bot's store (state, leases and queues shared by several processes; `sslmode=require` URLs use TLS). |
 | `tokio-postgres-07` | no | Adds a job inside a `tokio_postgres` 0.7 transaction of your own in one call (`TransactionalJob::execute`). Implies `postgres`. See [Jobs in your own Postgres transaction](jobs-postgres.md). |
 | `record` | no | `rda::record` and `ClientBuilder::record`: write a redacted recording of the bot's gateway dispatches and REST calls, for replay with the `replay` feature of `rda-test`. See [Recording, replay and dry runs](debugging.md). |
-| `broker`, `nats`, `kafka` | no | `rda::broker`, `ClientBuilder::source`: workers of a split deployment, fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`. See [Deploying](gateway-proxy.md). |
+| `broker`, `nats`, `kafka` | no | `rda::broker`, `ClientBuilder::source`: workers of a split deployment, fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`. See [The gateway proxy](gateway-proxy.md). |
 | `unstable-event-source` | no | `Broker::custom`, `Broker::log`: workers on an event source or log of your own (the gateway's event source API). Unstable: may change in a minor release. |
 | `anyhow` | no | Interop with `anyhow` 1.x: `rda::Error::downcast_ref` sees through an `anyhow::Error` to the error it was made from, and `From<rda::Error> for anyhow::Error` lets helpers returning `anyhow::Result` use `?` on RDA's results, keeping user errors user errors. An `anyhow::Error` converts into `rda::Error` with `?` without this feature. |
 | `full` | no | Every stable feature above with the preferred backends: everything except `tls-ring`, `compress-zstd`, `worker-09` (wasm32 only), the `unstable-*` features and `test-util`. Needs a C toolchain and CMake. |

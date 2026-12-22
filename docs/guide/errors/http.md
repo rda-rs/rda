@@ -25,7 +25,7 @@ codes: [missing permissions](missing-permissions.md),
 
 ```rust
 # let error = rda::Error::internal("x");
-if let Some(http) = error.downcast_ref::<rda_http::error::HttpError>() {
+if let Some(http) = error.http_error() {
     tracing::warn!(code = ?http.code(), "Discord refused the request");
 }
 ```

@@ -201,3 +201,19 @@ async fn toggle_pause<P: PlaybackControl>(player: &P) -> Result<&'static str, P:
 
 If a song stutters, look at `call.stats().frames_underrun`: it counts the
 moments the machine was too busy to decode in time.
+
+## One source in many calls
+
+`Shared` plays one input in many calls at the same time, such as a radio
+station or an announcement. The audio is read and encoded once, however
+many servers hear it, and each call has its own track and volume:
+
+```rust
+# let calls: Vec<rda::voice::Call> = any();
+use rda::voice::input::{Input, Shared};
+
+let anthem = Shared::new(Input::bytes(std::fs::read("anthem.opus")?)?);
+for call in &calls {
+    call.play(anthem.input());
+}
+```

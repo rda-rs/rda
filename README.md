@@ -69,7 +69,7 @@ bot is in. The doc comment becomes the command's description, commands are
 synced to Discord at startup (only changes are sent), and Ctrl-C shuts the
 bot down cleanly. [Getting started](https://rda.rs/guide/getting-started.html) walks
 through creating the application and inviting the bot; `rda new` sets up a
-project for you.
+project for you (`cargo install rda-cli`).
 
 ## What's included
 
@@ -169,19 +169,19 @@ which releases receive fixes: [Stability and support](https://rda.rs/guide/stabi
 
 ## Security
 
-To report a vulnerability, see [SECURITY.md](.github/SECURITY.md). Please don't use
+To report a vulnerability, see [SECURITY.md](https://github.com/rda-rs/rda/blob/main/.github/SECURITY.md). Please don't use
 public issues for security problems.
 
 ## Contributing
 
-See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
+See [CONTRIBUTING.md](https://github.com/rda-rs/rda/blob/main/.github/CONTRIBUTING.md).
 
 ## License
 
 Licensed under either of
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
+- Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/rda-rs/rda/blob/main/LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](https://github.com/rda-rs/rda/blob/main/LICENSE-MIT))
 
 at your option.
 
@@ -190,7 +190,7 @@ The rda axolotl mascot is licensed under CC BY 4.0. The logo and the name
 how they may be used.
 
 Parts of the generated code are derived from Discord's OpenAPI specification,
-which is MIT-licensed; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+which is MIT-licensed; see [THIRD-PARTY-NOTICES.md](https://github.com/rda-rs/rda/blob/main/THIRD-PARTY-NOTICES.md).
 
 RDA will always be available under an open source license approved by the
 Open Source Initiative.
@@ -198,10 +198,10 @@ Open Source Initiative.
 Unless you explicitly state otherwise, any contribution intentionally
 submitted for inclusion in RDA by you, as defined in the Apache-2.0 license,
 shall be dual licensed as above, without any additional terms or conditions.
-See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for how to contribute. The
+See [CONTRIBUTING.md](https://github.com/rda-rs/rda/blob/main/.github/CONTRIBUTING.md) for how to contribute. The
 project's governance is described in
-[GOVERNANCE.md](.github/GOVERNANCE.md), the use of the RDA name in
-[TRADEMARKS.md](.github/TRADEMARKS.md), and the code of conduct in
-[CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md).
+[GOVERNANCE.md](https://github.com/rda-rs/rda/blob/main/.github/GOVERNANCE.md), the use of the RDA name in
+[TRADEMARKS.md](https://github.com/rda-rs/rda/blob/main/.github/TRADEMARKS.md), and the code of conduct in
+[CODE_OF_CONDUCT.md](https://github.com/rda-rs/rda/blob/main/.github/CODE_OF_CONDUCT.md).
 
 RDA is not affiliated with or endorsed by Discord Inc.

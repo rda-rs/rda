@@ -30,8 +30,7 @@ Users without an active entitlement to `PRO` do not reach the handler.
 They get an ephemeral message with a premium button for the SKU instead.
 The check reads the entitlements Discord sends with every interaction,
 so it costs no request. Change the text with the `rda-premium-required`
-translation key (see translating framework texts in the commands
-chapter). The builder API
+translation key (see [Translations](translations.md)). The builder API
 has the same gate: `CommandBuilder::requires_sku(sku)`.
 
 ### Naming SKUs with a lock file

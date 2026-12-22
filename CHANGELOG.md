@@ -8,6 +8,25 @@ All crates in the workspace share one version and one changelog.
 
 ## [Unreleased]
 
+The highlights:
+
+- **Voice without a Lavalink server** plays MP3, AAC, FLAC, Ogg and WAV
+  files, links and radio streams, with a queue, crossfades, an equalizer and
+  one source for many calls.
+- **Everyday helpers** for servers, webhooks, stickers, templates, message
+  search, invites and transcripts, so fewer bots need the raw endpoints.
+- **Discord's new components:** overflow menus, collapsibles and color
+  pickers.
+- **Commands:** cooldowns that can be given back, help by category, files in
+  prefix commands, and Views and tasks that say what happens at their end.
+- **A new guide** that starts at the beginning, with one question per page.
+- **Fewer surprises in production:** many fixes to shutdown, reconnects,
+  resharding, job workers and the proxy.
+
+`rda-voice` decodes audio files with Symphonia (its `decode` feature, which
+the `voice` feature of `rda` includes). Symphonia is licensed under the
+MPL-2.0, which covers its own files only, not your bot.
+
 ### Added
 
 - Discord's new components: overflow menus (`OverflowMenu`, `MenuItem`),
@@ -196,6 +215,52 @@ All crates in the workspace share one version and one changelog.
   the `MESSAGE_CONTENT` intent, which leaves the text of most messages empty.
 - Guide: *Call a web API* (websites, links from users, `Fetcher`) and
   *Outages*.
+- `Client::request_channel_info` (the status of a server's voice channels and
+  since when somebody is in them) and `request_soundboard_sounds` ask the
+  gateway for them.
+- Typed flags: `flag_set()` on channels, members, users, attachments, roles,
+  embeds, activities, invites and applications gives a set such as
+  `ChannelFlags` or `MemberFlags` instead of a number, and
+  `Guild::system_channel_flag_set` too. `Attachment::is_spoiler` and
+  `GuildChannel::is_obfuscated` answer two common questions.
+- `View::timeout` and `on_timeout` give a View its own time to live and a
+  last word when it is over; `#[view(timeout = .., disable_on_timeout)]` and
+  `#[on_timeout]` do it for the macro, and `Reply::disable_components` grays
+  out all buttons and menus of a message.
+- Tasks: `retry(3, secs(5))` repeats a failed run, and `Tasks::on_error`
+  handles the errors of all tasks in one place.
+- Voice: `Call::set_self_mute`, `set_self_deaf`, `channel_id` and `latency`.
+- `input::Shared` in `rda-voice` plays one input in many calls at once, such
+  as a radio station; it is read and encoded once, however many calls play
+  it.
+- `WebhookIdExt::edit` and `delete`, `rda::ext::edit_application`
+  (description, tags, pictures, install link), the discovery splash, features
+  and system channel flags of `GuildIdExt::edit`, and the flags of
+  `edit_member`.
+- Prefix commands: `Attachment` parameters take the files of the message, and
+  `PrefixConfig::on_unknown` gets messages that name no command.
+- `#[command(category = "..")]`, also on groups and builders: `/help` and the
+  prefix help list commands below the heading of their category.
+- `Ctx::wait_for_message` waits for the next message of the command's user in
+  its channel, and `EventCtx::is_mentioned` tells whether a message names the
+  bot (`Message::mentions_user` for any user).
+- Cooldowns: `Ctx::reset_cooldowns` gives back the use of a command that did
+  nothing, `cooldown_left` and `reset_cooldown` work on a `Cooldown` of your
+  own, and `check_cooldown_for` counts against any key, also
+  `CooldownKey::Custom`.
+- Audit log: `entry.change("name")` finds a change, `old_as` and `new_as`
+  read its values as a type, and `roles_added` and `roles_removed` list the
+  roles of a member update.
+- Cache: `GuildStructure::channels_in` lists a category's channels in
+  Discord's order, and `GuildCache::members_who_can_view` the cached members
+  who can see a channel.
+- `Error::is_dm_closed` tells that a user takes no direct messages from the
+  bot, and `rda-http` names more of Discord's error codes.
+- CDN links to avatar decorations can also be JPEG, WebP or AVIF
+  (`format(..)`); the default stays PNG, which can be animated.
+- Webhook events of games that use the Social SDK: `LobbyMessageCreate`,
+  `GameDirectMessageCreate` and their update and delete events.
+- `InviteGuild::welcome_screen`.
 
 ### Changed
 
@@ -248,9 +313,8 @@ All crates in the workspace share one version and one changelog.
 - The error an `#[rda::main]` bot stops with is printed with a link to the
   page that explains it, and logged with its `error_code` and `docs`.
 - Voice: a silent call keeps its UDP connection open, a repeated Opus file
-  starts again when it is mixed with other audio, joining a call that has
-  ended starts a new one, and a radio stream gives up only after several
-  failures in a row, not after several in total.
+  starts again when it is mixed with other audio, and joining a call that
+  has ended starts a new one.
 - Lavalink: a player that was left and joined again at once is no longer
   ended by the late answer to the leave, a failed skip changes nothing, a
   track the node refuses is passed over, and the queue goes on when the node
@@ -260,8 +324,6 @@ All crates in the workspace share one version and one changelog.
 - `delete_after` works for replies sent from error handlers.
 - A flow goes on when the process that handled its last step died: a click
   takes it over after a minute.
-- Transcripts keep embeds, Components V2 texts, forwarded messages, polls
-  and buttons, and `clone_channel` copies the channel's flags.
 - Changing a message to Components V2 from a component clears its old text
   and embeds, which Discord requires. An upload keeps the attachments the
   request lists already.
@@ -280,8 +342,6 @@ All crates in the workspace share one version and one changelog.
   the cache.
 - `rda-proxy` stops using a shared count of invalid requests it could not
   read for ten minutes.
-- Templates: a failed greeting no longer stops the welcome role, the staff's
-  role can close tickets, and the music bot announces each song once.
 - A shard whose IDENTIFY Discord never answers pauses after a few attempts.
   It could use up the day's session starts before.
 - The gateway tells a client that is behind with its events when a shard goes
@@ -296,9 +356,6 @@ All crates in the workspace share one version and one changelog.
   of workers survive a short failure of the store, events written by a newer
   release go to the quarantine instead of being dropped, and reading a
   backlog from Kafka no longer fetches the same records many times.
-- Community template: `/welcome` only accepts a role below the member's own
-  highest role and needs Manage Roles for it. Projects made with 0.1.0 do not
-  have the template.
 - Cluster tasks: an occurrence whose scheduler died, or whose job could not
   be enqueued, is no longer lost when the task's period is short or when
   several missed occurrences run; one is no longer scheduled twice after a
@@ -335,12 +392,6 @@ All crates in the workspace share one version and one changelog.
   flow; another process no longer runs it a second time
 - Flows: the timeout job no longer ends a flow whose prompt was answered and
   whose next step still runs
-- Live streams: a server that sends a little and breaks off every time is
-  given up instead of being asked for ever, and one that hardly sends
-  anything is given up after 15 seconds
-- HLS: a segment or playlist that never arrives is given up after 30 seconds;
-  an old copy of the playlist from a cache no longer plays a part of the
-  stream again; a live stream whose segments are all missing ends
 - Resharding: an event that happens twice with the same content during the
   overlap, such as a reaction added again, is delivered twice
 - REST: a request that waits for its rate limit no longer holds the circuit
@@ -349,8 +400,6 @@ All crates in the workspace share one version and one changelog.
   at most
 - Cloudflare Workers: a bot kept between requests no longer stays cancelled
   after one request that ran longer than 25 seconds
-- `Transcript::to_text`: files, embeds and components are marked with `*`, so
-  the text of a message cannot pass for one
 - `FlowHarness::restart` ends the handlers that still run, as the end of the
   process would
 - `#[command]`: clippy no longer reports a command with many options for its
@@ -376,6 +425,31 @@ All crates in the workspace share one version and one changelog.
 - The guide: which intents a message handler needs, what prefix commands can
   do, when privileged intents need Discord's approval (10,000 users, not 100
   servers), `Store::in_memory()`, and other outdated statements and examples.
+- **Voice joins during a shard outage:** a join, move or leave while the
+  guild's shard was reconnecting was dropped, and the call then rejoined its
+  old channel or timed out. The shard now keeps it and sends it once it has a
+  session again, for `rda-voice` and `rda-lavalink` alike.
+- **Announced recordings:** a user who left while the voice connection was
+  being set up again kept being recorded when they came back. They now need a
+  new notice, as after any other leave.
+- `CallEvents::next` returns `None` after `CallEvent::Disconnected`, as
+  documented. It waited forever as long as a handle of the call or its queue
+  existed.
+- A voice source that panics fails its own track (`TrackEnd::Failed`) instead
+  of ending the call's audio for good, and a voice server that ends every
+  session right after it is ready no longer makes the call rejoin without a
+  limit.
+- **Lavalink:** a player whose restore failed is restored again after a
+  pause, a restored track goes on where the node was lost instead of skipping
+  the outage, a position never runs past the end of the track, and changing
+  the volume while the queue waits to start the next track no longer stops
+  the queue.
+- Requests that wait for a rate limit are no longer sent once Cloudflare has
+  blocked the IP address, the invalid request limit is close or the token
+  turned out to be invalid. This concerns `rda-http` and the REST proxy.
+- **REST proxy:** a client has 30 seconds to send a request body, so slow
+  clients cannot hold every connection, and an answer from Discord counts for
+  the rate limits even when the client that asked is gone.
 
 ## [0.1.0] - 2026-12-21
 
