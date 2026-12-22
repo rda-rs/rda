@@ -30,6 +30,18 @@ All crates in the workspace share one version and one changelog.
   author types, channels, mentions, replies, `has`, embeds, links,
   attachments and the sort order. `thread_search(..)` takes the sort order
   and the tag setting.
+- `rda-test`: `Invocation::on_message` sets the message an interaction comes
+  from, to test a form that was opened from a button.
+- The guide has a new beginning: six short pages lead from creating the
+  application to a suggestion box bot that runs on a server
+  (`examples/examples/suggestion_box.rs` is the finished bot).
+
+### Changed
+
+- The guide is sorted by topic, with one question per page: "Deploying" and
+  "Commands" are split into 30 pages, and what only large bots need has its
+  own part. Old addresses lead to the new pages. "Versions and stability"
+  starts with the rules that apply to 0.x.
 
 ### Fixed
 

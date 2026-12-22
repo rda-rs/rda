@@ -392,7 +392,7 @@ see the newest state, fetch it with `ctx.http()` directly.
 A bot that runs several processes can put a shared store between the
 cache and Discord with `.external_store(store)` on the client builder,
 such as the cache projection a gateway proxy writes to Redis (see
-[Deploying](deploying.md#several-processes-the-gateway-proxy-and-workers)).
+[Deploying](gateway-proxy.md)).
 The resolver then asks the cache, the store, and Discord, in that order;
 a store that cannot answer counts as a miss. HTTP-mode bots have no
 gateway cache: with the `cache` feature, `ctx.resolve()` asks the

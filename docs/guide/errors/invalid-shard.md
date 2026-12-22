@@ -11,7 +11,7 @@ not below the count, or the count is not one Discord accepts for the bot.
 
 Check the shard settings: every process must use the same total count,
 and its range must lie inside it. See
-[Shard ranges](../deploying.md#shard-ranges).
+[Shard ranges](../sharding.md).
 
 ## Seen as
 

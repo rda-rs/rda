@@ -3173,7 +3173,9 @@ name = "rda-examples"
 version = "0.1.0"
 dependencies = [
  "rda",
+ "rda-test",
  "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -3221,6 +3223,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "toml",
  "tracing",
 ]
 

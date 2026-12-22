@@ -16,7 +16,7 @@ Enable the intent in the
 application, **Bot**, **Privileged Gateway Intents** (bots in 100 or more
 servers need Discord's approval). Or stop asking for it; see
 [Intents](../events.md#intents) and
-[Privileged intents](../getting-started.md#privileged-intents).
+[Privileged intents](../create-app.md#privileged-intents).
 
 ## Seen as
 

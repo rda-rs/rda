@@ -1,0 +1,102 @@
+# Run several processes
+
+You need this when one process is not enough, usually from tens of
+thousands of servers.
+
+A bot can run as several processes (for redundancy, so that a deploy
+never stops it, or because it has more shards than one machine should
+run) when they share one store. With the `redis` feature the store lives
+on a Redis server (6.2 or later) or Valkey:
+
+```toml
+rda = { version = "0.1", features = ["redis"] }
+```
+
+```rust
+use rda::store::Store;
+
+let store = Store::redis("redis://redis.internal:6379").await?;
+let client = Client::from_env()?.store(store.clone()) /* ... */;
+```
+
+`rediss://` URLs connect with TLS (rustls, checked against the system's
+root certificates). Put a password in the URL
+(`redis://user:password@host:6379/0`) and read it from a secret file,
+not from source code; error messages never show the URL. For another
+key prefix, connect the `RedisStore` yourself:
+
+```rust
+# let (url, clock): (String, std::sync::Arc<dyn rda_base::time::Clock>) = any();
+use rda::redis::RedisStore;
+
+let redis = RedisStore::builder(&url).prefix("my-bot:").connect().await?;
+let store = Store::from_redis(redis, clock.clone());
+```
+
+With the `postgres` feature the store lives in a PostgreSQL database
+(13 or later) instead:
+
+```toml
+rda = { version = "0.1", features = ["postgres"] }
+```
+
+```rust
+let store = Store::postgres("postgres://bot:password@db.internal/bot").await?;
+```
+
+The store's tables are created in the schema `rda` when it connects,
+and upgraded by later versions of RDA. Add `?sslmode=require` to the URL
+to connect with TLS; the server's certificate is checked with the
+operating system's verifier. For another schema or connection count,
+connect the `PostgresStore` yourself:
+
+```rust
+# let (url, clock): (String, std::sync::Arc<dyn rda_base::time::Clock>) = any();
+use rda::postgres::PostgresStore;
+
+let postgres = PostgresStore::builder(&url)
+    .schema("my_bot")
+    .connections(8)
+    .connect()
+    .await?;
+let store = Store::from_postgres(postgres.clone(), clock.clone());
+```
+
+A job can be added in the same transaction as your own writes, so it
+exists exactly when they do; see
+[jobs in your own transaction](jobs.md#jobs-in-your-own-postgres-transaction).
+
+With a shared store:
+
+- [jobs](jobs.md) enqueued by one process run in whichever process has a
+  free worker; a job whose process dies runs again elsewhere once its
+  claim lapses;
+- [singleton tasks](tasks.md#one-process-only-singletons) run in one
+  process, and another takes over when it stops;
+- [cluster tasks](tasks.md#once-per-occurrence-cluster-tasks) run once
+  per occurrence across all processes;
+- [per-guild settings](settings.md) are the same everywhere.
+
+Every operation runs as one script on the server, with the server's
+clock, so processes whose clocks disagree still agree on expiry and on
+who holds a lease. The store also runs on a Redis Cluster; see
+[Redis Cluster](redis-cluster.md).
+
+Things to know about Redis:
+
+- **Use the same prefix** in every process of one bot, and a different
+  one for each bot or environment that shares the server.
+- **Restrict the account.** The store needs `EVALSHA`, `EVAL`, `TIME`,
+  `PUBLISH`, `SUBSCRIBE` and the string, hash, list and sorted set
+  commands on its prefix; an ACL user limited to `~my-bot:*`, the channel
+  `&my-bot:queues` and those commands is enough.
+- **New jobs wake the workers.** Adding a job publishes the queue's name
+  on `<prefix>queues`, and every process with a job worker subscribes on
+  one extra connection, so jobs run at once wherever they were enqueued.
+  While that connection is down the workers poll (every 30 seconds by
+  default) and it reconnects by itself.
+- **Persistence and failover.** Jobs are only as durable as the server:
+  turn on AOF (`appendonly yes`) if losing the last second of jobs
+  matters. After a failover to a replica that missed the last writes, a
+  lease can briefly have two holders; the fence of singleton tasks
+  protects writes that check it.

@@ -131,3 +131,8 @@ code, pre, kbd { font-family: var(--mono-font); font-variant-ligatures: none; }
   font-size: 0.85em;
 }
 .rda-versions option { color: var(--rda-ink); background: var(--rda-light); }
+
+/* Extra detail a reader can skip. */
+.content details { margin: 1.2em 0; padding: 0.6em 1em; border: 1px solid var(--table-border-color); border-radius: 8px; }
+.content details > summary { cursor: pointer; font-weight: 600; }
+.sidebar li.chapter-item > .chapter-link-wrapper > span:first-child { cursor: pointer; }

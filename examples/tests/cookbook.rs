@@ -1,7 +1,7 @@
-//! Keeps the code in the guide's cookbook identical to the compiled
-//! examples: every `<!-- file: PATH -->` marker in `docs/guide/cookbook.md`
-//! must be followed by a code block holding exactly that file, and every
-//! `cookbook_*` example must appear in the page.
+//! Keeps the code in the guide identical to the compiled examples: every
+//! `<!-- file: PATH -->` marker in the cookbook and the tutorial must be
+//! followed by a code block holding exactly that file, and every
+//! `cookbook_*` example must appear in the cookbook.
 
 use std::path::Path;
 
@@ -49,17 +49,29 @@ fn snippets(page: &str) -> Vec<(String, String)> {
     found
 }
 
-#[test]
-fn cookbook_snippets_match_the_examples() {
-    let page = read(&root().join("docs/guide/cookbook.md"));
-    let snippets = snippets(&page);
+/// The snippets of a guide page, each compared with its file.
+fn checked_snippets(name: &str) -> Vec<(String, String)> {
+    let snippets = snippets(&read(&root().join("docs/guide").join(name)));
     for (path, code) in &snippets {
         let file = read(&root().join(path));
         assert!(
             *code == file,
-            "the cookbook's copy of {path} differs from the file; paste the file into the page"
+            "the copy of {path} in {name} differs from the file; paste the file into the page"
         );
     }
+    snippets
+}
+
+#[test]
+fn the_tutorial_shows_the_finished_bot() {
+    let snippets = checked_snippets("buttons-and-forms.md");
+    assert_eq!(snippets.len(), 1);
+    assert_eq!(snippets[0].0, "examples/examples/suggestion_box.rs");
+}
+
+#[test]
+fn cookbook_snippets_match_the_examples() {
+    let snippets = checked_snippets("cookbook.md");
     let examples = std::fs::read_dir(root().join("examples/examples")).expect("examples folder");
     for entry in examples {
         let name = entry.expect("examples folder entry").file_name();

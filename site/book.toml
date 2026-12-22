@@ -23,6 +23,10 @@ additional-css = ["theme/rda.css"]
 additional-js = ["theme/rda.js"]
 no-section-label = true
 
+[output.html.fold]
+enable = true
+level = 0
+
 [output.html.playground]
 runnable = false
 

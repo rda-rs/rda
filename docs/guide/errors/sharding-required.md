@@ -10,11 +10,11 @@ closed the connection with 4011.
 ## What to do
 
 - With automatic sharding (no shard range set) the client reshards on its
-  own, without downtime; see [Resharding](../deploying.md#resharding).
+  own, without downtime; see [Resharding](../resharding.md).
 - With a fixed shard range, raise the shard count to what Discord
   recommends (`GET /gateway/bot`), or let the client choose. Several
   processes: see
-  [Resharding across processes](../deploying.md#resharding-across-processes).
+  [Resharding across processes](../resharding.md#resharding-across-processes).
 
 ## Seen as
 

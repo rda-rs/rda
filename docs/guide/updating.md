@@ -1,0 +1,103 @@
+# Update without downtime
+
+How a bot stops cleanly, and how a restart can continue where the old
+process stopped, without losing events.
+
+## Graceful shutdown
+
+`run()` runs until Ctrl-C or, on Linux and macOS, `SIGTERM`, which is
+how service managers and container runtimes (systemd, Docker,
+Kubernetes) stop a process. On shutdown the client stops taking new
+work, closes its gateway connections and gives running handlers up to
+ten seconds to finish before it returns.
+
+To stop on something else, pass your own future to `run_until`:
+
+```rust
+# let client: Client = any();
+# let stop_requested = std::future::pending::<()>();
+client.run_until(async { stop_requested.await }).await?;
+```
+
+From other code,
+`client.shutdown()` stops a running client the same way (share the client
+with an `Arc`).
+
+`build()` checks the whole setup before connecting (command definitions
+Discord would reject, duplicate names, component templates that overlap)
+and lists every problem at once, so you can call it in a test.
+
+## Zero-downtime deploys
+
+By default a restarted bot starts new gateway sessions: events sent while
+it was down are lost, and every server arrives again as on a first start.
+With the `persist` feature and a store on disk, a bot that is stopped for
+a deploy and started again within two minutes **resumes** its sessions
+instead: Discord replays every event it missed, and the cache is back at
+once.
+
+```toml
+rda = { version = "0.1", features = ["persist", "local-store"] }
+```
+
+```rust
+use rda::persist::Persistence;
+use rda::store::Store;
+
+let client = Client::from_env()?
+    .store(Store::local("data/bot.redb")?)
+    .persist_sessions(Persistence::new())
+    // ...
+    .build()?;
+```
+
+What happens on a graceful shutdown (Ctrl-C, `SIGTERM`,
+`client.shutdown()`):
+
+1. Each shard closes its connection in a way that keeps the session
+   valid on Discord's side.
+2. Running handlers get up to ten seconds to finish. Events that were
+   received but not handled yet are left unfinished on purpose.
+3. For each shard the client saves the session and its *watermark*, the
+   last event up to which everything was handled, plus a snapshot of
+   that shard's part of the cache.
+
+At the next start, each shard checks the saved session (same token,
+intents and shard count, saved at most two minutes ago) and resumes from
+the watermark. Discord then sends everything after it: the events that
+arrived while the bot was down **and** the ones that were still unhandled
+at shutdown, so nothing is lost. An event that was already applied to the
+cache before the shutdown is not applied twice, but a handler that had not
+finished it receives it again, so make handlers that change things safe to
+run twice for the same event (check before you create, use IDs you can
+recognize).
+
+Things to know:
+
+- **Stop the old process before starting the new one.** A `LocalStore`
+  file can be open in one process only, and each shard's session can be
+  used by one process only. Use a restart or a "recreate" deployment
+  strategy, not a rolling one. Leave the old process enough time to
+  stop: ten seconds of drain plus a moment for the snapshot (give
+  containers a stop timeout of 30 seconds or more).
+- **Crashes are not covered.** Only a graceful shutdown saves the
+  sessions; after a crash the next start identifies as before.
+- **Late restarts identify.** A session older than
+  `Persistence::max_session_age` (two minutes by default), or one Discord
+  no longer knows, starts a new session as before. Changing the token,
+  the intents or the shard count also starts new sessions.
+- **A shard never runs twice.** Each shard's session is guarded by a
+  lease in the store, renewed while the shard runs. If the lease is lost
+  (the store reports it taken over, or it could not be renewed for three
+  fifths of `Persistence::lease_ttl`, as in a store outage), the shard
+  stops at once and ends its session, while the other shards go on. It
+  starts again with a new session as soon as it gets the lease back.
+  Each loss is logged as an error and counted in
+  `rda_gateway_session_lease_lost_total{shard,reason}`.
+- **What is written to disk.** The session IDs, sequence numbers, a
+  fingerprint of the token (not the token) and the cache snapshot:
+  servers, channels, roles, threads, cached members and voice states.
+  Presences and message contents are never written. Snapshots are
+  deleted once read and expire after ten minutes in any case
+  (`Persistence::max_snapshot_age`). Keep the store file private, like
+  your token.

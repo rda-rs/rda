@@ -461,7 +461,7 @@ asked to stop is put back the same way.
 Jobs live in the store: with `Store::in_memory` they are gone when the
 bot restarts. Use `Store::local("data/bot.redb")?` (feature
 `local-store`) to keep them on disk, or use `Store::redis` or `Store::postgres` to share them between
-[several processes](deploying.md#several-processes); with those, a job
+[several processes](several-processes.md); with those, a job
 enqueued in one process wakes the workers of the others at once. A job's claim is renewed while it runs, so a long job is not
 taken over; if the bot dies, its jobs run again once their claims lapse
 (30 seconds by default).

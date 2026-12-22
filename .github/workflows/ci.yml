@@ -253,12 +253,14 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo +stable clippy -p rda-examples -p rda-bench --all-targets -- -D warnings
-      # The guide's cookbook shows the cookbook examples in full; this keeps
-      # the copies in the page identical to the compiled files.
-      - run: cargo +stable test -p rda-examples --test cookbook
+      # The guide shows the cookbook examples and the tutorial's bot in full;
+      # this keeps the copies in the pages identical to the compiled files,
+      # and uses the tutorial's bot against a fake Discord.
+      - run: cargo +stable test -p rda-examples --tests
       # Every Rust block of the guide and the error pages compiles (tests
       # included, for the blocks that are test functions), and every error
-      # code has its page.
+      # code has its page. The menu, the links and the length of the pages
+      # are checked too.
       - run: cargo +stable clippy -p rda-guide-check --all-targets -- -D warnings
       - run: cargo +stable test -p rda-guide-check
       # The small shard simulation, timer and job runs of rda-bench (a few

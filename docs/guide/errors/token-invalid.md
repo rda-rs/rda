@@ -18,11 +18,11 @@ If the message says `no bot token found`, set one of the variables of step
    choose the application, then **Bot** and **Reset Token**.
 2. Put the new token where the bot reads it (`RDA_TOKEN`, `RDA_TOKEN_FILE` or `DISCORD_TOKEN`)
    and restart. Never commit it; see
-   [Keeping the token safe](../getting-started.md#keeping-the-token-safe).
+   [Create your app](../create-app.md#2-copy-the-token).
 
 With a durable store, restarts after this error wait before connecting,
 so a restart loop does not hammer Discord; see
-[Restart loops](../deploying.md#restart-loops).
+[Restart loops](../startup-problems.md#restart-loops).
 
 ## Seen as
 

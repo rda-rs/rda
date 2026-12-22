@@ -2,7 +2,7 @@
 
 RDA 1.0 freezes the API: from then on, code that compiles against a 1.x
 release keeps compiling with every later 1.x release (see
-[Stability and support](stability.md)). Before the freeze, a round of
+[Versions and stability](stability.md)). Before the freeze, a round of
 breaking changes cleaned up names, made types ready to grow and moved the
 REST endpoints into their own namespace. This guide lists every change
 that needs an edit in a bot written against the 0.x API, grouped by area,

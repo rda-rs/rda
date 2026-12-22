@@ -13,5 +13,9 @@ rda = { workspace = true, features = ["gateway", "cache", "compress-zlib", "tls-
 serde = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
+[dev-dependencies]
+rda-test = { path = "../crates/rda-test" }
+serde_json = { workspace = true }
+
 [lints]
 workspace = true

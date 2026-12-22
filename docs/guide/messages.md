@@ -34,7 +34,7 @@ everywhere a `Reply` is taken.
 | `.embed(..)`, `.embeds(..)` | Adds embeds, up to 10 per message. |
 | `.file(..)` | Attaches an `Upload`. |
 | `.component(..)` | Adds buttons and menus; see [Components and modals](components-and-modals.md). |
-| `.poll(..)` | Attaches a `Poll` to a new message; see [Polls](commands.md#polls). |
+| `.poll(..)` | Attaches a `Poll` to a new message; see [Polls](polls.md). |
 | `.sticker(..)`, `.stickers(..)` | Adds up to 3 stickers (`StickerId`s); see [Stickers and voice messages](#stickers-and-voice-messages). |
 | `.voice_message(..)` | Makes the message a voice message; see [Stickers and voice messages](#stickers-and-voice-messages). |
 | `.ephemeral()`, `.ephemeral_if(..)` | Only the user of an interaction sees it. Ignored for channel messages. |
@@ -53,7 +53,7 @@ nothing is sent. Call `reply.validate()` to check one yourself.
 
 A command answers with `ctx.reply(..)` and adds messages with
 `ctx.followup(..)`. Both are covered in
-[Commands](commands.md#answering), with the `ReplyHandle` they return for
+[Commands](replying.md), with the `ReplyHandle` they return for
 editing or deleting the answer later.
 
 ## Sending to a channel or a user
@@ -291,7 +291,7 @@ channel.send(&ctx, Reply::new().content("The log:").file(log)).await?;
   refused before sending. In an interaction, `ctx.details()` says the
   largest file the reply may attach (`attachment_size_limit`).
 - Files a user sends to a command arrive as an `Attachment` option; see
-  [Options](commands.md#options).
+  [Options](options.md).
 
 Files that arrive, as an `Attachment` option or in a message's
 `attachments`, can be downloaded with `AttachmentExt` (in the prelude):
@@ -409,7 +409,7 @@ let text = format!(
 | Helper | Writes |
 |---|---|
 | `user.mention()`, `role.mention()`, `channel.mention()` | `<@id>`, `<@&id>`, `<#id>` |
-| `ctx.mention_command(cmd)` | A clickable command mention; see [Mentioning commands](commands.md#mentioning-commands) |
+| `ctx.mention_command(cmd)` | A clickable command mention; see [Mentioning commands](command-groups.md#mentioning-commands) |
 | `timestamp.format(style)`, `timestamp.relative()`, `.short_time()`, `.medium_time()`, `.short_date()`, `.long_date()`, `.long_date_short_time()`, `.full_date_short_time()`, `.short_date_short_time()`, `.short_date_medium_time()` | `<t:..>`: a date and time every reader sees in their own time zone and language |
 | `bold`, `italic`, `underline`, `strikethrough`, `spoiler` | `**..**`, `*..*`, `__..__`, `~~..~~`, `\|\|..\|\|` |
 | `code`, `code_block` | Inline code and a code block, safe for text that contains backticks |
@@ -621,7 +621,7 @@ gives you three ways to check first.
 **The command's own requirements.** `bot_permissions` and
 `user_permissions` on `#[command]` are checked from the interaction
 before the handler runs; see
-[Required permissions](commands.md#required-permissions).
+[Required permissions](command-permissions.md#required-permissions).
 `ctx.app_permissions()` and `ctx.user_permissions()` read the same
 values from the interaction for the channel it was used in.
 

@@ -52,8 +52,12 @@ For each guide, `build.py`:
 - exports `docs/guide` and `CHANGELOG.md` from the source (the working tree
   for `main`) and turns links to repository files (`../../examples/...`)
   into GitHub links at that source;
-- writes `SUMMARY.md` from the chapter and reference lists in
-  `docs/guide/README.md`, and fails if a guide page is not listed there;
+- writes `SUMMARY.md` from the menu in `docs/guide/guide.toml` (releases
+  before it existed: from the lists in `docs/guide/README.md`), and fails if
+  a guide page is not listed there;
+- writes a page at every old address in the `moved` table of `guide.toml`
+  that sends the reader on, and `moved.json` for sections that left a page
+  that still exists (`site/theme/rda.js` reads it);
 - generates the error index and its sidebar entries from the pages in
   `docs/guide/errors` and a redirect page `/e/<code>` per page.
 

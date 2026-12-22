@@ -1,0 +1,98 @@
+# Checks and cooldowns
+
+A check is an `async fn(Ctx) -> Result` that runs before the command. If
+it returns a user error, the user sees the message and the command does
+not run:
+
+```rust
+async fn is_owner(ctx: Ctx) -> Result {
+    rda::ensure!(ctx.user_id().get() == 1, "Only the owner can do that.");
+    Ok(())
+}
+
+/// Owner only
+#[command(check = is_owner)]
+async fn secret(ctx: Ctx) -> Result {
+    ctx.reply("Hi, owner.").await?;
+    Ok(())
+}
+```
+
+`check` can be repeated; `check = all(a, b)` needs every check (and shows
+the first rejection), `check = any(a, b)` needs one (and shows the last
+rejection, so put the most helpful one last).
+
+## Role checks
+
+`requires_role` and `any_role` are ready-made checks that let only
+members with a role use a command:
+
+```rust
+const MODERATOR: RoleId = RoleId::new(80351110224678912).unwrap();
+const ADMIN: RoleId = RoleId::new(80351110224678913).unwrap();
+
+/// Warns a member
+#[command(guild_only, check = requires_role(MODERATOR))]
+async fn warn(ctx: Ctx, user: UserId) -> Result { /* .. */ Ok(()) }
+
+/// Kicks a member
+#[command(guild_only, check = any_role(MODERATOR, ADMIN))]
+async fn kick(ctx: Ctx, user: UserId) -> Result { /* .. */ Ok(()) }
+```
+
+- They read the roles Discord sends with the use (the interaction's or
+  the message's member), so they work for slash and prefix uses alike
+  and need no cache.
+- Roles exist only in servers: a use in a DM is refused with "This only
+  works in a server.". Add `guild_only` so the slash command is not
+  offered in DMs at all.
+- Only roles count. An administrator without the role is refused too;
+  write `check = any(is_admin, requires_role(MODERATOR))` with your own
+  `is_admin` check to let them through.
+- A refused member sees "You don't have the role needed to use this."
+  (or "... any of the roles ..." for several). The roles are not named,
+  so the answer never pings one. The text's key is `rda-missing-role`.
+- On a `#[group]` the check covers every subcommand. The builders have
+  `.requires_role(role)` and `.any_role([..])`, and a whole plugin or
+  scope takes one as middleware: `app.middleware(requires_role(MODERATOR))`
+  (import it from `rda::interaction::checks`).
+
+A cooldown limits how often a command can be used. A user on cooldown is
+told how long to wait:
+
+```rust
+#[command(cooldown = per_user(secs(10)))]           // once per 10 s per user
+# /// Daily
+# async fn daily(ctx: Ctx) -> Result { Ok(()) }
+#[command(cooldown = per_guild(mins(1)).uses(3))]   // 3 uses per minute per server
+# /// Stats
+# async fn stats(ctx: Ctx) -> Result { Ok(()) }
+```
+
+Scopes: `per_user`, `per_member` (per user per server), `per_channel`,
+`per_guild` and `global`. On a group, one count covers all its
+subcommands.
+
+Cooldowns are counted in the process's memory. A bot of several
+processes (shard ranges, HTTP interactions behind a load balancer) counts
+a use where it lands, so a user could get one use per process. Add
+`.shared()` to count in the client's store instead, shared by every
+process:
+
+```rust
+#[command(cooldown = per_user(hours(24)).shared())] // once a day, bot-wide
+# /// Daily
+# async fn daily(ctx: Ctx) -> Result { Ok(()) }
+```
+
+A shared cooldown is one store entry per user (or server, channel...)
+that expires when the cooldown is over, and costs two or three round
+trips to the store per use, timed by the store's clock. It is named
+after the command; `.named("daily")` gives it another name, for example
+to share one count between two commands. Without a store, or while the
+store is unreachable, the use is counted in the process and a warning is
+logged.
+
+`concurrency = per_guild(1)` limits how many uses run at the
+same time; add `.queue()` to make extra uses wait instead of being
+rejected.

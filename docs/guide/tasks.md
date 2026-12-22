@@ -156,7 +156,7 @@ and `after` do not apply to them.
 
 ## One process only: singletons
 
-A bot that runs in [several processes](deploying.md#several-processes)
+A bot that runs in [several processes](several-processes.md)
 runs each task in every one of them. For work that must happen in one
 place only, such as polling a feed and posting new items, make the task
 a **singleton**:

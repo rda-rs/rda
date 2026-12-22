@@ -54,8 +54,8 @@ and never overwrites a file.
 | `--template minimal` | one `main.rs` with one command |
 | `--template moderation` | `/ban`, `/kick` and `/timeout` in their own module: each asks the moderator to confirm, is shown by default only to members with the matching permission, checks the moderator's and the bot's place in the role hierarchy, and writes the reason into the audit log; with tests |
 | `--template http-worker` | a Cloudflare Worker that receives interactions over HTTP (see [Serverless and Cloudflare Workers](workers.md)) |
-| `--template production` | a bot ready to run sharded on Kubernetes: a Redis store, the pod's shard range from `BOT_POD_ORDINAL`, `BOT_SHARDS_PER_POD` and `BOT_SHARD_TOTAL`, saved sessions for rolling updates, leader-only command sync, logs from `rda::telemetry` (JSON with `RDA_LOG_FORMAT=json`), `/healthz`, `/readyz` and `/metrics`, plus a distroless `Dockerfile` and `k8s/statefulset.yaml` (see [Deploying](deploying.md)) |
-| `--template plugin` | a [plugin](commands.md#plugins) as a library crate: `Greetings` registers a `/greet` command and its settings as state, with tests that set it up on a client and answer the command through `rda-test`'s `TestBot` |
+| `--template production` | a bot ready to run sharded on Kubernetes: a Redis store, the pod's shard range from `BOT_POD_ORDINAL`, `BOT_SHARDS_PER_POD` and `BOT_SHARD_TOTAL`, saved sessions for rolling updates, leader-only command sync, logs from `rda::telemetry` (JSON with `RDA_LOG_FORMAT=json`), `/healthz`, `/readyz` and `/metrics`, plus a distroless `Dockerfile` and `k8s/statefulset.yaml` (see [Containers and Kubernetes](containers.md)) |
+| `--template plugin` | a [plugin](plugins.md#plugins) as a library crate: `Greetings` registers a `/greet` command and its settings as state, with tests that set it up on a client and answer the command through `rda-test`'s `TestBot` |
 | `--path <DIR>` | create the project in `DIR` instead of `./NAME` |
 | `--rda-path <DIR>` | depend on a local RDA checkout instead of crates.io |
 
@@ -95,7 +95,7 @@ Discord replays the events that arrived in between, nothing is lost, and
 none of the bot's daily session starts is used. Without persistence
 every restart identifies again, which works but is slower and counts
 against the daily limit. Details are in
-[Deploying](deploying.md#zero-downtime-deploys).
+[Deploying](updating.md#zero-downtime-deploys).
 
 How the stop works: `rda dev` starts the bot with `RDA_STOP_ON_STDIN_EOF`
 set and stops it by closing its standard input, which `Client::run`
@@ -350,7 +350,7 @@ rda reshard request --shards 32 --force
 
 For a bot whose shard ranges run in several processes on a shared store
 (Redis or Postgres), processes that
-[reshard together](deploying.md#resharding-across-processes) (gateway
+[reshard together](resharding.md#resharding-across-processes) (gateway
 proxies included). `status` shows the shard generation they run and the
 one being prepared, with how many of its shards are ready; `request`
 asks them to move to a new shard count. They also ask by themselves when
@@ -387,7 +387,7 @@ When a run stops with an error only its owner can fix (a rejected token,
 privileged intents that are not enabled, a wrong shard setting), a bot
 with a store records it, and the next start with the same token, intents
 and shards waits before it connects to Discord: 1 minute, doubling up to
-30 minutes (see [Restart loops](deploying.md#restart-loops)). `status`
+30 minutes (see [Restart loops](startup-problems.md#restart-loops)). `status`
 shows the record: what went wrong, how many times in a row, and how long
 a start with the bot's current settings still waits. Once the cause is
 fixed, `clear` deletes it so the next start connects at once. `--json`
@@ -450,4 +450,4 @@ read (not a recording, or a newer format version than the tool knows).
 ## `rda i18n check`: translation files
 
 Checks the Fluent files of a bot that uses `i18n`; see
-[Commands](commands.md#checking-translations-in-ci).
+[Commands](translations.md#checking-translations-in-ci).

@@ -28,4 +28,4 @@ Nothing: this is the normal way to say no. Never put internal details
 exactly as written. `anyhow::bail!` is a different macro: it makes an
 [internal error](internal.md).
 
-See also: [Errors](../commands.md#errors).
+See also: [Errors](../command-errors.md).

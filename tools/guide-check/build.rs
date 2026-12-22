@@ -66,7 +66,8 @@ fn add_page(page: &Path, folder: &str, prefix: &str, out: &Path, modules: &mut S
         .file_stem()
         .and_then(|stem| stem.to_str())
         .expect("guide page names are UTF-8")
-        .replace('-', "_");
+        .replace('-', "_")
+        .to_lowercase();
     println!("cargo::rerun-if-changed={}", page.display());
     let source = match folder {
         "" => format!("docs/guide/{}", file_name(page)),

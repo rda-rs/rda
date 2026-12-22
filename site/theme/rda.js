@@ -107,3 +107,32 @@
     buttons.insertBefore(select, buttons.firstChild);
   });
 })();
+
+// Sections that moved to another page: moved.json (written by site/build.py
+// from docs/guide/guide.toml) lists them by page.
+(function () {
+  var match = location.pathname.match(/^(\/(?:v\/\d+\.\d+\/|dev\/)?guide\/)(.*)$/);
+  if (!match) return;
+
+  function follow() {
+    var section = decodeURIComponent(location.hash.slice(1));
+    if (!section || document.getElementById(section)) return;
+    fetch(match[1] + "moved.json").then(function (response) {
+      return response.ok ? response.json() : null;
+    }).then(function (moved) {
+      var page = moved && moved[match[2]];
+      if (page && Object.hasOwn(page, section)) location.replace(match[1] + page[section]);
+    });
+  }
+
+  follow();
+  window.addEventListener("hashchange", follow);
+})();
+
+// A click on the name of a menu group opens or closes it, like its arrow.
+document.addEventListener("click", function (event) {
+  var item = event.target.closest(".sidebar li.chapter-item");
+  if (!item || event.target.closest("a, button")) return;
+  var toggle = item.querySelector(".chapter-fold-toggle");
+  if (toggle && toggle.closest("li.chapter-item") === item) toggle.click();
+});

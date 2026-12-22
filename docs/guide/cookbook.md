@@ -11,7 +11,7 @@ RDA_TOKEN=... cargo run -p rda-examples --example cookbook_welcome
 ```
 
 Set `RDA_DEV_GUILD` to the ID of a test server while you try them, so new
-commands show there at once (see [Getting started](getting-started.md#seeing-new-commands-at-once)).
+commands show there at once (see [Your first bot](first-bot.md#3-run-it)).
 
 Recipes:
 
@@ -311,7 +311,7 @@ async fn main() -> Result {
 
 Notes:
 
-- `ReactionRoles` is a [plugin](commands.md#plugins): chain
+- `ReactionRoles` is a [plugin](plugins.md#plugins): chain
   more `.message(id)` calls with their own `.bind(..)`s for more
   messages. `.mode(ReactionRoleMode::Unique)` makes a message hand out
   one of its roles at a time (picking a color removes the old one), and
@@ -623,7 +623,7 @@ Notes:
   it to anyone. As `user_permissions` it is the real check: it runs on
   every use, from the permissions Discord sends with the interaction. As
   `bot_permissions` it checks the bot's own permissions in the channel.
-  See [Required permissions](commands.md#required-permissions).
+  See [Required permissions](command-permissions.md#required-permissions).
 - Discord enforces the role hierarchy for the **bot** only: it cannot ban,
   kick or time out members whose highest role is at or above its own. For
   the **moderator**, Discord checks nothing (the bot does the work), so
@@ -634,7 +634,7 @@ Notes:
   cannot be timed out, or the role hierarchy), ordering roles as Discord
   does (by position, then the lower ID first among equal positions) and
   letting the owner outrank everyone. See
-  [Who may act on whom](commands.md#who-may-act-on-whom). The
+  [Who may act on whom](moderation.md#who-may-act-on-whom). The
   permission preflight (on by default) checks the bot's side again from
   the cache before each request.
 - Nobody can time out a member with the Administrator permission or the
@@ -950,7 +950,7 @@ Notes:
   checks the value against the list again.
 - For a fixed list of up to 25 values, a `#[derive(Choice)]` enum is
   simpler and needs no completer. See
-  [Autocomplete](commands.md#autocomplete) for reading other options from
+  [Autocomplete](autocomplete.md) for reading other options from
   the completer and for who gets suggestions.
 
 ## Cooldowns
@@ -1046,7 +1046,7 @@ Notes:
 - Cooldowns are counted in the process's memory and start over at a
   restart: a daily reward that matters needs `.shared()`, which counts in
   the client's store (shared by every process, and kept across restarts
-  with a store on disk or Redis). See [Checks and cooldowns](commands.md#checks-and-cooldowns).
+  with a store on disk or Redis). See [Checks and cooldowns](checks.md).
 
 ## Translated commands and replies
 
@@ -1148,7 +1148,7 @@ Notes:
   `cmd-<command>-opt-<option>-name` and `-desc`. Translated names must
   still be lowercase; the client refuses to build otherwise.
 - RDA's own texts (cooldowns, missing permissions, "Something went wrong")
-  can be translated too. See [Translations](commands.md#translations).
+  can be translated too. See [Translations](translations.md).
 
 ## A database
 

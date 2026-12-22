@@ -19,8 +19,8 @@ The site is generated from the repository; nothing in it is kept by hand.
 A line whose version (from Cargo.toml) has no vX.Y.* tag yet is built from
 main and marked unreleased. Each guide is built with mdBook from docs/guide
 at its source: links to repository files become GitHub links at that
-source, SUMMARY.md comes from the chapter list in docs/guide/README.md, and
-the error index and its sidebar entries come from the pages in
+source, the menu comes from docs/guide/guide.toml (which also says where
+moved pages went, so old addresses keep working), and the error index and its sidebar entries come from the pages in
 docs/guide/errors. /e/<code> is a redirect page to the guide's page for the
 code.
 
@@ -44,6 +44,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import urllib.parse
 
 SITE = os.path.dirname(os.path.abspath(__file__))
@@ -77,6 +78,29 @@ REDIRECT_PAGE = """\
 <link rel="canonical" href="{canonical}">
 </head>
 <body><p><a href="{target}">{title}</a></p></body>
+</html>
+"""
+
+MOVED_PAGE = """\
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>This page moved</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="{canonical}">
+<script>
+var moved = {anchors};
+var section = decodeURIComponent(location.hash.slice(1));
+location.replace(Object.hasOwn(moved, section) ? moved[section] : "{target}");
+</script>
+<noscript><meta http-equiv="refresh" content="5; url={target}"></noscript>
+</head>
+<body>
+<p>This page moved: <a href="{target}">go to its new place</a>.</p>
+<ul>
+{links}</ul>
+</body>
 </html>
 """
 
@@ -218,9 +242,74 @@ def error_index(readme, pages):
     return "\n".join(lines)
 
 
+def page_title(src, page):
+    """The title of a page: its first line."""
+    with open(os.path.join(src, page), encoding="utf-8") as f:
+        return f.readline().removeprefix("# ").strip()
+
+
+def menu(guide, src, pages, changelog):
+    """SUMMARY.md from guide.toml, the menu of the guide.
+
+    A part is a heading; its groups fold. The error index gets every error
+    page nested under it, and the changelog closes the last part.
+    """
+    listed = set()
+
+    def entry(page, indent=""):
+        page = re.sub(r"(^|/)README\.md$", r"\1index.md", page)
+        listed.add(page)
+        found = [f"{indent}- [{page_title(src, page)}]({page})"]
+        if page == "errors/index.md":
+            found += [f"{indent}  - [{title}](errors/{code}.md)" for _, code, title in pages]
+        return found
+
+    lines = ["# Summary", "", "[Introduction](index.md)", ""]
+    for part in guide["part"]:
+        lines += [f"# {part['title']}", ""]
+        for page in part.get("pages", []):
+            lines += entry(page)
+        for group in part.get("group", []):
+            lines.append(f"- [{group['title']}]()")
+            for page in group["pages"]:
+                lines += entry(page, "  ")
+        lines.append("")
+    if changelog:
+        lines[-1:] = ["- [Changelog](changelog.md)", ""]
+    return "\n".join(lines), listed
+
+
+def moved_target(target):
+    """The address of a page (and section) of guide.toml's `moved` table."""
+    page, hash_, anchor = target.partition("#")
+    return page.removesuffix(".md") + ".html" + hash_ + anchor
+
+
+def write_moves(moved, out):
+    """Keeps old addresses of the guide working.
+
+    A page that is gone becomes a page that sends the reader on, by the
+    section in the address if there is one. For sections that left a page
+    that still exists, moved.json tells rda.js where they went.
+    """
+    sections = {}
+    for page, entry in moved.items():
+        name = page.removesuffix(".md") + ".html"
+        anchors = {a: moved_target(t) for a, t in entry.get("anchors", {}).items()}
+        if "to" not in entry:
+            sections[name] = anchors
+            continue
+        target = moved_target(entry["to"])
+        links = "".join(f'<li><a href="{t}">{a}</a></li>\n' for a, t in anchors.items())
+        write(os.path.join(out, name), MOVED_PAGE.format(
+            target=target, canonical=f"{HOST}/guide/{target}", links=links,
+            anchors=json.dumps(anchors)))
+    write(os.path.join(out, "moved.json"), json.dumps(sections, indent=1) + "\n")
+
+
 def summary(readme, pages, changelog):
-    """SUMMARY.md from the chapter list and the Reference list of README.md
-    (index.md by then).
+    """SUMMARY.md of a release without guide.toml, from the chapter list and
+    the Reference list of README.md (index.md by then).
 
     The error index (errors/index.md) gets every error page nested under it,
     and the changelog closes the Reference part.
@@ -303,12 +392,22 @@ def build_guide(mdbook, source, out, site_url, link_ref):
         changelog = os.path.join(source, "CHANGELOG.md")
         if os.path.isfile(changelog):
             shutil.copy2(changelog, os.path.join(src, "changelog.md"))
-        with open(os.path.join(src, "index.md"), encoding="utf-8") as f:
-            text, listed = summary(f.read(), pages, os.path.isfile(changelog))
+        has_changelog = os.path.isfile(changelog)
+        config = os.path.join(src, "guide.toml")
+        moved = {}
+        if os.path.isfile(config):
+            with open(config, "rb") as f:
+                settings = tomllib.load(f)
+            os.remove(config)
+            moved = settings.get("moved", {})
+            text, listed = menu(settings, src, pages, has_changelog)
+        else:
+            with open(os.path.join(src, "index.md"), encoding="utf-8") as f:
+                text, listed = summary(f.read(), pages, has_changelog)
         top = {n for n in os.listdir(src) if n.endswith(".md")} - {"index.md", "SUMMARY.md", "changelog.md"}
         missing = sorted(top - listed)
         if missing:
-            sys.exit(f"docs/guide pages not listed in docs/guide/README.md: {', '.join(missing)}")
+            sys.exit(f"docs/guide pages not in the menu (docs/guide/guide.toml): {', '.join(missing)}")
         with open(os.path.join(src, "SUMMARY.md"), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         theme = os.path.join(work, "theme")
@@ -320,6 +419,7 @@ def build_guide(mdbook, source, out, site_url, link_ref):
             f.write(book_toml(site_url, link_ref))
         subprocess.run([mdbook, "build", work], check=True)
         shutil.copytree(os.path.join(work, "out"), out)
+        write_moves(moved, out)
     return [code for _, code, _ in pages]
 
 

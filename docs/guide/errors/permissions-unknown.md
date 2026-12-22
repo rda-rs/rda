@@ -14,7 +14,7 @@ says what was missing.
 
 - Usually nothing: right after start-up the servers arrive within
   seconds, and the next try works. The message is translatable under
-  `rda-permissions-unknown`; see [RDA's own texts](../commands.md#rdas-own-texts).
+  `rda-permissions-unknown`; see [RDA's own texts](../translations.md#rdas-own-texts).
 - If it keeps happening, check that the cache keeps guilds, channels,
   roles and the bot's member, and that the bot has the `GUILDS` intent;
   see [The cache](../events.md#the-cache).

@@ -21,7 +21,7 @@ Someone lacks a permission for what was asked; `holder` says who.
   its own highest role.
 - Declare what a command needs with `bot_permissions` and
   `user_permissions`, so users get a clear message before anything is
-  sent; see [Required permissions](../commands.md#required-permissions).
+  sent; see [Required permissions](../command-permissions.md#required-permissions).
 - `error.culprit()` is `Culprit::Permissions`: a setup problem in the
   server, not a bug.
 

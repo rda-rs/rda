@@ -14,8 +14,8 @@ session and reset the bot token. `reset_after` says when the limit resets.
 - Wait for the reset; `error.retry_class()` is `RetryClass::After(..)`.
 - Find what used the starts. A restart loop (a crash right after start, an
   orchestrator restarting a failing pod) is the usual cause; resuming
-  sessions uses no starts. See [Session starts](../deploying.md#session-starts)
-  and [Zero-downtime deploys](../deploying.md#zero-downtime-deploys).
+  sessions uses no starts. See [Session starts](../session-starts.md)
+  and [Zero-downtime deploys](../updating.md#zero-downtime-deploys).
 - For a planned mass start, allow it with
   `ClientBuilder::allow_mass_identify`.
 

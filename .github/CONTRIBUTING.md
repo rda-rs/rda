@@ -77,6 +77,11 @@ details.
   `docs/guide` builds in CI (`cargo test -p rda-guide-check`). Put setup a
   reader does not need on lines starting with `# `: they are compiled but
   hidden on the site.
+- **Guide pages answer one question.** Start with working code, then say
+  what it does; edge cases belong into the API documentation. A new page is
+  listed in `docs/guide/guide.toml`, which also sets how many words a page
+  may have. When a page or a heading goes away, add its address to the
+  `moved` table there so old links keep working.
 - **Changelog.** User-visible changes get an entry under "Unreleased" in
   [CHANGELOG.md](../CHANGELOG.md).
 - **One logical change per commit.** Commit messages follow the conventional

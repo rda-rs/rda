@@ -15,10 +15,10 @@ reference, the handler's name and the whole error chain.
 2. Fix the cause, or turn failures the user can do something about into
    a [user error](user.md) with `.or_user("..")`.
 3. To answer differently, add an error handler; see
-   [Errors](../commands.md#errors).
+   [Errors](../command-errors.md).
 
 Without a `tracing` subscriber RDA prints the error to standard error, so
-it is never lost; set one up as shown in [Logs](../deploying.md#logs).
+it is never lost; set one up as shown in [Logs](../logs.md).
 
 ## Seen as
 

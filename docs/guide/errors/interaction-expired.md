@@ -21,5 +21,5 @@ minutes. Never block the async runtime (use
 process answers each interaction. RDA logs this at DEBUG only: a user who
 gave up is not an error of the bot.
 
-See also: [Answering](../commands.md#answering),
+See also: [Answering](../replying.md),
 [handler timeout](handler-timeout.md).

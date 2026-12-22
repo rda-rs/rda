@@ -1,0 +1,260 @@
+# The guide's menu, and where pages went that moved.
+#
+# site/build.py makes the menu from it; a page's title is its first line.
+# `cargo test -p rda-guide-check` checks that every page is listed once,
+# that links and moves lead somewhere and that pages stay short.
+
+# Pages that are longer than their part's `words` and still have to be split
+# or shortened. Do not add pages here.
+over_budget = [
+    "prefix-commands.md",
+    "components-and-modals.md",
+    "messages.md",
+    "events.md",
+    "guild-features.md",
+    "tasks.md",
+    "jobs.md",
+    "music.md",
+    "voice.md",
+    "monetization.md",
+    "oauth2.md",
+    "cookbook.md",
+    "metrics.md",
+    "workers.md",
+]
+
+[[part]]
+title = "Start here"
+words = 800
+pages = [
+    "create-app.md",
+    "first-bot.md",
+    "options-and-replies.md",
+    "buttons-and-forms.md",
+    "put-online.md",
+    "next-steps.md",
+]
+
+[[part]]
+title = "Build your bot"
+words = 1200
+
+[[part.group]]
+title = "Commands"
+pages = [
+    "commands.md",
+    "options.md",
+    "replying.md",
+    "command-groups.md",
+    "command-permissions.md",
+    "checks.md",
+    "autocomplete.md",
+    "command-errors.md",
+    "translations.md",
+    "prefix-commands.md",
+    "plugins.md",
+    "testing.md",
+]
+
+[[part.group]]
+title = "Buttons, menus and forms"
+pages = [
+    "components-and-modals.md",
+    "flows.md",
+]
+
+[[part.group]]
+title = "Messages and events"
+pages = [
+    "messages.md",
+    "polls.md",
+    "events.md",
+]
+
+[[part.group]]
+title = "Server features"
+pages = [
+    "moderation.md",
+    "guild-features.md",
+]
+
+[[part.group]]
+title = "Data and time"
+pages = [
+    "settings.md",
+    "stores.md",
+    "tasks.md",
+    "jobs.md",
+]
+
+[[part.group]]
+title = "Music and voice"
+pages = [
+    "music.md",
+    "voice.md",
+]
+
+[[part.group]]
+title = "Money and accounts"
+pages = [
+    "monetization.md",
+    "oauth2.md",
+]
+
+[[part.group]]
+title = "Recipes"
+pages = [
+    "cookbook.md",
+]
+
+[[part]]
+title = "Run your bot"
+words = 1500
+
+[[part.group]]
+title = "In production"
+pages = [
+    "configuration.md",
+    "command-sync.md",
+    "updating.md",
+    "startup-problems.md",
+    "logs.md",
+    "metrics.md",
+    "containers.md",
+]
+
+[[part.group]]
+title = "Large bots"
+pages = [
+    "session-starts.md",
+    "resharding.md",
+    "several-processes.md",
+    "sharding.md",
+    "redis-cluster.md",
+    "rest-proxy.md",
+    "gateway-proxy.md",
+    "worker-cache.md",
+    "auto-defer.md",
+    "brokers.md",
+    "tracing.md",
+]
+
+[[part.group]]
+title = "Special setups"
+pages = [
+    "rest-only.md",
+    "http-interactions.md",
+    "workers.md",
+    "debugging.md",
+]
+
+[[part]]
+title = "Reference"
+pages = [
+    "cli.md",
+    "troubleshooting.md",
+    "errors/README.md",
+    "coming-from.md",
+    "compatibility.md",
+    "stability.md",
+    "stability-1.0.md",
+    "migrating-to-1.0.md",
+]
+
+# Old addresses. `to` is where a page went that no longer exists; `anchors`
+# are sections that moved to another page. Links to them are out in the
+# world, so entries stay.
+
+[moved."deploying.md"]
+to = "put-online.md"
+
+[moved."deploying.md".anchors]
+container-image = "containers.md#container-image"
+kubernetes-with-helm = "containers.md#kubernetes-with-helm"
+configuration = "configuration.md"
+secrets = "configuration.md#secrets"
+your-own-settings = "configuration.md#your-own-settings"
+reloading = "configuration.md#reloading"
+command-sync = "command-sync.md"
+graceful-shutdown = "updating.md#graceful-shutdown"
+zero-downtime-deploys = "updating.md#zero-downtime-deploys"
+choosing-a-store = "stores.md"
+redis-cluster = "redis-cluster.md"
+shard-ranges = "sharding.md"
+choosing-a-broker = "brokers.md"
+session-starts = "session-starts.md"
+metrics-and-dashboards = "metrics.md"
+the-bots-metrics-endpoint = "metrics.md#the-bots-metrics-endpoint"
+the-rest-proxy = "metrics.md#the-rest-proxy"
+dashboards-and-alerts = "metrics.md#dashboards-and-alerts"
+logs = "logs.md"
+errors-at-start-up = "startup-problems.md"
+restart-loops = "startup-problems.md#restart-loops"
+rest-outages-and-circuit-breakers = "startup-problems.md#rest-outages-and-circuit-breakers"
+traces-and-opentelemetry = "tracing.md"
+sampling = "tracing.md#sampling"
+export-from-the-proxies = "tracing.md#export-from-the-proxies"
+process-wide-setup = "tracing.md#process-wide-setup"
+resharding = "resharding.md"
+resharding-across-processes = "resharding.md#resharding-across-processes"
+several-processes = "several-processes.md"
+several-processes-the-rest-proxy = "rest-proxy.md"
+tls-and-client-certificates = "rest-proxy.md#tls-and-client-certificates"
+several-processes-the-gateway-proxy-and-workers = "gateway-proxy.md"
+current-limits = "compatibility.md#current-limits"
+
+[moved."commands.md"]
+
+[moved."commands.md".anchors]
+options = "options.md"
+durations = "options.md#durations"
+choices = "options.md#choices"
+option-groups = "options.md#option-groups"
+answering = "replying.md"
+groups-and-subcommands = "command-groups.md#groups-and-subcommands"
+context-menus = "command-groups.md#context-menus"
+mentioning-commands = "command-groups.md#mentioning-commands"
+entry-point-activities = "command-groups.md#entry-point-activities"
+where-a-command-shows-up-and-who-sees-it = "command-permissions.md"
+required-permissions = "command-permissions.md#required-permissions"
+where-it-was-used = "command-permissions.md#where-it-was-used"
+owner-only-commands = "command-permissions.md#owner-only-commands"
+premium-commands = "command-permissions.md#premium-commands"
+checks-and-cooldowns = "checks.md"
+role-checks = "checks.md#role-checks"
+autocomplete = "autocomplete.md"
+who-gets-suggestions = "autocomplete.md#who-gets-suggestions"
+errors = "command-errors.md"
+error-handlers-per-command-group-and-plugin = "command-errors.md#error-handlers-per-command-group-and-plugin"
+translations = "translations.md"
+rdas-own-texts = "translations.md#rdas-own-texts"
+checking-translations-in-ci = "translations.md#checking-translations-in-ci"
+moderation = "moderation.md"
+who-may-act-on-whom = "moderation.md#who-may-act-on-whom"
+polls = "polls.md"
+ready-made-commands = "plugins.md#ready-made-commands"
+plugins = "plugins.md#plugins"
+testing-commands = "testing.md"
+deterministic-simulation = "testing.md#deterministic-simulation"
+oracles = "testing.md#oracles"
+
+[moved."getting-started.md"]
+to = "first-bot.md"
+
+[moved."getting-started.md".anchors]
+privileged-intents = "create-app.md#privileged-intents"
+keeping-the-token-safe = "create-app.md#2-copy-the-token"
+seeing-new-commands-at-once = "first-bot.md#3-run-it"
+seeing-what-went-wrong = "options-and-replies.md#when-something-goes-wrong"
+using-the-rest-api-without-a-bot = "rest-only.md"
+
+[moved."stability.md"]
+
+[moved."stability.md".anchors]
+what-is-covered = "stability-1.0.md#what-is-covered"
+what-is-not-covered = "stability-1.0.md#what-is-not-covered"
+deprecations = "stability-1.0.md#deprecations"
+api-versions = "stability-1.0.md#api-versions"
+minimum-rust-version-msrv = "stability-1.0.md#minimum-rust-version-msrv"
+dependencies-in-the-public-api = "stability-1.0.md#dependencies-in-the-public-api"
+supported-releases = "stability-1.0.md#supported-releases"
