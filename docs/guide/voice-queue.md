@@ -34,8 +34,8 @@ async fn skip(ctx: Ctx, State(voice): State<Voice>) -> Result {
 }
 ```
 
-A song is a title and a way to load its audio. The queue loads it when its
-turn comes, so a long queue takes little memory:
+A song is a title and a way to load its audio. The queue loads it while
+the song before it plays, so a long queue takes little memory:
 
 | Song | Where the audio comes from |
 |---|---|

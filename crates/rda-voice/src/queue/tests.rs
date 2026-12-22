@@ -223,3 +223,31 @@ fn calls_and_events_stay_unwind_safe() {
     check::<Song>();
     check::<Queue>();
 }
+
+#[tokio::test]
+async fn the_next_song_is_loaded_while_the_current_one_plays() {
+    let (_setup, call, mut events) = joined().await;
+    let queue = call.queue();
+    let loads = Arc::new(Mutex::new(Vec::new()));
+    let counted = |title: &'static str| {
+        let loads = Arc::clone(&loads);
+        Song::new(title, move || {
+            loads.lock().unwrap().push(title);
+            async { Ok(input::frames(vec![[0xF8, 0xFF, 0xFE]; LONG]).into()) }
+        })
+    };
+    let loaded = |titles: &[&str]| *loads.lock().unwrap() == titles;
+
+    queue.extend([counted("a"), counted("b"), counted("c")]);
+    assert_eq!(report(&mut events).await, "a");
+    crate::fake::until("b to load", || loaded(&["a", "b"])).await;
+    // Another song comes first: that one is loaded, and `b` again later.
+    queue.push_next(counted("d"));
+    crate::fake::until("d to load", || loaded(&["a", "b", "d"])).await;
+    queue.skip();
+    assert_eq!(report(&mut events).await, "d");
+    crate::fake::until("b to load", || loaded(&["a", "b", "d", "b"])).await;
+    queue.skip();
+    assert_eq!(report(&mut events).await, "b");
+    crate::fake::until("c to load", || loaded(&["a", "b", "d", "b", "c"])).await;
+}

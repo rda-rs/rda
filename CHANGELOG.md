@@ -21,8 +21,9 @@ All crates in the workspace share one version and one changelog.
   delay the call. The `decode` feature is on by default; `rda`'s `voice`
   feature includes it.
 - `Call::queue` in `rda-voice` plays songs one after the other: add, skip,
-  shuffle, remove, pause and repeat the song or the queue. Songs come from
-  files, bytes, links or your own code, and `CallEvent::SongStart`,
+  shuffle, remove, pause and repeat the song or the queue. The next song is
+  loaded while the current one plays, so it follows without a pause. Songs
+  come from files, bytes, links or your own code, and `CallEvent::SongStart`,
   `SongFailed` and `QueueEnd` tell what happens. `PlaybackControl` works on
   the queue too.
 - `TrackHandle::fade_to` and `fade_out`, and `Call::fade_in`, change the

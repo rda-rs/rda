@@ -1,8 +1,8 @@
 //! Songs that play one after the other: a call's [`Queue`].
 //!
 //! [`Call::queue`](crate::Call::queue) returns the queue of a call. Push
-//! [`Song`]s to it; the queue loads each one when its turn comes, plays it,
-//! and goes on with the next. It can skip, shuffle and repeat, and it
+//! [`Song`]s to it; the queue plays them in order and loads each one while
+//! the song before it plays. It can skip, shuffle and repeat, and it
 //! reports what it does as call events
 //! ([`CallEvent::SongStart`], [`SongFailed`](CallEvent::SongFailed) and
 //! [`QueueEnd`](CallEvent::QueueEnd)).
@@ -61,8 +61,8 @@ type Load = dyn Fn() -> BoxFuture<'static, Result<Input, InputError>>
 /// Something a [`Queue`] plays: a title and how to load its audio. Cheap to
 /// clone.
 ///
-/// The audio is loaded when the song's turn comes, and again each time it
-/// repeats, so a long queue takes little memory. Two songs are equal when
+/// The audio is loaded while the song before it plays, and again each time
+/// it repeats, so a long queue takes little memory. Two songs are equal when
 /// one is a clone of the other.
 #[derive(Clone)]
 pub struct Song(Arc<Inner>);
@@ -138,7 +138,7 @@ impl Song {
         })
     }
 
-    /// A song from the audio file at `path`, read when its turn comes. See
+    /// A song from the audio file at `path`, read shortly before it plays. See
     /// [`Input::bytes`] for the formats.
     ///
     /// Never make `path` from something a user typed: it can name any
@@ -155,7 +155,7 @@ impl Song {
         })
     }
 
-    /// A song from a link, downloaded with `fetcher` when its turn comes.
+    /// A song from a link, downloaded with `fetcher` shortly before it plays.
     /// See [`Input::url`] for what can be played and what the fetcher
     /// protects from.
     #[cfg(feature = "url")]
@@ -241,8 +241,9 @@ pub enum Repeat {
 ///
 /// A song that ends in any way makes room for the next one, also when its
 /// track is stopped or faded out through [`track`](Self::track). Use
-/// [`stop`](Self::stop) to stop the music. Between two songs there is a
-/// short pause while the next one is loaded.
+/// [`stop`](Self::stop) to stop the music. The next song is loaded while the
+/// current one plays, so it follows without a pause; after a skip or a
+/// change of the order it may take a moment.
 ///
 /// Commands do nothing once the call has ended.
 #[derive(Clone)]
@@ -407,6 +408,7 @@ impl Queue {
     /// Sets what happens when a song has played to its end.
     pub fn set_repeat(&self, repeat: Repeat) {
         self.shared.state().repeat = repeat;
+        self.shared.changed.notify_one();
     }
 
     /// What happens when a song has played to its end.
@@ -417,17 +419,21 @@ impl Queue {
     /// Puts the waiting songs in a random order.
     pub fn shuffle(&self) {
         fastrand::shuffle(self.shared.state().upcoming.make_contiguous());
+        self.shared.changed.notify_one();
     }
 
     /// Removes the waiting song at `index` (0 is the next one) and returns
     /// it, or `None` when there are not that many.
     pub fn remove(&self, index: usize) -> Option<Song> {
-        self.shared.state().upcoming.remove(index)
+        let removed = self.shared.state().upcoming.remove(index);
+        self.shared.changed.notify_one();
+        removed
     }
 
     /// Removes the waiting songs; the current one plays on.
     pub fn clear(&self) {
         self.shared.state().upcoming.clear();
+        self.shared.changed.notify_one();
     }
 
     /// The song that plays, is paused or is being loaded.
@@ -479,6 +485,16 @@ impl State {
         self.current.as_ref()?.track.as_ref()
     }
 
+    /// The song that plays when the current one has played to its end.
+    fn following(&self) -> Option<Song> {
+        let current = self.current.as_ref().map(|now| &now.song);
+        match self.repeat {
+            Repeat::Song => current.cloned(),
+            Repeat::Queue => self.upcoming.front().or(current).cloned(),
+            Repeat::Off => self.upcoming.front().cloned(),
+        }
+    }
+
     fn end_current(&mut self, fate: Fate) -> Option<Song> {
         let current = self.current.as_mut()?;
         // A song already on its way out keeps its fate, unless it is
@@ -494,6 +510,39 @@ impl State {
     }
 }
 
+/// The audio of a song, being loaded or ready.
+struct Loading {
+    song: Song,
+    /// Stops the task when it is dropped.
+    task: JoinSet<Result<Input, InputError>>,
+    result: Option<Result<Input, InputError>>,
+}
+
+impl Loading {
+    fn start(song: &Song) -> Self {
+        // In a task of its own, so that a panic does not end the queue.
+        let mut task = JoinSet::new();
+        let load = Arc::clone(&song.0.load);
+        task.spawn(async move { load().await });
+        Self {
+            song: song.clone(),
+            task,
+            result: None,
+        }
+    }
+
+    /// Returns when `result` is there; never when it already was.
+    async fn wait(&mut self) {
+        match self.task.join_next().await {
+            Some(Ok(result)) => self.result = Some(result),
+            Some(Err(_)) => {
+                self.result = Some(Err(InputError::new("loading the song failed")));
+            }
+            None => std::future::pending().await,
+        }
+    }
+}
+
 impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -501,12 +550,16 @@ impl Shared {
 
     /// Plays the songs one after the other.
     async fn play(&self) {
+        let mut ahead: Option<Loading> = None;
         loop {
             let song = self.next().await;
-            let end = match self.load(&song).await {
+            // Only of use if the order did not change meanwhile.
+            let loading = ahead.take().filter(|ahead| ahead.song == song);
+            let loading = loading.unwrap_or_else(|| Loading::start(&song));
+            let end = match self.load(loading).await {
                 Some(Ok(input)) => match self.start(&song, input) {
                     Some(track) => {
-                        let end = track.ended().await;
+                        let end = self.watch(&track, &mut ahead).await;
                         // A song without audio would repeat in an endless
                         // loop.
                         if end == TrackEnd::Finished && track.position().is_zero() {
@@ -521,6 +574,27 @@ impl Shared {
                 None => TrackEnd::Stopped,
             };
             self.finish(song, end);
+        }
+    }
+
+    /// Waits for the end of the current song and meanwhile loads the one
+    /// that comes after it into `ahead`.
+    async fn watch(&self, track: &TrackHandle, ahead: &mut Option<Loading>) -> TrackEnd {
+        loop {
+            let following = self.state().following();
+            if ahead.as_ref().map(|ahead| &ahead.song) != following.as_ref() {
+                *ahead = following.as_ref().map(Loading::start);
+            }
+            tokio::select! {
+                end = track.ended() => return end,
+                () = self.changed.notified() => {}
+                () = async {
+                    match ahead {
+                        Some(ahead) => ahead.wait().await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
+            }
         }
     }
 
@@ -552,21 +626,15 @@ impl Shared {
             .is_some_and(|now| now.fate == Fate::Play)
     }
 
-    /// Loads the audio of `song`; `None` when it is skipped meanwhile.
-    async fn load(&self, song: &Song) -> Option<Result<Input, InputError>> {
-        // In a task of its own, so that a panic does not end the queue.
-        // The set stops the task when it is dropped.
-        let mut loading = JoinSet::new();
-        let load = Arc::clone(&song.0.load);
-        loading.spawn(async move { load().await });
+    /// Waits for the audio of the current song; `None` when it is skipped
+    /// meanwhile.
+    async fn load(&self, mut loading: Loading) -> Option<Result<Input, InputError>> {
         loop {
+            if let Some(result) = loading.result.take() {
+                return Some(result);
+            }
             tokio::select! {
-                loaded = loading.join_next() => {
-                    return Some(match loaded {
-                        Some(Ok(result)) => result,
-                        _ => Err(InputError::new("loading the song failed")),
-                    });
-                }
+                () = loading.wait() => {}
                 () = self.changed.notified() => {
                     if !self.is_wanted() {
                         return None;
