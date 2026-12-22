@@ -71,6 +71,10 @@ news.follow(&ctx, updates).await?;
 voice.set_voice_status(&ctx, "Playing Ode to Joy").await?;
 ```
 
+The gateway tells what the voice channels of a server show now (their
+status, and since when someone is in them):
+`client.request_channel_info(guild)` asks for it.
+
 ## Copies of a channel
 
 `clone_channel` makes a channel with the same settings, permissions and

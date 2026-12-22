@@ -28,6 +28,7 @@ use std::sync::Arc;
 mod coordinate;
 mod fatal_tool;
 mod gateway_rest;
+mod guild_requests;
 pub(crate) mod intent_sources;
 mod job_workers;
 mod jobs_tool;
@@ -42,6 +43,7 @@ mod tooling;
 #[cfg(rda_worker)]
 mod worker;
 
+pub use self::guild_requests::GatewayRequestError;
 pub use self::leader::CommandSyncPolicy;
 pub use self::metrics::METRICS_COLLECT_INTERVAL;
 

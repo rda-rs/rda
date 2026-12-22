@@ -753,8 +753,8 @@ impl Error {
     ///
     /// match user.send(&ctx, "Your report was received.").await {
     ///     Ok(_) => {}
-    ///     Err(error) if error.discord_code() == Some(codes::CANNOT_SEND_TO_USER) => {
-    ///         ctx.reply("I could not DM you; please open your DMs.").ephemeral().await?;
+    ///     Err(error) if error.discord_code() == Some(codes::BLOCKED_BY_AUTOMOD) => {
+    ///         ctx.reply("AutoMod blocked that message.").ephemeral().await?;
     ///     }
     ///     Err(error) => return Err(error),
     /// }
@@ -762,6 +762,37 @@ impl Error {
     /// ```
     pub fn discord_code(&self) -> Option<u32> {
         self.http_error()?.code()
+    }
+
+    /// Whether a direct message failed because the user cannot get one from
+    /// the bot: they do not accept its messages or blocked it (Discord's
+    /// error 50007), or share no server with it any more (50278).
+    ///
+    /// Both are common and not the bot's fault, so tell the user or go on
+    /// without the message.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// match ctx.user_id().send(&ctx, "Your report was received.").await {
+    ///     Err(error) if error.is_dm_closed() => {
+    ///         ctx.reply("I could not DM you; please open your DMs.").ephemeral().await?;
+    ///     }
+    ///     sent => {
+    ///         sent?;
+    ///     }
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn is_dm_closed(&self) -> bool {
+        use rda_http::error::codes;
+        matches!(
+            self.discord_code(),
+            Some(codes::CANNOT_SEND_TO_USER | codes::NO_MUTUAL_GUILDS)
+        )
     }
 
     /// Whether Discord answered the REST request with `404 Not Found`: the
@@ -1524,6 +1555,9 @@ mod tests {
         assert!(gone.is_not_found());
         let closed = Error::from(answer(403, codes::CANNOT_SEND_TO_USER));
         assert_eq!(closed.discord_code(), Some(50007));
+        assert!(closed.is_dm_closed());
+        assert!(Error::from(answer(403, codes::NO_MUTUAL_GUILDS)).is_dm_closed());
+        assert!(!Error::from(answer(403, codes::MISSING_ACCESS)).is_dm_closed());
         assert!(!closed.is_not_found());
         assert_eq!(Error::user("No.").discord_code(), None);
         assert!(!Error::user("No.").is_not_found());

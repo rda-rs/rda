@@ -345,3 +345,78 @@ async fn guilds_without_all_members_are_requested_automatically() {
     assert!(cache.member(guild, UserId::new(5).unwrap()).is_some());
     running.stop_within(LIMIT).await;
 }
+
+#[tokio::test]
+async fn channel_info_and_soundboard_sounds_are_asked_over_the_gateway() {
+    use rda::client::GatewayRequestError;
+
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .listen::<Ready>()
+        .build()
+        .unwrap();
+    let guild = GuildId::new(41).unwrap();
+    let error = client.request_channel_info(guild).await.unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<GatewayRequestError>(),
+        Some(&GatewayRequestError::NotRunning)
+    );
+    let mut ready = client.events::<Ready>();
+    let mut running = connected(&client).await;
+    timeout(LIMIT, ready.next()).await.unwrap().unwrap();
+
+    let ask = || {
+        let client = client.clone();
+        tokio::spawn(async move { client.request_channel_info(guild).await })
+    };
+    let requesting = ask();
+    let command = timeout(LIMIT, running.connection.expect_op(43))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(command.contains("voice_start_time"), "{command}");
+    for (guild, start) in [("42", 1), ("41", 1_700_000_000)] {
+        let info = format!(
+            r#"{{"guild_id": "{guild}", "channels": [{{"id": "7", "status": "Chess", "voice_start_time": {start}}}]}}"#
+        );
+        running
+            .connection
+            .dispatch("CHANNEL_INFO", &info)
+            .await
+            .unwrap();
+    }
+    let info = timeout(LIMIT, requesting).await.unwrap().unwrap().unwrap();
+    assert_eq!(info.channels[0].voice_start_time, Some(1_700_000_000));
+
+    let requesting = ask();
+    timeout(LIMIT, running.connection.expect_op(43))
+        .await
+        .unwrap()
+        .unwrap();
+    running
+        .connection
+        .dispatch(
+            "RATE_LIMITED",
+            r#"{"opcode": 43, "retry_after": 1.5, "meta": {"guild_id": "41"}}"#,
+        )
+        .await
+        .unwrap();
+    let error = timeout(LIMIT, requesting)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<GatewayRequestError>(),
+        Some(&GatewayRequestError::RateLimited {
+            retry_after: std::time::Duration::from_millis(1500)
+        })
+    );
+
+    client.request_soundboard_sounds([guild]).await.unwrap();
+    let command = timeout(LIMIT, running.connection.expect_op(31))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(command.contains(r#""guild_ids":["41"]"#), "{command}");
+    running.stop_within(LIMIT).await;
+}
