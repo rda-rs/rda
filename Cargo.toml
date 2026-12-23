@@ -5,7 +5,7 @@ default-members = ["crates/*", "codegen", "xtask"]
 exclude = ["fuzz", "target"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -20,21 +20,21 @@ readme = "README.md"
 # `rda-test` is deliberately not listed here for that reason (it depends on
 # `rda` itself). `cargo xtask publish-check` verifies these rules.
 [workspace.dependencies]
-rda = { path = "crates/rda", version = "=0.1.0", default-features = false }
-rda-base = { path = "crates/rda-base", version = "=0.1.0" }
-rda-cache = { path = "crates/rda-cache", version = "=0.1.0" }
-rda-gateway = { path = "crates/rda-gateway", version = "=0.1.0", default-features = false }
-rda-http = { path = "crates/rda-http", version = "=0.1.0", default-features = false }
-rda-lavalink = { path = "crates/rda-lavalink", version = "=0.1.0", default-features = false }
-rda-macros = { path = "crates/rda-macros", version = "=0.1.0" }
-rda-model = { path = "crates/rda-model", version = "=0.1.0" }
-rda-kafka = { path = "crates/rda-kafka", version = "=0.1.0", default-features = false }
-rda-nats = { path = "crates/rda-nats", version = "=0.1.0", default-features = false }
-rda-postgres = { path = "crates/rda-postgres", version = "=0.1.0", default-features = false }
-rda-redis = { path = "crates/rda-redis", version = "=0.1.0", default-features = false }
-rda-rt = { path = "crates/rda-rt", version = "=0.1.0" }
-rda-store = { path = "crates/rda-store", version = "=0.1.0" }
-rda-voice = { path = "crates/rda-voice", version = "=0.1.0", default-features = false }
+rda = { path = "crates/rda", version = "=0.1.1", default-features = false }
+rda-base = { path = "crates/rda-base", version = "=0.1.1" }
+rda-cache = { path = "crates/rda-cache", version = "=0.1.1" }
+rda-gateway = { path = "crates/rda-gateway", version = "=0.1.1", default-features = false }
+rda-http = { path = "crates/rda-http", version = "=0.1.1", default-features = false }
+rda-lavalink = { path = "crates/rda-lavalink", version = "=0.1.1", default-features = false }
+rda-macros = { path = "crates/rda-macros", version = "=0.1.1" }
+rda-model = { path = "crates/rda-model", version = "=0.1.1" }
+rda-kafka = { path = "crates/rda-kafka", version = "=0.1.1", default-features = false }
+rda-nats = { path = "crates/rda-nats", version = "=0.1.1", default-features = false }
+rda-postgres = { path = "crates/rda-postgres", version = "=0.1.1", default-features = false }
+rda-redis = { path = "crates/rda-redis", version = "=0.1.1", default-features = false }
+rda-rt = { path = "crates/rda-rt", version = "=0.1.1" }
+rda-store = { path = "crates/rda-store", version = "=0.1.1" }
+rda-voice = { path = "crates/rda-voice", version = "=0.1.1", default-features = false }
 
 # External dependencies, shared versions for the whole workspace.
 # `From` conversions between `rda::Error` and `anyhow::Error` (the `anyhow`

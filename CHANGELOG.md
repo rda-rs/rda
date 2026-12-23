@@ -8,6 +8,8 @@ All crates in the workspace share one version and one changelog.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-23
+
 The highlights:
 
 - **Voice without a Lavalink server** plays MP3, AAC, FLAC, Ogg and WAV
@@ -503,5 +505,6 @@ list of changes against an earlier version. Code written against the
 [Migrating to 1.0](https://rda.rs/guide/migrating-to-1.0.html); the
 commit history has the details.
 
-[Unreleased]: https://github.com/rda-rs/rda/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/rda-rs/rda/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/rda-rs/rda/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/rda-rs/rda/releases/tag/v0.1.0
