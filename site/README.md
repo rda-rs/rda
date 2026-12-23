@@ -26,7 +26,7 @@ chapters or error codes by hand.
 | `/dev/api/` | the API reference of `main` (rustdoc) |
 | `/api` | docs.rs after the first release, `/dev/api/` before |
 | `/changelog` | `CHANGELOG.md` of the latest release |
-| `/versions.json` | the release lines, read by the version menu and banners |
+| `/versions.json` | the release lines with the newest release of each, read by the version menu and banners |
 
 The links in error messages (`Error::docs_url()`) point at
 `/v/X.Y/e/<code>` of the release that produced them. The line of

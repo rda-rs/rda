@@ -68,10 +68,16 @@
   }).then(function (versions) {
     if (!versions) return;
     var latest = versions.latest;
+    // The menu has one entry for each release line and shows its newest
+    // release, such as 0.1.2 for the line 0.1.
+    function versionOf(name) {
+      var entry = versions.lines.filter(function (l) { return l.line === name; })[0];
+      return entry && entry.version || name;
+    }
 
     if (dev && latest) {
       banner(["This guide describes main, the development version. ",
-               link("Read it for " + latest + ", the latest release.", "latest")]);
+               link("Read it for " + versionOf(latest) + ", the latest release.", "latest")]);
     } else if (dev || (!line && !latest)) {
       banner(["rda is not released yet: this guide describes main and may still change."]);
     } else if (line) {
@@ -80,7 +86,7 @@
         banner(["rda " + line + " is not released yet: this guide describes main."]);
       } else if (latest && line !== latest) {
         banner(["This guide is for rda " + line + ". ",
-                link("The latest release is " + latest + ".", "latest")]);
+                link("The latest release is " + versionOf(latest) + ".", "latest")]);
       }
     }
 
@@ -96,10 +102,10 @@
       o.selected = selected;
       select.appendChild(o);
     }
-    if (latest) option("latest", latest + " (latest)", !line && !dev);
+    if (latest) option("latest", versionOf(latest) + " (latest)", !line && !dev);
     versions.lines.forEach(function (l) {
       if (l.line === latest) return;
-      option(l.line, l.released ? l.line : l.line + " (unreleased)", line === l.line);
+      option(l.line, l.released ? versionOf(l.line) : l.line + " (unreleased)", line === l.line);
     });
     if (latest && line === latest) select.value = "latest";
     option("dev", "main (development)", dev || (!line && !latest));

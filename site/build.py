@@ -133,14 +133,23 @@ def workspace_line():
 class Line:
     """A release line and where its documentation comes from."""
 
-    def __init__(self, line, ref, released):
+    def __init__(self, line, ref, patch=None):
         self.line = line          # (major, minor)
         self.ref = ref            # a git ref, or None for the working tree
-        self.released = released  # a vX.Y.* tag exists
+        self.patch = patch        # of the newest vX.Y.* tag, or None without one
 
     @property
     def name(self):
         return f"{self.line[0]}.{self.line[1]}"
+
+    @property
+    def released(self):
+        return self.patch is not None
+
+    @property
+    def version(self):
+        """The newest release of the line, such as 0.1.2, or None before the first."""
+        return f"{self.name}.{self.patch}" if self.released else None
 
     @property
     def link_ref(self):
@@ -162,16 +171,16 @@ def plan(worktree_only):
                 if (major, minor) not in newest or patch > newest[(major, minor)][0]:
                     newest[(major, minor)] = (patch, tag)
     lines = {}
-    for line, (_, tag) in newest.items():
+    for line, (patch, tag) in newest.items():
         ref = tag
         for branch in (f"refs/remotes/origin/release/{line[0]}.{line[1]}",
                        f"refs/heads/release/{line[0]}.{line[1]}"):
             if ref_exists(branch):
                 ref = branch
                 break
-        lines[line] = Line(line, ref, released=True)
+        lines[line] = Line(line, ref, patch)
     if main_line not in lines:
-        lines[main_line] = Line(main_line, None, released=False)
+        lines[main_line] = Line(main_line, None)
     released = [line for line in lines.values() if line.released]
     latest = max(released, key=lambda line: line.line) if released else None
     return [lines[key] for key in sorted(lines)], latest, lines[main_line]
@@ -661,7 +670,8 @@ def main():
     write(os.path.join(DIST, "versions.json"), json.dumps({
         "latest": latest.name if latest else None,
         "dev": f"{workspace_line()[0]}.{workspace_line()[1]}",
-        "lines": [{"line": line.name, "released": line.released, "source": line.link_ref}
+        "lines": [{"line": line.name, "version": line.version, "released": line.released,
+                   "source": line.link_ref}
                   for line in reversed(lines)],
     }, indent=2) + "\n")
     copy_static(latest, api_built)
