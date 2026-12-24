@@ -215,8 +215,12 @@ impl MenuItem {
     }
 
     /// Shows a Unicode emoji, such as `"👍"`, next to the label.
+    /// A custom emoji works too, written as in a message (`<:name:id>`,
+    /// `<a:name:id>`) or as an
+    /// [`AnyEmoji`](rda_model::utils::args::AnyEmoji), which reads what a user
+    /// entered.
     pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
-        self.emoji = Some(Emoji::Unicode(emoji.into()));
+        self.emoji = Some(Emoji::written(emoji.into()));
         self
     }
 

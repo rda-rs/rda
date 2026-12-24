@@ -94,6 +94,12 @@ pub struct Overrides {
     /// Optional ID fields where Discord sends `"0"` for none (`Schema.field`).
     #[serde(default)]
     pub zero_is_none: Vec<String>,
+    /// Fields that are required in Discord's schema, but that its
+    /// documentation says may be missing, with the Rust expression for what
+    /// they then hold (`Schema.field`). For a field whose published type
+    /// cannot become an `Option` without breaking code.
+    #[serde(default)]
+    pub missing_value: BTreeMap<String, String>,
     /// Credential fields whose value `Debug` must not print
     /// (`Schema.field`).
     #[serde(default)]

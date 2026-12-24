@@ -76,6 +76,30 @@ impl Timestamp {
         Self::from_unix_millis(wall.as_unix_millis())
     }
 
+    /// Converts a time of the operating system, such as when a file was
+    /// changed, or `None` outside the years 0000 to 9999. Parts of a
+    /// millisecond are dropped.
+    ///
+    /// For the time of now, ask a context or a plugin's `App` with `now()`
+    /// instead: they read the client's clock, which a test can set.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::{Duration, UNIX_EPOCH};
+    /// use rda_model::timestamp::Timestamp;
+    ///
+    /// let time = UNIX_EPOCH + Duration::from_secs(90);
+    /// assert_eq!(Timestamp::from_system_time(time).unwrap().as_unix_secs(), 90);
+    /// ```
+    pub fn from_system_time(time: std::time::SystemTime) -> Option<Self> {
+        let millis = |duration: Duration| i64::try_from(duration.as_millis()).ok();
+        Self::from_unix_millis(match time.duration_since(std::time::UNIX_EPOCH) {
+            Ok(after) => millis(after)?,
+            Err(before) => -millis(before.duration())?,
+        })
+    }
+
     /// The same instant as a [`Wall`] time.
     pub const fn to_wall(self) -> Wall {
         Wall::from_unix_millis(self.as_unix_millis())

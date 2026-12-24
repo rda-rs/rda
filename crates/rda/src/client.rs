@@ -1630,6 +1630,12 @@ impl ClientBuilder {
         self
     }
 
+    /// The time now, by the client's clock.
+    pub(crate) fn now(&self) -> rda_model::timestamp::Timestamp {
+        rda_model::timestamp::Timestamp::from_wall(self.clock.wall())
+            .expect("the clock is within the years 0000 to 9999")
+    }
+
     /// Uses `clock` for all timing (tests pass a test clock).
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.router = self.router.with_clock(Arc::clone(&clock));

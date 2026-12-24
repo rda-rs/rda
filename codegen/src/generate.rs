@@ -634,14 +634,22 @@ fn check_entries(
             ));
         }
     }
-    for entry in &overrides.zero_is_none {
+    let zero = overrides
+        .zero_is_none
+        .iter()
+        .map(|entry| ("zero_is_none", entry));
+    let missing = overrides
+        .missing_value
+        .keys()
+        .map(|entry| ("missing_value", entry));
+    for (list, entry) in zero.chain(missing) {
         let found = entry.split_once('.').is_some_and(|(schema, field)| {
             matches!(spec.schemas.get(schema), Some(Schema::Object { properties, .. })
                 if properties.iter().any(|(name, _)| name == field))
         });
         if !found {
             return Err(format!(
-                "[zero_is_none] `{entry}` is not a field of a generated schema"
+                "[{list}] `{entry}` is not a field of a generated schema"
             ));
         }
     }
@@ -807,6 +815,10 @@ fn struct_def(
                     .get(&format!("{spec_name}.{json}"))
                     .cloned(),
                 zero_is_none,
+                missing_value: overrides
+                    .missing_value
+                    .get(&format!("{spec_name}.{json}"))
+                    .cloned(),
                 secret: overrides.secret.contains(&format!("{spec_name}.{json}")),
             })
         })

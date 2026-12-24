@@ -264,7 +264,7 @@ async fn a_bulk_ban_needs_manage_guild_too() {
         .unwrap_err();
     assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
     assert!(
-        error.user_message().unwrap().contains("Manage Guild"),
+        error.user_message().unwrap().contains("Manage Server"),
         "{:?}",
         error.user_message()
     );
@@ -360,7 +360,7 @@ async fn a_prune_needs_manage_guild_and_kick_members_or_administrator() {
     assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
     let missing = error.user_message().unwrap();
     assert!(
-        missing.contains("Manage Guild") && missing.contains("Kick Members"),
+        missing.contains("Manage Server") && missing.contains("Kick Members"),
         "{missing}"
     );
 
@@ -497,7 +497,7 @@ async fn auto_moderation_needs_manage_guild_and_moderate_members_for_timeouts() 
         .unwrap_err();
     let missing = error.user_message().unwrap();
     assert!(
-        missing.contains("Manage Guild") && missing.contains("Timeout Members"),
+        missing.contains("Manage Server") && missing.contains("Timeout Members"),
         "{missing}"
     );
     for error in [
@@ -512,7 +512,7 @@ async fn auto_moderation_needs_manage_guild_and_moderate_members_for_timeouts() 
     ] {
         assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
         assert!(
-            error.user_message().unwrap().contains("Manage Guild"),
+            error.user_message().unwrap().contains("Manage Server"),
             "{:?}",
             error.user_message()
         );
@@ -563,10 +563,7 @@ async fn soundboard_sounds_need_create_expressions_and_use_soundboard() {
         .await
         .unwrap_err();
     assert!(
-        error
-            .user_message()
-            .unwrap()
-            .contains("Create Guild Expressions"),
+        error.user_message().unwrap().contains("Create Expressions"),
         "{:?}",
         error.user_message()
     );
@@ -596,7 +593,7 @@ async fn onboarding_and_the_welcome_screen_need_manage_guild() {
         .unwrap_err();
     let missing = error.user_message().unwrap();
     assert!(
-        missing.contains("Manage Guild") && missing.contains("Manage Roles"),
+        missing.contains("Manage Server") && missing.contains("Manage Roles"),
         "{missing}"
     );
     let error = guild
@@ -605,7 +602,7 @@ async fn onboarding_and_the_welcome_screen_need_manage_guild() {
         .await
         .unwrap_err();
     assert!(
-        error.user_message().unwrap().contains("Manage Guild"),
+        error.user_message().unwrap().contains("Manage Server"),
         "{:?}",
         error.user_message()
     );
@@ -684,10 +681,7 @@ async fn editing_events_and_sounds_needs_manage_or_create_for_own_ones() {
         .await
         .unwrap_err();
     assert!(
-        error
-            .user_message()
-            .unwrap()
-            .contains("Manage Guild Expressions"),
+        error.user_message().unwrap().contains("Manage Expressions"),
         "{:?}",
         error.user_message()
     );

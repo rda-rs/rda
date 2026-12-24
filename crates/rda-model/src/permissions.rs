@@ -293,6 +293,7 @@ impl Permissions {
     /// let missing = Permissions::MANAGE_ROLES | Permissions::PIN_MESSAGES;
     /// assert_eq!(missing.names().to_string(), "Manage Roles, Pin Messages");
     /// assert_eq!(Permissions::MODERATE_MEMBERS.names().to_string(), "Timeout Members");
+    /// assert_eq!(Permissions::MANAGE_GUILD.names().to_string(), "Manage Server");
     /// ```
     pub const fn names(self) -> PermissionNames {
         PermissionNames(self)

@@ -68,7 +68,7 @@ pub use error::{ArgError, ArgErrorKind};
 pub use invite::InviteCode;
 pub use link::MessageLink;
 pub use trigger::{Trigger, find_trigger, strip_mention, strip_prefix};
-pub use value::{CustomEmoji, FromArg};
+pub use value::{AnyEmoji, CustomEmoji, FromArg};
 
 /// The longest input [`Args::new`] accepts, in bytes.
 ///

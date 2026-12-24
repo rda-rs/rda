@@ -71,6 +71,9 @@ pub struct FieldDef {
     pub description: Option<String>,
     /// Whether `"0"` reads as `None` (optional IDs only).
     pub zero_is_none: bool,
+    /// What a required field holds when Discord leaves it out, if that is
+    /// not an error: a Rust expression.
+    pub missing_value: Option<String>,
     /// Whether the value is a credential that `Debug` must not print.
     pub secret: bool,
 }
@@ -409,6 +412,12 @@ pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, 
         if field.optional {
             arms.push(quote! { #index => #local = #read, });
             inits.push(quote! { #rust: #local, });
+        } else if let Some(value) = &field.missing_value {
+            let value: TokenStream = value
+                .parse()
+                .map_err(|error| format!("[missing_value] {spec_name}.{json}: {error}"))?;
+            arms.push(quote! { #index => #local = Some(#read), });
+            inits.push(quote! { #rust: #local.unwrap_or(#value), });
         } else if def.tolerant && field.ty.has_default() {
             // A frequently received type: a missing field must not drop the
             // whole object, but it is counted.

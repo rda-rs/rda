@@ -2211,9 +2211,11 @@ pub struct UserPii {
     pub global_name: Option<crate::str::Str>,
     /// The ID of the user.
     pub id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The language the user chose for their Discord client.
+    /// The language the user chose for their Discord client; an unknown locale
+    /// without a name when Discord does not say.
     pub locale: crate::user::Locale,
-    /// Whether the user has two-factor authentication turned on.
+    /// Whether the user has two-factor authentication turned on; also `false`
+    /// when Discord does not say.
     pub mfa_enabled: bool,
     /// The kind of Nitro subscription the user has; `None` when Discord leaves
     /// it out.
@@ -2434,14 +2436,8 @@ impl UserPii {
                         global_name: field_9,
                         id: field_10
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                        locale: field_11
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "locale",
-                            ))?,
-                        mfa_enabled: field_12
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "mfa_enabled",
-                            ))?,
+                        locale: field_11.unwrap_or(crate::user::Locale::from_value("")),
+                        mfa_enabled: field_12.unwrap_or(false),
                         premium_type: field_13,
                         primary_guild: field_14,
                         public_flags: field_15,

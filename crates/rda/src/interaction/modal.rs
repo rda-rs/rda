@@ -56,7 +56,7 @@ use rda_model::color::Color;
 use rda_model::id::{AttachmentId, ChannelId, RoleId, UserId};
 use rda_model::interaction::{ModalComponent, ModalSubmitData, Parsed};
 use rda_model::message::Attachment;
-use rda_model::utils::args::FromArg;
+use rda_model::utils::args::{AnyEmoji, FromArg};
 
 use super::IncomingInteraction;
 use super::component::ComponentId;
@@ -96,6 +96,7 @@ pub trait Modal: Sized {
 /// | `bool` | a checkbox |
 /// | integers and `f64` | a text box for a number |
 /// | `Duration` | a text box for a time such as `1h30m` |
+/// | [`AnyEmoji`] | a text box for an emoji |
 /// | `UserId`, `RoleId`, `ChannelId` | a menu to pick one |
 /// | `Vec<UserId>`, `Vec<RoleId>`, `Vec<ChannelId>` | a menu to pick up to 25, or none |
 /// | [`Attachment`] | an upload of one file |
@@ -301,6 +302,36 @@ impl ModalField for Duration {
             Error::user_text_with(
                 texts::INVALID_DURATION,
                 &format!("`{label}` is not a duration such as `10m`, `2h` or `1h30m`."),
+                vec![("option", Value::Text(label.to_owned()))],
+            )
+        })
+    }
+}
+
+/// A text box for an emoji: a Unicode emoji, or a custom one as `<:name:id>`.
+/// The user error for anything else names the field.
+impl ModalField for AnyEmoji {
+    fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+        let input = TextInput::short(custom_id.to_owned()).max_length(100);
+        match current {
+            Some(emoji) => input.value(emoji.to_string()).into(),
+            None => input.into(),
+        }
+    }
+
+    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+        Self::read_labelled(submission, custom_id, custom_id)
+    }
+
+    fn read_labelled(
+        submission: &ModalSubmitData,
+        custom_id: &str,
+        label: &str,
+    ) -> Result<Option<Self>> {
+        parsed(submission, custom_id, |_| {
+            Error::user_text_with(
+                texts::INVALID_EMOJI,
+                &format!("`{label}` is not an emoji."),
                 vec![("option", Value::Text(label.to_owned()))],
             )
         })

@@ -65,98 +65,105 @@ impl From<GuildWithCounts> for Guild {
     }
 }
 
-impl Guild {
-    /// The URL of the guild's icon, or `None` if it has none. Animated icons
-    /// are requested animated unless [`force_static`](CdnUrl::force_static) is
-    /// called.
-    pub fn icon_url(&self) -> Option<CdnUrl> {
-        let hash = self.icon.as_ref()?;
-        Some(CdnUrl::guild_icon(self.id, hash))
-    }
+/// The methods of a whole guild, for each type that Discord sends one as.
+macro_rules! guild_methods {
+    ($($guild:ident),*) => {$(
+        impl $guild {
+            /// The URL of the guild's icon, or `None` if it has none. Animated icons
+            /// are requested animated unless [`force_static`](CdnUrl::force_static) is
+            /// called.
+            pub fn icon_url(&self) -> Option<CdnUrl> {
+                let hash = self.icon.as_ref()?;
+                Some(CdnUrl::guild_icon(self.id, hash))
+            }
 
-    /// The URL of the guild's invite splash image, or `None` if it has none.
-    pub fn splash_url(&self) -> Option<CdnUrl> {
-        let hash = self.splash.as_ref()?;
-        Some(CdnUrl::guild_splash(self.id, hash))
-    }
+            /// The URL of the guild's invite splash image, or `None` if it has none.
+            pub fn splash_url(&self) -> Option<CdnUrl> {
+                let hash = self.splash.as_ref()?;
+                Some(CdnUrl::guild_splash(self.id, hash))
+            }
 
-    /// The URL of the guild's discovery splash image, or `None` if it has
-    /// none.
-    pub fn discovery_splash_url(&self) -> Option<CdnUrl> {
-        let hash = self.discovery_splash.as_ref()?;
-        Some(CdnUrl::guild_discovery_splash(self.id, hash))
-    }
+            /// The URL of the guild's discovery splash image, or `None` if it has
+            /// none.
+            pub fn discovery_splash_url(&self) -> Option<CdnUrl> {
+                let hash = self.discovery_splash.as_ref()?;
+                Some(CdnUrl::guild_discovery_splash(self.id, hash))
+            }
 
-    /// The URL of the guild's banner, or `None` if it has none.
-    pub fn banner_url(&self) -> Option<CdnUrl> {
-        let hash = self.banner.as_ref()?;
-        Some(CdnUrl::guild_banner(self.id, hash))
-    }
+            /// The URL of the guild's banner, or `None` if it has none.
+            pub fn banner_url(&self) -> Option<CdnUrl> {
+                let hash = self.banner.as_ref()?;
+                Some(CdnUrl::guild_banner(self.id, hash))
+            }
 
-    /// The highest bitrate a voice channel of the guild can have, in bits per
-    /// second, from its boost level and its features. A stage channel has at
-    /// most 64 000. The other limits are on
-    /// [`premium_tier`](Self::premium_tier), such as
-    /// [`max_emojis`](crate::user::PremiumGuildTier::max_emojis).
-    // discord: developers/resources/channel.mdx, "Modify Channel" (bitrate:
-    // VIP_REGIONS allows 384000).
-    pub fn max_bitrate(&self) -> usize {
-        if self.features.contains(&GuildFeature::VipRegions) {
-            return crate::user::PremiumGuildTier::Tier3.max_bitrate();
+            /// The highest bitrate a voice channel of the guild can have, in bits per
+            /// second, from its boost level and its features. A stage channel has at
+            /// most 64 000. The other limits are on
+            /// [`premium_tier`](Self::premium_tier), such as
+            /// [`max_emojis`](crate::user::PremiumGuildTier::max_emojis).
+            // discord: developers/resources/channel.mdx, "Modify Channel" (bitrate:
+            // VIP_REGIONS allows 384000).
+            pub fn max_bitrate(&self) -> usize {
+                if self.features.contains(&GuildFeature::VipRegions) {
+                    return crate::user::PremiumGuildTier::Tier3.max_bitrate();
+                }
+                self.premium_tier.max_bitrate()
+            }
+
+            /// Whether nobody can join with an invite at `now`: invites are paused
+            /// for a time ([`incidents_data`](Self::incidents_data)), or turned off
+            /// until somebody turns them on again
+            /// ([`GuildFeature::InvitesDisabled`]).
+            ///
+            /// # Examples
+            ///
+            /// ```
+            /// use rda_base::time::Wall;
+            #[doc = concat!("use rda_model::guild::", stringify!($guild), ";")]
+            ///
+            #[doc = concat!("fn status(guild: &", stringify!($guild), ", now: Wall) -> &'static str {")]
+                        ///     match (guild.invites_paused(now), guild.raid_detected_at()) {
+            ///         (true, _) => "Nobody can join right now.",
+            ///         (false, Some(_)) => "Discord saw a raid, but invites still work.",
+            ///         (false, None) => "All quiet.",
+            ///     }
+            /// }
+            /// # let _ = status;
+            /// ```
+            // discord: developers/resources/guild.mdx, "Guild Features"
+            // (INVITES_DISABLED) and "Incidents Data Object".
+            pub fn invites_paused(&self, now: impl Into<Wall>) -> bool {
+                self.features.contains(&GuildFeature::InvitesDisabled)
+                    || self
+                        .incidents_data
+                        .as_ref()
+                        .is_some_and(|incidents| incidents.invites_paused(now))
+            }
+
+            /// Whether direct messages between the guild's members are paused at
+            /// `now`.
+            pub fn dms_paused(&self, now: impl Into<Wall>) -> bool {
+                self.incidents_data
+                    .as_ref()
+                    .is_some_and(|incidents| incidents.dms_paused(now))
+            }
+
+            /// When Discord detected a raid on the guild; `None` when it reports
+            /// none.
+            pub fn raid_detected_at(&self) -> Option<Timestamp> {
+                self.incidents_data.as_ref()?.raid_detected_at
+            }
+
+            /// When Discord detected spam in direct messages between the guild's
+            /// members; `None` when it reports none.
+            pub fn dm_spam_detected_at(&self) -> Option<Timestamp> {
+                self.incidents_data.as_ref()?.dm_spam_detected_at
+            }
         }
-        self.premium_tier.max_bitrate()
-    }
-
-    /// Whether nobody can join with an invite at `now`: invites are paused
-    /// for a time ([`incidents_data`](Self::incidents_data)), or turned off
-    /// until somebody turns them on again
-    /// ([`GuildFeature::InvitesDisabled`]).
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use rda_base::time::Wall;
-    /// use rda_model::guild::Guild;
-    ///
-    /// fn status(guild: &Guild, now: Wall) -> &'static str {
-    ///     match (guild.invites_paused(now), guild.raid_detected_at()) {
-    ///         (true, _) => "Nobody can join right now.",
-    ///         (false, Some(_)) => "Discord saw a raid, but invites still work.",
-    ///         (false, None) => "All quiet.",
-    ///     }
-    /// }
-    /// # let _ = status;
-    /// ```
-    // discord: developers/resources/guild.mdx, "Guild Features"
-    // (INVITES_DISABLED) and "Incidents Data Object".
-    pub fn invites_paused(&self, now: impl Into<Wall>) -> bool {
-        self.features.contains(&GuildFeature::InvitesDisabled)
-            || self
-                .incidents_data
-                .as_ref()
-                .is_some_and(|incidents| incidents.invites_paused(now))
-    }
-
-    /// Whether direct messages between the guild's members are paused at
-    /// `now`.
-    pub fn dms_paused(&self, now: impl Into<Wall>) -> bool {
-        self.incidents_data
-            .as_ref()
-            .is_some_and(|incidents| incidents.dms_paused(now))
-    }
-
-    /// When Discord detected a raid on the guild; `None` when it reports
-    /// none.
-    pub fn raid_detected_at(&self) -> Option<Timestamp> {
-        self.incidents_data.as_ref()?.raid_detected_at
-    }
-
-    /// When Discord detected spam in direct messages between the guild's
-    /// members; `None` when it reports none.
-    pub fn dm_spam_detected_at(&self) -> Option<Timestamp> {
-        self.incidents_data.as_ref()?.dm_spam_detected_at
-    }
+    )*};
 }
+
+guild_methods!(Guild, GuildWithCounts);
 
 impl GuildIncidentsData {
     /// Whether invites are paused at `now`. Discord leaves the time of a

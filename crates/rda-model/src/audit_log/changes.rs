@@ -1,10 +1,12 @@
 //! Reading the changes of an audit log entry as types.
 
+use std::collections::BTreeMap;
+
 use serde_core::de::DeserializeOwned;
 
 use super::{AuditLogEntry, AuditLogObjectChange};
 use crate::gateway::GuildAuditLogEntryCreate;
-use crate::id::RoleId;
+use crate::id::{ChannelId, MessageId, RoleId};
 use crate::raw::RawValue;
 use crate::str::Str;
 
@@ -39,6 +41,55 @@ impl AuditLogObjectChange {
     pub fn new_as<T: DeserializeOwned>(&self) -> Option<T> {
         self.new_value.as_ref()?.to_typed().ok()
     }
+
+    /// The value before the change as text, for a line in a log: a text as it
+    /// is, a number or `true` and `false` written out. `None` when there was
+    /// no value, and for a list or an object, whose
+    /// [`old_value`](Self::old_value) says more.
+    pub fn old_text(&self) -> Option<Str> {
+        text(self.old_value.as_ref()?)
+    }
+
+    /// The value after the change as text, like [`old_text`](Self::old_text).
+    pub fn new_text(&self) -> Option<Str> {
+        text(self.new_value.as_ref()?)
+    }
+}
+
+/// A value that is one piece of text, a number or a `bool`, as text.
+fn text(value: &RawValue) -> Option<Str> {
+    if let Some(text) = value.as_str() {
+        return Some(text.into());
+    }
+    if let Ok(flag) = value.to_typed::<bool>() {
+        return Some(if flag { "true" } else { "false" }.into());
+    }
+    if let Some(number) = value.as_i64() {
+        return Some(number.to_string().into());
+    }
+    value
+        .to_typed::<f64>()
+        .ok()
+        .map(|number| number.to_string().into())
+}
+
+/// The option `key` as a `T`; `None` when the entry has none.
+fn option<T: std::str::FromStr>(options: Option<&BTreeMap<Str, Str>>, key: &str) -> Option<T> {
+    options?.get(key)?.parse().ok()
+}
+
+/// The name of what the entry is about, from its changes.
+fn target_name(
+    changes: Option<&[AuditLogObjectChange]>,
+    options: Option<&BTreeMap<Str, Str>>,
+) -> Option<Str> {
+    let named = |key| {
+        let change = change(changes, key)?;
+        change.new_text().or_else(|| change.old_text())
+    };
+    named("name")
+        .or_else(|| named("code"))
+        .or_else(|| options?.get("role_name").cloned())
 }
 
 fn change<'a>(
@@ -87,6 +138,52 @@ macro_rules! readers {
             /// ```
             pub fn change(&self, key: &str) -> Option<&AuditLogObjectChange> {
                 change(self.changes.as_deref(), key)
+            }
+
+            /// The channel it happened in or, for a moved member, where they
+            /// were moved to: for messages that were deleted, pinned and
+            /// unpinned, voice moves, stages, voice channel statuses and
+            /// what Discord's AutoMod did. `None` for other entries.
+            // discord: developers/resources/audit-log.mdx, "Optional Audit
+            // Entry Info" (this and the options below).
+            pub fn channel_id(&self) -> Option<ChannelId> {
+                option(self.options.as_ref(), "channel_id")
+            }
+
+            /// The message that was pinned or unpinned; `None` for other
+            /// entries.
+            pub fn message_id(&self) -> Option<MessageId> {
+                option(self.options.as_ref(), "message_id")
+            }
+
+            /// How many messages were deleted, or members moved or
+            /// disconnected. Discord counts up the last entry instead of
+            /// writing a new one when a moderator does the same again soon,
+            /// so compare it with the count seen before. `None` for other
+            /// entries.
+            pub fn count(&self) -> Option<u64> {
+                option(self.options.as_ref(), "count")
+            }
+
+            /// How many members a prune removed; `None` for other entries.
+            pub fn members_removed(&self) -> Option<u64> {
+                option(self.options.as_ref(), "members_removed")
+            }
+
+            /// The name of the AutoMod rule that acted; `None` for other
+            /// entries.
+            pub fn rule_name(&self) -> Option<&str> {
+                let options = self.options.as_ref()?;
+                Some(options.get("auto_moderation_rule_name")?)
+            }
+
+            /// The name of what was created, changed or deleted, as far as
+            /// the entry tells: its new name, else the old one, an invite's
+            /// code, or the role of a permission overwrite. An entry names
+            /// only what changed, so a channel that got a new topic has no
+            /// name here; look it up by [`target_id`](Self::target_id).
+            pub fn target_name(&self) -> Option<Str> {
+                target_name(self.changes.as_deref(), self.options.as_ref())
             }
 
             /// The roles the member was given, for an entry of the type
@@ -143,5 +240,43 @@ mod tests {
             [(70, "Crab".to_owned()), (71, "Cook".to_owned())]
         );
         assert_eq!(names(entry.roles_removed()), [(72, "New".to_owned())]);
+    }
+
+    #[test]
+    fn options_and_names_are_read() {
+        let entry = |json: &str| -> AuditLogEntry { serde_json::from_str(json).unwrap() };
+        let deleted = entry(
+            r#"{"id": "1", "action_type": 72, "target_id": "5", "user_id": "6",
+            "options": {"channel_id": "7", "count": "3"}}"#,
+        );
+        assert_eq!(deleted.channel_id().map(|id| id.get()), Some(7));
+        assert_eq!(deleted.count(), Some(3));
+        assert_eq!(
+            (deleted.message_id(), deleted.members_removed()),
+            (None, None)
+        );
+        assert_eq!((deleted.rule_name(), deleted.target_name()), (None, None));
+
+        let changed = entry(
+            r#"{"id": "1", "action_type": 11, "target_id": "5", "user_id": "6", "changes": [
+            {"key": "name", "old_value": "general"},
+            {"key": "nsfw", "old_value": false, "new_value": true},
+            {"key": "bitrate", "new_value": 64000},
+            {"key": "tags", "new_value": []}]}"#,
+        );
+        assert_eq!(changed.target_name().as_deref(), Some("general"));
+        let texts = |key: &str| {
+            let change = changed.change(key).unwrap();
+            [change.old_text(), change.new_text()].map(|text| text.map(String::from))
+        };
+        assert_eq!(texts("nsfw"), [Some("false".into()), Some("true".into())]);
+        assert_eq!(texts("bitrate"), [None, Some("64000".into())]);
+        assert_eq!(texts("tags"), [None, None]);
+
+        let overwrite = entry(
+            r#"{"id": "1", "action_type": 13, "target_id": "5", "user_id": "6",
+            "options": {"id": "8", "type": "0", "role_name": "Mod"}}"#,
+        );
+        assert_eq!(overwrite.target_name().as_deref(), Some("Mod"));
     }
 }

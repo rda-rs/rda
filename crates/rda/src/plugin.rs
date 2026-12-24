@@ -309,6 +309,17 @@ impl App<'_> {
         self.builder.plugins[self.index].name
     }
 
+    /// The time now, by the client's clock, for example to remember since
+    /// when the bot runs. A clock set with
+    /// [`ClientBuilder::clock`] before the plugin was added counts.
+    ///
+    /// # Panics
+    ///
+    /// When the clock is outside the years 0000 to 9999.
+    pub fn now(&self) -> rda_model::timestamp::Timestamp {
+        self.builder.now()
+    }
+
     /// Registers `commands`: one `#[command]`/`#[group]` or a tuple of them.
     /// Works like [`ClientBuilder::commands`]; names must be unique across
     /// the whole bot, plugins included.

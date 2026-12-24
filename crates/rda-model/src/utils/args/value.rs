@@ -328,6 +328,149 @@ impl std::fmt::Display for CustomEmoji {
     }
 }
 
+/// Any emoji a user writes: a Unicode emoji such as `🎉`, or a custom one as
+/// `<:name:id>` or `<a:name:id>`, which is what the client sends for an emoji
+/// from its picker.
+///
+/// Use it for an option or a form field that asks for an emoji. Anything that
+/// goes with an emoji takes it: a button's `emoji(..)`, a menu option's and a
+/// reaction. [`Display`](std::fmt::Display) writes it as in a message.
+///
+/// Other text is refused, since Discord answers a whole message with an error
+/// for one button whose emoji is none. The check for Unicode emojis is a rough
+/// one (symbols, no letters): a sign that no client shows as an emoji can get
+/// through.
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::utils::args::AnyEmoji;
+///
+/// assert!(AnyEmoji::parse("🎉").is_some());
+/// assert!(AnyEmoji::parse("<a:wave:392938283556143104>").is_some());
+/// assert!(AnyEmoji::parse("party").is_none());
+/// assert!(AnyEmoji::parse("🎉🎉").is_some_and(|two| two.to_string() == "🎉🎉"));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum AnyEmoji {
+    /// A Unicode emoji.
+    Unicode(Str),
+    /// A custom emoji of a server or an application.
+    Custom(CustomEmoji),
+}
+
+impl AnyEmoji {
+    /// Reads `text`, or `None` when it is clearly no emoji.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        if let Some(custom) = CustomEmoji::parse(text) {
+            return Some(Self::Custom(custom));
+        }
+        // The longest emojis, families and flags of regions, have ten.
+        let short = (1..=16).contains(&text.chars().count());
+        let keycap = text.ends_with('\u{20e3}');
+        let symbol = |c: char| match c {
+            // Keycaps: `1`, U+FE0F, U+20E3.
+            '0'..='9' | '#' | '*' => keycap,
+            // The letters among the emojis: ©, ®, ℹ, Ⓜ, ㊗ and ㊙.
+            '\u{a9}' | '\u{ae}' | '\u{2139}' | '\u{24c2}' | '\u{3297}' | '\u{3299}' => true,
+            c if c.is_ascii() => false,
+            // The parts of flags such as Scotland's, and the emoji planes.
+            c if c >= '\u{1f000}' => true,
+            c => c >= '\u{200d}' && !c.is_alphanumeric() && !c.is_whitespace(),
+        };
+        (short && text.chars().all(symbol)).then(|| Self::Unicode(text.into()))
+    }
+
+    /// The custom emoji, or `None` for a Unicode one.
+    pub fn as_custom(&self) -> Option<&CustomEmoji> {
+        match self {
+            Self::Custom(emoji) => Some(emoji),
+            Self::Unicode(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Display for AnyEmoji {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unicode(emoji) => f.write_str(emoji),
+            Self::Custom(emoji) => emoji.fmt(f),
+        }
+    }
+}
+
+/// Reads an emoji; see [`AnyEmoji`].
+impl FromArg for AnyEmoji {
+    const EXPECTED: &'static str = "an emoji";
+
+    fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
+        Self::parse(text).ok_or(ArgErrorKind::Invalid {
+            expected: Self::EXPECTED,
+        })
+    }
+}
+
+/// The emoji as it is written in a message, for everything that takes an
+/// emoji as text.
+impl From<AnyEmoji> for Str {
+    fn from(emoji: AnyEmoji) -> Self {
+        match emoji {
+            AnyEmoji::Unicode(emoji) => emoji,
+            AnyEmoji::Custom(emoji) => emoji.to_string().into(),
+        }
+    }
+}
+
+/// The emoji as it is written in a message; see [`AnyEmoji`].
+impl From<&AnyEmoji> for Str {
+    fn from(emoji: &AnyEmoji) -> Self {
+        emoji.clone().into()
+    }
+}
+
+impl From<AnyEmoji> for crate::message::ReactionEmoji {
+    fn from(emoji: AnyEmoji) -> Self {
+        match emoji {
+            AnyEmoji::Unicode(emoji) => Self::Unicode(emoji),
+            AnyEmoji::Custom(emoji) => Self::custom(emoji.id, emoji.name),
+        }
+    }
+}
+
+impl From<&AnyEmoji> for crate::message::ReactionEmoji {
+    fn from(emoji: &AnyEmoji) -> Self {
+        emoji.clone().into()
+    }
+}
+
+impl From<&crate::guild::Emoji> for AnyEmoji {
+    /// The guild's custom emoji.
+    fn from(emoji: &crate::guild::Emoji) -> Self {
+        Self::Custom(CustomEmoji {
+            id: emoji.id,
+            name: emoji.name.clone(),
+            animated: emoji.animated,
+        })
+    }
+}
+
+impl From<&crate::message::MessageReactionEmoji> for AnyEmoji {
+    /// The emoji of a reaction. Discord may leave out the name of a custom
+    /// emoji, which then reads as `_`; nothing depends on it.
+    fn from(emoji: &crate::message::MessageReactionEmoji) -> Self {
+        match emoji.id {
+            Some(id) => Self::Custom(CustomEmoji {
+                id,
+                name: emoji.name.clone().unwrap_or_else(|| "_".into()),
+                animated: emoji.animated.unwrap_or_default(),
+            }),
+            None => Self::Unicode(emoji.name.clone().unwrap_or_default()),
+        }
+    }
+}
+
 impl FromArg for CustomEmoji {
     const EXPECTED: &'static str = "a custom emoji";
 

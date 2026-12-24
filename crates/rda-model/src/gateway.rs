@@ -77,6 +77,157 @@ pub(crate) fn raw_id<M>(raw: &RawValue, key: &str) -> Option<Id<M>> {
 /// The list fields of `GUILD_CREATE` whose objects Discord sends without
 /// `guild_id`; RDA fills it from the guild's `id`.
 // discord: gateway-events.mdx (Guild Create: these lack guild_id).
+/// The author of a message as a member of the server, from
+/// [`MessageCreate::author_member`].
+#[derive(Clone, Copy, Debug)]
+pub struct AuthorMember<'a> {
+    user: &'a crate::user::User,
+    member: &'a PartialMember,
+}
+
+impl<'a> AuthorMember<'a> {
+    /// The author.
+    pub fn user(&self) -> &'a crate::user::User {
+        self.user
+    }
+
+    /// The membership as the event carries it.
+    pub fn member(&self) -> &'a PartialMember {
+        self.member
+    }
+}
+
+impl crate::guild::MemberData for AuthorMember<'_> {
+    fn id(&self) -> crate::id::UserId {
+        self.user.id
+    }
+
+    fn roles(&self) -> &[crate::id::RoleId] {
+        &self.member.roles
+    }
+
+    fn nick(&self) -> Option<&str> {
+        self.member.nick.as_deref()
+    }
+
+    fn joined_at(&self) -> Option<crate::timestamp::Timestamp> {
+        self.member.joined_at
+    }
+
+    fn communication_disabled_until(&self) -> Option<crate::timestamp::Timestamp> {
+        self.member.communication_disabled_until
+    }
+
+    fn display_name(&self) -> std::borrow::Cow<'_, str> {
+        self.nick().unwrap_or(self.user.display_name()).into()
+    }
+}
+
+/// The payload of both message events, a new message and an edited one, so a
+/// function that takes a `&rda_model::gateway::MessageCreate` works for both.
+impl MessageCreate {
+    /// The author as a member of the server, for everything that takes
+    /// [`MemberData`](crate::guild::MemberData); `None` in direct messages and
+    /// for messages of webhooks.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::gateway::MessageCreate;
+    /// use rda_model::guild::MemberData;
+    /// use rda_model::id::RoleId;
+    ///
+    /// fn written_by_staff(message: &MessageCreate, staff: RoleId) -> bool {
+    ///     message.author_member().is_some_and(|author| author.has_role(staff))
+    /// }
+    /// # let _ = written_by_staff;
+    /// ```
+    pub fn author_member(&self) -> Option<AuthorMember<'_>> {
+        let member = self.member.as_ref()?;
+        Some(AuthorMember {
+            user: &self.author,
+            member,
+        })
+    }
+}
+
+impl From<MessageCreate> for crate::message::Message {
+    /// The message as REST would give it, for code that works with a
+    /// [`Message`](crate::message::Message) from anywhere. What only the event
+    /// has is left out: the server, and the members among the author and the
+    /// mentioned users.
+    fn from(message: MessageCreate) -> Self {
+        Self {
+            activity: message.activity,
+            actor: message.actor,
+            application: message.application,
+            application_id: message.application_id,
+            attachments: message.attachments,
+            author: message.author,
+            call: message.call,
+            channel_id: message.channel_id,
+            components: message.components,
+            content: message.content,
+            edited_timestamp: message.edited_timestamp,
+            embeds: message.embeds,
+            flags: message.flags,
+            id: message.id,
+            interaction: message.interaction,
+            interaction_metadata: message.interaction_metadata,
+            lobby_member: message.lobby_member,
+            mention_channels: message.mention_channels,
+            mention_everyone: message.mention_everyone,
+            mention_roles: message.mention_roles,
+            mentions: message.mentions.into_iter().map(Into::into).collect(),
+            message_reference: message.message_reference,
+            message_snapshots: message.message_snapshots,
+            nonce: message.nonce,
+            pinned: message.pinned,
+            poll: message.poll,
+            position: message.position,
+            purchase_notification: message.purchase_notification,
+            reactions: message.reactions,
+            referenced_message: message.referenced_message,
+            resolved: message.resolved,
+            role_subscription_data: message.role_subscription_data,
+            shared_client_theme: message.shared_client_theme,
+            sticker_items: message.sticker_items,
+            stickers: message.stickers,
+            thread: message.thread,
+            timestamp: message.timestamp,
+            tts: message.tts,
+            kind: message.kind,
+            webhook_id: message.webhook_id,
+            extra: message.extra,
+        }
+    }
+}
+
+impl From<UserWithMember> for crate::user::User {
+    /// The user without their membership.
+    fn from(user: UserWithMember) -> Self {
+        Self {
+            accent_color: user.accent_color,
+            avatar: user.avatar,
+            avatar_decoration_data: user.avatar_decoration_data,
+            banner: user.banner,
+            bot: user.bot,
+            collectibles: user.collectibles,
+            discriminator: user.discriminator,
+            flags: user.flags,
+            global_name: user.global_name,
+            id: user.id,
+            primary_guild: user.primary_guild,
+            public_flags: user.public_flags,
+            system: user.system,
+            username: user.username,
+            email: user.email,
+            verified: user.verified,
+            extra: user.extra,
+        }
+    }
+}
+
 const GUILD_CREATE_FILLED: &[&str] = &["channels", "threads", "voice_states", "presences"];
 
 /// The payload of `GUILD_CREATE`: a guild that became available, or one that

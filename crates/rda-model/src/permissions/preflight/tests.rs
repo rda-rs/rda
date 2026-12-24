@@ -533,7 +533,7 @@ fn creating_expressions_and_events_needs_the_split_permissions() {
                 created_by_bot: false
             }
         )),
-        "Manage Guild Expressions missing"
+        "Manage Expressions missing"
     );
     // Managing everyone's expressions does not allow creating them.
     guild.roles.insert(
@@ -546,7 +546,7 @@ fn creating_expressions_and_events_needs_the_split_permissions() {
     );
     assert_eq!(
         denied(&check(&guild, GuildAction::CreateExpression)),
-        "Create Guild Expressions missing"
+        "Create Expressions missing"
     );
     assert!(
         check(
@@ -562,7 +562,7 @@ fn creating_expressions_and_events_needs_the_split_permissions() {
             &guild,
             GuildAction::Require(Permissions::BAN_MEMBERS | Permissions::MANAGE_GUILD)
         )),
-        "Ban Members, Manage Guild missing"
+        "Ban Members, Manage Server missing"
     );
 }
 

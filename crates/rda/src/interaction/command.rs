@@ -1284,6 +1284,22 @@ impl SlashOption for rda_model::utils::args::MessageLink {
     }
 }
 
+/// Any emoji, from a STRING option: a Unicode emoji or a custom one, which the
+/// client writes as `<:name:id>`. Other text is a user error that names the
+/// option. See [`AnyEmoji`](rda_model::utils::args::AnyEmoji).
+impl SlashOption for rda_model::utils::args::AnyEmoji {
+    const KIND: OptionKind = OptionKind::String;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        let text = required(value)?
+            .as_str()
+            .ok_or_else(|| wrong("is not text"))?;
+        Self::parse(text).ok_or_else(|| {
+            OptionError::invalid_text(crate::texts::INVALID_EMOJI, "is not an emoji.")
+        })
+    }
+}
+
 impl<T: SlashOption> SlashOption for Option<T> {
     const KIND: OptionKind = T::KIND;
     const REQUIRED: bool = false;

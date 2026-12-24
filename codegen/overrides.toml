@@ -226,6 +226,15 @@ plain_request = ["count_guild_scheduled_event_users", "get_guild_widget_png"]
 # Type names the automatic cleanup gets wrong. The cleanup strips a `Response` or
 # `Enum` suffix, turns a `Types` suffix into `Type` and writes acronyms as words
 # (`GuildMFALevel` becomes `GuildMfaLevel`); plural names are fixed here.
+# Fields the spec marks required that Discord's documentation marks optional,
+# with what they hold when they are missing. New fields of this kind become an
+# `Option` (see `nullable`); these were published as plain values.
+# discord: developers/resources/user.mdx, "User Structure": `mfa_enabled?` and
+# `locale?`.
+[missing_value]
+"UserPIIResponse.locale" = 'crate::user::Locale::from_value("")'
+"UserPIIResponse.mfa_enabled" = "false"
+
 [rename]
 MenuActionItemStyleTypes = "MenuActionItemStyle"
 ThumbnailComponentSizes = "ThumbnailSize"
@@ -1957,8 +1966,12 @@ that no flags are set."""
 "{UserPIIResponse,UserResponse}.primary_guild" = """
 The server tag the user shows next to their name, from their primary
 guild; `None` when they show none."""
-"UserPIIResponse.mfa_enabled" = "Whether the user has two-factor authentication turned on."
-"UserPIIResponse.locale" = "The language the user chose for their Discord client."
+"UserPIIResponse.mfa_enabled" = """
+Whether the user has two-factor authentication turned on; also `false`
+when Discord does not say."""
+"UserPIIResponse.locale" = """
+The language the user chose for their Discord client; an unknown locale
+without a name when Discord does not say."""
 "UserPIIResponse.verified" = """
 Whether the user's email address is verified; only set with the `email`
 OAuth2 scope."""

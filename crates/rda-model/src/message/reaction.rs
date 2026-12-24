@@ -120,7 +120,9 @@ impl ReactionEmoji {
     }
 
     /// Whether `emoji` (a received reaction's) is this emoji: custom emojis
-    /// are compared by ID, Unicode emojis by their text.
+    /// are compared by ID, Unicode emojis by their text. The invisible
+    /// character `U+FE0F`, which only some clients put behind an emoji such
+    /// as `❤️`, makes no difference.
     ///
     /// # Examples
     ///
@@ -134,10 +136,20 @@ impl ReactionEmoji {
     pub fn matches(&self, emoji: &MessageReactionEmoji) -> bool {
         match (self, emoji.id) {
             (Self::Custom { id, .. }, Some(other)) => *id == other,
-            (Self::Unicode(text), None) => emoji.name.as_deref() == Some(&**text),
+            (Self::Unicode(text), None) => emoji
+                .name
+                .as_deref()
+                .is_some_and(|name| same_emoji(name, text)),
             _ => false,
         }
     }
+}
+
+/// Whether two Unicode emojis are the same but for the variation selector
+/// that asks for the colored form.
+fn same_emoji(a: &str, b: &str) -> bool {
+    let shown = |text: &str| -> Vec<char> { text.chars().filter(|c| *c != '\u{fe0f}').collect() };
+    a == b || shown(a) == shown(b)
 }
 
 /// The name and ID of a custom emoji written `name:id`, `a:name:id`,
@@ -362,6 +374,14 @@ mod tests {
         assert_eq!(ReactionEmoji::parse(":7").to_string(), "_:7");
         assert_eq!(ReactionEmoji::custom(id(7), "ok").to_string(), "ok:7");
         assert_eq!(ReactionEmoji::unicode("🎉").to_string(), "🎉");
+    }
+
+    #[test]
+    fn the_variation_selector_makes_no_difference() {
+        let plain: MessageReactionEmoji = serde_json::from_str("{\"name\": \"\u{2764}\"}").unwrap();
+        assert!(ReactionEmoji::from("\u{2764}\u{fe0f}").matches(&plain));
+        assert!(plain.is("\u{2764}\u{fe0f}"));
+        assert!(!plain.is("\u{2b50}\u{fe0f}"));
     }
 
     #[test]

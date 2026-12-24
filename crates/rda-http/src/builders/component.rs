@@ -686,6 +686,21 @@ pub(super) enum Emoji {
     },
 }
 
+impl Emoji {
+    /// The emoji written as `text`: a custom one in its message form, else a
+    /// Unicode emoji, taken as it is.
+    pub(super) fn written(text: Str) -> Self {
+        match rda_model::utils::args::CustomEmoji::parse(&text) {
+            Some(emoji) => Self::Custom {
+                id: emoji.id(),
+                name: emoji.name().into(),
+                animated: emoji.animated(),
+            },
+            None => Self::Unicode(text),
+        }
+    }
+}
+
 impl Button {
     fn with_id(style: ButtonStyleType, label: impl Into<Str>, custom_id: impl Into<Str>) -> Self {
         Self {
@@ -752,8 +767,12 @@ impl Button {
     }
 
     /// Shows a Unicode emoji, such as `"👍"`, before the label.
+    /// A custom emoji works too, written as in a message (`<:name:id>`,
+    /// `<a:name:id>`) or as an
+    /// [`AnyEmoji`](rda_model::utils::args::AnyEmoji), which reads what a user
+    /// entered.
     pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
-        self.emoji = Some(Emoji::Unicode(emoji.into()));
+        self.emoji = Some(Emoji::written(emoji.into()));
         self
     }
 
@@ -871,8 +890,12 @@ impl SelectOption {
     }
 
     /// Shows a Unicode emoji, such as `"🍕"`, before the label.
+    /// A custom emoji works too, written as in a message (`<:name:id>`,
+    /// `<a:name:id>`) or as an
+    /// [`AnyEmoji`](rda_model::utils::args::AnyEmoji), which reads what a user
+    /// entered.
     pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
-        self.emoji = Some(Emoji::Unicode(emoji.into()));
+        self.emoji = Some(Emoji::written(emoji.into()));
         self
     }
 

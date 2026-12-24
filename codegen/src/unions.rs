@@ -876,6 +876,7 @@ mod tests {
             optional: false,
             description: None,
             zero_is_none: false,
+            missing_value: None,
             secret: false,
         }
     }

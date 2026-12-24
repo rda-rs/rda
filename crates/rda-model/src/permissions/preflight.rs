@@ -774,15 +774,29 @@ pub(super) fn write_names(f: &mut fmt::Formatter<'_>, permissions: Permissions) 
 /// The client's name for a permission whose name differs from its flag.
 // discord: developers/topics/permissions.mdx, note below "Bitwise Permission
 // Flags" (MODERATE_MEMBERS is "Timeout Members", USE_VAD is "Use Voice
-// Activity")
+// Activity"); discord.com/community/permissions-on-discord-discord (Manage
+// Server, Mention @everyone, @here, and All Roles, Use External Emoji);
+// support.discord.com, "Server Insights FAQ" (View Server Insights);
+// discord.com/blog/how-to-set-up-your-servers-roles-for-members-mods-admins
+// (Manage Expressions, Create Expressions)
 fn client_name(flag: Permissions) -> Option<&'static str> {
-    if flag == Permissions::MODERATE_MEMBERS {
-        Some("Timeout Members")
-    } else if flag == Permissions::USE_VAD {
-        Some("Use Voice Activity")
-    } else {
-        None
-    }
+    const NAMES: [(Permissions, &str); 8] = [
+        (Permissions::MODERATE_MEMBERS, "Timeout Members"),
+        (Permissions::USE_VAD, "Use Voice Activity"),
+        (Permissions::MANAGE_GUILD, "Manage Server"),
+        (
+            Permissions::MENTION_EVERYONE,
+            "Mention @everyone, @here, and All Roles",
+        ),
+        (Permissions::USE_EXTERNAL_EMOJIS, "Use External Emoji"),
+        (Permissions::VIEW_GUILD_INSIGHTS, "View Server Insights"),
+        (Permissions::MANAGE_GUILD_EXPRESSIONS, "Manage Expressions"),
+        (Permissions::CREATE_GUILD_EXPRESSIONS, "Create Expressions"),
+    ];
+    NAMES
+        .iter()
+        .find(|(named, _)| *named == flag)
+        .map(|(_, name)| *name)
 }
 
 /// `BAN_MEMBERS` as `Ban Members`.

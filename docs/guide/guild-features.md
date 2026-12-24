@@ -98,7 +98,7 @@ Onboarding takes at most 15 prompts with 1 to 50 options each. To turn
 it on (`.enabled(true)`), Discord requires at least seven default
 channels (`.default_channels([..])`), five of which `@everyone` can
 send messages in; `.mode(..)` decides whether the prompts' channels
-count too. Editing needs Manage Guild and Manage Roles.
+count too. Editing needs Manage Server and Manage Roles.
 
 ## Welcome screen
 
@@ -121,7 +121,7 @@ guild
 ```
 
 The description has up to 140 characters, each channel's up to 50.
-`fetch_welcome_screen` reads it; editing needs Manage Guild.
+`fetch_welcome_screen` reads it; editing needs Manage Server.
 
 ## Members
 
@@ -168,7 +168,7 @@ says where an invite leads and how many members the guild has.
 ## Server templates
 
 A template is a copy of a server's settings, roles and channels that
-others create a server from. The bot needs Manage Guild:
+others create a server from. The bot needs Manage Server:
 
 ```rust
 # let (ctx, guild): (Ctx, GuildId) = any();
@@ -205,5 +205,5 @@ guild.edit_my_profile(&ctx).nickname("Helper").bio("Use /help to start").await?;
 rda::ext::edit_profile(&ctx).avatar(std::fs::read("winter.png")?).await?;
 ```
 
-Editing the server needs Manage Guild. Discord allows only a few changes
+Editing the server needs Manage Server. Discord allows only a few changes
 of the bot's own profile per hour, so do not make them at every start.

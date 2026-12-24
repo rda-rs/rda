@@ -1208,7 +1208,7 @@ async fn group_subcommands_keep_their_permissions() {
     send(&mut running, 101, 40, "!config set lang de", &in_guild(&[])).await;
     let bodies = posted(&running, 2).await;
     assert!(
-        reply_to(&bodies, "100").contains("Manage Guild"),
+        reply_to(&bodies, "100").contains("Manage Server"),
         "{bodies:?}"
     );
     assert_eq!(reply_to(&bodies, "101"), "lang = de");

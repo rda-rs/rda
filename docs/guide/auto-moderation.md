@@ -46,4 +46,4 @@ kind.
 kind of trigger cannot change), the actions, the exempt roles and
 channels, or turns the rule on and off. `fetch_automod_rules`,
 `fetch_automod_rule` and `delete_automod_rule` complete the set. Every
-auto moderation call needs Manage Guild.
+auto moderation call needs Manage Server.

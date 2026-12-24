@@ -41,6 +41,18 @@ All crates in the workspace share one version and one changelog.
   menus also take a `placeholder`.
 - `Target<Member>` gives a user menu the membership that Discord sends along,
   and `Option<Target<Member>>` is `None` for someone who left.
+- `AnyEmoji` reads the emoji a user writes, Unicode or custom, as an option, a
+  form field or an argument. Buttons, menu options and reactions take it, and
+  their `emoji(..)` understands `<:name:id>`.
+- Audit log entries read their options (`channel_id`, `message_id`, `count`,
+  `members_removed`, `rule_name`) and tell the `target_name`; a change gives
+  its values as text with `old_text` and `new_text`.
+- `AutoModerationRule` and `AnyScheduledEvent` have accessors for what every
+  kind has, such as `id()` and `name()`.
+- `MessageCreate::author_member` gives the author's membership to everything
+  that takes a member, and a `MessageCreate` turns into a `Message`.
+- `GuildWithCounts` has the methods of `Guild`, such as `icon_url`.
+- `App::now` and `Timestamp::from_system_time`.
 - `MessageExt::delete_with_reason` and `Channel::guild_id`.
 - `ExecutorStats::left_at_shutdown` counts the events that still waited when
   the bot stopped; the log says it too.
@@ -53,9 +65,15 @@ All crates in the workspace share one version and one changelog.
   `info` for each reason, not in a warning for each event.
 - `ctx.spawn(..)` and the other functions that return a `TaskHandle` no
   longer ask you to use the handle.
+- Permissions are named as Discord's settings name them: "Manage Server"
+  instead of "Manage Guild", "Manage Expressions", "View Server Insights".
+- `ReactionEmoji::matches` ignores the invisible `U+FE0F` that some clients
+  add to an emoji.
 
 ### Fixed
 
+- The user of an OAuth2 sign-in could not be read when Discord left out
+  `locale` or `mfa_enabled`.
 - A panic while events were waiting, for example a failed assertion in a
   test, ended in a stack overflow that hid its message.
 - Commands named with a raw identifier (`r#move`) no longer fail to compile.

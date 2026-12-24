@@ -22,6 +22,7 @@
 //! | `rda-field-invalid` | `$field` (its label), `$input`, `$expected` (in English) | Days: `many` is not a non-negative integer. |
 //! | `rda-not-a-member` | | This user is not in this server. |
 //! | `rda-invalid-duration` | `$option` (the option's name) | `length` is not a duration such as `10m`, `2h` or `1h30m`. |
+//! | `rda-invalid-emoji` | `$option` (the option's name) | `symbol` is not an emoji. |
 //! | `rda-needs-interaction` | | This only works with the slash command. |
 //! | `rda-owners-only` | | Only the bot's owners can use this. |
 //! | `rda-missing-role` | `$count` (accepted roles) | You don't have the role needed to use this. |
@@ -116,6 +117,9 @@ pub const DM_ONLY: &str = "rda-dm-only";
 /// (see the `SlashOption` implementation for `Duration`), with the
 /// variable `$option`, the option's name.
 pub const INVALID_DURATION: &str = "rda-invalid-duration";
+/// The key of the text for an option or a form field that takes an emoji and
+/// got other text, with the variable `$option`, its name.
+pub const INVALID_EMOJI: &str = "rda-invalid-emoji";
 /// The key of the text for a form field whose text is not what the field
 /// takes, such as a number, with the variables `$field`, `$input`,
 /// `$expected`.
@@ -522,6 +526,7 @@ fn german(text: &Text) -> Option<String> {
         NOT_AVAILABLE => "Das ist gerade nicht verfügbar.".to_owned(),
         GUILD_ONLY => "Das funktioniert nur auf einem Server.".to_owned(),
         DM_ONLY => "Das funktioniert nur in Direktnachrichten.".to_owned(),
+        INVALID_EMOJI => format!("`{}` ist kein Emoji.", words(text, "option")),
         FIELD_INVALID => format!(
             "{}: `{}` passt hier nicht.",
             words(text, "field"),
