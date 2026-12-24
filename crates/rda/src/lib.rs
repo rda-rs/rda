@@ -714,7 +714,10 @@ pub use rda_macros::RoleConnectionMetadata;
 /// optional (`None` when left empty). Field keys (`#[input(..)]`): `label`
 /// (required, 1-45 characters), `description` (up to 100), `placeholder`
 /// (up to 100), `paragraph` (a multi-line box), `min_length`,
-/// `max_length` (up to 4000). At most 5 fields. `#[modal(crate = path)]`
+/// `max_length` (up to 4000), and `min` and `max` for a number or a
+/// `Duration` (`max = 28`, `min = mins(1)`). Other field types show inputs of
+/// their own; see [`ModalField`](crate::interaction::modal::ModalField). At
+/// most 5 fields. `#[modal(crate = path)]`
 /// changes the `rda` path.
 #[cfg(feature = "framework")]
 pub use rda_macros::Modal;
@@ -752,6 +755,23 @@ pub use rda_macros::modal;
 /// "thinking…" message that the handler's reply fills; `off` does nothing,
 /// for a handler that opens a modal late or answers in time itself.
 /// `#[modal]` takes the same key.
+///
+/// A message with buttons can be seen, and clicked, by more people than
+/// used the command. These keys of [`command`] work here too, and on
+/// `#[modal]`: `guild_only`, `user_permissions`, `bot_permissions`,
+/// `permissions` (both), `owners_only`, `requires_sku`, `check`,
+/// `cooldown` and `concurrency`. They are checked before the parameters are
+/// read, with the same messages as for commands.
+///
+/// ```
+/// use rda::prelude::*;
+///
+/// #[component("settings:reset", user_permissions = MANAGE_GUILD)]
+/// async fn reset(ctx: ComponentCtx) -> Result {
+///     ctx.update("Everything is back to the start.").await?;
+///     Ok(())
+/// }
+/// ```
 #[cfg(feature = "framework")]
 pub use rda_macros::component;
 
@@ -1541,6 +1561,39 @@ pub mod __private {
         custom_id: &str,
     ) -> Result<T> {
         crate::interaction::modal::field(submission, custom_id)
+    }
+
+    /// The value of a modal field that is not a text; errors about what the
+    /// user entered name it `label`.
+    ///
+    /// # Errors
+    ///
+    /// When a required field is missing or the value cannot be read.
+    pub fn labelled_field<T: crate::interaction::modal::ModalField>(
+        submission: &IncomingInteraction,
+        custom_id: &str,
+        label: &str,
+    ) -> Result<T> {
+        crate::interaction::modal::labelled_field(submission, custom_id, label)
+    }
+
+    /// See `rda::interaction::modal::within`.
+    ///
+    /// # Errors
+    ///
+    /// A user error when `value` is out of bounds.
+    pub fn field_within<T: crate::interaction::modal::Bounded>(
+        value: T,
+        label: &str,
+        min: Option<T::Bound>,
+        max: Option<T::Bound>,
+    ) -> Result<T> {
+        crate::interaction::modal::within(value, label, min, max)
+    }
+
+    /// See `rda::interaction::modal::with_placeholder`.
+    pub fn with_placeholder(input: ModalInput, text: &'static str) -> ModalInput {
+        crate::interaction::modal::with_placeholder(input, text)
     }
 
     /// See `rda::interaction::modal::choice_input`.

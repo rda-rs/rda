@@ -50,7 +50,7 @@ async fn a_moderator_approves_an_idea() -> Result {
         .await;
     let refusal = member.reply().unwrap();
     assert!(refusal.ephemeral());
-    assert!(refusal.content().unwrap().contains("Only moderators"));
+    assert!(refusal.content().unwrap().contains("You need the Manage"));
 
     let moderator = bot
         .click(&id, 900)

@@ -139,6 +139,10 @@ fn required(meta: &ParseNestedMeta<'_>, key: &str) -> syn::Result<Expr> {
     Ok(expr)
 }
 
+/// The keys [`TopLevel::parse_routed`] accepts, for error messages.
+pub(crate) const ROUTED_KEYS: &str = "guild_only, permissions, user_permissions, bot_permissions, \
+     owners_only, requires_sku, check, cooldown, concurrency";
+
 fn mentions_admins_only(expr: &Expr) -> bool {
     match expr {
         Expr::Path(path) => path.path.is_ident("admins_only"),
@@ -240,6 +244,33 @@ impl TopLevel {
             return Err(meta.error("use either `guild_only` or `contexts`, not both"));
         }
         Ok(true)
+    }
+
+    /// Parses `key` if it is one of the keys a component or modal handler
+    /// shares with commands: those that say who may use it and how often.
+    pub(crate) fn parse_routed(
+        &mut self,
+        key: &str,
+        meta: &ParseNestedMeta<'_>,
+    ) -> syn::Result<bool> {
+        if !ROUTED_KEYS.split(',').any(|known| known.trim() == key) {
+            return Ok(false);
+        }
+        self.parse(key, meta)
+    }
+
+    /// For a component or modal handler: the statement that refuses
+    /// `interaction` for a missing permission, which the router does for
+    /// commands.
+    pub(crate) fn check_permissions(&self, private: &TokenStream) -> Option<TokenStream> {
+        self.required_permissions(private)
+            .map(|required| quote!(#required.check(&interaction)?;))
+    }
+
+    /// For a component or modal handler: the statement that refuses a use
+    /// outside a server, which Discord does for commands.
+    pub(crate) fn check_guild(&self) -> Option<TokenStream> {
+        self.guild_only.then(|| quote!(__ctx.guild_id()?;))
     }
 
     /// Whether a key that changes the registered definition and that

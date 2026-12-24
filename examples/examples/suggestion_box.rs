@@ -33,19 +33,9 @@ async fn suggest(
     Ok(())
 }
 
-/// Stops anyone who cannot manage the server.
-fn ensure_moderator(ctx: &Ctx) -> Result {
-    let moderator = ctx
-        .user_permissions()
-        .is_some_and(|permissions| permissions.contains(Permissions::MANAGE_GUILD));
-    ensure!(moderator, "Only moderators can decide about suggestions.");
-    Ok(())
-}
-
 /// A click on "Approve".
-#[component("approve:{author}")]
+#[component("approve:{author}", user_permissions = MANAGE_GUILD)]
 async fn approve(ctx: ComponentCtx, author: UserId) -> Result {
-    ensure_moderator(&ctx)?;
     ctx.update(format!(
         "✅ {} approved the idea of {}.",
         ctx.user_id().mention(),
@@ -65,9 +55,8 @@ struct Rejection {
 }
 
 /// A click on "Reject": opens the form.
-#[component("reject:{author}")]
+#[component("reject:{author}", user_permissions = MANAGE_GUILD)]
 async fn reject(ctx: ComponentCtx, author: UserId) -> Result {
-    ensure_moderator(&ctx)?;
     ctx.show_modal(Rejection::form(rejected::id(author))).await
 }
 

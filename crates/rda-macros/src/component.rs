@@ -13,8 +13,9 @@ use quote::{format_ident, quote};
 use syn::spanned::Spanned;
 use syn::{Attribute, FnArg, Ident, ItemFn, LitStr, Pat, Path, Type};
 
-use crate::command::Errors;
+use crate::command::{Errors, Seen};
 use crate::limits::CUSTOM_ID;
+use crate::settings::{ROUTED_KEYS, TopLevel};
 
 /// A template split into literals (one more than the placeholders).
 struct Template {
@@ -105,7 +106,15 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
     let mut unbounded = false;
     let mut defer: Option<syn::Ident> = None;
     let mut krate: Path = syn::parse_quote!(::rda);
+    let mut top = TopLevel::default();
+    let mut seen = Seen::default();
     let parser = syn::meta::parser(|meta| {
+        seen.check(&meta)?;
+        let key = meta
+            .path
+            .get_ident()
+            .map(ToString::to_string)
+            .unwrap_or_default();
         if meta.path.is_ident("unbounded") {
             unbounded = true;
         } else if meta.path.is_ident("crate") {
@@ -119,9 +128,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
                 ));
             }
             defer = Some(mode);
-        } else {
+        } else if !top.parse_routed(&key, &meta)? {
             return Err(meta.error(format!(
-                "unknown `#[{what}]` key; expected unbounded, defer or crate"
+                "unknown `#[{what}]` key; expected unbounded, defer, {ROUTED_KEYS} or crate"
             )));
         }
         Ok(())
@@ -317,6 +326,10 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
         );
     let bindings = params.iter().map(|(name, _, _)| name);
 
+    let check_permissions = top.check_permissions(&private);
+    let check_guild = top.check_guild();
+    let run_checks = top.run_checks(&private);
+
     let vis = function.vis.clone();
     let docs: Vec<&Attribute> = function
         .attrs
@@ -363,7 +376,10 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
                 interaction: #private::IncomingInteraction,
             ) -> #private::BoxFuture<'static, #private::Result> {
                 ::std::boxed::Box::pin(async move {
+                    #check_permissions
                     let __ctx = #private::Ctx::new(interaction)?;
+                    #check_guild
+                    #run_checks
                     let __custom_id = #private::require_interaction(&__ctx)?
                         .core
                         .custom_id
@@ -383,7 +399,45 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
 
 #[cfg(test)]
 mod tests {
-    use super::parse_template;
+    use quote::quote;
+
+    use super::{Routed, expand, parse_template};
+
+    #[test]
+    fn a_handler_says_who_may_use_it() {
+        let item = quote!(
+            async fn panel(ctx: ComponentCtx) -> Result {
+                Ok(())
+            }
+        );
+        let expand = |attr| expand(attr, item.clone(), Routed::Component).to_string();
+        let plain = expand(quote!("panel"));
+        assert!(!plain.contains("check"), "{plain}");
+        let staff = expand(quote!(
+            "panel",
+            guild_only,
+            user_permissions = MANAGE_GUILD,
+            check = is_open,
+            concurrency = per_user(1).queue()
+        ));
+        for part in ["MANAGE_GUILD", "guild_id", "is_open", "command_concurrency"] {
+            assert!(staff.contains(part), "{part}: {staff}");
+        }
+        for (attr, message) in [
+            (
+                quote!("panel", nsfw),
+                "expected unbounded, defer, guild_only",
+            ),
+            (
+                quote!("panel", user_permissions = admins_only),
+                "default_permissions",
+            ),
+            (quote!("panel", guild_only, guild_only), "given twice"),
+        ] {
+            let output = expand(attr);
+            assert!(output.contains(message), "{output}");
+        }
+    }
 
     #[test]
     fn splits_templates() {

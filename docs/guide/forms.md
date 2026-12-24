@@ -112,6 +112,8 @@ struct Report {
     proof: Vec<Attachment>, // up to 10 files, or none
     #[input(label = "Stay anonymous")]
     anonymous: bool, // a checkbox
+    #[input(label = "How often?", min = 1, max = 100)]
+    times: Option<u32>, // a text box that takes a number
 }
 
 /// Reports someone
@@ -124,8 +126,10 @@ async fn report(ctx: Ctx) -> Result {
 }
 ```
 
-`RoleId`, `ChannelId`, `Color`, lists of IDs and an `Option` of any of these
-work as well; `ModalField` lists them all.
+`Duration` (`1h30m`), `RoleId`, `ChannelId`, `Color`, lists of IDs and an
+`Option` of any of these work as well; `ModalField` lists them all. Numbers and
+durations take `min` and `max` (`max = hours(48)`). Discord checks neither, so
+a wrong value is answered with a message that names the field.
 
 To choose the limits yourself, build the form by hand with
 `rda::builders::modal`. A label can hold a file picker

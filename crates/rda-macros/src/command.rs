@@ -511,6 +511,15 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             }
             false
         });
+        // `Option<Target<Member>>` looks like an optional option.
+        let menu = matches!(args.kind, Kind::UserMenu(_) | Kind::MessageMenu(_));
+        if menu
+            && option_value(&option.ty)
+                .and_then(last_segment)
+                .is_some_and(|name| name == "Target")
+        {
+            option.extractor_only = true;
+        }
         options.push(option);
     }
 
@@ -551,8 +560,15 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                     format!("menu names are 1-{COMMAND_NAME} characters"),
                 );
             }
-            if let Some(option) = options.iter().find(|option| option.is_known_option()) {
-                errors.at(option.span, "a context-menu command takes no options");
+            if let Some(option) = options
+                .iter()
+                .find(|option| !option.extractor_only && option.is_known_option())
+            {
+                errors.at(
+                    option.span,
+                    "a context-menu command takes no options; what it was used on is a \
+                     `Target<User>`, `Target<Member>` or `Target<Message>` parameter",
+                );
             }
             let method = match &args.kind {
                 Kind::UserMenu(_) => format_ident!("user"),

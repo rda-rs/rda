@@ -25,6 +25,9 @@ struct Input {
     paragraph: bool,
     min_length: Option<Expr>,
     max_length: Option<Expr>,
+    /// `min` and `max`, for a number or a duration.
+    min: Option<Expr>,
+    max: Option<Expr>,
 }
 
 /// `String` → required, `Option<String>` → optional; `None` otherwise.
@@ -137,6 +140,8 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             paragraph: false,
             min_length: None,
             max_length: None,
+            min: None,
+            max: None,
         };
         let mut seen = Seen::default();
         for attr in field
@@ -151,13 +156,20 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                     .map(ToString::to_string)
                     .unwrap_or_default();
                 seen.check(&meta)?;
-                let for_text = ["placeholder", "paragraph", "min_length", "max_length"];
+                let for_text = ["paragraph", "min_length", "max_length"];
                 if item.other.is_some() && for_text.contains(&key.as_str()) {
                     return Err(meta.error(format!(
                         "`{key}` is for text fields (`String` or `Option<String>`)"
                     )));
                 }
+                if item.other.is_none() && ["min", "max"].contains(&key.as_str()) {
+                    return Err(meta.error(format!(
+                        "`{key}` is for numbers and durations; a text has `{key}_length`"
+                    )));
+                }
                 match key.as_str() {
+                    "min" => item.min = Some(meta.value()?.parse()?),
+                    "max" => item.max = Some(meta.value()?.parse()?),
                     "label" => item.label = Some(meta.value()?.parse()?),
                     "description" => item.description = Some(meta.value()?.parse()?),
                     "placeholder" => item.placeholder = Some(meta.value()?.parse()?),
@@ -167,7 +179,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                     _ => {
                         return Err(meta.error(
                             "unknown `#[input]` key; expected label, description, placeholder, \
-                             paragraph, min_length or max_length",
+                             paragraph, min_length, max_length, min or max",
                         ));
                     }
                 }
@@ -233,7 +245,11 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             };
             // The type's span, so a type without the trait is underlined.
             let input = quote_spanned!(ty.span()=> <#ty as #private::ModalField>::input);
-            return quote!(.field(#private::Label::new(#label, #input(#id, #current))#description));
+            let mut input = quote!(#input(#id, #current));
+            if let Some(placeholder) = &item.placeholder {
+                input = quote!(#private::with_placeholder(#input, #placeholder));
+            }
+            return quote!(.field(#private::Label::new(#label, #input)#description));
         }
         let constructor = if item.paragraph {
             quote!(paragraph)
@@ -275,8 +291,23 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
     let reads = inputs.iter().map(|item| {
         let field = &item.ident;
         let id = field.to_string();
-        if item.other.is_some() {
-            quote!(#field: #private::modal_field(submission, #id)?)
+        if let Some(ty) = &item.other {
+            let label = &item.label;
+            let value = quote!(#private::labelled_field(submission, #id, #label)?);
+            if item.min.is_none() && item.max.is_none() {
+                return quote!(#field: #value);
+            }
+            let bound = |bound: &Option<Expr>| match bound {
+                Some(bound) => quote!(::core::option::Option::Some(#bound)),
+                None => quote!(::core::option::Option::None),
+            };
+            let (min, max) = (bound(&item.min), bound(&item.max));
+            let check = quote_spanned!(ty.span()=> #private::field_within::<#ty>);
+            quote!(#field: {
+                #[allow(unused_imports)]
+                use #private::{hours, mins, ms, secs};
+                #check(#value, #label, #min, #max)?
+            })
         } else if item.optional {
             quote!(#field: #private::optional_text(submission, #id))
         } else {
@@ -318,6 +349,8 @@ mod tests {
                 b: String,
                 #[input(label = "D", paragraph)]
                 d: bool,
+                #[input(label = "E", max = 5)]
+                e: String,
             }
         })
         .to_string();
@@ -325,6 +358,7 @@ mod tests {
             "is more than `max_length`",
             "`label` is given twice",
             "`paragraph` is for text fields",
+            "a text has `max_length`",
         ] {
             assert!(output.contains(message), "{output}");
         }

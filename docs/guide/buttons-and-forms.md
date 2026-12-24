@@ -46,19 +46,9 @@ async fn suggest(
     Ok(())
 }
 
-/// Stops anyone who cannot manage the server.
-fn ensure_moderator(ctx: &Ctx) -> Result {
-    let moderator = ctx
-        .user_permissions()
-        .is_some_and(|permissions| permissions.contains(Permissions::MANAGE_GUILD));
-    ensure!(moderator, "Only moderators can decide about suggestions.");
-    Ok(())
-}
-
 /// A click on "Approve".
-#[component("approve:{author}")]
+#[component("approve:{author}", user_permissions = MANAGE_GUILD)]
 async fn approve(ctx: ComponentCtx, author: UserId) -> Result {
-    ensure_moderator(&ctx)?;
     ctx.update(format!(
         "✅ {} approved the idea of {}.",
         ctx.user_id().mention(),
@@ -78,9 +68,8 @@ struct Rejection {
 }
 
 /// A click on "Reject": opens the form.
-#[component("reject:{author}")]
+#[component("reject:{author}", user_permissions = MANAGE_GUILD)]
 async fn reject(ctx: ComponentCtx, author: UserId) -> Result {
-    ensure_moderator(&ctx)?;
     ctx.show_modal(Rejection::form(rejected::id(author))).await
 }
 
@@ -116,7 +105,7 @@ and click a button of an old message: it still works.
 ## How a button finds its code
 
 Discord sends a click with the button's *custom ID*, a short text you
-choose. `#[component("approve:{author}")]` says: this function handles
+choose. `#[component("approve:{author}", user_permissions = MANAGE_GUILD)]` says: this function handles
 every ID that starts with `approve:`, and the rest is the author.
 
 `approve::id(author)` builds such an ID. Because the author travels in the
@@ -141,9 +130,8 @@ work.
 
 ## Who may click
 
-Everyone in the channel sees the buttons, so the handlers check the
-permission themselves with `ensure_moderator`. For commands you do not need
-code: `#[command(permissions = MANAGE_GUILD)]` does it, see
+Everyone in the channel sees the buttons, so both handlers say who may click:
+`user_permissions = MANAGE_GUILD`. Commands have the same key and more, see
 [Who can use a command](command-permissions.md).
 
 **Next:** [Put it online](put-online.md)

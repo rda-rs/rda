@@ -1,0 +1,147 @@
+//! Who may click a button or send a form, and handlers that take turns.
+#![cfg(feature = "gateway")]
+
+use std::sync::Mutex;
+
+use rda::interaction::component::ComponentCtx;
+use rda::interaction::ctx::{Ctx, Target};
+use rda::interaction::modal::ModalCtx;
+use rda::interaction::resolved::Member;
+use rda_base::time::{Clock as _, secs};
+use rda_model::permissions::Permissions;
+use rda_rt::tokio::RealClock;
+use rda_test::bot::TestBot;
+use serde_json::json;
+
+const GUILD: u64 = 41;
+
+async fn is_open(ctx: Ctx) -> rda::Result {
+    if ctx.user_id().get() == 13 {
+        rda::bail!("Not today.");
+    }
+    Ok(())
+}
+
+#[rda::component("panel:{page}", guild_only, user_permissions = MANAGE_GUILD, check = is_open)]
+async fn panel(ctx: ComponentCtx, page: u8) -> rda::Result {
+    ctx.reply(format!("Page {page}")).await?;
+    Ok(())
+}
+
+#[rda::modal("panel:save", bot_permissions = MANAGE_ROLES)]
+async fn save(ctx: ModalCtx) -> rda::Result {
+    ctx.reply("Saved").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_those_a_handler_names_get_through() {
+    let bot = TestBot::new(|router| router.register_component(panel).register_modal(save));
+    let click = async |user: u64, permissions: Permissions| {
+        let click = bot.click("panel:3", 900).guild(GUILD).user(user);
+        let out = click.member_permissions(permissions).send().await;
+        out.reply().unwrap().content().unwrap().to_owned()
+    };
+    assert_eq!(click(7, Permissions::MANAGE_GUILD).await, "Page 3");
+    let refused = click(7, Permissions::SEND_MESSAGES).await;
+    assert!(refused.contains("You need the Manage"), "{refused}");
+    let closed = click(13, Permissions::ADMINISTRATOR).await;
+    assert!(closed.contains("Not today."), "{closed}");
+    let out = bot.click("panel:3", 900).user(7).send().await;
+    let outside = out.reply().unwrap().content().unwrap();
+    assert!(outside.contains("only works in a server"), "{outside}");
+
+    let submit = bot.submit("panel:save", &[]).guild(GUILD);
+    let out = submit
+        .app_permissions(Permissions::SEND_MESSAGES)
+        .send()
+        .await;
+    let refused = out.reply().unwrap().content().unwrap();
+    assert!(
+        refused.contains("I need the Manage Roles permission"),
+        "{refused}"
+    );
+}
+
+/// What the two handlers below did, in order.
+static STEPS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+async fn slowly(what: &str) {
+    STEPS.lock().unwrap().push(format!("{what} starts"));
+    RealClock::new().sleep(secs(1)).await;
+    STEPS.lock().unwrap().push(format!("{what} ends"));
+}
+
+#[rda::component("role:give", concurrency = per_user(1).queue().named("roles"))]
+async fn give(ctx: ComponentCtx) -> rda::Result {
+    slowly("give").await;
+    ctx.reply("Given").await?;
+    Ok(())
+}
+
+#[rda::component("role:take", concurrency = per_user(1).queue().named("roles"))]
+async fn take(ctx: ComponentCtx) -> rda::Result {
+    slowly("take").await;
+    ctx.reply("Taken").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn buttons_with_one_named_limit_take_turns() {
+    let bot = TestBot::new(|router| router.register_component(give).register_component(take));
+    let (first, second) = tokio::join!(
+        bot.click("role:give", 900).user(7).send(),
+        bot.click("role:take", 900).user(7).send(),
+    );
+    assert!(first.reply().is_some() && second.reply().is_some());
+    let steps = STEPS.lock().unwrap().join(", ");
+    assert!(
+        [
+            "give starts, give ends, take starts, take ends",
+            "take starts, take ends, give starts, give ends"
+        ]
+        .contains(&steps.as_str()),
+        "{steps}"
+    );
+}
+
+#[rda::command(user_menu = "Roles")]
+async fn roles(ctx: Ctx, target: Target<Member>) -> rda::Result {
+    ctx.reply(format!("{} has {}", target.id(), target.roles().len()))
+        .await?;
+    Ok(())
+}
+
+#[rda::command(user_menu = "Joined")]
+async fn joined(ctx: Ctx, target: Option<Target<Member>>) -> rda::Result {
+    ctx.reply(if target.is_some() { "Here" } else { "Gone" })
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_user_menu_gets_the_membership_discord_sends() {
+    let bot = TestBot::new(|router| router.register(roles).register(joined));
+    let member = json!({"nick": null, "roles": ["5", "6"], "joined_at": "2026-01-01T00:00:00Z",
+        "flags": 0, "pending": false, "permissions": "0"});
+    let answer = async |menu: &str, here: bool| {
+        let mut used = bot.user_menu(menu, 77).guild(GUILD);
+        if here {
+            used = used.resolved("members", 77, member.clone());
+        }
+        used.send()
+            .await
+            .reply()
+            .unwrap()
+            .content()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(answer("Roles", true).await, "77 has 2");
+    assert_eq!(
+        answer("Roles", false).await,
+        "❌ This user is not in this server."
+    );
+    assert_eq!(answer("Joined", true).await, "Here");
+    assert_eq!(answer("Joined", false).await, "Gone");
+}

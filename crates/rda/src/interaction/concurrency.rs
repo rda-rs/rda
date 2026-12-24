@@ -13,6 +13,16 @@
 //! By default a use over the limit is rejected at once with the user error
 //! "This is already running here."; with [`queue`](Concurrency::queue) it
 //! waits for a slot instead (the wait counts against the handler's time).
+//! `#[component]` and `#[modal]` take the same key. Each handler counts for
+//! itself, unless several give their limit the same
+//! [name](Concurrency::named): then they take turns with one another.
+//!
+//! ```ignore
+//! // A member's quick clicks on any of these run one after the other.
+//! #[rda::component("role:{role}", concurrency = per_member(1).queue().named("roles"))]
+//! #[rda::component("roles:clear", concurrency = per_member(1).queue().named("roles"))]
+//! ```
+//!
 //! The slot is held until the handler returns. Checks and the cooldown run
 //! first.
 
@@ -34,6 +44,7 @@ pub struct Concurrency {
     scope: CooldownScope,
     limit: NonZeroU32,
     queue: bool,
+    name: Option<Box<str>>,
     slots: Arc<Mutex<HashMap<CooldownKey, Arc<Semaphore>>>>,
 }
 
@@ -43,6 +54,7 @@ impl Concurrency {
             scope,
             limit: NonZeroU32::new(limit).unwrap_or(NonZeroU32::MIN),
             queue: false,
+            name: None,
             slots: Arc::default(),
         }
     }
@@ -85,6 +97,21 @@ impl Concurrency {
     pub fn queue_if(mut self, condition: bool) -> Self {
         self.queue = condition;
         self
+    }
+
+    /// Names the limit, for the `concurrency` key: handlers whose limits
+    /// have the same name share one, so a command, its buttons and its
+    /// forms can take turns. Give all of them the same settings; those of
+    /// the handler used first count.
+    #[must_use]
+    pub fn named(mut self, name: impl Into<Box<str>>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// The name given with [`named`](Self::named).
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// What uses are counted by.
@@ -154,6 +181,7 @@ impl std::fmt::Debug for Concurrency {
             .field("scope", &self.scope)
             .field("limit", &self.limit)
             .field("queue", &self.queue)
+            .field("name", &self.name)
             .finish_non_exhaustive()
     }
 }
@@ -196,7 +224,13 @@ impl std::fmt::Debug for ConcurrencyPermit {
 /// The concurrency limits of commands declared with the `concurrency` key,
 /// created on first use and kept by the router.
 #[derive(Default)]
-pub(crate) struct CommandConcurrency(Mutex<HashMap<std::any::TypeId, Arc<Concurrency>>>);
+pub(crate) struct CommandConcurrency(Mutex<Limits>);
+
+#[derive(Default)]
+struct Limits {
+    by_handler: HashMap<std::any::TypeId, Arc<Concurrency>>,
+    by_name: HashMap<Box<str>, Arc<Concurrency>>,
+}
 
 impl CommandConcurrency {
     /// The limit of the command `id`, made by `make` the first time.
@@ -205,8 +239,22 @@ impl CommandConcurrency {
         id: std::any::TypeId,
         make: impl FnOnce() -> Concurrency,
     ) -> Arc<Concurrency> {
-        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        Arc::clone(map.entry(id).or_insert_with(|| Arc::new(make())))
+        let mut limits = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(limit) = limits.by_handler.get(&id) {
+            return Arc::clone(limit);
+        }
+        let made = Arc::new(make());
+        let limit = match &made.name {
+            Some(name) => Arc::clone(
+                limits
+                    .by_name
+                    .entry(name.clone())
+                    .or_insert_with(|| Arc::clone(&made)),
+            ),
+            None => made,
+        };
+        limits.by_handler.insert(id, Arc::clone(&limit));
+        limit
     }
 }
 
@@ -222,6 +270,22 @@ mod tests {
 
     fn user(id: u64) -> CooldownKey {
         CooldownKey::User(UserId::new(id).unwrap())
+    }
+
+    #[test]
+    fn limits_of_the_same_name_are_one() {
+        use std::any::TypeId;
+
+        let limits = CommandConcurrency::default();
+        let shared = || Concurrency::per_user(1).named("roles");
+        let first = limits.get(TypeId::of::<u8>(), shared);
+        assert!(Arc::ptr_eq(
+            &first,
+            &limits.get(TypeId::of::<u16>(), shared)
+        ));
+        let own = limits.get(TypeId::of::<u32>(), || Concurrency::per_user(1));
+        assert!(!Arc::ptr_eq(&first, &own));
+        assert!(Arc::ptr_eq(&own, &limits.get(TypeId::of::<u32>(), shared)));
     }
 
     #[tokio::test]

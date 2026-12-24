@@ -35,14 +35,13 @@
 //!
 //! Field types: `String` is a required text input, `Option<String>` an
 //! optional one (`None` when left empty). Every type with [`ModalField`]
-//! works too: a checkbox, pickers for users, roles, channels, files and
+//! works too: numbers, durations, a checkbox, pickers for users, roles, channels, files and
 //! colors, and the variants of a `#[derive(rda::Choice)]` enum.
 
 #[cfg(feature = "gateway")]
 use std::future::IntoFuture;
 use std::ops::Deref;
 use std::sync::Arc;
-#[cfg(feature = "gateway")]
 use std::time::Duration;
 
 #[cfg(feature = "gateway")]
@@ -51,17 +50,20 @@ use rda_http::builders::Reply;
 use rda_http::builders::component::{Select, SelectOption};
 use rda_http::builders::modal::{
     Checkbox, ChoiceOption, ColorPicker, FileUpload, Modal as Form, ModalInput, RadioGroup,
+    TextInput,
 };
 use rda_model::color::Color;
 use rda_model::id::{AttachmentId, ChannelId, RoleId, UserId};
 use rda_model::interaction::{ModalComponent, ModalSubmitData, Parsed};
 use rda_model::message::Attachment;
+use rda_model::utils::args::FromArg;
 
 use super::IncomingInteraction;
 use super::component::ComponentId;
 use super::ctx::{Ctx, Entry};
 use super::reply::{ReplyBuilder, ReplyKind};
 use crate::error::{Error, Result};
+use crate::texts::{self, Value};
 
 /// A typed modal form; derive it with `#[derive(rda::Modal)]`.
 pub trait Modal: Sized {
@@ -92,6 +94,8 @@ pub trait Modal: Sized {
 /// | Type | Input |
 /// |---|---|
 /// | `bool` | a checkbox |
+/// | integers and `f64` | a text box for a number |
+/// | `Duration` | a text box for a time such as `1h30m` |
 /// | `UserId`, `RoleId`, `ChannelId` | a menu to pick one |
 /// | `Vec<UserId>`, `Vec<RoleId>`, `Vec<ChannelId>` | a menu to pick up to 25, or none |
 /// | [`Attachment`] | an upload of one file |
@@ -137,7 +141,7 @@ pub trait Modal: Sized {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be a modal field",
     label = "not a modal field type",
-    note = "modal fields are `String`, `bool`, `UserId`, `RoleId`, `ChannelId`, `Attachment`, \
+    note = "modal fields are `String`, `bool`, integers, `f64`, `Duration`, `UserId`, `RoleId`, `ChannelId`, `Attachment`, \
             `Color`, a `#[derive(Choice)]` enum of strings, an `Option` of these, or a `Vec` of \
             IDs or attachments"
 )]
@@ -153,6 +157,23 @@ pub trait ModalField: Sized {
     ///
     /// An internal [`Error`] when what was submitted cannot be read.
     fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>>;
+
+    /// [`read`](Self::read), with the input's label, which a user error
+    /// about what was entered can name. A type that reads text implements
+    /// it; the default leaves the label out.
+    ///
+    /// # Errors
+    ///
+    /// A user [`Error`] when the user entered something the type does not
+    /// take, else as for [`read`](Self::read).
+    fn read_labelled(
+        submission: &ModalSubmitData,
+        custom_id: &str,
+        label: &str,
+    ) -> Result<Option<Self>> {
+        let _ = label;
+        Self::read(submission, custom_id)
+    }
 }
 
 impl<T: ModalField> ModalField for Option<T> {
@@ -171,6 +192,229 @@ impl<T: ModalField> ModalField for Option<T> {
 
     fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
         T::read(submission, custom_id).map(Some)
+    }
+
+    fn read_labelled(
+        submission: &ModalSubmitData,
+        custom_id: &str,
+        label: &str,
+    ) -> Result<Option<Self>> {
+        T::read_labelled(submission, custom_id, label).map(Some)
+    }
+}
+
+/// Reads the text of `custom_id` as a `T`; `None` when it was left empty.
+fn parsed<T: FromArg>(
+    submission: &ModalSubmitData,
+    custom_id: &str,
+    wrong: impl FnOnce(&str) -> Error,
+) -> Result<Option<T>> {
+    let text = submission
+        .component(custom_id)
+        .and_then(ModalComponent::text);
+    match text.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(text) => T::from_arg(text).map(Some).map_err(|_| wrong(text)),
+    }
+}
+
+/// The user error for `input` in the field `label`, which is not a `T`.
+fn not_a<T: FromArg>(label: &str, input: &str) -> Error {
+    let input = input.replace('`', "'");
+    Error::user_text_with(
+        texts::FIELD_INVALID,
+        &format!("{label}: `{input}` is not {}.", T::EXPECTED),
+        vec![
+            ("field", Value::Text(label.to_owned())),
+            ("input", Value::Text(input)),
+            ("expected", Value::Text(T::EXPECTED.to_owned())),
+        ],
+    )
+}
+
+macro_rules! number_fields {
+    ($($number:ty),*) => {$(
+        /// A text box; the user error for anything else than such a number
+        /// names the field.
+        impl ModalField for $number {
+            fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+                // The longest of them, and room for a mistake to be named.
+                let input = TextInput::short(custom_id.to_owned()).max_length(40);
+                match current {
+                    Some(number) => input.value(number.to_string()).into(),
+                    None => input.into(),
+                }
+            }
+
+            fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+                Self::read_labelled(submission, custom_id, custom_id)
+            }
+
+            fn read_labelled(
+                submission: &ModalSubmitData,
+                custom_id: &str,
+                label: &str,
+            ) -> Result<Option<Self>> {
+                parsed(submission, custom_id, |input| not_a::<Self>(label, input))
+            }
+        }
+
+        impl Bounded for $number {
+            type Bound = Self;
+
+            fn bound(&self) -> Option<&Self> {
+                Some(self)
+            }
+
+            fn show(bound: &Self) -> String {
+                bound.to_string()
+            }
+        }
+    )*};
+}
+
+number_fields!(i8, i16, i32, i64, u8, u16, u32, u64, f64);
+
+/// A text box for a time such as `10m`, `2h` or `1h30m`, as in a command's
+/// option; the user error for anything else names the field.
+impl ModalField for Duration {
+    fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+        let input = TextInput::short(custom_id.to_owned())
+            .placeholder("1h30m")
+            .max_length(100);
+        match current {
+            Some(duration) => input.value(written_duration(*duration)).into(),
+            None => input.into(),
+        }
+    }
+
+    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+        Self::read_labelled(submission, custom_id, custom_id)
+    }
+
+    fn read_labelled(
+        submission: &ModalSubmitData,
+        custom_id: &str,
+        label: &str,
+    ) -> Result<Option<Self>> {
+        parsed(submission, custom_id, |_| {
+            Error::user_text_with(
+                texts::INVALID_DURATION,
+                &format!("`{label}` is not a duration such as `10m`, `2h` or `1h30m`."),
+                vec![("option", Value::Text(label.to_owned()))],
+            )
+        })
+    }
+}
+
+/// `duration` in the form its field reads, such as `1d2h`; parts of a
+/// second are left out.
+fn written_duration(duration: Duration) -> String {
+    let mut rest = duration.as_secs();
+    let mut text = String::new();
+    for (unit, seconds) in [("d", 86_400), ("h", 3600), ("m", 60), ("s", 1)] {
+        if rest >= seconds {
+            text.push_str(&format!("{}{unit}", rest / seconds));
+            rest %= seconds;
+        }
+    }
+    if text.is_empty() {
+        text.push_str("0s");
+    }
+    text
+}
+
+/// A modal field that `min` and `max` can limit. Used by the generated
+/// code of `#[derive(Modal)]`.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no `min` and `max`",
+    label = "neither a number nor a duration"
+)]
+pub trait Bounded {
+    /// The type of the limits.
+    type Bound: PartialOrd;
+
+    /// The value to compare, if the field was filled in.
+    fn bound(&self) -> Option<&Self::Bound>;
+
+    /// The limit, for the user.
+    fn show(bound: &Self::Bound) -> String;
+}
+
+impl Bounded for Duration {
+    type Bound = Self;
+
+    fn bound(&self) -> Option<&Self> {
+        Some(self)
+    }
+
+    fn show(bound: &Self) -> String {
+        written_duration(*bound)
+    }
+}
+
+impl<T: Bounded> Bounded for Option<T> {
+    type Bound = T::Bound;
+
+    fn bound(&self) -> Option<&T::Bound> {
+        self.as_ref()?.bound()
+    }
+
+    fn show(bound: &T::Bound) -> String {
+        T::show(bound)
+    }
+}
+
+/// `value` of the field `label`, or a user error when it is out of bounds.
+///
+/// # Errors
+///
+/// A user [`Error`] that names the limit.
+pub(crate) fn within<T: Bounded>(
+    value: T,
+    label: &str,
+    min: Option<T::Bound>,
+    max: Option<T::Bound>,
+) -> Result<T> {
+    let error = |key, bound, limit: String, words: &str| {
+        Error::user_text_with(
+            key,
+            &format!("`{label}` must be {words} {limit}."),
+            vec![
+                ("option", Value::Text(label.to_owned())),
+                (bound, Value::Text(limit)),
+            ],
+        )
+    };
+    let Some(entered) = value.bound() else {
+        return Ok(value);
+    };
+    if let Some(min) = min.filter(|min| entered < min) {
+        return Err(error(
+            texts::VALUE_TOO_SMALL,
+            "min",
+            T::show(&min),
+            "at least",
+        ));
+    }
+    if let Some(max) = max.filter(|max| entered > max) {
+        return Err(error(
+            texts::VALUE_TOO_LARGE,
+            "max",
+            T::show(&max),
+            "at most",
+        ));
+    }
+    Ok(value)
+}
+
+/// `input` with the grey text it shows while it is empty; inputs without a
+/// text have none.
+pub(crate) fn with_placeholder(input: ModalInput, text: &'static str) -> ModalInput {
+    match input {
+        ModalInput::TextInput(input) => input.placeholder(text).into(),
+        ModalInput::Select(input) => input.placeholder(text).into(),
+        input => input,
     }
 }
 
@@ -319,8 +563,21 @@ pub(crate) fn chosen<'a>(submission: &'a ModalSubmitData, custom_id: &str) -> Op
 /// The field's own error, or an internal [`Error`] when a required field is
 /// missing.
 pub(crate) fn field<T: ModalField>(submission: &IncomingInteraction, custom_id: &str) -> Result<T> {
+    labelled_field(submission, custom_id, custom_id)
+}
+
+/// [`field`], with the input's label for errors about what was entered.
+///
+/// # Errors
+///
+/// As for [`field`].
+pub(crate) fn labelled_field<T: ModalField>(
+    submission: &IncomingInteraction,
+    custom_id: &str,
+    label: &str,
+) -> Result<T> {
     let value = match submission.data().as_modal_submit() {
-        Some(data) => T::read(data, custom_id)?,
+        Some(data) => T::read_labelled(data, custom_id, label)?,
         None => None,
     };
     value.ok_or_else(|| missing(custom_id))

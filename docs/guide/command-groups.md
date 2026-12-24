@@ -48,7 +48,9 @@ may contain spaces and capitals):
 
 Take the user or message the menu was opened on as a `Target<User>` or
 `Target<Message>` parameter; it derefs to the value, and Discord sends it
-with the interaction, so no request is made:
+with the interaction, so no request is made. In a server,
+`Target<Member>` has the roles and the nickname too, and
+`Option<Target<Member>>` is `None` for someone who left:
 
 ```rust
 #[command(user_menu = "Account age")]

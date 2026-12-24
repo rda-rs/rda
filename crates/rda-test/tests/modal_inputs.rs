@@ -3,6 +3,8 @@
 
 #![cfg(feature = "gateway")]
 
+use std::time::Duration;
+
 use rda::interaction::modal::{Modal as _, ModalCtx};
 use rda_http::api::ModalInteractionCallbackRequest;
 use rda_model::id::{RoleId, UserId};
@@ -168,4 +170,74 @@ async fn a_derived_form_reads_every_type() {
     );
     let out = bot.submit_data(submit(json!(null))).send().await;
     assert_eq!(out.reply().unwrap().content(), Some("7 None 2 true 0"));
+}
+
+#[derive(Debug, PartialEq, rda::Modal)]
+#[modal(title = "Penalty")]
+struct Penalty {
+    #[input(label = "Points", min = 1, max = 100, placeholder = "1 to 100")]
+    points: u32,
+    #[input(label = "How long", min = mins(1), max = hours(48))]
+    lasts: Option<Duration>,
+    #[input(label = "Factor", max = 1.5)]
+    factor: Option<f64>,
+}
+
+#[rda::modal("penalty")]
+async fn penalty_sent(ctx: ModalCtx, form: Penalty) -> rda::Result {
+    ctx.reply(format!("{form:?}")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn numbers_and_durations_are_read_and_checked() {
+    let bot = TestBot::new(|router| router.register_modal(penalty_sent));
+    let send = async |points: &str, lasts: &str, factor: &str| {
+        let fields = [("points", points), ("lasts", lasts), ("factor", factor)];
+        let out = bot.submit("penalty", &fields).send().await;
+        out.reply().unwrap().content().unwrap().to_owned()
+    };
+    assert_eq!(
+        send(" 5 ", "1h 30m", "0.5").await,
+        "Penalty { points: 5, lasts: Some(5400s), factor: Some(0.5) }"
+    );
+    assert_eq!(
+        send("5", "", "").await,
+        "Penalty { points: 5, lasts: None, factor: None }"
+    );
+    for (points, lasts, factor, message) in [
+        (
+            "many",
+            "",
+            "",
+            "Points: `many` is not a non-negative integer",
+        ),
+        ("0", "", "", "`Points` must be at least 1."),
+        ("101", "", "", "`Points` must be at most 100."),
+        ("5", "10", "", "`How long` is not a duration such as"),
+        ("5", "3d", "", "`How long` must be at most 2d."),
+        ("5", "30s", "", "`How long` must be at least 1m."),
+        ("5", "", "2", "`Factor` must be at most 1.5."),
+    ] {
+        let answer = send(points, lasts, factor).await;
+        assert!(answer.contains(message), "{message}: {answer}");
+    }
+}
+
+#[test]
+fn a_filled_in_form_shows_what_its_fields_read() {
+    let form = Penalty {
+        points: 7,
+        lasts: Some(Duration::from_secs(93_784)),
+        factor: None,
+    };
+    let form = ModalInteractionCallbackRequest::from(form.prefilled(penalty_sent::id()));
+    let form = serde_json::to_value(form).unwrap();
+    let input = |index: usize| form["data"]["components"][index]["component"].clone();
+    assert_eq!(input(0)["value"], "7");
+    assert_eq!(input(0)["placeholder"], "1 to 100");
+    assert_eq!(input(1)["value"], "1d2h3m4s");
+    assert_eq!(input(1)["placeholder"], "1h30m");
+    assert_eq!(input(1)["required"], false);
+    assert!(input(2).get("value").is_none());
 }

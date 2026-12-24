@@ -64,6 +64,11 @@ async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result {
   one and needs the `unbounded` key.
 - The handler can also take `State<T>`, `Arc<Cache>` and `Http`, like a
   command.
+- Everyone who sees a message can click its buttons. Say who may with the
+  keys of `#[command]`: `#[component("panel", user_permissions = MANAGE_GUILD)]`.
+  `guild_only`, `bot_permissions`, `owners_only`, `requires_sku`, `check`,
+  `cooldown` and `concurrency` work too, also on `#[modal]`
+  ([Checks and cooldowns](checks.md)).
 
 Register component handlers on the client:
 

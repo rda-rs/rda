@@ -19,6 +19,8 @@
 //! | `rda-temporarily-unavailable` | | This is temporarily unavailable. Please try again later. |
 //! | `rda-dm-only` | | This only works in DMs. |
 //! | `rda-not-in-voice` | | You are not in a voice channel. |
+//! | `rda-field-invalid` | `$field` (its label), `$input`, `$expected` (in English) | Days: `many` is not a non-negative integer. |
+//! | `rda-not-a-member` | | This user is not in this server. |
 //! | `rda-invalid-duration` | `$option` (the option's name) | `length` is not a duration such as `10m`, `2h` or `1h30m`. |
 //! | `rda-needs-interaction` | | This only works with the slash command. |
 //! | `rda-owners-only` | | Only the bot's owners can use this. |
@@ -114,6 +116,13 @@ pub const DM_ONLY: &str = "rda-dm-only";
 /// (see the `SlashOption` implementation for `Duration`), with the
 /// variable `$option`, the option's name.
 pub const INVALID_DURATION: &str = "rda-invalid-duration";
+/// The key of the text for a form field whose text is not what the field
+/// takes, such as a number, with the variables `$field`, `$input`,
+/// `$expected`.
+pub const FIELD_INVALID: &str = "rda-field-invalid";
+/// The key of the text for a menu command that needs a member, used on
+/// someone who is not in the server.
+pub const NOT_A_MEMBER: &str = "rda-not-a-member";
 /// The key of the text for a command that needs the user in a voice
 /// channel (`Ctx::voice_channel`) used by someone who is not in one.
 pub const NOT_IN_VOICE: &str = "rda-not-in-voice";
@@ -513,6 +522,12 @@ fn german(text: &Text) -> Option<String> {
         NOT_AVAILABLE => "Das ist gerade nicht verfügbar.".to_owned(),
         GUILD_ONLY => "Das funktioniert nur auf einem Server.".to_owned(),
         DM_ONLY => "Das funktioniert nur in Direktnachrichten.".to_owned(),
+        FIELD_INVALID => format!(
+            "{}: `{}` passt hier nicht.",
+            words(text, "field"),
+            words(text, "input")
+        ),
+        NOT_A_MEMBER => "Diese Person ist nicht auf diesem Server.".to_owned(),
         NOT_IN_VOICE => "Du bist in keinem Sprachkanal.".to_owned(),
         INVALID_DURATION => format!(
             "`{}` ist keine Dauer wie `10m`, `2h` oder `1h30m`.",

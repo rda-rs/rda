@@ -1910,6 +1910,27 @@ impl Extract for Target<rda_model::user::User> {
     }
 }
 
+/// The user together with their membership of the server. A user error
+/// says so when they are not (or no longer) a member, and outside a
+/// server; `Option<Target<Member>>` is `None` in both cases.
+impl Extract for Target<super::resolved::Member> {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        // The error for a message menu or a slash command is the user's.
+        let user = Target::<rda_model::user::User>::extract(ctx).await?.0;
+        ctx.guild_id()?;
+        let resolved = ctx.command_data().map(|data| &data.resolved);
+        super::resolved::Member::find(user.id, &super::resolved::Resolved::new(resolved, true))
+            .map_err(|error| Error::internal(error.to_string()))?
+            .map(Target)
+            .ok_or_else(|| {
+                Error::user_text(
+                    crate::texts::NOT_A_MEMBER,
+                    "This user is not in this server.",
+                )
+            })
+    }
+}
+
 impl Extract for Target<Message> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         resolved_target(ctx, |resolved| &resolved.messages, "message").map(Target)

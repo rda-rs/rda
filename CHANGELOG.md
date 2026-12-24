@@ -32,6 +32,15 @@ All crates in the workspace share one version and one changelog.
   context can be handed to the message helpers, also as `&impl Context`.
 - `audit_for(..).require_permission()` fails when the bot may not see the
   audit log, instead of `None`.
+- `#[component]` and `#[modal]` take `user_permissions`, `bot_permissions`,
+  `permissions`, `guild_only`, `owners_only`, `requires_sku`, `check`,
+  `cooldown` and `concurrency`, as commands do.
+- `Concurrency::named` lets commands, buttons and forms share one limit and
+  so take turns.
+- Form fields can be numbers and `Duration`s, with `min` and `max`; these and
+  menus also take a `placeholder`.
+- `Target<Member>` gives a user menu the membership that Discord sends along,
+  and `Option<Target<Member>>` is `None` for someone who left.
 - `MessageExt::delete_with_reason` and `Channel::guild_id`.
 - `ExecutorStats::left_at_shutdown` counts the events that still waited when
   the bot stopped; the log says it too.

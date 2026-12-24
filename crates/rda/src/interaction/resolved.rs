@@ -481,7 +481,7 @@ impl Member {
 
     /// The member named by `id`, if `resolved` holds both its user and
     /// its membership.
-    fn find(id: UserId, resolved: &Resolved<'_>) -> Result<Option<Self>, OptionError> {
+    pub(super) fn find(id: UserId, resolved: &Resolved<'_>) -> Result<Option<Self>, OptionError> {
         let (Some(user), Some(member)) = (resolved.user(id), resolved.member(id)) else {
             return Ok(None);
         };
