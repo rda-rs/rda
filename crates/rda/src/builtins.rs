@@ -153,7 +153,7 @@ const PAGE_CHARS: usize = 4000;
 /// for them like any other command, and left out for everyone else,
 /// listed or asked for by name ("There is no such command."). A command
 /// that is both owner-only and hidden is shown to the owners by name
-/// only. Without an [`Owners`] list nobody counts as an owner.
+/// only. Without an [`Owners`](crate::interaction::command::Owners) list nobody counts as an owner.
 ///
 /// [`Command::is_hidden`]: crate::interaction::command::Command::is_hidden
 /// [`Command::is_owners_only_at`]: crate::interaction::command::Command::is_owners_only_at

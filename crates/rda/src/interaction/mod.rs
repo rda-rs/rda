@@ -36,7 +36,7 @@ pub(crate) mod responder;
 pub mod router;
 pub mod scope;
 pub mod view;
-mod worker;
+pub(crate) mod worker;
 
 #[cfg(feature = "cache")]
 pub use self::clean::CleanContent;

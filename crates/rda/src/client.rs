@@ -868,18 +868,20 @@ impl ClientBuilder {
     /// use rda::prelude::*;
     ///
     /// #[derive(Default)]
-    /// struct Messages(AtomicU64);
+    /// struct Messages {
+    ///     seen: AtomicU64,
+    /// }
     ///
-    /// # fn build() -> Result<(), Box<dyn std::error::Error>> {
+    /// # fn build() -> Result {
     /// let client = Client::from_env()?
     ///     .state(Messages::default())
-    ///     .on(async |_: MessageCreate, State(seen): State<Messages>| -> rda::Result {
-    ///         seen.0.fetch_add(1, Ordering::Relaxed);
+    ///     .on(async |_: MessageCreate, State(messages): State<Messages>| {
+    ///         messages.seen.fetch_add(1, Ordering::Relaxed);
     ///         Ok(())
     ///     })
     ///     .on_stopped(async |stopped: Stopped| {
-    ///         let seen = stopped.state::<Messages>()?;
-    ///         std::fs::write("messages.txt", seen.0.load(Ordering::Relaxed).to_string())?;
+    ///         let messages = stopped.state::<Messages>()?;
+    ///         std::fs::write("messages.txt", messages.seen.load(Ordering::Relaxed).to_string())?;
     ///         Ok(())
     ///     });
     /// # Ok(()) }
@@ -948,9 +950,9 @@ impl ClientBuilder {
     /// ```no_run
     /// use rda::prelude::*;
     ///
-    /// # fn build() -> Result<(), Box<dyn std::error::Error>> {
+    /// # fn build() -> Result {
     /// let client = Client::from_env()?
-    ///     .on(async |message: MessageDelete| -> rda::Result {
+    ///     .on(async |message: MessageDelete| {
     ///         println!("deleted: {}", message.id);
     ///         Ok(())
     ///     })
@@ -1941,6 +1943,7 @@ impl ClientBuilder {
                 lost_guild_creates: Arc::default(),
                 command_ids,
                 shards: shard_handles,
+                watch: std::sync::OnceLock::new(),
                 presence: self.presence,
                 chunk_guilds: self.chunk_guilds,
                 shutdown: Cancellation::new(),
@@ -2446,6 +2449,8 @@ struct Inner {
     /// The running shards' handles, by shard number; empty while the
     /// client is not running.
     shards: Arc<std::sync::Mutex<Vec<ShardHandle>>>,
+    /// Told about the interactions that are over; set by tests.
+    pub(crate) watch: std::sync::OnceLock<crate::interaction::worker::Watch>,
     /// The presence the shards identify with.
     presence: Option<BotPresence>,
     /// Whether guilds with missing members are requested automatically.
@@ -2961,8 +2966,14 @@ impl Client {
         crate::manifest::manifest(&self.inner.commands, self.inner.router.bot_permissions())
     }
 
+    /// Calls `watch` for each interaction that is over (see
+    /// [`Watch`](crate::interaction::worker::Watch)) once the client runs.
+    pub(crate) fn watch(&self, watch: crate::interaction::worker::Watch) {
+        let _ = self.inner.watch.set(watch);
+    }
+
     /// The running shards' handles, by shard number.
-    fn shard_handles(&self) -> Vec<ShardHandle> {
+    pub(crate) fn shard_handles(&self) -> Vec<ShardHandle> {
         self.inner
             .shards
             .lock()
@@ -3848,6 +3859,7 @@ impl Client {
                 waiters: Some(components.waiters),
                 views: Some(components.views),
                 clock_skew: Some(inner.clock_skew.clone()),
+                watch: inner.watch.get().cloned(),
                 ..WorkerConfig::default()
             },
         );

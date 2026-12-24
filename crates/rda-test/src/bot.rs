@@ -46,6 +46,7 @@ use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use crate::client::Waiting;
 use crate::mock::{MockCall, MockDiscord, MockResponse, api_path};
 use crate::sent::{SentMessage, read_body};
 
@@ -53,7 +54,7 @@ const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callb
 const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}";
 const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
 const WEBHOOK_MESSAGE: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}";
-const MESSAGE: &str = r#"{"id": "900", "channel_id": "10", "author": {"id": "3", "username": "bot",
+pub(crate) const MESSAGE: &str = r#"{"id": "900", "channel_id": "10", "author": {"id": "3", "username": "bot",
     "discriminator": "0"}, "content": "", "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null,
     "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
     "embeds": [], "pinned": false, "type": 0}"#;
@@ -152,19 +153,7 @@ impl TestBot {
     /// Outside a tokio runtime.
     pub fn new(routes: impl FnOnce(Router) -> Router) -> Self {
         let discord = MockDiscord::new();
-        discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
-        for (method, template) in [
-            (Method::Post, FOLLOWUP),
-            (Method::Get, ORIGINAL),
-            (Method::Patch, ORIGINAL),
-            (Method::Get, WEBHOOK_MESSAGE),
-            (Method::Patch, WEBHOOK_MESSAGE),
-        ] {
-            discord.respond_always(method, template, MockResponse::json(200, MESSAGE));
-        }
-        for template in [ORIGINAL, WEBHOOK_MESSAGE] {
-            discord.respond_always(Method::Delete, template, MockResponse::no_content());
-        }
+        answer_interactions(&discord);
         let tracker = TaskTracker::new();
         let runtime = TokioRuntime::new(tracker.clone());
         let (http, _task) = Http::builder(Token::new("test.token").expect("a valid test token"))
@@ -292,122 +281,6 @@ impl TestBot {
         self.worker.stats()
     }
 
-    /// Starts a slash command `name`; add options, then
-    /// [`send`](Invocation::send) it.
-    pub fn slash(&self, name: &str) -> Invocation<'_> {
-        Invocation::new(
-            self,
-            2,
-            json!({"id": "4", "name": name, "type": 1, "options": []}),
-        )
-    }
-
-    /// Starts the subcommand `path` of the slash command `name`
-    /// (`subcommand("tag", &["config", "reset"])` for `/tag config reset`).
-    pub fn subcommand(&self, name: &str, path: &[&str]) -> Invocation<'_> {
-        self.slash(name).under(path)
-    }
-
-    /// Starts an autocomplete request for the subcommand `path` of `name`.
-    pub fn autocomplete_subcommand(&self, name: &str, path: &[&str]) -> Invocation<'_> {
-        self.autocomplete(name).under(path)
-    }
-
-    /// Starts an autocomplete request for the slash command `name`; set
-    /// the option being typed with [`focused`](Invocation::focused).
-    pub fn autocomplete(&self, name: &str) -> Invocation<'_> {
-        Invocation::new(
-            self,
-            4,
-            json!({"id": "4", "name": name, "type": 1, "options": []}),
-        )
-    }
-
-    /// Starts the user context-menu command `name` used on the user
-    /// `target` (sent in the interaction's resolved data with the name
-    /// `user-<target>`).
-    pub fn user_menu(&self, name: &str, target: u64) -> Invocation<'_> {
-        let id = target.to_string();
-        let user = sample_user(target);
-        Invocation::new(
-            self,
-            2,
-            json!({"id": "4", "name": name, "type": 2, "target_id": id, "resolved": {"users": {id.clone(): user}}}),
-        )
-    }
-
-    /// Starts the entry point command `name` (an app's Activity launcher).
-    pub fn entry_point(&self, name: &str) -> Invocation<'_> {
-        Invocation::new(self, 2, json!({"id": "4", "name": name, "type": 4}))
-    }
-
-    /// Starts the message context-menu command `name` used on message
-    /// `target` with the text `content` in channel 20.
-    pub fn message_menu(&self, name: &str, target: u64, content: &str) -> Invocation<'_> {
-        let id = target.to_string();
-        let message = json!({
-            "id": id, "channel_id": "20", "type": 0, "content": content,
-            "author": {"id": "1", "username": "author", "discriminator": "0", "avatar": null, "global_name": null},
-            "timestamp": "2026-01-01T00:00:00.000000+00:00", "edited_timestamp": null,
-            "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [],
-            "attachments": [], "embeds": [], "pinned": false, "flags": 0, "components": []
-        });
-        Invocation::new(
-            self,
-            2,
-            json!({"id": "4", "name": name, "type": 3, "target_id": id, "resolved": {"messages": {id.clone(): message}}}),
-        )
-    }
-
-    /// Starts a click on the button or menu item with `custom_id` on
-    /// message `message`.
-    pub fn click(&self, custom_id: &str, message: u64) -> Invocation<'_> {
-        let mut invocation = Invocation::new(
-            self,
-            3,
-            json!({"custom_id": custom_id, "component_type": 2}),
-        );
-        invocation.payload["message"] = json!({"id": message.to_string()});
-        invocation
-    }
-
-    /// Starts a choice of `values` in the string select `custom_id` on
-    /// message `message`. For user, role, mentionable and channel selects
-    /// the values are IDs.
-    pub fn select(&self, custom_id: &str, message: u64, values: &[&str]) -> Invocation<'_> {
-        let mut invocation = Invocation::new(
-            self,
-            3,
-            json!({"custom_id": custom_id, "component_type": 3, "values": values}),
-        );
-        invocation.payload["message"] = json!({"id": message.to_string()});
-        invocation
-    }
-
-    /// Starts the submission of the modal with `custom_id`, with text
-    /// input `fields` as `(custom_id, value)`.
-    pub fn submit(&self, custom_id: &str, fields: &[(&str, &str)]) -> Invocation<'_> {
-        let components: Vec<Value> = fields
-            .iter()
-            .map(|(id, value)| {
-                json!({"type": 18, "component": {"type": 4, "custom_id": id, "value": value}})
-            })
-            .collect();
-        Invocation::new(
-            self,
-            5,
-            json!({"custom_id": custom_id, "components": components}),
-        )
-    }
-
-    /// Submits a modal with the whole `data` object given as JSON: its
-    /// `custom_id`, its `components` (labels holding any input, such as a
-    /// checkbox or a file upload) and, for uploads, `resolved`. Use it for
-    /// inputs [`submit`](Self::submit) cannot express.
-    pub fn submit_data(&self, data: Value) -> Invocation<'_> {
-        Invocation::new(self, 5, data)
-    }
-
     fn accept(&self, payload: &Value) {
         let payload = &self.with_entitlements(payload);
         let frame = json!({"op": 0, "s": 1, "t": "INTERACTION_CREATE", "d": payload});
@@ -443,6 +316,11 @@ impl TestBot {
     }
 
     async fn run(&self, payload: Value) -> TestOutcome {
+        // The ends of handlers that nothing waited for. A `send` that waits at
+        // the same time has the lock, and gets them.
+        if let Ok(mut done) = self.done.try_lock() {
+            while done.try_recv().is_ok() {}
+        }
         let before = self.discord.calls().len();
         let malformed = self.worker.stats().malformed;
         self.accept(&payload);
@@ -457,6 +335,23 @@ impl TestBot {
         TestOutcome {
             responses: calls.into_iter().filter_map(Response::from_call).collect(),
         }
+    }
+}
+
+/// Lets `discord` accept every answer to an interaction.
+pub(crate) fn answer_interactions(discord: &MockDiscord) {
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    for (method, template) in [
+        (Method::Post, FOLLOWUP),
+        (Method::Get, ORIGINAL),
+        (Method::Patch, ORIGINAL),
+        (Method::Get, WEBHOOK_MESSAGE),
+        (Method::Patch, WEBHOOK_MESSAGE),
+    ] {
+        discord.respond_always(method, template, MockResponse::json(200, MESSAGE));
+    }
+    for template in [ORIGINAL, WEBHOOK_MESSAGE] {
+        discord.respond_always(Method::Delete, template, MockResponse::no_content());
     }
 }
 
@@ -587,7 +482,7 @@ fn sample_user(id: u64) -> Value {
 #[derive(Debug)]
 #[must_use]
 pub struct Invocation<'a> {
-    bot: &'a TestBot,
+    bot: Target<'a>,
     payload: Value,
     /// JSON pointer to the options array options are added to (the leaf
     /// subcommand's).
@@ -595,8 +490,13 @@ pub struct Invocation<'a> {
 }
 
 impl<'a> Invocation<'a> {
-    fn new(bot: &'a TestBot, kind: u8, data: Value) -> Self {
-        let id = bot.next_id.fetch_add(1, Ordering::Relaxed);
+    fn new(bot: impl Into<Target<'a>>, kind: u8, data: Value) -> Self {
+        let bot = bot.into();
+        let next_id = match bot {
+            Target::Bot(bot) => &bot.next_id,
+            Target::Client(client) => &client.next_id,
+        };
+        let id = next_id.fetch_add(1, Ordering::Relaxed);
         let payload = json!({
             "id": id.to_string(),
             "application_id": APPLICATION_ID.to_string(),
@@ -898,17 +798,209 @@ impl<'a> Invocation<'a> {
     }
 
     /// Delivers the interaction and waits for its handler to finish.
+    ///
+    /// A command that asks something and waits for the answer does not finish
+    /// before it has one: use [`answered`](Self::answered) for it.
     pub async fn send(self) -> TestOutcome {
-        self.bot.run(self.payload).await
+        match self.bot {
+            Target::Bot(bot) => bot.run(self.payload).await,
+            Target::Client(client) => client.run(self.payload).await,
+        }
+    }
+
+    /// Delivers the interaction and waits until the bot has answered it, not
+    /// until its handler is over: for a command that then waits for a click,
+    /// such as one with `ctx.confirm(..)`.
+    ///
+    /// # Panics
+    ///
+    /// When there is no answer after 30 seconds. On a paused clock these are
+    /// 30 seconds for the computer, not for the bot.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) {
+    /// let out = bot.slash("reset").answered().await;
+    /// let question = out.reply().unwrap().sent().unwrap();
+    /// let yes = question.button("Yes").unwrap().custom_id.clone().unwrap();
+    /// bot.click(&yes, 900).answered().await;
+    /// # }
+    /// ```
+    pub async fn answered(self) -> TestOutcome {
+        let id = self.payload["id"].as_str().unwrap_or_default().to_owned();
+        let discord = match self.bot {
+            Target::Bot(bot) => &bot.discord,
+            Target::Client(client) => client.discord(),
+        }
+        .clone();
+        self.deliver();
+        let mut waiting = Waiting::new();
+        loop {
+            let outcome = TestOutcome::of(&discord, &id);
+            if !outcome.responses.is_empty() {
+                return outcome;
+            }
+            waiting.turn("the bot's answer").await;
+        }
     }
 
     /// Delivers the interaction without waiting for anything: for one a
     /// waiting handler takes (a modal submission it awaits, a click it
     /// collects), which no handler of its own will finish.
     pub fn deliver(self) {
-        self.bot.accept(&self.payload);
+        match self.bot {
+            Target::Bot(bot) => bot.accept(&self.payload),
+            Target::Client(client) => client.accept(&self.payload),
+        }
     }
 }
+
+/// Whose user sends an [`Invocation`].
+#[derive(Clone, Copy, Debug)]
+enum Target<'a> {
+    Bot(&'a TestBot),
+    Client(&'a crate::client::TestClient),
+}
+
+impl<'a> From<&'a TestBot> for Target<'a> {
+    fn from(bot: &'a TestBot) -> Self {
+        Self::Bot(bot)
+    }
+}
+
+impl<'a> From<&'a crate::client::TestClient> for Target<'a> {
+    fn from(client: &'a crate::client::TestClient) -> Self {
+        Self::Client(client)
+    }
+}
+
+/// The ways to use a bot, the same for [`TestBot`] and
+/// [`TestClient`](crate::client::TestClient).
+macro_rules! interactions {
+    ($bot:ty) => {
+        impl $bot {
+            /// Starts a slash command `name`; add options, then
+            /// [`send`](Invocation::send) it.
+            pub fn slash(&self, name: &str) -> Invocation<'_> {
+                Invocation::new(
+                    self,
+                    2,
+                    json!({"id": "4", "name": name, "type": 1, "options": []}),
+                )
+            }
+
+            /// Starts the subcommand `path` of the slash command `name`
+            /// (`subcommand("tag", &["config", "reset"])` for `/tag config reset`).
+            pub fn subcommand(&self, name: &str, path: &[&str]) -> Invocation<'_> {
+                self.slash(name).under(path)
+            }
+
+            /// Starts an autocomplete request for the subcommand `path` of `name`.
+            pub fn autocomplete_subcommand(&self, name: &str, path: &[&str]) -> Invocation<'_> {
+                self.autocomplete(name).under(path)
+            }
+
+            /// Starts an autocomplete request for the slash command `name`; set
+            /// the option being typed with [`focused`](Invocation::focused).
+            pub fn autocomplete(&self, name: &str) -> Invocation<'_> {
+                Invocation::new(
+                    self,
+                    4,
+                    json!({"id": "4", "name": name, "type": 1, "options": []}),
+                )
+            }
+
+            /// Starts the user context-menu command `name` used on the user
+            /// `target` (sent in the interaction's resolved data with the name
+            /// `user-<target>`).
+            pub fn user_menu(&self, name: &str, target: u64) -> Invocation<'_> {
+                let id = target.to_string();
+                let user = sample_user(target);
+                Invocation::new(
+                    self,
+                    2,
+                    json!({"id": "4", "name": name, "type": 2, "target_id": id, "resolved": {"users": {id.clone(): user}}}),
+                )
+            }
+
+            /// Starts the entry point command `name` (an app's Activity launcher).
+            pub fn entry_point(&self, name: &str) -> Invocation<'_> {
+                Invocation::new(self, 2, json!({"id": "4", "name": name, "type": 4}))
+            }
+
+            /// Starts the message context-menu command `name` used on message
+            /// `target` with the text `content` in channel 20.
+            pub fn message_menu(&self, name: &str, target: u64, content: &str) -> Invocation<'_> {
+                let id = target.to_string();
+                let message = json!({
+                    "id": id, "channel_id": "20", "type": 0, "content": content,
+                    "author": {"id": "1", "username": "author", "discriminator": "0", "avatar": null, "global_name": null},
+                    "timestamp": "2026-01-01T00:00:00.000000+00:00", "edited_timestamp": null,
+                    "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [],
+                    "attachments": [], "embeds": [], "pinned": false, "flags": 0, "components": []
+                });
+                Invocation::new(
+                    self,
+                    2,
+                    json!({"id": "4", "name": name, "type": 3, "target_id": id, "resolved": {"messages": {id.clone(): message}}}),
+                )
+            }
+
+            /// Starts a click on the button or menu item with `custom_id` on
+            /// message `message`.
+            pub fn click(&self, custom_id: &str, message: u64) -> Invocation<'_> {
+                let mut invocation = Invocation::new(
+                    self,
+                    3,
+                    json!({"custom_id": custom_id, "component_type": 2}),
+                );
+                invocation.payload["message"] = json!({"id": message.to_string()});
+                invocation
+            }
+
+            /// Starts a choice of `values` in the string select `custom_id` on
+            /// message `message`. For user, role, mentionable and channel selects
+            /// the values are IDs.
+            pub fn select(&self, custom_id: &str, message: u64, values: &[&str]) -> Invocation<'_> {
+                let mut invocation = Invocation::new(
+                    self,
+                    3,
+                    json!({"custom_id": custom_id, "component_type": 3, "values": values}),
+                );
+                invocation.payload["message"] = json!({"id": message.to_string()});
+                invocation
+            }
+
+            /// Starts the submission of the modal with `custom_id`, with text
+            /// input `fields` as `(custom_id, value)`.
+            pub fn submit(&self, custom_id: &str, fields: &[(&str, &str)]) -> Invocation<'_> {
+                let components: Vec<Value> = fields
+                    .iter()
+                    .map(|(id, value)| {
+                        json!({"type": 18, "component": {"type": 4, "custom_id": id, "value": value}})
+                    })
+                    .collect();
+                Invocation::new(
+                    self,
+                    5,
+                    json!({"custom_id": custom_id, "components": components}),
+                )
+            }
+
+            /// Submits a modal with the whole `data` object given as JSON: its
+            /// `custom_id`, its `components` (labels holding any input, such as a
+            /// checkbox or a file upload) and, for uploads, `resolved`. Use it for
+            /// inputs [`submit`](Self::submit) cannot express.
+            pub fn submit_data(&self, data: Value) -> Invocation<'_> {
+                Invocation::new(self, 5, data)
+            }
+        }
+    };
+}
+
+interactions!(TestBot);
+interactions!(crate::client::TestClient);
 
 /// What the bot sent for one interaction, in order.
 #[derive(Clone, Debug)]
@@ -917,6 +1009,19 @@ pub struct TestOutcome {
 }
 
 impl TestOutcome {
+    /// What the bot sent for the interaction `id` so far.
+    pub(crate) fn of(discord: &MockDiscord, id: &str) -> Self {
+        let token = format!("/token-{id}");
+        let sent = discord.calls().into_iter().filter(|call| {
+            let path = call.path_and_query.split('?').next().unwrap_or_default();
+            path.split_once(&token)
+                .is_some_and(|(_, rest)| rest.is_empty() || rest.starts_with('/'))
+        });
+        Self {
+            responses: sent.filter_map(Response::from_call).collect(),
+        }
+    }
+
     /// Every response request, in order.
     pub fn responses(&self) -> &[Response] {
         &self.responses

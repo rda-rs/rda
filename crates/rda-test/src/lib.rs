@@ -4,6 +4,8 @@
 //!   uses `rda_http::client::Http`.
 //! - `bot::TestBot` (`gateway` feature): runs a router against the mock
 //!   and uses commands and components as a user would.
+//! - `client::TestClient` (`gateway` feature): runs a whole bot, with its
+//!   events, plugins, cache and tasks, against the mock.
 //! - `flow::FlowHarness` (`flows` feature): drives a flow end to end,
 //!   across its prompts, its deadlines and restarts of the bot.
 //! - [`sent::SentMessage`]: what a bot sent, read into typed fields
@@ -31,6 +33,8 @@ use rda_cache as _;
 
 #[cfg(feature = "gateway")]
 pub mod bot;
+#[cfg(feature = "gateway")]
+pub mod client;
 pub mod commands;
 #[cfg(feature = "flows")]
 pub mod flow;

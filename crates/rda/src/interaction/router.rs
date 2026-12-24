@@ -645,6 +645,7 @@ impl Catalog {
             .collect()
     }
 
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     fn change_plugin(&self, scope: usize, change: impl FnOnce(&mut ListedPlugin)) {
         let mut plugins = self.plugins.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(plugin) = plugins.get_mut(scope) {
@@ -1072,8 +1073,7 @@ impl Router {
 
     /// Handles the commands that have no handler of their own, such as those
     /// a server made for itself; see
-    /// [`ClientBuilder::unknown_command`](crate::client::ClientBuilder::unknown_command).
-    /// A second call replaces the first.
+    /// `ClientBuilder::unknown_command`. A second call replaces the first.
     ///
     /// Without it such a command is answered with "This is not available
     /// anymore.".

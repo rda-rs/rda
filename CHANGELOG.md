@@ -53,6 +53,12 @@ All crates in the workspace share one version and one changelog.
 - `Queue::move_to` and `Queue::insert`. `Song::start_at` starts a song in its
   middle, and `Song::with_key` names it, to save a queue and go on after a
   restart.
+- `rda_test::client::TestClient` runs a whole bot in a test: `dispatch` an
+  event and wait for its handlers, `run_task`, `say`, `join` a `TestGuild`, and
+  the same commands and clicks as `TestBot`.
+- `Invocation::answered` waits for the first answer of a command that then
+  waits for a click.
+- `TaskControl::is_running` tells whether a run of the task is under way.
 - `MockResponse::delay` lets an answer of the mock take its time.
 - `ctx.commands()` lists the bot's commands with their options, categories,
   plugins and permissions, and `ctx.available_commands()` those the user can

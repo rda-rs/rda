@@ -98,7 +98,7 @@ impl JobHandler for TaskOccurrences {
                 // an unregistered type.
                 return Err(Error::from(Unregistered(format!("rda:task ({name})"))));
             };
-            entry.control.count_run();
+            let _running = entry.control.count_run();
             let scheduled_for = Wall::from_unix_millis(at);
             let now = ctx.jobs().store().clock().wall();
             let (stop, states) = ctx.parts();

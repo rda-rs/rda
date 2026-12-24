@@ -636,7 +636,7 @@ struct Entry {
     name: Arc<str>,
     options: TaskOptions,
     handler: Arc<dyn Erased>,
-    control: control::Control,
+    control: Arc<control::Control>,
 }
 
 /// Recurring tasks to give the client
@@ -748,7 +748,7 @@ impl Tasks {
             name,
             options,
             handler,
-            control: control::Control::default(),
+            control: Arc::default(),
         }));
         self
     }
@@ -768,7 +768,7 @@ impl Tasks {
                         name: name.into(),
                         options: entry.options.clone(),
                         handler: Arc::clone(&entry.handler),
-                        control: control::Control::default(),
+                        control: Arc::default(),
                     });
                 }
             }

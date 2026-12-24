@@ -643,6 +643,35 @@ pub struct WorkerConfig {
     #[cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
     #[cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
     pub clock_skew: Option<ClockSkewTracker>,
+    /// Told when an interaction is over, for the test client of `rda-test`.
+    #[cfg(feature = "gateway")]
+    pub(crate) watch: Option<Watch>,
+}
+
+/// Called with the ID of each interaction once its handler has ended, or with
+/// `true` once a waiting handler has taken it.
+#[cfg(feature = "gateway")]
+#[derive(Clone)]
+pub(crate) struct Watch(pub(crate) Arc<dyn Fn(InteractionId, bool) + Send + Sync>);
+
+#[cfg(feature = "gateway")]
+impl std::fmt::Debug for Watch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Watch")
+    }
+}
+
+/// Reports the end of a handler to a [`Watch`], however it ends.
+#[cfg(feature = "gateway")]
+struct Watched(Option<Watch>, InteractionId);
+
+#[cfg(feature = "gateway")]
+impl Drop for Watched {
+    fn drop(&mut self) {
+        if let Some(watch) = &self.0 {
+            (watch.0)(self.1, false);
+        }
+    }
 }
 
 impl Default for WorkerConfig {
@@ -656,6 +685,8 @@ impl Default for WorkerConfig {
             waiters: None,
             views: None,
             clock_skew: None,
+            #[cfg(feature = "gateway")]
+            watch: None,
         }
     }
 }
@@ -1095,6 +1126,8 @@ impl InteractionWorker {
         // Waiters first: a handler waiting for this click must get it even
         // if the pool is busy with handlers.
         #[cfg(feature = "gateway")]
+        let id = interaction.core.id;
+        #[cfg(feature = "gateway")]
         let interaction = match &inner.config.waiters {
             Some(waiters) if !waiters.is_empty() => {
                 let mut keys = Vec::with_capacity(3);
@@ -1110,6 +1143,9 @@ impl InteractionWorker {
                 match waiters.feed_exclusive(&keys, interaction) {
                     Ok(()) => {
                         inner.claimed.fetch_add(1, Ordering::Relaxed);
+                        if let Some(watch) = &inner.config.watch {
+                            (watch.0)(id, true);
+                        }
                         return body;
                     }
                     Err(interaction) => interaction,
@@ -1120,7 +1156,11 @@ impl InteractionWorker {
         inner.handled.fetch_add(1, Ordering::Relaxed);
         let task = Arc::clone(inner);
         let cancel = self.tracker.cancellation().clone();
+        #[cfg(feature = "gateway")]
+        let watched = Watched(inner.config.watch.clone(), id);
         drop(self.tracker.spawn(async move {
+            #[cfg(feature = "gateway")]
+            let _watched = watched;
             let inner = task;
             let responder = interaction.responder.clone();
             let translator =

@@ -58,6 +58,8 @@ enum Ring {
         /// Encoded completions of tokens the ring moved past, collected by
         /// [`Watermark::advance`].
         late: Mutex<Vec<u64>>,
+        /// The last sequence number issued, encoded; for [`Progress`].
+        issued: AtomicU64,
     },
     External {
         epoch: u64,
@@ -261,6 +263,27 @@ struct Gap {
     noticed: Mono,
 }
 
+/// Which events of a shard are done, seen from outside its task.
+#[derive(Clone, Debug)]
+pub(crate) struct Progress(Arc<Ring>);
+
+impl Progress {
+    /// Whether event `seq` of the current session is done; `None` while the
+    /// shard has not received it. Only right for the last few thousand
+    /// events, whose slots nothing has reused.
+    pub(crate) fn is_done(&self, seq: u64) -> Option<bool> {
+        let Ring::Slots { issued, .. } = &*self.0 else {
+            return None;
+        };
+        let issued = issued.load(Ordering::SeqCst);
+        if seq > issued & SEQ_MASK {
+            return None;
+        }
+        let slot = self.0.slot(seq)?;
+        Some(slot.load(Ordering::SeqCst) == encode(issued >> SEQ_BITS, seq))
+    }
+}
+
 /// The watermark of one shard; owned by the task that issues tokens.
 #[derive(Debug)]
 pub struct Watermark {
@@ -287,6 +310,7 @@ impl Watermark {
                 slots: (0..slots).map(|_| AtomicU64::new(0)).collect(),
                 horizon: AtomicU64::new(0),
                 late: Mutex::new(Vec::new()),
+                issued: AtomicU64::new(0),
             }),
             epoch: 0,
             done: 0,
@@ -402,10 +426,18 @@ impl Watermark {
             }
             self.advance(now);
         }
+        if let Ring::Slots { issued, .. } = &*self.ring {
+            issued.store(encode(self.epoch, seq), Ordering::SeqCst);
+        }
         Some(SeqToken {
             ring: Arc::clone(&self.ring),
             value: encode(self.epoch, seq),
         })
+    }
+
+    /// A view of which events are done, for code outside the shard task.
+    pub(crate) fn progress(&self) -> Progress {
+        Progress(Arc::clone(&self.ring))
     }
 
     /// Moves the watermark over completed numbers and expired gaps; returns
@@ -485,6 +517,21 @@ mod tests {
         drop(one);
         drop(far);
         assert_eq!(watermark.advance(at(1)), 100_000_000_000);
+    }
+
+    #[test]
+    fn the_progress_tells_which_events_are_done() {
+        let mut watermark = Watermark::new(64);
+        let progress = watermark.progress();
+        assert_eq!(progress.is_done(1), None);
+        let one = watermark.issue(1, at(0));
+        assert_eq!(progress.is_done(1), Some(false));
+        drop(one);
+        assert_eq!(progress.is_done(1), Some(true));
+        watermark.new_session();
+        let one = watermark.issue(1, at(0));
+        assert_eq!(progress.is_done(1), Some(false), "the new session's");
+        drop(one);
     }
 
     #[test]

@@ -44,6 +44,7 @@ pages = [
     "prefix-permissions.md",
     "plugins.md",
     "testing.md",
+    "test-whole-bot.md",
 ]
 
 [[part.group]]

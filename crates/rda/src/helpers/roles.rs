@@ -30,7 +30,7 @@ use crate::texts::{self, Value};
 ///
 /// A [user error](Error::is_user) that names the role and says what stands
 /// in the way (the texts have the keys `rda-role-..`, see
-/// [`texts`](crate::texts)); one asking to try again in a moment when the
+/// [`crate::texts`]); one asking to try again in a moment when the
 /// server is not in the cache yet; "This only works in a server." outside a
 /// guild.
 ///

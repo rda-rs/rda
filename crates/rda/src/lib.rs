@@ -1687,6 +1687,24 @@ pub mod __private {
     ) -> Result {
         client.serve(http, tracker, signal).await
     }
+
+    /// Calls `over` with the ID of each interaction once its handler has
+    /// ended, or with `true` once a waiting handler has taken it. Call it
+    /// before `client` runs. For rda-test.
+    #[cfg(feature = "gateway")]
+    pub fn watch_interactions(
+        client: &crate::client::Client,
+        over: impl Fn(rda_model::id::InteractionId, bool) + Send + Sync + 'static,
+    ) {
+        client.watch(crate::interaction::worker::Watch(std::sync::Arc::new(over)));
+    }
+
+    /// Whether the handlers of `client` are done with event `seq` of its first
+    /// shard; `None` while it has not arrived. For rda-test.
+    #[cfg(feature = "gateway")]
+    pub fn is_event_handled(client: &crate::client::Client, seq: u64) -> Option<bool> {
+        client.shard_handles().first()?.is_handled(seq)
+    }
     pub use rda_model::json::from_slice as json_from_slice;
 }
 #[cfg(not(any(feature = "cache", feature = "framework")))]

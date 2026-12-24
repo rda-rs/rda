@@ -35,6 +35,7 @@ like this, with tests and a CI workflow.
 | use data from a website | [Call a web API](web-requests.md) |
 | see complete bots | [Cookbook](cookbook.md) |
 | test commands without Discord | [Test your commands](testing.md) |
+| test events and plugins | [Test events, plugins and tasks](test-whole-bot.md) |
 
 ## Stuck?
 

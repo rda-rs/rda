@@ -6,13 +6,15 @@
 //! [`ShardOptions::control`](super::task::ShardOptions::control). The shard
 //! task reads the requests while it runs; once it stops, requests fail.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
 use rda_rt::tokio::Cancellation;
 use tokio::sync::{mpsc, oneshot};
+
+use crate::pipeline::watermark::Progress;
 
 use super::command::{
     BotPresence, ChannelInfoRequest, MemberRequest, SoundboardSoundsRequest, VoiceStateRequest,
@@ -78,16 +80,19 @@ pub fn channel() -> (ShardHandle, ShardControl) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let latency = Arc::new(AtomicU64::new(NO_LATENCY));
     let stop = Cancellation::new();
+    let progress = Arc::new(OnceLock::new());
     (
         ShardHandle {
             sender,
             latency: Arc::clone(&latency),
             stop: stop.clone(),
+            progress: Arc::clone(&progress),
         },
         ShardControl {
             receiver,
             latency,
             stop,
+            progress,
         },
     )
 }
@@ -107,9 +112,19 @@ pub struct ShardHandle {
     /// queue, so a stop is seen at once wherever the task waits, ahead of
     /// queued commands.
     stop: Cancellation,
+    /// Set by the shard task when it starts.
+    progress: Arc<OnceLock<Progress>>,
 }
 
 impl ShardHandle {
+    /// Whether every handler is done with the event with the sequence number
+    /// `seq` of the current session; `None` while the shard has not received
+    /// it. For the test client of `rda-test`.
+    #[doc(hidden)]
+    pub fn is_handled(&self, seq: u64) -> Option<bool> {
+        self.progress.get()?.is_done(seq)
+    }
+
     /// The shard's last measured heartbeat latency: the time between
     /// sending a heartbeat and Discord's acknowledgement (opcode 11).
     ///
@@ -315,9 +330,15 @@ pub struct ShardControl {
     receiver: mpsc::UnboundedReceiver<Request>,
     latency: Arc<AtomicU64>,
     stop: Cancellation,
+    progress: Arc<OnceLock<Progress>>,
 }
 
 impl ShardControl {
+    /// Makes `progress` what [`ShardHandle::is_handled`] looks at.
+    pub(crate) fn publish_progress(&self, progress: Progress) {
+        let _ = self.progress.set(progress);
+    }
+
     /// Fires when a handle asks the shard to stop
     /// ([`ShardHandle::stop`]).
     pub(crate) fn stop_signal(&self) -> Cancellation {

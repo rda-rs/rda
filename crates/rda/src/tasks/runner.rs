@@ -266,7 +266,7 @@ pub(super) async fn schedule(
         if control.is_spent(&entry.options) {
             return;
         }
-        control.count_run();
+        let running = control.count_run();
         let late_by = clock.mono().saturating_duration_since(tick);
         let run = Run {
             scheduled_for: clock.wall().saturating_sub(late_by),
@@ -280,6 +280,7 @@ pub(super) async fn schedule(
         let (http, tasks) = (common.http.clone(), common.tasks.clone());
         let (mut retries, mut delay) = (entry.options.retries, entry.options.retry_delay);
         runs.spawn(async move {
+            let _running = running;
             if !jitter.is_zero() {
                 tokio::select! {
                     () = clock.sleep(jitter) => {}

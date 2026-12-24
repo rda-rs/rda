@@ -376,6 +376,9 @@ pub async fn run(
         filter: options.filter,
         starts: options.session_starts,
     };
+    if let Some(control) = &shard.control {
+        control.publish_progress(shard.watermark.progress());
+    }
     if options.epoch_base > 0 {
         shard.watermark.resume_at(options.epoch_base, 0);
     }

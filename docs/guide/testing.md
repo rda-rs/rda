@@ -36,9 +36,9 @@ JSON:
 | `bot.discord().routes()` | Every request as `"METHOD /template"` lines, in order |
 | `bot.discord().calls()` | Every request with its path, headers and body; `call.json()` and `call.message()` read the body |
 
-To click a button of `ctx.confirm(..)`, take its custom ID from the reply
-(`message.custom_ids()`). `bot.discord()` panics when you name a path that
-Discord does not have, and says which one you probably meant.
+`TestBot` runs commands, components and forms. For events, plugins and tasks,
+[test the whole bot](test-whole-bot.md); that page also shows how to click
+"Yes" when a command asks.
 
 ```rust
 # use rda_test::bot::TestBot;

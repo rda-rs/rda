@@ -20,6 +20,8 @@ use crate::error::Result;
 pub(super) struct Control {
     paused: AtomicBool,
     runs: AtomicU64,
+    /// Runs that have not ended yet.
+    running: AtomicUsize,
     /// Whether the task stopped for good in this process: it made its
     /// count of runs, or its `before` hook failed.
     finished: AtomicBool,
@@ -37,6 +39,7 @@ impl Default for Control {
         Self {
             paused: AtomicBool::new(false),
             runs: AtomicU64::new(0),
+            running: AtomicUsize::new(0),
             finished: AtomicBool::new(false),
             active: AtomicUsize::new(0),
             trigger: Mutex::new(None),
@@ -60,9 +63,12 @@ impl Control {
         self.paused.load(Ordering::Acquire)
     }
 
-    /// Counts a run that starts.
-    pub(super) fn count_run(&self) {
+    /// Counts a run that starts, and counts it as running until the returned
+    /// guard drops.
+    pub(super) fn count_run(self: &Arc<Self>) -> Running {
+        self.running.fetch_add(1, Ordering::AcqRel);
         self.runs.fetch_add(1, Ordering::AcqRel);
+        Running(Arc::clone(self))
     }
 
     /// Whether the task made the runs `options` allow in this process.
@@ -104,6 +110,15 @@ impl Control {
 
     fn wake(&self) {
         self.signal.send_modify(|_| {});
+    }
+}
+
+/// Keeps a run of a task counted as running.
+pub(super) struct Running(Arc<Control>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.running.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -335,6 +350,14 @@ impl TaskControl {
     /// the occurrences this process ran.
     pub fn runs(&self) -> u64 {
         self.control().runs.load(Ordering::Acquire)
+    }
+
+    /// Whether a run of the task is under way in this process now.
+    ///
+    /// After [`run_now`](Self::run_now) it takes a moment until the run
+    /// starts; [`runs`](Self::runs) tells when it has.
+    pub fn is_running(&self) -> bool {
+        self.control().running.load(Ordering::Acquire) > 0
     }
 }
 
