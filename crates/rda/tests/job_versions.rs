@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use rda::Result;
+use rda::interaction::ctx::State;
 use rda::jobs::{DeadReason, Enqueued, Job, JobCtx, JobHandler, Jobs};
 use rda::store::Store;
 use rda_base::time::{Clock, Wall, secs};
@@ -58,8 +59,11 @@ async fn greet(_ctx: JobCtx, Job(greeting): Job<Greeting>) -> Result {
 
 /// Counts something; equal payloads are enqueued once.
 #[rda::job(name = "count", unique = args)]
-async fn count(_ctx: JobCtx, Job(what): Job<String>) -> Result {
-    SEEN.lock().unwrap().push(format!("count:{what}"));
+async fn count(ctx: JobCtx, Job(what): Job<String>, State(prefix): State<&'static str>) -> Result {
+    use rda::context::Context;
+
+    assert_eq!(Context::now(&ctx), ctx.now());
+    SEEN.lock().unwrap().push(format!("{prefix}:{what}"));
     Ok(())
 }
 
@@ -82,7 +86,7 @@ async fn save_raw(jobs: &Jobs, json: &str) {
 
 async fn run_for(clock: &TestClock, jobs: &Jobs, seconds: u64) {
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let worker = tokio::spawn(jobs.worker(test_http()).run(async move {
+    let worker = tokio::spawn(jobs.worker(test_http()).state("count").run(async move {
         let _ = stopped.await;
     }));
     clock.sleep(secs(seconds)).await;

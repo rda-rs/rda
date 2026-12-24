@@ -1,16 +1,18 @@
 //! Traits shared by the handler contexts, for helper functions that work
 //! with any of them.
 //!
-//! Every context type has its own methods, and the ones these traits name
-//! are also inherent methods of each type, so a handler never needs the
-//! traits. They are for helpers written once for several kinds of
-//! handlers:
+//! Every context type has its own methods, and nearly all that these traits
+//! name are also inherent methods of each type, so a handler rarely needs
+//! the traits (they are in the [prelude](crate::prelude)). They are for
+//! helpers written once for several kinds of handlers:
 //!
 //! - [`Context`]: every context ([`Ctx`], [`ComponentCtx`], [`ModalCtx`],
 //!   [`AutocompleteCtx`], [`ErrorCtx`], and with the gateway `EventCtx`,
 //!   `TaskCtx`, `JobCtx` and `Flow`): the REST client, the shared state,
-//!   background tasks that stop with the bot, and (feature `i18n`) the
-//!   bot's translations.
+//!   the time, background tasks that stop with the bot, a server's
+//!   settings, and (feature `i18n`) the bot's translations. A context can
+//!   also be handed to every helper that sends something
+//!   (`channel.send(ctx, ..)`), as each is [`AsHttp`].
 //! - [`InteractionContext`]: the contexts that answer a user ([`Ctx`],
 //!   [`ComponentCtx`], [`ModalCtx`]): who used it, where, and the replies.
 //! - [`CanOpenModal`]: the contexts whose answer may be a modal ([`Ctx`],
@@ -100,6 +102,7 @@ use rda_model::timestamp::Timestamp;
 use rda_model::user::{Locale, User};
 
 use crate::error::Result;
+use crate::ext::AsHttp;
 use crate::interaction::autocomplete::AutocompleteCtx;
 use crate::interaction::background;
 use crate::interaction::component::ComponentCtx;
@@ -116,7 +119,7 @@ mod sealed {
 
 /// What every handler context has: the REST client and the bot's shared
 /// state. See the [module](self) for the types that implement it.
-pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
+pub trait Context: sealed::Sealed + AsHttp + MaybeSend + MaybeSync + 'static {
     /// The REST client.
     ///
     /// It is raw: messages sent with it directly skip the client's
@@ -138,6 +141,28 @@ pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
     ///
     /// An internal error when no value of type `T` was provided.
     fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>>;
+
+    /// The current time, from the client's clock, which a test can set: for
+    /// a time to compare with, or a `<t:..>` mention.
+    fn now(&self) -> Timestamp {
+        timestamp_now(&**self.http().clock())
+    }
+
+    /// Loads the settings `T` of `guild` from the bot's store; the defaults
+    /// when the guild has changed nothing. Commands can take a
+    /// [`GuildConfig<T>`](crate::config::GuildConfig) parameter instead.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the client has no store, when the store
+    /// fails, or when the saved settings cannot be read as `T`.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    fn guild_config<T: crate::config::ConfigSection>(
+        &self,
+        guild: GuildId,
+    ) -> impl Future<Output = Result<crate::config::GuildConfig<T>>> + MaybeSend + '_ {
+        crate::config::load_guild_config(self.state(), guild)
+    }
 
     /// Starts `task` in the background, tracked by the bot: when the
     /// client (or the HTTP-mode endpoint) shuts down,
@@ -178,12 +203,7 @@ pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
     /// at Discord; see `Ctx::resolve`.
     #[cfg(feature = "cache")]
     fn resolve(&self) -> crate::resolve::Resolver {
-        crate::resolve::Resolver::from_context(
-            self.http().clone(),
-            self.state().ok(),
-            self.state().ok(),
-            self.state().ok(),
-        )
+        crate::resolve::Resolver::from_context(self)
     }
 
     /// The bot's recurring tasks, to [control](crate::tasks::TaskControl)
@@ -316,6 +336,10 @@ macro_rules! context {
         impl Context for $type {
             fn http(&self) -> &Http {
                 <$type>::http(self)
+            }
+
+            fn now(&self) -> Timestamp {
+                <$type>::now(self)
             }
 
             fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
@@ -509,12 +533,7 @@ macro_rules! resolver {
             /// # Ok(()) }
             /// ```
             pub fn resolve(&self) -> crate::resolve::Resolver {
-                crate::resolve::Resolver::from_context(
-                    <$type>::http(self).clone(),
-                    <$type>::state(self).ok(),
-                    <$type>::state(self).ok(),
-                    <$type>::state(self).ok(),
-                )
+                crate::resolve::Resolver::from_context(self)
             }
         }
     };

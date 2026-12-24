@@ -117,8 +117,9 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         errors.at(function.sig.generics.span(), "a `#[job]` cannot be generic");
     }
     let inputs: Vec<&FnArg> = function.sig.inputs.iter().collect();
+    let states = crate::task::states(inputs.iter().skip(2).copied(), "payload", errors);
     let payload = match inputs.as_slice() {
-        [_, FnArg::Typed(payload)] => payload_type(&payload.ty).unwrap_or_else(|| {
+        [_, FnArg::Typed(payload), ..] => payload_type(&payload.ty).unwrap_or_else(|| {
             errors.at(
                 payload.ty.span(),
                 "the second parameter must be the payload: `Job(value): Job<T>`",
@@ -128,7 +129,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         _ => {
             errors.at(
                 function.sig.inputs.span(),
-                "a `#[job]` takes two parameters: `ctx: JobCtx, Job(value): Job<T>`",
+                "a `#[job]` takes the context and the payload first: `ctx: JobCtx, Job(value): Job<T>`",
             );
             syn::parse_quote!(())
         }
@@ -190,6 +191,9 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     function.sig.ident = format_ident!("run", span = ident.span());
     function.vis = syn::parse_quote!(pub);
 
+    let state_values = crate::task::state_values(&states);
+    let state_bindings = crate::task::state_bindings(&states);
+
     quote! {
         #(#docs)*
         #[allow(non_camel_case_types)]
@@ -218,7 +222,8 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
                 payload: Self::Payload,
             ) -> #private::BoxFuture<'static, #private::Result> {
                 ::std::boxed::Box::pin(async move {
-                    #ident::run(ctx, #private::Job(payload))
+                    #(#state_bindings)*
+                    #ident::run(ctx, #private::Job(payload), #(#state_values),*)
                         .await
                         .map_err(::core::convert::Into::<#private::Error>::into)
                 })
@@ -343,7 +348,7 @@ mod tests {
         assert!(
             expand(quote!(), item)
                 .to_string()
-                .contains("two parameters")
+                .contains("the payload first")
         );
         let item = quote!(
             async fn named(ctx: JobCtx, Job(x): Job<u8>) -> Result {

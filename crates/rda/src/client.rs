@@ -1746,6 +1746,17 @@ impl ClientBuilder {
             .state(crate::builtins::Shards(Arc::clone(&shard_handles)))
             .state(presence::Presences::new(Arc::clone(&shard_handles), shards))
             .state(self.owners.clone());
+        let clock = router.clock();
+        let router = match router.states().get::<crate::event::EventWaiters>() {
+            Ok(waiters) => router.state(crate::members::MemberSource {
+                requests: crate::members::MemberRequests::default(),
+                waiters: waiters.0,
+                shards: Arc::clone(&shard_handles),
+                intents: std::sync::OnceLock::new(),
+                clock,
+            }),
+            Err(_) => router,
+        };
         // Task and job contexts get only the shared values; this lets
         // them run the outgoing middleware like the handler contexts.
         let outgoing = router.middleware_chain::<crate::middleware::point::Outgoing>();
@@ -1821,6 +1832,9 @@ impl ClientBuilder {
         if let Ok(waiters) = router.states().get::<crate::event::EventWaiters>() {
             waiters.set_intents(intents);
         }
+        if let Ok(members) = router.states().get::<crate::members::MemberSource>() {
+            let _ = members.intents.set(intents);
+        }
         let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
         let clock_skew = ClockSkewTracker::new(Arc::clone(&self.clock));
         Ok(Client {
@@ -1876,7 +1890,6 @@ impl ClientBuilder {
                 command_ids,
                 shards: shard_handles,
                 presence: self.presence,
-                member_requests: crate::members::MemberRequests::default(),
                 chunk_guilds: self.chunk_guilds,
                 shutdown: Cancellation::new(),
                 reloads: tokio::sync::watch::Sender::new(0),
@@ -2341,8 +2354,6 @@ struct Inner {
     shards: Arc<std::sync::Mutex<Vec<ShardHandle>>>,
     /// The presence the shards identify with.
     presence: Option<BotPresence>,
-    /// Nonces and limits of `request_members`.
-    member_requests: crate::members::MemberRequests,
     /// Whether guilds with missing members are requested automatically.
     chunk_guilds: bool,
     /// Whether and how sessions are saved for the next process.
@@ -2804,14 +2815,9 @@ impl Client {
         &self,
         request: crate::members::MemberRequest,
     ) -> Result<crate::members::MemberChunks> {
-        let context = crate::members::Context {
-            requests: &self.inner.member_requests,
-            states: self.inner.router.states(),
-            shards: self.shard_handles(),
-            intents: self.inner.intents,
-            clock: &self.inner.clock,
-        };
-        crate::members::request(context, request).await
+        let states = self.inner.router.states();
+        let source = states.get::<crate::members::MemberSource>()?;
+        crate::members::request(&source, request).await
     }
 
     /// The client's commands and the permissions they declare for the bot,

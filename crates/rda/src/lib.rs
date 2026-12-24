@@ -988,7 +988,9 @@ pub use rda_macros::group;
 ///
 /// The first parameter is the [`JobCtx`](crate::jobs::JobCtx), the second
 /// the payload as `Job(value): Job<T>` (or `payload: Job<T>`), where `T`
-/// is serde-serializable. Keys: `name = "..."` (the saved name; the
+/// is serde-serializable. Shared values may follow as
+/// [`State<T>`](crate::interaction::ctx::State) parameters, as in other
+/// handlers. Keys: `name = "..."` (the saved name; the
 /// function's name by default; renaming it orphans saved jobs),
 /// `max_attempts`, `timeout`, `backoff = exponential(base, cap)` or
 /// `fixed(wait)`, `misfire = fire_now()`, `fire_within(max_late)`,

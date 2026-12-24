@@ -73,6 +73,7 @@ mod model;
 mod policy;
 mod preflight;
 mod resource;
+mod role_choice;
 #[cfg(feature = "snapshot")]
 pub mod snapshot;
 mod subscription;
@@ -105,6 +106,7 @@ pub use self::message::{
 pub use self::model::{CacheModel, ModelSource, ModelStats};
 pub use self::policy::{CachePolicy, MemberPolicy};
 pub use self::resource::{CacheResource, Sweep};
+pub use self::role_choice::RoleBlock;
 pub use self::sweep::{CacheStats, Sweeper};
 
 /// The in-memory cache. See the [crate docs](crate).

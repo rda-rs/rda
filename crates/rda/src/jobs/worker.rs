@@ -166,6 +166,19 @@ impl Worker {
         }
     }
 
+    /// Adds `value` to the shared values that jobs reach with
+    /// [`JobCtx::state`] and `State<T>` parameters, replacing an earlier
+    /// value of the same type. A worker started by the client has the
+    /// client's values already.
+    #[must_use]
+    pub fn state<T: rda_base::rt::MaybeSend + rda_base::rt::MaybeSync + 'static>(
+        mut self,
+        value: T,
+    ) -> Self {
+        self.states.insert(value);
+        self
+    }
+
     /// Runs the jobs of the queue `queue` (see
     /// [`JobOptions::queue`]) instead of the [default one](DEFAULT_QUEUE).
     /// A worker runs one queue; the client starts one per queue.

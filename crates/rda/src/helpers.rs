@@ -35,6 +35,8 @@ pub mod overwrites;
 pub mod positions;
 #[cfg(feature = "cache")]
 pub mod preflight;
+#[cfg(all(feature = "cache", feature = "framework"))]
+pub mod roles;
 #[cfg(feature = "framework")]
 pub mod typing;
 

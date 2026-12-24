@@ -44,6 +44,110 @@ impl<T: Zeroize> Secret<T> {
     }
 }
 
+impl Secret<String> {
+    /// Reads a secret of your own, such as the address of a database or the
+    /// key of another service: from the environment variable `name`, or
+    /// from the file that the variable `{name}_FILE` names, which is how
+    /// Docker and Kubernetes hand secrets to a program. Spaces and line
+    /// breaks around the value are removed.
+    ///
+    /// The bot's own token has [`Token::from_env`].
+    ///
+    /// # Errors
+    ///
+    /// A [`SecretFromEnvError`] when neither or both of the two are set, or
+    /// the file cannot be read or is empty. Its message says what to set
+    /// and never contains the value.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda_model::secret::Secret;
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// // `DATABASE_URL`, or the file named by `DATABASE_URL_FILE`.
+    /// let url = Secret::from_env("DATABASE_URL")?;
+    /// connect(url.expose_secret());
+    /// # Ok(()) }
+    /// # fn connect(_: &str) {}
+    /// ```
+    pub fn from_env(name: &str) -> Result<Self, SecretFromEnvError> {
+        Self::optional_from_env(name)?.ok_or_else(|| SecretFromEnvError::new(name, "is not set"))
+    }
+
+    /// Like [`from_env`](Self::from_env), but `None` when neither variable
+    /// is set: for a feature that is off without its key.
+    ///
+    /// # Errors
+    ///
+    /// As for [`from_env`](Self::from_env), except for the missing value.
+    pub fn optional_from_env(name: &str) -> Result<Option<Self>, SecretFromEnvError> {
+        Self::from_lookup(name, |name| std::env::var(name).ok())
+    }
+
+    fn from_lookup(
+        name: &str,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Option<Self>, SecretFromEnvError> {
+        // Wrapped at once, so every copy is wiped.
+        let read = |name: &str| {
+            let value = Secret::new(lookup(name)?);
+            let text = value.0.trim();
+            (!text.is_empty()).then(|| Self::new(text.to_owned()))
+        };
+        let file = read(&format!("{name}_FILE"));
+        match (read(name), file) {
+            (Some(_), Some(_)) => Err(SecretFromEnvError::new(name, "is set twice")),
+            (None, None) => Ok(None),
+            (Some(value), None) => Ok(Some(value)),
+            (None, Some(path)) => {
+                let text = std::fs::read_to_string(&path.0)
+                    .map(Secret::new)
+                    .map_err(|error| {
+                        let problem = format!("cannot be read from the file {}: {error}", path.0);
+                        SecretFromEnvError::new(name, problem)
+                    })?;
+                let text = text.0.trim();
+                if text.is_empty() {
+                    let problem = format!("is empty in the file {}", path.0);
+                    return Err(SecretFromEnvError::new(name, problem));
+                }
+                Ok(Some(Self::new(text.to_owned())))
+            }
+        }
+    }
+}
+
+/// The error returned by [`Secret::from_env`]. Its text names the variable
+/// and never contains the value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretFromEnvError {
+    name: String,
+    problem: String,
+}
+
+impl SecretFromEnvError {
+    fn new(name: &str, problem: impl Into<String>) -> Self {
+        Self {
+            name: name.to_owned(),
+            problem: problem.into(),
+        }
+    }
+}
+
+impl fmt::Display for SecretFromEnvError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { name, problem } = self;
+        write!(
+            f,
+            "{name} {problem}; set either {name}, or {name}_FILE to the path of a file that \
+             holds the value"
+        )
+    }
+}
+
+impl std::error::Error for SecretFromEnvError {}
+
 impl<T: Zeroize> Drop for Secret<T> {
     fn drop(&mut self) {
         self.0.zeroize();
@@ -288,6 +392,37 @@ impl std::error::Error for TokenFromEnvError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_secret_comes_from_its_variable_or_a_file() {
+        let read = |variables: &[(&str, &str)]| {
+            Secret::from_lookup("KEY", |name| {
+                let found = variables.iter().find(|(variable, _)| *variable == name);
+                found.map(|(_, value)| (*value).to_owned())
+            })
+        };
+        assert_eq!(read(&[]).unwrap(), None);
+        assert_eq!(read(&[("KEY", " ")]).unwrap(), None, "empty is not set");
+        let secret = read(&[("KEY", " abc\n")]).unwrap().unwrap();
+        assert_eq!(secret.expose_secret(), "abc");
+        let twice = read(&[("KEY", "abc"), ("KEY_FILE", "x")]).unwrap_err();
+        let twice = twice.to_string();
+        assert!(
+            twice.contains("KEY_FILE") && !twice.contains("abc"),
+            "{twice}"
+        );
+        let missing = read(&[("KEY_FILE", "no/such/file")])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            missing.starts_with("KEY cannot be read from the file no/such/file"),
+            "{missing}"
+        );
+        // Any text file does; the value is all of it.
+        let own = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let file = read(&[("KEY_FILE", own)]).unwrap().unwrap();
+        assert!(file.expose_secret().starts_with("[package]"));
+    }
 
     #[test]
     fn accepts_and_normalizes() {

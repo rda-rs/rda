@@ -34,6 +34,31 @@ async fn can_read(ctx: Ctx, member: UserId, channel: ChannelId) -> Result {
 let permissions = ctx.resolve().permissions_in(guild, user, channel).await?;
 ```
 
+Without a channel, `cache.permissions(guild, &member, now)` says what
+someone may do in the whole server, and `cache.bot_permissions(guild, now)`
+what the bot may.
+
+**A role that someone chose.** When staff choose the role for a role menu or
+for new members, the bot gives it later, and Discord checks only the bot.
+Check the person too, or everyone who may change the bot's settings can give
+themselves any role below the bot's:
+
+```rust
+use rda::helpers::roles::check_role_choice;
+
+/// Chooses the role new members get
+#[command(guild_only, default_permissions = MANAGE_GUILD)]
+async fn welcome_role(ctx: Ctx, cache: Arc<Cache>, role: RoleId) -> Result {
+    check_role_choice(&ctx, &cache, role)?; // tells the member what is wrong
+    // ... save it ...
+    ctx.reply(format!("New members get {}.", role.mention())).await?;
+    Ok(())
+}
+```
+
+`cache.role_block_for_bot(..)` and `cache.role_block_for(..)` give the reason
+as a value instead.
+
 **The permission preflight.** RDA's helpers (sending,
 deleting, pinning, reacting, creating threads and posts, moderation, ...)
 check against the cache before each request when they are called through

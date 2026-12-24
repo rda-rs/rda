@@ -273,6 +273,12 @@ pub struct AuditFor {
     query: Option<AuditQuery>,
     waiters: Result<State<EventWaiters>>,
     timeout: Duration,
+    /// The cache, when [`require_permission`](Self::require_permission)
+    /// asks for the check.
+    #[cfg(feature = "cache")]
+    cache: Option<State<std::sync::Arc<rda_cache::Cache>>>,
+    #[cfg(feature = "cache")]
+    checked: bool,
 }
 
 impl AuditFor {
@@ -281,7 +287,37 @@ impl AuditFor {
             query,
             waiters: states.get::<EventWaiters>(),
             timeout: AUDIT_WAIT,
+            #[cfg(feature = "cache")]
+            cache: states.get().ok(),
+            #[cfg(feature = "cache")]
+            checked: false,
         }
+    }
+
+    /// Fails with a [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
+    /// error when the cache knows that the bot may not see the audit log.
+    /// Without this, that gives `None`, the same as an event without an
+    /// entry: a banned member then looks like one who left on their own.
+    ///
+    /// ```no_run
+    /// use rda::error::ErrorKind;
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(left: GuildMemberRemove, ctx: EventCtx) -> Result {
+    /// match ctx.audit_for(&left).require_permission().await {
+    ///     Ok(None) => println!("{} left", left.user.username),
+    ///     Ok(Some(entry)) => println!("kicked by {:?}", entry.user_id),
+    ///     Err(error) if matches!(error.kind(), ErrorKind::MissingPermissions { .. }) => {
+    ///         println!("{} is gone, but the bot may not see why", left.user.username);
+    ///     }
+    ///     Err(error) => return Err(error),
+    /// }
+    /// # Ok(()) }
+    /// ```
+    #[cfg(feature = "cache")]
+    pub fn require_permission(mut self) -> Self {
+        self.checked = true;
+        self
     }
 
     /// How long to wait for an entry that has not arrived yet; default
@@ -321,6 +357,17 @@ impl std::future::IntoFuture for AuditFor {
                 return Ok(None);
             };
             let waiters = self.waiters?;
+            #[cfg(feature = "cache")]
+            if self.checked
+                && let Some(cache) = &self.cache
+            {
+                // Not known: Discord decides, as without the check.
+                let needed = rda_model::permissions::Permissions::VIEW_AUDIT_LOG;
+                let may = cache.bot_permissions(query.guild, waiters.clock.wall());
+                if may.is_ok_and(|may| !may.contains(needed)) {
+                    return Err(Error::missing_bot_permissions(needed));
+                }
+            }
             if !waiters.receives_audit_log() {
                 return Err(Error::internal(
                     "`audit_for` needs audit log events: add `Intents::GUILD_MODERATION` to the \

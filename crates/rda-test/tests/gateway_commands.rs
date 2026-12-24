@@ -420,3 +420,51 @@ async fn channel_info_and_soundboard_sounds_are_asked_over_the_gateway() {
     assert!(command.contains(r#""guild_ids":["41"]"#), "{command}");
     running.stop_within(LIMIT).await;
 }
+
+#[cfg(feature = "cache")]
+#[tokio::test]
+async fn handlers_look_up_many_members_with_one_request() {
+    use rda_model::id::UserId;
+
+    let (sender, mut found) = tokio::sync::mpsc::unbounded_channel();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |_: Ready, ctx: EventCtx| {
+            let sender = sender.clone();
+            async move {
+                let users = [3, 1, 2, 1].map(|user| UserId::new(user).unwrap());
+                let members = ctx
+                    .resolve()
+                    .members(GuildId::new(41).unwrap(), users)
+                    .await?;
+                let _ = sender.send(members.iter().map(|one| one.id().get()).collect::<Vec<_>>());
+                Ok(())
+            }
+        })
+        .build()
+        .unwrap();
+    let mut running = connected(&client).await;
+    let command = timeout(LIMIT, running.connection.expect_op(8))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(command.contains(r#""user_ids":["3","1","2"]"#), "{command}");
+    let answer = format!(
+        r#"{{"guild_id": "41", "members": [{}, {}], "chunk_index": 0, "chunk_count": 1,
+        "not_found": ["2"], "nonce": "{}"}}"#,
+        member(1),
+        member(3),
+        nonce_of(&command)
+    );
+    running
+        .connection
+        .dispatch("GUILD_MEMBERS_CHUNK", &answer)
+        .await
+        .unwrap();
+    let found = timeout(LIMIT, found.recv()).await.unwrap().unwrap();
+    assert_eq!(
+        found,
+        [3, 1],
+        "in the order asked for, without the stranger"
+    );
+    running.stop_within(LIMIT).await;
+}

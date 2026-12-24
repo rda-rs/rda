@@ -206,6 +206,16 @@ impl ErrorCtx {
         }
     }
 
+    /// The client's outgoing middleware; `None` when there are none.
+    pub(crate) fn outgoing_chain(
+        &self,
+    ) -> Option<&crate::middleware::Chain<crate::middleware::point::Outgoing>> {
+        match &self.source {
+            ErrorSource::Interaction { responder, .. } => responder.outgoing_chain(),
+            ErrorSource::Message(ctx) => ctx.outgoing_chain(),
+        }
+    }
+
     /// Picks the texts for the user the error happened to.
     #[cfg_attr(not(feature = "i18n"), allow(dead_code))]
     pub(crate) fn translator(&self) -> &Translator {

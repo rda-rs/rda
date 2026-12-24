@@ -152,21 +152,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
             "a `#[task]` takes the context first: `ctx: TaskCtx`",
         );
     }
-    let states: Vec<Type> = inputs
-        .filter_map(|input| {
-            let state = match input {
-                FnArg::Typed(typed) => state_type(&typed.ty),
-                FnArg::Receiver(_) => None,
-            };
-            if state.is_none() {
-                errors.at(
-                    input.span(),
-                    "the parameters after the context are shared values: `State(value): State<T>`",
-                );
-            }
-            state
-        })
-        .collect();
+    let states = states(inputs, "context", errors);
     let name = match &args.name {
         Some(name) => {
             let text = name.value();
@@ -320,11 +306,8 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         .collect();
     function.sig.ident = format_ident!("run", span = ident.span());
     function.vis = syn::parse_quote!(pub);
-    let state_values = (0..states.len()).map(|index| format_ident!("__state{index}"));
-    let state_bindings = states.iter().enumerate().map(|(index, ty)| {
-        let value = format_ident!("__state{index}");
-        quote!(let #value = ctx.state::<#ty>()?;)
-    });
+    let state_values = state_values(&states);
+    let state_bindings = state_bindings(&states);
 
     quote! {
         #(#docs)*
@@ -358,6 +341,48 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
             }
         }
     }
+}
+
+/// The types of the shared values `inputs` takes; an error for every other
+/// parameter, which says that they come after the `first` ones.
+pub(crate) fn states<'a>(
+    inputs: impl Iterator<Item = &'a FnArg>,
+    first: &str,
+    errors: &mut Errors,
+) -> Vec<Type> {
+    let mut states = Vec::new();
+    for input in inputs {
+        let state = match input {
+            FnArg::Typed(typed) => state_type(&typed.ty),
+            FnArg::Receiver(_) => None,
+        };
+        match state {
+            Some(state) => states.push(state),
+            None => errors.at(
+                input.span(),
+                format!(
+                    "the parameters after the {first} are shared values: `State(value): State<T>`"
+                ),
+            ),
+        }
+    }
+    states
+}
+
+/// The names of the variables that hold the shared values.
+pub(crate) fn state_values(states: &[Type]) -> Vec<syn::Ident> {
+    (0..states.len())
+        .map(|index| format_ident!("__state{index}"))
+        .collect()
+}
+
+/// Reads the shared values from `ctx`.
+pub(crate) fn state_bindings(states: &[Type]) -> Vec<TokenStream> {
+    let values = state_values(states);
+    let bindings = states.iter().zip(values);
+    bindings
+        .map(|(ty, value)| quote!(let #value = ctx.state::<#ty>()?;))
+        .collect()
 }
 
 /// The `Misfire` variant of a `misfire = ..` value: `coalesce`, `skip`

@@ -23,7 +23,8 @@ stored.edit(&ctx, "Updated from a task.").await?;
   replace the message's attachments. `.replace_message()` makes the edit
   replace everything, which suits one message that shows different pages.
 - The bot can edit only its own messages. Deleting another user's
-  message needs the Manage Messages permission.
+  message needs the Manage Messages permission;
+  `delete_with_reason(&ctx, "Spam")` puts a reason into the audit log.
 - `pin` and `unpin` need the Pin Messages permission; `crosspost`
   publishes a message in an announcement channel to the channels that
   follow it; `forward(&ctx, to)` forwards it to another channel the way

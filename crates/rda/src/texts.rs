@@ -25,6 +25,11 @@
 //! | `rda-missing-role` | `$count` (accepted roles) | You don't have the role needed to use this. |
 //! | `rda-premium-required` | | This is a premium feature. |
 //! | `rda-plugin-disabled` | | This feature is turned off in this server. |
+//! | `rda-role-unknown` | | This role no longer exists. |
+//! | `rda-role-managed` | `$role` (a mention) | @Booster is given by Discord or by an app. Choose another role. |
+//! | `rda-role-above-bot` | `$role` | @Mod is not below my highest role. Move my role above it in the server settings. |
+//! | `rda-role-above-user` | `$role` | @Mod is not below your highest role. |
+//! | `rda-role-grants-more` | `$role`, `$permissions` | @Mod has permissions you do not have yourself: Ban Members. |
 //! | `rda-permissions-unknown` | | The server is not loaded yet; try again in a moment. |
 //! | `rda-view-expired` | | This menu expired. |
 //! | `rda-component-invalid` | | This button is no longer valid. |
@@ -125,6 +130,16 @@ pub const MISSING_ROLE: &str = "rda-missing-role";
 pub const PREMIUM_REQUIRED: &str = "rda-premium-required";
 /// The key of the text for a command of a plugin turned off in the guild.
 pub const PLUGIN_DISABLED: &str = "rda-plugin-disabled";
+/// The key of the text for a chosen role that no longer exists.
+pub const ROLE_UNKNOWN: &str = "rda-role-unknown";
+/// The key of the text for a chosen role that nobody can hand out.
+pub const ROLE_MANAGED: &str = "rda-role-managed";
+/// The key of the text for a chosen role that is not below the bot's.
+pub const ROLE_ABOVE_BOT: &str = "rda-role-above-bot";
+/// The key of the text for a chosen role that is not below the user's.
+pub const ROLE_ABOVE_USER: &str = "rda-role-above-user";
+/// The key of the text for a chosen role with permissions the user lacks.
+pub const ROLE_GRANTS_MORE: &str = "rda-role-grants-more";
 /// The key of the text for a permission or role hierarchy question the
 /// cache cannot answer yet (the guild, the bot's membership or a role is
 /// not loaded), shown for `ErrorKind::PermissionsUnknown`.
@@ -512,6 +527,25 @@ fn german(text: &Text) -> Option<String> {
         .to_owned(),
         PREMIUM_REQUIRED => "Das ist eine Premium-Funktion.".to_owned(),
         PLUGIN_DISABLED => "Diese Funktion ist auf diesem Server ausgeschaltet.".to_owned(),
+        ROLE_UNKNOWN => "Diese Rolle gibt es nicht mehr.".to_owned(),
+        ROLE_MANAGED => format!(
+            "{} wird von Discord oder einer App vergeben. Wähle eine andere Rolle.",
+            words(text, "role")
+        ),
+        ROLE_ABOVE_BOT => format!(
+            "{} steht nicht unter meiner höchsten Rolle. Schiebe meine Rolle in den \
+             Servereinstellungen darüber.",
+            words(text, "role")
+        ),
+        ROLE_ABOVE_USER => format!(
+            "{} steht nicht unter deiner höchsten Rolle.",
+            words(text, "role")
+        ),
+        ROLE_GRANTS_MORE => format!(
+            "{} hat Berechtigungen, die du selbst nicht hast: {}.",
+            words(text, "role"),
+            words(text, "permissions")
+        ),
         PERMISSIONS_UNKNOWN => {
             "Der Server ist noch nicht geladen; versuche es gleich noch einmal.".to_owned()
         }

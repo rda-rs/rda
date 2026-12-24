@@ -346,9 +346,17 @@ impl crate::event::EventCtx {
     /// # }
     /// ```
     pub async fn guild_config<T: ConfigSection>(&self, guild: GuildId) -> Result<GuildConfig<T>> {
-        let store = needs_store::<T>(self.state::<Store>())?;
-        GuildConfig::load(&store.0, guild).await
+        load_guild_config(self.state::<Store>(), guild).await
     }
+}
+
+/// Loads `T` of `guild` from the `store` of a context.
+pub(crate) async fn load_guild_config<T: ConfigSection>(
+    store: Result<crate::interaction::ctx::State<Store>>,
+    guild: GuildId,
+) -> Result<GuildConfig<T>> {
+    let store = needs_store::<T>(store)?;
+    GuildConfig::load(&store.0, guild).await
 }
 
 /// The store `GuildConfig<T>` reads from, or an error saying how to add

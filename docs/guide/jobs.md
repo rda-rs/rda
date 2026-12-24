@@ -32,6 +32,9 @@ async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
 }
 ```
 
+Shared state comes as further parameters, `State(db): State<Db>`, as in
+every other handler.
+
 The job is saved under its function's name (`remind`); change it with
 `name = "..."`. Renaming a job orphans the jobs that are already saved,
 and the payload is read back by a newer build of the bot, so keep its

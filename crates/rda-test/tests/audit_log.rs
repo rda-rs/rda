@@ -147,3 +147,61 @@ async fn without_audit_log_events_the_lookup_says_what_to_enable() {
     assert!(line.contains("GUILD_MODERATION"), "{line}");
     bot.stop_within(LIMIT).await;
 }
+
+#[cfg(feature = "cache")]
+#[tokio::test]
+async fn a_bot_that_may_not_see_the_log_can_ask_to_be_told() {
+    const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+    const EVERYONE: &str = r#"{"id": "30", "name": "@everyone", "color": 0, "colors":
+        {"primary_color": 0, "secondary_color": null, "tertiary_color": null}, "hoist": false,
+        "position": 0, "permissions": "1024", "managed": false, "mentionable": false, "flags": 0}"#;
+    let (sender, mut received) = mpsc::unbounded_channel();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |ban: GuildBanAdd, ctx: EventCtx| {
+            let sender = sender.clone();
+            async move {
+                let looked = ctx
+                    .audit_for(&ban)
+                    .timeout(ms(1))
+                    .require_permission()
+                    .await;
+                let _ = sender.send(match looked {
+                    Ok(_) => "looked".to_owned(),
+                    Err(error) => error.to_string(),
+                });
+                Ok(())
+            }
+        })
+        .build()
+        .unwrap();
+    let mut bot = connected(&client).await;
+    // The server is not known yet: Discord decides.
+    bot.connection
+        .dispatch("GUILD_BAN_ADD", &banned(41))
+        .await
+        .unwrap();
+    assert_eq!(next(&mut received).await, "looked");
+    // The fixture's only member becomes the bot, without a role, in a
+    // server of someone else.
+    let user = client.cache().unwrap().current_user_id().unwrap();
+    let guild = FIXTURE
+        .replace("197038439483310086", "30")
+        .replace(r#""owner_id": "80351110224678912""#, r#""owner_id": "2""#)
+        .replace("80351110224678912", &user.to_string())
+        .replacen(
+            "\n  \"roles\": [],",
+            &format!("\n  \"roles\": [{EVERYONE}],"),
+            1,
+        );
+    bot.connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
+    bot.connection
+        .dispatch("GUILD_BAN_ADD", &banned(42))
+        .await
+        .unwrap();
+    let refused = next(&mut received).await;
+    assert!(refused.contains("View Audit Log"), "{refused}");
+    bot.stop_within(LIMIT).await;
+}

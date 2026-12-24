@@ -17,6 +17,22 @@ All crates in the workspace share one version and one changelog.
 - `command-names = "kebab-case"` in `[package.metadata.rda]` of a bot's
   `Cargo.toml` names commands and groups of two words with a hyphen. New
   bots made with `rda new` have it.
+- `helpers::roles::check_role_choice` refuses a role that the bot cannot
+  give, or that the person who chose it could not give themselves.
+  `Cache::role_block_for_bot` and `role_block_for` say why, and
+  `Cache::permissions` and `bot_permissions` what someone may do in a whole
+  server.
+- `ctx.resolve().members(guild, users)` looks up many members at once: in the
+  cache, then a hundred in one request over the gateway.
+- `Secret::from_env` reads a secret of your own from a variable or from the
+  file that its `_FILE` variable names.
+- `#[job]` functions take `State<T>` parameters, and `Worker::state` gives
+  them to a worker started by hand.
+- `now()` and `guild_config()` are part of the `Context` trait, and every
+  context can be handed to the message helpers, also as `&impl Context`.
+- `audit_for(..).require_permission()` fails when the bot may not see the
+  audit log, instead of `None`.
+- `MessageExt::delete_with_reason` and `Channel::guild_id`.
 - `ExecutorStats::left_at_shutdown` counts the events that still waited when
   the bot stopped; the log says it too.
 

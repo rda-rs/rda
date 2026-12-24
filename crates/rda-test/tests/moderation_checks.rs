@@ -7,7 +7,10 @@ use std::sync::Arc;
 use rda::cache::Cache;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::resolved::Member;
-use rda::prelude::{GuildIdExt as _, ModerationAction, ModerationExt as _};
+use rda::prelude::{
+    ChannelIdExt as _, GuildIdExt as _, InteractionContext, ModerationAction, ModerationExt as _,
+    RoleId,
+};
 use rda_http::route::Method;
 use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_model::permissions::Permissions;
@@ -239,4 +242,44 @@ async fn a_guild_not_in_the_cache_asks_the_user_to_try_again() {
         "❌ Der Server ist noch nicht geladen; versuche es gleich noch einmal."
     );
     assert!(bot.discord().calls_to(Method::Put, BANS).is_empty());
+}
+
+/// Chooses a role
+#[rda::command(guild_only, name = "choose")]
+async fn choose_role(ctx: Ctx, cache: Arc<Cache>, role: RoleId) -> rda::Result {
+    choose_for(&ctx, &cache, role).await
+}
+
+/// Works for commands, buttons and forms.
+async fn choose_for(ctx: &impl InteractionContext, cache: &Cache, role: RoleId) -> rda::Result {
+    rda::helpers::roles::check_role_choice(ctx, cache, role)?;
+    // The context itself goes to the helpers.
+    ctx.channel_id()
+        .send(ctx, format!("Chosen at {}.", ctx.now().as_unix_millis()))
+        .await?;
+    ctx.reply("Chosen.").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chosen_role_is_checked_for_the_bot_and_the_member() {
+    let bot = TestBot::new(|router| router.state(cache()).register(choose_role));
+    let choose = async |role: u64| {
+        let outcome = bot
+            .slash("choose")
+            .guild(GUILD)
+            .user(MODERATOR)
+            .member_roles(&[MOD])
+            .option("role", role.to_string())
+            .send()
+            .await;
+        content(&outcome)
+    };
+    let missing = choose(BOT_ROLE).await;
+    assert!(
+        missing.contains("I need the Manage Roles permission"),
+        "{missing}"
+    );
+    let everyone = choose(GUILD).await;
+    assert!(everyone.contains("Choose another role."), "{everyone}");
 }

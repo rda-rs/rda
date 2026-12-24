@@ -350,6 +350,39 @@ impl AsHttp for AutocompleteCtx {
     }
 }
 
+impl AsHttp for crate::interaction::router::ErrorCtx {
+    fn as_http(&self) -> &Http {
+        self.http()
+    }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        self.outgoing_chain()
+    }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        self.state::<crate::helpers::preflight::Preflighter>()
+            .ok()
+            .map(|state| crate::helpers::preflight::Preflighter::clone(&state.0))
+    }
+}
+
+#[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
+impl AsHttp for crate::flow::Flow {
+    fn as_http(&self) -> &Http {
+        self.http()
+    }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        self.interaction().responder.outgoing_chain()
+    }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        preflighter_in(&self.interaction().states)
+    }
+}
+
 #[cfg(feature = "gateway")]
 impl AsHttp for EventCtx {
     fn as_http(&self) -> &Http {
@@ -1902,6 +1935,22 @@ pub trait MessageExt {
     /// When Discord rejects it, for example without that permission.
     fn delete(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
 
+    /// Deletes the message with a `reason` for the server's audit log, up to
+    /// 512 characters. Discord logs only the deletion of other users'
+    /// messages.
+    ///
+    /// # Errors
+    ///
+    /// As for [`delete`](Self::delete).
+    fn delete_with_reason(
+        &self,
+        via: &impl AsHttp,
+        reason: impl Into<String>,
+    ) -> BoxFuture<'static, Result> {
+        let _ = reason.into();
+        self.delete(via)
+    }
+
     /// Deletes the message after the time `after`, in the background: the
     /// call returns at once. Meant for short notes that clean themselves up.
     /// Deleting another user's message needs the Manage Messages permission.
@@ -2302,14 +2351,27 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
     }
 
     fn delete(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
-        let (gate, message) = (Gate::of(via), self.message_ref());
+        let message = self.message_ref();
         let delete = delete_message(via.as_http().clone(), message.channel_id, message.id);
-        Box::pin(async move {
-            if let Some(author) = message.author_id {
-                gate.others_message(message.channel_id, author, Permissions::MANAGE_MESSAGES)?;
-            }
-            delete.await
-        })
+        delete_checked(Gate::of(via), message, delete)
+    }
+
+    fn delete_with_reason(
+        &self,
+        via: &impl AsHttp,
+        reason: impl Into<String>,
+    ) -> BoxFuture<'static, Result> {
+        let message = self.message_ref();
+        let (http, reason) = (via.as_http().clone(), reason.into());
+        let (channel, id) = (message.channel_id, message.id);
+        let delete = Box::pin(async move {
+            Ok(http
+                .api()
+                .delete_message(channel, id)
+                .reason(&reason)
+                .await?)
+        });
+        delete_checked(Gate::of(via), message, delete)
     }
 
     fn react(
@@ -2568,6 +2630,20 @@ fn edit_message(
             .update_message(channel, message, reply.into())
             .files(&files)
             .await?)
+    })
+}
+
+/// Runs `delete` of `message` when the bot may delete it, as far as known.
+fn delete_checked(
+    gate: Gate,
+    message: MessageRef,
+    delete: BoxFuture<'static, Result>,
+) -> BoxFuture<'static, Result> {
+    Box::pin(async move {
+        if let Some(author) = message.author_id {
+            gate.others_message(message.channel_id, author, Permissions::MANAGE_MESSAGES)?;
+        }
+        delete.await
     })
 }
 

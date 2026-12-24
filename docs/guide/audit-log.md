@@ -27,7 +27,10 @@ explains. The client keeps the entries of the last 30 seconds and waits
 up to five seconds (`.timeout(..)` to change it) for one that has not
 arrived yet. `None` means there is no entry: a member who left on their
 own (a `GuildMemberRemove` without a kick), an action Discord does not
-log, or a bot without the View Audit Log permission in that guild.
+log, or a bot without the View Audit Log permission in that guild. To tell
+the last one apart, for example before you announce that someone "left", add
+`.require_permission()`: the lookup then fails with a missing-permission
+error when the cache knows that the bot may not look.
 
 It works with member removals (kicks), bans and unbans, member updates
 (nickname, roles, timeouts), and channel and role creation, updates and

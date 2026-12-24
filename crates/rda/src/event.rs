@@ -1567,8 +1567,9 @@ impl EventCtx {
     /// [`timeout`](audit::AuditFor::timeout)) for one that has not arrived
     /// yet. `None` means there is no entry: a member who left on their
     /// own, an action Discord does not log, or the bot lacks the View
-    /// Audit Log permission in the guild. When the same target was changed
-    /// twice in the window, the newest entry is returned.
+    /// Audit Log permission in the guild (tell that apart with
+    /// `audit_for(..).require_permission()`). When the same target was
+    /// changed twice in the window, the newest entry is returned.
     ///
     /// Needs the `GUILD_MODERATION` intent.
     ///

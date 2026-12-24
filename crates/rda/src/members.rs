@@ -30,7 +30,6 @@ pub use rda_gateway::shard::command::{MemberRequest, MemberRequestError};
 use crate::error::Result;
 
 pub(crate) mod auto;
-use crate::interaction::ctx::States;
 
 /// The longest gap between two chunks of one answer.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -221,29 +220,35 @@ impl Drop for Running<'_> {
     }
 }
 
-/// What [`request`] needs from the client.
-pub(crate) struct Context<'a> {
-    pub(crate) requests: &'a MemberRequests,
-    pub(crate) states: States,
-    pub(crate) shards: Vec<ShardHandle>,
-    pub(crate) intents: Intents,
-    pub(crate) clock: &'a Arc<dyn Clock>,
+/// What member requests need from the client; among the shared values, so
+/// that handlers can send them too.
+pub(crate) struct MemberSource {
+    pub(crate) requests: MemberRequests,
+    pub(crate) waiters: Arc<crate::event::EventWaiters>,
+    pub(crate) shards: Arc<std::sync::Mutex<Vec<ShardHandle>>>,
+    /// Set when the client knows them all.
+    pub(crate) intents: std::sync::OnceLock<Intents>,
+    pub(crate) clock: Arc<dyn Clock>,
 }
 
 /// Sends `request` on its guild's shard and collects the answer.
 pub(crate) async fn request(
-    context: Context<'_>,
+    context: &MemberSource,
     mut request: MemberRequest,
 ) -> Result<MemberChunks> {
-    request.validate(context.intents)?;
-    let guild = request.guild_id();
-    let total = std::num::NonZeroU32::new(u32::try_from(context.shards.len()).unwrap_or(u32::MAX))
-        .ok_or(ChunkError::NotRunning)?;
-    let shard = context
+    request.validate(context.intents.get().copied().unwrap_or(Intents::empty()))?;
+    let shards = context
         .shards
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let guild = request.guild_id();
+    let total = std::num::NonZeroU32::new(u32::try_from(shards.len()).unwrap_or(u32::MAX))
+        .ok_or(ChunkError::NotRunning)?;
+    let shard = shards
         .get(usize::try_from(guild.shard_id(total)).unwrap_or(usize::MAX))
         .ok_or(ChunkError::NotRunning)?;
-    let clock = context.clock;
+    let clock = &context.clock;
     let nonce = match request.nonce_value() {
         Some(nonce) => nonce.to_owned(),
         None => {
@@ -255,7 +260,7 @@ pub(crate) async fn request(
     let mut running = if request.is_full_list() {
         context.requests.start_full_list(guild, clock.mono())?;
         Some(Running {
-            requests: context.requests,
+            requests: &context.requests,
             guild,
             blocked_until: None,
         })
@@ -263,7 +268,7 @@ pub(crate) async fn request(
         None
     };
     // Registered before sending, so no chunk can be missed.
-    let waiters = context.states.get::<crate::event::EventWaiters>()?;
+    let waiters = &context.waiters;
     let wanted = nonce.clone();
     let mut chunks = waiters.register_many(move |chunk: &crate::event::GuildMembersChunk| {
         chunk.guild_id == guild

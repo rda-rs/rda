@@ -195,7 +195,10 @@ impl Cache {
     }
 
     /// Guild `guild` if the cache has its structure.
-    fn structured(&self, guild: GuildId) -> Result<std::sync::Arc<GuildCache>, UnknownReason> {
+    pub(crate) fn structured(
+        &self,
+        guild: GuildId,
+    ) -> Result<std::sync::Arc<GuildCache>, UnknownReason> {
         self.guild(guild)
             .filter(|cache| cache.state().has_structure())
             .ok_or(UnknownReason::GuildNotReady)

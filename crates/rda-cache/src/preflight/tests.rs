@@ -7,7 +7,7 @@ use rda_model::permissions::preflight::{
 };
 use rda_model::permissions::{MemberView, Permissions, Preflight, UnknownReason};
 
-use crate::Cache;
+use crate::{Cache, RoleBlock};
 
 const GUILD: u64 = 197_038_439_483_310_086;
 const TEXT: u64 = 41_771_983_423_143_937;
@@ -320,5 +320,68 @@ fn moderation_without_the_guild_or_the_bot_is_unknown() {
     assert_eq!(
         anonymous.moderation_by_bot(guild(), &plain, ModerationAction::Ban, now()),
         Err(UnknownReason::MemberMissing)
+    );
+}
+
+#[test]
+fn a_role_is_given_only_by_those_above_it() {
+    let cache = cache();
+    let id = |id| RoleId::new(id).unwrap();
+    let by_bot = |role| cache.role_block_for_bot(guild(), id(role), now()).unwrap();
+    assert_eq!(by_bot(GUILD), Some(RoleBlock::Managed), "@everyone");
+    assert_eq!(by_bot(99), Some(RoleBlock::Unknown));
+    assert_eq!(by_bot(BOT_ROLE), Some(RoleBlock::RoleHierarchy), "its own");
+    assert_eq!(by_bot(MOD), Some(RoleBlock::RoleHierarchy));
+
+    // "Mod" may not manage roles at all; with the bot's role as well, it may
+    // give what is below, but not what has more permissions.
+    let by = |user, roles: &[u64], role| {
+        let roles: Vec<_> = roles.iter().map(|role| id(*role)).collect();
+        let member = MemberView::new(UserId::new(user).unwrap(), &roles);
+        cache
+            .role_block_for(guild(), &member, id(role), now())
+            .unwrap()
+    };
+    assert_eq!(by(7, &[MOD], BOT_ROLE), Some(RoleBlock::MissingPermission));
+    assert_eq!(by(7, &[MOD, BOT_ROLE], BOT_ROLE), None);
+    assert_eq!(by(1, &[], MOD), None, "the owner gives every role");
+}
+
+#[test]
+fn a_role_with_more_permissions_than_the_member_has_is_named() {
+    let low = role(
+        40,
+        1,
+        "Low",
+        Permissions::MANAGE_CHANNELS | Permissions::MANAGE_ROLES,
+    );
+    let staff = role(41, 3, "Staff", Permissions::MANAGE_ROLES);
+    let json = guild_json().replacen(r#"[{"id""#, &format!(r#"[{low},{staff},{{"id""#), 1);
+    let cache = Cache::new();
+    cache.apply(&event(EventKind::Ready, &ready()));
+    cache.apply(&event(EventKind::GuildCreate, &json));
+    let roles = [RoleId::new(41).unwrap()];
+    let member = MemberView::new(UserId::new(7).unwrap(), &roles);
+    let block = cache.role_block_for(guild(), &member, RoleId::new(40).unwrap(), now());
+    let block = block.unwrap().unwrap();
+    assert_eq!(block, RoleBlock::GrantsMore(Permissions::MANAGE_CHANNELS));
+    assert_eq!(
+        block.to_string(),
+        "the role has permissions they lack: Manage Channels"
+    );
+}
+
+#[test]
+fn permissions_in_the_whole_guild_need_no_channel() {
+    let cache = cache();
+    let bot = cache.bot_permissions(guild(), now()).unwrap();
+    assert!(bot.contains(Permissions::BAN_MEMBERS | Permissions::VIEW_CHANNEL));
+    assert!(!bot.contains(Permissions::VIEW_AUDIT_LOG));
+    let owner = MemberView::new(UserId::new(1).unwrap(), &[]);
+    let owner = cache.permissions(guild(), &owner, now()).unwrap();
+    assert_eq!(owner, Permissions::all());
+    assert_eq!(
+        Cache::new().bot_permissions(guild(), now()),
+        Err(UnknownReason::GuildNotReady)
     );
 }

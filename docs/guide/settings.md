@@ -93,7 +93,7 @@ deletes the server's settings.
 ## Using it in event handlers
 
 An event has no server of its own to read the settings for, so ask
-for the event's server with `EventCtx::guild_config`:
+for the event's server with `ctx.guild_config`, which every context has:
 
 ```rust
 # use rda::config::ConfigSection;
@@ -112,7 +112,7 @@ client.on(async |member: GuildMemberAdd, ctx: EventCtx| {
 })
 ```
 
-Elsewhere (a task, a job, a background loop) `GuildConfig::<Welcome>::load(&store, guild_id)`
+Without a context, `GuildConfig::<Welcome>::load(&store, guild_id)`
 reads them from a `Store` you hold, and `GuildConfig::<Welcome>::delete` removes
 them, for example when the bot leaves the server.
 

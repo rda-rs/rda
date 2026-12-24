@@ -8,12 +8,21 @@ same way as any other shared value (see
 
 This recipe uses [sqlx](https://crates.io/crates/sqlx), a crate of its
 own that RDA does not depend on, so unlike the other recipes it is not
-compiled with the project; check sqlx's documentation for the version
-you use. Any database client with a cloneable pool (sqlx with SQLite or
+compiled with the project. It is written for sqlx 0.9. Any database client with a cloneable pool (sqlx with SQLite or
 MySQL, `deadpool-postgres`, `diesel-async`, ...) fits the same pattern.
 
 **Needs:** no intents. A PostgreSQL database whose URL is in
-`DATABASE_URL`, with this table:
+`DATABASE_URL`, and sqlx:
+
+```sh
+cargo add sqlx --features runtime-tokio,postgres,migrate
+```
+
+## The tables
+
+The bot creates its tables itself. Put each change into a file of its own in
+the folder `migrations` beside `Cargo.toml`, named with a number, such as
+`migrations/0001_points.sql`:
 
 ```sql
 CREATE TABLE points (
@@ -24,13 +33,25 @@ CREATE TABLE points (
 );
 ```
 
-```toml
-[dependencies]
-rda = "0.1"
-sqlx = { version = "0.8", features = ["runtime-tokio", "postgres"] }
-```
+`sqlx::migrate!()` puts these files into the program, and `.run(&pool)` runs
+those the database has not seen yet, before the bot logs in. sqlx remembers
+which ones ran. So for a new column, add a second file; never change one that
+has run somewhere, or the bot refuses to start.
 
 ```rust,ignore
+// build.rs: builds the bot again when a file is added.
+fn main() {
+    println!("cargo::rerun-if-changed=migrations");
+}
+```
+
+While an update is rolled out, the old bot may still run on the new tables.
+Add columns with a default first, and remove old ones in a later version.
+
+## The bot
+
+```rust,ignore
+use rda::model::secret::Secret;
 use rda::prelude::*;
 use sqlx::PgPool;
 
@@ -82,12 +103,16 @@ async fn give(
 
 #[rda::main]
 async fn main() -> Result {
-    let url = std::env::var("DATABASE_URL")
-        .context("set DATABASE_URL to the PostgreSQL connection URL")?;
+    // `DATABASE_URL`, or the file that `DATABASE_URL_FILE` names.
+    let url = Secret::from_env("DATABASE_URL")?;
     // Connects before the bot logs in, so a wrong URL stops the start.
-    let pool = PgPool::connect(&url)
+    let pool = PgPool::connect(url.expose_secret())
         .await
         .context("cannot connect to the database")?;
+    sqlx::migrate!()
+        .run(&pool)
+        .await
+        .context("cannot update the tables")?;
     Client::from_env()?
         .state(pool)
         .commands((points, give))
@@ -96,7 +121,7 @@ async fn main() -> Result {
 }
 ```
 
-Notes:
+## Notes
 
 - `State(db): State<PgPool>` gives an `Arc<PgPool>`; pass `&*db` where
   sqlx asks for an executor. The pool hands out connections and is safe

@@ -60,7 +60,7 @@ use crate::error::{Error, Result};
 #[cfg(feature = "framework")]
 use crate::interaction::ctx::State;
 
-use rda_http::error::codes::UNKNOWN_VOICE_STATE;
+use rda_http::error::codes::{UNKNOWN_MEMBER, UNKNOWN_USER, UNKNOWN_VOICE_STATE};
 
 mod memo;
 
@@ -122,6 +122,9 @@ pub struct Resolver {
     cache: Option<Arc<Cache>>,
     external: Option<Arc<dyn ExternalStore>>,
     memo: Arc<RestMemo>,
+    /// Asks for several members at once, in a gateway client.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    members: Option<State<crate::members::MemberSource>>,
 }
 
 /// A member from [`Resolver::member`], from whichever source had it: the
@@ -230,6 +233,8 @@ impl Resolver {
             cache: None,
             external: None,
             memo: Arc::new(RestMemo::default()),
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            members: None,
         }
     }
 
@@ -256,21 +261,21 @@ impl Resolver {
         self
     }
 
-    /// The resolver of a handler context: `http`, plus the client's cache,
-    /// external store and REST memo when the context's shared values hold
-    /// them.
+    /// The resolver of the handler context `ctx`: its REST client, plus the
+    /// client's cache, external store and REST memo when the context's
+    /// shared values hold them.
     #[cfg(feature = "framework")]
-    pub(crate) fn from_context(
-        http: Http,
-        cache: Option<State<Arc<Cache>>>,
-        external: Option<State<ExternalSource>>,
-        memo: Option<State<RestMemo>>,
-    ) -> Self {
+    pub(crate) fn from_context(ctx: &(impl crate::context::Context + ?Sized)) -> Self {
+        let cache = ctx.state::<Arc<Cache>>().ok();
+        let external = ctx.state::<ExternalSource>().ok();
+        let memo = ctx.state::<RestMemo>().ok();
         Self {
-            http,
+            http: ctx.http().clone(),
             cache: cache.map(|cache| Arc::clone(&*cache)),
             external: external.map(|source| Arc::clone(&source.0.0)),
             memo: memo.map_or_else(|| Arc::new(RestMemo::default()), |memo| memo.0),
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            members: ctx.state().ok(),
         }
     }
 
@@ -387,6 +392,101 @@ impl Resolver {
         }
         let found = self.http.api().get_guild_member(guild, user).await?;
         Ok(AnyMember::Fetched(Box::new(found)))
+    }
+
+    /// Those of `users` who are members of `guild`, in the same order and
+    /// each once; the others are left out.
+    ///
+    /// The members nobody has are asked for over the gateway, a hundred in
+    /// one request, so this is the way to look up a long list. Without a
+    /// gateway (in HTTP mode or a worker), or when it does not answer, they
+    /// are fetched over REST one after the other. No intent is needed.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when Discord answers with anything but "Unknown
+    /// Member" or "Unknown User".
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(ctx: Ctx, users: Vec<UserId>) -> Result {
+    /// let members = ctx.resolve().members(ctx.guild_id()?, users).await?;
+    /// for member in &members {
+    ///     println!("{} has {} roles", member.display_name(), member.roles().len());
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn members(
+        &self,
+        guild: GuildId,
+        users: impl IntoIterator<Item = UserId>,
+    ) -> Result<Vec<AnyMember>> {
+        let mut seen = std::collections::HashSet::new();
+        let users: Vec<UserId> = users
+            .into_iter()
+            .filter(|user| seen.insert(*user))
+            .collect();
+        let mut found = std::collections::HashMap::with_capacity(users.len());
+        let mut missing = Vec::new();
+        for &user in &users {
+            if let Some(member) = self.local(guild, |cached| cached.member(user)) {
+                found.insert(user, AnyMember::Cached(member));
+            } else if let Some(member) = self.ask("member", |store| store.member(guild, user)).await
+            {
+                found.insert(user, AnyMember::Fetched(Box::new(member)));
+            } else {
+                missing.push(user);
+            }
+        }
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        if missing.len() > 1 {
+            missing = self.request_members(guild, missing, &mut found).await;
+        }
+        for user in missing {
+            match self.http.api().get_guild_member(guild, user).await {
+                Ok(member) => {
+                    found.insert(user, AnyMember::Fetched(Box::new(member)));
+                }
+                Err(error) if matches!(error.code(), Some(UNKNOWN_MEMBER | UNKNOWN_USER)) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(users.iter().filter_map(|user| found.remove(user)).collect())
+    }
+
+    /// Asks for `users` over the gateway, puts the members into `found` and
+    /// returns those there was no answer for.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    async fn request_members(
+        &self,
+        guild: GuildId,
+        users: Vec<UserId>,
+        found: &mut std::collections::HashMap<UserId, AnyMember>,
+    ) -> Vec<UserId> {
+        // discord: developers/events/gateway-events.mdx, "Request Guild
+        // Members" (`user_ids`: at most 100).
+        const AT_ONCE: usize = 100;
+
+        let Some(source) = &self.members else {
+            return users;
+        };
+        for (index, some) in users.chunks(AT_ONCE).enumerate() {
+            let request = crate::members::MemberRequest::users(guild, some.iter().copied());
+            match crate::members::request(source, request).await {
+                Ok(answer) => found.extend(answer.members().map(|member| {
+                    let member = Box::new(member.clone());
+                    (member.user.id, AnyMember::Fetched(member))
+                })),
+                Err(error) => {
+                    tracing::debug!(%error, "the gateway did not answer a member request");
+                    return users[index * AT_ONCE..].to_vec();
+                }
+            }
+        }
+        Vec::new()
     }
 
     /// A thread, active or archived.
