@@ -639,7 +639,7 @@ impl Transport for SimTransport {
         request: http::Request<Bytes>,
     ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
         let sim = &self.0;
-        let (fault, latency) = sim.decide();
+        let (fault, mut latency) = sim.decide();
         let (result, outcome) = match fault {
             Some(Fault::RateLimited(retry_after)) => (
                 rate_limited(&request, retry_after).build(),
@@ -654,7 +654,8 @@ impl Transport for SimTransport {
                 format!("transport error {kind:?} injected"),
             ),
             None => {
-                let result = sim.discord().answer(&request);
+                let (delay, result) = sim.discord().answer(&request);
+                latency += delay;
                 let outcome = match &result {
                     Ok(response) => response.status().as_u16().to_string(),
                     Err(error) => format!("transport error {:?}", error.kind()),

@@ -274,6 +274,8 @@ impl Ctx {
             user: message.author.clone(),
             member,
             cooldowns: std::sync::Mutex::default(),
+            #[cfg(feature = "gateway")]
+            prompts: std::sync::atomic::AtomicU32::default(),
         });
         Self {
             invoker,
@@ -619,6 +621,20 @@ impl Ctx {
         match &self.source {
             Source::Interaction(interaction) => interaction.core.id.cast(),
             Source::Message(source) => source.message.id.cast(),
+        }
+    }
+
+    /// What the custom IDs of the next confirmation or paginator start with:
+    /// different for each one of this handler. `kind` says which it is.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn next_prompt(&self, kind: &str) -> String {
+        let before = self
+            .invoker
+            .prompts
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        match before {
+            0 => format!("rda:{kind}:{}:", self.id()),
+            _ => format!("rda:{kind}:{}.{before}:", self.id()),
         }
     }
 

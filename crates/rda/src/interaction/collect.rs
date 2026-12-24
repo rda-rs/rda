@@ -278,9 +278,23 @@ impl ComponentSource {
     fn matches(&self, core: &InteractionCore) -> bool {
         match self {
             Self::Message(message) => core.message_id == Some(*message),
-            Self::CustomId(custom_id) => core.custom_id.as_deref() == Some(custom_id.as_str()),
+            Self::CustomId(custom_id) => core.custom_id.as_deref().is_some_and(|clicked| {
+                clicked == custom_id || prompt_of(clicked) == Some(custom_id.as_str())
+            }),
         }
     }
+}
+
+/// What the custom IDs of all the buttons of a confirmation or a paginator
+/// start with (see [`Ctx::next_prompt`]): one wait for it, registered before
+/// the message is sent, takes the clicks on each of them. `None` for the custom
+/// IDs of anything else.
+pub(crate) fn prompt_of(custom_id: &str) -> Option<&str> {
+    if !custom_id.starts_with("rda:confirm:") && !custom_id.starts_with("rda:page:") {
+        return None;
+    }
+    let (prompt, button) = custom_id.split_at(custom_id.rfind(':')? + 1);
+    (!button.is_empty()).then_some(prompt)
 }
 
 impl From<MessageId> for ComponentSource {
@@ -650,6 +664,11 @@ impl ComponentStream {
             stream.finish(EndReason::Max);
         }
         Ok(stream)
+    }
+
+    /// Ends `timeout` from now, however long it has been waiting.
+    pub(crate) fn restart(&mut self, timeout: Duration) {
+        self.deadline = self.clock.mono().saturating_add(timeout);
     }
 
     /// The next click, or `None` once the collection ended (see

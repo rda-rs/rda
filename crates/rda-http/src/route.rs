@@ -306,6 +306,23 @@ impl Route {
         Some(Self::new(method, template, major, kind, path.to_owned()))
     }
 
+    /// Every operation that [`recognize`](Self::recognize) knows, as its
+    /// method and path template.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::route::{Method, Route};
+    ///
+    /// assert!(Route::templates().any(|known| known == (Method::Get, "/guilds/{guild_id}")));
+    /// ```
+    pub fn templates() -> impl Iterator<Item = (Method, &'static str)> {
+        crate::api::ROUTES
+            .iter()
+            .chain(crate::monetization::ROUTES)
+            .map(|&(method, template, _)| (method, template))
+    }
+
     /// The route of a raw request on `path`, for [`Http::raw`]: the route
     /// of the Discord operation when [`recognize`](Self::recognize) knows
     /// the path, otherwise a fallback route.

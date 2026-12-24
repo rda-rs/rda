@@ -205,6 +205,56 @@ async fn yes_answers_true_and_disables_the_buttons() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_click_that_comes_before_discord_confirms_the_question_counts() {
+    let (setup, answer) = confirm_setup();
+    // The question takes two seconds to send; the member sees it before.
+    let slow = MockResponse::no_content().delay(Duration::from_secs(2));
+    setup.discord.respond(Method::Post, CALLBACK, slow);
+    setup.run();
+    settle().await;
+    setup.click(11, INVOKER, "rda:confirm:8:yes");
+    settle().await;
+    assert_eq!(*answer.lock().unwrap(), None);
+    RealClock::new().sleep(Duration::from_secs(3)).await;
+    assert_eq!(*answer.lock().unwrap(), Some(Answer::Yes));
+    // The message is not asked for.
+    assert!(setup.discord.calls_to(Method::Get, ORIGINAL).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_buttons_of_two_confirmations_differ() {
+    let answers = Arc::new(Mutex::new(Vec::new()));
+    let setup = setup({
+        let answers = Arc::clone(&answers);
+        move |ctx: Ctx| {
+            let answers = Arc::clone(&answers);
+            async move {
+                for question in ["Really?", "Really really?"] {
+                    let yes = ctx.confirm(question).await?;
+                    answers.lock().unwrap().push(yes);
+                }
+                Ok(())
+            }
+        }
+    });
+    setup.discord.respond_always(
+        Method::Post,
+        "/webhooks/{webhook_id}/{webhook_token}",
+        MockResponse::json(200, MESSAGE),
+    );
+    setup.run();
+    settle().await;
+    setup.click(11, INVOKER, "rda:confirm:8:yes");
+    settle().await;
+    setup.click(12, INVOKER, "rda:confirm:8:no");
+    settle().await;
+    assert_eq!(*answers.lock().unwrap(), [true], "the first one is over");
+    setup.click(13, INVOKER, "rda:confirm:8.1:no");
+    settle().await;
+    assert_eq!(*answers.lock().unwrap(), [true, false]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn no_answers_false() {
     let (setup, answer) = confirm_setup();
     setup.run();

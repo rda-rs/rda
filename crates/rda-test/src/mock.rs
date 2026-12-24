@@ -8,9 +8,11 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
+use rda_base::time::Clock as _;
 use rda_http::route::{Method, Route};
 use rda_http::transport::{Transport, TransportError, TransportErrorKind};
 use rda_model::id::ChannelId;
+use rda_rt::tokio::RealClock;
 use serde_json::Value;
 
 use crate::sent::{SentMessage, read_body};
@@ -88,7 +90,14 @@ impl MockDiscord {
     /// template` (the template as in Discord's OpenAPI description, such as
     /// `/channels/{channel_id}/messages`). Queued responses are used once
     /// each, in the order they were queued.
+    ///
+    /// # Panics
+    ///
+    /// When Discord has no operation `method template`; the message names the
+    /// one that is most like it.
+    #[track_caller]
     pub fn respond(&self, method: Method, template: &'static str, response: MockResponse) {
+        check(method, template);
         self.lock()
             .queued
             .entry((method, template))
@@ -98,7 +107,14 @@ impl MockDiscord {
 
     /// Answers every request to `method template` with `response` once its
     /// queue is empty. Replaces an earlier `respond_always` for the operation.
+    ///
+    /// # Panics
+    ///
+    /// When Discord has no operation `method template`; the message names the
+    /// one that is most like it.
+    #[track_caller]
     pub fn respond_always(&self, method: Method, template: &'static str, response: MockResponse) {
+        check(method, template);
         self.lock().always.insert((method, template), response);
     }
 
@@ -183,7 +199,14 @@ impl MockDiscord {
     }
 
     /// The requests received so far for `method template`.
+    ///
+    /// # Panics
+    ///
+    /// When Discord has no operation `method template`; the message names the
+    /// one that is most like it.
+    #[track_caller]
     pub fn calls_to(&self, method: Method, template: &str) -> Vec<MockCall> {
+        check(method, template);
         self.lock()
             .calls
             .iter()
@@ -200,7 +223,7 @@ impl MockDiscord {
     pub(crate) fn answer(
         &self,
         request: &http::Request<Bytes>,
-    ) -> Result<http::Response<Bytes>, TransportError> {
+    ) -> (Duration, Result<http::Response<Bytes>, TransportError>) {
         let method = match *request.method() {
             http::Method::GET => Some(Method::Get),
             http::Method::POST => Some(Method::Post),
@@ -244,8 +267,37 @@ impl MockDiscord {
         let response = response.unwrap_or_else(|| {
             MockResponse::error(404, 0, "404: Not Found (no MockDiscord response)")
         });
-        response.build()
+        (response.delay, response.build())
     }
+}
+
+/// Panics when Discord has no operation `method template`: nothing would ever
+/// match it, and a test would look as if the bot had not sent anything.
+#[track_caller]
+fn check(method: Method, template: &str) {
+    if Route::templates().any(|known| known == (method, template)) {
+        return;
+    }
+    let wanted: Vec<&str> = template.split('/').collect();
+    let like = |&(known_method, known): &(Method, &str)| {
+        let known: Vec<&str> = known.split('/').collect();
+        let equal = known
+            .iter()
+            .zip(&wanted)
+            .filter(|(a, b)| a == b || (a.starts_with('{') && b.starts_with('{')))
+            .count();
+        // As many equal parts as possible, then the length and the method.
+        let unlike = known.len().abs_diff(wanted.len());
+        (equal, usize::MAX - unlike, known_method == method)
+    };
+    let nearest = Route::templates().max_by_key(like);
+    let nearest = nearest.map_or_else(String::new, |(method, template)| {
+        format!("; did you mean `{} {template}`?", method.as_str())
+    });
+    panic!(
+        "Discord has no operation `{} {template}`{nearest}",
+        method.as_str()
+    );
 }
 
 impl Transport for MockDiscord {
@@ -253,8 +305,13 @@ impl Transport for MockDiscord {
         &self,
         request: http::Request<Bytes>,
     ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
-        let response = self.answer(&request);
-        Box::pin(async move { response })
+        let (delay, response) = self.answer(&request);
+        Box::pin(async move {
+            if !delay.is_zero() {
+                RealClock::new().sleep(delay).await;
+            }
+            response
+        })
     }
 }
 
@@ -348,6 +405,7 @@ pub struct MockResponse {
     status: u16,
     headers: Vec<(&'static str, String)>,
     body: Bytes,
+    delay: Duration,
 }
 
 #[derive(Clone, Debug)]
@@ -364,6 +422,7 @@ impl MockResponse {
             status,
             headers: vec![("content-type", "application/json".to_owned())],
             body: body.into(),
+            delay: Duration::ZERO,
         }
     }
 
@@ -374,6 +433,7 @@ impl MockResponse {
             status: 204,
             headers: Vec::new(),
             body: Bytes::new(),
+            delay: Duration::ZERO,
         }
     }
 
@@ -412,7 +472,17 @@ impl MockResponse {
             status: 0,
             headers: Vec::new(),
             body: Bytes::new(),
+            delay: Duration::ZERO,
         }
+    }
+
+    /// Lets the response take this long to arrive, to test what happens
+    /// meanwhile. The request is recorded at once. On a paused clock
+    /// (`#[rda::test]`) the test does not wait for real.
+    #[must_use]
+    pub fn delay(mut self, delay: Duration) -> Self {
+        self.delay = delay;
+        self
     }
 
     /// Adds a response header, such as `x-ratelimit-remaining`.
@@ -433,5 +503,40 @@ impl MockResponse {
         builder
             .body(self.body)
             .map_err(|error| TransportError::new(TransportErrorKind::Other, Some(Box::new(error))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(run: impl FnOnce() + std::panic::UnwindSafe) -> String {
+        let panic = std::panic::catch_unwind(run).unwrap_err();
+        *panic.downcast::<String>().expect("a message")
+    }
+
+    #[test]
+    fn a_template_that_does_not_exist_panics_with_the_nearest() {
+        let text = message(|| {
+            let reaction = "/channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me";
+            let _ = MockDiscord::new().calls_to(Method::Put, reaction);
+        });
+        assert!(
+            text.contains("/reactions/{emoji}/@me`; did you mean"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "`PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me`"
+            ),
+            "{text}"
+        );
+        let text = message(|| {
+            let response = MockResponse::no_content();
+            MockDiscord::new().respond(Method::Post, "/guilds/{guild_id}", response);
+        });
+        assert!(text.contains("did you mean `"), "{text}");
+        let known = "/channels/{channel_id}/messages";
+        assert!(MockDiscord::new().calls_to(Method::Post, known).is_empty());
     }
 }

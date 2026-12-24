@@ -364,6 +364,10 @@ pub(crate) struct Invoker {
     /// The cooldowns this use of a command was counted against, for
     /// [`Ctx::reset_cooldowns`](super::ctx::Ctx::reset_cooldowns).
     pub(crate) cooldowns: std::sync::Mutex<Vec<Arc<super::cooldown::Cooldown>>>,
+    /// How many confirmations and paginators were shown, to tell their
+    /// buttons apart.
+    #[cfg(feature = "gateway")]
+    pub(crate) prompts: std::sync::atomic::AtomicU32,
 }
 
 impl Invoker {
@@ -439,6 +443,8 @@ fn read_invoker(
             user,
             member,
             cooldowns: std::sync::Mutex::default(),
+            #[cfg(feature = "gateway")]
+            prompts: std::sync::atomic::AtomicU32::default(),
         })),
         unparsed,
     )
@@ -1091,12 +1097,15 @@ impl InteractionWorker {
         #[cfg(feature = "gateway")]
         let interaction = match &inner.config.waiters {
             Some(waiters) if !waiters.is_empty() => {
-                let mut keys = Vec::with_capacity(2);
+                let mut keys = Vec::with_capacity(3);
                 if let Some(message) = interaction.core.message_id {
                     keys.push(WaitKey::Message(message));
                 }
                 if let Some(custom_id) = &interaction.core.custom_id {
                     keys.push(WaitKey::CustomId(custom_id.clone()));
+                    if let Some(prompt) = super::collect::prompt_of(custom_id) {
+                        keys.push(WaitKey::CustomId(prompt.to_owned()));
+                    }
                 }
                 match waiters.feed_exclusive(&keys, interaction) {
                     Ok(()) => {

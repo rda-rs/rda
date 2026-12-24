@@ -77,9 +77,7 @@ use rda_gateway::waiter::MAX_TIMEOUT;
 use rda_http::api::RichEmbed;
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component};
-use rda_model::id::MessageId;
 
-use super::IncomingInteraction;
 use super::component::ComponentCtx;
 use super::ctx::Ctx;
 use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
@@ -319,7 +317,7 @@ impl<'a> Confirm<'a> {
     /// interaction that is not a component click, or one answered with a
     /// "thinking..." defer); as for
     /// [`Ctx::collect_components`] outside a gateway client or with too
-    /// many open waits (the question's buttons are disabled again then).
+    /// many open waits (nothing is asked then).
     /// A failure to update the message after the answer or the timeout is
     /// logged, not returned: the answer is known by then.
     pub async fn answer(self) -> Result<Answer> {
@@ -327,7 +325,7 @@ impl<'a> Confirm<'a> {
         if self.in_place && ctx.interaction().is_none() {
             return Err(Error::needs_interaction());
         }
-        let prefix = format!("rda:confirm:{}:", ctx.id());
+        let prefix = ctx.next_prompt("confirm");
         let yes_id = format!("{prefix}yes");
         let translator = translator(ctx);
         let looks = ConfirmLooks {
@@ -345,6 +343,8 @@ impl<'a> Confirm<'a> {
             danger: self.danger,
             in_place: self.in_place,
         };
+        // Before the buttons can be seen, so that no click is too early.
+        let mut clicks = ctx.collect_components(prefix).stream()?;
         let open = looks.render(ConfirmState::Open);
         let handle = if self.in_place {
             ReplyBuilder::ctx(ctx, ReplyKind::Update, open).await?
@@ -352,24 +352,7 @@ impl<'a> Confirm<'a> {
             let ephemeral = self.ephemeral.unwrap_or(ctx.interaction().is_some());
             ctx.reply(open).ephemeral_if(ephemeral).await?
         };
-        let message = message_id(&handle).await?;
-        let timeout = limit(ctx, self.timeout);
-        let clicks = ctx
-            .collect_components(message)
-            .filter(has_prefix(prefix))
-            .timeout(timeout)
-            .stream();
-        let mut clicks = match clicks {
-            Ok(clicks) => clicks,
-            Err(error) => {
-                finish(
-                    &handle,
-                    looks.render(ConfirmState::Answered(Answer::TimedOut)),
-                )
-                .await;
-                return Err(error);
-            }
-        };
+        clicks.restart(limit(ctx, self.timeout));
         let invoker = ctx.user_id();
         while let Some(click) = clicks.next().await {
             if click.user_id() != invoker {
@@ -761,31 +744,23 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
     }
     let translator = translator(ctx);
     let navigation = Navigation {
-        prefix: format!("rda:page:{}:", ctx.id()),
+        prefix: ctx.next_prompt("page"),
         first: translator.show_key(texts::PAGE_FIRST, "First"),
         previous: translator.show_key(texts::PAGE_PREVIOUS, "Back"),
         next: translator.show_key(texts::PAGE_NEXT, "Next"),
         last: translator.show_key(texts::PAGE_LAST, "Last"),
         translator,
     };
+    // Before the buttons can be seen, so that no click is too early.
+    let mut clicks = ctx
+        .collect_components(navigation.prefix.clone())
+        .idle(paginator.timeout)
+        .stream()?;
     let handle = ctx
         .reply(page.clone().component(navigation.row(index, count)))
         .ephemeral_if(paginator.ephemeral)
         .await?;
-    let message = message_id(&handle).await?;
-    let clicks = ctx
-        .collect_components(message)
-        .filter(has_prefix(navigation.prefix.clone()))
-        .timeout(limit(ctx, MAX_TIMEOUT))
-        .idle(paginator.timeout)
-        .stream();
-    let mut clicks = match clicks {
-        Ok(clicks) => clicks,
-        Err(error) => {
-            finish(&handle, page.replace_message()).await;
-            return Err(error);
-        }
-    };
+    clicks.restart(limit(ctx, MAX_TIMEOUT));
     let invoker = ctx.user_id();
     let mut failure = None;
     // One click at a time: clicks that arrive meanwhile wait in the
@@ -958,27 +933,6 @@ fn translator(ctx: &Ctx) -> Translator {
     match ctx.interaction() {
         Some(interaction) => Translator::new(&interaction.states, &interaction.payload),
         None => Translator::without_locale(ctx.states()),
-    }
-}
-
-/// The ID of the message `handle` points at, fetched when Discord did not
-/// return it.
-async fn message_id(handle: &ReplyHandle) -> Result<MessageId> {
-    match handle.message_id() {
-        Some(id) => Ok(id),
-        None => Ok(handle.message().await?.id),
-    }
-}
-
-/// A wait filter that takes only clicks whose custom ID starts with
-/// `prefix`, leaving other components of the message to the handlers.
-fn has_prefix(prefix: String) -> impl Fn(&IncomingInteraction) -> bool + MaybeSend + MaybeSync {
-    move |interaction: &IncomingInteraction| {
-        interaction
-            .core
-            .custom_id
-            .as_deref()
-            .is_some_and(|custom_id| custom_id.starts_with(prefix.as_str()))
     }
 }
 

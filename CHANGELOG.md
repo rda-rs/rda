@@ -53,6 +53,7 @@ All crates in the workspace share one version and one changelog.
 - `Queue::move_to` and `Queue::insert`. `Song::start_at` starts a song in its
   middle, and `Song::with_key` names it, to save a queue and go on after a
   restart.
+- `MockResponse::delay` lets an answer of the mock take its time.
 - `ctx.commands()` lists the bot's commands with their options, categories,
   plugins and permissions, and `ctx.available_commands()` those the user can
   use here, for a help command of your own.
@@ -100,11 +101,17 @@ All crates in the workspace share one version and one changelog.
   longer ask you to use the handle.
 - Permissions are named as Discord's settings name them: "Manage Server"
   instead of "Manage Guild", "Manage Expressions", "View Server Insights".
+- `MockDiscord::respond`, `respond_always` and `calls_to` panic on a path that
+  Discord does not have, such as `{emoji}` for `{emoji_name}`, and name the
+  one that was probably meant.
 - `ReactionEmoji::matches` ignores the invisible `U+FE0F` that some clients
   add to an emoji.
 
 ### Fixed
 
+- `ctx.confirm(..)` and `ctx.paginate(..)` missed a click that came before
+  Discord had confirmed the message. They no longer ask Discord for the message
+  either, and two confirmations of one command have different buttons.
 - The user of an OAuth2 sign-in could not be read when Discord left out
   `locale` or `mfa_enabled`.
 - A panic while events were waiting, for example a failed assertion in a
