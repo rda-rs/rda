@@ -599,6 +599,8 @@ fn german(text: &Text) -> Option<String> {
             number(text, "pages")
         ),
         #[cfg(feature = "framework")]
+        crate::builtins::HELP_ALL => "Alle Befehle".to_owned(),
+        #[cfg(feature = "framework")]
         crate::builtins::HELP_EMPTY => "Dieser Bot hat keine Slash-Befehle.".to_owned(),
         #[cfg(feature = "framework")]
         crate::builtins::HELP_UNKNOWN => "Diesen Befehl gibt es nicht.".to_owned(),

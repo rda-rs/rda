@@ -6,6 +6,7 @@ use rda::builtins;
 use rda::interaction::builder::{BuiltCommand, CommandBuilder, GroupBuilder};
 use rda::interaction::ctx::Ctx;
 use rda::model::command::CommandOption;
+use rda::model::permissions::Permissions;
 use rda_test::bot::TestBot;
 use serde_json::Value;
 
@@ -95,6 +96,128 @@ async fn help_pages_long_lists_and_speaks_german() {
     let lines: Vec<&str> = second["description"].as_str().unwrap().lines().collect();
     assert_eq!(lines.len(), 6);
     assert_eq!(lines[5], "`/help`: Zeigt die Befehle des Bots");
+}
+
+/// The commands of a bot with 45 commands in three categories, of which one is
+/// for the staff.
+fn large_bot() -> TestBot {
+    TestBot::new(|mut router| {
+        for (category, count) in [("Fun", 25), ("Moderation", 1), ("Tools", 19)] {
+            for n in 0..count {
+                let mut command =
+                    CommandBuilder::slash(format!("{}-{n:02}", category.to_lowercase()), "A thing")
+                        .category(category);
+                if category == "Moderation" {
+                    command = command.permissions(Permissions::BAN_MEMBERS);
+                }
+                router = router.register(command.handler(async |ctx: Ctx| {
+                    ctx.reply("done").await?;
+                    Ok(())
+                }));
+            }
+        }
+        router.register(builtins::help())
+    })
+}
+
+/// The custom IDs of the buttons and menus below a message, with `!` before
+/// those that are disabled.
+fn below(message: &Value) -> Vec<String> {
+    let rows = message["components"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    rows.iter()
+        .flat_map(|row| row["components"].as_array().cloned().unwrap_or_default())
+        .map(|part| {
+            let off = if part["disabled"] == true { "!" } else { "" };
+            format!("{off}{}", part["custom_id"].as_str().unwrap())
+        })
+        .collect()
+}
+
+/// A click of a member without special permissions.
+async fn click(invocation: rda_test::bot::Invocation<'_>) -> rda_test::bot::TestOutcome {
+    invocation
+        .guild(1)
+        .member_permissions(Permissions::SEND_MESSAGES)
+        .send()
+        .await
+}
+
+#[tokio::test(start_paused = true)]
+async fn help_turns_its_pages_and_filters_by_category() {
+    let bot = large_bot();
+    let out = bot
+        .slash("help")
+        .guild(1)
+        .member_permissions(Permissions::SEND_MESSAGES)
+        .send()
+        .await;
+    let first = out.reply().unwrap().message().unwrap().clone();
+    // The menu, "back" and "next". A member who may not ban does not learn
+    // of the category that has nothing for them.
+    assert_eq!(
+        below(&first),
+        ["rda:help:menu", "!rda:help:0:-", "rda:help:2:-"]
+    );
+    let menu = &first["components"][0]["components"][0]["options"];
+    let labels: Vec<&str> = menu
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|option| option["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["All commands", "Fun", "Tools"]);
+    assert_eq!(first["embeds"][0]["footer"]["text"], "Page 1 of 3");
+
+    let out = click(bot.click("rda:help:3:-", 900)).await;
+    let last = out.responses()[0].message().unwrap().clone();
+    assert_eq!(last["embeds"][0]["footer"]["text"], "Page 3 of 3");
+    assert_eq!(
+        below(&last),
+        ["rda:help:menu", "rda:help:2:-", "!rda:help:4:-"]
+    );
+
+    // "Tools" is the third of the bot's categories: one page, but the menu
+    // stays to get back.
+    let out = click(bot.select("rda:help:menu", 900, &["2"])).await;
+    let one = out.responses()[0].message().unwrap().clone();
+    let text = one["embeds"][0]["description"].as_str().unwrap();
+    assert!(text.starts_with("**Tools**\n`/tools-00`"), "{text}");
+    assert!(!text.contains("fun-"), "{text}");
+    assert_eq!(below(&one), ["rda:help:menu"]);
+    let out = click(bot.select("rda:help:menu", 900, &["0"])).await;
+    let fun = out.responses()[0].message().unwrap().clone();
+    assert_eq!(below(&fun)[2], "rda:help:2:0", "the next page of Fun");
+}
+
+#[tokio::test(start_paused = true)]
+async fn help_shows_what_the_member_may_use() {
+    let bot = large_bot();
+    for (permissions, page, sees) in [
+        (Permissions::BAN_MEMBERS, 2, true),
+        (Permissions::ADMINISTRATOR, 2, true),
+        (Permissions::SEND_MESSAGES, 2, false),
+    ] {
+        let out = bot
+            .slash("help")
+            .option("page", page)
+            .guild(1)
+            .member_permissions(permissions)
+            .send()
+            .await;
+        let text = embed(&out)["description"].as_str().unwrap().to_owned();
+        assert_eq!(text.contains("moderation-00"), sees, "{permissions:?}");
+    }
+    // Asked for by name it is no secret.
+    let out = bot
+        .slash("help")
+        .option("command", "moderation-00")
+        .guild(1)
+        .send()
+        .await;
+    assert_eq!(embed(&out)["title"], "/moderation-00");
 }
 
 #[tokio::test(start_paused = true)]

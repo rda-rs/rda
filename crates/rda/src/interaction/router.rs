@@ -560,7 +560,23 @@ impl Breaker {
 /// handlers (the built-in `/help`) can list them. Updated as commands are
 /// registered and translated.
 #[derive(Default)]
-pub(crate) struct Catalog(std::sync::RwLock<Vec<Listed>>);
+pub(crate) struct Catalog {
+    listed: std::sync::RwLock<Vec<Listed>>,
+    /// The plugin of each plugin scope, by the scope's index.
+    plugins: std::sync::RwLock<Vec<ListedPlugin>>,
+}
+
+/// What the catalog knows of a plugin scope.
+#[derive(Clone, Copy, Debug)]
+struct ListedPlugin {
+    /// The plugin's name; `None` for a scope that is no plugin's.
+    name: Option<&'static str>,
+    /// The scope it was opened in.
+    parent: Option<usize>,
+    /// Whether it is on in servers that never set it; `None` when it cannot
+    /// be switched off.
+    toggle: Option<bool>,
+}
 
 impl fmt::Debug for Catalog {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -576,27 +592,18 @@ pub(crate) struct Listed {
     /// The definition, translations included.
     pub(crate) spec: CommandSpec,
     pub(crate) command: Arc<dyn Command>,
+    /// The plugin scope it was registered in.
+    pub(crate) scope: Option<usize>,
 }
 
 impl Listed {
     /// The entry of `command`, with its current definition.
-    pub(crate) fn new(command: Arc<dyn Command>) -> Self {
+    pub(crate) fn new(command: Arc<dyn Command>, scope: Option<usize>) -> Self {
         Self {
             spec: command.spec(),
             command,
+            scope,
         }
-    }
-
-    /// Whether the subcommand at `path` below the command is hidden from
-    /// help (see [`Command::is_hidden_at`]).
-    pub(crate) fn is_hidden_at(&self, path: &[&str]) -> bool {
-        self.command.is_hidden_at(path)
-    }
-
-    /// Whether only the owners may use the subcommand at `path` below the
-    /// command (see [`Command::is_owners_only_at`]).
-    pub(crate) fn is_owners_only_at(&self, path: &[&str]) -> bool {
-        self.command.is_owners_only_at(path)
     }
 }
 
@@ -616,16 +623,41 @@ impl Catalog {
         self.read().clone()
     }
 
+    /// The plugins of `scope` and the scopes around it, the innermost first.
+    fn plugins_of(&self, scope: usize) -> Vec<ListedPlugin> {
+        let plugins = self.plugins.read().unwrap_or_else(PoisonError::into_inner);
+        std::iter::successors(plugins.get(scope), |plugin| plugins.get(plugin.parent?))
+            .copied()
+            .collect()
+    }
+
+    /// The name of the plugin of `scope`.
+    pub(crate) fn plugin(&self, scope: usize) -> Option<&'static str> {
+        self.plugins_of(scope).iter().find_map(|plugin| plugin.name)
+    }
+
+    /// The plugins around `scope` that servers can switch off, each with
+    /// whether it is on by default.
+    pub(crate) fn toggles(&self, scope: usize) -> Vec<(&'static str, bool)> {
+        let plugins = self.plugins_of(scope).into_iter();
+        plugins
+            .filter_map(|plugin| Some((plugin.name?, plugin.toggle?)))
+            .collect()
+    }
+
+    fn change_plugin(&self, scope: usize, change: impl FnOnce(&mut ListedPlugin)) {
+        let mut plugins = self.plugins.write().unwrap_or_else(PoisonError::into_inner);
+        if let Some(plugin) = plugins.get_mut(scope) {
+            change(plugin);
+        }
+    }
+
     fn read(&self) -> std::sync::RwLockReadGuard<'_, Vec<Listed>> {
-        self.0
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.listed.read().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn write(&self) -> std::sync::RwLockWriteGuard<'_, Vec<Listed>> {
-        self.0
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.listed.write().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -641,6 +673,8 @@ pub struct Router {
     autocomplete: HashMap<String, Arc<Route>>,
     components: Vec<(String, Arc<Route>)>,
     modals: Vec<(String, Arc<Route>)>,
+    /// Turns the pages of the built-in `/help`.
+    help_pages: Arc<Route>,
     on_error: Option<Arc<dyn ErrorHandler>>,
     specs: Vec<CommandSpec>,
     /// The union of the registered commands' bot permissions.
@@ -697,6 +731,13 @@ impl Router {
             autocomplete: HashMap::new(),
             components: Vec::new(),
             modals: Vec::new(),
+            help_pages: Arc::new(Route {
+                handler: Box::new(crate::builtins::turn_help_page),
+                settings: None,
+                scopes: None,
+                plugin: None,
+                breaker: Mutex::default(),
+            }),
             on_error: None,
             specs: Vec::new(),
             bot_permissions: Permissions::empty(),
@@ -810,9 +851,10 @@ impl Router {
         self.bot_permissions |= command.all_bot_permissions();
         let command = Arc::new(command);
         if let Ok(catalog) = self.states.get::<Catalog>() {
-            catalog
-                .write()
-                .push(Listed::new(Arc::clone(&command) as Arc<dyn Command>));
+            catalog.write().push(Listed::new(
+                Arc::clone(&command) as Arc<dyn Command>,
+                self.current_scope,
+            ));
         }
         let prefix_only = command.is_prefix_only();
         if !prefix_only {
@@ -1115,6 +1157,17 @@ impl Router {
             scope: Scope::new(),
             parent: outer,
         });
+        if let Ok(catalog) = self.states.get::<Catalog>() {
+            let mut plugins = catalog
+                .plugins
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            plugins.push(ListedPlugin {
+                name: None,
+                parent: outer,
+                toggle: None,
+            });
+        }
         let index = self.plugin_scopes.len() - 1;
         self.current_scope = Some(index);
         (outer, index)
@@ -1124,6 +1177,23 @@ impl Router {
     /// again.
     pub(crate) fn close_scope(&mut self, outer: Option<usize>) {
         self.current_scope = outer;
+    }
+
+    /// Names the plugin of scope `index`, for lists of the commands.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn name_plugin(&self, index: usize, name: &'static str) {
+        if let Ok(catalog) = self.states.get::<Catalog>() {
+            catalog.change_plugin(index, |plugin| plugin.name = Some(name));
+        }
+    }
+
+    /// Notes that servers can switch off the plugin of scope `index`, and
+    /// whether it is on in those that never did.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn note_toggle(&self, index: usize, default: bool) {
+        if let Ok(catalog) = self.states.get::<Catalog>() {
+            catalog.change_plugin(index, |plugin| plugin.toggle = Some(default));
+        }
     }
 
     /// The plugin scope `index`, to add to while its plugin sets up.
@@ -1263,7 +1333,8 @@ impl Router {
         let label = match core.kind {
             InteractionType::ApplicationCommand
             | InteractionType::ApplicationCommandAutocomplete => core.name.clone(),
-            InteractionType::MessageComponent => by_prefix(&self.components),
+            InteractionType::MessageComponent => by_prefix(&self.components)
+                .or_else(|| is_help_page(core).then(|| crate::builtins::HELP_PAGES.to_owned())),
             InteractionType::ModalSubmit => by_prefix(&self.modals),
             _ => None,
         };
@@ -1322,11 +1393,19 @@ impl Router {
             InteractionType::ApplicationCommandAutocomplete => {
                 self.autocomplete.get(core.name.as_deref()?).cloned()
             }
-            InteractionType::MessageComponent => by_prefix(&self.components),
+            InteractionType::MessageComponent => by_prefix(&self.components)
+                .or_else(|| is_help_page(core).then(|| Arc::clone(&self.help_pages))),
             InteractionType::ModalSubmit => by_prefix(&self.modals),
             _ => None,
         }
     }
+}
+
+/// Whether `core` is a click on the pages of the built-in `/help`.
+fn is_help_page(core: &InteractionCore) -> bool {
+    core.custom_id
+        .as_deref()
+        .is_some_and(|id| id.starts_with(crate::builtins::HELP_PAGES))
 }
 
 impl InteractionHandler for Router {

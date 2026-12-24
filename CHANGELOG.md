@@ -32,6 +32,9 @@ All crates in the workspace share one version and one changelog.
   context can be handed to the message helpers, also as `&impl Context`.
 - `audit_for(..).require_permission()` fails when the bot may not see the
   audit log, instead of `None`.
+- `ctx.commands()` lists the bot's commands with their options, categories,
+  plugins and permissions, and `ctx.available_commands()` those the user can
+  use here, for a help command of your own.
 - `#[component]` and `#[modal]` take `user_permissions`, `bot_permissions`,
   `permissions`, `guild_only`, `owners_only`, `requires_sku`, `check`,
   `cooldown` and `concurrency`, as commands do.
@@ -65,6 +68,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The built-in `/help` lists what the member can use: not the commands of
+  plugins that are off in the server, nor those whose permissions they lack.
+  Long lists have buttons for the pages and a menu of the categories.
 - A plugin's task may have the name of a task that is there already: it then
   gets the plugin's name in front instead of a panic.
 - `old` values that the cache never keeps are now named in one line at

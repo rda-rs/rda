@@ -676,6 +676,23 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
         let _ = path;
         self.permissions().owners_only
     }
+
+    /// What a member needs to use the subcommand at `path` below this command
+    /// (`user_permissions` on it and on the groups above it); `path` is read
+    /// as for [`is_hidden_at`](Self::is_hidden_at).
+    ///
+    /// Help listings such as the built-in
+    /// [`help`](crate::builtins::help) command leave out what the member may
+    /// not use. As with [`is_owners_only_at`](Self::is_owners_only_at), the
+    /// router decides who may run a command.
+    ///
+    /// The default answers [`permissions`](Self::permissions)`().user` for
+    /// every path. A group adds its own to those of the child named first in
+    /// `path`.
+    fn user_permissions_at(&self, path: &[&str]) -> Permissions {
+        let _ = path;
+        self.permissions().user
+    }
 }
 
 /// The subcommand name at `depth` of `interaction`'s path, for groups.

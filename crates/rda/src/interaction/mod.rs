@@ -15,6 +15,7 @@ mod clean;
 #[cfg(feature = "gateway")]
 pub mod collect;
 pub mod command;
+pub mod commands;
 pub mod component;
 pub mod concurrency;
 pub mod cooldown;

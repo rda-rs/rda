@@ -177,10 +177,12 @@ fn set_up(
     build: impl FnOnce(&mut App<'_>) -> Result,
 ) {
     let index = builder.plugins.len();
+    let name = record.name;
     builder.plugins.push(record);
     // Everything the plugin registers belongs to its scope, inside the
     // scope of the plugin that added it, if any.
     let (outer, scope) = builder.router_mut().open_scope();
+    builder.router_mut().name_plugin(scope, name);
     let mut app = App {
         builder: &mut *builder,
         index,
@@ -470,7 +472,9 @@ impl App<'_> {
             plugin: self.name(),
             default,
         };
-        let scope = self.builder.router_mut().plugin_scope_mut(self.scope);
+        let router = self.builder.router_mut();
+        router.note_toggle(self.scope, default == Toggle::On);
+        let scope = router.plugin_scope_mut(self.scope);
         scope.add_any_middleware::<point::Command>(gate);
         scope.add_any_middleware::<point::Component>(gate);
         scope.add_any_middleware::<point::Modal>(gate);

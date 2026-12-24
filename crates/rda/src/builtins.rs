@@ -35,6 +35,7 @@
 //! |---|---|---|
 //! | `rda-help-title` | | Commands |
 //! | `rda-help-page` | `$page`, `$pages` | Page 1 of 3 |
+//! | `rda-help-all` | | All commands |
 //! | `rda-help-empty` | | This bot has no slash commands. |
 //! | `rda-help-unknown` | | There is no such command. |
 //! | `rda-help-options` | | Options |
@@ -74,15 +75,19 @@
 
 use std::time::Duration;
 
-use rda_http::builders::Embed;
+use rda_base::rt::BoxFuture;
+use rda_http::builders::component::{Button, Component, Select, SelectOption};
+use rda_http::builders::{Embed, Reply};
 use rda_model::command::{CommandKind, CommandOption, CommandSpec};
-use serde_json::Value as Json;
 
+use crate::error::Result;
+use crate::interaction::IncomingInteraction;
 use crate::interaction::builder::{BuiltCommand, CommandBuilder};
-use crate::interaction::command::Owners;
+use crate::interaction::commands::{
+    CommandInfo, CommandOptionInfo, is_off, is_owner, retain_permitted,
+};
+use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::Ctx;
-use crate::interaction::mention::CommandIds;
-use crate::interaction::router::{Catalog, Listed};
 use crate::texts::{Text, Translator, Value};
 
 mod owner;
@@ -107,10 +112,11 @@ const PAGE_CHARS: usize = 4000;
 /// descriptions, in the user's language where the commands have
 /// translations.
 ///
-/// The list is sorted by name and split into pages of at most 20 lines;
-/// the `page` option picks one. Subcommands are listed one per line
-/// (`/tag add`). The `command` option shows one command (or a group's
-/// subcommands) with its options instead. Commands appear as clickable
+/// The list is sorted by name and split into pages of at most 20 lines, with
+/// buttons to turn them and, when the commands have at least two categories, a
+/// menu to choose one; the `page` option starts at another page. Subcommands
+/// are listed one per line (`/tag add`). The `command` option shows one
+/// command (or a group's subcommands) with its options instead. Commands appear as clickable
 /// mentions once the client has synced them, and as `/name` before that
 /// or in HTTP mode.
 ///
@@ -118,6 +124,14 @@ const PAGE_CHARS: usize = 4000;
 /// from the commands registered with the client (or router) when `/help`
 /// runs, including those of plugins; context-menu commands have no
 /// description and are not listed.
+///
+/// # What a member can use
+///
+/// In a server the list has only what the member can use there: commands of a
+/// plugin that is off (`App::toggleable`) are left out, and so are commands
+/// whose default permissions or `user_permissions` the member lacks. Asked for
+/// by name they are shown, with a note that the feature is off. For a list of
+/// your own see [`Ctx::available_commands`].
 ///
 /// # Hidden commands
 ///
@@ -161,8 +175,12 @@ pub fn help() -> BuiltCommand {
         .handler(async |ctx: Ctx| {
             let query: Option<String> = ctx.option("command")?;
             let page: Option<i64> = ctx.option("page")?;
-            let embed = help_embed(&ctx, query.as_deref(), page.unwrap_or(1));
-            ctx.reply(embed).await?;
+            let view = HelpView {
+                page: usize::try_from(page.unwrap_or(1)).unwrap_or(1),
+                category: None,
+            };
+            ctx.reply(help_reply(&ctx, query.as_deref(), view).await)
+                .await?;
             Ok(())
         })
 }
@@ -210,6 +228,8 @@ pub fn ping() -> BuiltCommand {
 pub(crate) const HELP_TITLE: &str = "rda-help-title";
 /// The key of the page indicator.
 pub(crate) const HELP_PAGE: &str = "rda-help-page";
+/// The key of the menu entry for the commands of all categories.
+pub(crate) const HELP_ALL: &str = "rda-help-all";
 /// The key of the text for a bot without slash commands.
 pub(crate) const HELP_EMPTY: &str = "rda-help-empty";
 /// The key of the text for a `command` that matches nothing.
@@ -295,206 +315,259 @@ fn gateway_latency(_: &Ctx) -> Option<Option<Duration>> {
     None
 }
 
-/// One line of the command list: a command or subcommand.
-struct Entry {
-    /// The command's name, for its mention.
-    root: String,
-    /// The full path: `tag add`.
-    path: String,
-    description: String,
-    /// Name, description and whether it is required.
-    options: Vec<(String, String, bool)>,
+/// The start of the custom IDs below a list of [`help`]: the page and the
+/// category follow, `rda:help:2:-`.
+pub(crate) const HELP_PAGES: &str = "rda:help:";
+/// The custom ID of the menu of categories.
+const HELP_MENU: &str = "rda:help:menu";
+/// What stands for all categories in a custom ID or a menu.
+const EVERY_CATEGORY: &str = "-";
+
+/// The part of the list to show: a page, counted from 1, of one category (by
+/// its place among all the bot's categories) or of all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HelpView {
+    page: usize,
+    category: Option<usize>,
 }
 
-/// The text of a `name`/`description` pair in `locale`, else the default.
-fn localized(object: &Json, key: &str, locale: Option<&str>) -> String {
-    locale
-        .and_then(|locale| object.get(format!("{key}_localizations"))?.get(locale))
-        .or_else(|| object.get(key))
-        .and_then(Json::as_str)
-        .unwrap_or_default()
-        .to_owned()
-}
-
-/// Every slash command and subcommand of `specs`, sorted by path.
-fn entries(specs: &[CommandSpec], locale: Option<&str>) -> Vec<Entry> {
-    // discord: developers/interactions/application-commands.mdx,
-    // "Application Command Option Type": 1 is a subcommand, 2 a group.
-    const SUBCOMMAND: u64 = 1;
-    const GROUP: u64 = 2;
-    fn walk(object: &Json, root: &str, path: String, locale: Option<&str>, out: &mut Vec<Entry>) {
-        let options = object
-            .get("options")
-            .and_then(Json::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let kind = |option: &Json| option.get("type").and_then(Json::as_u64);
-        let nested: Vec<&Json> = options
-            .iter()
-            .filter(|option| matches!(kind(option), Some(SUBCOMMAND | GROUP)))
-            .collect();
-        if nested.is_empty() {
-            out.push(Entry {
-                root: root.to_owned(),
-                description: localized(object, "description", locale),
-                options: options
-                    .iter()
-                    .map(|option| {
-                        (
-                            localized(option, "name", locale),
-                            localized(option, "description", locale),
-                            option.get("required").and_then(Json::as_bool) == Some(true),
-                        )
-                    })
-                    .collect(),
-                path,
-            });
-            return;
+impl HelpView {
+    /// The view that a click below a list asks for.
+    fn clicked(custom_id: &str, chosen: Option<&str>) -> Self {
+        let category = |text: &str| text.parse().ok();
+        if custom_id == HELP_MENU {
+            return Self {
+                page: 1,
+                category: chosen.and_then(category),
+            };
         }
-        for option in nested {
-            let name = option
-                .get("name")
-                .and_then(Json::as_str)
-                .unwrap_or_default();
-            walk(option, root, format!("{path} {name}"), locale, out);
+        let rest = custom_id.strip_prefix(HELP_PAGES).unwrap_or_default();
+        let (page, chosen) = rest.split_once(':').unwrap_or((rest, EVERY_CATEGORY));
+        Self {
+            page: page.parse().unwrap_or(1),
+            category: category(chosen),
         }
     }
-    let mut out = Vec::new();
-    for spec in specs
+
+    /// The custom ID of the button to page `page` of the same category.
+    fn button(self, page: usize) -> String {
+        let category = self
+            .category
+            .map_or_else(|| EVERY_CATEGORY.to_owned(), |index| index.to_string());
+        format!("{HELP_PAGES}{page}:{category}")
+    }
+}
+
+/// Answers a click below a list of [`help`]. The buttons hold all it needs, so
+/// they work for as long as the message does, also after a restart.
+pub(crate) fn turn_help_page(interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
+    Box::pin(async move {
+        let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
+        let chosen: Vec<String> = ctx.values().unwrap_or_default();
+        let view = HelpView::clicked(ctx.custom_id(), chosen.first().map(String::as_str));
+        ctx.update(help_reply(&ctx, None, view).await.replace_message())
+            .await?;
+        Ok(())
+    })
+}
+
+/// The categories of the bot's slash commands, sorted.
+fn categories(commands: &[CommandInfo]) -> Vec<&str> {
+    let mut names: Vec<&str> = commands
         .iter()
-        .filter(|spec| spec.kind() == CommandKind::Slash)
-    {
-        let normalized = spec.normalized();
-        walk(
-            normalized.as_value(),
-            spec.name(),
-            spec.name().to_owned(),
-            locale,
-            &mut out,
-        );
-    }
-    out.sort_by(|a, b| a.path.cmp(&b.path));
-    out
+        .filter_map(|command| command.category.as_deref())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 /// The answer of `/help`.
-fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> Embed {
+async fn help_reply(ctx: &Ctx, query: Option<&str>, view: HelpView) -> Reply {
     let translator = translator(ctx);
-    let listed = ctx
-        .states()
-        .get::<Catalog>()
-        .map(|catalog| catalog.listed())
-        .unwrap_or_default();
+    let mut all = ctx.commands();
     // Prefix-only commands have no slash form to show here.
-    let listed: Vec<Listed> = listed
-        .into_iter()
-        .filter(|listed| !listed.command.is_prefix_only())
-        .collect();
-    let specs: Vec<CommandSpec> = listed.iter().map(|listed| listed.spec.clone()).collect();
-    let locale = ctx.locale().map(rda_model::user::Locale::value);
-    let mut all = entries(&specs, locale);
-    // Hidden commands are never listed; asked for by name, the owners see
-    // them and everyone else gets the answer for an unknown command.
-    // Owner-only commands are shown to the owners only, listed or not.
-    let owner = ctx
-        .states()
-        .get::<Owners>()
-        .is_ok_and(|owners| owners.contains(ctx.user_id()));
-    remove_unlisted(&mut all, &listed, query.is_some() && owner, owner);
-    let ids = ctx.states().get::<CommandIds>().ok();
-    let mention = |entry: &Entry| match ids
-        .as_ref()
-        .and_then(|ids| ids.get(CommandKind::Slash, &entry.root))
-    {
-        Some(id) => rda_model::format::command_mention(&entry.path, id),
-        None => format!("`/{}`", entry.path),
-    };
+    all.retain(|command| command.kind == CommandKind::Slash && !command.prefix_only);
+    let names: Vec<String> = categories(&all).into_iter().map(str::to_owned).collect();
     let mut title = translator.show_key(HELP_TITLE, "Commands");
     if let Some(query) = query.map(|query| query.trim().trim_start_matches('/').trim()) {
-        all.retain(|entry| {
-            entry.path == query
-                || entry
-                    .path
-                    .strip_prefix(query)
-                    .is_some_and(|rest| rest.starts_with(' '))
-        });
+        // Hidden commands are never listed; asked for by name, the owners see
+        // them and everyone else gets the answer for an unknown command.
+        // Owner-only commands are shown to the owners only, listed or not.
+        let owner = is_owner(ctx);
+        remove_unlisted(&mut all, owner, owner);
+        all.retain(|command| is_at(&command.name, query));
         match all.as_slice() {
             [] => {
                 return Embed::new()
-                    .description(translator.show_key(HELP_UNKNOWN, "There is no such command."));
+                    .description(translator.show_key(HELP_UNKNOWN, "There is no such command."))
+                    .into();
             }
-            [entry] if entry.path == query => {
-                let mut description = entry.description.clone();
-                if !entry.options.is_empty() {
-                    let required = translator.show_key(HELP_REQUIRED, "required");
-                    description.push_str("\n\n**");
-                    description.push_str(&translator.show_key(HELP_OPTIONS, "Options"));
-                    description.push_str("**");
-                    for (name, about, is_required) in &entry.options {
-                        description.push_str(&format!("\n`{name}`: {about}"));
-                        if *is_required {
-                            description.push_str(&format!(" ({required})"));
-                        }
-                    }
+            [command] if command.name == query => {
+                let mut description = command.description.clone();
+                if is_off(ctx, command.scope, &mut Vec::new())
+                    .await
+                    .unwrap_or(false)
+                {
+                    let off = translator.show_key(
+                        crate::texts::PLUGIN_DISABLED,
+                        "This feature is turned off in this server.",
+                    );
+                    description.push_str(&format!("\n\n*{off}*"));
                 }
+                description.push_str(&option_lines(&translator, &command.options));
                 return Embed::new()
-                    .title(format!("/{}", entry.path))
-                    .description(description);
+                    .title(format!("/{}", command.name))
+                    .description(description)
+                    .into();
             }
             _ => title = format!("/{query}"),
         }
+    } else {
+        all = retain_available(ctx, all).await;
     }
     if all.is_empty() {
         return Embed::new()
             .title(title)
-            .description(translator.show_key(HELP_EMPTY, "This bot has no slash commands."));
+            .description(translator.show_key(HELP_EMPTY, "This bot has no slash commands."))
+            .into();
     }
-    let pages = paginate(by_category(all, &listed, |entry| {
-        if entry.description.is_empty() {
-            mention(entry)
+    let menu = category_menu(&translator, &names, &all, view);
+    if let Some(name) = view.category.and_then(|index| names.get(index)) {
+        all.retain(|command| command.category.as_ref() == Some(name));
+    }
+    let pages = paginate(by_category(all, |command| {
+        if command.description.is_empty() {
+            command.mention()
         } else {
-            format!("{}: {}", mention(entry), entry.description)
+            format!("{}: {}", command.mention(), command.description)
         }
     }));
     let count = pages.len();
-    let index = usize::try_from(page.max(1))
-        .unwrap_or(usize::MAX)
-        .min(count);
+    let page = view.page.clamp(1, count);
     let mut embed = Embed::new()
         .title(title)
-        .description(pages[index - 1].join("\n"));
-    if count > 1 {
-        let numbers = [
-            ("page", u64::try_from(index).unwrap_or(0)),
-            ("pages", u64::try_from(count).unwrap_or(0)),
-        ];
-        let footer = translator.show(&text(HELP_PAGE, &numbers), || {
-            format!("Page {index} of {count}")
-        });
-        embed = embed.footer(footer);
+        .description(pages[page - 1].join("\n"));
+    if count == 1 && view.category.is_none() {
+        return embed.into();
     }
-    embed
+    embed = embed.footer(page_text(&translator, page, count));
+    let mut reply = Reply::new().embed(embed);
+    // The list of one command's subcommands has no buttons: the click would
+    // not know the command.
+    if query.is_some() {
+        return reply;
+    }
+    if let Some(menu) = menu {
+        reply = reply.component(Component::row([menu]));
+    }
+    if count > 1 {
+        let previous = translator.show_key(crate::texts::PAGE_PREVIOUS, "Back");
+        let next = translator.show_key(crate::texts::PAGE_NEXT, "Next");
+        reply = reply.component(Component::row([
+            Button::primary(previous, view.button(page - 1))
+                .emoji("◀️")
+                .disabled_if(page == 1),
+            Button::primary(next, view.button(page + 1))
+                .emoji("▶️")
+                .disabled_if(page == count),
+        ]));
+    }
+    reply
+}
+
+/// The menu to choose one of the categories in `shown`; `None` when there are
+/// fewer than two.
+fn category_menu(
+    translator: &Translator,
+    names: &[String],
+    shown: &[CommandInfo],
+    view: HelpView,
+) -> Option<Select> {
+    // discord: developers/components/reference.mdx, "String Select": at most
+    // 25 options, one of which is for all.
+    const MAX: usize = 24;
+    let shown = categories(shown);
+    if shown.len() < 2 {
+        return None;
+    }
+    let every = translator.show_key(HELP_ALL, "All commands");
+    let options = names
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| shown.contains(&name.as_str()))
+        .take(MAX)
+        .map(|(index, name)| {
+            // discord: the same page: a label has at most 100 characters.
+            let label: String = name.chars().take(100).collect();
+            SelectOption::new(label, index.to_string()).selected_if(view.category == Some(index))
+        });
+    let all = SelectOption::new(every, EVERY_CATEGORY).selected_if(view.category.is_none());
+    Some(Select::string(HELP_MENU).options(std::iter::once(all).chain(options)))
+}
+
+/// "Page 1 of 3".
+fn page_text(translator: &Translator, page: usize, count: usize) -> String {
+    let number = |number: usize| u64::try_from(number).unwrap_or(0);
+    let numbers = [("page", number(page)), ("pages", number(count))];
+    translator.show(&text(HELP_PAGE, &numbers), || {
+        format!("Page {page} of {count}")
+    })
+}
+
+/// The options of a command below their heading; nothing without options.
+fn option_lines(translator: &Translator, options: &[CommandOptionInfo]) -> String {
+    if options.is_empty() {
+        return String::new();
+    }
+    let required = translator.show_key(HELP_REQUIRED, "required");
+    let mut lines = format!("\n\n**{}**", translator.show_key(HELP_OPTIONS, "Options"));
+    for option in options {
+        lines.push_str(&format!("\n`{}`: {}", option.name, option.description));
+        if option.required {
+            lines.push_str(&format!(" ({required})"));
+        }
+    }
+    lines
+}
+
+/// Whether the command `name` is the one at `query` or below it.
+fn is_at(name: &str, query: &str) -> bool {
+    name == query
+        || name
+            .strip_prefix(query)
+            .is_some_and(|rest| rest.starts_with(' '))
+}
+
+/// The commands of `all` for a list: those the user can use here. When the
+/// store cannot say which plugins are on, their commands are shown: help must
+/// work above all.
+async fn retain_available(ctx: &Ctx, mut all: Vec<CommandInfo>) -> Vec<CommandInfo> {
+    remove_unlisted(&mut all, false, is_owner(ctx));
+    retain_permitted(ctx, &mut all);
+    let mut available = Vec::with_capacity(all.len());
+    let mut known = Vec::new();
+    for command in all {
+        match is_off(ctx, command.scope, &mut known).await {
+            Ok(true) => {}
+            Ok(false) => available.push(command),
+            Err(error) => {
+                tracing::warn!(%error, "help cannot tell which plugins are on in the server");
+                if let Some(scope) = command.scope {
+                    known.push((scope, false));
+                }
+                available.push(command);
+            }
+        }
+    }
+    available
 }
 
 /// Removes the entries this user does not get to see from `entries`:
 /// hidden commands and subcommands unless `show_hidden`, and those only
 /// the owners may use unless the user is an `owner`.
-fn remove_unlisted(entries: &mut Vec<Entry>, listed: &[Listed], show_hidden: bool, owner: bool) {
-    if show_hidden && owner {
-        return;
-    }
-    entries.retain(|entry| {
-        let path: Vec<&str> = entry.path.split(' ').skip(1).collect();
-        let Some(command) = listed
-            .iter()
-            .filter(|listed| listed.spec.kind() == CommandKind::Slash)
-            .find(|listed| listed.spec.name() == entry.root)
-        else {
-            return true;
-        };
-        (show_hidden || !command.is_hidden_at(&path))
-            && (owner || !command.is_owners_only_at(&path))
-    });
+fn remove_unlisted(entries: &mut Vec<CommandInfo>, show_hidden: bool, owner: bool) {
+    entries.retain(|entry| (show_hidden || !entry.hidden) && (owner || !entry.owners_only));
 }
 
 /// The lines `line` makes of `entries`, ordered by category: commands
@@ -502,31 +575,22 @@ fn remove_unlisted(entries: &mut Vec<Entry>, listed: &[Listed], show_hidden: boo
 /// A heading is part of the line of its first command, so a page never
 /// ends with one.
 fn by_category(
-    mut entries: Vec<Entry>,
-    listed: &[Listed],
-    line: impl Fn(&Entry) -> String,
+    mut entries: Vec<CommandInfo>,
+    line: impl Fn(&CommandInfo) -> String,
 ) -> impl Iterator<Item = String> {
-    let category = |entry: &Entry| {
-        listed
-            .iter()
-            .filter(|listed| listed.spec.kind() == CommandKind::Slash)
-            .find(|listed| listed.spec.name() == entry.root)
-            .and_then(|listed| listed.command.category())
-    };
     // Stable: the commands of a category keep their order.
-    entries.sort_by_cached_key(&category);
+    entries.sort_by(|a, b| a.category.cmp(&b.category));
     let mut current = None;
     let lines: Vec<String> = entries
         .iter()
         .map(|entry| {
-            let category = category(entry);
             let line = line(entry);
-            if category == current {
+            if entry.category == current {
                 return line;
             }
-            let heading = category.as_deref().unwrap_or_default();
+            let heading = entry.category.as_deref().unwrap_or_default();
             let line = format!("**{heading}**\n{line}");
-            current = category;
+            current.clone_from(&entry.category);
             line
         })
         .collect();
@@ -553,7 +617,13 @@ fn paginate(lines: impl Iterator<Item = String>) -> Vec<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use crate::interaction::builder::GroupBuilder;
+    use crate::interaction::command::Command;
+    use crate::interaction::commands::describe;
+    use crate::interaction::router::Listed;
 
     #[test]
     fn pages_hold_twenty_lines_or_four_thousand_characters() {
@@ -562,6 +632,13 @@ mod tests {
         let pages = paginate((0..5).map(|_| "x".repeat(1500)));
         assert_eq!(pages.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2, 1]);
         assert_eq!(paginate(std::iter::empty()).len(), 1);
+    }
+
+    fn listed(commands: Vec<std::sync::Arc<dyn Command>>) -> Vec<Listed> {
+        commands
+            .into_iter()
+            .map(|command| Listed::new(command, None))
+            .collect()
     }
 
     #[test]
@@ -581,49 +658,69 @@ mod tests {
                 "list",
                 "Lists the tags",
             ));
-        let specs = [
-            CommandSpec::slash("roll", "Rolls a die"),
-            tag,
-            CommandSpec::user("Inspect"),
-        ];
-        let listed = entries(&specs, Some("de"));
-        let paths: Vec<&str> = listed.iter().map(|entry| entry.path.as_str()).collect();
-        assert_eq!(paths, ["roll", "tag add", "tag list"]);
-        assert_eq!(listed[1].description, "Fügt ein Tag hinzu");
-        assert_eq!(listed[1].root, "tag");
-        assert_eq!(
-            listed[1].options,
-            [("name".to_owned(), "The tag's name".to_owned(), true)]
+        let build = |spec| -> Arc<dyn Command> {
+            Arc::new(CommandBuilder::from_spec(spec).handler(async |_: Ctx| Ok(())))
+        };
+        let commands = describe(
+            &listed(vec![
+                build(CommandSpec::slash("roll", "Rolls a die")),
+                build(tag),
+                build(CommandSpec::user("Show Avatar")),
+            ]),
+            Some("de"),
         );
-        assert_eq!(listed[2].description, "Lists the tags");
+        let names: Vec<(&str, &str)> = commands
+            .iter()
+            .map(|command| (command.name.as_str(), command.root()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Show Avatar", "Show Avatar"),
+                ("roll", "roll"),
+                ("tag add", "tag"),
+                ("tag list", "tag")
+            ]
+        );
+        assert_eq!(commands[2].description, "Fügt ein Tag hinzu");
+        assert_eq!(commands[2].options[0].name, "name");
+        assert!(commands[2].options[0].required);
+        assert_eq!(commands[3].description, "Lists the tags");
+        assert_eq!(commands[0].mention(), "`Show Avatar`");
+        assert_eq!(commands[2].mention(), "`/tag add`");
+    }
+
+    #[test]
+    fn a_click_names_the_page_and_the_category() {
+        let view = |page, category| HelpView { page, category };
+        assert_eq!(HelpView::clicked("rda:help:2:-", None), view(2, None));
+        assert_eq!(HelpView::clicked("rda:help:3:1", None), view(3, Some(1)));
+        assert_eq!(HelpView::clicked(HELP_MENU, Some("4")), view(1, Some(4)));
+        assert_eq!(HelpView::clicked(HELP_MENU, Some("-")), view(1, None));
+        assert_eq!(HelpView::clicked("rda:help:what", None), view(1, None));
+        for asked in [view(2, None), view(3, Some(1))] {
+            assert_eq!(HelpView::clicked(&asked.button(asked.page), None), asked);
+        }
     }
 
     #[test]
     fn categories_come_after_commands_without_one_below_their_headings() {
-        use std::sync::Arc;
-
-        use crate::interaction::builder::GroupBuilder;
-        use crate::interaction::command::Command;
-
         let handler = async |_: Ctx| Ok(());
         let tag = GroupBuilder::new("tag", "Manages tags")
             .category("Fun")
             .subcommand(CommandBuilder::slash("add", "Adds a tag").handler(handler))
             .subcommand(CommandBuilder::slash("list", "Lists the tags").handler(handler))
             .build();
-        let commands: Vec<Arc<dyn Command>> = vec![
-            Arc::new(
-                CommandBuilder::slash("ban", "Bans a member")
-                    .category("Moderation")
-                    .handler(handler),
-            ),
-            Arc::new(tag),
-            Arc::new(CommandBuilder::slash("roll", "Rolls a die").handler(handler)),
-        ];
-        let listed: Vec<Listed> = commands.into_iter().map(Listed::new).collect();
-        let specs: Vec<CommandSpec> = listed.iter().map(|listed| listed.spec.clone()).collect();
-        let lines: Vec<String> =
-            by_category(entries(&specs, None), &listed, |entry| entry.path.clone()).collect();
+        let ban = CommandBuilder::slash("ban", "Bans a member").category("Moderation");
+        let commands = describe(
+            &listed(vec![
+                Arc::new(ban.handler(handler)),
+                Arc::new(tag),
+                Arc::new(CommandBuilder::slash("roll", "Rolls a die").handler(handler)),
+            ]),
+            None,
+        );
+        let lines: Vec<String> = by_category(commands, |entry| entry.name.clone()).collect();
         assert_eq!(
             lines,
             [
@@ -637,11 +734,6 @@ mod tests {
 
     #[test]
     fn hidden_and_owner_only_commands_are_left_out() {
-        use std::sync::Arc;
-
-        use crate::interaction::builder::GroupBuilder;
-        use crate::interaction::command::Command;
-
         let handler = async |_: Ctx| Ok(());
         let tag = GroupBuilder::new("tag", "Manages tags")
             .subcommand(CommandBuilder::slash("add", "Adds a tag").handler(handler))
@@ -651,18 +743,16 @@ mod tests {
                     .handler(handler),
             )
             .build();
-        let commands: Vec<Arc<dyn Command>> = vec![
+        let listed = listed(vec![
             Arc::new(CommandBuilder::slash("roll", "Rolls a die").handler(handler)),
             Arc::new(tag),
             Arc::new(register()),
             Arc::new(servers().hidden_if(false)),
-        ];
-        let listed: Vec<Listed> = commands.into_iter().map(Listed::new).collect();
-        let specs: Vec<CommandSpec> = listed.iter().map(|listed| listed.spec.clone()).collect();
+        ]);
         let paths = |show_hidden: bool, owner: bool| {
-            let mut all = entries(&specs, None);
-            remove_unlisted(&mut all, &listed, show_hidden, owner);
-            all.into_iter().map(|entry| entry.path).collect::<Vec<_>>()
+            let mut all = describe(&listed, None);
+            remove_unlisted(&mut all, show_hidden, owner);
+            all.into_iter().map(|entry| entry.name).collect::<Vec<_>>()
         };
         // `register` and `servers` are owner-only; `register` is hidden too.
         assert_eq!(paths(false, false), ["roll", "tag add"]);
@@ -672,5 +762,32 @@ mod tests {
             paths(true, true),
             ["register", "roll", "servers", "tag add", "tag purge"]
         );
+    }
+
+    #[test]
+    fn a_member_needs_the_permissions_of_the_command_and_its_groups() {
+        use rda_model::permissions::Permissions;
+        let handler = async |_: Ctx| Ok(());
+        let commands = describe(
+            &listed(vec![
+                Arc::new(
+                    GroupBuilder::new("mod", "Moderation")
+                        .permissions(Permissions::KICK_MEMBERS)
+                        .subcommand(
+                            CommandBuilder::slash("ban", "Bans")
+                                .permissions(Permissions::BAN_MEMBERS)
+                                .handler(handler),
+                        )
+                        .build(),
+                ),
+                Arc::new(register()),
+            ]),
+            None,
+        );
+        let ban = Permissions::KICK_MEMBERS | Permissions::BAN_MEMBERS;
+        assert_eq!(commands[0].permissions, ban);
+        assert!(commands[0].allows(ban) && !commands[0].allows(Permissions::BAN_MEMBERS));
+        assert!(commands[0].allows(Permissions::ADMINISTRATOR));
+        assert!(!commands[1].allows(ban), "for administrators only");
     }
 }

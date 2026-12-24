@@ -1,0 +1,321 @@
+//! The bot's own commands as a list, for a help command or a website:
+//! [`Ctx::commands`] and [`Ctx::available_commands`].
+//!
+//! The ready-made [`help`](crate::builtins::help) is made from the same list.
+//!
+//! ```no_run
+//! use rda::prelude::*;
+//!
+//! /// Shows what you can do here
+//! #[command]
+//! async fn menu(ctx: Ctx) -> Result {
+//!     let mut text = String::new();
+//!     for command in ctx.available_commands().await? {
+//!         text.push_str(&format!("{} {}\n", command.mention(), command.description));
+//!     }
+//!     ctx.reply(text).ephemeral().await?;
+//!     Ok(())
+//! }
+//! ```
+
+use rda_model::command::{CommandKind, CommandSpec};
+use rda_model::id::CommandId;
+use rda_model::permissions::Permissions;
+use serde_json::Value as Json;
+
+use super::command::Owners;
+use super::ctx::Ctx;
+use super::mention::CommandIds;
+use super::router::{Catalog, Listed};
+use crate::error::Result;
+
+/// A command of the bot, or one subcommand of a group; see
+/// [`Ctx::commands`].
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct CommandInfo {
+    /// What it is called: `ban`, or for a subcommand the whole path,
+    /// `tag add`.
+    pub name: String,
+    /// Whether it is a slash command or a context menu command.
+    pub kind: CommandKind,
+    /// What it does, in the user's language if the command is translated
+    /// into it. Empty for a context menu command.
+    pub description: String,
+    /// Its options, in order.
+    pub options: Vec<CommandOptionInfo>,
+    /// Its heading in help listings, if it has one (the `category` key).
+    pub category: Option<String>,
+    /// The name of the plugin that registered it, if one did.
+    pub plugin: Option<&'static str>,
+    /// What a member needs to use it: its default member permissions and its
+    /// `user_permissions` together, with those of the groups above it.
+    /// `ADMINISTRATOR` when Discord shows it to administrators only.
+    pub permissions: Permissions,
+    /// Whether help listings leave it out (the `hidden` key).
+    pub hidden: bool,
+    /// Whether only the bot's owners may use it.
+    pub owners_only: bool,
+    /// Whether it is used through messages only, and not known to Discord.
+    pub prefix_only: bool,
+    /// Its ID, once the client has synced its commands; subcommands have that
+    /// of their command.
+    pub id: Option<CommandId>,
+    /// The router's scope of the plugin.
+    pub(crate) scope: Option<usize>,
+}
+
+/// An option of a [`CommandInfo`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CommandOptionInfo {
+    /// The name, in the user's language if it is translated.
+    pub name: String,
+    /// What it is for, in the user's language if it is translated.
+    pub description: String,
+    /// Whether the user must fill it in.
+    pub required: bool,
+}
+
+impl CommandInfo {
+    /// The command as Discord's client shows it: a clickable mention of a
+    /// slash command whose ID is known, otherwise its name as code
+    /// (`` `/tag add` ``).
+    pub fn mention(&self) -> String {
+        match self.id {
+            Some(id) if self.kind == CommandKind::Slash => {
+                rda_model::format::command_mention(&self.name, id)
+            }
+            _ if self.kind == CommandKind::Slash && !self.prefix_only => {
+                format!("`/{}`", self.name)
+            }
+            _ => format!("`{}`", self.name),
+        }
+    }
+
+    /// The name of the command itself: `tag` for `tag add`.
+    pub(crate) fn root(&self) -> &str {
+        match self.kind {
+            CommandKind::Slash => self.name.split(' ').next().unwrap_or_default(),
+            // The name of a context menu command may have spaces.
+            _ => &self.name,
+        }
+    }
+
+    /// Whether a member with `permissions` may use it.
+    pub(crate) fn allows(&self, permissions: Permissions) -> bool {
+        permissions.contains(Permissions::ADMINISTRATOR) || permissions.contains(self.permissions)
+    }
+}
+
+impl Ctx {
+    /// Every command of the bot, those of its plugins included: one entry for
+    /// each subcommand, sorted by name.
+    ///
+    /// It says what there is, not what the user may use: hidden commands and
+    /// those for the bot's owners are in it, marked as such. To show a list to
+    /// someone, use [`available_commands`](Self::available_commands).
+    pub fn commands(&self) -> Vec<CommandInfo> {
+        let Ok(catalog) = self.states().get::<Catalog>() else {
+            return Vec::new();
+        };
+        let mut commands = describe(
+            &catalog.listed(),
+            self.locale().map(rda_model::user::Locale::value),
+        );
+        let ids = self.states().get::<CommandIds>().ok();
+        for command in &mut commands {
+            command.plugin = command.scope.and_then(|scope| catalog.plugin(scope));
+            command.id = ids
+                .as_ref()
+                .and_then(|ids| ids.get(command.kind, command.root()));
+        }
+        commands
+    }
+
+    /// The commands the user can use here, for a help command of your own.
+    ///
+    /// Left out are hidden commands, those for the bot's owners (unless the
+    /// user is one), in a server those of plugins that are off there
+    /// (`App::toggleable`) and those whose [permissions](CommandInfo::permissions)
+    /// the member lacks. A server's staff can hand out a command in Discord's
+    /// integration settings to people without the permission; the bot does not
+    /// learn of it, so those do not see it in this list.
+    ///
+    /// # Errors
+    ///
+    /// The store's error when it cannot be asked which plugins are on.
+    pub async fn available_commands(&self) -> Result<Vec<CommandInfo>> {
+        let mut commands = self.commands();
+        let owner = is_owner(self);
+        commands.retain(|command| !command.hidden && (owner || !command.owners_only));
+        retain_permitted(self, &mut commands);
+        let mut available = Vec::with_capacity(commands.len());
+        let mut known = Vec::new();
+        for command in commands {
+            if !is_off(self, command.scope, &mut known).await? {
+                available.push(command);
+            }
+        }
+        Ok(available)
+    }
+}
+
+/// Whether the user is one of the bot's owners.
+pub(crate) fn is_owner(ctx: &Ctx) -> bool {
+    ctx.states()
+        .get::<Owners>()
+        .is_ok_and(|owners| owners.contains(ctx.user_id()))
+}
+
+/// Keeps the commands whose permissions the member has. In a DM, and when the
+/// permissions are not known, every command stays.
+pub(crate) fn retain_permitted(ctx: &Ctx, commands: &mut Vec<CommandInfo>) {
+    if let Some(permissions) = ctx.user_permissions() {
+        commands.retain(|command| command.allows(permissions));
+    }
+}
+
+/// Whether the plugin of `scope`, or one around it, is off in the server.
+/// `known` remembers the answers.
+pub(crate) async fn is_off(
+    ctx: &Ctx,
+    scope: Option<usize>,
+    known: &mut Vec<(usize, bool)>,
+) -> Result<bool> {
+    let (Some(scope), Ok(catalog)) = (scope, ctx.states().get::<Catalog>()) else {
+        return Ok(false);
+    };
+    if let Some((_, off)) = known.iter().find(|(asked, _)| *asked == scope) {
+        return Ok(*off);
+    }
+    let mut off = false;
+    for (plugin, default) in catalog.toggles(scope) {
+        if !enabled(ctx, plugin, default).await? {
+            off = true;
+            break;
+        }
+    }
+    known.push((scope, off));
+    Ok(off)
+}
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+async fn enabled(ctx: &Ctx, plugin: &'static str, default: bool) -> Result<bool> {
+    use crate::plugin::{PluginToggles, Toggle};
+    let (Ok(guild), Ok(store)) = (ctx.guild_id(), ctx.state::<crate::store::Store>()) else {
+        return Ok(true);
+    };
+    let default = if default { Toggle::On } else { Toggle::Off };
+    PluginToggles::new(&store.0)
+        .is_enabled(plugin, guild, default)
+        .await
+}
+
+/// Without the plugin system nothing can be switched off.
+#[cfg(not(all(feature = "gateway", not(target_arch = "wasm32"))))]
+async fn enabled(_: &Ctx, _: &'static str, _: bool) -> Result<bool> {
+    Ok(true)
+}
+
+/// The text of a `name`/`description` pair in `locale`, else the default.
+fn localized(object: &Json, key: &str, locale: Option<&str>) -> String {
+    locale
+        .and_then(|locale| object.get(format!("{key}_localizations"))?.get(locale))
+        .or_else(|| object.get(key))
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Every command and subcommand of `listed`, sorted by name, without what the
+/// client knows about it (its ID and plugin name).
+pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandInfo> {
+    // discord: developers/interactions/application-commands.mdx,
+    // "Application Command Option Type": 1 is a subcommand, 2 a group.
+    const SUBCOMMAND: u64 = 1;
+    const GROUP: u64 = 2;
+    /// The command or subcommand `object` called `path`, or what is in it.
+    fn walk(
+        object: &Json,
+        path: String,
+        locale: Option<&str>,
+        out: &mut Vec<(String, String, Vec<CommandOptionInfo>)>,
+    ) {
+        let options = object
+            .get("options")
+            .and_then(Json::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let kind = |option: &Json| option.get("type").and_then(Json::as_u64);
+        let nested: Vec<&Json> = options
+            .iter()
+            .filter(|option| matches!(kind(option), Some(SUBCOMMAND | GROUP)))
+            .collect();
+        if nested.is_empty() {
+            let options = options.iter().map(|option| CommandOptionInfo {
+                name: localized(option, "name", locale),
+                description: localized(option, "description", locale),
+                required: option.get("required").and_then(Json::as_bool) == Some(true),
+            });
+            out.push((
+                path,
+                localized(object, "description", locale),
+                options.collect(),
+            ));
+            return;
+        }
+        for option in nested {
+            let name = option
+                .get("name")
+                .and_then(Json::as_str)
+                .unwrap_or_default();
+            walk(option, format!("{path} {name}"), locale, out);
+        }
+    }
+    let mut commands = Vec::new();
+    for listed in listed {
+        let spec = &listed.spec;
+        let command = &listed.command;
+        let mut found = Vec::new();
+        walk(
+            spec.normalized().as_value(),
+            spec.name().to_owned(),
+            locale,
+            &mut found,
+        );
+        for (name, description, options) in found {
+            let path: Vec<&str> = match spec.kind() {
+                CommandKind::Slash => name.split(' ').skip(1).collect(),
+                _ => Vec::new(),
+            };
+            commands.push(CommandInfo {
+                kind: spec.kind(),
+                description,
+                options,
+                category: command.category(),
+                plugin: None,
+                permissions: default_permissions(spec) | command.user_permissions_at(&path),
+                hidden: command.is_hidden_at(&path),
+                owners_only: command.is_owners_only_at(&path),
+                prefix_only: command.is_prefix_only(),
+                id: None,
+                scope: listed.scope,
+                name,
+            });
+        }
+    }
+    commands.sort_by(|a, b| a.name.cmp(&b.name));
+    commands
+}
+
+/// The permissions a member needs for Discord to show the command.
+// discord: developers/interactions/application-commands.mdx, "Permissions":
+// `default_member_permissions` "0" lets nobody but administrators use it.
+fn default_permissions(spec: &CommandSpec) -> Permissions {
+    match spec.default_permissions() {
+        None => Permissions::empty(),
+        Some(none) if none.is_empty() => Permissions::ADMINISTRATOR,
+        Some(permissions) => permissions,
+    }
+}

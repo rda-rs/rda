@@ -207,6 +207,19 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             false
         }
     };
+    let user_permissions = quote! {
+        fn user_permissions_at(&self, path: &[&str]) -> #private::Permissions {
+            let own = #private::Command::permissions(self).user;
+            if let ::core::option::Option::Some((name, rest)) = path.split_first() {
+                #(
+                    if #private::Command::spec(&#subcommands).name() == *name {
+                        return own | #private::Command::user_permissions_at(&#subcommands, rest);
+                    }
+                )*
+            }
+            own
+        }
+    };
     let call = dispatch(quote!(call_at), checked);
     // The group's `check` functions run on autocomplete too, unless the
     // focused option opted out; cooldowns and concurrency limits do not.
@@ -454,6 +467,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
             #category
             #is_owners_only
+            #user_permissions
             #prefix_methods
         }
     }

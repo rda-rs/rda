@@ -601,6 +601,14 @@ impl CommandSpec {
         self
     }
 
+    /// The permissions set with
+    /// [`default_member_permissions`](Self::default_member_permissions):
+    /// `None` when everyone may use the command, and an empty set when only
+    /// administrators may.
+    pub fn default_permissions(&self) -> Option<Permissions> {
+        self.default_member_permissions
+    }
+
     /// Whether the command has settings that only a top-level command can
     /// have: [default member permissions](Self::default_member_permissions),
     /// [contexts](Self::contexts),

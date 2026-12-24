@@ -7,12 +7,13 @@ use rda_http::builders::Embed;
 use rda_model::command::{CommandOption, CommandSpec};
 
 use super::{
-    Entry, HELP_ALIASES, HELP_EMPTY_PREFIX, HELP_OPTIONS, HELP_PAGE, HELP_REQUIRED, HELP_TITLE,
-    HELP_UNKNOWN, HELP_USAGE, by_category, entries, paginate, remove_unlisted, text, translator,
+    HELP_ALIASES, HELP_EMPTY_PREFIX, HELP_TITLE, HELP_UNKNOWN, HELP_USAGE, by_category, is_at,
+    option_lines, page_text, paginate, remove_unlisted, retain_available, translator,
 };
 use crate::error::{Error, Result};
 use crate::interaction::IncomingInteraction;
-use crate::interaction::command::{Command, Owners};
+use crate::interaction::command::Command;
+use crate::interaction::commands::{CommandInfo, CommandOptionInfo, describe, is_owner};
 use crate::interaction::ctx::Ctx;
 use crate::interaction::prefix::{PrefixArgKind, PrefixSpec};
 use crate::interaction::router::{Catalog, Listed};
@@ -33,7 +34,9 @@ use crate::interaction::router::{Catalog, Listed};
 ///   [`PrefixArg`](crate::interaction::prefix::PrefixArg).
 ///
 /// Commands are written with the prefix the user typed, so `?help`
-/// lists `?roll`. Hidden and owner-only commands follow the rules of
+/// lists `?roll`. Like the slash [`help`](super::help), the list leaves out
+/// commands of plugins that are off in the server and, when the member's
+/// permissions are known, those the member may not use. Hidden and owner-only commands follow the rules of
 /// [`help`](super::help): hidden ones are never listed (shown by name to
 /// the owners only), owner-only ones are shown to the owners only. The
 /// descriptions are the commands' default ones, since a message carries
@@ -107,7 +110,7 @@ impl Command for PrefixHelp {
 
     fn call_prefix(&self, ctx: Ctx) -> BoxFuture<'static, Result> {
         Box::pin(async move {
-            let embed = help_embed(&ctx);
+            let embed = help_embed(&ctx).await;
             ctx.reply(embed).await?;
             Ok(())
         })
@@ -115,7 +118,7 @@ impl Command for PrefixHelp {
 }
 
 /// The answer of `!help` with the text after it.
-fn help_embed(ctx: &Ctx) -> Embed {
+async fn help_embed(ctx: &Ctx) -> Embed {
     let translator = translator(ctx);
     let (trigger, arguments) = ctx
         .message_source()
@@ -129,33 +132,27 @@ fn help_embed(ctx: &Ctx) -> Embed {
         .into_iter()
         .filter(|listed| listed.command.prefix().is_some())
         .collect();
-    let specs: Vec<CommandSpec> = listed.iter().map(|listed| listed.spec.clone()).collect();
-    let mut all = entries(&specs, None);
-    let owner = ctx
-        .states()
-        .get::<Owners>()
-        .is_ok_and(|owners| owners.contains(ctx.user_id()));
+    let mut all = describe(&listed, None);
     let (query, page) = match arguments.parse::<i64>() {
         Ok(page) => (None, page),
         Err(_) if arguments.is_empty() => (None, 1),
         Err(_) => (Some(canonical(&listed, &arguments)), 1),
     };
-    remove_unlisted(&mut all, &listed, query.is_some() && owner, owner);
+    if query.is_some() {
+        let owner = is_owner(ctx);
+        remove_unlisted(&mut all, owner, owner);
+    } else {
+        all = retain_available(ctx, all).await;
+    }
     let mut title = translator.show_key(HELP_TITLE, "Commands");
     if let Some(query) = query {
         let Some(query) = query else {
             return unknown(&translator);
         };
-        all.retain(|entry| {
-            entry.path == query
-                || entry
-                    .path
-                    .strip_prefix(&query)
-                    .is_some_and(|rest| rest.starts_with(' '))
-        });
+        all.retain(|entry| is_at(&entry.name, &query));
         match all.as_slice() {
             [] => return unknown(&translator),
-            [entry] if entry.path == query => {
+            [entry] if entry.name == query => {
                 return detail(
                     &translator,
                     &trigger,
@@ -170,11 +167,11 @@ fn help_embed(ctx: &Ctx) -> Embed {
         let empty = translator.show_key(HELP_EMPTY_PREFIX, "This bot has no prefix commands.");
         return Embed::new().title(title).description(empty);
     }
-    let pages = paginate(by_category(all, &listed, |entry| {
+    let pages = paginate(by_category(all, |entry| {
         if entry.description.is_empty() {
-            format!("`{trigger}{}`", entry.path)
+            format!("`{trigger}{}`", entry.name)
         } else {
-            format!("`{trigger}{}`: {}", entry.path, entry.description)
+            format!("`{trigger}{}`: {}", entry.name, entry.description)
         }
     }));
     let count = pages.len();
@@ -185,14 +182,7 @@ fn help_embed(ctx: &Ctx) -> Embed {
         .title(title)
         .description(pages[index - 1].join("\n"));
     if count > 1 {
-        let numbers = [
-            ("page", u64::try_from(index).unwrap_or(0)),
-            ("pages", u64::try_from(count).unwrap_or(0)),
-        ];
-        let footer = translator.show(&text(HELP_PAGE, &numbers), || {
-            format!("Page {index} of {count}")
-        });
-        embed = embed.footer(footer);
+        embed = embed.footer(page_text(&translator, index, count));
     }
     embed
 }
@@ -205,14 +195,14 @@ fn unknown(translator: &crate::texts::Translator) -> Embed {
 fn detail(
     translator: &crate::texts::Translator,
     trigger: &str,
-    entry: &Entry,
+    entry: &CommandInfo,
     spec: Option<&PrefixSpec>,
 ) -> Embed {
     let usage = usage_line(trigger, entry, spec);
     let aliases = spec.map(|spec| spec.aliases.as_slice()).unwrap_or_default();
     // The parameters as typed when the command says, else the slash
     // options.
-    let options: Vec<(String, String, bool)> = match spec.and_then(|spec| spec.args.as_ref()) {
+    let options: Vec<CommandOptionInfo> = match spec.and_then(|spec| spec.args.as_ref()) {
         Some(args) => args
             .iter()
             .map(|arg| {
@@ -222,7 +212,11 @@ fn detail(
                     }
                     _ => arg.name.clone(),
                 };
-                (name, arg.description.clone(), arg.required)
+                CommandOptionInfo {
+                    name,
+                    description: arg.description.clone(),
+                    required: arg.required,
+                }
             })
             .collect(),
         None => entry.options.clone(),
@@ -240,21 +234,9 @@ fn detail(
             aliases.join(", ")
         ));
     }
-    if !options.is_empty() {
-        let required = translator.show_key(HELP_REQUIRED, "required");
-        description.push_str(&format!(
-            "\n\n**{}**",
-            translator.show_key(HELP_OPTIONS, "Options")
-        ));
-        for (name, about, is_required) in &options {
-            description.push_str(&format!("\n`{name}`: {about}"));
-            if *is_required {
-                description.push_str(&format!(" ({required})"));
-            }
-        }
-    }
+    description.push_str(&option_lines(translator, &options));
     Embed::new()
-        .title(format!("{trigger}{}", entry.path))
+        .title(format!("{trigger}{}", entry.name))
         .description(description)
 }
 
@@ -292,8 +274,8 @@ fn named(command: &dyn Command, word: &str) -> bool {
 
 /// How the command of `entry` is typed after `trigger`: from the
 /// parameters its prefix form lists, else from its slash options.
-fn usage_line(trigger: &str, entry: &Entry, spec: Option<&PrefixSpec>) -> String {
-    let mut usage = format!("{trigger}{}", entry.path);
+fn usage_line(trigger: &str, entry: &CommandInfo, spec: Option<&PrefixSpec>) -> String {
+    let mut usage = format!("{trigger}{}", entry.name);
     match spec.and_then(|spec| spec.args.as_ref()) {
         Some(args) => {
             for arg in args {
@@ -301,7 +283,7 @@ fn usage_line(trigger: &str, entry: &Entry, spec: Option<&PrefixSpec>) -> String
             }
         }
         None => {
-            for (name, _, required) in &entry.options {
+            for CommandOptionInfo { name, required, .. } in &entry.options {
                 if *required {
                     usage.push_str(&format!(" <{name}>"));
                 } else {

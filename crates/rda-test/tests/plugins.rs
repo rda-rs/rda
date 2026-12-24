@@ -575,3 +575,55 @@ async fn a_toggleable_plugin_can_be_turned_off_per_guild() {
     let dm = answers(client(), &["play"]).await;
     assert!(dm[0].contains("Playing"), "outside guilds it always runs");
 }
+
+#[rda::command]
+/// Names what can be used here
+async fn menu(ctx: Ctx) -> Result {
+    let names: Vec<String> = ctx
+        .available_commands()
+        .await?
+        .into_iter()
+        .map(|command| {
+            format!(
+                "{} by {}",
+                command.name,
+                command.plugin.unwrap_or("the bot")
+            )
+        })
+        .collect();
+    ctx.reply(names.join(", ")).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn help_leaves_out_the_commands_of_a_plugin_that_is_off() {
+    use rda::plugin::PluginToggles;
+    use rda::store::Store;
+
+    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+    let store = Store::memory(clock);
+    PluginToggles::new(&store)
+        .set("music", GuildId::new(500).unwrap(), false)
+        .await
+        .unwrap();
+    let client = || {
+        builder()
+            .store(store.clone())
+            .plugin(Music)
+            .commands((menu, rda::builtins::help()))
+            .dev_guild(GuildId::new(1).unwrap())
+            .build()
+            .unwrap()
+    };
+    let off = answers_in(client(), &["help", "menu"], Some(500)).await;
+    assert!(!off[0].contains("play"), "{}", off[0]);
+    assert!(off[0].contains("menu"), "{}", off[0]);
+    assert!(
+        off[1].contains("help by the bot, menu by the bot"),
+        "{}",
+        off[1]
+    );
+    let on = answers_in(client(), &["help", "menu"], Some(501)).await;
+    assert!(on[0].contains("play"), "{}", on[0]);
+    assert!(on[1].contains("play by music"), "{}", on[1]);
+}

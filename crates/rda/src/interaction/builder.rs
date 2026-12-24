@@ -1093,6 +1093,14 @@ impl Command for BuiltGroup {
             .find(|(child, _)| child == name)
             .is_some_and(|(_, child)| child.is_owners_only_at(rest))
     }
+
+    fn user_permissions_at(&self, path: &[&str]) -> Permissions {
+        let below = path.split_first().and_then(|(name, rest)| {
+            let (_, child) = self.children.iter().find(|(child, _)| child == name)?;
+            Some(child.user_permissions_at(rest))
+        });
+        self.permissions.user | below.unwrap_or_default()
+    }
 }
 
 #[cfg(test)]

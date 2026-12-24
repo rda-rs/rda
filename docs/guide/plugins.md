@@ -23,7 +23,9 @@ Client::from_env()?
 
 - `/help` lists every slash command and subcommand with its description,
   as clickable mentions, in the user's language where your commands have
-  translations. Long lists are split into pages of 20 (`/help page:2`);
+  translations. It lists what the member can use here: no commands of a
+  plugin that is off in the server, and none whose permissions they lack.
+  Long lists have pages of 20 with buttons, and a menu of your categories;
   `/help command:tag add` shows one command with its options. The answer
   is ephemeral.
 - `/ping` answers "Pong!" and then shows the gateway heartbeat latency of
@@ -42,6 +44,22 @@ Both help commands show commands with a `category`
 (`#[command(category = "Moderation")]`, the same key on a group, or
 `.category(..)` on a builder) below that heading, after the commands
 without one.
+
+For a help command of your own, `ctx.available_commands()` gives the same list,
+and `ctx.commands()` every command, for example for a website:
+
+```rust
+/// Shows what you can do here
+#[command]
+async fn menu(ctx: Ctx) -> Result {
+    let mut text = String::new();
+    for command in ctx.available_commands().await? {
+        text.push_str(&format!("{} {}\n", command.mention(), command.description));
+    }
+    ctx.reply(text).ephemeral().await?;
+    Ok(())
+}
+```
 
 `/help` leaves out commands marked `hidden` (`#[command(hidden)]`,
 `#[group(hidden)]`, or `.hidden()` on a builder); `register` and
