@@ -220,6 +220,7 @@ impl Cache {
                     CachedMember::from_add(member, user)
                 });
                 self.store(cache, member.user.id, admitted);
+                cache.count_member(true);
             }),
             DispatchEvent::GuildMemberUpdate(update) => self.with_guild(update.guild_id, |cache| {
                 let owner = cache.structure().owner_id();
@@ -232,6 +233,7 @@ impl Cache {
             }),
             DispatchEvent::GuildMemberRemove(member) => self.with_guild(member.guild_id, |cache| {
                 self.member_left(cache, member.user.id);
+                cache.count_member(false);
             }),
             DispatchEvent::VoiceStateUpdate(state) => {
                 if let Some(guild) = state.guild_id {
@@ -849,6 +851,9 @@ impl Cache {
                     user::release(&self.users, &member.user);
                 }
                 *cache.models.write() = models;
+                // 0 is what a missing count reads as: the bot is a member.
+                let count = u64::try_from(guild.member_count).ok();
+                cache.set_member_count(count.filter(|count| *count > 0));
                 cache.set_state(GuildCacheState::Ready);
             }
             GuildCreate::Unavailable(guild) => {

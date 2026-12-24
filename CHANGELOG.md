@@ -51,6 +51,12 @@ All crates in the workspace share one version and one changelog.
   kind has, such as `id()` and `name()`.
 - `MessageCreate::author_member` gives the author's membership to everything
   that takes a member, and a `MessageCreate` turns into a `Message`.
+- `MessagePolicy::max_age` limits how long the cache keeps messages, and
+  `only` which ones it keeps at all, for example those of servers with a
+  message log. `CachedMessage::author_roles` has the author's roles.
+- `Cache::may_show_in` tells whether what was said in one channel may be shown
+  in another, and `role_permissions_in` what a role may do in a channel.
+- `GuildCache::member_count` gives the number of members without a request.
 - `GuildWithCounts` has the methods of `Guild`, such as `icon_url`.
 - `App::now` and `Timestamp::from_system_time`.
 - `MessageExt::delete_with_reason` and `Channel::guild_id`.

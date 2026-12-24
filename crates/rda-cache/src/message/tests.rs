@@ -625,3 +625,79 @@ fn reaction_removals_give_the_message_with_its_reactions_before() {
         "not cached"
     );
 }
+
+/// The messages' time, plus `secs`.
+fn after(secs: u64) -> Wall {
+    let sent = Timestamp::parse("2017-07-11T17:27:07.299000+00:00").unwrap();
+    sent.to_wall().saturating_add(Duration::from_secs(secs))
+}
+
+#[test]
+fn messages_leave_at_their_maximum_age() {
+    let cache = messages(Lru(10).max_age(Duration::from_secs(600)).keep(|_| true));
+    let (_, interval) = cache
+        .sweepers()
+        .into_iter()
+        .find(|(sweeper, _)| *sweeper == crate::Sweeper::Messages)
+        .unwrap();
+    assert_eq!(interval, Duration::from_secs(60), "a tenth of the age");
+
+    create(&cache, 1, TEXT);
+    assert_eq!(cache.sweep(crate::Sweeper::Messages, after(599)), 0);
+    assert!(cache.message(id(1)).is_some());
+    assert_eq!(cache.sweep(crate::Sweeper::Messages, after(600)), 1);
+    assert!(cache.message(id(1)).is_none());
+    assert!(cache.channel_messages(channel(TEXT), 10).is_empty());
+    assert_eq!(cache.evictions(CacheResource::Messages), 1);
+}
+
+#[test]
+fn only_wanted_messages_enter_and_stay() {
+    let wanted = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let ask = Arc::clone(&wanted);
+    let cache = messages(Lru(10).only(move |message| {
+        &*message.content != "secret" && ask.load(std::sync::atomic::Ordering::Relaxed)
+    }));
+    create(&cache, 1, TEXT);
+    create(&cache, 2, TEXT);
+    cache.apply(&event(
+        EventKind::MessageCreate,
+        &message_json(3, TEXT, "secret", ""),
+    ));
+    assert_eq!(ids(&cache.channel_messages(channel(TEXT), 10)), [2, 1]);
+    // An edit can make a message unwanted.
+    cache.apply(&event(
+        EventKind::MessageUpdate,
+        &message_json(1, TEXT, "secret", ""),
+    ));
+    assert_eq!(ids(&cache.channel_messages(channel(TEXT), 10)), [2]);
+    // And so can a setting, at the next sweep.
+    wanted.store(false, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(cache.sweep(crate::Sweeper::Messages, after(0)), 1);
+    assert_eq!(cache.message_count(), 0);
+}
+
+#[test]
+fn a_message_keeps_the_roles_of_its_author() {
+    let cache = messages(Lru(10));
+    let member =
+        r#","member":{"roles":["5","6"],"deaf":false,"mute":false,"flags":0,"joined_at":null}"#;
+    cache.apply(&event(
+        EventKind::MessageCreate,
+        &message_json(1, TEXT, "Hallo", member),
+    ));
+    let roles = |cache: &Cache| -> Vec<u64> {
+        let message = cache.message(id(1)).unwrap();
+        message
+            .author_roles()
+            .iter()
+            .map(|role| role.get())
+            .collect()
+    };
+    assert_eq!(roles(&cache), [5, 6]);
+    cache.apply(&event(
+        EventKind::MessageUpdate,
+        &message_json(1, TEXT, "Hallo!", ""),
+    ));
+    assert_eq!(roles(&cache), [5, 6], "kept when the event leaves them out");
+}

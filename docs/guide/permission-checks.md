@@ -59,6 +59,16 @@ async fn welcome_role(ctx: Ctx, cache: Arc<Cache>, role: RoleId) -> Result {
 `cache.role_block_for_bot(..)` and `cache.role_block_for(..)` give the reason
 as a value instead.
 
+**Copying a message to another channel.** A starboard, a log or a quote must
+not show what its readers could not see where it was written:
+
+```rust
+let may_show = cache.may_show_in(guild, from, to).unwrap_or(false);
+```
+
+It is `true` when everyone who sees `to` sees `from` too, and an error when the
+cache does not know.
+
 **The permission preflight.** RDA's helpers (sending,
 deleting, pinning, reacting, creating threads and posts, moderation, ...)
 check against the cache before each request when they are called through

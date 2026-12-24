@@ -836,6 +836,8 @@ pub struct GuildCache {
     applied: parking_lot::Mutex<Option<EventPosition>>,
     /// See [`version`](Self::version).
     version: AtomicU64,
+    /// See [`member_count`](Self::member_count); `u64::MAX` when not known.
+    member_count: AtomicU64,
     tombstones: parking_lot::Mutex<Tombstones>,
     pub(crate) threads: RwLock<Threads>,
     pub(crate) members: RwLock<hashbrown::HashMap<UserId, Arc<CachedMember>>>,
@@ -860,6 +862,7 @@ impl GuildCache {
             structure: ArcSwap::from_pointee(structure),
             applied: parking_lot::Mutex::new(None),
             version: AtomicU64::new(0),
+            member_count: AtomicU64::new(u64::MAX),
             tombstones: parking_lot::Mutex::default(),
             threads: RwLock::default(),
             members: RwLock::default(),
@@ -879,6 +882,34 @@ impl GuildCache {
     /// How complete and current the guild's data is.
     pub fn state(&self) -> GuildCacheState {
         GuildCacheState::from_u8(self.state.load(Ordering::Acquire))
+    }
+
+    /// How many members the guild has, without a request; `None` when Discord
+    /// has not said yet.
+    ///
+    /// Discord gives the number with the guild. Members who join and leave
+    /// change it with the privileged `GUILD_MEMBERS` intent only: without it,
+    /// the number stays as it was when the bot connected.
+    /// [`members`](Self::members) has only the members the policy keeps.
+    pub fn member_count(&self) -> Option<u64> {
+        Some(self.member_count.load(Ordering::Acquire)).filter(|count| *count != u64::MAX)
+    }
+
+    pub(crate) fn set_member_count(&self, count: Option<u64>) {
+        self.member_count
+            .store(count.unwrap_or(u64::MAX), Ordering::Release);
+    }
+
+    /// Someone joined (`true`) or left. Only the guild's single writer calls
+    /// this.
+    pub(crate) fn count_member(&self, joined: bool) {
+        if let Some(count) = self.member_count() {
+            self.set_member_count(Some(if joined {
+                count.saturating_add(1)
+            } else {
+                count.saturating_sub(1)
+            }));
+        }
     }
 
     /// The current version of the guild's structure. Holding it never

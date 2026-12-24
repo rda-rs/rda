@@ -62,6 +62,18 @@ let policy = CachePolicy::default()
 Client::from_env()?.cache(policy)
 ```
 
+Messages are what members wrote, so keep no more than you need. `.only(..)`
+says which messages enter, for example those of servers with a message log,
+and `.max_age(..)` how long they stay:
+
+```rust
+use rda::cache::{CachePolicy, Lru};
+use rda::prelude::*;
+
+let policy = CachePolicy::default()
+    .messages(Lru(500).max_age(hours(24)).only(|message| message.guild_id.is_some()));
+```
+
 `cache.stats()` counts what the cache holds per resource. With the
 `memstats` feature, `cache.stats().bytes_by_resource()` estimates the
 memory of each resource, which tells you what is worth turning off.

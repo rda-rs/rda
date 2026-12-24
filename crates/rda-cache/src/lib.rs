@@ -58,6 +58,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod apply;
+mod audience;
 mod command;
 mod dm;
 mod entitlement;

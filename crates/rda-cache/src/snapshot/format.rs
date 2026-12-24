@@ -279,10 +279,7 @@ impl<'a> Reader<'a> {
     }
 
     pub(super) fn json<T: DeserializeOwned>(&mut self) -> Result<T, SnapshotError> {
-        let mut bytes = self.bytes()?.to_vec();
-        json::from_slice(&mut bytes).map_err(|error| {
-            SnapshotError::Corrupt(format!("decoding a {}: {error}", short_name::<T>()))
-        })
+        from_json(self.bytes()?)
     }
 
     pub(super) fn opt_json<T: DeserializeOwned>(&mut self) -> Result<Option<T>, SnapshotError> {
@@ -291,6 +288,13 @@ impl<'a> Reader<'a> {
             _ => self.json().map(Some),
         }
     }
+}
+
+/// Reads a value written by [`Writer::json`].
+pub(super) fn from_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, SnapshotError> {
+    json::from_slice(&mut bytes.to_vec()).map_err(|error| {
+        SnapshotError::Corrupt(format!("decoding a {}: {error}", short_name::<T>()))
+    })
 }
 
 /// The last path segment of `T`'s name, for error messages.

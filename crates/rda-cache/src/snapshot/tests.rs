@@ -57,6 +57,7 @@ fn a_restored_cache_has_the_guild_as_it_was() {
     let guild = restored.guild(GuildId::new(GUILD).unwrap()).unwrap();
     assert_eq!(guild.state(), GuildCacheState::Ready);
     assert_eq!(guild.applied(), Some(EventPosition::new(1, 5)));
+    assert_eq!(guild.member_count(), Some(1));
     let (before, after) = (
         cache
             .guild(GuildId::new(GUILD).unwrap())

@@ -2729,6 +2729,7 @@ fn old_values_stay_two_words() {
     assert!(size_of::<Option<OldValue>>() <= 2 * size_of::<usize>());
 }
 
+mod audience;
 mod models;
 mod old_values;
 

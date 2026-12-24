@@ -9,11 +9,13 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::time::Duration;
 
 use parking_lot::Mutex;
+use rda_base::time::Wall;
 use rda_model::component::MessageComponent;
 use rda_model::gateway::MessageCreate;
-use rda_model::id::{AttachmentId, ChannelId, GuildId, MessageId, UserId};
+use rda_model::id::{AttachmentId, ChannelId, GuildId, MessageId, RoleId, UserId};
 use rda_model::message::{
     MessageEmbed, MessageReaction, MessageReactionEmoji, MessageReference, MessageSnapshot,
     MessageType, Poll,
@@ -52,17 +54,21 @@ use crate::{Cache, CacheResource};
 pub struct MessagePolicy {
     per_channel: usize,
     max_bytes: u64,
-    keep: Option<KeepFilter>,
+    max_age: Option<Duration>,
+    only: Option<MessageFilter>,
+    keep: Option<MessageFilter>,
 }
 
-/// The predicate of [`MessagePolicy::keep`].
-type KeepFilter = Arc<dyn Fn(&CachedMessage) -> bool + Send + Sync>;
+/// The predicate of [`MessagePolicy::keep`] and [`MessagePolicy::only`].
+type MessageFilter = Arc<dyn Fn(&CachedMessage) -> bool + Send + Sync>;
 
 impl std::fmt::Debug for MessagePolicy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MessagePolicy")
             .field("per_channel", &self.per_channel)
             .field("max_bytes", &self.max_bytes)
+            .field("max_age", &self.max_age)
+            .field("only", &self.only.is_some())
             .field("keep", &self.keep.is_some())
             .finish()
     }
@@ -81,8 +87,70 @@ impl MessagePolicy {
         Self {
             per_channel: per_channel.max(1),
             max_bytes: Self::DEFAULT_MAX_BYTES,
+            max_age: None,
+            only: None,
             keep: None,
         }
+    }
+
+    /// Keeps no message for longer than `age` after it was sent, not even one
+    /// that [`keep`](Self::keep) exempts from the other limits. For a bot that
+    /// tells its users how long it holds what they wrote.
+    ///
+    /// A sweeper removes them, so a message can stay a little longer: up to a
+    /// tenth of `age`, and at most ten minutes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::time::hours;
+    /// use rda_cache::{CachePolicy, Lru};
+    ///
+    /// let policy = CachePolicy::default().messages(Lru(500).max_age(hours(24)));
+    /// # let _ = policy;
+    /// ```
+    #[must_use]
+    pub fn max_age(mut self, age: Duration) -> Self {
+        self.max_age = Some(age);
+        self
+    }
+
+    /// Keeps only the messages for which `only` returns `true`, for example
+    /// those of servers that turned on a message log. All others never enter.
+    ///
+    /// `only` runs when a message is stored or changed, and again for every
+    /// cached message when the cache is swept (every ten minutes): when a
+    /// server turns its log off, its messages leave then. It runs on the
+    /// processing task, never under a cache lock, so it must be cheap: look
+    /// in a set of server IDs in memory, not in a database.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::collections::HashSet;
+    /// use std::sync::{Arc, RwLock};
+    /// use rda_cache::{CachePolicy, Lru};
+    /// use rda_model::id::GuildId;
+    ///
+    /// // The bot changes this set when a server changes its settings.
+    /// let logged: Arc<RwLock<HashSet<GuildId>>> = Arc::default();
+    /// let ask = logged.clone();
+    /// let policy = CachePolicy::default().messages(Lru(500).only(move |message| {
+    ///     message.guild_id.is_some_and(|guild| ask.read().unwrap().contains(&guild))
+    /// }));
+    /// # let _ = policy;
+    /// ```
+    #[must_use]
+    pub fn only(mut self, only: impl Fn(&CachedMessage) -> bool + Send + Sync + 'static) -> Self {
+        self.only = Some(Arc::new(only));
+        self
+    }
+
+    /// How often the message sweeper runs, given how often others do.
+    pub(crate) fn sweep_interval(&self, default: Duration) -> Duration {
+        self.max_age.map_or(default, |age| {
+            default.min((age / 10).max(Duration::from_secs(1)))
+        })
     }
 
     /// Exempts the messages `keep` returns `true` for from eviction, both
@@ -138,6 +206,19 @@ impl Lru {
         MessagePolicy::from(self).keep(keep)
     }
 
+    /// [`MessagePolicy::max_age`] on this limit.
+    pub fn max_age(self, age: Duration) -> MessagePolicy {
+        MessagePolicy::from(self).max_age(age)
+    }
+
+    /// [`MessagePolicy::only`] on this limit.
+    pub fn only(
+        self,
+        only: impl Fn(&CachedMessage) -> bool + Send + Sync + 'static,
+    ) -> MessagePolicy {
+        MessagePolicy::from(self).only(only)
+    }
+
     /// [`MessagePolicy::max_bytes`] on this limit.
     pub fn max_bytes(self, bytes: u64) -> MessagePolicy {
         MessagePolicy::from(self).max_bytes(bytes)
@@ -184,6 +265,7 @@ pub struct CachedMessage {
     /// The reactions on the message, kept current by the reaction events.
     pub reactions: Box<[CachedReaction]>,
     author: Arc<UserEntry>,
+    author_roles: Box<[RoleId]>,
     cold: Option<Arc<MessageCold>>,
     /// Whether the author is this message's own copy, not the shared user.
     owns_author: bool,
@@ -283,6 +365,13 @@ impl CachedMessage {
         self.author.user().id
     }
 
+    /// The roles the author had when the message was sent or, if it was
+    /// changed since, at the last change. Empty in a DM, for a webhook's
+    /// message and for a member without roles.
+    pub fn author_roles(&self) -> &[RoleId] {
+        &self.author_roles
+    }
+
     /// The reactions with `emoji` on the message, if it has any. Custom
     /// emojis are matched by ID, so a renamed emoji still matches; Unicode
     /// emojis by their text.
@@ -336,6 +425,11 @@ impl CachedMessage {
             (None, Some(old)) => old.poll().cloned(),
             (None, None) => None,
         };
+        let author_roles = match (&message.member, old) {
+            (Some(member), _) => member.roles.clone().into_boxed_slice(),
+            (None, Some(old)) => old.author_roles.clone(),
+            (None, None) => Box::default(),
+        };
         let cold = MessageCold {
             embeds: message.embeds.clone().into_boxed_slice(),
             attachments: message
@@ -371,6 +465,7 @@ impl CachedMessage {
             pinned: message.pinned,
             reactions,
             author: author.unwrap_or_else(|| UserEntry::detached(&message.author)),
+            author_roles,
             cold: has_cold.then(|| Arc::new(cold)),
             owns_author,
             // Both set when the message is stored.
@@ -390,6 +485,7 @@ impl CachedMessage {
         let mut bytes = size_of::<Self>()
             + OVERHEAD
             + self.content.len()
+            + size_of_val(&*self.author_roles)
             + self.reactions.len() * size_of::<CachedReaction>();
         if self.owns_author {
             bytes += size_of::<User>() + size_of::<UserEntry>() + 16;
@@ -587,9 +683,20 @@ impl Messages {
         }
     }
 
-    /// Stores `message` and records it in its channel's ring, dropping the
+    /// Stores `message` if the policy wants it and records it in its channel's
+    /// ring, dropping the
     /// channel's oldest messages over the per-channel limit.
     fn put(&self, mut message: CachedMessage) {
+        if self
+            .policy
+            .only
+            .as_ref()
+            .is_some_and(|only| !only(&message))
+        {
+            // It may have passed before it was changed.
+            self.remove(message.channel_id, &[message.id]);
+            return;
+        }
         message.weight = message.estimate_weight();
         message.kept = self.policy.keep.as_ref().is_some_and(|keep| keep(&message));
         let (id, channel, guild, kept) = (
@@ -669,9 +776,44 @@ impl Messages {
         }
     }
 
-    /// Drops the IDs of evicted messages from the rings, and rings left
-    /// empty; returns how many IDs.
-    fn sweep(&self) -> usize {
+    /// Removes the messages that are too old at `now` or that the policy's
+    /// `only` does not want any more; returns how many.
+    fn expire(&self, now: Wall) -> usize {
+        let MessagePolicy { max_age, only, .. } = &self.policy;
+        if max_age.is_none() && only.is_none() {
+            return 0;
+        }
+        let expired = |message: &CachedMessage| {
+            max_age.is_some_and(|age| message.timestamp.to_wall().saturating_add(age) <= now)
+                || only.as_ref().is_some_and(|only| !only(message))
+        };
+        let rings: Vec<(ChannelId, Arc<Mutex<Ring>>)> = self
+            .rings
+            .pin()
+            .iter()
+            .map(|(channel, ring)| (*channel, Arc::clone(ring)))
+            .collect();
+        let mut removed = 0;
+        for (channel, ring) in rings {
+            // Copied, so that `only` runs without the lock.
+            let ids: Vec<MessageId> = ring.lock().newest_first().collect();
+            let expired: Vec<MessageId> = ids
+                .into_iter()
+                .filter(|id| self.store.peek(id).is_some_and(|message| expired(&message)))
+                .collect();
+            if !expired.is_empty() {
+                self.remove(channel, &expired);
+                removed += expired.len();
+            }
+        }
+        self.evictions.add(CacheResource::Messages, removed);
+        removed
+    }
+
+    /// Removes expired messages, the IDs of evicted messages from the rings
+    /// and rings left empty; returns how many messages and IDs.
+    fn sweep(&self, now: Wall) -> usize {
+        let expired = self.expire(now);
         let rings = self.rings.pin();
         let all: Vec<(ChannelId, Arc<Mutex<Ring>>)> = rings
             .iter()
@@ -698,7 +840,7 @@ impl Messages {
                 locked.ids.shrink_to_fit();
             }
         }
-        dropped
+        expired + dropped
     }
 
     /// Removes messages `ids` of channel `channel`.
@@ -896,8 +1038,10 @@ impl Cache {
     }
 
     /// Runs [`Sweeper::Messages`](crate::Sweeper::Messages).
-    pub(crate) fn sweep_message_rings(&self) -> usize {
-        self.messages.as_ref().map_or(0, Messages::sweep)
+    pub(crate) fn sweep_messages(&self, now: Wall) -> usize {
+        self.messages
+            .as_ref()
+            .map_or(0, |messages| messages.sweep(now))
     }
 
     /// The message count, their estimated bytes and the number of rings.

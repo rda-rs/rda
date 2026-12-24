@@ -133,6 +133,7 @@ impl std::error::Error for SnapshotError {}
 struct GuildCut {
     state: GuildCacheState,
     applied: Option<EventPosition>,
+    member_count: Option<u64>,
     structure: Arc<GuildStructure>,
     threads: Vec<Arc<Thread>>,
     joined: Vec<ChannelId>,
@@ -345,6 +346,7 @@ impl Cache {
             if let Some(applied) = guild.applied {
                 cache.set_applied(applied);
             }
+            cache.set_member_count(guild.member_count);
             {
                 let mut threads = cache.threads.write();
                 for thread in guild.threads {
@@ -386,6 +388,7 @@ fn cut(cache: &GuildCache) -> GuildCut {
     };
     GuildCut {
         state: cache.state(),
+        member_count: cache.member_count(),
         applied: cache.applied(),
         structure: cache.structure(),
         threads,
@@ -455,6 +458,34 @@ fn json_list<'a, T: rda_model::json::Serialize + 'a>(
     }
 }
 
+/// The key before the member count, which ends a guild's JSON. Versions of RDA
+/// that do not know the key skip it, so the format stays the same.
+const MEMBER_COUNT: &str = ",\"member_count\":";
+
+/// The JSON of `guild` with its member count.
+fn with_member_count(guild: &Guild, count: Option<u64>) -> Vec<u8> {
+    // A model value always serializes, as in `Writer::json`.
+    let mut json = rda_model::json::to_vec(guild).unwrap_or_default();
+    if let Some(count) = count
+        && json.pop_if(|last| *last == b'}').is_some()
+    {
+        json.extend_from_slice(format!("{MEMBER_COUNT}{count}}}").as_bytes());
+    }
+    json
+}
+
+/// The JSON that [`with_member_count`] got, and the count.
+fn without_member_count(json: &[u8]) -> (std::borrow::Cow<'_, [u8]>, Option<u64>) {
+    let split = std::str::from_utf8(json).ok().and_then(|text| {
+        let (guild, count) = text.strip_suffix('}')?.rsplit_once(MEMBER_COUNT)?;
+        Some((guild, count.parse().ok()?))
+    });
+    match split {
+        Some((guild, count)) => (format!("{guild}}}").into_bytes().into(), Some(count)),
+        None => (json.into(), None),
+    }
+}
+
 fn encode_guild(body: &mut Writer, guild: &GuildCut) {
     let structure = &guild.structure;
     body.u64(structure.id.get());
@@ -467,7 +498,13 @@ fn encode_guild(body: &mut Writer, guild: &GuildCut) {
         }
         None => body.u8(0),
     }
-    body.opt_json(structure.guild.as_deref());
+    match structure.guild.as_deref() {
+        Some(metadata) => {
+            body.u8(1);
+            body.bytes(&with_member_count(metadata, guild.member_count));
+        }
+        None => body.u8(0),
+    }
     json_list(body, structure.roles.values());
     body.len(structure.channels.len());
     for channel in structure.channels.values() {
@@ -531,6 +568,7 @@ fn encode_member(body: &mut Writer, member: &CachedMember) {
 struct DecodedGuild {
     state: GuildCacheState,
     applied: Option<EventPosition>,
+    member_count: Option<u64>,
     structure: GuildStructure,
     threads: Vec<Thread>,
     joined: Vec<ChannelId>,
@@ -598,7 +636,12 @@ fn decode_guild(reader: &mut Reader<'_>) -> Result<DecodedGuild, SnapshotError> 
         0 => None,
         _ => Some(EventPosition::new(reader.u64()?, reader.u64()?)),
     };
-    structure.guild = reader.opt_json::<Guild>()?.map(Arc::new);
+    let mut member_count = None;
+    if reader.u8()? != 0 {
+        let (guild, count) = without_member_count(reader.bytes()?);
+        member_count = count;
+        structure.guild = Some(Arc::new(format::from_json::<Guild>(&guild)?));
+    }
     structure.roles = json_map(reader, |role: &GuildRole| Some(role.id))?;
     let count = reader.len()?;
     for _ in 0..count {
@@ -642,6 +685,7 @@ fn decode_guild(reader: &mut Reader<'_>) -> Result<DecodedGuild, SnapshotError> 
     Ok(DecodedGuild {
         state,
         applied,
+        member_count,
         structure,
         threads,
         joined,

@@ -94,11 +94,12 @@ pub enum Sweeper {
         /// How long a DM channel without messages is kept.
         idle_for: Duration,
     },
-    /// The per-channel message lists: drops the IDs of messages the byte
+    /// Messages older than
+    /// [`MessagePolicy::max_age`](crate::MessagePolicy::max_age) or that
+    /// [`MessagePolicy::only`](crate::MessagePolicy::only) no longer wants,
+    /// and the per-channel message lists: the IDs of messages the byte
     /// budget evicted, and the lists of channels none of whose messages
-    /// are left (idle channels). Messages themselves need no sweep: the
-    /// store evicts the least used ones whenever a new one would exceed
-    /// the budget, and deletes remove them. It works on data no guild owns
+    /// are left (idle channels). It works on data no guild owns
     /// and removes directly. Part of [`Cache::sweepers`] when
     /// [`CachePolicy::messages`](crate::CachePolicy::messages) is set.
     Messages,
@@ -527,7 +528,15 @@ impl Cache {
         let optional = optional
             .into_iter()
             .filter(|(_, on)| *on)
-            .filter_map(|(resource, _)| Some((resource.sweeper()?, DEFAULT_INTERVAL)));
+            .filter_map(|(resource, _)| {
+                let interval = match (resource, &policy.messages) {
+                    (CacheResource::Messages, Some(messages)) => {
+                        messages.sweep_interval(DEFAULT_INTERVAL)
+                    }
+                    _ => DEFAULT_INTERVAL,
+                };
+                Some((resource.sweeper()?, interval))
+            });
         Sweeper::defaults()
             .into_iter()
             .chain(optional)
@@ -623,9 +632,9 @@ impl Cache {
                 self.evictions.add(CacheResource::DmChannels, removed);
                 return removed;
             }
-            // Only drops the IDs of messages already evicted (and counted
-            // then), so nothing is counted here.
-            Sweeper::Messages => return self.sweep_message_rings(),
+            // Counts what it removes itself: the IDs of messages already
+            // evicted were counted then.
+            Sweeper::Messages => return self.sweep_messages(now),
             _ => {}
         }
         let guilds: Vec<_> = self.guilds.pin().values().cloned().collect();
