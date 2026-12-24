@@ -75,6 +75,7 @@ pub mod error;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fetch;
 pub mod interaction;
+pub mod local;
 pub mod monetization;
 pub mod oauth;
 mod observe;

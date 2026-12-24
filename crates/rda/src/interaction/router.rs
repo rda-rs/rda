@@ -673,6 +673,8 @@ pub struct Router {
     autocomplete: HashMap<String, Arc<Route>>,
     components: Vec<(String, Arc<Route>)>,
     modals: Vec<(String, Arc<Route>)>,
+    /// Gets the commands without a handler of their own.
+    unknown_command: Option<Arc<Route>>,
     /// Turns the pages of the built-in `/help`.
     help_pages: Arc<Route>,
     on_error: Option<Arc<dyn ErrorHandler>>,
@@ -731,6 +733,7 @@ impl Router {
             autocomplete: HashMap::new(),
             components: Vec::new(),
             modals: Vec::new(),
+            unknown_command: None,
             help_pages: Arc::new(Route {
                 handler: Box::new(crate::builtins::turn_help_page),
                 settings: None,
@@ -753,6 +756,8 @@ impl Router {
                 states.insert(super::guild_state::GuildValues::default());
                 states.insert(Catalog::default());
                 states.insert(super::background::Background::default());
+                #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+                states.insert(super::local::Interactor::default());
                 #[cfg(feature = "cache")]
                 states.insert(crate::resolve::RestMemo::default());
                 states
@@ -1065,6 +1070,27 @@ impl Router {
         self
     }
 
+    /// Handles the commands that have no handler of their own, such as those
+    /// a server made for itself; see
+    /// [`ClientBuilder::unknown_command`](crate::client::ClientBuilder::unknown_command).
+    /// A second call replaces the first.
+    ///
+    /// Without it such a command is answered with "This is not available
+    /// anymore.".
+    pub fn unknown_command<F, Fut>(mut self, handler: F) -> Self
+    where
+        F: Fn(Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future<Output = Result> + MaybeSend + 'static,
+    {
+        let handler = Arc::new(handler);
+        let route = self.route(move |interaction: IncomingInteraction| {
+            let handler = Arc::clone(&handler);
+            async move { handler(Ctx::new(interaction)?).await }
+        });
+        self.unknown_command = Some(Arc::new(route));
+        self
+    }
+
     /// Handles autocomplete requests of the command `name`.
     pub fn autocomplete(mut self, name: impl Into<String>, handler: impl RouteHandler) -> Self {
         let route = Arc::new(self.route(handler));
@@ -1353,7 +1379,8 @@ impl Router {
             .values()
             .chain(self.autocomplete.values())
             .chain(self.components.iter().map(|(_, route)| route))
-            .chain(self.modals.iter().map(|(_, route)| route));
+            .chain(self.modals.iter().map(|(_, route)| route))
+            .chain(&self.unknown_command);
         let mut circuits: Vec<(String, bool)> = Vec::new();
         for route in routes {
             let breaker = route.breaker.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1388,7 +1415,8 @@ impl Router {
                     return Some(Arc::clone(route));
                 }
                 key.0 = None;
-                self.commands.get(&key).cloned()
+                let named = self.commands.get(&key);
+                named.or(self.unknown_command.as_ref()).cloned()
             }
             InteractionType::ApplicationCommandAutocomplete => {
                 self.autocomplete.get(core.name.as_deref()?).cloned()

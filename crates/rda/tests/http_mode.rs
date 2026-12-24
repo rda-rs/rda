@@ -679,3 +679,58 @@ async fn http_mode_resolves_through_the_external_store() {
     assert!(discord.calls().is_empty(), "{:?}", discord.calls());
     handler.shutdown().await;
 }
+
+#[cfg(feature = "gateway")]
+#[tokio::test]
+async fn a_plugin_serves_an_http_bot_too() {
+    use rda::plugin::{App, Plugin};
+
+    struct Basics;
+
+    impl Plugin for Basics {
+        fn build(self, app: &mut App) -> rda::Result {
+            app.commands(ping);
+            Ok(())
+        }
+    }
+
+    struct Needy;
+
+    impl Plugin for Needy {
+        fn build(self, app: &mut App) -> rda::Result {
+            app.depends_on::<Basics>().requires_store();
+            Ok(())
+        }
+    }
+
+    let signer = Signer::new();
+    let bot = HttpBot::builder(signer.public_key())
+        .plugin(Basics)
+        .unknown_command(async |ctx: Ctx| {
+            ctx.reply("Made by the server").await?;
+            Ok(())
+        })
+        .build()
+        .unwrap();
+    assert_eq!(bot.commands().len(), 1);
+    let discord = MockDiscord::new();
+    let handler = bot.into_handler(http(&discord));
+    for (id, name, answer) in [(1, "ping", "Pong!"), (2, "rules", "Made by the server")] {
+        let body = command(id, name);
+        let request = handler_request(&signer, &body, 0);
+        let response = handler.handle(request).await;
+        let text = String::from_utf8_lossy(response.body()).into_owned();
+        assert!(text.contains(answer), "{text}");
+    }
+    handler.shutdown().await;
+
+    let error = HttpBot::builder(signer.public_key())
+        .plugin(Needy)
+        .build()
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("needs a store") && error.contains("depends on"),
+        "{error}"
+    );
+}

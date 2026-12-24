@@ -644,7 +644,7 @@ translations!(
 
 /// The current time of `clock` as a [`Timestamp`]. A clock outside the
 /// years 0000 to 9999, which no real clock is, reads as the Unix epoch.
-fn timestamp_now(clock: &dyn rda_base::time::Clock) -> Timestamp {
+pub(crate) fn timestamp_now(clock: &dyn rda_base::time::Clock) -> Timestamp {
     const EPOCH: Timestamp = match Timestamp::from_unix_millis(0) {
         Some(epoch) => epoch,
         None => panic!("the Unix epoch is a valid timestamp"),

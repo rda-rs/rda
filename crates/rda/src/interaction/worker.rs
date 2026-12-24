@@ -71,6 +71,20 @@ pub(crate) type HttpBodyHandle = (
     oneshot::Receiver<super::responder::InitialResponse>,
 );
 
+/// Where an interaction came from, which decides where its initial response
+/// goes.
+enum Origin {
+    /// The gateway: a REST callback.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    Gateway,
+    /// An HTTP request: its response body.
+    #[cfg_attr(not(feature = "http-mode"), allow(dead_code))]
+    Http,
+    /// The program itself, which answers every request with the token.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    Local(rda_http::local::LocalToken),
+}
+
 /// When an interaction's handler must be done, for handlers that stop
 /// their own work in time and report it (the router does).
 #[derive(Debug)]
@@ -678,6 +692,24 @@ pub struct InteractionWorker {
     tracker: TaskTracker,
 }
 
+/// An [`InteractionWorker`] that may be gone; from
+/// [`InteractionWorker::downgrade`].
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub(crate) struct WeakWorker {
+    inner: std::sync::Weak<Inner>,
+    tracker: TaskTracker,
+}
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+impl WeakWorker {
+    pub(crate) fn upgrade(&self) -> Option<InteractionWorker> {
+        Some(InteractionWorker {
+            inner: self.inner.upgrade()?,
+            tracker: self.tracker.clone(),
+        })
+    }
+}
+
 struct Inner {
     http: Http,
     handler: Arc<dyn InteractionHandler>,
@@ -844,7 +876,15 @@ impl InteractionWorker {
             inner.malformed.fetch_add(1, Ordering::Relaxed);
             return;
         };
-        let _ = self.start(shard, core, token, payload, received_at, trace, false);
+        let _ = self.start(
+            shard,
+            core,
+            token,
+            payload,
+            received_at,
+            trace,
+            Origin::Gateway,
+        );
     }
 
     /// Starts the handler for an interaction received over HTTP, whose
@@ -862,11 +902,47 @@ impl InteractionWorker {
             self.inner.malformed.fetch_add(1, Ordering::Relaxed);
             return None;
         };
-        self.start(0, core, token, payload, received_at, None, true)
+        self.start(0, core, token, payload, received_at, None, Origin::Http)
+    }
+
+    /// Starts the handler for an interaction the program made itself, whose
+    /// requests `local` answers. Recorded as shard 0.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn accept_local(
+        &self,
+        payload: RawValue,
+        received_at: Mono,
+        local: rda_http::local::LocalToken,
+    ) {
+        if let Some((core, token)) = InteractionCore::parse(&payload) {
+            let origin = Origin::Local(local);
+            let _ = self.start(0, core, token, payload, received_at, None, origin);
+        }
+    }
+
+    /// The REST client it answers with.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn http(&self) -> &Http {
+        &self.inner.http
+    }
+
+    /// The shared values of its handler.
+    #[cfg(all(feature = "gateway", feature = "cache", not(target_arch = "wasm32")))]
+    pub(crate) fn states(&self) -> &States {
+        &self.inner.states
+    }
+
+    /// A handle that does not keep the worker alive.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn downgrade(&self) -> WeakWorker {
+        WeakWorker {
+            inner: Arc::downgrade(&self.inner),
+            tracker: self.tracker.clone(),
+        }
     }
 
     /// Builds the interaction, arms its automatic defer and starts its
-    /// handler. With `in_http_body`, the initial response goes to the
+    /// handler. For [`Origin::Http`], the initial response goes to the
     /// returned channel instead of a REST callback.
     #[allow(clippy::too_many_arguments)] // internal; each argument is distinct
     fn start(
@@ -877,7 +953,7 @@ impl InteractionWorker {
         payload: RawValue,
         received_at: Mono,
         trace: Option<TraceContext>,
-        in_http_body: bool,
+        origin: Origin,
     ) -> Option<HttpBodyHandle> {
         let inner = &self.inner;
         let kind = match core.kind {
@@ -892,7 +968,15 @@ impl InteractionWorker {
         };
         let mut target =
             InteractionTarget::new(core.id, core.application_id, token, kind, received_at);
-        if let Some(skew) = &inner.config.clock_skew {
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        let from_discord = !matches!(origin, Origin::Local(_));
+        #[cfg(not(all(feature = "gateway", not(target_arch = "wasm32"))))]
+        let from_discord = true;
+        // The ID of the program's own interaction says nothing about
+        // Discord's clock.
+        if let Some(skew) = &inner.config.clock_skew
+            && from_discord
+        {
             // The interaction ID's time is when Discord created it.
             let created_at = core.id.created_at();
             skew.record(shard, received_at, created_at);
@@ -914,11 +998,21 @@ impl InteractionWorker {
             self.tracker.clone(),
         );
         #[cfg(feature = "broker")]
-        if let Some(claim) = inner.claim.get() {
+        if let Some(claim) = inner.claim.get()
+            && from_discord
+        {
             responder.set_claim(Arc::clone(claim));
         }
         // Before anything can answer: the automatic defer is armed below.
-        let body = in_http_body.then(|| (responder.clone(), responder.initial_in_http_body()));
+        let body = match origin {
+            Origin::Gateway => None,
+            Origin::Http => Some((responder.clone(), responder.initial_in_http_body())),
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            Origin::Local(token) => {
+                responder.keep_local(token);
+                None
+            }
+        };
         let timeout = if kind == InteractionKind::Autocomplete {
             AUTOCOMPLETE_TIMEOUT
         } else {

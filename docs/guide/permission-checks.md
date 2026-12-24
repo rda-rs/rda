@@ -45,6 +45,8 @@ themselves any role below the bot's:
 
 ```rust
 use rda::helpers::roles::check_role_choice;
+# use std::sync::Arc;
+# use rda::cache::Cache;
 
 /// Chooses the role new members get
 #[command(guild_only, default_permissions = MANAGE_GUILD)]
@@ -63,6 +65,8 @@ as a value instead.
 not show what its readers could not see where it was written:
 
 ```rust
+# let (cache, guild): (std::sync::Arc<rda::cache::Cache>, GuildId) = any();
+# let (from, to): (ChannelId, ChannelId) = any();
 let may_show = cache.may_show_in(guild, from, to).unwrap_or(false);
 ```
 

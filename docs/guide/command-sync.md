@@ -39,6 +39,9 @@ copies. Remove them once with `Http::clear_commands`:
 http.clear_commands(application_id, Some(test_guild)).await?;
 ```
 
+Commands that a server adds while the bot runs are a page of their own:
+[Commands a server makes itself](server-commands.md).
+
 Run only **one process per bot token**, unless the processes split the
 shards between them ([shard ranges](sharding.md)). Two processes that
 run the same shards both receive the same interactions and events, and

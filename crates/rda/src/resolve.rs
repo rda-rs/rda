@@ -51,7 +51,7 @@ use rda_model::guild::{
 use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
 use rda_model::permissions::{
     ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, UnknownReason,
-    VisibleChannel,
+    VisibleChannel, guild_permissions,
 };
 use rda_model::user::User;
 use rda_model::voice::VoiceState;
@@ -276,6 +276,21 @@ impl Resolver {
             memo: memo.map_or_else(|| Arc::new(RestMemo::default()), |memo| memo.0),
             #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
             members: ctx.state().ok(),
+        }
+    }
+
+    /// The resolver of a client with these shared values, outside a handler.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn from_states(http: Http, states: &crate::interaction::ctx::States) -> Self {
+        let cache = states.get::<Arc<Cache>>().ok();
+        let external = states.get::<ExternalSource>().ok();
+        let memo = states.get::<RestMemo>().ok();
+        Self {
+            http,
+            cache: cache.map(|cache| Arc::clone(&*cache)),
+            external: external.map(|source| Arc::clone(&source.0.0)),
+            memo: memo.map_or_else(|| Arc::new(RestMemo::default()), |memo| memo.0),
+            members: None,
         }
     }
 
@@ -691,6 +706,42 @@ impl Resolver {
         self.fetched_permissions(guild, channel, now, view).await
     }
 
+    /// What the roles of `member` allow in the whole server `guild`, without
+    /// the exceptions that channels make. The owner has every permission, and
+    /// a timeout leaves almost none.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`guild`](Self::guild), and an internal error when Discord's
+    /// data lacks the `@everyone` role.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(ctx: EventCtx, guild: GuildId, user: UserId) -> Result {
+    /// let member = ctx.resolve().member(guild, user).await?;
+    /// let permissions = ctx.resolve().permissions(guild, &member).await?;
+    /// if permissions.contains(Permissions::MANAGE_GUILD) {
+    ///     println!("{} may change the settings", user.mention());
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn permissions(&self, guild: GuildId, member: &AnyMember) -> Result<Permissions> {
+        let now = self.http.clock().wall();
+        let view = MemberView::new(member.id(), member.roles())
+            .timed_out_until(MemberData::communication_disabled_until(member));
+        if let Some(cache) = &self.cache
+            && let Ok(found) = cache.permissions(guild, &view, now)
+        {
+            return Ok(found);
+        }
+        let found = self.guild(guild).await?;
+        guild_permissions(&RolesOnly(&found), &view, now)
+            .map_err(|reason| Error::internal(format!("cannot tell the permissions: {reason:?}")))
+    }
+
     /// [`permissions_in`](Self::permissions_in) from the local cache alone,
     /// if it knows enough; `None` sends the caller to the other sources.
     async fn cached_permissions(
@@ -956,6 +1007,28 @@ fn visible(found: &GuildChannel) -> VisibleChannel<'_> {
         found.kind,
         found.permission_overwrites.as_deref().unwrap_or_default(),
     )
+}
+
+/// A guild's roles, for permissions that no channel changes.
+struct RolesOnly<'a>(&'a Guild);
+
+impl GuildView for RolesOnly<'_> {
+    fn id(&self) -> GuildId {
+        self.0.id
+    }
+
+    fn owner_id(&self) -> Option<UserId> {
+        Some(self.0.owner_id)
+    }
+
+    fn role_permissions(&self, role: RoleId) -> Option<Permissions> {
+        let role = self.0.roles.iter().find(|known| known.id == role)?;
+        Some(role.permissions)
+    }
+
+    fn channel(&self, _: ChannelId) -> Option<ChannelView<'_>> {
+        None
+    }
 }
 
 /// The guild data [`Resolver::permissions_in`] gathered, as the permission

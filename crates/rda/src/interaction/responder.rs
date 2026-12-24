@@ -332,6 +332,10 @@ struct Inner {
     outgoing: std::sync::OnceLock<Chain<point::Outgoing>>,
     /// How the initial response travels.
     path: std::sync::Mutex<InitialPath>,
+    /// Set for an interaction the program made itself: its requests are
+    /// answered by the program for as long as something can answer it.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    local: std::sync::OnceLock<rda_http::local::LocalToken>,
     /// The claim to take before the initial response, on a worker whose
     /// gateway proxy may defer interactions itself; unset otherwise.
     #[cfg(feature = "broker")]
@@ -466,12 +470,21 @@ impl Responder {
                 ephemeral: std::sync::atomic::AtomicBool::new(false),
                 outgoing: std::sync::OnceLock::new(),
                 path: std::sync::Mutex::new(InitialPath::RestCallback),
+                #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+                local: std::sync::OnceLock::new(),
                 #[cfg(feature = "broker")]
                 claim: std::sync::OnceLock::new(),
                 #[cfg(feature = "broker")]
                 claimed: std::sync::atomic::AtomicBool::new(false),
             }),
         }
+    }
+
+    /// Keeps the interaction's token `token` local until the last clone of
+    /// this responder is dropped.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn keep_local(&self, token: rda_http::local::LocalToken) {
+        let _ = self.inner.local.set(token);
     }
 
     /// Makes the initial response travel as the body of the HTTP response

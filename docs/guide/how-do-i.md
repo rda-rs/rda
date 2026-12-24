@@ -80,6 +80,10 @@ More: [Intents](intents.md). A [command](commands.md) needs neither.
 
 See [Call a web API](web-requests.md).
 
+### Let a website control the bot
+
+See [Use the bot from your website](own-website.md).
+
 ### Pick a random number
 
 Add the `rand` crate with `cargo add rand`:

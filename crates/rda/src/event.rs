@@ -1717,6 +1717,15 @@ type ErasedPayload =
     Arc<dyn Fn(&Payload, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
 
 impl Handlers {
+    /// Whether there are none.
+    #[cfg(feature = "http-mode")]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.by_kind.is_empty()
+            && self.any.is_empty()
+            && self.other.is_empty()
+            && self.signals.is_empty()
+    }
+
     pub(crate) fn add<E: Event, M>(&mut self, handler: impl EventFn<E, M>) {
         let handler = Arc::new(handler);
         self.intent_sources.add(

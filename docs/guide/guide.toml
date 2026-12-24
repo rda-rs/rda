@@ -82,6 +82,7 @@ title = "Server features"
 pages = [
     "moderation.md",
     "guild-features.md",
+    "server-commands.md",
     "server-tools.md",
     "scheduled-events.md",
     "auto-moderation.md",
@@ -121,6 +122,7 @@ pages = [
     "purchases.md",
     "oauth2.md",
     "linked-roles.md",
+    "own-website.md",
 ]
 
 [[part.group]]

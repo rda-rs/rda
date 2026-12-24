@@ -325,6 +325,52 @@ pub(crate) fn multipart(
     })
 }
 
+/// The JSON and the files of a message body that [`multipart`] or a plain
+/// JSON body made. Descriptions and spoiler marks stay in the JSON's
+/// `attachments`.
+pub(crate) fn read(body: &Body) -> (serde_json::Value, Vec<Upload>) {
+    use serde_json::Value;
+    let json = |bytes: &[u8]| serde_json::from_slice(bytes).unwrap_or(Value::Null);
+    let Some(boundary) = body
+        .content_type
+        .strip_prefix("multipart/form-data; boundary=")
+    else {
+        return (json(&body.bytes), Vec::new());
+    };
+    let delimiter = format!("--{boundary}");
+    let (mut payload, mut files) = (Value::Null, Vec::new());
+    let mut rest = &body.bytes[..];
+    while let Some(start) = position(rest, delimiter.as_bytes()) {
+        let part = &rest[start + delimiter.len()..];
+        // Each part ends with the line break before the next delimiter.
+        let end = position(part, delimiter.as_bytes()).unwrap_or(part.len());
+        rest = &part[end..];
+        let part = &part[..end];
+        let Some(head) = position(part, b"\r\n\r\n") else {
+            continue;
+        };
+        let data = &part[head + 4..];
+        let data = data.strip_suffix(b"\r\n").unwrap_or(data);
+        let head = String::from_utf8_lossy(&part[..head]);
+        let name = head
+            .split_once("filename=\"")
+            .and_then(|(_, rest)| rest.split('"').next());
+        if head.contains(r#"name="payload_json""#) {
+            payload = json(data);
+        } else if let Some(name) = name {
+            files.push(Upload::bytes(name, body.bytes.slice_ref(data)));
+        }
+    }
+    (payload, files)
+}
+
+/// Where `needle` begins in `haystack`.
+fn position(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
 /// A multipart body of plain form `fields` followed by `file` in the field
 /// `file_field`, for the endpoints that take a form instead of JSON. The
 /// file's description and spoiler mark have no place in a form and are
@@ -488,6 +534,22 @@ mod tests {
             multipart(b"[1]", &[Upload::bytes("a.txt", "a")], None).unwrap_err(),
             MultipartError::NotAnObject
         );
+    }
+
+    #[test]
+    fn a_body_is_read_back_as_it_was_made() {
+        let files = [
+            Upload::bytes("a.txt", "one\r\n--two\r\n"),
+            Upload::bytes("b.bin", vec![0, 13, 10, 255]),
+        ];
+        let body = multipart(br#"{"content":"hi"}"#, &files, None).unwrap();
+        let (json, read_files) = read(&body);
+        assert_eq!(json["content"], "hi");
+        assert_eq!(json["attachments"][1]["filename"], "b.bin");
+        assert_eq!(read_files, files);
+        let (json, none) = read(&Body::json(r#"{"content":"alone"}"#));
+        assert_eq!(json["content"], "alone");
+        assert!(none.is_empty());
     }
 
     #[test]

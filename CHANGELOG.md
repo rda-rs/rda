@@ -32,6 +32,17 @@ All crates in the workspace share one version and one changelog.
   context can be handed to the message helpers, also as `&impl Context`.
 - `audit_for(..).require_permission()` fails when the bot may not see the
   audit log, instead of `None`.
+- `interaction::local`: hand the running bot a click, a form or a command
+  that did not come from Discord, such as from your own website, and get
+  every answer back (`Client::interactor`, `LocalInteraction`).
+  `Interactor::member` looks up a visitor with the permissions they have.
+- `ctx.resolve().permissions(guild, &member)` tells what a member may do in
+  the whole server.
+- `ClientBuilder::unknown_command` gets the commands without a handler of
+  their own, and `ctx.guild_commands()` creates, lists and removes a server's
+  commands while the bot runs (`Http::guild_commands` without a context).
+- `HttpBotBuilder::plugin` adds a plugin to a bot that receives its
+  interactions over HTTP.
 - `ctx.commands()` lists the bot's commands with their options, categories,
   plugins and permissions, and `ctx.available_commands()` those the user can
   use here, for a help command of your own.

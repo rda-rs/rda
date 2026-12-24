@@ -277,6 +277,21 @@ struct Remote {
     command: NormalizedCommand,
 }
 
+impl Remote {
+    fn read(item: Value) -> Result<Self, SyncError> {
+        let id = item
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse::<u64>().ok())
+            .and_then(CommandId::new)
+            .ok_or(SyncError::Malformed)?;
+        Ok(Self {
+            id,
+            command: NormalizedCommand::from_value(item),
+        })
+    }
+}
+
 impl Http {
     /// Makes the registered commands of `application` (globally or in one
     /// guild) match `commands`, with at most two requests: a fetch, and a
@@ -452,6 +467,16 @@ impl Http {
         Ok(())
     }
 
+    /// The commands of `application` in `guild`, to list and change them while
+    /// the bot runs; see [`GuildCommands`].
+    pub fn guild_commands(&self, application: ApplicationId, guild: GuildId) -> GuildCommands<'_> {
+        GuildCommands {
+            http: self,
+            application,
+            guild,
+        }
+    }
+
     fn commands_route(
         &self,
         application: ApplicationId,
@@ -483,6 +508,130 @@ impl Http {
     }
 }
 
+/// The commands of one server that the bot changes while it runs, from
+/// [`Http::guild_commands`]: for commands a server makes for itself.
+///
+/// The bot's own commands need none of this: the client registers them when
+/// it starts. A use of a command made here reaches the handler given with
+/// `ClientBuilder::unknown_command` of the `rda` crate.
+///
+/// Discord allows 100 slash commands per server, next to the global ones, and
+/// counts at most 200 newly created commands per server and day.
+// discord: developers/interactions/application-commands.mdx, "Registering a
+// Command".
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda_model::command::{CommandOption, CommandSpec};
+/// use rda_model::id::{ApplicationId, GuildId};
+///
+/// # async fn run(http: rda_http::client::Http, application: ApplicationId, guild: GuildId)
+/// # -> Result<(), rda_http::commands::SyncError> {
+/// let commands = http.guild_commands(application, guild);
+/// let rules = CommandSpec::slash("rules", "Shows the rules")
+///     .option(CommandOption::string("who", "Who should read them"));
+/// commands.set(&rules).await?;
+/// for command in commands.list().await? {
+///     println!("{} is {}", command.name, command.id.get());
+/// }
+/// commands.remove("rules").await?;
+/// # Ok(()) }
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct GuildCommands<'a> {
+    http: &'a Http,
+    application: ApplicationId,
+    guild: GuildId,
+}
+
+impl GuildCommands<'_> {
+    /// The commands registered in the server now, whoever made them; the
+    /// global ones are not among them.
+    ///
+    /// # Errors
+    ///
+    /// [`SyncError::Http`] when the request fails, for example when the bot
+    /// is not in the server, and [`SyncError::Malformed`].
+    pub async fn list(&self) -> Result<Vec<RegisteredCommand>, SyncError> {
+        let response = self.request(Method::Get).await?;
+        Ok(parse(response.bytes())?
+            .iter()
+            .map(registered_command)
+            .collect())
+    }
+
+    /// Creates `command`, or replaces the one of the same type and name,
+    /// which keeps its ID. Members see it at once.
+    ///
+    /// # Errors
+    ///
+    /// [`SyncError::Invalid`] when `command` breaks one of Discord's limits,
+    /// else as [`list`](Self::list).
+    pub async fn set(&self, command: &CommandSpec) -> Result<RegisteredCommand, SyncError> {
+        command.validate().map_err(SyncError::Invalid)?;
+        // discord: the same page, "Making a Guild Command": creating a command
+        // with the name of an existing one overwrites it.
+        let response = self
+            .request(Method::Post)
+            .json(command.normalized().as_value())
+            .await?;
+        let created = serde_json::from_slice(response.bytes()).map_err(|_| SyncError::Malformed)?;
+        Ok(registered_command(&Remote::read(created)?))
+    }
+
+    /// Removes the slash command `name`; `false` when the server has none.
+    ///
+    /// # Errors
+    ///
+    /// As [`list`](Self::list), which it calls to find the command's ID. When
+    /// the ID is known, `delete_guild_application_command` of
+    /// [`Http::api`] needs one request less.
+    pub async fn remove(&self, name: &str) -> Result<bool, SyncError> {
+        let all = self.list().await?;
+        let Some(command) = all
+            .iter()
+            .find(|command| command.kind == 1 && command.name == name)
+        else {
+            return Ok(false);
+        };
+        self.http
+            .api()
+            .delete_guild_application_command(self.application, self.guild, command.id.cast())
+            .await?;
+        Ok(true)
+    }
+
+    /// Makes the server's commands exactly `commands`: what is not among them
+    /// is removed, all of them with an empty list. Nothing is sent when they
+    /// match already.
+    ///
+    /// # Errors
+    ///
+    /// As [`Http::sync_commands`], without its guards against removing many.
+    pub async fn replace(&self, commands: &[CommandSpec]) -> Result<SyncReport, SyncError> {
+        let compared = CommandSync::guild(self.guild).allow_mass_delete();
+        match self
+            .http
+            .sync_commands(self.application, &compared, commands)
+            .await
+        {
+            Err(SyncError::EmptyLocal { .. }) => {
+                self.http
+                    .sync_commands(self.application, &compared.force(), commands)
+                    .await
+            }
+            done => done,
+        }
+    }
+
+    fn request(&self, method: Method) -> Request<'_, RawResponse> {
+        let sync = CommandSync::guild(self.guild);
+        let route = self.http.commands_route(self.application, &sync, method);
+        Request::new(self.http, route)
+    }
+}
+
 fn registered_command(remote: &Remote) -> RegisteredCommand {
     RegisteredCommand {
         id: remote.id,
@@ -496,21 +645,7 @@ fn parse(body: &[u8]) -> Result<Vec<Remote>, SyncError> {
     let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(body) else {
         return Err(SyncError::Malformed);
     };
-    items
-        .into_iter()
-        .map(|item| {
-            let id = item
-                .get("id")
-                .and_then(Value::as_str)
-                .and_then(|id| id.parse::<u64>().ok())
-                .and_then(CommandId::new)
-                .ok_or(SyncError::Malformed)?;
-            Ok(Remote {
-                id,
-                command: NormalizedCommand::from_value(item),
-            })
-        })
-        .collect()
+    items.into_iter().map(Remote::read).collect()
 }
 
 #[cfg(test)]

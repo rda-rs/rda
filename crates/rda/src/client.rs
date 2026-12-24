@@ -247,6 +247,52 @@ impl ClientBuilder {
         self
     }
 
+    /// Handles the commands that have no handler of their own, for commands
+    /// that are made while the bot runs: a server's own commands, kept in a
+    /// database and created with
+    /// [`Http::guild_commands`](rda_http::client::Http::guild_commands).
+    ///
+    /// The handler gets the name with
+    /// [`Ctx::command_name`](crate::interaction::ctx::Ctx::command_name) and the
+    /// options with [`Ctx::option`](crate::interaction::ctx::Ctx::option). The
+    /// bot's middleware and error handlers apply. A second call replaces the
+    /// first. Without it such a command is answered with "This is not
+    /// available anymore.".
+    ///
+    /// A client with a [`dev_guild`](Self::dev_guild) registers exactly its
+    /// own commands there at every start, so commands made at run time vanish
+    /// from that server.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// /// A server's own commands: the name leads to a text.
+    /// async fn custom(ctx: Ctx) -> Result {
+    ///     let name = ctx.command_name().unwrap_or_default();
+    ///     // ...read the server's text for `name` from the database...
+    ///     let who: Option<String> = ctx.option("who")?;
+    ///     ctx.reply(format!("{name} for {}", who.as_deref().unwrap_or("everyone")))
+    ///         .await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .unknown_command(custom)
+    ///     .build()
+    ///     .expect("a valid setup");
+    /// # let _ = client;
+    /// ```
+    pub fn unknown_command<F, Fut>(mut self, handler: F) -> Self
+    where
+        F: Fn(crate::interaction::ctx::Ctx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.change_router(|router| router.unknown_command(handler));
+        self
+    }
+
     /// Registers `#[component]` handlers: one or a tuple of them.
     pub fn components(mut self, components: impl IntoComponents) -> Self {
         self.add_components(components);
@@ -2153,6 +2199,48 @@ impl ClientBuilder {
         self.router = change(router);
     }
 
+    /// Adds `plugin` to the parts of a bot without a gateway, by way of a
+    /// client builder that is never built.
+    #[cfg(feature = "http-mode")]
+    pub(crate) fn plugin_for_http(
+        parts: HttpParts,
+        clock: &Arc<dyn Clock>,
+        plugin: impl crate::plugin::Plugin,
+    ) -> HttpParts {
+        // Never sent: no client is built from it.
+        let Ok(token) = Token::new("http-mode") else {
+            return parts;
+        };
+        let mut builder = Client::builder(token);
+        builder.clock = Arc::clone(clock);
+        builder.router = parts.router;
+        builder.plugins = parts.plugins;
+        crate::plugin::add(&mut builder, plugin);
+        let mut idle = parts.idle;
+        for (found, what) in [
+            (!builder.events.is_empty(), "event handlers"),
+            (!builder.on_stopped.is_empty(), "`on_stopped` handlers"),
+            (builder.has_state::<crate::tasks::Tasks>(), "tasks"),
+            (builder.has_state::<crate::jobs::Jobs>(), "jobs"),
+        ] {
+            if found && !idle.contains(&what) {
+                idle.push(what);
+            }
+        }
+        HttpParts {
+            router: builder.router,
+            plugins: builder.plugins,
+            components: [parts.components, builder.components].concat(),
+            modals: [parts.modals, builder.modals].concat(),
+            idle,
+        }
+    }
+
+    #[cfg(feature = "http-mode")]
+    fn has_state<T: Send + Sync + 'static>(&self) -> bool {
+        self.router.states().get::<T>().is_ok()
+    }
+
     pub(crate) fn router_mut(&mut self) -> &mut Router {
         &mut self.router
     }
@@ -2407,6 +2495,17 @@ fn set_parse_pool(inner: &Inner, pool: Option<ParsePool>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = pool;
 }
 
+/// What a bot without a gateway takes from its plugins.
+#[cfg(feature = "http-mode")]
+pub(crate) struct HttpParts {
+    pub(crate) router: Router,
+    pub(crate) plugins: Vec<crate::plugin::PluginRecord>,
+    pub(crate) components: Vec<&'static str>,
+    pub(crate) modals: Vec<&'static str>,
+    /// What the plugins registered that never runs without a gateway.
+    pub(crate) idle: Vec<&'static str>,
+}
+
 /// How long the handlers of `on_stopped` have together.
 const STOPPED_ALLOWANCE: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -2614,6 +2713,20 @@ impl Client {
             .get::<crate::tasks::Tasks>()
             .map(|tasks| crate::tasks::Tasks::clone(&tasks))
             .unwrap_or_default()
+    }
+
+    /// Hands interactions of your own, such as clicks on the bot's website,
+    /// to the bot's handlers while the client runs; see
+    /// [`interaction::local`](crate::interaction::local). Handlers get it
+    /// with `ctx.state::<Interactor>()`.
+    pub fn interactor(&self) -> crate::interaction::local::Interactor {
+        let interactor = self.inner.router.states().get();
+        interactor.map_or_else(
+            |_| crate::interaction::local::Interactor::default(),
+            |found: crate::interaction::ctx::State<crate::interaction::local::Interactor>| {
+                (*found).clone()
+            },
+        )
     }
 
     /// The definitions of the registered commands, as synced to Discord.
@@ -3742,6 +3855,11 @@ impl Client {
         if let Some(link) = &inner.claim_link {
             worker.link_claims(link);
         }
+        self.interactor().attach(
+            &worker,
+            capabilities.application_id,
+            Arc::clone(&inner.clock),
+        );
         let worker_cancel = cancel.clone();
         // Tracked: shutdown waits for it.
         let _ = tracker.spawn(async move { worker.run(frames, worker_cancel).await });

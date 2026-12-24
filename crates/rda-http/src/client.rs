@@ -730,6 +730,7 @@ impl HttpBuilder {
             coalesce_gets: self.coalesce_gets,
             strict_accessibility: self.strict_accessibility,
             deprecations: crate::deprecation::Warned::default(),
+            local: crate::local::LocalTokens::default(),
             guard: Mutex::new(Guard {
                 auth: Auth::Valid,
                 invalid: InvalidRequests::new(self.invalid_request_limit),
@@ -891,6 +892,8 @@ struct Inner {
     strict_accessibility: bool,
     /// The deprecated items this client has warned about.
     deprecations: crate::deprecation::Warned,
+    /// The interaction tokens the program answers itself.
+    local: crate::local::LocalTokens,
     /// The gap between two `Background` requests while the brake is at
     /// [`BrakeLevel::Warning`]: half the global limit's rate.
     background_spacing: Duration,
@@ -1398,6 +1401,10 @@ impl Http {
         max_wait: Duration,
         stats: &mut RateLimitStats,
     ) -> Result<RawResponse, HttpError> {
+        if let Some(answers) = self.0.local.find(route) {
+            let request = crate::local::LocalRequest::new(route, body.as_ref());
+            return self.local_response(route, answers.answer(request));
+        }
         // Only a body-less GET is safe to share: it has no effect on Discord's
         // side, so one response answers every caller.
         if !self.0.coalesce_gets
@@ -1464,6 +1471,35 @@ impl Http {
                 .await
             }
         }
+    }
+
+    /// The tokens whose requests the program answers itself.
+    pub(crate) fn local_tokens(&self) -> &crate::local::LocalTokens {
+        &self.0.local
+    }
+
+    /// `response` as if Discord had sent it to a request on `route`.
+    fn local_response(
+        &self,
+        route: &Route,
+        response: crate::local::LocalResponse,
+    ) -> Result<RawResponse, HttpError> {
+        let crate::local::LocalResponse { status, body } = response;
+        if status >= 400 {
+            return Err(HttpError::Status {
+                route: route.to_string(),
+                status,
+                error: DiscordError::parse(&body),
+                body,
+            });
+        }
+        Ok(RawResponse {
+            status,
+            headers: http::HeaderMap::new(),
+            body,
+            rate_limit: RateLimitStats::default(),
+            metrics: self.metrics().cloned(),
+        })
     }
 
     /// Sends one request, with rate limiting, retries and 401 verification

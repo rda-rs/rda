@@ -351,3 +351,46 @@ async fn normalized_commands_sync_like_specs() {
     assert!(matches!(error, SyncError::Duplicate { name } if name == "ping"));
     assert!(discord.calls_to(Method::Put, GUILD).is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_servers_commands_change_one_at_a_time() {
+    const ONE: &str = "/applications/{application_id}/guilds/{guild_id}/commands/{command_id}";
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, GUILD, MockResponse::json(200, REMOTE));
+    discord.respond_always(Method::Put, GUILD, MockResponse::json(200, "[]"));
+    let created = r#"{"id": "13", "application_id": "1", "version": "1", "type": 1,
+        "name": "ban", "description": "Ban a member"}"#;
+    discord.respond_always(Method::Post, GUILD, MockResponse::json(201, created));
+    discord.respond_always(Method::Delete, ONE, MockResponse::no_content());
+    let http = client(&discord);
+    let commands = http.guild_commands(ApplicationId::new(1).unwrap(), GuildId::new(5).unwrap());
+
+    let names: Vec<String> = commands
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|command| command.name)
+        .collect();
+    assert_eq!(names, ["ping", "launch"]);
+
+    let made = commands.set(&ban()).await.unwrap();
+    assert_eq!((made.id.get(), made.name.as_str()), (13, "ban"));
+    let sent = discord.calls_to(Method::Post, GUILD)[0].json();
+    assert_eq!(sent["options"][0]["name"], "member");
+    let bad = commands.set(&CommandSpec::slash("Not Good", "No")).await;
+    assert!(matches!(bad, Err(SyncError::Invalid(_))));
+
+    assert!(commands.remove("ping").await.unwrap());
+    assert!(
+        !commands.remove("launch").await.unwrap(),
+        "not a slash command"
+    );
+    let gone = discord.calls_to(Method::Delete, ONE);
+    assert_eq!(gone.len(), 1);
+    assert!(gone[0].path_and_query.ends_with("/11"));
+
+    // An empty list is meant here, without a guard.
+    commands.replace(&[]).await.unwrap();
+    assert_eq!(discord.calls_to(Method::Put, GUILD).len(), 1);
+}

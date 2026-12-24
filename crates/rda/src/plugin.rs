@@ -219,7 +219,7 @@ pub(crate) fn check(plugins: &[PluginRecord], has_store: bool, problems: &mut Ve
         if plugin.needs_store && !has_store {
             problems.push(format!(
                 "the plugin `{}` needs a store; give the client one with \
-                 `ClientBuilder::store`",
+                 `ClientBuilder::store` (an `HttpBot` with `state`)",
                 plugin.name
             ));
         }

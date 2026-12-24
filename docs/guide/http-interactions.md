@@ -57,6 +57,11 @@ A native build needs a TLS backend for its REST calls and signature
 checks: `tls-aws-lc` (the default one) or `tls-ring`. On wasm32 neither is
 needed.
 
+[Plugins](plugins.md) work in both kinds of bot:
+`HttpBot::builder(key).plugin(Moderation)` takes a plugin's commands, forms and
+middleware. Its event handlers and tasks never run there, and plugins need the
+`gateway` feature.
+
 Without the gateway, what needs gateway events does not exist: event
 handlers, prefix commands, tasks, jobs, the cache, and waiting for a click
 or a modal (`ctx.modal::<T>()`, `wait_for_component`, collectors). Use

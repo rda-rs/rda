@@ -21,6 +21,8 @@ pub mod concurrency;
 pub mod cooldown;
 pub mod ctx;
 pub(crate) mod guild_state;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod local;
 pub mod mention;
 pub mod modal;
 #[cfg(feature = "gateway")]

@@ -18,8 +18,9 @@
 //! }
 //! ```
 
+use rda_http::commands::GuildCommands;
 use rda_model::command::{CommandKind, CommandSpec};
-use rda_model::id::CommandId;
+use rda_model::id::{ApplicationId, CommandId};
 use rda_model::permissions::Permissions;
 use serde_json::Value as Json;
 
@@ -109,6 +110,44 @@ impl CommandInfo {
 }
 
 impl Ctx {
+    /// The commands of this server alone, to create, list and remove while
+    /// the bot runs, next to the bot's own. Their uses go to
+    /// [`unknown_command`](crate::interaction::router::Router::unknown_command).
+    ///
+    /// # Errors
+    ///
+    /// A user error outside a server, and an error when the bot's application
+    /// cannot be read from Discord (only asked for after a message).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::model::command::CommandSpec;
+    /// use rda::prelude::*;
+    ///
+    /// /// Adds a command to this server
+    /// #[command(guild_only, user_permissions = MANAGE_GUILD)]
+    /// async fn add(ctx: Ctx, name: String) -> Result {
+    ///     let commands = ctx.guild_commands().await?;
+    ///     commands.set(&CommandSpec::slash(&name, "Made by this server")).await?;
+    ///     ctx.reply(format!("`/{name}` is ready.")).await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub async fn guild_commands(&self) -> Result<GuildCommands<'_>> {
+        let guild = self.guild_id()?;
+        let application = self.application().await?;
+        Ok(self.http().guild_commands(application, guild))
+    }
+
+    /// The bot's application ID: the interaction's, else read from Discord.
+    pub(crate) async fn application(&self) -> Result<ApplicationId> {
+        if let Some(interaction) = self.interaction() {
+            return Ok(interaction.core.application_id);
+        }
+        Ok(self.http().api().get_my_application().await?.id)
+    }
+
     /// Every command of the bot, those of its plugins included: one entry for
     /// each subcommand, sorted by name.
     ///

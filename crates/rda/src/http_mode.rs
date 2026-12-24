@@ -225,6 +225,11 @@ pub struct HttpBotBuilder {
     window: Option<Duration>,
     components: Vec<&'static str>,
     modals: Vec<&'static str>,
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    plugins: Vec<crate::plugin::PluginRecord>,
+    /// What the plugins registered that never runs without a gateway.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    idle: Vec<&'static str>,
     config: WorkerConfig,
     replay_store: Option<Arc<dyn ReplayStore>>,
     #[cfg(feature = "webhook-events")]
@@ -272,6 +277,76 @@ impl HttpBotBuilder {
             self.modals.push(modal.prefix());
             self.router = self.router.register_modal(modal);
         }
+        self
+    }
+
+    /// Handles the commands that have no handler of their own; see
+    /// [`Router::unknown_command`].
+    pub fn unknown_command<F, Fut>(mut self, handler: F) -> Self
+    where
+        F: Fn(crate::interaction::ctx::Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future<Output = crate::error::Result> + MaybeSend + 'static,
+    {
+        self.router = self.router.unknown_command(handler);
+        self
+    }
+
+    /// Adds a [`Plugin`](crate::plugin::Plugin), as
+    /// [`ClientBuilder::plugin`](crate::client::ClientBuilder::plugin) does:
+    /// its commands, components, modals, values, middleware and error
+    /// handlers work here too, in its own scope, so one plugin serves both
+    /// kinds of bot.
+    ///
+    /// Its event handlers, tasks, jobs and `on_stopped` handlers need a
+    /// running client and never run here; [`build`](Self::build) logs a
+    /// warning that names them. A plugin that needs a store finds one given
+    /// with [`state`](Self::state).
+    ///
+    /// Needs the `gateway` feature, which plugins are part of.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::http_mode::HttpBot;
+    /// use rda::plugin::Plugin;
+    /// use rda::prelude::*;
+    ///
+    /// /// Answers with pong
+    /// #[command]
+    /// async fn ping(ctx: Ctx) -> Result {
+    ///     ctx.reply("pong").await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// struct Basics;
+    ///
+    /// impl Plugin for Basics {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.commands(ping);
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// # fn setup(key: rda_rt::crypto::PublicKey) {
+    /// let bot = HttpBot::builder(key).plugin(Basics);
+    /// # let _ = bot;
+    /// # }
+    /// ```
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn plugin(mut self, plugin: impl crate::plugin::Plugin) -> Self {
+        let parts = crate::client::HttpParts {
+            router: std::mem::replace(&mut self.router, Router::new(Arc::clone(&self.clock))),
+            plugins: self.plugins,
+            components: self.components,
+            modals: self.modals,
+            idle: self.idle,
+        };
+        let parts = crate::client::ClientBuilder::plugin_for_http(parts, &self.clock, plugin);
+        self.router = parts.router;
+        self.plugins = parts.plugins;
+        self.components = parts.components;
+        self.modals = parts.modals;
+        self.idle = parts.idle;
         self
     }
 
@@ -431,6 +506,17 @@ impl HttpBotBuilder {
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
         check_view_prefixes(&self.router, &mut problems);
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        {
+            let store = self.router.states().get::<crate::store::Store>();
+            crate::plugin::check(&self.plugins, store.is_ok(), &mut problems);
+            if !self.idle.is_empty() {
+                tracing::warn!(
+                    "plugins of this bot have {}, which never run without a gateway",
+                    self.idle.join(", ")
+                );
+            }
+        }
         if !self.path.starts_with('/') {
             problems.push(format!(
                 "the interactions path `{}` must start with `/`",
@@ -556,6 +642,10 @@ impl HttpBot {
             window: None,
             components: Vec::new(),
             modals: Vec::new(),
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            plugins: Vec::new(),
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            idle: Vec::new(),
             config: WorkerConfig::default(),
             replay_store: None,
             #[cfg(feature = "webhook-events")]

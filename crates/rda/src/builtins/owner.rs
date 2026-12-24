@@ -5,7 +5,6 @@ use std::fmt;
 use rda_base::rt::BoxFuture;
 use rda_http::commands::{CommandSync, SyncReport};
 use rda_model::command::{ChoiceValue, CommandKind, CommandOption, CommandSpec};
-use rda_model::id::ApplicationId;
 use rda_model::permissions::Permissions;
 
 use super::{text, translator};
@@ -321,7 +320,7 @@ async fn run_register(ctx: Ctx) -> Result {
         Target::Global | Target::ClearGlobal { .. } => None,
         Target::Guild | Target::ClearGuild => Some(ctx.guild_id()?),
     };
-    let application = application_id(&ctx).await?;
+    let application = ctx.application().await?;
     let http = ctx.http();
     let message = match (target, guild) {
         (Target::ClearGuild, Some(guild)) => {
@@ -385,14 +384,6 @@ fn confirm_text(translator: &Translator) -> String {
          it, use `register clear-global confirm` (or \
          `/register target:clear-global confirm:True`).",
     )
-}
-
-/// The bot's application ID: the interaction's, else read from Discord.
-async fn application_id(ctx: &Ctx) -> Result<ApplicationId> {
-    if let Some(interaction) = ctx.interaction() {
-        return Ok(interaction.core.application_id);
-    }
-    Ok(ctx.http().api().get_my_application().await?.id)
 }
 
 /// Answers ephemerally to an interaction, with a reply to a message.
