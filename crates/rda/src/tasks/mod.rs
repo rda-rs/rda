@@ -753,6 +753,29 @@ impl Tasks {
         self
     }
 
+    /// Adds the tasks of the plugin `plugin`. One whose name is taken gets
+    /// the plugin's name in front: `music:forget_old`.
+    pub(crate) fn merge_plugin(self, mut other: Tasks, plugin: &str) -> Self {
+        let taken = |name: &str| self.entries.iter().any(|entry| *entry.name == *name);
+        if other.entries.iter().any(|entry| taken(&entry.name)) {
+            for entry in Arc::make_mut(&mut other.entries) {
+                // Without a free name, `merge` says what to do.
+                if taken(&entry.name)
+                    && let Some(name) = name_in_plugin(plugin, &entry.name)
+                    && !taken(&name)
+                {
+                    *entry = Arc::new(Entry {
+                        name: name.into(),
+                        options: entry.options.clone(),
+                        handler: Arc::clone(&entry.handler),
+                        control: control::Control::default(),
+                    });
+                }
+            }
+        }
+        self.merge(other)
+    }
+
     /// Adds every task of `other`, in its order.
     ///
     /// # Panics
@@ -893,6 +916,20 @@ impl fmt::Debug for Tasks {
         f.debug_struct("Tasks")
             .field("tasks", &self.names().collect::<Vec<_>>())
             .finish()
+    }
+}
+
+/// The name of the task `name` when another plugin has one of that name.
+/// Of a plugin called after its path, such as `my_bot::music::plugin`, it
+/// takes as many of the last parts as fit.
+fn name_in_plugin(plugin: &str, name: &str) -> Option<String> {
+    let mut plugin = plugin;
+    loop {
+        let full = format!("{plugin}:{name}");
+        if valid_name(&full) {
+            return Some(full);
+        }
+        plugin = plugin.split_once("::")?.1;
     }
 }
 

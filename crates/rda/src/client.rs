@@ -103,6 +103,8 @@ pub struct ClientBuilder {
     /// Intents added by `listen` and by plugins, kept apart so
     /// `intents(..)` does not drop them.
     listened: Intents,
+    /// Intents that are not asked for, whoever needs them.
+    left_out: Intents,
     /// Who asked for the intents in `listened`.
     listened_by: intent_sources::IntentSources,
     /// The added plugins, for the checks of `build`.
@@ -119,6 +121,8 @@ pub struct ClientBuilder {
     modals: Vec<&'static str>,
     events: Handlers,
     on_event_error: Option<EventErrorHandler>,
+    /// What runs when the last handler has ended.
+    on_stopped: Vec<StoppedHandler>,
     include_own_messages: bool,
     health_address: Option<SocketAddr>,
     /// Whether `/metrics` is served on a non-loopback health server.
@@ -181,6 +185,34 @@ pub struct ClientBuilder {
     /// it could not be read; made into a signer with the final clock.
     #[cfg(any(feature = "gateway", feature = "flows"))]
     views_secret: Option<std::result::Result<rda_rt::crypto::SigningKey, String>>,
+}
+
+type StoppedHandler =
+    Arc<dyn Fn(Stopped) -> rda_base::rt::BoxFuture<'static, Result> + Send + Sync>;
+
+/// What a handler of [`ClientBuilder::on_stopped`] gets: the bot's shared
+/// values, without a way to Discord.
+#[derive(Clone)]
+pub struct Stopped {
+    states: crate::interaction::ctx::States,
+}
+
+impl fmt::Debug for Stopped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stopped").finish_non_exhaustive()
+    }
+}
+
+impl Stopped {
+    /// A value given with [`ClientBuilder::state`].
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] naming `T` when the client has no value of
+    /// that type.
+    pub fn state<T: Send + Sync + 'static>(&self) -> Result<crate::interaction::ctx::State<T>> {
+        self.states.get::<T>()
+    }
 }
 
 /// Makes the event source of a worker's run.
@@ -652,7 +684,7 @@ impl ClientBuilder {
     /// options cannot work (see
     /// [`Tasks::register`](crate::tasks::Tasks::register)).
     pub fn tasks(mut self, tasks: impl crate::tasks::IntoTasks) -> Self {
-        self.add_tasks(tasks);
+        self.add_tasks(tasks, None);
         self
     }
 
@@ -772,6 +804,49 @@ impl ClientBuilder {
         self
     }
 
+    /// Runs `handler` when the bot has stopped: after the last handler,
+    /// task and job has ended, or the ten seconds that
+    /// [`run`](Client::run) gives them are over.
+    ///
+    /// The [`Shutdown`](crate::event::Shutdown) event comes when the
+    /// shutdown begins, beside handlers that still run. This is the place
+    /// to save what those handlers collected in memory. Nothing can be sent
+    /// to Discord any more. Handlers run one after the other in the order
+    /// they were added, and all together have five seconds; an error is
+    /// logged.
+    ///
+    /// ```no_run
+    /// use std::sync::atomic::{AtomicU64, Ordering};
+    ///
+    /// use rda::client::Stopped;
+    /// use rda::prelude::*;
+    ///
+    /// #[derive(Default)]
+    /// struct Messages(AtomicU64);
+    ///
+    /// # fn build() -> Result<(), Box<dyn std::error::Error>> {
+    /// let client = Client::from_env()?
+    ///     .state(Messages::default())
+    ///     .on(async |_: MessageCreate, State(seen): State<Messages>| -> rda::Result {
+    ///         seen.0.fetch_add(1, Ordering::Relaxed);
+    ///         Ok(())
+    ///     })
+    ///     .on_stopped(async |stopped: Stopped| {
+    ///         let seen = stopped.state::<Messages>()?;
+    ///         std::fs::write("messages.txt", seen.0.load(Ordering::Relaxed).to_string())?;
+    ///         Ok(())
+    ///     });
+    /// # Ok(()) }
+    /// ```
+    pub fn on_stopped<F, Fut>(mut self, handler: F) -> Self
+    where
+        F: Fn(Stopped) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.add_on_stopped(handler);
+        self
+    }
+
     /// Handles errors that handlers return, instead of the default answer;
     /// see [`Router::on_error`].
     pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
@@ -815,6 +890,32 @@ impl ClientBuilder {
     /// by [`listen`](Self::listen) and by [plugins](Self::plugin) stay.
     pub fn intents(mut self, intents: Intents) -> Self {
         self.intents = intents;
+        self
+    }
+
+    /// Leaves out `intents`, whoever asked for them.
+    ///
+    /// Some events come from servers and from direct messages, and a
+    /// handler for them asks for both. A bot that only works in servers
+    /// can leave the direct messages out, so Discord never sends them:
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # fn build() -> Result<(), Box<dyn std::error::Error>> {
+    /// let client = Client::from_env()?
+    ///     .on(async |message: MessageDelete| -> rda::Result {
+    ///         println!("deleted: {}", message.id);
+    ///         Ok(())
+    ///     })
+    ///     .without_intents(Intents::DIRECT_MESSAGES);
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// Handlers that need an intent that is left out get no events for it,
+    /// without a warning. Calling it again leaves out more.
+    pub fn without_intents(mut self, intents: Intents) -> Self {
+        self.left_out |= intents;
         self
     }
 
@@ -1672,8 +1773,8 @@ impl ClientBuilder {
         #[cfg(not(feature = "cache"))]
         let cache_intents = Intents::empty();
         #[cfg(feature = "cache")]
-        for warning in old_value_warnings(&self.events, self.cache.as_ref()) {
-            tracing::warn!("{warning}");
+        for note in old_value_notes(&self.events, self.cache.as_ref()) {
+            tracing::info!("{note}");
         }
         #[cfg(feature = "cache")]
         let cache = self
@@ -1700,7 +1801,8 @@ impl ClientBuilder {
             self.intents | self.listened,
             &router,
         )?;
-        let intents = self.intents | self.listened | self.events.intents() | cache_intents;
+        let wanted = self.intents | self.listened | self.events.intents() | cache_intents;
+        let intents = wanted - self.left_out;
         if let Some(warning) = hidden_text_warning(wants_messages, intents) {
             tracing::warn!("{warning}");
         }
@@ -1737,6 +1839,7 @@ impl ClientBuilder {
                     router.middleware_chain(),
                 )),
                 router: Arc::new(router),
+                on_stopped: self.on_stopped,
                 intents,
                 intent_sources,
                 dev_guild,
@@ -1858,7 +1961,7 @@ fn cache_intents(policy: Option<&rda_cache::CachePolicy>, requested: Intents) ->
 /// that compares old and new would silently see no change. With the cache
 /// turned off there is no warning: that choice was explicit.
 #[cfg(feature = "cache")]
-fn old_value_warnings(events: &Handlers, policy: Option<&rda_cache::CachePolicy>) -> Vec<String> {
+fn old_value_notes(events: &Handlers, policy: Option<&rda_cache::CachePolicy>) -> Vec<String> {
     use rda_model::gateway::EventKind;
 
     let Some(policy) = policy else {
@@ -1898,21 +2001,18 @@ fn old_value_warnings(events: &Handlers, policy: Option<&rda_cache::CachePolicy>
              `CachePolicy::voice_states(true)`",
         ),
     ];
-    let mut warnings = Vec::new();
+    let mut notes = Vec::new();
     for (kinds, missing, fix) in gaps {
-        if !missing {
-            continue;
-        }
-        for (name, kind) in kinds {
-            if events.handles(*kind) {
-                warnings.push(format!(
-                    "a `{name}` handler is registered, but its `old` value will always be None: \
-                     {fix}; ignore this if the handler does not read `old`"
-                ));
-            }
+        let handled = kinds.iter().filter(|(_, kind)| events.handles(*kind));
+        let handled: Vec<_> = handled.map(|(name, _)| format!("`{name}`")).collect();
+        if missing && !handled.is_empty() {
+            notes.push(format!(
+                "`old` is always None in the handlers of {}: {fix}",
+                handled.join(", ")
+            ));
         }
     }
-    warnings
+    notes
 }
 
 /// What the cache misses without the privileged `intent`: which of its
@@ -2089,14 +2189,24 @@ impl ClientBuilder {
         }
     }
 
-    pub(crate) fn add_tasks(&mut self, tasks: impl crate::tasks::IntoTasks) {
+    /// Adds tasks, those of the plugin `plugin` or of the bot itself.
+    pub(crate) fn add_tasks(
+        &mut self,
+        tasks: impl crate::tasks::IntoTasks,
+        plugin: Option<&'static str>,
+    ) {
         let known = self
             .router
             .states()
             .get::<crate::tasks::Tasks>()
             .map(|known| (*known).clone())
             .unwrap_or_default();
-        self.add_state(tasks.add_to(known));
+        self.add_state(match plugin {
+            Some(plugin) => {
+                known.merge_plugin(tasks.add_to(crate::tasks::Tasks::default()), plugin)
+            }
+            None => tasks.add_to(known),
+        });
     }
 
     /// Makes the signer of [`views_secret_from_env`](Self::views_secret_from_env)
@@ -2129,6 +2239,15 @@ impl ClientBuilder {
         self.events.add(handler);
     }
 
+    pub(crate) fn add_on_stopped<F, Fut>(&mut self, handler: F)
+    where
+        F: Fn(Stopped) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.on_stopped
+            .push(Arc::new(move |stopped| Box::pin(handler(stopped))));
+    }
+
     pub(crate) fn add_middleware<I: crate::middleware::Invocation>(
         &mut self,
         middleware: impl crate::middleware::Middleware<I>,
@@ -2153,6 +2272,8 @@ struct Inner {
     watching: std::sync::atomic::AtomicBool,
     commands: Vec<CommandSpec>,
     router: Arc<Router>,
+    /// What runs when the last handler has ended.
+    on_stopped: Vec<StoppedHandler>,
     /// The event handlers, without the REST client yet.
     events: Arc<Dispatcher>,
     intents: Intents,
@@ -2269,6 +2390,37 @@ fn set_parse_pool(inner: &Inner, pool: Option<ParsePool>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = pool;
 }
 
+/// How long the handlers of `on_stopped` have together.
+const STOPPED_ALLOWANCE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Runs what was registered with [`ClientBuilder::on_stopped`].
+async fn run_stopped(inner: &Inner) {
+    let deadline = inner.clock.mono().saturating_add(STOPPED_ALLOWANCE);
+    for handler in &inner.on_stopped {
+        let stopped = Stopped {
+            states: inner.router.states(),
+        };
+        // A panic of one must not keep the others from saving their data.
+        let work = crate::unwind::CatchUnwind(handler(stopped));
+        tokio::select! {
+            ended = work => match ended {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    tracing::error!(error = ?error, "an `on_stopped` handler failed");
+                }
+                Err(_) => tracing::error!("an `on_stopped` handler panicked"),
+            },
+            () = inner.clock.sleep_until(deadline) => {
+                tracing::error!(
+                    "the `on_stopped` handlers took longer than {} s; the rest is left out",
+                    STOPPED_ALLOWANCE.as_secs()
+                );
+                return;
+            }
+        }
+    }
+}
+
 /// How long shutdown waits for running handlers.
 const SHUTDOWN_ALLOWANCE: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -2302,6 +2454,7 @@ impl Client {
             real_clock: Some(real_clock),
             intents: Intents::GUILDS,
             listened: Intents::empty(),
+            left_out: Intents::empty(),
             listened_by: intent_sources::IntentSources::default(),
             plugins: Vec::new(),
             dev_guild: None,
@@ -2314,6 +2467,7 @@ impl Client {
             modals: Vec::new(),
             events: Handlers::default(),
             on_event_error: None,
+            on_stopped: Vec::new(),
             include_own_messages: false,
             health_address: None,
             metrics_public: false,
@@ -4264,6 +4418,7 @@ impl Client {
         }
 
         inner.events.close_streams();
+        run_stopped(inner).await;
         if let Some(reason) = fatal {
             return Err(Error::from(ShardStopped(reason)));
         }
@@ -4497,8 +4652,6 @@ pub enum DevMode {
     ClearGlobal,
 }
 
-/// Why `total` shards do not work for a bot whose large bot sharding
-/// number is `multiple`.
 /// The signing key in the environment variable `variable` or the file
 /// `{variable}_FILE` names, read through `lookup`; the error says what to
 /// set and never contains the secret.
@@ -4555,6 +4708,8 @@ fn fatal_markers_in(inner: &Inner, store: &crate::store::Store) -> fatal::FatalM
     }
 }
 
+/// Why `total` shards do not work for a bot whose large bot sharding
+/// number is `multiple`.
 fn shard_multiple_problem(total: u32, multiple: u32) -> String {
     // discord: events/gateway.mdx, "Sharding for Large Bots": the shard
     // count must be a multiple of the assigned number, else close 4010.
@@ -4805,35 +4960,27 @@ mod tests {
         events.add(|_: MessageDelete| async { Ok(()) });
         events.add(|_: GuildMemberUpdate| async { Ok(()) });
         events.add(|_: VoiceStateUpdate| async { Ok(()) });
-        let warnings = old_value_warnings(&events, Some(&CachePolicy::default()));
-        let named: Vec<_> = warnings
-            .iter()
-            .map(|warning| warning.split('`').nth(1).unwrap())
-            .collect();
-        assert_eq!(
-            named,
-            [
-                "MessageUpdate",
-                "MessageDelete",
-                "GuildMemberUpdate",
-                "VoiceStateUpdate"
-            ]
-        );
+        let notes = old_value_notes(&events, Some(&CachePolicy::default()));
+        let [messages, members, voice] = notes.as_slice() else {
+            panic!("one line for each reason: {notes:?}");
+        };
         assert!(
-            warnings[0].contains("CachePolicy::messages"),
-            "{warnings:?}"
+            messages.contains("`MessageUpdate`, `MessageDelete`"),
+            "{messages}"
         );
-        assert!(warnings[2].contains("CachePolicy::members"), "{warnings:?}");
-        assert!(warnings[3].contains("voice_states(true)"), "{warnings:?}");
+        assert!(messages.contains("CachePolicy::messages"), "{messages}");
+        assert!(members.contains("`GuildMemberUpdate`"), "{members}");
+        assert!(members.contains("CachePolicy::members"), "{members}");
+        assert!(voice.contains("voice_states(true)"), "{voice}");
 
         let keeping = CachePolicy::default()
             .messages(Lru(10))
             .members(MemberPolicy::own().or(MemberPolicy::owner()))
             .voice_states(true);
-        assert!(old_value_warnings(&events, Some(&keeping)).is_empty());
-        assert!(old_value_warnings(&events, None).is_empty(), "cache off");
-        let quiet = old_value_warnings(&Handlers::default(), Some(&CachePolicy::default()));
-        assert!(quiet.is_empty(), "no handlers, nothing to warn about");
+        assert!(old_value_notes(&events, Some(&keeping)).is_empty());
+        assert!(old_value_notes(&events, None).is_empty(), "cache off");
+        let quiet = old_value_notes(&Handlers::default(), Some(&CachePolicy::default()));
+        assert!(quiet.is_empty(), "no handlers, nothing to say");
     }
 
     fn builder() -> ClientBuilder {

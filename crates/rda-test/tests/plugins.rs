@@ -244,6 +244,49 @@ fn plugin_intents_are_combined_and_survive_intents() {
     );
 }
 
+#[test]
+fn intents_can_be_left_out_whoever_asks() {
+    let client = builder()
+        .on(async |_: rda::event::MessageDelete| Ok(()))
+        .plugin_fn(|app: &mut App<'_>| {
+            app.intents(Intents::DIRECT_MESSAGES);
+            Ok(())
+        })
+        .without_intents(Intents::DIRECT_MESSAGES)
+        .build()
+        .unwrap();
+    assert!(client.intents().contains(Intents::GUILD_MESSAGES));
+    assert!(!client.intents().contains(Intents::DIRECT_MESSAGES));
+}
+
+#[test]
+fn plugins_may_give_their_tasks_the_same_name() {
+    use rda::tasks::{TaskOptions, Tasks};
+
+    struct Quotes;
+    impl Plugin for Quotes {
+        fn name(&self) -> &'static str {
+            "a_name_that_is_much_too_long::to_stand::before_a_task::quotes"
+        }
+        fn build(self, app: &mut App<'_>) -> Result {
+            app.tasks(forget());
+            Ok(())
+        }
+    }
+    fn forget() -> Tasks {
+        let every = TaskOptions::every(Duration::from_secs(60));
+        Tasks::new().add("forget", every, async |_| Ok(()))
+    }
+    let client = builder().tasks(forget()).plugin(Quotes).build().unwrap();
+    let tasks = client.tasks();
+    assert!(tasks.get("forget").is_some());
+    assert!(
+        tasks
+            .get("to_stand::before_a_task::quotes:forget")
+            .is_some()
+    );
+}
+
 /// Runs `client` against a fake gateway and Discord, uses the slash
 /// commands `names` one after the other as user 7, and returns the body
 /// of each interaction's first callback.

@@ -86,9 +86,10 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         );
     }
     let ident = &item.ident;
-    let group_name = name
-        .as_ref()
-        .map_or_else(|| ident.to_string(), LitStr::value);
+    let (group_name, name_source) = match &name {
+        Some(name) => (name.value(), TokenStream::new()),
+        None => crate::naming::command_name(ident, &mut errors),
+    };
     check_slash_name(
         &group_name,
         name.as_ref().map_or_else(|| ident.span(), LitStr::span),
@@ -308,6 +309,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         #[allow(non_camel_case_types)]
         #[derive(Clone, Copy, Debug)]
         #vis struct #ident;
+
+        #name_source
 
         impl #ident {
             #settings_const

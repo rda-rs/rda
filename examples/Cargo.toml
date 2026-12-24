@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[package.metadata.rda]
+# What `rda new` writes for new bots; `tests/command_names.rs` checks it.
+command-names = "kebab-case"
+
 [dependencies]
 rda = { workspace = true, features = ["gateway", "cache", "compress-zlib", "tls-aws-lc", "telemetry", "lavalink", "i18n", "local-store"] }
 # Job payloads of the `cookbook_reminders` example.

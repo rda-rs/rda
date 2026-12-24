@@ -8,6 +8,33 @@ All crates in the workspace share one version and one changelog.
 
 ## [Unreleased]
 
+### Added
+
+- `ClientBuilder::on_stopped` and `App::on_stopped` run when the last
+  handler has ended, to save what the bot collected in memory.
+- `ClientBuilder::without_intents` leaves out intents that handlers or
+  plugins ask for, such as those for direct messages.
+- `command-names = "kebab-case"` in `[package.metadata.rda]` of a bot's
+  `Cargo.toml` names commands and groups of two words with a hyphen. New
+  bots made with `rda new` have it.
+- `ExecutorStats::left_at_shutdown` counts the events that still waited when
+  the bot stopped; the log says it too.
+
+### Changed
+
+- A plugin's task may have the name of a task that is there already: it then
+  gets the plugin's name in front instead of a panic.
+- `old` values that the cache never keeps are now named in one line at
+  `info` for each reason, not in a warning for each event.
+- `ctx.spawn(..)` and the other functions that return a `TaskHandle` no
+  longer ask you to use the handle.
+
+### Fixed
+
+- A panic while events were waiting, for example a failed assertion in a
+  test, ended in a stack overflow that hid its message.
+- Commands named with a raw identifier (`r#move`) no longer fail to compile.
+
 ## [0.1.1] - 2026-12-23
 
 The highlights:

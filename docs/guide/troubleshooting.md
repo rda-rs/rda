@@ -111,6 +111,18 @@ client.on(move |message: MessageCreate| {
 });
 ```
 
+### A variable is called like a handler
+
+> error[E0308]: mismatched types: expected `Option<Id>`, found `channel`
+>
+> `channel` is interpreted as a unit struct, not a new binding
+
+`#[command]`, `#[component]` and `#[modal]` make a unit struct of the
+function's name. In the same module, `let channel = ..` or a parameter
+`channel` then compares with that struct instead of making a variable, and
+the error stands there, not at the handler. Give the handler another name; a
+verb such as `choose_channel` rarely clashes.
+
 ### "future cannot be sent between threads safely"
 
 A value that is not `Send` (an `Rc`, a `RefCell` borrow, a

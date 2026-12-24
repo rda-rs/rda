@@ -6,6 +6,10 @@ description = "A plugin for RDA Discord bots"
 # Remove this line (and add a license) to publish the plugin on crates.io.
 publish = false
 
+[package.metadata.rda]
+# A command `level_roles` is `/level-roles` for members.
+command-names = "kebab-case"
+
 [dependencies]
 {{dependencies}}
 [dev-dependencies]

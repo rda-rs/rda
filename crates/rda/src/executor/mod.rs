@@ -158,6 +158,10 @@ pub struct ExecutorStats {
     /// count means a handler should move its slow work into a task of its
     /// own.
     pub slow_handlers: u64,
+    /// Events that were still waiting when the executor stopped, so no
+    /// handler ran for them. They are not marked as handled: a session
+    /// that is resumed gets them again.
+    pub left_at_shutdown: u64,
 }
 
 /// A queued event, with its admission through its guild's barrier gate.
@@ -188,7 +192,12 @@ impl Drop for Job {
             .as_ref()
             .is_none_or(|inner| inner.tracker.cancellation().is_cancelled());
         match self.envelope.take() {
-            Some(envelope) if shutting_down => envelope.leave_unfinished(),
+            Some(envelope) if shutting_down => {
+                if let Some(inner) = &inner {
+                    inner.left_at_shutdown.fetch_add(1, Ordering::Relaxed);
+                }
+                envelope.leave_unfinished();
+            }
             // Complete the event (sequence number, budget) before what it
             // releases runs.
             envelope => drop(envelope),
@@ -205,7 +214,16 @@ impl Drop for Inner {
         // The executor is gone, so this is a shutdown: events still held
         // back by a barrier never ran.
         for envelope in self.gates.take_all() {
+            *self.left_at_shutdown.get_mut() += 1;
             envelope.leave_unfinished();
+        }
+        let left = *self.left_at_shutdown.get_mut();
+        if left > 0 {
+            tracing::info!(
+                events = left,
+                "events that still waited for their turn were left out by the shutdown; \
+                 no handler ran for them"
+            );
         }
     }
 }
@@ -228,6 +246,7 @@ struct Inner {
     panics: AtomicU64,
     timeouts: AtomicU64,
     slow_handlers: AtomicU64,
+    left_at_shutdown: AtomicU64,
     metrics: Option<Arc<dyn MetricsSink>>,
 }
 
@@ -268,6 +287,7 @@ impl Executor {
                 panics: AtomicU64::new(0),
                 timeouts: AtomicU64::new(0),
                 slow_handlers: AtomicU64::new(0),
+                left_at_shutdown: AtomicU64::new(0),
                 metrics: config.metrics,
             }),
         }
@@ -285,6 +305,7 @@ impl Executor {
             panics: inner.panics.load(Ordering::Relaxed),
             timeouts: inner.timeouts.load(Ordering::Relaxed),
             slow_handlers: inner.slow_handlers.load(Ordering::Relaxed),
+            left_at_shutdown: inner.left_at_shutdown.load(Ordering::Relaxed),
         }
     }
 }
@@ -459,28 +480,41 @@ fn start_drain(inner: &Arc<Inner>, key: Key) {
         inner: Arc::clone(inner),
         key,
         finished: false,
+        polling: false,
     };
     drop(inner.tracker.spawn(drain(guard)));
 }
 
-/// The drain task of one key: runs its events until the lane retires.
+/// The drain task of one key. Notes in `guard` whether it is being polled,
+/// so that the guard can tell its own panic from one elsewhere.
 async fn drain(mut guard: DrainGuard) {
-    let inner = Arc::clone(&guard.inner);
+    let mut events = std::pin::pin!(run_lane(Arc::clone(&guard.inner), guard.key));
+    guard.finished = std::future::poll_fn(|cx| {
+        guard.polling = true;
+        let polled = events.as_mut().poll(cx);
+        guard.polling = false;
+        polled
+    })
+    .await;
+}
+
+/// Runs the events of one key until its lane retires (`true`) or the
+/// executor stops.
+async fn run_lane(inner: Arc<Inner>, key: Key) -> bool {
     let cancel = inner.tracker.cancellation().clone();
     loop {
         for _ in 0..EVENTS_PER_TURN {
-            let Some(job) = inner.lanes.pop_or_retire(&guard.key) else {
-                guard.finished = true;
-                return;
+            let Some(job) = inner.lanes.pop_or_retire(&key) else {
+                return true;
             };
             // The permit is taken right before running, never while queued.
             let permit = tokio::select! {
                 biased;
-                () = cancel.cancelled() => return,
+                () = cancel.cancelled() => return false,
                 permit = Arc::clone(&inner.permits).acquire_owned() => permit,
             };
             let Ok(_permit) = permit else {
-                return;
+                return false;
             };
             run(&inner, job).await;
         }
@@ -550,11 +584,16 @@ async fn run(inner: &Inner, mut job: Job) {
 /// Keeps a key from being left with a lane but no drain task. If the drain
 /// task panics outside a handler, the guard starts a new one. If the task is
 /// dropped instead (shutdown, or the runtime going away), it empties the lane:
-/// restarting there could spawn into a runtime that drops every new task.
+/// restarting there could spawn into a runtime that drops every new task,
+/// whose guard would start the next one, without end. The thread may be
+/// panicking then too, when it is a panic elsewhere that ends the runtime,
+/// so only a panic while the task itself is polled counts.
 struct DrainGuard {
     inner: Arc<Inner>,
     key: Key,
     finished: bool,
+    /// Whether the task is being polled.
+    polling: bool,
 }
 
 impl Drop for DrainGuard {
@@ -562,7 +601,8 @@ impl Drop for DrainGuard {
         if self.finished {
             return;
         }
-        if std::thread::panicking() && !self.inner.tracker.cancellation().is_cancelled() {
+        let own_panic = self.polling && std::thread::panicking();
+        if own_panic && !self.inner.tracker.cancellation().is_cancelled() {
             start_drain(&self.inner, self.key);
         } else {
             while self.inner.lanes.pop_or_retire(&self.key).is_some() {}

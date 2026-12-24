@@ -278,6 +278,7 @@ async fn the_ladder_can_abandon_the_heaviest_key_and_shutdown_drops_the_rest() {
         (0, 0),
         "shutdown empties the lanes"
     );
+    assert_eq!(stats.left_at_shutdown, 3, "and says how many were left");
     assert_eq!(
         ran.load(Ordering::SeqCst),
         1,
@@ -430,4 +431,67 @@ async fn cache_events_run_on_their_channels_lane() {
     gate.notify_one();
     settle().await;
     assert_eq!(*log.lock().unwrap(), [3, 1, 2]);
+}
+
+#[test]
+fn a_panic_that_ends_the_runtime_is_not_taken_for_one_of_a_lane() {
+    // A second thread, so that a stack overflow would be of a small stack.
+    let ended = std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let handler = |_: Envelope| std::future::pending::<()>();
+                let (executor, _tracker) = executor(handler, ExecutorConfig::default());
+                for seq in 1..=3 {
+                    executor.try_dispatch(pins(10, seq)).unwrap();
+                }
+                settle().await;
+                panic!("something else");
+            });
+        })
+        .unwrap()
+        .join();
+    let panic = ended.expect_err("the panic comes through");
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"something else"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lane_goes_on_after_a_panic_of_its_own_task() {
+    #[derive(Debug)]
+    struct Broken;
+    impl rda_base::metrics::MetricsSink for Broken {
+        fn add(&self, _: &'static str, _: &[&str], _: u64) {
+            panic!("the sink is broken");
+        }
+        fn set(&self, _: &'static str, _: &[&str], _: f64) {}
+        fn observe(&self, _: &'static str, _: &[&str], _: f64) {}
+    }
+    let ran = Arc::new(AtomicU64::new(0));
+    let count = Arc::clone(&ran);
+    let handler = move |envelope: Envelope| {
+        let count = Arc::clone(&count);
+        async move {
+            count.fetch_add(1, Ordering::SeqCst);
+            if envelope.seq == Some(1) {
+                // Slow enough to be reported to the sink, which panics.
+                RealClock::new().sleep(SLOW_HANDLER * 2).await;
+            }
+        }
+    };
+    let config = ExecutorConfig {
+        metrics: Some(Arc::new(Broken)),
+        ..ExecutorConfig::default()
+    };
+    let (executor, _tracker) = executor(handler, config);
+    for seq in 1..=2 {
+        executor.try_dispatch(pins(10, seq)).unwrap();
+    }
+    RealClock::new().sleep(SLOW_HANDLER * 3).await;
+    settle().await;
+    assert_eq!(ran.load(Ordering::SeqCst), 2);
+    assert_eq!(executor.stats().active_keys, 0);
 }

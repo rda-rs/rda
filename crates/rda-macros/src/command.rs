@@ -515,10 +515,12 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     }
 
     let doc = doc_description(&function.attrs);
-    let name = args
-        .name
-        .as_ref()
-        .map_or_else(|| ident.to_string(), LitStr::value);
+    let (name, name_source) = match (&args.name, &args.kind) {
+        (Some(name), _) => (name.value(), TokenStream::new()),
+        // A menu has its own name for members.
+        (None, Kind::Slash | Kind::EntryPoint) => crate::naming::command_name(&ident, errors),
+        (None, _) => (ident.to_string(), TokenStream::new()),
+    };
     let name_span = args
         .name
         .as_ref()
@@ -797,6 +799,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         #[allow(non_camel_case_types)]
         #[derive(Clone, Copy, Debug)]
         #vis struct #ident;
+
+        #name_source
 
         impl #ident {
             #settings_const

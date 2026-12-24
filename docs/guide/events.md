@@ -146,6 +146,23 @@ handled like any other:
 
 Plugins listen to them with `app.on(..)`, the same way.
 
+What handlers collected in memory is best saved when the last of them has
+ended. `on_stopped` runs then; it has the shared state, but nothing can be
+sent to Discord any more:
+
+```rust
+# struct Db;
+# impl Db { async fn flush(&self) -> Result { Ok(()) } }
+# Client::from_env()?
+.on_stopped(async |stopped: rda::client::Stopped| {
+    stopped.state::<Db>()?.flush().await
+})
+```
+
+Events that still wait for their turn when the shutdown begins are left
+out, and the log says how many. With
+[saved sessions](put-online.md) the next start gets them again.
+
 ## Order and parallelism
 
 Handlers run in parallel across channels, servers and members, but the

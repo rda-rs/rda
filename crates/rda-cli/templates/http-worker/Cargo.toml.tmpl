@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[package.metadata.rda]
+# A command `level_roles` is `/level-roles` for members.
+command-names = "kebab-case"
+
 # A Cloudflare Worker is a WebAssembly module. `src/bin/commands.rs`, which
 # runs on your computer, uses it as a library too.
 [lib]

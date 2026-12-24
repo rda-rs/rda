@@ -334,14 +334,20 @@ impl App<'_> {
 
     /// Registers recurring tasks: one [`task`](crate::task) function, a
     /// tuple of them or a [`Tasks`](crate::tasks::Tasks) registry. Works
-    /// like [`ClientBuilder::tasks`]; task names must be unique across the
-    /// whole bot, plugins included.
+    /// like [`ClientBuilder::tasks`], except when the bot or a plugin added
+    /// before has a task of the same name already: then this one gets the
+    /// plugin's [name](Plugin::name) in front, `music:forget_old` for the
+    /// task `forget_old` of the plugin `music`. Metrics,
+    /// [`Tasks::get`](crate::tasks::Tasks::get) and the saved progress of
+    /// persistent tasks use that name.
     ///
     /// # Panics
     ///
-    /// As for [`ClientBuilder::tasks`].
+    /// As for [`ClientBuilder::tasks`], when two tasks of this plugin have
+    /// the same name.
     pub fn tasks(&mut self, tasks: impl crate::tasks::IntoTasks) -> &mut Self {
-        self.builder.add_tasks(tasks);
+        let plugin = self.name();
+        self.builder.add_tasks(tasks, Some(plugin));
         self
     }
 
@@ -373,6 +379,17 @@ impl App<'_> {
     /// the event needs are added to the client's.
     pub fn on<E: Event, M>(&mut self, handler: impl EventFn<E, M>) -> &mut Self {
         self.builder.add_handler(handler);
+        self
+    }
+
+    /// Runs `handler` when the bot has stopped, like
+    /// [`ClientBuilder::on_stopped`].
+    pub fn on_stopped<F, Fut>(&mut self, handler: F) -> &mut Self
+    where
+        F: Fn(crate::client::Stopped) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.builder.add_on_stopped(handler);
         self
     }
 

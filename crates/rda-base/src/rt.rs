@@ -130,7 +130,6 @@ pub trait TaskControl: MaybeSend + MaybeSync + 'static {
 ///
 /// Dropping the handle detaches the task: it keeps running. Call
 /// [`abort`](Self::abort) to cancel it.
-#[must_use = "dropping a TaskHandle detaches the task; call `abort` to cancel it"]
 pub struct TaskHandle(Box<dyn TaskControl>);
 
 impl TaskHandle {

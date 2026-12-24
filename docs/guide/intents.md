@@ -13,8 +13,12 @@ Presence updates are often most of a bot's traffic. If they are more
 than 70% of the events the bot receives, the client logs a warning once;
 drop `GUILD_PRESENCES` if the bot does not read presences.
 
-Two cases need you:
+Three cases need you:
 
+- **Leaving an intent out:** message, reaction and typing events come from
+  servers and from direct messages, so a handler for them asks for both. A bot
+  that ignores direct messages can leave them out, and Discord never sends
+  them: `.without_intents(Intents::DIRECT_MESSAGES)`.
 - **Privileged intents** (Server Members, Presence, Message Content) must
   also be switched on for the bot in the Developer Portal, under **Bot ›
   Privileged Gateway Intents**. If one is missing there, the bot stops at

@@ -22,7 +22,7 @@ async fn ping(ctx: Ctx) -> Result {
 
 - The function name is the command name (`/ping`); change it with
   `#[command(name = "...")]`. Names are 1-32 lowercase letters, digits,
-  `-` or `_`.
+  `-` or `_`. For hyphens in all names, see [below](#names-of-two-words).
 - The first paragraph of the doc comment is the description, or set it
   with `desc = "..."`.
 - The first parameter is the context, `Ctx`. It knows who used the
@@ -49,7 +49,22 @@ Client::from_env()?
 
 The function also becomes a unit struct of the same name, so no variable
 or parameter in that module may be called like a command (`ping`, `roll`,
-...). The compiler reports such a clash as a type mismatch.
+...). The compiler reports such a clash as a
+[type mismatch](troubleshooting.md#a-variable-is-called-like-a-handler).
+
+## Names of two words
+
+A Rust function cannot have a hyphen in its name, so `level_roles` becomes
+`/level_roles`. If you prefer `/level-roles`, tell RDA in `Cargo.toml`:
+
+```toml
+[package.metadata.rda]
+command-names = "kebab-case"
+```
+
+This changes every command and group of the crate that has no `name` of its
+own. Names of options stay as they are. Bots made with `rda new` have this
+setting already.
 
 ## Shared state
 

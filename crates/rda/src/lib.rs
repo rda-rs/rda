@@ -563,6 +563,16 @@ pub use rda_base::metrics;
 /// mentioning the struct). Name parameters differently from commands and
 /// groups.
 ///
+/// Without `name`, the command is called like the function: `level_roles`
+/// is `/level_roles`. For hyphens (`/level-roles`), as Discord's own
+/// commands have them, put this into the `Cargo.toml` of the crate; it is
+/// for all its commands and groups that do not set a name:
+///
+/// ```toml
+/// [package.metadata.rda]
+/// command-names = "kebab-case"
+/// ```
+///
 /// Option keys (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
 /// `max`, `min_length`, `max_length`, `channel_types = [text, voice]` (the
 /// channel types a channel option offers: `text`, `dm`, `voice`,

@@ -54,6 +54,10 @@ async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result {
 - The macro generates `vote::id(number, yes)`, which builds the matching
   custom ID with the right types, so building and parsing cannot drift
   apart.
+- No variable or parameter in the module may be called like the handler:
+  `let vote = ..` is now a
+  [type mismatch](troubleshooting.md#a-variable-is-called-like-a-handler).
+  Handlers with verbs as names (`choose_channel`, not `channel`) avoid it.
 - Discord allows custom IDs of up to 100 characters. RDA computes the
   longest ID a template can produce and refuses to compile one that could
   be too long. A `String` placeholder has no bound; it must be the last

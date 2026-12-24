@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use rda::client::Client;
+use rda::client::{Client, Stopped};
 use rda::event::{Reload, Shutdown};
 use rda::interaction::ctx::State;
 use rda_base::time::{Clock, Wall};
@@ -47,6 +47,8 @@ async fn reaches(counter: &AtomicUsize, value: usize) {
 struct Counters {
     reloads: Arc<AtomicUsize>,
     shutdowns: Arc<AtomicUsize>,
+    /// What `on_stopped` saw of `shutdowns`.
+    saved: Arc<AtomicUsize>,
 }
 
 #[tokio::test]
@@ -54,13 +56,22 @@ async fn reload_and_shutdown_reach_their_handlers() {
     let counters = Counters::default();
     let reloads = Arc::clone(&counters.reloads);
     let shutdowns = Arc::clone(&counters.shutdowns);
+    let saved = Arc::clone(&counters.saved);
     let client = Client::builder(Token::new("test.token").unwrap())
         .state(counters)
+        .on_stopped(async |_: Stopped| panic!("the next one still runs"))
+        .on_stopped(async |stopped: Stopped| {
+            let counters = stopped.state::<Counters>()?;
+            let shutdowns = counters.shutdowns.load(Ordering::SeqCst);
+            counters.saved.store(shutdowns, Ordering::SeqCst);
+            Ok(())
+        })
         .on(async |_: Reload, State(counters): State<Counters>| {
             counters.reloads.fetch_add(1, Ordering::SeqCst);
             Ok(())
         })
         .on(async |_: Shutdown, State(counters): State<Counters>| {
+            RealClock::new().sleep(Duration::from_millis(100)).await;
             counters.shutdowns.fetch_add(1, Ordering::SeqCst);
             Ok(())
         })
@@ -123,5 +134,6 @@ async fn reload_and_shutdown_reach_their_handlers() {
     let result = timeout(LIMIT, running).await.unwrap().unwrap();
     assert!(result.is_ok(), "{:?}", result.err().map(|e| e.to_string()));
     assert_eq!(shutdowns.load(Ordering::SeqCst), 1, "shutdown waits for it");
+    assert_eq!(saved.load(Ordering::SeqCst), 1, "after the last handler");
     assert_eq!(reloads.load(Ordering::SeqCst), 2);
 }

@@ -19,6 +19,7 @@ mod i18n;
 mod job;
 mod main_fn;
 mod modal;
+mod naming;
 mod role_metadata;
 mod settings;
 mod skus;
