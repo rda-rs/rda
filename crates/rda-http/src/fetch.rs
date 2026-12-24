@@ -42,11 +42,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Mono};
 use rda_rt::tokio::RealClock;
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{CONTENT_TYPE, LOCATION};
+use reqwest::header::{
+    CONTENT_TYPE, ETAG, HeaderMap, HeaderName, HeaderValue, IF_MODIFIED_SINCE, IF_NONE_MATCH,
+    LAST_MODIFIED, LOCATION, RETRY_AFTER,
+};
 
 use crate::transport::{TransportError, TransportErrorKind};
 
@@ -271,11 +274,144 @@ impl Resolve for PublicOnly {
     }
 }
 
+/// Answers the requests of a [`Fetcher`] in place of the internet; see
+/// [`Fetcher::answered_by`].
+///
+/// Implemented for closures from [`WebRequest`] to [`WebResponse`].
+pub trait FetchAnswers: Send + Sync + 'static {
+    /// Answers `request`.
+    fn answer(&self, request: &WebRequest) -> WebResponse;
+}
+
+impl<F> FetchAnswers for F
+where
+    F: Fn(&WebRequest) -> WebResponse + Send + Sync + 'static,
+{
+    fn answer(&self, request: &WebRequest) -> WebResponse {
+        self(request)
+    }
+}
+
+/// A request of a [`Fetcher`] made with [`Fetcher::answered_by`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WebRequest {
+    /// The link, as the server would see it.
+    pub url: String,
+    /// The headers set on the request, with lower-case names.
+    pub headers: Vec<(String, String)>,
+}
+
+impl WebRequest {
+    /// The header `name`, in any case.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let mut headers = self.headers.iter();
+        let (_, value) = headers.find(|(known, _)| known.eq_ignore_ascii_case(name))?;
+        Some(value)
+    }
+}
+
+/// The answer to a [`WebRequest`].
+///
+/// # Examples
+///
+/// ```
+/// use rda_http::fetch::WebResponse;
+///
+/// let answer = WebResponse::new(200, "{\"text\": \"Hello\"}").header("ETag", "\"v1\"");
+/// # let _ = answer;
+/// ```
+#[derive(Clone, Debug)]
+#[must_use]
+pub struct WebResponse {
+    status: u16,
+    headers: HeaderMap,
+    body: Bytes,
+}
+
+impl WebResponse {
+    /// An answer with `status` and `body`.
+    pub fn new(status: u16, body: impl Into<Bytes>) -> Self {
+        Self {
+            status,
+            headers: HeaderMap::new(),
+            body: body.into(),
+        }
+    }
+
+    /// Adds a header.
+    ///
+    /// # Panics
+    ///
+    /// When `name` or `value` cannot be a header: a mistake in the test.
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        let name = HeaderName::try_from(name).expect("a valid header name");
+        let value = HeaderValue::try_from(value).expect("a valid header value");
+        self.headers.append(name, value);
+        self
+    }
+}
+
+/// Where a [`Fetcher`] sends its requests.
+#[derive(Clone)]
+enum Web {
+    Internet(reqwest::Client),
+    Answers(Arc<dyn FetchAnswers>),
+}
+
+/// An answer whose body was not read yet.
+enum Opened {
+    Internet(reqwest::Response),
+    /// The link, and the answer with what is left of its body.
+    Made(Url, WebResponse),
+}
+
+impl Opened {
+    fn status(&self) -> u16 {
+        match self {
+            Self::Internet(response) => response.status().as_u16(),
+            Self::Made(_, response) => response.status,
+        }
+    }
+
+    fn headers(&self) -> &HeaderMap {
+        match self {
+            Self::Internet(response) => response.headers(),
+            Self::Made(_, response) => &response.headers,
+        }
+    }
+
+    fn url(&self) -> &Url {
+        match self {
+            Self::Internet(response) => response.url(),
+            Self::Made(url, _) => url,
+        }
+    }
+
+    fn content_length(&self) -> Option<u64> {
+        match self {
+            Self::Internet(response) => response.content_length(),
+            Self::Made(_, response) => u64::try_from(response.body.len()).ok(),
+        }
+    }
+
+    async fn chunk(&mut self) -> Result<Option<Bytes>, FetchError> {
+        match self {
+            Self::Internet(response) => response.chunk().await.map_err(failed),
+            Self::Made(_, response) => {
+                let body = std::mem::take(&mut response.body);
+                Ok((!body.is_empty()).then_some(body))
+            }
+        }
+    }
+}
+
 /// Downloads files from links users give, within a [`FetchPolicy`]. Make
 /// one and reuse it; cheap to clone. See the [module](self).
 #[derive(Clone)]
 pub struct Fetcher {
-    client: reqwest::Client,
+    web: Web,
     policy: Arc<FetchPolicy>,
     clock: RealClock,
 }
@@ -313,10 +449,24 @@ impl Fetcher {
             client = client.dns_resolver(PublicOnly).https_only(true);
         }
         Ok(Self {
-            client: client.build().map_err(failed)?,
+            web: Web::Internet(client.build().map_err(failed)?),
             policy: Arc::new(policy),
             clock: RealClock::new(),
         })
+    }
+
+    /// A fetcher with `policy` whose requests `answers` answers, without any
+    /// connection: for tests. The policy decides as always which links are
+    /// opened and how large an answer may be, except that no host name is
+    /// looked up.
+    ///
+    /// `rda_test::web::MockWeb` is built on this, and is easier to use.
+    pub fn answered_by(policy: FetchPolicy, answers: impl FetchAnswers) -> Self {
+        Self {
+            web: Web::Answers(Arc::new(answers)),
+            policy: Arc::new(policy),
+            clock: RealClock::new(),
+        }
     }
 
     /// Downloads the file at `url`.
@@ -328,13 +478,47 @@ impl Fetcher {
     /// or takes too long. Its text can be shown to the user who gave the
     /// link.
     pub async fn get(&self, url: &str) -> Result<Bytes, FetchError> {
-        let deadline = self.clock.mono() + self.policy.timeout;
-        let response = self
-            .follow(url, |request| {
-                request.timeout(deadline.saturating_duration_since(self.clock.mono()))
-            })
-            .await?;
-        self.body(response).await
+        let done = self.request(url).send().await?;
+        match done.status {
+            200 => Ok(done.body),
+            status => Err(FetchError::Status(status)),
+        }
+    }
+
+    /// A request for `url` that can ask whether the file has changed, and
+    /// whose answer has the status and the headers; sent with
+    /// [`FetchRequest::send`].
+    ///
+    /// # Examples
+    ///
+    /// A feed that is read every ten minutes, but only loaded when there is
+    /// something new:
+    ///
+    /// ```no_run
+    /// # async fn example(link: &str, mut tag: Option<String>)
+    /// # -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::fetch::{FetchPolicy, Fetcher};
+    ///
+    /// let fetcher = Fetcher::new(FetchPolicy::any_public_host())?;
+    /// let answer = fetcher.request(link).if_none_match(tag.as_deref()).send().await?;
+    /// match answer.status() {
+    ///     200 => {
+    ///         tag = answer.etag().map(str::to_owned);
+    ///         println!("{} new bytes", answer.body().len());
+    ///     }
+    ///     304 => println!("nothing new"),
+    ///     status => println!("{status}, ask again in {:?}", answer.retry_after()),
+    /// }
+    /// # let _ = tag;
+    /// # Ok(()) }
+    /// ```
+    pub fn request(&self, url: impl Into<String>) -> FetchRequest<'_> {
+        FetchRequest {
+            fetcher: self,
+            url: url.into(),
+            headers: HeaderMap::new(),
+            problem: None,
+        }
     }
 
     /// Opens the link `url` to read it piece by piece, for something that
@@ -364,7 +548,11 @@ impl Fetcher {
     /// # Ok(()) }
     /// ```
     pub async fn open(&self, url: &str) -> Result<FetchStream, FetchError> {
-        let opened = self.in_time(self.follow(url, |request| request)).await??;
+        let headers = HeaderMap::new();
+        let opened = self.in_time(self.follow(url, &headers, None)).await??;
+        if opened.status() != 200 {
+            return Err(FetchError::Status(opened.status()));
+        }
         Ok(FetchStream {
             response: opened,
             fetcher: self.clone(),
@@ -381,45 +569,76 @@ impl Fetcher {
         }
     }
 
-    /// Requests `url` and what it redirects to, until there is an answer
-    /// with a body.
+    /// Requests `url` and what it redirects to, until there is an answer that
+    /// does not redirect; until `deadline`, when there is one.
     async fn follow(
         &self,
         url: &str,
-        prepare: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
-    ) -> Result<reqwest::Response, FetchError> {
+        headers: &HeaderMap,
+        deadline: Option<Mono>,
+    ) -> Result<Opened, FetchError> {
         let mut url = Url::parse(url).map_err(|_| FetchError::InvalidUrl("it is not a link"))?;
+        let mut headers = headers.clone();
         for _ in 0..=MAX_REDIRECTS {
             self.policy.check(&url)?;
-            let request = prepare(self.client.get(url.clone()));
-            let response = request.send().await.map_err(failed)?;
-            let status = response.status();
-            if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
-                url = response
-                    .headers()
-                    .get(LOCATION)
-                    .and_then(|location| location.to_str().ok())
-                    .and_then(|location| url.join(location).ok())
-                    .ok_or(FetchError::InvalidUrl("it redirects to nowhere"))?;
-                continue;
+            let opened = self.send(&url, &headers, deadline).await?;
+            if !matches!(opened.status(), 301 | 302 | 303 | 307 | 308) {
+                return Ok(opened);
             }
-            if status != 200 {
-                return Err(FetchError::Status(status.as_u16()));
+            let next = opened
+                .headers()
+                .get(LOCATION)
+                .and_then(|location| location.to_str().ok())
+                .and_then(|location| url.join(location).ok())
+                .ok_or(FetchError::InvalidUrl("it redirects to nowhere"))?;
+            // A key is meant for the server it was given for.
+            if next.host_str() != url.host_str() {
+                headers.clear();
             }
-            return Ok(response);
+            url = next;
         }
         Err(FetchError::TooManyRedirects)
     }
 
-    async fn body(&self, mut response: reqwest::Response) -> Result<Bytes, FetchError> {
+    async fn send(
+        &self,
+        url: &Url,
+        headers: &HeaderMap,
+        deadline: Option<Mono>,
+    ) -> Result<Opened, FetchError> {
+        match &self.web {
+            Web::Internet(client) => {
+                let mut request = client.get(url.clone()).headers(headers.clone());
+                if let Some(deadline) = deadline {
+                    let left = deadline.saturating_duration_since(self.clock.mono());
+                    request = request.timeout(left);
+                }
+                Ok(Opened::Internet(request.send().await.map_err(failed)?))
+            }
+            Web::Answers(answers) => {
+                let text =
+                    |value: &HeaderValue| String::from_utf8_lossy(value.as_bytes()).into_owned();
+                let request = WebRequest {
+                    url: url.as_str().to_owned(),
+                    headers: headers
+                        .iter()
+                        .map(|(name, value)| (name.as_str().to_owned(), text(value)))
+                        .collect(),
+                };
+                Ok(Opened::Made(url.clone(), answers.answer(&request)))
+            }
+        }
+    }
+
+    async fn body(&self, opened: &mut Opened) -> Result<Bytes, FetchError> {
         let limit = self.policy.max_bytes;
         let too_large = || FetchError::TooLarge { limit };
-        let announced = response.content_length().unwrap_or(0);
+        let announced = opened.content_length().unwrap_or(0);
         if usize::try_from(announced).map_or(true, |length| length > limit) {
             return Err(too_large());
         }
         let mut body = BytesMut::new();
-        while let Some(chunk) = response.chunk().await.map_err(failed)? {
+        while let Some(chunk) = opened.chunk().await? {
             if body.len() + chunk.len() > limit {
                 return Err(too_large());
             }
@@ -429,9 +648,157 @@ impl Fetcher {
     }
 }
 
+/// A download with headers, from [`Fetcher::request`].
+#[derive(Debug)]
+#[must_use = "it is sent with `send`"]
+pub struct FetchRequest<'a> {
+    fetcher: &'a Fetcher,
+    url: String,
+    headers: HeaderMap,
+    /// A header that cannot be sent.
+    problem: Option<&'static str>,
+}
+
+impl FetchRequest<'_> {
+    /// Sets the header `name`, such as `Accept` or a key the service gave
+    /// you. The headers are left out when the link redirects to another
+    /// host.
+    ///
+    /// Do not set headers from what a user typed.
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        match (HeaderName::try_from(name), HeaderValue::try_from(value)) {
+            (Ok(name), Ok(mut value)) => {
+                // Kept out of the debug output: it may be a key.
+                value.set_sensitive(true);
+                self.headers.insert(name, value);
+            }
+            _ => self.problem = Some("a header of the request is not valid"),
+        }
+        self
+    }
+
+    /// Asks for the file only if it is another version than the one with this
+    /// [`etag`](FetchResponse::etag); else the answer is 304 without a body.
+    /// `None`, for the first download, asks for the file as always.
+    pub fn if_none_match(self, tag: Option<&str>) -> Self {
+        match tag {
+            Some(tag) => self.header(IF_NONE_MATCH.as_str(), tag),
+            None => self,
+        }
+    }
+
+    /// Asks for the file only if it changed after `date`, the
+    /// [`last_modified`](FetchResponse::last_modified) of the download
+    /// before, for servers that send no `ETag`.
+    pub fn if_modified_since(self, date: Option<&str>) -> Self {
+        match date {
+            Some(date) => self.header(IF_MODIFIED_SINCE.as_str(), date),
+            None => self,
+        }
+    }
+
+    /// Sends the request, and reads the answer whatever its status is.
+    ///
+    /// # Errors
+    ///
+    /// As [`Fetcher::get`], except that a status other than 200 is an answer
+    /// too, and [`FetchError::InvalidUrl`] for a header that cannot be sent.
+    pub async fn send(self) -> Result<FetchResponse, FetchError> {
+        let Self {
+            fetcher,
+            url,
+            headers,
+            problem,
+        } = self;
+        if let Some(problem) = problem {
+            return Err(FetchError::InvalidUrl(problem));
+        }
+        let deadline = fetcher.clock.mono() + fetcher.policy.timeout;
+        let mut opened = fetcher.follow(&url, &headers, Some(deadline)).await?;
+        let body = fetcher.body(&mut opened).await?;
+        Ok(FetchResponse {
+            status: opened.status(),
+            url: opened.url().as_str().to_owned(),
+            headers: opened.headers().clone(),
+            body,
+        })
+    }
+}
+
+/// The answer to a [`FetchRequest`].
+#[derive(Clone, Debug)]
+pub struct FetchResponse {
+    status: u16,
+    url: String,
+    headers: HeaderMap,
+    body: Bytes,
+}
+
+impl FetchResponse {
+    /// The HTTP status: 200 with the file, 304 when it has not changed, or
+    /// what went wrong.
+    #[must_use]
+    pub fn status(&self) -> u16 {
+        self.status
+    }
+
+    /// Whether the file has not changed since the version asked about.
+    #[must_use]
+    pub fn is_not_modified(&self) -> bool {
+        self.status == 304
+    }
+
+    /// The link the answer comes from: the last one it redirected to.
+    #[must_use]
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// The header `name`, in any case; `None` when it is missing or no text.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name)?.to_str().ok()
+    }
+
+    /// The version of the file, for
+    /// [`if_none_match`](FetchRequest::if_none_match) next time.
+    #[must_use]
+    pub fn etag(&self) -> Option<&str> {
+        self.header(ETAG.as_str())
+    }
+
+    /// When the file changed last, for
+    /// [`if_modified_since`](FetchRequest::if_modified_since) next time.
+    #[must_use]
+    pub fn last_modified(&self) -> Option<&str> {
+        self.header(LAST_MODIFIED.as_str())
+    }
+
+    /// How long a busy server asks to wait before the next request
+    /// (`Retry-After` in seconds). A server may also name a date there: read
+    /// it with [`header`](Self::header).
+    #[must_use]
+    pub fn retry_after(&self) -> Option<Duration> {
+        let seconds = self.header(RETRY_AFTER.as_str())?.trim().parse().ok()?;
+        Some(Duration::from_secs(seconds))
+    }
+
+    /// The file, or the text a server sends with an error.
+    #[must_use]
+    pub fn body(&self) -> &Bytes {
+        &self.body
+    }
+
+    /// The file, taken out.
+    #[must_use]
+    pub fn into_body(self) -> Bytes {
+        self.body
+    }
+}
+
 /// An open link, from [`Fetcher::open`]. Dropping it closes the connection.
 pub struct FetchStream {
-    response: reqwest::Response,
+    response: Opened,
     fetcher: Fetcher,
 }
 
@@ -470,7 +837,7 @@ impl FetchStream {
     /// for as long as the policy's timeout.
     pub async fn next(&mut self) -> Result<Option<Bytes>, FetchError> {
         let Self { response, fetcher } = self;
-        fetcher.in_time(response.chunk()).await?.map_err(failed)
+        fetcher.in_time(response.chunk()).await?
     }
 }
 

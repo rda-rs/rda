@@ -11,6 +11,7 @@
 //! - [`commands`]: a test that keeps the command lock file current.
 //! - `gateway::FakeGateway` (`gateway` feature): a local fake of the
 //!   Discord gateway.
+//! - [`web::MockWeb`]: answers a `Fetcher` in place of the internet.
 //! - [`sim::Sim`]: a deterministic simulation harness that injects seeded
 //!   faults and records a replayable trace.
 //! - `replay::Replay` (`replay` feature): replays a recording of a
@@ -38,3 +39,4 @@ pub mod mock;
 pub mod replay;
 pub mod sent;
 pub mod sim;
+pub mod web;

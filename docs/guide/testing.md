@@ -56,6 +56,24 @@ async fn the_poll_offers_two_buttons() -> rda::Result {
 }
 ```
 
+## Websites
+
+A [`Fetcher`](web-requests.md) opens no servers on your computer. `MockWeb`
+gives you one that the test answers:
+
+```rust
+use rda::http::fetch::{FetchPolicy, WebResponse};
+use rda_test::web::MockWeb;
+
+let web = MockWeb::new();
+web.respond_always("https://facts.example.com/random.json", WebResponse::new(200, "{}"));
+let fetcher = web.fetcher(FetchPolicy::hosts(["facts.example.com"]));
+// Give `fetcher` to the bot: `TestBot::new(|router| router.state(fetcher)..)`.
+# let _ = fetcher;
+```
+
+`web.requests()` lists what the bot asked for.
+
 ## Deterministic simulation
 
 `rda_test::sim::Sim` runs a scenario against a misbehaving Discord and

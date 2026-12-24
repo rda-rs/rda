@@ -52,9 +52,35 @@ async fn main() -> Result {
 - A request ends after 10 seconds and 10 MiB. Change that with
   `FetchPolicy::timeout` and `max_bytes`.
 
-`Fetcher` only reads. To send data, or a key in a header, use the
+`Fetcher` only reads. To send data, use the
 [`reqwest`](https://docs.rs/reqwest) crate the same way: one
 `reqwest::Client` in the state, a timeout, and a defer.
+
+## Keys, and files that rarely change
+
+`request` sets headers, and its answer has a status and headers too. A bot
+that looks at a news feed every ten minutes should ask "anything new?" instead
+of loading it all again:
+
+```rust
+# async fn news(web: rda::http::fetch::Fetcher, mut tag: Option<String>) -> Result {
+let answer = web
+    .request("https://news.example.com/feed.json")
+    .header("Authorization", "Bearer my-key") // only if the service wants one
+    .if_none_match(tag.as_deref())
+    .send()
+    .await?;
+match answer.status() {
+    200 => {
+        tag = answer.etag().map(str::to_owned); // keep it for next time
+        println!("{} bytes of news", answer.body().len());
+    }
+    304 => {} // nothing new
+    _ => println!("ask again in {:?}", answer.retry_after()),
+}
+# let _ = tag;
+# Ok(()) }
+```
 
 ## Links from users
 

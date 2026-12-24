@@ -255,3 +255,92 @@ async fn a_stream_that_falls_silent_is_given_up() {
     assert_eq!(error.to_string(), "the download took too long");
     drop(close);
 }
+
+/// A fetcher for `example.com` and `other.test` that a function answers.
+fn made(answers: impl FetchAnswers) -> Fetcher {
+    let policy = FetchPolicy::hosts(["example.com", "other.test"]).max_bytes(20);
+    Fetcher::answered_by(policy, answers)
+}
+
+#[tokio::test]
+async fn a_request_asks_whether_the_file_has_changed() {
+    let fetcher = made(
+        |request: &WebRequest| match request.header("If-None-Match") {
+            Some("\"v2\"") => WebResponse::new(304, "").header("etag", "\"v2\""),
+            _ => WebResponse::new(200, "the feed")
+                .header("etag", "\"v2\"")
+                .header("last-modified", "Thu, 01 Jan 2026 00:00:00 GMT"),
+        },
+    );
+    let link = "https://example.com/feed";
+    let first = fetcher
+        .request(link)
+        .if_none_match(None)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!((first.status(), &first.body()[..]), (200, &b"the feed"[..]));
+    assert_eq!(first.last_modified(), Some("Thu, 01 Jan 2026 00:00:00 GMT"));
+    let again = fetcher.request(link).if_none_match(first.etag());
+    let again = again.send().await.unwrap();
+    assert!(again.is_not_modified() && again.body().is_empty());
+    assert_eq!(again.url(), link);
+    // `get` still wants the file.
+    assert_eq!(&fetcher.get(link).await.unwrap()[..], b"the feed");
+    let mut stream = fetcher.open(link).await.unwrap();
+    assert_eq!(&stream.next().await.unwrap().unwrap()[..], b"the feed");
+    assert!(stream.next().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn an_error_status_is_an_answer_with_its_headers() {
+    let fetcher = made(|_: &WebRequest| WebResponse::new(503, "busy").header("Retry-After", "120"));
+    let link = "https://example.com/feed";
+    let answer = fetcher.request(link).send().await.unwrap();
+    assert_eq!(answer.status(), 503);
+    assert_eq!(answer.retry_after(), Some(Duration::from_secs(120)));
+    assert_eq!(&answer.into_body()[..], b"busy");
+    assert!(matches!(
+        fetcher.get(link).await,
+        Err(FetchError::Status(503))
+    ));
+    assert!(matches!(
+        fetcher.open(link).await,
+        Err(FetchError::Status(503))
+    ));
+    let bad = fetcher.request(link).header("X-Key", "two\nlines").send();
+    assert!(matches!(bad.await, Err(FetchError::InvalidUrl(_))));
+}
+
+#[tokio::test]
+async fn a_key_stays_with_its_host_and_the_policy_still_applies() {
+    let fetcher = made(|request: &WebRequest| {
+        let key = request.header("x-key").unwrap_or("none").to_owned();
+        match request.url.as_str() {
+            "https://example.com/a" => WebResponse::new(302, "").header("Location", "/b"),
+            "https://example.com/b" => WebResponse::new(200, key),
+            "https://example.com/out" => {
+                WebResponse::new(302, "").header("Location", "https://other.test/")
+            }
+            "https://example.com/in" => {
+                WebResponse::new(302, "").header("Location", "https://127.0.0.1/")
+            }
+            "https://example.com/large" => WebResponse::new(200, vec![0; 21]),
+            _ => WebResponse::new(200, key),
+        }
+    });
+    let ask = async |path: &str| {
+        let link = format!("https://example.com/{path}");
+        fetcher.request(link).header("X-Key", "secret").send().await
+    };
+    assert_eq!(&ask("a").await.unwrap().into_body()[..], b"secret");
+    assert_eq!(&ask("out").await.unwrap().into_body()[..], b"none");
+    let refused = ask("in").await;
+    assert!(matches!(refused, Err(FetchError::HostNotAllowed { .. })));
+    let large = ask("large").await;
+    assert!(matches!(large, Err(FetchError::TooLarge { limit: 20 })));
+    let request = fetcher
+        .request("https://example.com/")
+        .header("X-Key", "secret");
+    assert!(!format!("{request:?}").contains("secret"));
+}

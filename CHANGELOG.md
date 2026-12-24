@@ -43,6 +43,10 @@ All crates in the workspace share one version and one changelog.
   commands while the bot runs (`Http::guild_commands` without a context).
 - `HttpBotBuilder::plugin` adds a plugin to a bot that receives its
   interactions over HTTP.
+- `Fetcher::request` sets headers, asks whether a file has changed
+  (`if_none_match`, `if_modified_since`) and gives the answer's status and
+  headers (`etag`, `retry_after`).
+- `rda_test::web::MockWeb` answers a `Fetcher` in tests.
 - `ctx.commands()` lists the bot's commands with their options, categories,
   plugins and permissions, and `ctx.available_commands()` those the user can
   use here, for a help command of your own.
