@@ -11,6 +11,8 @@
 //! - [`commands`]: a test that keeps the command lock file current.
 //! - `gateway::FakeGateway` (`gateway` feature): a local fake of the
 //!   Discord gateway.
+//! - `voice::FakeVoice` (`voice` feature): voice channels without a voice
+//!   server.
 //! - [`web::MockWeb`]: answers a `Fetcher` in place of the internet.
 //! - [`sim::Sim`]: a deterministic simulation harness that injects seeded
 //!   faults and records a replayable trace.
@@ -39,4 +41,47 @@ pub mod mock;
 pub mod replay;
 pub mod sent;
 pub mod sim;
+#[cfg(feature = "voice")]
+pub mod voice {
+    //! Voice channels for a bot under test, without Discord and without a
+    //! voice server.
+    //!
+    //! Give [`FakeVoice::voice`] to the bot where it expects its
+    //! `State<Voice>`. Songs play until the test says that they have ended.
+    //!
+    //! ```
+    //! use rda::prelude::*;
+    //! use rda::voice::Voice;
+    //! use rda::voice::input::{self, Input};
+    //! use rda::voice::queue::Song;
+    //! use rda_test::bot::TestBot;
+    //! use rda_test::voice::FakeVoice;
+    //!
+    //! /// Plays a song
+    //! #[command]
+    //! async fn play(ctx: Ctx, State(voice): State<Voice>) -> Result {
+    //!     let (guild, channel) = (GuildId::new(1).unwrap(), ChannelId::new(2).unwrap());
+    //!     let call = voice.join(guild, channel).await?;
+    //!     call.queue().push(Song::new("Ode to Joy", || async {
+    //!         Ok(Input::from(input::frames([[0xF8, 0xFF, 0xFE]])))
+    //!     }));
+    //!     ctx.reply("Playing.").await?;
+    //!     Ok(())
+    //! }
+    //!
+    //! # #[tokio::main(flavor = "current_thread")]
+    //! # async fn main() {
+    //! let fake = FakeVoice::new();
+    //! let bot = TestBot::new(|router| router.register(play).state(fake.voice()));
+    //! bot.slash("play").send().await.assert_replied_with("Playing.");
+    //!
+    //! let guild = GuildId::new(1).unwrap();
+    //! assert_eq!(fake.next_song(guild).await.title(), "Ode to Joy");
+    //! fake.finish(guild).await;
+    //! assert!(fake.voice().call(guild).unwrap().queue().is_empty());
+    //! # }
+    //! ```
+
+    pub use rda::voice::testing::FakeVoice;
+}
 pub mod web;

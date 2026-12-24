@@ -48,6 +48,9 @@
 //! - `url`: playing from links (`Input::url` and `Song::url`) and, with
 //!   `decode`, radio streams (`Input::stream`, `Song::stream`); on when the
 //!   crate is used through `rda`.
+//! - `test-util`: a voice without a voice server, for tests (the
+//!   [`testing`] module).
+#![cfg_attr(not(feature = "test-util"), doc = "\n[`testing`]: crate")]
 #![doc(
     html_logo_url = "https://rda.rs/brand/mark.svg",
     html_favicon_url = "https://rda.rs/brand/favicon.svg"
@@ -77,6 +80,8 @@ pub mod queue;
 #[cfg(feature = "receive")]
 pub mod receive;
 mod rtp;
+#[cfg(feature = "test-util")]
+pub mod testing;
 pub mod track;
 mod udp;
 mod voice;

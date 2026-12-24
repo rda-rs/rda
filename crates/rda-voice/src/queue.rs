@@ -76,6 +76,9 @@ struct Inner {
     artist: Option<String>,
     requested_by: Option<UserId>,
     duration: Option<Duration>,
+    key: Option<String>,
+    /// Where it starts when it is played next.
+    start: Duration,
     load: Arc<Load>,
 }
 
@@ -126,6 +129,8 @@ impl Song {
             artist: None,
             requested_by: None,
             duration: None,
+            key: None,
+            start: Duration::ZERO,
             load: Arc::new(move || {
                 // The whole wrapper, not only the closure in it.
                 let load = &load;
@@ -301,6 +306,28 @@ impl Song {
         Arc::make_mut(&mut self.0)
     }
 
+    /// Adds a text of your own that says which song this is: its link, its
+    /// file or its row in a database. The queue does not use it; it is for
+    /// [`key`](Self::key), to save the queue's songs and make them again
+    /// after a restart.
+    #[must_use]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        Arc::make_mut(&mut self.0).key = Some(key.into());
+        self
+    }
+
+    /// Starts the song at `position` instead of its beginning, for example
+    /// to go on where a restart interrupted it. When it repeats, it plays
+    /// from its beginning.
+    ///
+    /// Audio that cannot be sought, such as a radio stream, starts where it
+    /// always does.
+    #[must_use]
+    pub fn start_at(mut self, position: Duration) -> Self {
+        Arc::make_mut(&mut self.0).start = position;
+        self
+    }
+
     /// The title.
     pub fn title(&self) -> &str {
         &self.0.title
@@ -319,6 +346,25 @@ impl Song {
     /// How long the song plays, if that was noted.
     pub fn duration(&self) -> Option<Duration> {
         self.0.duration
+    }
+
+    /// Your own text for the song, from [`with_key`](Self::with_key).
+    pub fn key(&self) -> Option<&str> {
+        self.0.key.as_deref()
+    }
+
+    /// The song for its next time: from the beginning.
+    fn rewound(self) -> Self {
+        if self.0.start.is_zero() {
+            self
+        } else {
+            self.start_at(Duration::ZERO)
+        }
+    }
+
+    /// Whether audio loaded for `other` is this song's.
+    fn has_audio_of(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0.load, &other.0.load)
     }
 }
 
@@ -625,6 +671,29 @@ impl Queue {
         removed
     }
 
+    /// Puts `song` at `index` of the waiting songs (0 is the next one), or
+    /// at the end when there are not that many.
+    pub fn insert(&self, index: usize, song: Song) {
+        self.add(|state| {
+            let index = index.min(state.upcoming.len());
+            state.upcoming.insert(index, song);
+            0
+        });
+    }
+
+    /// Moves the waiting song at `from` so that it is at `to` afterwards (0
+    /// is the next one), or at the end when there are not that many. Returns
+    /// the song, or `None` when no song waits at `from`.
+    pub fn move_to(&self, from: usize, to: usize) -> Option<Song> {
+        let mut state = self.shared.state();
+        let song = state.upcoming.remove(from)?;
+        let to = to.min(state.upcoming.len());
+        state.upcoming.insert(to, song.clone());
+        drop(state);
+        self.shared.changed.notify_one();
+        Some(song)
+    }
+
     /// Removes the waiting songs; the current one plays on.
     pub fn clear(&self) {
         self.shared.state().upcoming.clear();
@@ -718,7 +787,10 @@ impl State {
         if !wanted || self.paused || track.is_paused() || track.end().is_some() {
             return None;
         }
-        if self.following().as_ref() != Some(&ahead.song) {
+        if !self
+            .following()
+            .is_some_and(|next| next.has_audio_of(&ahead.song))
+        {
             return None;
         }
         // Never longer than half of either song, so that a song has come in
@@ -805,7 +877,7 @@ impl Shared {
                 None => (self.next().await, Duration::ZERO),
             };
             // Only of use if the order did not change meanwhile.
-            let loading = ahead.take().filter(|ahead| ahead.song == song);
+            let loading = ahead.take().filter(|ahead| ahead.song.has_audio_of(&song));
             let loading = loading.unwrap_or_else(|| Loading::start(&song));
             let end = match self.load(loading).await {
                 Some(Ok(input)) => match self.start(&song, input, fade_in) {
@@ -845,7 +917,11 @@ impl Shared {
     ) -> Watched {
         loop {
             let following = self.state().following();
-            if ahead.as_ref().map(|ahead| &ahead.song) != following.as_ref() {
+            let ready = match (&*ahead, &following) {
+                (Some(ahead), Some(next)) => next.has_audio_of(&ahead.song),
+                (ahead, next) => ahead.is_none() && next.is_none(),
+            };
+            if !ready {
                 *ahead = following.as_ref().map(Loading::start);
             }
             let repeats = track.repeats_left();
@@ -943,6 +1019,7 @@ impl Shared {
                 volume,
                 paused,
                 fade_in,
+                from: song.0.start,
                 duration: length,
                 #[cfg(feature = "mixer")]
                 equalizer,
@@ -986,6 +1063,7 @@ impl Shared {
     }
 
     fn finish_in(&self, state: &mut State, song: Song, end: TrackEnd) {
+        let again = song.clone().rewound();
         let dropped = state
             .current
             .take()
@@ -993,11 +1071,11 @@ impl Shared {
         match end {
             _ if dropped => {}
             TrackEnd::Finished if state.repeat == Repeat::Song => {
-                state.upcoming.push_front(song);
+                state.upcoming.push_front(again);
             }
             TrackEnd::Finished | TrackEnd::Stopped => {
                 if state.repeat == Repeat::Queue {
-                    state.upcoming.push_back(song);
+                    state.upcoming.push_back(again);
                 }
             }
             TrackEnd::Replaced => state.paused = true,

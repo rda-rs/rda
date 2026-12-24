@@ -128,6 +128,11 @@ pub(crate) struct Track {
     shared: Arc<Shared>,
     source: Source,
     fade: Option<Fade>,
+    /// Where it starts.
+    pub(crate) start_at: Duration,
+    /// How long it plays, as far as that is known.
+    #[cfg(feature = "test-util")]
+    pub(crate) length: Option<Duration>,
     #[cfg(feature = "mixer")]
     pub(crate) filters: Option<Filters>,
     /// The source's underruns counted so far.
@@ -171,6 +176,9 @@ impl Track {
             shared,
             source,
             fade: None,
+            start_at: Duration::ZERO,
+            #[cfg(feature = "test-util")]
+            length: None,
             #[cfg(feature = "mixer")]
             filters: None,
             #[cfg(feature = "mixer")]
@@ -375,6 +383,15 @@ impl Track {
         Ok(())
     }
 
+    /// A handle of this track.
+    #[cfg(feature = "test-util")]
+    pub(crate) fn handle(
+        &self,
+        mixer: tokio::sync::mpsc::UnboundedSender<Command>,
+    ) -> crate::TrackHandle {
+        crate::TrackHandle::new(self.id, Arc::clone(&self.shared), mixer).with_duration(self.length)
+    }
+
     #[cfg(feature = "mixer")]
     fn is_opus(&self) -> bool {
         matches!(self.source, Source::Opus { .. })
@@ -467,9 +484,16 @@ impl Mixer {
     /// Applies a command from the call's handles.
     pub(crate) fn command(&mut self, command: Command) {
         match command {
-            Command::Play { track, only } => {
+            Command::Play { mut track, only } => {
                 if only {
                     self.end_all(TrackEnd::Replaced);
+                }
+                let from = track.start_at;
+                if !from.is_zero()
+                    && let Err(error) = guarded(|| track.seek(from))
+                        .unwrap_or_else(|error| Err(SeekError::Failed(error)))
+                {
+                    tracing::debug!(%error, "a track starts at its beginning");
                 }
                 self.tracks.push(track);
             }
@@ -531,6 +555,20 @@ impl Mixer {
             } else {
                 index += 1;
             }
+        }
+    }
+
+    /// Ends every track that is not paused, as if it had come this far.
+    #[cfg(feature = "test-util")]
+    pub(crate) fn end_live(&mut self, reason: &TrackEnd) {
+        while let Some(index) = self.tracks.iter().position(Track::is_live) {
+            let track = &self.tracks[index];
+            if *reason == TrackEnd::Finished {
+                // All of it was heard.
+                let heard = track.length.unwrap_or(FRAME).max(FRAME);
+                track.shared.set_position(heard);
+            }
+            self.end(index, reason.clone());
         }
     }
 

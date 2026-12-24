@@ -221,6 +221,9 @@ pub(crate) struct Settings {
     pub(crate) leave_when_empty: Option<Duration>,
     /// Connect with `ws://` (tests).
     pub(crate) plain: bool,
+    /// Plays in a test instead of connecting to a voice server.
+    #[cfg(feature = "test-util")]
+    pub(crate) fake: Option<Arc<crate::testing::Players>>,
     /// The manager's metrics sink.
     pub(crate) metrics: Arc<Metrics>,
     /// The manager's mixer threads.
@@ -274,6 +277,8 @@ pub(crate) struct Start {
     pub(crate) paused: bool,
     /// Rise from silence to `volume` over this time.
     pub(crate) fade_in: Duration,
+    /// Where in the input it starts.
+    pub(crate) from: Duration,
     /// How long the input plays, should it not know.
     pub(crate) duration: Option<Duration>,
     #[cfg(feature = "mixer")]
@@ -287,6 +292,7 @@ impl Default for Start {
             volume: 1.0,
             paused: false,
             fade_in: Duration::ZERO,
+            from: Duration::ZERO,
             duration: None,
             #[cfg(feature = "mixer")]
             equalizer: crate::Equalizer::new(),
@@ -300,6 +306,11 @@ impl Audio {
         let shared = Arc::new(Shared::new());
         let duration = input.duration().or(start.duration);
         let mut track = Track::new(id, Arc::clone(&shared), input);
+        track.start_at = start.from;
+        #[cfg(feature = "test-util")]
+        {
+            track.length = duration;
+        }
         #[cfg(feature = "mixer")]
         {
             track.filters = start.equalizer.filters();
@@ -686,18 +697,22 @@ pub(crate) fn spawn(settings: Settings) -> Call {
     let receive = settings
         .receive
         .then(|| Arc::new(receive::Shared::new(events.clone())));
-    player::spawn(
-        player::Settings {
-            clock: Arc::clone(&settings.clock),
-            runtime: settings.runtime.clone(),
-            counters: Arc::clone(&counters),
-            events: events.clone(),
-            speaking: speaking_sender,
-            active: Arc::clone(&active),
-        },
-        commands,
-        &settings.mixers,
-    );
+    let player = player::Settings {
+        clock: Arc::clone(&settings.clock),
+        runtime: settings.runtime.clone(),
+        counters: Arc::clone(&counters),
+        events: events.clone(),
+        speaking: speaking_sender,
+        active: Arc::clone(&active),
+    };
+    #[cfg(feature = "test-util")]
+    if let Some(fake) = &settings.fake {
+        fake.play(settings.guild, commands, &mixer, player.events);
+    } else {
+        player::spawn(player, commands, &settings.mixers);
+    }
+    #[cfg(not(feature = "test-util"))]
+    player::spawn(player, commands, &settings.mixers);
     let call = Call {
         guild: settings.guild,
         control,
@@ -1093,6 +1108,12 @@ impl Driver {
         #[cfg(feature = "receive")]
         if let Some(receive) = &self.receive {
             receive.clear();
+        }
+        #[cfg(feature = "test-util")]
+        if self.settings.fake.is_some() {
+            self.set_state(CallState::Connected);
+            self.emit(CallEvent::Connected);
+            return;
         }
         self.reconnecting();
         self.connection = Some(connection::start(

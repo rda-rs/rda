@@ -1,0 +1,196 @@
+use std::sync::atomic::AtomicUsize;
+
+use super::*;
+use crate::input::{self, Input, OpusSource, SeekError};
+use crate::queue::Repeat;
+use crate::{CallState, DisconnectReason, VoiceError};
+
+fn guild() -> GuildId {
+    GuildId::new(7).unwrap()
+}
+
+fn channel(id: u64) -> ChannelId {
+    ChannelId::new(id).unwrap()
+}
+
+/// `frames` frames of silence.
+fn silence(frames: usize) -> Input {
+    input::frames(vec![[0xF8, 0xFF, 0xFE]; frames]).into()
+}
+
+fn song(title: &str) -> Song {
+    Song::new(title, || async { Ok(silence(500)) }).with_duration(Duration::from_secs(10))
+}
+
+#[tokio::test(start_paused = true)]
+async fn songs_play_until_the_test_ends_them() {
+    let fake = FakeVoice::new();
+    let voice = fake.voice();
+    let call = voice.join(guild(), channel(1)).await.unwrap();
+    assert_eq!(call.channel_id(), Some(channel(1)));
+    let queue = call.queue();
+    queue.extend([song("a"), song("b"), song("c"), song("d")]);
+    assert_eq!(fake.next_song(guild()).await.title(), "a");
+    let track = fake.next_track(guild()).await;
+    assert_eq!(track.duration(), Some(Duration::from_secs(10)));
+
+    fake.play_for(guild(), Duration::from_secs(4)).await;
+    assert_eq!(track.position(), Duration::from_secs(4));
+    fake.finish(guild()).await;
+    assert_eq!(track.end(), Some(TrackEnd::Finished));
+    assert_eq!(fake.next_song(guild()).await.title(), "b");
+
+    let mut events = call.events();
+    fake.fail(guild(), InputError::new("gone")).await;
+    assert_eq!(fake.next_song(guild()).await.title(), "c");
+    let failed = async {
+        loop {
+            if let Some(CallEvent::SongFailed { song, error }) = events.next().await {
+                return (song.title().to_owned(), error.to_string());
+            }
+        }
+    };
+    assert_eq!(failed.await, ("b".to_owned(), "gone".to_owned()));
+
+    // A paused song does not end.
+    queue.pause();
+    fake.finish(guild()).await;
+    assert_eq!(queue.current().unwrap().title(), "c");
+    queue.resume();
+    // The whole song at once: the next one starts.
+    fake.play_for(guild(), Duration::from_secs(60)).await;
+    assert_eq!(fake.next_song(guild()).await.title(), "d");
+}
+
+#[tokio::test(start_paused = true)]
+async fn joins_moves_and_disconnects_as_discord_does() {
+    let fake = FakeVoice::new();
+    let voice = fake.voice();
+    fake.refuse_joins(true);
+    let refused = voice.join(guild(), channel(1)).await;
+    assert!(matches!(refused, Err(VoiceError::Timeout { .. })));
+    fake.refuse_joins(false);
+
+    let call = voice.join(guild(), channel(1)).await.unwrap();
+    voice.join(guild(), channel(2)).await.unwrap();
+    assert_eq!(call.channel_id(), Some(channel(2)));
+    let track = call.play(silence(50));
+    let mut events = call.events();
+    fake.move_to(guild(), channel(3));
+    while events.next().await != Some(CallEvent::Connected) {}
+    assert_eq!(call.channel_id(), Some(channel(3)));
+    fake.lose_connection(guild());
+    while events.next().await != Some(CallEvent::Reconnecting) {}
+    fake.reconnect(guild());
+    while events.next().await != Some(CallEvent::Connected) {}
+    assert!(track.end().is_none(), "the track goes on");
+
+    fake.kick(guild());
+    assert_eq!(track.ended().await, TrackEnd::Stopped);
+    while events.next().await.is_some() {}
+    let kicked = CallState::Disconnected(DisconnectReason::Kicked);
+    assert_eq!(call.state(), kicked);
+    assert!(voice.call(guild()).is_none());
+    // Nothing plays: nothing to do.
+    fake.finish(guild()).await;
+
+    let call = voice.join(guild(), channel(1)).await.unwrap();
+    fake.lose_connection(guild());
+    let mut events = call.events();
+    while events.next().await.is_some() {}
+    let gone = CallState::Disconnected(DisconnectReason::ServerNotFound);
+    assert_eq!(call.state(), gone);
+}
+
+#[tokio::test(start_paused = true)]
+#[should_panic(expected = "no song started")]
+async fn waiting_for_a_song_that_never_starts_says_so() {
+    FakeVoice::new().next_song(guild()).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn songs_are_inserted_and_moved() {
+    let fake = FakeVoice::new();
+    let call = fake.voice().join(guild(), channel(1)).await.unwrap();
+    let queue = call.queue();
+    let titles = || {
+        let songs = queue.upcoming();
+        songs
+            .iter()
+            .map(|song| song.title().to_owned())
+            .collect::<Vec<_>>()
+            .join("")
+    };
+    queue.extend([song("0"), song("a"), song("b"), song("c")]);
+    fake.next_song(guild()).await;
+    queue.insert(1, song("x").with_key("https://example.com/x"));
+    queue.insert(99, song("y"));
+    assert_eq!(titles(), "axbcy");
+    assert_eq!(queue.upcoming()[1].key(), Some("https://example.com/x"));
+    assert_eq!(queue.move_to(0, 2).unwrap().title(), "a");
+    assert_eq!(titles(), "xbacy");
+    assert_eq!(queue.move_to(4, 0).unwrap().title(), "y");
+    assert_eq!(queue.move_to(0, 99).unwrap().title(), "y");
+    assert_eq!(titles(), "xbacy");
+    assert!(queue.move_to(5, 0).is_none());
+    // The next song is the one that was moved there, though another was
+    // loaded already.
+    queue.move_to(2, 0);
+    fake.finish(guild()).await;
+    assert_eq!(fake.next_song(guild()).await.title(), "a");
+}
+
+/// Ten seconds of silence that can be sought; the frames left.
+struct Seekable(u64);
+
+impl OpusSource for Seekable {
+    fn next_frame(&mut self, packet: &mut Vec<u8>) -> Result<bool, InputError> {
+        let more = self.0 > 0;
+        if more {
+            self.0 -= 1;
+            packet.extend_from_slice(&[0xF8, 0xFF, 0xFE]);
+        }
+        Ok(more)
+    }
+
+    fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
+        self.0 = 500 - position.as_secs() * 50;
+        Ok(())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_song_starts_in_its_middle_only_once() {
+    let loads = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&loads);
+    let song = Song::new("a", move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        async { Ok(Input::opus(Seekable(500))) }
+    });
+    let fake = FakeVoice::new();
+    let call = fake.voice().join(guild(), channel(1)).await.unwrap();
+    let queue = call.queue();
+    queue.set_repeat(Repeat::Song);
+    queue.push(song.start_at(Duration::from_secs(8)));
+    let track = fake.next_track(guild()).await;
+    fake.play_for(guild(), Duration::from_secs(1)).await;
+    assert_eq!(track.position(), Duration::from_secs(9));
+    // It ends after ten seconds, not after eighteen.
+    fake.play_for(guild(), Duration::from_secs(5)).await;
+    assert_eq!(track.end(), Some(TrackEnd::Finished));
+    let again = fake.next_track(guild()).await;
+    fake.play_for(guild(), Duration::from_secs(1)).await;
+    assert_eq!(again.position(), Duration::from_secs(1));
+    // What was loaded ahead for the repeat was used: once for each of the two
+    // and once for the one after them.
+    tokio::task::yield_now().await;
+    assert_eq!(loads.load(Ordering::SeqCst), 3);
+
+    // Audio that cannot be sought starts at its beginning.
+    queue.set_repeat(Repeat::Off);
+    let radio = Song::new("radio", || async { Ok(silence(100)) });
+    queue.push(radio.start_at(Duration::from_secs(1)));
+    fake.finish(guild()).await;
+    let radio = fake.next_track(guild()).await;
+    assert_eq!(radio.position(), Duration::ZERO);
+}

@@ -109,6 +109,7 @@ pages = [
     "lavalink-nodes.md",
     "voice.md",
     "voice-queue.md",
+    "voice-saved-queue.md",
     "voice-ffmpeg.md",
     "voice-encryption.md",
     "voice-recording.md",

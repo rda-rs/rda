@@ -36,6 +36,9 @@ struct Inner {
     plain: bool,
     #[cfg(feature = "receive")]
     receive: bool,
+    /// The players of a [`FakeVoice`](crate::testing::FakeVoice).
+    #[cfg(feature = "test-util")]
+    fake: Option<Arc<crate::testing::Players>>,
     metrics: Arc<Metrics>,
     mixers: Arc<MixerPool>,
     state: Mutex<State>,
@@ -98,6 +101,8 @@ pub struct VoiceBuilder {
     plain: bool,
     #[cfg(feature = "receive")]
     receive: bool,
+    #[cfg(feature = "test-util")]
+    fake: Option<Arc<crate::testing::Players>>,
     metrics: Option<Arc<dyn MetricsSink>>,
     calls_per_mixer_thread: usize,
 }
@@ -214,6 +219,13 @@ impl VoiceBuilder {
         self
     }
 
+    /// Lets `players` play in place of a voice connection.
+    #[cfg(feature = "test-util")]
+    pub(crate) fn fake(mut self, players: Arc<crate::testing::Players>) -> Self {
+        self.fake = Some(players);
+        self
+    }
+
     /// Builds the manager.
     pub fn build(self) -> Voice {
         let metrics = Arc::new(Metrics::default());
@@ -231,6 +243,8 @@ impl VoiceBuilder {
                 plain: self.plain,
                 #[cfg(feature = "receive")]
                 receive: self.receive,
+                #[cfg(feature = "test-util")]
+                fake: self.fake,
                 metrics,
                 mixers: Arc::new(MixerPool::with_cores(self.calls_per_mixer_thread)),
                 state: Mutex::new(State::default()),
@@ -254,6 +268,8 @@ impl Voice {
             plain: false,
             #[cfg(feature = "receive")]
             receive: false,
+            #[cfg(feature = "test-util")]
+            fake: None,
             metrics: None,
             calls_per_mixer_thread: DEFAULT_CALLS_PER_THREAD,
         }
@@ -383,6 +399,8 @@ impl Voice {
             join_timeout: self.inner.join_timeout,
             leave_when_empty: self.inner.leave_when_empty,
             plain: self.inner.plain,
+            #[cfg(feature = "test-util")]
+            fake: self.inner.fake.clone(),
             metrics: Arc::clone(&self.inner.metrics),
             mixers: Arc::clone(&self.inner.mixers),
             sender: Arc::new(move || weak.upgrade()?.state().sender.clone()),
@@ -404,6 +422,21 @@ impl Voice {
         })
     }
 
+    /// Uses `sender` for good, and `user` as the bot's.
+    #[cfg(feature = "test-util")]
+    pub(crate) fn pretend(&self, sender: Arc<dyn VoiceShardSender>, user: UserId) {
+        let mut state = self.inner.state();
+        state.sender = Some(sender);
+        state.user = Some(user);
+    }
+
+    /// A way to the manager that does not keep it alive.
+    #[cfg(feature = "test-util")]
+    pub(crate) fn weak(&self) -> impl Fn() -> Option<Self> + Send + Sync + 'static {
+        let inner = Arc::downgrade(&self.inner);
+        move || inner.upgrade().map(|inner| Self { inner })
+    }
+
     /// Hands `control` to the call of `guild`, if any.
     fn forward(&self, guild: GuildId, control: Control) {
         if let Some(call) = self.inner.state().calls.get(&guild) {
@@ -414,6 +447,12 @@ impl Voice {
 
 impl VoiceConnector for Voice {
     fn attach(&self, sender: Arc<dyn VoiceShardSender>) {
+        // A made-up voice has a sender of its own, and a client it is given to
+        // must not send its joins to Discord.
+        #[cfg(feature = "test-util")]
+        if self.inner.fake.is_some() {
+            return;
+        }
         self.inner.state().sender = Some(sender);
     }
 

@@ -47,6 +47,12 @@ All crates in the workspace share one version and one changelog.
   (`if_none_match`, `if_modified_since`) and gives the answer's status and
   headers (`etag`, `retry_after`).
 - `rda_test::web::MockWeb` answers a `Fetcher` in tests.
+- `rda_test::voice::FakeVoice` (feature `voice` of `rda-test`) is a `Voice`
+  without a voice server: the test says when a song ends or fails and when the
+  bot is moved or disconnected.
+- `Queue::move_to` and `Queue::insert`. `Song::start_at` starts a song in its
+  middle, and `Song::with_key` names it, to save a queue and go on after a
+  restart.
 - `ctx.commands()` lists the bot's commands with their options, categories,
   plugins and permissions, and `ctx.available_commands()` those the user can
   use here, for a help command of your own.

@@ -57,6 +57,9 @@ receive = ["dep:opus2"]
 # Playing from links (`Input::url`, `Song::url`), downloaded with
 # `rda_http::fetch`, which keeps users' links out of the bot's network.
 url = ["dep:rda-http"]
+# Voice channels without Discord and without a voice server, for tests (the
+# `testing` module).
+test-util = []
 
 [dev-dependencies]
 # Counts the allocations of the audio hot path in tests.

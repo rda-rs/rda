@@ -200,7 +200,7 @@ full = [
     "nats",
     "kafka",
 ]
-test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
+test-util = ["rda-rt/test-util", "rda-voice?/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
 rda-base = { workspace = true }

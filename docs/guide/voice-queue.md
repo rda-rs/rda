@@ -72,12 +72,12 @@ call.queue().push(song);
 | `queue.set_crossfade(secs(5))` | Blends songs into each other over that time |
 | `queue.set_equalizer(..)` | [More bass and other sounds](voice.md#bass-and-treble), for the next songs too |
 | `queue.set_repeat(Repeat::Queue)` | Repeats the queue; `Repeat::Song` repeats the current song |
-| `queue.shuffle()`, `remove(index)`, `clear()` | Change the waiting songs |
+| `queue.shuffle()`, `move_to(from, to)`, `insert(index, song)`, `remove(index)`, `clear()` | Change the waiting songs |
 | `queue.current()`, `queue.upcoming()` | The current song and the waiting ones |
 | `queue.track()` | The current song's `TrackHandle`: its position, `seek`, `fade_out` |
 
 A sound played with `call.play(..)` is mixed over the queue. The queue ends
-with the call.
+with the call; see [how to save it](voice-saved-queue.md).
 
 ## Announcing songs
 

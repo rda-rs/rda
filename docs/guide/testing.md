@@ -74,6 +74,25 @@ let fetcher = web.fetcher(FetchPolicy::hosts(["facts.example.com"]));
 
 `web.requests()` lists what the bot asked for.
 
+## Voice channels
+
+A test has no voice server. With the feature `voice` of `rda-test`,
+`FakeVoice` takes its place. The queue and the events work as in a real call,
+but a song plays until the test says that it has ended:
+
+```rust,ignore
+let fake = rda_test::voice::FakeVoice::new();
+let bot = TestBot::new(|router| router.register(play).state(fake.voice()));
+bot.slash("play").send().await;
+
+assert_eq!(fake.next_song(guild).await.title(), "Ode to Joy");
+fake.finish(guild).await; // the song ends, and the next one starts
+fake.kick(guild); // a moderator disconnects the bot
+```
+
+`fail`, `play_for`, `move_to`, `lose_connection` and `refuse_joins` play the
+other things that can happen.
+
 ## Deterministic simulation
 
 `rda_test::sim::Sim` runs a scenario against a misbehaving Discord and
