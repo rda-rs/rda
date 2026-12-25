@@ -72,6 +72,7 @@ use std::sync::Arc;
 
 use rda_model::id::GuildId;
 use rda_model::json::{DeserializeOwned, Serialize};
+use rda_model::raw::RawValue;
 use rda_store::{Expect, StoreError};
 
 use crate::error::{Error, Result};
@@ -99,14 +100,63 @@ const UPDATE_ATTEMPTS: usize = 8;
 /// `Default` is the value of a guild that has not saved one; `Clone` lets
 /// [`GuildConfig::update`] retry a change on a newer value. Keep the
 /// serialized form backward compatible (give new fields
-/// `#[serde(default)]`): a stored value that no longer parses makes
-/// reading it fail rather than silently resetting a guild's settings.
+/// `#[serde(default)]`): a stored value that neither parses nor can be
+/// [migrated](Self::migrate) makes reading it fail rather than silently
+/// resetting a guild's settings.
 pub trait ConfigSection:
     Serialize + DeserializeOwned + Default + Clone + Send + Sync + 'static
 {
     /// The section's name in the store, unique among the bot's sections
-    /// (for example `"welcome"`). Changing it orphans the stored values.
+    /// (for example `"welcome"`). A section that gets another name lists the
+    /// old one in [`FORMER_NAMES`](Self::FORMER_NAMES).
     const NAME: &'static str;
+
+    /// Names this section had before, newest first (none by default).
+    ///
+    /// The settings of a guild that has none under [`NAME`](Self::NAME) are
+    /// read from the first of these names it has any under. The first
+    /// [`update`](GuildConfig::update) saves them under the current name and
+    /// leaves the old entry, so that an older build still finds it; that
+    /// build does not see changes made since, nor does the new one see its.
+    /// [`reset`](GuildConfig::reset) and [`delete`](GuildConfig::delete)
+    /// remove the old entries too.
+    const FORMER_NAMES: &'static [&'static str] = &[];
+
+    /// Converts a stored value that does not parse as this type any more,
+    /// such as one whose field had another type. `None`, the default, makes
+    /// reading it fail.
+    ///
+    /// It is called only after parsing failed, so leave fields that parse to
+    /// serde: `#[serde(default)]` for a new field and `#[serde(alias = "..")]`
+    /// for a renamed one need no code here. The result is saved in the new
+    /// form by the guild's next [`update`](GuildConfig::update).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::config::ConfigSection;
+    /// use rda::model::raw::RawValue;
+    /// use rda::prelude::*;
+    ///
+    /// #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+    /// struct Logging {
+    ///     // It was `channel`, one channel only.
+    ///     channels: Vec<ChannelId>,
+    /// }
+    ///
+    /// impl ConfigSection for Logging {
+    ///     const NAME: &'static str = "logging";
+    ///
+    ///     fn migrate(stored: &RawValue) -> Option<Self> {
+    ///         let channel = stored.get("channel")?.to_typed().ok()?;
+    ///         Some(Self { channels: vec![channel] })
+    ///     }
+    /// }
+    /// ```
+    fn migrate(stored: &RawValue) -> Option<Self> {
+        let _ = stored;
+        None
+    }
 }
 
 /// The settings of type `T` for one guild, read from the [`Store`]. Derefs
@@ -144,7 +194,7 @@ impl<T: ConfigSection> GuildConfig<T> {
             });
         }
         let ticket = store.ticket();
-        let (value, version) = read::<T>(store, &key).await?;
+        let Stored { value, version, .. } = read::<T>(store, guild).await?;
         store.remember(
             &key,
             Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
@@ -172,9 +222,16 @@ impl<T: ConfigSection> GuildConfig<T> {
     /// Changes the settings with `change` and saves them, returning what
     /// `change` returned.
     ///
-    /// The save is a compare-and-set: if another writer saved first,
-    /// the newer value is read and `change` runs again on it, so it may
+    /// `change` gets the newest stored value, which can be newer than the
+    /// one [`get`](Self::get) gave. The save is a compare-and-set: if another
+    /// writer saves in between, `change` runs again on that value, so it may
     /// run more than once and should only change the value it is given.
+    ///
+    /// Stored fields that `T` does not have are kept: those of a newer build
+    /// running beside this one, or that ran before a rollback. (Only at the
+    /// top level of the settings, not inside a nested struct.) For the same
+    /// reason a field you remove from `T` stays in the store until the guild's
+    /// settings are [reset](Self::reset).
     ///
     /// # Errors
     ///
@@ -183,9 +240,14 @@ impl<T: ConfigSection> GuildConfig<T> {
     pub async fn update<R>(&mut self, mut change: impl FnMut(&mut T) -> R) -> Result<R> {
         let key = key::<T>(self.guild);
         for _ in 0..UPDATE_ATTEMPTS {
+            // The stored value, not the one loaded before: it has the fields
+            // that `T` does not know.
+            let stored = read::<T>(&self.store, self.guild).await?;
+            self.value = stored.value;
+            self.version = stored.version;
             let mut next = T::clone(&self.value);
             let result = change(&mut next);
-            let bytes = rda_model::json::to_vec(&next)?;
+            let bytes = with_unknown_fields(&stored.raw, &*self.value, &next)?;
             let expect = self.version.map_or(Expect::Absent, Expect::Version);
             let ticket = self.store.ticket();
             match self.store.kv().put(&key, bytes, None, expect).await {
@@ -204,9 +266,6 @@ impl<T: ConfigSection> GuildConfig<T> {
                 Err(error) if error.is_conflict() => {
                     // Someone else saved first: start over from their value.
                     self.store.forget(&key);
-                    let (value, version) = read::<T>(&self.store, &key).await?;
-                    self.value = value;
-                    self.version = version;
                 }
                 Err(error) => return Err(error.into()),
             }
@@ -251,9 +310,14 @@ impl<T: ConfigSection> GuildConfig<T> {
     /// }
     /// ```
     pub async fn delete(store: &Store, guild: GuildId) -> Result<bool> {
-        let key = key::<T>(guild);
-        let deleted = store.kv().delete(&key, Expect::Any).await?;
-        store.forget(&key);
+        let mut deleted = false;
+        // The current name last: after an error in between, the settings are
+        // still there, not replaced by older ones.
+        for name in T::FORMER_NAMES.iter().rev().chain([&T::NAME]) {
+            let entry = key_of(name, guild);
+            deleted |= store.kv().delete(&entry, Expect::Any).await?;
+        }
+        store.forget(&key::<T>(guild));
         Ok(deleted)
     }
 
@@ -374,21 +438,128 @@ fn needs_store<T>(
 
 /// The store key of section `T` for `guild`.
 fn key<T: ConfigSection>(guild: GuildId) -> String {
-    format!("rda:config:{}:{}", T::NAME, guild.get())
+    key_of(T::NAME, guild)
 }
 
-/// Reads and decodes `key` from the backend, bypassing the cache.
-async fn read<T: ConfigSection>(store: &Store, key: &str) -> Result<(Arc<T>, Option<u64>)> {
-    match store.kv().get(key).await? {
-        None => Ok((Arc::new(T::default()), None)),
-        Some(mut entry) => {
-            let value: T = rda_model::json::from_slice(&mut entry.value).map_err(|error| {
-                Error::internal(format!(
-                    "the stored `{}` settings ({key}) no longer match their type: {error}",
-                    T::NAME
-                ))
-            })?;
-            Ok((Arc::new(value), Some(entry.version)))
+fn key_of(section: &str, guild: GuildId) -> String {
+    format!("rda:config:{section}:{}", guild.get())
+}
+
+/// A guild's settings as they are in the backend.
+struct Stored<T> {
+    value: Arc<T>,
+    /// The version of the entry under the current name, if there is one.
+    version: Option<u64>,
+    /// The JSON the value was read from; empty when there is none.
+    raw: Vec<u8>,
+}
+
+/// Reads and decodes the settings of `guild` from the backend, bypassing the
+/// cache: those under the section's name or else under a former one.
+async fn read<T: ConfigSection>(store: &Store, guild: GuildId) -> Result<Stored<T>> {
+    for name in [&T::NAME].into_iter().chain(T::FORMER_NAMES) {
+        let key = key_of(name, guild);
+        if let Some(entry) = store.kv().get(&key).await? {
+            return Ok(Stored {
+                value: Arc::new(decode(&entry.value, &key)?),
+                version: (*name == T::NAME).then_some(entry.version),
+                raw: entry.value,
+            });
         }
+    }
+    Ok(Stored {
+        value: Arc::default(),
+        version: None,
+        raw: Vec::new(),
+    })
+}
+
+/// Decodes the settings stored under `key`, converting an older form.
+fn decode<T: ConfigSection>(json: &[u8], key: &str) -> Result<T> {
+    // Parsing may change the buffer.
+    let error = match rda_model::json::from_slice(&mut json.to_vec()) {
+        Ok(value) => return Ok(value),
+        Err(error) => error,
+    };
+    rda_model::json::from_slice::<RawValue>(&mut json.to_vec())
+        .ok()
+        .and_then(|stored| T::migrate(&stored))
+        .ok_or_else(|| {
+            Error::internal(format!(
+                "the stored `{}` settings ({key}) no longer match their type: {}",
+                T::NAME,
+                error.message()
+            ))
+        })
+}
+
+/// The JSON of `next`, with the fields of `stored` that `T` does not have.
+/// `current` is `stored` as a `T`.
+fn with_unknown_fields<T: ConfigSection>(stored: &[u8], current: &T, next: &T) -> Result<Vec<u8>> {
+    let json = rda_model::json::to_vec(next)?;
+    let parse = |json: &[u8]| rda_model::json::from_slice::<RawValue>(&mut json.to_vec()).ok();
+    let (Some(RawValue::Object(stored)), Some(known), Some(new)) = (
+        parse(stored),
+        parse(&rda_model::json::to_vec(current)?),
+        parse(&json),
+    ) else {
+        return Ok(json);
+    };
+    if !matches!(new, RawValue::Object(_)) {
+        return Ok(json);
+    }
+    let unknown: Vec<_> = stored
+        .into_iter()
+        .filter(|(name, _)| known.get(name).is_none() && new.get(name).is_none())
+        .collect();
+    if unknown.is_empty() {
+        return Ok(json);
+    }
+    // A field may still mean something to `T`: the old name of a renamed one,
+    // say. Keep only what does not change how the settings read.
+    let expected = canonical(&new);
+    let add = |fields: Vec<_>| -> Option<Vec<u8>> {
+        let fields = rda_model::json::to_vec(&RawValue::Object(fields)).ok()?;
+        let mut merged = json.strip_suffix(b"}")?.to_vec();
+        if merged.len() > 1 {
+            merged.push(b',');
+        }
+        merged.extend_from_slice(&fields[1..]);
+        let read = rda_model::json::from_slice::<T>(&mut merged.clone()).ok()?;
+        let read = parse(&rda_model::json::to_vec(&read).ok()?)?;
+        (canonical(&read) == expected).then_some(merged)
+    };
+    if let Some(merged) = add(unknown.clone()) {
+        return Ok(merged);
+    }
+    let harmless: Vec<_> = unknown
+        .into_iter()
+        .filter(|field| add(vec![field.clone()]).is_some())
+        .collect();
+    if harmless.is_empty() {
+        return Ok(json);
+    }
+    let merged = add(harmless);
+    Ok(merged.unwrap_or(json))
+}
+
+/// `value` as text that is the same for the same settings: the entries of
+/// maps and sets, which serialize in any order, are sorted.
+fn canonical(value: &RawValue) -> String {
+    match value {
+        RawValue::Object(entries) => {
+            let mut parts: Vec<String> = entries
+                .iter()
+                .map(|(name, value)| format!("{name:?}:{}", canonical(value)))
+                .collect();
+            parts.sort_unstable();
+            format!("{{{}}}", parts.join(","))
+        }
+        RawValue::Array(items) => {
+            let mut parts: Vec<String> = items.iter().map(canonical).collect();
+            parts.sort_unstable();
+            format!("[{}]", parts.join(","))
+        }
+        other => format!("{other:?}"),
     }
 }

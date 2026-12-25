@@ -99,8 +99,8 @@ async fn concurrent_updates_keep_both_changes() {
     let mut second = GuildConfig::<Greeting>::load(&store, guild).await.unwrap();
 
     first.update(|greeting| greeting.count += 1).await.unwrap();
-    // `second` still holds the old version: its save conflicts, and the
-    // change runs again on the newer value.
+    // `second` still holds the old version: its change runs on the newer
+    // value all the same.
     let mut runs = 0;
     second
         .update(|greeting| {
@@ -109,12 +109,167 @@ async fn concurrent_updates_keep_both_changes() {
         })
         .await
         .unwrap();
-    assert_eq!(runs, 2);
+    assert_eq!(runs, 1, "on the newest value at once");
     assert_eq!(second.count, 11);
 
     second.reset().await.unwrap();
     let fresh = GuildConfig::<Greeting>::load(&store, guild).await.unwrap();
     assert_eq!(*fresh, Greeting::default());
+}
+
+/// [`Greeting`] as a newer build has it: with a field more.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct NewGreeting {
+    text: String,
+    #[serde(default)]
+    count: u32,
+    #[serde(default)]
+    channels: Vec<u64>,
+}
+
+impl ConfigSection for NewGreeting {
+    const NAME: &'static str = "greeting";
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_older_build_keeps_the_fields_it_does_not_know() {
+    let store = store();
+    let guild = GuildId::new(GUILD).unwrap();
+    // A process of the old build has the settings in its cache already.
+    let mut old = GuildConfig::<Greeting>::load(&store, guild).await.unwrap();
+    let fresh = |store: &Store| store.clone().cache_for(std::time::Duration::ZERO);
+    let mut new = GuildConfig::<NewGreeting>::load(&fresh(&store), guild)
+        .await
+        .unwrap();
+    new.update(|greeting| {
+        greeting.text = "Hallo".to_owned();
+        greeting.channels = vec![7, 8];
+    })
+    .await
+    .unwrap();
+
+    old.update(|greeting| greeting.count = 3).await.unwrap();
+    assert_eq!(old.text, "Hallo");
+    let read = GuildConfig::<NewGreeting>::load(&fresh(&store), guild)
+        .await
+        .unwrap();
+    assert_eq!(
+        *read,
+        NewGreeting {
+            text: "Hallo".to_owned(),
+            count: 3,
+            channels: vec![7, 8]
+        }
+    );
+}
+
+/// Settings whose stored form left something out, and an older name of a
+/// field.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Log {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    channel: Option<u64>,
+    #[serde(default, alias = "muted")]
+    quiet: std::collections::HashSet<u64>,
+}
+
+impl ConfigSection for Log {
+    const NAME: &'static str = "log";
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_update_removes_what_the_type_itself_drops_or_renames() {
+    let store = store();
+    let guild = GuildId::new(GUILD).unwrap();
+    let key = format!("rda:config:log:{GUILD}");
+    let stored = br#"{"channel":5,"muted":[1,2,3,4,5,6,7,8,9],"later":{"a":1}}"#.to_vec();
+    let kv = store.kv();
+    kv.put(&key, stored, None, rda_store::Expect::Absent)
+        .await
+        .unwrap();
+    let mut log = GuildConfig::<Log>::load(&store, guild).await.unwrap();
+    log.update(|log| {
+        log.channel = None;
+        log.quiet.insert(10);
+    })
+    .await
+    .unwrap();
+    let bytes = kv.get(&key).await.unwrap().unwrap().value;
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(json.get("channel"), None, "a cleared option stays cleared");
+    assert_eq!(
+        json.get("muted"),
+        None,
+        "the old name would read as a duplicate"
+    );
+    assert_eq!(json["quiet"].as_array().unwrap().len(), 10);
+    assert_eq!(json["later"], serde_json::json!({"a": 1}));
+}
+
+/// Settings that had another name and another type for their channel.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Logging {
+    channels: Vec<u64>,
+}
+
+impl ConfigSection for Logging {
+    const NAME: &'static str = "logging";
+    const FORMER_NAMES: &'static [&'static str] = &["logs", "log"];
+
+    fn migrate(stored: &rda::model::raw::RawValue) -> Option<Self> {
+        let channel = stored.get("channel")?.to_typed().ok()?;
+        Some(Self {
+            channels: vec![channel],
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn settings_are_found_under_a_former_name_and_in_a_former_form() {
+    let store = store();
+    let guild = GuildId::new(GUILD).unwrap();
+    let kv = store.kv();
+    let (old, new) = (
+        format!("rda:config:log:{GUILD}"),
+        format!("rda:config:logging:{GUILD}"),
+    );
+    kv.put(
+        &old,
+        br#"{"channel":5}"#.to_vec(),
+        None,
+        rda_store::Expect::Absent,
+    )
+    .await
+    .unwrap();
+    let mut logging = GuildConfig::<Logging>::load(&store, guild).await.unwrap();
+    assert_eq!(logging.channels, [5]);
+    logging.update(|log| log.channels.push(6)).await.unwrap();
+    assert!(kv.get(&new).await.unwrap().is_some());
+    // An older build still finds what it saved.
+    let before = GuildConfig::<Log>::load(&store, guild).await.unwrap();
+    assert_eq!(before.channel, Some(5));
+    let fresh = store.clone().cache_for(std::time::Duration::ZERO);
+    let read = GuildConfig::<Logging>::load(&fresh, guild).await.unwrap();
+    assert_eq!(read.channels, [5, 6]);
+
+    logging.reset().await.unwrap();
+    assert!(kv.get(&old).await.unwrap().is_none());
+    let read = GuildConfig::<Logging>::load(&fresh, guild).await.unwrap();
+    assert_eq!(*read, Logging::default());
+
+    // What neither parses nor converts still fails to load.
+    kv.put(
+        &new,
+        br#"{"channel":"x"}"#.to_vec(),
+        None,
+        rda_store::Expect::Any,
+    )
+    .await
+    .unwrap();
+    let error = GuildConfig::<Logging>::load(&fresh, guild)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("`logging` settings"), "{error}");
 }
 
 #[tokio::test(start_paused = true)]

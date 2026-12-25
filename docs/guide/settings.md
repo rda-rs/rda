@@ -58,9 +58,45 @@ impl ConfigSection for Welcome {
 }
 ```
 
-Keep the stored form compatible as the struct grows: give new fields
-`#[serde(default)]`. A stored value that no longer parses makes the read
-fail instead of quietly resetting a server's settings.
+## Changing the settings type later
+
+What servers saved must still fit the struct after an update. A stored
+value that no longer parses makes the read fail instead of quietly
+resetting a server's settings.
+
+| Change | What to do |
+|---|---|
+| A new field | `#[serde(default)]` |
+| A renamed field | `#[serde(alias = "old_name")]` |
+| Another type for a field | convert the old form in `migrate` |
+| Another `NAME` | list the old one in `FORMER_NAMES` |
+
+```rust
+use rda::config::ConfigSection;
+use rda::model::raw::RawValue;
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+struct Logging {
+    // It was `channel`, one channel only.
+    channels: Vec<ChannelId>,
+}
+
+impl ConfigSection for Logging {
+    const NAME: &'static str = "logging";
+    const FORMER_NAMES: &'static [&'static str] = &["log"];
+
+    // Called only when the stored value does not parse as `Logging`.
+    fn migrate(stored: &RawValue) -> Option<Self> {
+        let channel = stored.get("channel")?.to_typed().ok()?;
+        Some(Self { channels: vec![channel] })
+    }
+}
+```
+
+`update` leaves stored fields alone that the struct does not have, so an
+older build that runs beside the new one, or after you go back, does not
+delete what the new one saved. It also means that the value of a field you
+removed stays in the store until `reset`.
 
 ## Using it in commands
 
@@ -86,8 +122,8 @@ async fn set_welcome(ctx: Ctx, mut welcome: GuildConfig<Welcome>, text: String) 
 ```
 
 `update` saves with a compare-and-set: if two admins change the settings
-at the same moment, neither change is lost. The closure may run again on
-the newer value, so it should only change what it is given. `reset`
+at the same moment, neither change is lost. The closure runs on the
+newest stored value and may run again when somebody else saves first, so it should only change what it is given. `reset`
 deletes the server's settings.
 
 ## Using it in event handlers
@@ -163,3 +199,4 @@ handlers still run (check `PluginToggles::is_enabled` in them if they
 should stop too), and its commands stay registered with Discord.
 `Toggle::Off` makes a plugin opt-in: off until a server turns it on.
 Give the plugin a fixed `name`, since the switch is stored under it.
+`set` logs a warning for a name that no toggleable plugin of the bot has.
