@@ -33,7 +33,9 @@ pages = [
     "replying.md",
     "command-groups.md",
     "command-permissions.md",
+    "user-install.md",
     "checks.md",
+    "middleware.md",
     "autocomplete.md",
     "command-errors.md",
     "translations.md",
@@ -81,6 +83,7 @@ pages = [
 [[part.group]]
 title = "Server features"
 pages = [
+    "channels-and-roles.md",
     "moderation.md",
     "guild-features.md",
     "server-commands.md",
@@ -93,6 +96,7 @@ pages = [
 title = "Data and time"
 pages = [
     "settings.md",
+    "database.md",
     "stores.md",
     "blobs.md",
     "tasks.md",
@@ -142,7 +146,6 @@ pages = [
     "recipe-autocomplete.md",
     "recipe-cooldowns.md",
     "recipe-translations.md",
-    "database.md",
 ]
 
 [[part]]
@@ -383,6 +386,11 @@ jobs-in-your-own-postgres-transaction = "jobs-postgres.md"
 [moved."guild-features.md".anchors]
 scheduled-events = "scheduled-events.md"
 auto-moderation = "auto-moderation.md"
+
+[moved."server-tools.md"]
+
+[moved."server-tools.md".anchors]
+permissions-of-the-category = "channels-and-roles.md#permissions-of-the-category"
 
 [moved."music.md"]
 

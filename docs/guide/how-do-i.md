@@ -1,7 +1,8 @@
 # How do I ...?
 
 Short answers to common questions, with a link to the page that says more.
-`ctx` is the context every handler gets.
+`ctx` is the context every handler gets. Code that starts with a dot goes
+into `main`, between `Client::from_env()?` and `.run()`.
 
 ## Messages
 
@@ -92,12 +93,17 @@ Add the `rand` crate with `cargo add rand`:
 let rolled = rand::random_range(1..=6);
 ```
 
-## Members and roles
+### Use an emoji of your own
+
+See [Emojis](formatting.md#emojis).
+
+## Members, roles and channels
 
 ### Get the user who used a command
 
 `ctx.user_id()` is the ID and `ctx.user()` the user, with
-`display_name()` and `display_avatar_url()`.
+`display_name()` and `display_avatar_url()`. A `Member` (`ctx.member()?`) is a
+user in one server, with a nickname and roles.
 
 ### Give or remove a role
 
@@ -108,8 +114,12 @@ guild.add_role(&ctx, user, role).await?;
 guild.remove_role(&ctx, user, role).await?;
 ```
 
-The bot needs Manage Roles, and its own highest role must be above the
-one it gives.
+The bot needs [Manage Roles](#give-the-bot-a-permission), and its own highest
+role must be above the one it gives.
+
+### Create a channel or a role
+
+See [Create channels and roles](channels-and-roles.md).
 
 ### Check whether the user has a role
 
@@ -121,14 +131,56 @@ if ctx.member()?.has_role(role) {
 ```
 
 To limit a whole command, use
-[permissions](command-permissions.md) or a [check](checks.md).
+[permissions](command-permissions.md) or a [check](checks.md). For commands
+only you may use, write `#[command(owners_only)]`.
 
-### Ban, kick or time out a member
+### Block a user from the bot
+
+See [Run code around every command](middleware.md).
+
+### Ban, unban, kick or time out a member
 
 See [Moderation](moderation.md), or start from the
 [moderation recipe](recipe-moderation.md).
 
+### List everyone with a role
+
+See [Every member of a server](cache.md#every-member-of-a-server).
+
 ## The bot
+
+### Give the bot a permission
+
+In Discord, open Server Settings › Roles, choose the role with your bot's name
+and switch the permission on. To ban, kick or give roles, also drag that role
+above the roles it should manage. A channel can still take a permission away
+in its own settings.
+
+For new servers, put the permissions into the invite link. The
+[`rda` tool](cli.md) prints one:
+
+```sh
+rda invite --permissions "Ban Members, Manage Roles"
+```
+
+### Know when the bot joins or leaves a server
+
+Handle `GuildJoined`: it comes only when the bot was just added. Do not use
+`GuildCreate` for that, since it comes for **every** server each time the bot
+starts. When the bot leaves:
+
+```rust
+# Client::from_env()?
+.on(async |gone: GuildDelete| {
+    // `false` during an outage: the server comes back.
+    if gone.is_removed() {
+        println!("The bot left {}", gone.id);
+    }
+    Ok(())
+})
+```
+
+`cache.guild_count()` is the number of servers.
 
 ### Set the bot's status
 
@@ -144,6 +196,14 @@ change with [`edit_profile`](guild-features.md#server-settings-and-the-bots-prof
 
 Do the work and reply when it is done. RDA tells Discord in time that the
 answer comes later: [Reply to a command](replying.md).
+
+### Wait a few seconds, or do heavy work
+
+See [Slow code and waiting](troubleshooting.md#slow-code-and-waiting).
+
+### Show how fast the bot answers
+
+Add the ready-made `/ping`: [Ready-made commands](plugins.md#ready-made-commands).
 
 ### Share a database or settings with every handler
 
@@ -171,6 +231,12 @@ Write a [task](tasks.md). For something that happens once, later, use a
 ### Keep the bot running
 
 See [Put it online](put-online.md).
+
+### Does my bot need sharding?
+
+You do not have to set anything. RDA asks Discord how many shards the bot
+should have, runs them in one process and adds more while the bot grows.
+"Large bots" in the menu is for bots that one computer cannot carry.
 
 ## When something does not work
 

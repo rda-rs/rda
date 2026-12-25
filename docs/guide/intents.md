@@ -21,7 +21,9 @@ Three cases need you:
   them: `.without_intents(Intents::DIRECT_MESSAGES)`.
 - **Privileged intents** (Server Members, Presence, Message Content) must
   also be switched on for the bot in the Developer Portal, under **Bot ›
-  Privileged Gateway Intents**. If one is missing there, the bot stops at
+  Privileged Gateway Intents**. Once more than 10,000 users can see the bot,
+  Discord reviews it and must agree, so ask only for what you need. If one is
+  missing there, the bot stops at
   start-up with an error that names it. A cache policy that needs one
   (members besides the bot, other users in thread member lists,
   presences) does not add it: the client logs a warning until you ask

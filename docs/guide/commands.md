@@ -73,7 +73,8 @@ counters) with `.state(value)` on the client, and take it as a
 `State<T>` parameter. State parameters are not options:
 
 ```rust
-# use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
+
 #[derive(Default)]
 struct Stats {
     polls: AtomicU64,
@@ -89,6 +90,11 @@ async fn poll(ctx: Ctx, State(stats): State<Stats>) -> Result {
 
 // Client::from_env()?.commands(poll).state(Stats::default())
 ```
+
+`State(stats): State<Stats>` takes the value out of its wrapper;
+`stats: State<Stats>` works too. All handlers share one value, so change it
+through something like `AtomicU64` or a `Mutex`. (`Arc`, which you see around
+such values, is Rust's pointer for sharing.)
 
 For a value per server, take `GuildState<T>` instead: each guild gets its
 own `T`, made with `T::default()` on first use, and no `.state(..)` call

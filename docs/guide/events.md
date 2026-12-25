@@ -54,13 +54,11 @@ Client::from_env()?
   moderation rules and integrations only when the cache policy keeps
   them. `MessageDeleteBulk` has the cached ones among its IDs in a list.
   `GuildDelete::is_unavailable()` tells an outage from the bot leaving.
-- A handler returns `rda::Result`. An error is logged, with the plugin that
-  registered the handler; to do something else with it, such as posting it in
-  a channel, see [below](#when-a-handler-fails).
-- A handler may work for one minute. One that takes longer is dropped,
-  and that is reported like an error, as is a panic. The other handlers
-  of the event still run. Long work belongs in a [job](jobs.md) or a task
-  of its own. [Waiting](waiting.md) does not count.
+- A handler returns `rda::Result`, so `?` works as in commands. What happens to
+  an error is described [below](#when-a-handler-fails).
+- A handler may work for one minute; one that takes longer is dropped. Long
+  work belongs in a [job](jobs.md) or a task of its own.
+  [Waiting](waiting.md) does not count.
 - `MessageCreate` answers with `message.reply(..)`, which needs no
   context. Reacting, deleting and the other message helpers take the
   context like on any message: add an `EventCtx` parameter and call
@@ -70,7 +68,8 @@ After the event, a handler can take up to six more values filled from the
 context: `EventCtx`, `State<T>`, `Arc<Cache>` and `Http`.
 
 ```rust
-# use std::sync::Arc;
+use std::sync::Arc;
+
 # fn system_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> { None }
 # Client::from_env()?
 .on(async |member: GuildMemberAdd, cache: Arc<Cache>, ctx: EventCtx| {
@@ -157,8 +156,13 @@ client.on(async |message: MessageCreate| {
 
 ## When a handler fails
 
-`on_event_failure` hears of the errors of all event handlers, also of panics
-and of handlers that took too long:
+Nobody sees the error of an event handler in Discord. RDA writes a warning to
+the [log](logs.md), with the name of the event and the code of the error. It
+does the same when a handler panics, and when it is stopped because it ran for
+longer than a minute.
+
+To do something else with these errors, such as posting them in a channel, take
+them yourself:
 
 ```rust
 use rda::event::EventErrorCtx;
@@ -176,6 +180,9 @@ use rda::event::EventErrorCtx;
 With `failed.propagate()` the error is logged as well; with `Ok(())` it is
 dealt with. A [plugin](plugins.md#plugins) can set `app.on_event_failure(..)`
 for its own handlers, which hears of their errors first.
+
+A common cause is a missing permission: a welcome message in a channel where the
+bot may not write fails with `missing-permissions` or `missing-access`.
 
 ## Lifecycle events
 
@@ -259,3 +266,6 @@ events of one channel (or server, or member) run in the order Discord sent
 them. A handler should finish quickly, since it holds up the next event of the
 same channel. Start long work with `ctx.spawn(async move { .. })`: the handler
 ends, the work goes on, and the bot waits for it when it stops.
+
+To learn who banned a member or deleted a channel, see
+[Find out who did it](audit-log.md).

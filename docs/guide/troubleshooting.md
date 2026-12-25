@@ -12,7 +12,9 @@ places:
 - **The log.** A handler that fails logs a line with `error_code` and a
   `docs` link to the page, for example
   `error_code=missing-access docs=https://rda.rs/v/0.1/e/missing-access`.
-  A shard that stops for good logs the same two fields.
+  Event handlers log too: see
+  [When a handler fails](events.md#when-a-handler-fails). A shard that stops
+  for good logs the same two fields. No log at all? See [Logs](logs.md).
 - **`run`'s error.** When the bot cannot start (an invalid token, a
   privileged intent that is not enabled, a [wrong setup](errors/setup.md)),
   the message comes with the link.
@@ -48,8 +50,37 @@ and holds the whole error chain.
 
 Discord shows this when a bot did not answer an interaction within 3
 seconds: see [interaction expired](errors/interaction-expired.md). The log
-warns once per handler with how long the answer took. Defer first in
-handlers that do slow work, and never block the async runtime.
+warns once per handler with how long the answer took. RDA asks Discord for more
+time by itself after 2.5 seconds, but not when the handler has `defer = off`,
+and not while code blocks the bot, as the next section explains.
+
+## Slow code and waiting
+
+While a handler waits at an `.await`, other handlers run. The code between two
+`.await`s holds them up. So a long calculation or a `std::thread::sleep` in one
+handler makes the whole bot slow, and buttons run out of time.
+
+(Both examples need `cargo add tokio --features rt,time`.)
+
+To wait, use the sleep of tokio:
+
+```rust
+tokio::time::sleep(secs(5)).await;
+```
+
+Heavy work, such as drawing a picture, packing files or a database without
+`async`, belongs on a thread of its own:
+
+```rust
+# fn draw_card(name: &str) -> Vec<u8> { Vec::new() }
+# let (ctx, name): (Ctx, String) = any();
+ctx.defer().await?;
+let picture = tokio::task::spawn_blocking(move || draw_card(&name)).await?;
+ctx.reply(Reply::new().file(Upload::bytes("card.png", picture))).await?;
+```
+
+Work that goes on after the handler has ended starts with `ctx.spawn(..)`; the
+bot waits for it when it stops.
 
 ## "This isn't available right now."
 

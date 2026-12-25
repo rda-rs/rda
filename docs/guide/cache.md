@@ -93,6 +93,29 @@ let policy = CachePolicy::default()
 `memstats` feature, `cache.stats().bytes_by_resource()` estimates the
 memory of each resource, which tells you what is worth turning off.
 
+## Every member of a server
+
+A list of everyone with a role needs three settings, since Discord does not
+send all members by itself:
+
+```rust
+use rda::cache::{CachePolicy, MemberPolicy};
+
+Client::from_env()?
+    .cache(CachePolicy::default().members(MemberPolicy::all()))
+    .intents(Intents::GUILDS | Intents::GUILD_MEMBERS) // privileged
+    .chunk_guilds(true) // asks Discord for the full lists after the start
+```
+
+This costs memory and makes the start slower, so look for a smaller way first:
+
+- For members you know, `ctx.resolve().members(guild, ids)`.
+- To count the members of a role, `guild.fetch_role_member_counts(&ctx)`. It
+  needs no cache and no intent.
+
+Who is online needs `.presences(true)` in the policy and the privileged
+`GUILD_PRESENCES` intent too.
+
 ## Cache first, then Discord
 
 When the cache may not have what a handler needs (a role of a guild

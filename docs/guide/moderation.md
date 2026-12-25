@@ -1,12 +1,14 @@
 # Moderation
 
 `GuildIdExt` (in the prelude) bans, kicks, times out, changes roles and
-nicknames, with an optional audit log reason:
+nicknames, with an optional audit log reason. The bot needs the
+[permission](how-do-i.md#give-the-bot-a-permission) for each:
 
 ```rust
 # let (ctx, user, role, users): (Ctx, UserId, RoleId, Vec<UserId>) = any();
 let guild = ctx.guild_id()?;
 guild.ban(&ctx, user).delete_messages(Duration::from_secs(86_400)).reason("Spam").await?;
+guild.unban(&ctx, user).reason("Appeal accepted").await?;
 guild.kick(&ctx, user).reason("Asked to leave").await?;
 guild.timeout(&ctx, user, Duration::from_secs(600)).await?;
 guild.remove_timeout(&ctx, user).await?;
@@ -17,7 +19,21 @@ guild.set_my_nickname(&ctx, Some("Helper")).await?;   // the bot's own
 let outcome = guild.bulk_ban(&ctx, users).reason("Raid").await?; // ok / failed
 ```
 
-`guild.fetch_ban(&ctx, user)` tells whether one user is banned and why.
+`guild.fetch_ban(&ctx, user)` tells whether one user is banned and why, and
+`guild.bans(&ctx)` goes through all of them:
+
+```rust
+# let (ctx, guild): (Ctx, GuildId) = any();
+let mut bans = guild.bans(&ctx);
+while let Some(ban) = bans.next().await {
+    let ban = ban?;
+    println!("{}: {}", ban.user.username, ban.reason.as_deref().unwrap_or("no reason"));
+}
+```
+
+A banned user is no member any more, so the option of an `/unban` command is a
+`User`, not a `Member`.
+
 The same trait has `guild.leave(&ctx)`, `guild.fetch_owner(&ctx)` and
 `guild.me(&ctx)` (the bot's own member, with its roles and timeout).
 
@@ -71,7 +87,8 @@ while let Some(entry) = bans.next().await {
 
 Use `next_page` instead of `next` to get whole pages with the users and
 other objects the entries refer to, and `cursor` with `before` to resume
-later. Days, limits and search names out of range are user errors and
+later. To learn who caused an event, see [Find out who did it](audit-log.md).
+Days, limits and search names out of range are user errors and
 nothing is sent.
 
 ## Who may act on whom
@@ -134,3 +151,10 @@ loaded yet; try again in a moment.", also in German, translatable under
 the bot connecting. Without a handler
 context, `Cache::moderation_by_bot` and `Cache::moderation_by` take the
 guild, the members and the time directly.
+
+## More for moderators
+
+- [Auto moderation rules](auto-moderation.md): Discord blocks messages by
+  itself.
+- [Delete many messages](reading-messages.md) at once.
+- [Close a server during a raid](server-tools.md#during-a-raid).

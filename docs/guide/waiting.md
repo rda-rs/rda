@@ -47,6 +47,28 @@ that waits ends there. A wait for
 an event the client's intents never deliver fails at once with an error
 naming the intent to add (`listen::<E>()` on the builder adds it).
 
+A slash command can wait for up to 14 minutes. An event handler or a
+[prefix command](prefix-answers.md#commands-that-take-a-while) is stopped after
+60 seconds, and holds up its channel until then. Wait longer in the background:
+
+```rust
+# Client::from_env()?
+.listen::<MessageCreate>() // adds the intent the wait needs
+.on(async |member: GuildMemberAdd, ctx: EventCtx| {
+    let task = ctx.clone();
+    ctx.spawn(async move {
+        let user = member.user.id;
+        let first = task
+            .wait_for(move |message: &MessageCreate| message.author.id == user)
+            .timeout(mins(10));
+        if let Ok(Some(message)) = first.await {
+            println!("{user} wrote in {}", message.channel_id);
+        }
+    });
+    Ok(())
+})
+```
+
 ## Collecting events
 
 `collect` gathers every matching event until a limit is reached:

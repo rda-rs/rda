@@ -4,7 +4,7 @@
 |---|---|
 | `guild_only` | Only in servers, not in DMs |
 | `contexts = [guild, bot_dm, private_channel]` | Where it can be used |
-| `install = [guild, user]` | Which installations show it (server or user-installed app) |
+| `install = [guild, user]` | Which installations show it: see [Commands users take with them](user-install.md) |
 | `default_permissions = BAN_MEMBERS \| KICK_MEMBERS` | Who sees it by default; server admins can change this |
 | `permissions = BAN_MEMBERS` | `default_permissions`, `user_permissions` and `bot_permissions` at once (see [Required permissions](#required-permissions)) |
 | `admins_only` | Only administrators by default |

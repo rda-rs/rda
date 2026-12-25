@@ -90,7 +90,7 @@ the most surprises:
 | `@commands.cooldown(1, 10, BucketType.user)` | `cooldown = per_user(secs(10))`; `.uses(n)` for the rate, `per_guild`, `per_channel`, `per_member` and `global` for the buckets |
 | `@commands.max_concurrency(..)` | `concurrency = per_guild(1)`, with `.queue()` to wait instead of rejecting |
 | `@command.error`, `cog_command_error`, `on_command_error` | `on_error = handler` on the command, `app.on_error(..)` in a plugin, `.on_error(..)` on the client ([Errors](command-errors.md)). discord.py calls all three; RDA stops at the first handler that returns `Ok` |
-| `before_invoke`, `after_invoke`, `bot.check` | Middleware (`rda::middleware::command`) on the client, a plugin, a group or a command |
+| `before_invoke`, `after_invoke`, `bot.check` | [Middleware](middleware.md) (`rda::middleware::command`) on the client, a plugin, a group or a command |
 | The built-in `!help` (`HelpCommand`) | `rda::builtins::help()`: a `/help` command that lists every command ([Ready-made commands](plugins.md#ready-made-commands)) |
 | `bot.wait_for("message", check=.., timeout=..)` | `ctx.wait_for(\|message: &MessageCreate\| ..).timeout(secs(30))`; `None` when the time runs out ([Waiting for an event](waiting.md#waiting-for-an-event)) |
 | `@tasks.loop(minutes=5)` | `#[task(every = mins(5))]` added with `.tasks(..)` ([Recurring tasks](tasks.md)) |
@@ -157,12 +157,12 @@ The keys mostly keep their meaning:
 | `ctx.say(..)`, `ctx.send(CreateReply::default()..)` | `ctx.reply(..)` with a string or a `Reply` |
 | `#[description = ".."]` or a doc comment | A doc comment; `#[option(desc = "..")]` for options |
 | `subcommands("add", "remove")` | `#[group(subcommands(add, remove))]` |
-| `check = "fn"`, `FrameworkOptions::command_check` | `check = fn`; a global check is command middleware on the client |
+| `check = "fn"`, `FrameworkOptions::command_check` | `check = fn`; a global check is command [middleware](middleware.md) on the client |
 | `required_permissions`, `required_bot_permissions`, `default_member_permissions` | `user_permissions`, `bot_permissions`, `default_permissions` |
 | `owners_only`, `guild_only`, `hide_in_help` | `owners_only`, `guild_only`, `hidden` |
 | `user_cooldown = 10`, `guild_cooldown = 60` | `cooldown = per_user(secs(10))`, `cooldown = per_guild(secs(60))` |
 | `on_error = "fn"` on a command, `FrameworkOptions::on_error` | `on_error = fn` on a command or group, `.on_error(..)` on the client. Poise calls the command's handler instead of the global one; RDA calls the command's first and hands the error on when it returns `ctx.propagate()` ([Errors](command-errors.md)) |
-| `pre_command`, `post_command` | Command middleware, which runs around the handler |
+| `pre_command`, `post_command` | Command [middleware](middleware.md), which runs around the handler |
 | `#[autocomplete = "fn"]` | `#[option(autocomplete = fn)]` |
 | `#[derive(poise::ChoiceParameter)]`, `#[derive(poise::Modal)]` | `#[derive(Choice)]`, `#[derive(Modal)]` |
 | `poise::builtins::register_globally`, `register_application_commands_buttons` | Automatic sync at start-up; `rda::builtins::register()` for an owner-only command that syncs on demand ([Ready-made commands](plugins.md#ready-made-commands)) |

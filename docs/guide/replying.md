@@ -54,6 +54,9 @@ defer by hand: a command that has not answered after 2.5 seconds is
 deferred automatically, and your later `reply` fills in the placeholder.
 Control this per command with `defer = off | auto | ephemeral`. The key
 `ephemeral` makes every answer of the command visible only to the user.
+Code that keeps the processor busy, such as drawing a picture, needs a
+thread of its own: see
+[Slow code and waiting](troubleshooting.md#slow-code-and-waiting).
 
 ```rust
 /// Builds a long report

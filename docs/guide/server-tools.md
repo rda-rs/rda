@@ -53,18 +53,6 @@ A `Guild`, fetched or from the cache, tells what is going on:
 `guild.invites_paused(now)`, `guild.dms_paused(now)` and
 `guild.raid_detected_at()`.
 
-## Permissions of the category
-
-`sync_overwrites` replaces a channel's permissions with those of its
-category, like "Sync Now" in the Discord app:
-
-```rust
-# let (ctx, channel): (Ctx, ChannelId) = any();
-channel.sync_overwrites(&ctx).reason("Back to the defaults").await?;
-```
-
-`delete_overwrite` removes the exception of one role or member.
-
 ## Announcements and voice status
 
 ```rust

@@ -91,6 +91,30 @@ Messages RDA sends ping nobody by default anyway (see below); cleaned
 text also reads right where mentions do not render, and stays harmless
 if the allowed mentions are widened later.
 
+## Emojis
+
+A normal emoji is just text: `"👍"`. An emoji of your own can belong to the
+**bot** (an *application emoji*). It then works in every server and needs no permission. Upload it on
+the **Emojis** page of the Developer Portal, or once in code:
+
+```rust
+# let http: Http = any();
+use rda::model::format::custom_emoji;
+
+let app = http.api().get_my_application().await?.id;
+let found = app.fetch_emojis(&http).await?.into_iter().find(|emoji| &*emoji.name == "check");
+let check = match found {
+    Some(emoji) => emoji,
+    None => app.create_emoji(&http, "check", std::fs::read("assets/check.png")?).await?,
+};
+
+let text = format!("{} Done", custom_emoji(&check.name, check.id, check.animated));
+let button = Button::success("Done", "done").custom_emoji(check.id, "check", check.animated);
+```
+
+`guild.create_emoji(&ctx, "party", image)` adds an emoji to a server instead,
+for its members to use. It needs the Create Expressions permission.
+
 ## Mentions and pings
 
 A mention in a message's text shows the name, but **RDA's messages ping
