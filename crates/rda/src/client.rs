@@ -1872,12 +1872,13 @@ impl ClientBuilder {
         }
         let command_ids = CommandIds::default();
         let shard_handles = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let presences = presence::Presences::new(Arc::clone(&shard_handles));
         let router = self
             .router
             .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)))
             .state(command_ids.clone())
             .state(crate::builtins::Shards(Arc::clone(&shard_handles)))
-            .state(presence::Presences::new(Arc::clone(&shard_handles), shards))
+            .state(presences.clone())
             .state(self.owners.clone());
         let clock = router.clock();
         let router = match router.states().get::<crate::event::EventWaiters>() {
@@ -2027,6 +2028,7 @@ impl ClientBuilder {
                 shards: shard_handles,
                 watch: std::sync::OnceLock::new(),
                 presence: self.presence,
+                presences,
                 chunk_guilds: self.chunk_guilds,
                 shutdown: Cancellation::new(),
                 reloads: tokio::sync::watch::Sender::new(0),
@@ -2536,8 +2538,10 @@ struct Inner {
     shards: Arc<std::sync::Mutex<Vec<ShardHandle>>>,
     /// Told about the interactions that are over; set by tests.
     pub(crate) watch: std::sync::OnceLock<crate::interaction::worker::Watch>,
-    /// The presence the shards identify with.
+    /// The presence the shards identify with until another one is set.
     presence: Option<BotPresence>,
+    /// Sets the presence, and knows the ones set so far.
+    presences: presence::Presences,
     /// Whether guilds with missing members are requested automatically.
     chunk_guilds: bool,
     /// Whether and how sessions are saved for the next process.
@@ -2962,7 +2966,11 @@ impl Client {
     /// Changes the bot's presence on every shard this process runs; see
     /// [`set_shard_presence`](Self::set_shard_presence) for how a shard
     /// sends it. Shards also identify with it from now on, so it survives
-    /// reconnects.
+    /// reconnects and resharding, until the client stops. It replaces what
+    /// `set_shard_presence` set before.
+    ///
+    /// When the bot's shards run in several processes, call it in each of
+    /// them.
     ///
     /// Handlers, tasks and jobs do the same with their context's
     /// `set_presence`, such as
@@ -2972,11 +2980,9 @@ impl Client {
     ///
     /// [`GatewayCommandError::PayloadTooLarge`] for a presence over Discord's
     /// 4096-byte limit, and [`GatewayCommandError::ShardStopped`] when the client
-    /// is not running.
+    /// is not running or none of its shards is.
     pub async fn set_presence(&self, presence: BotPresence) -> Result {
-        presence::Presences::new(Arc::clone(&self.inner.shards), self.inner.shard_range)
-            .set(presence)
-            .await
+        self.inner.presences.set(presence).await
     }
 
     /// Changes the bot's presence on shard number `shard` only (the
@@ -2988,18 +2994,18 @@ impl Client {
     /// gateway commands. A disconnected shard sends it once connected.
     /// Completes when the shard has taken the presence, before it is sent.
     ///
+    /// The shard keeps it across reconnects. A reshard changes which guilds
+    /// a shard number has, so the new shards start with what
+    /// [`set_presence`](Self::set_presence) set last, or with the presence
+    /// the client was built with.
+    ///
     /// # Errors
     ///
     /// [`GatewayCommandError::PayloadTooLarge`] for a presence over Discord's
     /// 4096-byte limit, and [`GatewayCommandError::ShardStopped`] when the client
-    /// is not running or has no shard with that number.
+    /// is not running or runs no shard with that number.
     pub async fn set_shard_presence(&self, shard: u32, presence: BotPresence) -> Result {
-        let handle = usize::try_from(shard)
-            .ok()
-            .and_then(|index| self.shard_handles().get(index).cloned())
-            .ok_or(GatewayCommandError::ShardStopped)?;
-        handle.set_presence(presence).await?;
-        Ok(())
+        self.inner.presences.set_shard(shard, presence).await
     }
 
     /// Requests guild members over the gateway and waits for the whole
@@ -4400,6 +4406,7 @@ impl Client {
                     {
                         if started.holds(shard) {
                             let park = started.parks[started.index(shard)].clone();
+                            let presence = inner.presences.version();
                             let handle = launcher.relaunch(
                                 generation,
                                 shard,
@@ -4420,6 +4427,7 @@ impl Client {
                             {
                                 *slot = handle;
                             }
+                            launcher.catch_up_presence(presence);
                         } else {
                             // Lost again before the shard started.
                             persister.reacquire_later(
@@ -4669,11 +4677,7 @@ impl Client {
             events.detach();
         }
         cancel.cancel();
-        inner
-            .shards
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
+        inner.presences.clear();
         let stopped = tracker.shutdown(&*inner.clock, SHUTDOWN_ALLOWANCE).await;
         // After the drain: the watermarks now cover every finished handler.
         #[cfg(feature = "persist")]

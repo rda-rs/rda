@@ -357,6 +357,7 @@ pub(super) fn launch_late(
                     range,
                     handles,
                     cancel: launcher.stop.child(),
+                    presence: launcher.inner.presences.version(),
                 },
                 None,
             )

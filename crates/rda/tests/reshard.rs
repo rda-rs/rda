@@ -8,7 +8,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rda::client::Client;
+use rda::client::{BotPresence, Client};
 use rda::event::MessageDelete;
 use rda_base::time::Clock;
 use rda_http::client::Http;
@@ -42,7 +42,17 @@ fn deleted(id: u64) -> String {
 /// Accepts `count` shard connections, says HELLO and reads each IDENTIFY;
 /// returns them by shard number.
 async fn connect(gateway: &FakeGateway, count: u32, total: u32) -> Vec<Connection> {
-    let mut connections: Vec<Option<Connection>> = (0..count).map(|_| None).collect();
+    let identified = identify(gateway, count, total).await;
+    identified.into_iter().map(|(shard, _)| shard).collect()
+}
+
+/// As [`connect`], with the status each shard identified with.
+async fn identify(
+    gateway: &FakeGateway,
+    count: u32,
+    total: u32,
+) -> Vec<(Connection, Option<String>)> {
+    let mut connections: Vec<_> = (0..count).map(|_| None).collect();
     for _ in 0..count {
         let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
         connection.hello(45_000).await.unwrap();
@@ -54,9 +64,20 @@ async fn connect(gateway: &FakeGateway, count: u32, total: u32) -> Vec<Connectio
         let shard = &identify["d"]["shard"];
         assert_eq!(shard[1], total, "{identify}");
         let number = usize::try_from(shard[0].as_u64().unwrap()).unwrap();
-        connections[number] = Some(connection);
+        let status = identify["d"]["presence"]["status"].as_str();
+        connections[number] = Some((connection, status.map(str::to_owned)));
     }
     connections.into_iter().map(Option::unwrap).collect()
+}
+
+/// The status of the next presence `shard` sends.
+async fn presence(shard: &mut Connection) -> String {
+    let update = timeout(LIMIT, shard.expect_op(3))
+        .await
+        .expect("the shard sends a presence")
+        .unwrap();
+    let update: serde_json::Value = serde_json::from_str(&update).unwrap();
+    update["d"]["status"].as_str().unwrap().to_owned()
 }
 
 /// Waits until `seen` holds `count` events.
@@ -203,6 +224,89 @@ async fn sharding_required_starts_a_new_generation_without_losing_or_repeating_e
         2,
         "the shard count was read again"
     );
+
+    let _ = stop.send(());
+    timeout(LIMIT, running)
+        .await
+        .unwrap()
+        .unwrap()
+        .expect("a clean shutdown");
+}
+
+#[tokio::test]
+async fn a_changed_presence_stays_across_a_reshard() {
+    let gateway = FakeGateway::start().await.unwrap();
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Get,
+        "/applications/@me",
+        MockResponse::json(200, APPLICATION),
+    );
+    discord.respond(
+        Method::Get,
+        "/gateway/bot",
+        MockResponse::json(200, gateway_bot(gateway.url(), 2)),
+    );
+    discord.respond_always(
+        Method::Get,
+        "/gateway/bot",
+        MockResponse::json(200, gateway_bot(gateway.url(), 3)),
+    );
+    let token = Token::new("abc.def").unwrap();
+    let client = Client::builder(token.clone())
+        .on(|_: MessageDelete| async { Ok(()) })
+        .presence(BotPresence::online())
+        .build()
+        .unwrap();
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _limiter): (Http, _) = Http::builder(token)
+        .transport(discord.transport())
+        .build(&runtime, Arc::new(RealClock::new()))
+        .unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn({
+        let client = client.clone();
+        async move {
+            client
+                .run_with_http(http, async {
+                    let _ = stopped.await;
+                })
+                .await
+        }
+    });
+    let mut old = Vec::new();
+    for (mut shard, status) in identify(&gateway, 2, 2).await {
+        assert_eq!(status.as_deref(), Some("online"));
+        shard.ready("old", "").await.unwrap();
+        old.push(shard);
+    }
+    client.set_presence(BotPresence::idle()).await.unwrap();
+    assert_eq!(presence(&mut old[0]).await, "idle");
+    assert_eq!(presence(&mut old[1]).await, "idle");
+    client
+        .set_shard_presence(1, BotPresence::invisible())
+        .await
+        .unwrap();
+    assert_eq!(presence(&mut old[1]).await, "invisible");
+
+    // The new shards identify with what `set_presence` gave last; what one
+    // shard of the old count showed is over.
+    old[1].close(4011, "Sharding required").await.unwrap();
+    let mut new = Vec::new();
+    for (shard, status) in identify(&gateway, 3, 3).await {
+        assert_eq!(status.as_deref(), Some("idle"));
+        new.push(shard);
+    }
+    new[0].ready("new-0", "").await.unwrap();
+    new[1].ready("new-1", "").await.unwrap();
+    // Changed while the new shards still connect: they show it too, once
+    // they serve.
+    client.set_presence(BotPresence::dnd()).await.unwrap();
+    assert_eq!(presence(&mut old[0]).await, "dnd");
+    new[2].ready("new-2", "").await.unwrap();
+    for shard in &mut new {
+        assert_eq!(presence(shard).await, "dnd");
+    }
 
     let _ = stop.send(());
     timeout(LIMIT, running)

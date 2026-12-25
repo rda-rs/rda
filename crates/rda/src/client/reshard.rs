@@ -73,6 +73,8 @@ pub(super) struct Generation {
     pub(super) handles: Vec<ShardHandle>,
     /// Stops its shard tasks; their processing tasks then drain.
     pub(super) cancel: Cancellation,
+    /// The version of the bot's presence its shards identify with.
+    pub(super) presence: u64,
 }
 
 /// Starts generations of shards; everything they share.
@@ -150,6 +152,8 @@ impl Launcher {
         let total = range.total();
         let cancel = self.stop.child();
         let executor = self.observed(number, hold);
+        // Before the shards read it, so no change is missed.
+        let presence = self.inner.presences.version();
         let mut handles = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
         for shard in 0..total {
             if !range.contains(shard) {
@@ -165,6 +169,7 @@ impl Launcher {
             range,
             handles,
             cancel,
+            presence,
         }
     }
 
@@ -233,7 +238,11 @@ impl Launcher {
             ShardId::new(shard, total).unwrap_or(ShardId::SINGLE),
             inner.intents,
         );
-        session.presence = inner.presence.clone();
+        // One set while the client runs outlives the shard that took it.
+        session.presence = inner
+            .presences
+            .for_shard(shard, total)
+            .or_else(|| inner.presence.clone());
         let mut options = ShardOptions::new(session, self.gateway_url.clone());
         options.interactions = Some(self.interactions.clone());
         options.metrics = Some(inner.metrics.registry.clone());
@@ -298,6 +307,7 @@ impl Launcher {
         inner.health.reshard(range.shards());
         *inner.shards.lock().unwrap_or_else(PoisonError::into_inner) =
             std::mem::take(&mut generation.handles);
+        self.catch_up_presence(generation.presence);
         if let Some(workers) = &self.job_workers {
             workers.follow(range);
         }
@@ -306,6 +316,22 @@ impl Launcher {
             &[],
             generation.number as f64,
         );
+    }
+
+    /// Sends the shards whose handles were just put in place the presences
+    /// set since `version`, which only their predecessors got.
+    pub(super) fn catch_up_presence(&self, version: u64) {
+        let presences = self.inner.presences.clone();
+        if presences.version() != version {
+            let stop = self.stop.clone();
+            // Tracked: it ends at shutdown.
+            let _ = self.tracker.spawn(async move {
+                tokio::select! {
+                    () = presences.catch_up(version) => {}
+                    () = stop.cancelled() => {}
+                }
+            });
+        }
     }
 
     /// Reads the shard count Discord recommends now, starts generation

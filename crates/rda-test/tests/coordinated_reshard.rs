@@ -10,7 +10,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rda::client::Client;
+use rda::client::{BotPresence, Client};
 use rda::config::ShardRange;
 use rda::event::MessageDelete;
 use rda::metrics::{GATEWAY_RESHARDS_TOTAL, GATEWAY_SHARD_GENERATION};
@@ -300,6 +300,16 @@ async fn two_processes_reshard_together_without_losing_events() {
         Some(1.0)
     );
     assert_eq!(two.metric(GATEWAY_RESHARDS_TOTAL, &["requested"]), None);
+    // A presence reaches the shards each process runs now, not those of
+    // the old count.
+    two.client.set_presence(BotPresence::idle()).await.unwrap();
+    for (connection, shard, _) in &mut new_two {
+        let update = timeout(LIMIT, connection.expect_op(3))
+            .await
+            .unwrap_or_else(|_| panic!("shard {shard} sends the presence"))
+            .unwrap();
+        assert!(update.contains("idle"), "{update}");
+    }
     // The new shards serve; a copy the old shard still delivers within the
     // grace period is dropped in the same process.
     new_two[1]
