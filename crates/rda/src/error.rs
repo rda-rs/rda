@@ -231,6 +231,9 @@ struct Inner {
     text: Option<crate::texts::Text>,
     /// The user has been told already, by whoever returned the error.
     shown: bool,
+    /// The error says that the bot was not given what was asked for, such
+    /// as shared state, a store or the cache.
+    not_provided: bool,
 }
 
 impl Error {
@@ -513,6 +516,28 @@ impl Error {
         self
     }
 
+    /// An internal error for something the bot was built without: shared
+    /// state, a store, the cache.
+    #[cfg(feature = "framework")]
+    pub(crate) fn not_provided(message: impl Into<String>) -> Self {
+        let mut error = Self::internal(message);
+        error.inner.not_provided = true;
+        error
+    }
+
+    /// Whether the error means "there is none here", which an optional
+    /// handler parameter turns into `None`, and not "it could not be found
+    /// out".
+    #[cfg(feature = "framework")]
+    pub(crate) fn is_absence(&self) -> bool {
+        match self.inner.kind {
+            // The cache may know a moment later.
+            ErrorKind::PermissionsUnknown { .. } => false,
+            ErrorKind::MissingAccess => true,
+            _ => self.inner.not_provided || self.is_user() || self.is_not_found(),
+        }
+    }
+
     fn new(kind: ErrorKind, message: Option<String>, source: Option<Box<ErrorSource>>) -> Self {
         Self {
             inner: Box::new(Inner {
@@ -522,6 +547,7 @@ impl Error {
                 context: Vec::new(),
                 text: None,
                 shown: false,
+                not_provided: false,
             }),
         }
     }

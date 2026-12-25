@@ -99,7 +99,14 @@ impl States {
     /// The value of type `T`.
     pub(crate) fn get<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
         let value = self.0.get(&TypeId::of::<T>()).ok_or_else(|| {
-            Error::internal(format!(
+            #[cfg(feature = "cache")]
+            if TypeId::of::<T>() == TypeId::of::<rda_cache::Cache>() {
+                return Error::not_provided(
+                    "the cache is shared as `Arc<Cache>`: take an `Arc<Cache>` parameter, or \
+                     use `ctx.cache()`, instead of `State<Cache>`",
+                );
+            }
+            Error::not_provided(format!(
                 "no state of type `{}` was provided; add it with `.state(..)` on the client \
                  builder (or the router)",
                 type_name::<T>()
@@ -1910,8 +1917,24 @@ impl fmt::Debug for Ctx {
 /// ```
 ///
 /// A failed extraction stops the command; a user error is shown to the
-/// user. `Option<E>` makes any extractor optional: it is `None` instead of
-/// failing.
+/// user.
+///
+/// # Optional parameters
+///
+/// `Option<E>` makes any extractor optional. It is `None` when there is
+/// nothing to give:
+///
+/// - the extractor failed with a [user error](Error::is_user), such as the
+///   one of a [`CurrentGuild`](crate#feature-flags) in a direct message;
+/// - what it looked up does not exist, or the bot cannot see it
+///   ([`Error::is_not_found`], [`MissingAccess`]);
+/// - the bot was not given it: the shared state, the store or the cache.
+///
+/// Every other error, such as a store or a request that failed, still stops
+/// the command. The answer is not known then, and a command that goes on
+/// with `None` would treat a server with settings as one without.
+///
+/// [`MissingAccess`]: crate::error::ErrorKind::MissingAccess
 pub trait Extract: Sized {
     /// Builds the value for one use of a command.
     ///
@@ -1942,11 +1965,16 @@ pub(crate) fn cache_from(states: &States) -> Result<Arc<rda_cache::Cache>> {
     states
         .get::<Arc<rda_cache::Cache>>()
         .map(|state| Arc::clone(&*state.0))
-        .map_err(|_| {
-            Error::internal(
-                "the cache is off; remove `ClientBuilder::without_cache` to use it in handlers",
-            )
-        })
+        .map_err(|_| cache_off())
+}
+
+/// The error for a handler that wants the cache of a client without one.
+#[cfg(feature = "cache")]
+pub(crate) fn cache_off() -> Error {
+    Error::not_provided(
+        "the cache is off; remove `ClientBuilder::without_cache` to use it in handlers (a bot \
+         without a gateway connection has none)",
+    )
 }
 
 /// The resolver chain (cache, external store, REST); the same as
@@ -2117,8 +2145,8 @@ impl Extract for Author {
 /// Outside a guild the command does not run: the user gets "This only
 /// works in a server.", as from [`Ctx::guild_id`]. Add `guild_only` to
 /// the command (`#[command(guild_only)]`) to hide it from DMs as well.
-/// `Option<CurrentGuild>` is `None` instead, outside a guild and when the
-/// lookup fails.
+/// `Option<CurrentGuild>` is `None` instead, outside a guild and in one the
+/// bot is not in.
 ///
 /// # Examples
 ///
@@ -2212,7 +2240,11 @@ impl Extract for CurrentChannel {
 
 impl<E: Extract> Extract for Option<E> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
-        Ok(E::extract(ctx).await.ok())
+        match E::extract(ctx).await {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.is_absence() => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 }
 

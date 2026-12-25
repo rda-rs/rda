@@ -118,6 +118,10 @@ async fn poll(ctx: Ctx, GuildState(stats): GuildState<Stats>) -> Result {
 Handlers can also take `Arc<Cache>` (the in-memory cache) and `Http` (the
 REST client) the same way.
 
+`Option<..>` around such a parameter is `None` when there is nothing: outside
+a server, or when Discord says that it does not exist. When the store or
+Discord fails, the command stops with an error, since the answer is not known.
+
 ## Helpers for any context
 
 Each handler kind has its own context type (`Ctx`, `ComponentCtx`,
@@ -125,10 +129,13 @@ Each handler kind has its own context type (`Ctx`, `ComponentCtx`,
 several of them, take one of the context traits from the prelude:
 
 - `Context`, on every context: `http()` (the REST client, which every
-  context has) and `state::<T>()`.
+  context has), `state::<T>()` and `cache()`.
 - `InteractionContext`, on `Ctx`, `ComponentCtx` and `ModalCtx`:
   `user_id()`, `user()`, `member()`, `guild_id()`, `channel_id()`,
-  `locale()`, `reply(..)`, `followup(..)` and `defer()`.
+  `locale()`, `user_permissions()`, `voice_channel()`, `reply(..)`,
+  `followup(..)` and `defer()`.
+- `CanUpdate`, on `ComponentCtx` and `ModalCtx`: `update(..)`, for a panel
+  that buttons and forms redraw.
 - `CanOpenModal`, on `Ctx` and `ComponentCtx`: `modal::<M>()` and
   `show_modal(..)`. A modal submission cannot answer with another modal.
 

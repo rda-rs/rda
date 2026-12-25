@@ -440,7 +440,7 @@ fn needs_store<T>(
     store: Result<crate::interaction::ctx::State<Store>>,
 ) -> Result<crate::interaction::ctx::State<Store>> {
     store.map_err(|_| {
-        Error::internal(format!(
+        Error::not_provided(format!(
             "`GuildConfig<{}>` needs a store: give the client one with `ClientBuilder::store`",
             std::any::type_name::<T>()
         ))
