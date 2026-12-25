@@ -413,7 +413,7 @@ impl crate::message::ContentScanMetadata {
     ///
     /// An app that posts media from users should look at this in the message it
     /// sent, and again in each later
-    /// [`MessageUpdate`](crate::gateway::Event::MessageUpdate) of it: a scan can take
+    /// [`MessageUpdate`](crate::gateway::DispatchEvent::MessageUpdate) of it: a scan can take
     /// longer than sending, and its result then comes with an update.
     ///
     /// # Examples

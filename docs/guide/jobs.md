@@ -160,7 +160,7 @@ async fn schedule(jobs: &Jobs, post: Post) -> Result {
 
 /// Posts the digest of a server.
 #[job]
-async fn digest(ctx: JobCtx, State(store): State<Store>, Job(post): Job<Post>) -> Result {
+async fn digest(ctx: JobCtx, Job(post): Job<Post>, State(store): State<Store>) -> Result {
     let settings = GuildConfig::<Digest>::load(&store, post.guild).await?;
     let Some(channel) = settings.channel.filter(|_| settings.cron == post.cron) else {
         return Ok(()); // turned off, or another time was chosen

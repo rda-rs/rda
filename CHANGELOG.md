@@ -396,8 +396,6 @@ All crates in the workspace share one version and one changelog.
   as `<id:customize>`.
 - `MessageType::is_system` and `is_deletable`, `Message::is_system` and
   `is_forwardable`.
-- `ChannelType::is_thread`, `is_voice_based`, `is_text_based` and
-  `is_sendable`.
 - `Permissions::ELEVATED`: the permissions for which Discord asks moderators
   for two-factor authentication.
 - `GuildChannel::has_same_overwrites` and `GuildStructure::is_in_sync` tell

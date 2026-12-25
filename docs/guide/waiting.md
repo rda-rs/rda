@@ -115,12 +115,12 @@ an event handler, so say with `user` who may click:
 ```rust
 # let welcome: ChannelId = any();
 # Client::from_env()?
-.on(async move |member: GuildMemberAdd, ctx: EventCtx| {
+.on(move |member: GuildMemberAdd, ctx: EventCtx| async move {
     let user = member.user.id;
-    let sent = welcome
-        .send(&ctx, format!("Welcome, {}!", user.mention()))
-        .component(Component::row([Button::success("I read the rules", "rules-read")]))
-        .await?;
+    let hello = Reply::new()
+        .content(format!("Welcome, {}!", user.mention()))
+        .component(Component::row([Button::success("I read the rules", "rules-read")]));
+    let sent = welcome.send(&ctx, hello).await?;
     let click = ctx.wait_for_component(&sent).user(user).timeout(mins(10)).await?;
     if let Some(click) = click {
         click.reply("Thank you!").ephemeral().await?;
@@ -156,11 +156,10 @@ async fn check_order(ctx: JobCtx, Job(order): Job<Order>) -> Result {
         Button::success("Send it", decide_order::id(order.number, true)),
         Button::danger("Cancel it", decide_order::id(order.number, false)),
     ];
-    order
-        .channel
-        .send(&ctx, format!("Order {} is ready.", order.number))
-        .component(Component::row(buttons))
-        .await?;
+    let question = Reply::new()
+        .content(format!("Order {} is ready.", order.number))
+        .component(Component::row(buttons));
+    order.channel.send(&ctx, question).await?;
     Ok(())
 }
 

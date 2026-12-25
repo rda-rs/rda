@@ -64,7 +64,7 @@ pub struct WebhookCredentials {
 
 impl WebhookCredentials {
     /// Credentials from a webhook's `id` and `token`, as found in the
-    /// [`Webhook`](rda_model::webhook::Webhook) object Discord returns when
+    /// [`Webhook`] object Discord returns when
     /// the webhook is created.
     pub fn new(id: WebhookId, token: impl Into<String>) -> Self {
         Self {

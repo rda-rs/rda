@@ -6,8 +6,6 @@
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_role_menu
 //! ```
 
-use std::sync::Arc;
-
 use rda::helpers::roles::check_role_choice;
 use rda::interaction::component::IdSegment;
 use rda::prelude::*;
@@ -41,7 +39,6 @@ impl IdSegment for MenuRoles {
 )]
 async fn role_menu(
     ctx: Ctx,
-    cache: Arc<Cache>,
     #[option(desc = "A role to offer")] first: Role,
     #[option(desc = "A role to offer")] second: Option<Role>,
     #[option(desc = "A role to offer")] third: Option<Role>,
@@ -55,7 +52,7 @@ async fn role_menu(
         }
         // Only roles that the bot can give, and that the member who posts the
         // menu could give too: anyone may pick from it, they as well.
-        check_role_choice(&ctx, &cache, role.id)?;
+        check_role_choice(&ctx, role.id).await?;
         roles.push(role);
     }
     let ids = MenuRoles(roles.iter().map(|role| role.id).collect());
