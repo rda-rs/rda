@@ -153,6 +153,7 @@ impl FakeGateway {
             seq: 0,
             epoch: next_epoch(&self.epochs),
             epochs: Arc::clone(&self.epochs),
+            shard: [0, 1],
         })
     }
 }
@@ -165,6 +166,8 @@ pub struct Connection {
     seq: u64,
     epoch: u64,
     epochs: Arc<AtomicU64>,
+    /// The shard number and count of the last IDENTIFY.
+    shard: [u32; 2],
 }
 
 impl std::fmt::Debug for Connection {
@@ -243,16 +246,18 @@ impl Connection {
 
     /// Sends READY for `session_id` with `resume_url` as the resume gateway
     /// URL, as the first dispatch of a new session (sequence number 1).
-    /// It starts a new [epoch](Self::epoch).
+    /// It starts a new [epoch](Self::epoch), and names the shard that the
+    /// IDENTIFY read before was for (0 of 1 without one).
     ///
     /// # Errors
     ///
     /// When the connection is gone.
     pub async fn ready(&mut self, session_id: &str, resume_url: &str) -> io::Result<u64> {
+        let [shard, total] = self.shard;
         self.seq = 0;
         self.epoch = next_epoch(&self.epochs);
         let d = format!(
-            r#"{{"v":10,"session_id":"{session_id}","resume_gateway_url":"{resume_url}","guilds":[],"user":{{"id":"1","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"application":{{"id":"1","flags":0}},"shard":[0,1]}}"#
+            r#"{{"v":10,"session_id":"{session_id}","resume_gateway_url":"{resume_url}","guilds":[],"user":{{"id":"1","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"application":{{"id":"1","flags":0}},"shard":[{shard},{total}]}}"#
         );
         self.dispatch("READY", &d).await
     }
@@ -340,6 +345,10 @@ impl Connection {
                     .await?;
                 continue;
             }
+            // discord: developers/events/gateway-events.mdx, "Identify".
+            if op == 2 {
+                self.shard = identified_shard(text).unwrap_or([0, 1]);
+            }
             return Ok(Received::Payload {
                 op,
                 text: text.to_owned(),
@@ -388,6 +397,12 @@ impl Connection {
             .await
             .map_err(io::Error::other)
     }
+}
+
+/// The shard number and count in the IDENTIFY payload `text`.
+fn identified_shard(text: &str) -> Option<[u32; 2]> {
+    let payload: serde_json::Value = serde_json::from_str(text).ok()?;
+    serde_json::from_value(payload["d"]["shard"].clone()).ok()
 }
 
 /// Hands out the next epoch of a gateway.

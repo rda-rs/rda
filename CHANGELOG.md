@@ -712,6 +712,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `FakeGateway` told every shard in `READY` that it is shard 0 of 1. It now
+  names the shard that identified, so tests with several shards see what
+  Discord sends.
 - The first reply after `ctx.defer_ephemeral()` was public unless it was marked
   `.ephemeral()` itself. It now fills the private placeholder and stays
   private.
