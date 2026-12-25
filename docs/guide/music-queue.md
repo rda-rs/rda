@@ -30,9 +30,10 @@ To keep queues of your own instead (for example in a database), use
 (`lavalink.players()` lists all players, to save theirs):
 
 ```rust
-# use rda::lavalink::LavalinkEvent;
-# use rda::lavalink::model::Event;
-# use rda::lavalink::queue::Queue;
+use rda::lavalink::LavalinkEvent;
+use rda::lavalink::model::Event;
+use rda::lavalink::queue::Queue;
+
 # let lavalink: rda::lavalink::Lavalink = any();
 # let queues: std::sync::Mutex<std::collections::HashMap<GuildId, Queue>> = any();
 let mut events = lavalink.events();

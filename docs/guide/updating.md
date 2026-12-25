@@ -52,6 +52,7 @@ let client = Client::from_env()?
     .persist_sessions(Persistence::new())
     // ...
     .build()?;
+client.run().await?;
 ```
 
 What happens on a graceful shutdown (Ctrl-C, `SIGTERM`,

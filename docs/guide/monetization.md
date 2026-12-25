@@ -1,7 +1,7 @@
 # Premium apps
 
 Discord lets apps sell **SKUs**: subscriptions, durable items (bought
-once, kept for good) and consumable items (coins, a potion). When a user
+once, kept for good) and [consumable items](consumables.md) (coins, a potion). When a user
 or a server buys one, Discord creates an **entitlement**. This page
 shows how a bot gates features behind a SKU, offers it with a button,
 checks entitlements and tests all of it without paying.

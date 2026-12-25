@@ -6,8 +6,9 @@ go on while one restarts.
 Add more nodes to spread the load and survive a node going down:
 
 ```rust
-# use rda::lavalink::Lavalink;
-# use rda::lavalink::node::NodeConfig;
+use rda::lavalink::Lavalink;
+use rda::lavalink::node::NodeConfig;
+
 Lavalink::builder()
     .node(NodeConfig::new("eu-1", "lavalink-1.internal:2333", "change-me"))
     .node(NodeConfig::new("eu-2", "lavalink-2.internal:2333", "change-me"))

@@ -66,7 +66,8 @@ new_sqlite_classes = ["BotJobs"]
 
 Declare the class in your crate (a Durable Object class must be exported
 by the Worker itself, with the `worker` crate's attribute) and let
-`rda::workers::JobQueue` do the work:
+`rda::workers::JobQueue` do the work (`cargo add serde --features derive` for
+the job's payload):
 
 ```rust,ignore
 use rda::jobs::{Job, JobCtx, Jobs};

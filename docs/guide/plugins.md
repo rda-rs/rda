@@ -93,6 +93,8 @@ gets. `App` has the client builder's methods for registering something; what
 belongs to the whole bot, such as its token or cache policy, stays with the
 builder:
 
+(`tracing::..` writes to the log and needs `cargo add tracing`.)
+
 ```rust
 # /// Shows your rank
 # #[command]

@@ -4,7 +4,8 @@ Most of what a bot shows people is a message: a command's answer, a
 welcome text, a log line in a moderators' channel. All of them are built
 the same way.
 
-All examples below assume `use rda::prelude::*;`.
+All examples below assume `use rda::prelude::*;`. For
+messages that exist, see [Read, edit and search messages](reading-messages.md).
 
 ## One builder for every message
 
@@ -116,9 +117,9 @@ the client's settings along:
 
 `Http` is the transport layer and works without a client, so it knows
 nothing of the client's middleware, mention policy or cache. That makes
-it the right tool for code that must run exactly as written (a script,
-a test, an endpoint RDA has no helper for) and the wrong one for
-everyday messages. A `Reply` with no `.mentions(..)` or `.ping(..)`
+it the right tool for code that must run exactly as written
+([a script](rest-only.md), a test, an endpoint RDA has no helper for)
+and the wrong one for everyday messages. A `Reply` with no `.mentions(..)` or `.ping(..)`
 pings nobody wherever it is sent, bare client included. A request body
 you build yourself for `ctx.http().api()` is sent exactly as written:
 leave out its `allowed_mentions` and Discord's own default applies,

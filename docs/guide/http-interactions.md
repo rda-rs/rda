@@ -244,6 +244,8 @@ you want. A handler takes a typed event (`ApplicationAuthorized`,
 `Delete`) or `WebhookEvent` for every event, including types without a
 typed form:
 
+(`tracing::..` writes to the log and needs `cargo add tracing`.)
+
 ```rust
 # let key: rda_rt::crypto::PublicKey = any();
 use rda::webhook_events::{ApplicationDeauthorized, EntitlementCreate, WebhookEvents};

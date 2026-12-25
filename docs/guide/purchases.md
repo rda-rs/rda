@@ -34,7 +34,7 @@ events it thinks were lost. `EntitlementEvents` merges the sources and
 runs its handlers once per change:
 
 ```rust
-# use rda::webhook_events::WebhookEvents;
+use rda::webhook_events::WebhookEvents;
 # let (store, public_key): (Store, rda_rt::crypto::PublicKey) = any();
 use rda::monetization::{EntitlementChange, EntitlementEvents};
 
@@ -98,7 +98,7 @@ every change the stream has not seen, with
 it hourly by default; change the interval or turn it off:
 
 ```rust
-# use rda::monetization::{EntitlementEvent, EntitlementEvents};
+use rda::monetization::{EntitlementEvent, EntitlementEvents};
 # let store: Store = any();
 # let handler = async |event: EntitlementEvent| -> Result { Ok(()) };
 use std::time::Duration;

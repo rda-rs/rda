@@ -31,7 +31,7 @@ shard:
 use rda::prelude::*;
 use rda::voice::Voice;
 
-let client = Client::from_env()?.voice(Voice::new()).build()?;
+Client::from_env()?.voice(Voice::new()).run().await?;
 ```
 
 `.voice(..)` makes the manager the client's voice backend, provides it to

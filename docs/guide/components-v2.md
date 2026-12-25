@@ -79,7 +79,8 @@ message's rules, and RDA checks them before sending:
 
   ```rust
   # let text = String::new();
-  # use rda::builders::component::FileDisplay;
+  use rda::builders::component::FileDisplay;
+
   Reply::new()
       .component(Component::text("Your report is ready:"))
       .component(FileDisplay::new("report.txt"))

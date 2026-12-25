@@ -26,10 +26,11 @@ async fn refresh_status(ctx: TaskCtx, db: State<Db>) -> Result {
     Ok(())
 }
 
-let client = Client::from_env()?
+Client::from_env()?
     .state(db)
-    .tasks((refresh_status,)) // or `.tasks(refresh_status)`; a tuple for several
-    .build()?;
+    .tasks(refresh_status) // a tuple for several: `.tasks((refresh_status, digest))`
+    .run()
+    .await?;
 ```
 
 `ctx.set_presence` changes the bot's status on every shard of the
@@ -86,7 +87,8 @@ To hear about failures in Discord, give the tasks an error handler. It
 runs when a run and its repetitions failed:
 
 ```rust
-# use rda::tasks::Tasks;
+use rda::tasks::Tasks;
+
 # let log = ChannelId::new(1).unwrap();
 #[task(every = hours(1), retry(3, secs(5)))]
 async fn sync_shop(ctx: TaskCtx) -> Result {

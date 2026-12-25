@@ -88,7 +88,8 @@ sessions, enable session persistence in the bot (features `persist` and
 `local-store`). The `standard` template does this:
 
 ```rust
-# use rda::persist::Persistence;
+use rda::persist::Persistence;
+
 Client::from_env()?
     .store(Store::local("data/bot.redb")?)
     .persist_sessions(Persistence::new())

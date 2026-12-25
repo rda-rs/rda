@@ -23,6 +23,8 @@ codes: [missing permissions](missing-permissions.md),
   they keep failing, look at Discord's status page.
 - In code, get the details from the error:
 
+(`tracing::..` writes to the log and needs `cargo add tracing`.)
+
 ```rust
 # let error = rda::Error::internal("x");
 if let Some(http) = error.http_error() {

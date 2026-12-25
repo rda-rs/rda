@@ -4,6 +4,8 @@ You want a page on which staff change the bot's settings, next to the buttons
 in Discord. You do not have to write everything twice: your web server can hand
 a click or a form to the running bot, and gets back what the handler answers.
 
+(The answer is JSON: `cargo add serde_json`.)
+
 ```rust
 use rda::interaction::local::{Interactor, LocalAnswerKind, LocalInteraction, LocalUser};
 use rda::prelude::*;

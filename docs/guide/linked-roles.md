@@ -47,8 +47,7 @@ the Developer Portal to a page of your server that starts the
 whenever they change:
 
 ```rust
-use rda::http::oauth::RoleConnection;
-# use rda::http::oauth::OAuthHttp;
+use rda::http::oauth::{OAuthHttp, RoleConnection};
 # let (http, grant, application_id): (Http, rda::http::oauth::TokenGrant, rda::model::id::ApplicationId) = any();
 
 let user = OAuthHttp::from_grant(&http, &grant);

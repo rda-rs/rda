@@ -5,7 +5,8 @@ no audio. Turn on the `voice-receive` feature of `rda` and build the
 manager with `receive()`:
 
 ```rust
-# use rda::voice::Voice;
+use rda::voice::Voice;
+
 let client = Client::from_env()?
     .voice(Voice::builder().receive().build())
     .build()?;

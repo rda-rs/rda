@@ -126,7 +126,7 @@ jq -c 'select(.kind == "gateway") | .frame.t' rda-recording-*.jsonl | sort | uni
 ## Replaying an incident
 
 Copy the recording into your tests and replay it with `rda-test` (feature
-`replay`) against the same bot setup:
+`replay`) and tokio (`cargo add --dev tokio --features full,test-util`) against the same bot setup:
 
 ```rust
 # mod my_bot { pub fn client_builder(token: rda::prelude::Token) -> rda::prelude::ClientBuilder { unimplemented!() } }

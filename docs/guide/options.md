@@ -54,6 +54,8 @@ async fn welcome(
 
 Describe and limit an option with `#[option(..)]`:
 
+(`rand` makes random numbers: `cargo add rand`.)
+
 ```rust
 /// Rolls dice
 #[command]

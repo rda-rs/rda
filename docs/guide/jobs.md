@@ -252,3 +252,6 @@ bot restarts. Use `Store::local("data/bot.redb")?` (feature
 enqueued in one process wakes the workers of the others at once. A job's claim is renewed while it runs, so a long job is not
 taken over; if the bot dies, its jobs run again once their claims lapse
 (30 seconds by default).
+
+To see what waits, try dead jobs again or run the jobs in another process, see
+[Look after your jobs](job-operations.md).

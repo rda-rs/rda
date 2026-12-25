@@ -47,6 +47,8 @@ something about.
 
 Keep the prefix in the server's settings and let the config read it:
 
+(Run `cargo add serde --features derive` first.)
+
 ```rust
 use rda::config::{ConfigSection, GuildConfig};
 use rda::interaction::prefix::Prefixes;

@@ -27,7 +27,7 @@ stage.delete_stage_instance(&ctx).await?;
 ```
 
 The topic has 1 to 120 characters. `.scheduled_event(event)` links the
-stage to a scheduled event, and `.notify_everyone()` pings `@everyone`
+stage to a [scheduled event](scheduled-events.md), and `.notify_everyone()` pings `@everyone`
 when the bot also has Mention Everyone. The bot must be a stage
 moderator: Manage Channels, Mute Members and Move Members in the
 channel. Discord ends a stage by itself a few minutes after its last

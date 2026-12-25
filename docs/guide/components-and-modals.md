@@ -7,6 +7,11 @@ for a custom ID template receives the click. Because the data a handler
 needs travels in the custom ID, buttons keep working after the bot
 restarts.
 
+This page is about buttons and menus, also called dropdowns. There is more on
+[forms](forms.md), on [views](views.md), which keep the state of a message
+with buttons in one struct, and on [layouts](components-v2.md) with text,
+pictures and boxes.
+
 All examples below assume `use rda::prelude::*;`.
 
 ## Buttons

@@ -141,7 +141,8 @@ and replaying them takes microseconds.
   with the bot's [jobs](jobs.md):
 
   ```rust
-  # use rda::flow::FlowTimeouts;
+  use rda::flow::FlowTimeouts;
+
   # let store: Store = any();
   let client = Client::from_env()?.store(store).jobs(FlowTimeouts) /* .. */;
   ```

@@ -11,7 +11,8 @@ every chunk, so a failure, a restart or a shutdown costs at most one
 chunk:
 
 ```rust
-# use rda::jobs::Chunk;
+use rda::jobs::Chunk;
+
 # #[derive(serde::Serialize, serde::Deserialize)]
 # struct GrantRole { guild: GuildId, role: RoleId, members: Vec<UserId> }
 #[job(priority = Bulk, timeout = hours(1))]
@@ -105,7 +106,8 @@ with four processes runs four times as many. When an outside service
 allows only a few calls at a time, cap the queue for the whole bot:
 
 ```rust
-# use rda::jobs::Jobs;
+use rda::jobs::Jobs;
+
 # let store: Store = any();
 # #[job]
 # async fn export_report(ctx: JobCtx, Job(guild): Job<GuildId>) -> Result { Ok(()) }

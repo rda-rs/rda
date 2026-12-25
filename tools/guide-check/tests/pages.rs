@@ -272,3 +272,196 @@ fn the_tutorial_leads_from_page_to_page() {
         );
     }
 }
+
+/// The visible lines of a page's `rust` code blocks (also those marked
+/// `rust,ignore`), without the hidden `# ` lines, and those hidden lines.
+fn rust_lines(text: &str) -> (Vec<&str>, Vec<&str>) {
+    let (mut shown, mut hidden) = (Vec::new(), Vec::new());
+    let mut language = None;
+    for line in text.lines().map(str::trim) {
+        if let Some(info) = line.strip_prefix("```") {
+            language = language.is_none().then_some(info);
+        } else if language.is_some_and(|info| info.starts_with("rust")) {
+            match line.strip_prefix("# ") {
+                Some(line) => hidden.push(line),
+                None => shown.push(line),
+            }
+        }
+    }
+    (shown, hidden)
+}
+
+#[test]
+fn pages_name_the_crates_their_code_needs() {
+    // `cargo new` and `cargo add rda` bring none of these, and this crate
+    // has them all, so a block that needs one compiles here but not in the
+    // reader's project.
+    const CRATES: [&str; 6] = ["anyhow", "rand", "serde", "serde_json", "tokio", "tracing"];
+    let mut missing = Vec::new();
+    for (page, text) in pages() {
+        let (shown, _) = rust_lines(&text);
+        let code: Vec<&str> = shown
+            .iter()
+            .map(|line| line.split("//").next().unwrap_or_default())
+            .collect();
+        for name in CRATES {
+            let path = format!("{name}::");
+            let used = code.iter().any(|line| {
+                line.match_indices(&path).any(|(at, _)| {
+                    let before = line[..at].chars().next_back();
+                    !before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == ':')
+                })
+            });
+            let named = text.lines().any(|line| {
+                line.starts_with(&format!("{name} = "))
+                    || line.split('`').any(|part| {
+                        part.trim()
+                            .strip_prefix("cargo add ")
+                            .is_some_and(|rest| rest.split_whitespace().any(|word| word == name))
+                    })
+            });
+            if used && !named {
+                missing.push(format!("{page}: `{name}`"));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "these pages use a crate without saying `cargo add <crate>`:\n{}",
+        missing.join("\n")
+    );
+}
+
+#[test]
+fn imports_the_reader_needs_are_shown() {
+    let mut missing = Vec::new();
+    for (page, text) in pages() {
+        let (shown, hidden) = rust_lines(&text);
+        for import in hidden {
+            let wanted = import.starts_with("use std::") || import.starts_with("use rda::");
+            if wanted && !shown.contains(&import) {
+                missing.push(format!("{page}: {import}"));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "the site hides these imports, and the reader's code needs them; show them once on the \
+         page:\n{}",
+        missing.join("\n")
+    );
+}
+
+#[test]
+fn features_are_added_and_not_replaced() {
+    // A whole `rda = { .. }` line takes the features away that earlier
+    // pages added, such as `telemetry`.
+    let mut found = Vec::new();
+    for (page, text) in pages() {
+        for line in text.lines().map(str::trim) {
+            if line.starts_with("rda = {") && !line.contains("default-features = false") {
+                found.push(format!("{page}: {line}"));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "write `cargo add rda --features <feature>` instead of:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn every_page_is_linked_from_another() {
+    let pages = pages();
+    let linked: BTreeSet<String> = pages
+        .iter()
+        .flat_map(|(page, text)| {
+            let folder = page.rsplit_once('/').map_or("", |(folder, _)| folder);
+            prose(text)
+                .flat_map(|line| line.split("](").skip(1))
+                .filter_map(|link| link.split([')', '#']).next())
+                .map(move |link| match link.strip_prefix("../") {
+                    Some(link) => link.to_owned(),
+                    None if folder.is_empty() => link.to_owned(),
+                    None => format!("{folder}/{link}"),
+                })
+                .filter(move |target| target != page)
+        })
+        .collect();
+    let alone: Vec<_> = pages
+        .keys()
+        // The site makes the list of the error pages itself.
+        .filter(|page| *page != "README.md" && !page.starts_with("errors/"))
+        .filter(|page| !linked.contains(*page))
+        .collect();
+    assert!(
+        alone.is_empty(),
+        "no other page links to these, so only the menu and the search find them: {alone:?}"
+    );
+}
+
+#[test]
+fn entry_points_do_not_link_to_moved_pages() {
+    let root = folder().join("../..");
+    let moved = guide().moved;
+    let gone: Vec<String> = moved
+        .iter()
+        .filter(|(_, moved)| moved.to.is_some())
+        .map(|(page, _)| format!("/guide/{}.html", page.trim_end_matches(".md")))
+        .collect();
+    for file in ["README.md", "site/landing/index.html"] {
+        let text = std::fs::read_to_string(root.join(file)).expect("the file exists");
+        for page in &gone {
+            assert!(!text.contains(page), "{file} links to {page}, which moved");
+        }
+    }
+}
+
+#[test]
+fn services_can_write_their_data() {
+    // `DynamicUser=yes` alone runs the bot in `/`, where it cannot create
+    // the `data` folder that other pages use for the store.
+    for (page, text) in pages() {
+        for unit in text.split("```ini").skip(1) {
+            let unit = unit.split("```").next().unwrap_or_default();
+            if unit.contains("DynamicUser=yes") {
+                assert!(
+                    unit.contains("StateDirectory=") && unit.contains("WorkingDirectory="),
+                    "{page}: a unit with `DynamicUser=yes` needs `StateDirectory=` and \
+                     `WorkingDirectory=`"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_log_of_the_first_start_is_what_rda_writes() {
+    /// Whether a source file below `folder` contains `text`.
+    fn written(folder: &Path, text: &str) -> bool {
+        std::fs::read_dir(folder)
+            .expect("the source folder exists")
+            .map(|entry| entry.expect("the source folder is readable").path())
+            .any(|path| {
+                if path.is_dir() {
+                    return written(&path, text);
+                }
+                std::fs::read_to_string(&path).is_ok_and(|source| source.contains(text))
+            })
+    }
+    let page = read("first-bot.md");
+    let crates = folder().join("../../crates");
+    for message in [
+        "none of them is privileged",
+        "synced the commands",
+        "the shard is connected",
+    ] {
+        assert!(page.contains(message), "first-bot.md shows \"{message}\"");
+        assert!(
+            written(&crates.join("rda/src"), message)
+                || written(&crates.join("rda-gateway/src"), message),
+            "first-bot.md shows a log line that RDA does not write: \"{message}\""
+        );
+    }
+}

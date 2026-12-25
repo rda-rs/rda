@@ -36,7 +36,8 @@ the mode. Change the pace, or turn it off for jobs that do not call
 Discord, with `CatchUp`:
 
 ```rust
-# use rda::jobs::{CatchUp, Jobs};
+use rda::jobs::{CatchUp, Jobs};
+
 # let (store, http): (Store, Http) = any();
 let jobs = Jobs::new(store)
     .catch_up(CatchUp::new().lag(mins(5)).rate(5, secs(1)));
@@ -89,7 +90,8 @@ and the page size (50 by default, at most 1000); each page's `next`
 continues the listing:
 
 ```rust
-# use rda::jobs::{JobFilter, JobState};
+use rda::jobs::{JobFilter, JobState};
+
 # #[derive(serde::Serialize, serde::Deserialize)]
 # struct Reminder { channel: ChannelId, text: String }
 # let jobs: rda::jobs::Jobs = any();
@@ -173,6 +175,8 @@ before you rename it.
 
 `jobs.worker(http)` builds a worker you run yourself, for example in a
 separate process or in a test:
+
+(`tokio::spawn` needs `cargo add tokio`.)
 
 ```rust
 # let (jobs, http, stop): (rda::jobs::Jobs, Http, tokio::sync::oneshot::Receiver<()>) = any();

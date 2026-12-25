@@ -121,8 +121,11 @@ On `SIGHUP` (Linux and macOS) or `client.reload()`, a client given a
 configuration reads the file and the environment again, then runs the
 `Reload` handlers, which already see the new values:
 
+(`tracing::..` writes to the log and needs `cargo add tracing`.)
+
 ```rust
-# use rda::config::ConfigWatch;
+use rda::config::ConfigWatch;
+
 # #[derive(serde::Deserialize)]
 # struct Music { volume: u8 }
 # Client::from_env()?

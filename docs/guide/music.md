@@ -93,7 +93,8 @@ It also adds the `GUILD_VOICE_STATES` intent. The nodes connect once the
 first shard is ready, because Lavalink needs the bot's user ID.
 
 Use `NodeConfig::secure()` for a node behind HTTPS, for example a hosted
-Lavalink.
+Lavalink. For a bot that must not stop when one server does, see
+[Several Lavalink servers](lavalink-nodes.md).
 
 ## Joining and playing
 

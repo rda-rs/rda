@@ -14,6 +14,10 @@ messages, with the same handler and the same `Ctx`.
 > runs and work in DMs and servers alike. Use prefix commands to keep an
 > existing bot's commands working, not as the default.
 
+More pages about them: [choose the prefix](prefix-triggers.md),
+[options from text](prefix-options.md), [answers](prefix-answers.md) and
+[permissions](prefix-permissions.md).
+
 ## A hybrid command
 
 Add `prefix` (and optionally `aliases`) to a slash command:
