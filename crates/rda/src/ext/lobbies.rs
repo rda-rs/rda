@@ -190,6 +190,9 @@ impl IntoFuture for SaveLobby {
 
 /// Methods on [`LobbyId`]. The bot can use them only for lobbies of its own
 /// application.
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait LobbyIdExt {
     /// Fetches the lobby with its members.
     ///

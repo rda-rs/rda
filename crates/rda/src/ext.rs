@@ -215,6 +215,9 @@ pub use webhooks::{CreateWebhook, DeleteWebhook, EditWebhook, WebhookIdExt};
 /// // Then register the same commands: `.commands(commands)`.
 /// # Ok::<(), rda_http::oauth::AuthorizationUrlError>(())
 /// ```
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait PermissionsExt {
     /// The union of the `bot_permissions` of `commands` (one command or a
     /// tuple, as [`ClientBuilder::commands`]
@@ -728,6 +731,9 @@ pub(crate) async fn run_outgoing(
 }
 
 /// Methods on [`ChannelId`].
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait ChannelIdExt {
     /// Sends a new message to the channel. Like every outgoing message it
     /// pings nobody unless the [`Reply`] says so. Await it for the sent
@@ -1707,6 +1713,9 @@ impl ChannelIdExt for ChannelId {
 }
 
 /// Methods on [`UserId`].
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait UserIdExt {
     /// Sends the user a direct message, opening the DM channel first.
     /// Fails when the user does not accept DMs from the bot or shares no
@@ -1901,6 +1910,10 @@ impl IntoFuture for SendMessage {
 /// forwarding: sending in the target channel) and fail with a
 /// [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
 /// user error, sending nothing, when the bot is known to lack it.
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it. A message type of your own gets them all by implementing
+/// [`AsMessage`].
 pub trait MessageExt {
     /// Edits the message; only what `reply` sets changes. The bot can edit
     /// only its own messages. Files in `reply` replace the message's
@@ -1938,6 +1951,9 @@ pub trait MessageExt {
     /// Deletes the message with a `reason` for the server's audit log, up to
     /// 512 characters. Discord logs only the deletion of other users'
     /// messages.
+    ///
+    /// Only a type that implements this trait itself, not through
+    /// [`AsMessage`], leaves the reason out.
     ///
     /// # Errors
     ///
@@ -2670,6 +2686,9 @@ pub(crate) fn react(
 }
 
 /// Methods on [`GuildId`].
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait GuildIdExt {
     /// Bans `users` from the guild with Discord's bulk endpoint, 200 at a
     /// time. Repeated IDs are dropped. Needs the Ban Members and Manage

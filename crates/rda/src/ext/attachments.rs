@@ -36,6 +36,9 @@ use crate::error::{Error, Result};
 /// ctx.reply(format!("{} has {} bytes.", file.filename, bytes.len())).await?;
 /// # Ok(()) }
 /// ```
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait AttachmentExt {
     /// Downloads the file; await the returned [`DownloadAttachment`] for
     /// its bytes.

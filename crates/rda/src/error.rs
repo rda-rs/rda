@@ -1148,6 +1148,9 @@ impl fmt::Debug for Error {
 }
 
 /// Turns a missing value into a user error.
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait OrUser<T> {
     /// The value, or a user error with `message`. The error of a `Result`
     /// is dropped; keep it for the log with [`ResultExt::user_context`].
@@ -1171,6 +1174,9 @@ impl<T, E> OrUser<T> for core::result::Result<T, E> {
 }
 
 /// Adds context to the error of a `Result`.
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait ResultExt<T> {
     /// Converts the error and adds `context` (what was being done).
     ///

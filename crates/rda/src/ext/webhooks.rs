@@ -133,6 +133,9 @@ impl IntoFuture for CreateWebhook {
 /// The [prelude](crate::prelude) brings it into scope. A webhook whose
 /// token you have can post messages through
 /// [`WebhookHttp`](rda_http::webhook::WebhookHttp), without the bot.
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait WebhookIdExt {
     /// Changes the webhook: set its name, avatar or channel on the returned
     /// [`EditWebhook`], then await it for the webhook as it is afterwards.

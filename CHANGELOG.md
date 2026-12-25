@@ -18,10 +18,12 @@ All crates in the workspace share one version and one changelog.
   `Cargo.toml` names commands and groups of two words with a hyphen. New
   bots made with `rda new` have it.
 - `helpers::roles::check_role_choice` refuses a role that the bot cannot
-  give, or that the person who chose it could not give themselves.
-  `Cache::role_block_for_bot` and `role_block_for` say why, and
-  `Cache::permissions` and `bot_permissions` what someone may do in a whole
-  server.
+  give, or that the person who chose it could not give themselves, also in a
+  bot without a cache. `ctx.resolve().role_block_for_bot(..)` and
+  `role_block_for(..)` say why, as do `Cache::role_block_for_bot` and
+  `role_block_for`; `RoleBlock::in_guild_for` asks about a guild you have.
+  `Cache::permissions` and `bot_permissions` tell what someone may do in a
+  whole server.
 - `ctx.resolve().members(guild, users)` looks up many members at once: in the
   cache, then a hundred in one request over the gateway.
 - `Secret::from_env` reads a secret of your own from a variable or from the
@@ -85,8 +87,9 @@ All crates in the workspace share one version and one changelog.
 - `MessagePolicy::max_age` limits how long the cache keeps messages, and
   `only` which ones it keeps at all, for example those of servers with a
   message log. `CachedMessage::author_roles` has the author's roles.
-- `Cache::may_show_in` tells whether what was said in one channel may be shown
-  in another, and `role_permissions_in` what a role may do in a channel.
+- `Cache::said_in(guild, from).may_show_in(to)` tells whether what was said in
+  one channel may be shown in another, and `role_permissions_in` what a role
+  may do in a channel.
 - `GuildCache::member_count` gives the number of members without a request.
 - `GuildWithCounts` has the methods of `Guild`, such as `icon_url`.
 - `App::now` and `Timestamp::from_system_time`.
@@ -129,6 +132,8 @@ All crates in the workspace share one version and one changelog.
 - `insert`, `move_to` and `shuffle` of the Lavalink `Queue`, as the queue of
   `rda-voice` has them.
 - `RecordError::CallEnded`.
+- `PlaybackState::new`, for a `PlaybackControl` of your own, such as a fake
+  player in tests.
 
 ### Changed
 
@@ -136,7 +141,8 @@ All crates in the workspace share one version and one changelog.
   plugins that are off in the server, nor those whose permissions they lack.
   Long lists have buttons for the pages and a menu of the categories.
 - A plugin's task may have the name of a task that is there already: it then
-  gets the plugin's name in front instead of a panic.
+  gets the plugin's name in front instead of a panic. Not so when one of the
+  two is a cluster task or a singleton, which other processes know by name.
 - `old` values that the cache never keeps are now named in one line at
   `info` for each reason, not in a warning for each event.
 - `ctx.spawn(..)` and the other functions that return a `TaskHandle` no

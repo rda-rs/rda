@@ -599,7 +599,8 @@ pub type Role = GuildRole;
 /// `GuildMemberUpdate` payloads, the cache's
 /// `CachedMember`, the `Member` of an interaction, and the member a
 /// resolver returns. Each implements this trait, so a helper written
-/// against `impl MemberData` takes any of them.
+/// against `impl MemberData` takes any of them. Use it as such a bound, but do
+/// not implement it: later versions add methods to it.
 ///
 /// [`BasicGuildMember`] and the interaction's `ResolvedMember` do not:
 /// they carry no user. The interaction's `Member` pairs them with their

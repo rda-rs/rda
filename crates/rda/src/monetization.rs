@@ -110,6 +110,9 @@ pub(crate) fn in_force(
 /// }
 /// # Ok(()) }
 /// ```
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait EntitlementExt {
     /// Whether the entitlement grants its SKU at `now`: it is not
     /// deleted, not consumed, has started and has not ended. An
@@ -238,6 +241,9 @@ impl EntitlementExt for Entitlement {
 /// # let _ = subscriptions;
 /// # Ok(()) }
 /// ```
+///
+/// Call these methods, but do not implement the trait: later versions add
+/// methods to it.
 pub trait ApplicationIdExt {
     /// The application's entitlements, oldest first, as a lazy
     /// [`Entitlements`] pager: narrow it to a user, a guild or some SKUs,
