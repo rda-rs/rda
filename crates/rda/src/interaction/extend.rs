@@ -313,6 +313,13 @@ impl Command for Extended {
             .fold(own, |all, added| all | added.command.all_bot_permissions())
     }
 
+    fn needs_states(&self, needs: &mut super::needs::StateNeeds) {
+        self.group.needs_states(needs);
+        for added in &self.added {
+            needs.subcommand(&*added.command);
+        }
+    }
+
     fn is_hidden(&self) -> bool {
         self.group.is_hidden()
     }

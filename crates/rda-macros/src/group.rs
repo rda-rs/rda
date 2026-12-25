@@ -436,6 +436,10 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 true
             }
 
+            fn needs_states(&self, needs: &mut #private::StateNeeds) {
+                #(needs.subcommand(&#subcommands);)*
+            }
+
             fn settings(&self) -> #private::ResponseSettings {
                 #response_settings
             }

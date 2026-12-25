@@ -761,6 +761,11 @@ impl ClientBuilder {
 
     /// Provides a shared value to every handler (a `State<T>` parameter);
     /// see [`Router::state`].
+    ///
+    /// [`build`](Self::build) logs a warning for each command, component,
+    /// modal and event handler with a `State<T>` parameter that neither the
+    /// bot nor a plugin provides, since every use of it would fail. An
+    /// `Option<State<T>>` is `None` then and gives no warning.
     pub fn state<T: Send + Sync + 'static>(mut self, value: T) -> Self {
         self.set_state(value);
         self
@@ -2265,6 +2270,14 @@ impl ClientBuilder {
             self.intents | self.listened,
             &router,
         )?;
+        // Every plugin has added its values by now, and the client its own.
+        for warning in router
+            .missing_states()
+            .into_iter()
+            .chain(self.events.missing_states(&router.states()))
+        {
+            tracing::warn!("{warning}");
+        }
         let wanted = self.intents | self.listened | self.events.intents() | cache_intents;
         let intents = wanted - self.left_out;
         if let Some(warning) = hidden_text_warning(wants_messages, intents) {

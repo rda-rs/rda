@@ -41,6 +41,7 @@ use rda_model::user::Locale;
 
 use super::IncomingInteraction;
 use super::command::Options;
+use super::needs::StateNeeds;
 use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
 use super::worker::Invoker;
 use crate::error::{Error, Result};
@@ -91,26 +92,36 @@ impl States {
     }
 
     /// Whether there is a value of the type `id`.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    #[cfg_attr(
+        not(any(
+            all(feature = "gateway", not(target_arch = "wasm32")),
+            feature = "http-mode"
+        )),
+        allow(dead_code)
+    )]
     pub(crate) fn contains(&self, id: TypeId) -> bool {
         self.0.contains_key(&id)
+    }
+
+    /// What to do about the type `id`, called `name`, that has no value.
+    #[cfg_attr(not(feature = "cache"), allow(unused_variables))]
+    pub(crate) fn missing(id: TypeId, name: &str) -> String {
+        #[cfg(feature = "cache")]
+        if id == TypeId::of::<rda_cache::Cache>() {
+            return "the cache is shared as `Arc<Cache>`: take an `Arc<Cache>` parameter, or \
+                    use `ctx.cache()`, instead of `State<Cache>`"
+                .to_owned();
+        }
+        format!(
+            "no state of type `{name}` was provided; add it with `.state(..)` on the client \
+             builder (or the router)"
+        )
     }
 
     /// The value of type `T`.
     pub(crate) fn get<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
         let value = self.0.get(&TypeId::of::<T>()).ok_or_else(|| {
-            #[cfg(feature = "cache")]
-            if TypeId::of::<T>() == TypeId::of::<rda_cache::Cache>() {
-                return Error::not_provided(
-                    "the cache is shared as `Arc<Cache>`: take an `Arc<Cache>` parameter, or \
-                     use `ctx.cache()`, instead of `State<Cache>`",
-                );
-            }
-            Error::not_provided(format!(
-                "no state of type `{}` was provided; add it with `.state(..)` on the client \
-                 builder (or the router)",
-                type_name::<T>()
-            ))
+            Error::not_provided(Self::missing(TypeId::of::<T>(), type_name::<T>()))
         })?;
         let value = value
             .downcast_ref::<Arc<T>>()
@@ -2037,11 +2048,22 @@ pub trait Extract: Sized {
     ///
     /// Any [`Error`]; the command does not run.
     fn extract(ctx: &Ctx) -> impl Future<Output = Result<Self>> + MaybeSend;
+
+    /// Names the shared values the parameter cannot do without, for the
+    /// warning when the bot is built. Not a public API.
+    #[doc(hidden)]
+    fn needs_states(needs: &mut StateNeeds) {
+        let _ = needs;
+    }
 }
 
 impl<T: MaybeSend + MaybeSync + 'static> Extract for State<T> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         ctx.state()
+    }
+
+    fn needs_states(needs: &mut StateNeeds) {
+        needs.state::<T>();
     }
 }
 

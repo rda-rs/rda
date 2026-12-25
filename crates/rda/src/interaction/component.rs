@@ -188,6 +188,13 @@ pub trait Component: MaybeSend + MaybeSync + 'static {
     fn settings(&self) -> super::command::ResponseSettings {
         super::command::ResponseSettings::new()
     }
+
+    /// Names the shared values the handler cannot run without, for the
+    /// warning when the bot is built. Not a public API.
+    #[doc(hidden)]
+    fn needs_states(&self, needs: &mut super::needs::StateNeeds) {
+        let _ = needs;
+    }
 }
 
 /// The error for a component whose custom ID a handler cannot read: it was

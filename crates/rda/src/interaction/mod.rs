@@ -27,6 +27,7 @@ pub(crate) mod guild_state;
 pub mod local;
 pub mod mention;
 pub mod modal;
+pub(crate) mod needs;
 pub(crate) mod notices;
 pub(crate) mod one_use;
 #[cfg(feature = "gateway")]

@@ -13,7 +13,7 @@ use quote::{format_ident, quote};
 use syn::spanned::Spanned;
 use syn::{Attribute, FnArg, Ident, ItemFn, LitStr, Pat, Path, Type};
 
-use crate::command::{Errors, Seen, private, stub};
+use crate::command::{Errors, Seen, needs_states, private, stub};
 use crate::limits::CUSTOM_ID;
 use crate::settings::{ROUTED_KEYS, TopLevel};
 
@@ -358,6 +358,15 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
         );
     let bindings: Vec<_> = params.iter().map(|(name, _, _)| name).collect();
 
+    let needs = needs_states(
+        &private,
+        std::iter::empty(),
+        params
+            .iter()
+            .filter(|(name, _, _)| slots.iter().all(|(_, slot, _)| slot != name))
+            .map(|(_, ty, _)| ty),
+    );
+
     let check_permissions = top.check_permissions(&private);
     let check_guild = top.check_guild();
     let prepare = top.checks_around(
@@ -409,6 +418,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
             }
 
             #settings_fn
+
+            #needs
 
             fn call(
                 &self,

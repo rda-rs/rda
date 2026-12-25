@@ -316,3 +316,118 @@ async fn a_failing_subcommand_is_named_in_full() {
         "{warnings:?}"
     );
 }
+
+mod missing_states {
+    use rda::client::Client;
+    use rda::event::Ready;
+    use rda::interaction::component::ComponentCtx;
+    use rda::interaction::ctx::{Ctx, State};
+    use rda::plugin::{App, Plugin};
+
+    use super::*;
+
+    struct Db;
+    struct Mailer;
+
+    /// Opens the panel
+    #[rda::command]
+    async fn panel(ctx: Ctx, db: State<Db>, limit: Option<State<u32>>) -> Result {
+        let _ = (ctx, db, limit);
+        Ok(())
+    }
+
+    /// Sends a mail
+    #[rda::command]
+    async fn mail(ctx: Ctx, State(mailer): State<Mailer>, text: String) -> Result {
+        let _ = (ctx, mailer, text);
+        Ok(())
+    }
+
+    /// Tools for the staff
+    #[rda::group(subcommands(mail))]
+    struct staff;
+
+    #[rda::component("page:{number}")]
+    async fn page(ctx: ComponentCtx, number: u8, db: State<Db>) -> Result {
+        let _ = (ctx, number, db);
+        Ok(())
+    }
+
+    async fn on_ready(_: Ready, _: State<Db>) -> Result {
+        Ok(())
+    }
+
+    /// Provides the database, registered after the handlers.
+    struct Database;
+
+    impl Plugin for Database {
+        fn build(self, app: &mut App) -> Result {
+            app.state(Db);
+            Ok(())
+        }
+    }
+
+    fn token() -> Token {
+        Token::new("abc.def").unwrap()
+    }
+
+    #[test]
+    fn a_state_that_nothing_provides_is_a_warning_at_build() {
+        let log = Log::default();
+        let _logging = tracing::subscriber::set_default(log.clone());
+        let _client = Client::builder(token())
+            .commands((panel, staff))
+            .components(page)
+            .on(on_ready)
+            .build()
+            .expect("the bot can still start");
+        let warnings = log.lines(Level::WARN, "cannot run");
+        assert_eq!(warnings.len(), 4, "{warnings:?}");
+        for (handler, state) in [
+            ("the command `/panel`", "::Db`"),
+            ("the command `/staff mail`", "::Mailer`"),
+            ("the component `page:`", "::Db`"),
+            ("the `Ready` handler", "::Db`"),
+        ] {
+            assert!(
+                warnings
+                    .iter()
+                    .any(|line| line.contains(handler) && line.contains(state)),
+                "{handler}: {warnings:?}"
+            );
+        }
+    }
+
+    #[cfg(feature = "http-mode")]
+    #[test]
+    fn a_bot_over_http_warns_too() {
+        let log = Log::default();
+        let _logging = tracing::subscriber::set_default(log.clone());
+        let key = rda_rt::crypto::PublicKey::from_hex(&"ab".repeat(32)).unwrap();
+        let _bot = rda::http_mode::HttpBot::builder(key)
+            .commands(panel)
+            .modals(page)
+            .build()
+            .unwrap();
+        let warnings = log.lines(Level::WARN, "cannot run");
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("`/panel`"), "{warnings:?}");
+        assert!(warnings[1].contains("the modal `page:`"), "{warnings:?}");
+    }
+
+    #[test]
+    fn a_state_that_a_later_plugin_provides_is_no_warning() {
+        let log = Log::default();
+        let _logging = tracing::subscriber::set_default(log.clone());
+        let _client = Client::builder(token())
+            .commands((panel, staff))
+            .components(page)
+            .on(on_ready)
+            .plugin(Database)
+            .state(Mailer)
+            .build()
+            .unwrap();
+        let warnings = log.lines(Level::WARN, "cannot run");
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+}

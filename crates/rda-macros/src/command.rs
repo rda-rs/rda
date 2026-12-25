@@ -868,6 +868,23 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         }
     });
 
+    let needs = needs_states(
+        &private(krate),
+        options
+            .iter()
+            .filter(|option| option.extractor_only)
+            .map(|option| &option.ty),
+        options
+            .iter()
+            .filter(|option| {
+                !option.extractor_only
+                    && !option.greedy
+                    && !option.is_single()
+                    && !option.is_known_option()
+            })
+            .map(|option| &option.ty),
+    );
+
     let prepare =
         args.top
             .checks_around(&quote!(#krate::__private), &quote!(#(#reads)*), &bindings);
@@ -922,6 +939,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
 
             #permissions
 
+            #needs
+
             #scope
 
             #is_hidden
@@ -945,6 +964,27 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
 
         #imp
     }
+}
+
+/// The method that names the shared values a handler takes: of its
+/// `extractors`, and of its other parameters, which may be extractors too.
+/// `None` when it has neither.
+pub(crate) fn needs_states<'a>(
+    private: &TokenStream,
+    extractors: impl Iterator<Item = &'a Type>,
+    others: impl Iterator<Item = &'a Type>,
+) -> Option<TokenStream> {
+    let extractors: Vec<_> = extractors.collect();
+    let others: Vec<_> = others.collect();
+    if extractors.is_empty() && others.is_empty() {
+        return None;
+    }
+    Some(quote! {
+        fn needs_states(&self, needs: &mut #private::StateNeeds) {
+            #(<#extractors as #private::Extract>::needs_states(needs);)*
+            #(<#others as #private::Param<_>>::param_needs_states(needs);)*
+        }
+    })
 }
 
 /// `prefix` and `call_prefix` for a command with the `prefix` key: the

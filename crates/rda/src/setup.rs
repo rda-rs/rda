@@ -83,6 +83,10 @@ impl Component for Box<dyn Component> {
     fn settings(&self) -> crate::interaction::command::ResponseSettings {
         (**self).settings()
     }
+
+    fn needs_states(&self, needs: &mut crate::interaction::needs::StateNeeds) {
+        (**self).needs_states(needs);
+    }
 }
 
 macro_rules! tuples {

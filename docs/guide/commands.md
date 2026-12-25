@@ -97,6 +97,10 @@ async fn poll(ctx: Ctx, State(stats): State<Stats>) -> Result {
 through something like `AtomicU64` or a `Mutex`. (`Arc`, which you see around
 such values, is Rust's pointer for sharing.)
 
+If you forget the `.state(..)` call, the bot logs a warning at start that
+names the command and the type. Take an `Option<State<Stats>>` when a value may
+be missing.
+
 For a value per server, take `GuildState<T>` instead: each guild gets its
 own `T`, made with `T::default()` on first use, and no `.state(..)` call
 is needed. It lives in memory (gone after a restart; use `GuildConfig`

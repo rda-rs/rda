@@ -627,6 +627,13 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
         self.permissions().bot
     }
 
+    /// Names the shared values the command cannot run without, for the
+    /// warning when the bot is built. Not a public API.
+    #[doc(hidden)]
+    fn needs_states(&self, needs: &mut super::needs::StateNeeds) {
+        let _ = needs;
+    }
+
     /// Whether the command (for a group: the whole group) is left out of
     /// help listings such as the built-in
     /// [`help`](crate::builtins::help) command (the `hidden` key of
@@ -843,6 +850,7 @@ pub(crate) mod param {
 
     use super::super::ctx::{Ctx, Extract};
     use super::super::modal::Modal;
+    use super::super::needs::StateNeeds;
     use super::{
         Args, AutocompleteCtx, BoxFuture, CommandOption, Focused, Result, SlashOption, Suggestion,
     };
@@ -888,6 +896,8 @@ pub(crate) mod param {
         fn param_autocomplete_unchecked(_option: &str) -> bool {
             false
         }
+        /// Names the shared values the parameter cannot do without.
+        fn param_needs_states(_needs: &mut StateNeeds) {}
     }
 
     impl<T: SlashOption + MaybeSend + 'static> Param<OptionMarker> for T {
@@ -944,6 +954,10 @@ pub(crate) mod param {
 
         fn param_read<'a>(ctx: &'a Ctx, _: &'a str) -> BoxFuture<'a, Result<Self>> {
             Box::pin(T::extract(ctx))
+        }
+
+        fn param_needs_states(needs: &mut StateNeeds) {
+            T::needs_states(needs);
         }
     }
 

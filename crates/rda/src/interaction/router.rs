@@ -44,6 +44,7 @@ use super::command::{Command, ResponseSettings};
 use super::component::{Component, ComponentCtx};
 use super::ctx::{Ctx, States, take_interaction};
 use super::modal::ModalCtx;
+use super::needs::{Needs, StateNeeds};
 use super::notices::{self, Notices};
 use super::reply::{ReplyBuilder, ReplyKind};
 use super::responder::ResponseError;
@@ -892,6 +893,8 @@ pub struct Router {
     /// what a gateway proxy may defer for the workers.
     #[cfg_attr(not(feature = "broker"), allow(dead_code))]
     defer_hints: Vec<(DeferTarget, Option<ResponseSettings>)>,
+    /// The shared values the handlers cannot run without.
+    needs: Needs,
 }
 
 /// The interactions a route answers, for [`Router::defer_hints`].
@@ -954,6 +957,7 @@ impl Router {
             prefix_routes: Vec::new(),
             pending_extensions: Vec::new(),
             defer_hints: Vec::new(),
+            needs: Needs::default(),
             states: {
                 let mut states = States::default();
                 states.insert(super::cooldown::CommandCooldowns::default());
@@ -968,6 +972,16 @@ impl Router {
                 states
             },
         }
+    }
+
+    /// A warning for each handler that takes a `State<T>` nothing provides.
+    /// Ask once everything is registered: a plugin may add the value last.
+    #[cfg(any(
+        all(feature = "gateway", not(target_arch = "wasm32")),
+        feature = "http-mode"
+    ))]
+    pub(crate) fn missing_states(&self) -> Vec<String> {
+        self.needs.missing(&self.states)
     }
 
     /// The shared values, for event handlers.
@@ -1082,6 +1096,14 @@ impl Router {
             catalog.write().push(listed);
         }
         let prefix_only = command.is_prefix_only();
+        let mut needs = StateNeeds::of(if slash && !prefix_only {
+            format!("/{name}")
+        } else {
+            name.clone()
+        });
+        command.needs_states(&mut needs);
+        self.needs
+            .add(needs, |path| format!("the command `{path}`"));
         if !prefix_only {
             match &self.current_home {
                 Some(home) => self.guild_specs.push((Arc::clone(home), spec)),
@@ -1263,6 +1285,10 @@ impl Router {
     pub fn register_component(mut self, component: impl Component) -> Self {
         let prefix = component.prefix();
         let settings = component.settings();
+        let mut needs = StateNeeds::of(prefix);
+        component.needs_states(&mut needs);
+        self.needs
+            .add(needs, |path| format!("the component `{path}`"));
         self.defer_hints
             .push((DeferTarget::Component(prefix.into()), Some(settings)));
         let mut route =
@@ -1277,6 +1303,9 @@ impl Router {
     pub fn register_modal(mut self, handler: impl Component) -> Self {
         let prefix = handler.prefix();
         let settings = handler.settings();
+        let mut needs = StateNeeds::of(prefix);
+        handler.needs_states(&mut needs);
+        self.needs.add(needs, |path| format!("the modal `{path}`"));
         self.defer_hints
             .push((DeferTarget::Modal(prefix.into()), Some(settings)));
         let mut route =

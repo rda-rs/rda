@@ -481,6 +481,19 @@ All crates in the workspace share one version and one changelog.
   or an event asks people something.
 - The text `rda-view-waits` ("This menu waits for an answer first. Try again
   in a moment."), in English and German, and its key `texts::VIEW_WAITS`.
+- `OAuthHttp::send` sends any request with the token of a user, also one that
+  RDA has no method for. `set_guild_application_command_permissions` and
+  `get_lobby_messages` are methods of their own.
+- `Http::thread_members` (and `thread_members` on a channel ID) goes through
+  all members of a thread, and `Http::subscriptions` through a user's
+  subscriptions, page by page.
+- `WebhookHttp::fetch_webhook`, `edit_webhook` and `delete_webhook` read,
+  change and delete a webhook with its own token, without a bot.
+- `launch_activity_instance` on a context or a `Responder` launches the
+  Activity and returns the ID of its instance.
+- Building a bot logs a warning for each command, component, modal and event
+  handler with a `State<T>` parameter that nothing provides. Until now only
+  the first use failed.
 
 ### Changed
 
@@ -1084,6 +1097,12 @@ All crates in the workspace share one version and one changelog.
   prompt when the final message has none of its own.
 - The documentation of `Confirm::ephemeral` says what happens to a deferred
   answer of the other visibility.
+- The `defer` setting of `#[component]` and `#[modal]` (and of
+  `BuiltComponent`) works for handlers added with `.components(..)` and
+  `.modals(..)`. It was ignored, so a click could be acknowledged before its
+  handler opened a modal.
+- After the gateway proxy reshards to more shards, the new shards show the
+  bot's presence too, and one set while they connect is not lost.
 
 ## [0.1.1] - 2026-12-23
 

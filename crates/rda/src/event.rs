@@ -98,6 +98,7 @@ use tracing::Instrument as _;
 use crate::error::{Error, Result};
 use crate::executor::EventHandler;
 use crate::interaction::ctx::{State, States};
+use crate::interaction::needs::{Needs, StateNeeds};
 use crate::middleware::{Chain, point};
 use crate::setup::Owner;
 
@@ -2047,6 +2048,13 @@ pub trait FromEventCtx: Sized + Send {
     /// Any [`Error`]; the handler does not run, and the error goes to
     /// [`on_event_error`](crate::client::ClientBuilder::on_event_error).
     fn from_event_ctx(ctx: &EventCtx) -> impl Future<Output = Result<Self>> + Send;
+
+    /// Names the shared values the parameter cannot do without, for the
+    /// warning when the bot is built. Not a public API.
+    #[doc(hidden)]
+    fn needs_states(needs: &mut StateNeeds) {
+        let _ = needs;
+    }
 }
 
 impl FromEventCtx for EventCtx {
@@ -2058,6 +2066,10 @@ impl FromEventCtx for EventCtx {
 impl<T: Send + Sync + 'static> FromEventCtx for State<T> {
     async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
         ctx.state()
+    }
+
+    fn needs_states(needs: &mut StateNeeds) {
+        needs.state::<T>();
     }
 }
 
@@ -2097,6 +2109,23 @@ impl FromEventCtx for Http {
 pub trait EventFn<E: Event, Marker>: Send + Sync + 'static {
     /// Builds the parameters and runs the handler.
     fn call(self: Arc<Self>, event: E, ctx: EventCtx) -> BoxFuture<'static, Result>;
+
+    /// Names the shared values the handler cannot run without, for the
+    /// warning when the bot is built. Not a public API.
+    #[doc(hidden)]
+    fn needs_states(needs: &mut StateNeeds)
+    where
+        Self: Sized,
+    {
+        let _ = needs;
+    }
+}
+
+/// What `_handler` cannot run without.
+fn needs_of<E: Event, M, H: EventFn<E, M>>(_handler: &H) -> StateNeeds {
+    let mut needs = StateNeeds::of("");
+    H::needs_states(&mut needs);
+    needs
 }
 
 macro_rules! event_fn {
@@ -2114,6 +2143,11 @@ macro_rules! event_fn {
                     $(let $param = <$param as FromEventCtx>::from_event_ctx(&ctx).await?;)*
                     self(event, $($param,)*).await
                 })
+            }
+
+            #[allow(unused_variables)]
+            fn needs_states(needs: &mut StateNeeds) {
+                $(<$param as FromEventCtx>::needs_states(needs);)*
             }
         }
     };
@@ -2159,6 +2193,8 @@ pub(crate) struct Handlers {
     /// What applies to the handlers of each plugin; empty before
     /// [`settle`](Self::settle).
     surroundings: Surroundings,
+    /// The shared values the handlers cannot run without.
+    needs: Needs,
 }
 
 type ErasedSignal =
@@ -2185,6 +2221,10 @@ impl Handlers {
             owner,
             handler: std::any::type_name_of_val(&handler),
         };
+        self.needs.add(needs_of::<E, M, _>(&handler), |_| {
+            let event = event_name::<E>();
+            format!("the `{event}` handler `{}`", source.handler)
+        });
         let handler = Arc::new(handler);
         let of_plugin = owner
             .plugin
@@ -2238,6 +2278,11 @@ impl Handlers {
     /// Which handlers asked for the privileged intents.
     pub(crate) fn intent_sources(&self) -> &crate::client::intent_sources::IntentSources {
         &self.intent_sources
+    }
+
+    /// A warning for each handler that takes a `State<T>` not in `states`.
+    pub(crate) fn missing_states(&self, states: &States) -> Vec<String> {
+        self.needs.missing(states)
     }
 
     /// The intents the handlers need.

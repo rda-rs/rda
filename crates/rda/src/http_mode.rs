@@ -668,6 +668,9 @@ impl HttpBotBuilder {
         if !problems.is_empty() {
             return Err(BuildError::new(problems));
         }
+        for warning in self.router.missing_states() {
+            tracing::warn!("{warning}");
+        }
         Ok(HttpBot {
             specs: self.router.specs().to_vec(),
             key: self.key,

@@ -481,8 +481,8 @@ async fn a_flow_confirms_in_the_users_language() {
 }
 
 /// Asks with an embed and ends with a text.
-fn survey() -> FlowDef {
-    FlowBuilder::new("survey", 1)
+fn invitation() -> FlowDef {
+    FlowBuilder::new("invitation", 1)
         .idle(mins(5))
         .run(async |flow: Flow| {
             flow.ask("sure", |ui| {
@@ -494,16 +494,16 @@ fn survey() -> FlowDef {
         })
 }
 
-/// Starts the survey
+/// Invites to an event
 #[rda::command(defer = off)]
-async fn start_survey(ctx: Ctx) -> rda::Result {
-    ctx.start_flow(&survey()).await
+async fn invite(ctx: Ctx) -> rda::Result {
+    ctx.start_flow(&invitation()).await
 }
 
 #[tokio::test(start_paused = true)]
 async fn the_end_of_a_flow_leaves_nothing_of_the_last_prompt() {
-    let harness = FlowHarness::new(|router: Router| router.flow(survey()).register(start_survey));
-    let started = harness.start("start_survey").send().await;
+    let harness = FlowHarness::new(|router: Router| router.flow(invitation()).register(invite));
+    let started = harness.start("invite").send().await;
     let done = harness.click(&started, "yes").send().await;
     let message = done.reply().unwrap().message().unwrap();
     assert_eq!(message["content"], "Thank you.");

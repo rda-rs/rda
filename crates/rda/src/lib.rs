@@ -1534,6 +1534,7 @@ pub mod __private {
     pub use crate::interaction::ctx::sealed::EntryImpl;
     pub use crate::interaction::ctx::{Ctx, Entry, Extract, HybridExtract};
     pub use crate::interaction::modal::{Modal, ModalField};
+    pub use crate::interaction::needs::StateNeeds;
     #[cfg(feature = "gateway")]
     pub use crate::interaction::persistent::PersistentView;
     pub use crate::interaction::prefix::param::{

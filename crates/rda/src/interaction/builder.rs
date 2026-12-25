@@ -46,6 +46,7 @@ use super::component::Component;
 use super::concurrency::{Concurrency, ConcurrencyPermit};
 use super::cooldown::Cooldown;
 use super::ctx::{Ctx, Entry, Extract, take_interaction};
+use super::needs::StateNeeds;
 use super::router::ErrorHandler;
 use super::scope::Scope;
 use crate::error::Result;
@@ -468,6 +469,10 @@ impl Command for BuiltCommand {
         self.spec.clone()
     }
 
+    fn needs_states(&self, needs: &mut StateNeeds) {
+        self.handler.needs_states(needs);
+    }
+
     fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         let handler = Arc::clone(&self.handler);
         let guards = self.guards.clone();
@@ -542,6 +547,16 @@ impl Command for BuiltCommand {
 pub trait CtxHandler<Marker>: MaybeSend + MaybeSync + 'static {
     /// Extracts the parameters and runs the handler.
     fn call(self: Arc<Self>, ctx: Ctx) -> BoxFuture<'static, Result>;
+
+    /// Names the shared values the handler cannot run without, for the
+    /// warning when the bot is built. Not a public API.
+    #[doc(hidden)]
+    fn needs_states(needs: &mut StateNeeds)
+    where
+        Self: Sized,
+    {
+        let _ = needs;
+    }
 }
 
 macro_rules! ctx_handler {
@@ -559,6 +574,11 @@ macro_rules! ctx_handler {
                     $(let $param = <$param as Extract>::extract(&ctx).await?;)*
                     self(First::from_ctx(ctx)?, $($param,)*).await
                 })
+            }
+
+            #[allow(unused_variables)]
+            fn needs_states(needs: &mut StateNeeds) {
+                $(<$param as Extract>::needs_states(needs);)*
             }
         }
     };
@@ -761,6 +781,10 @@ impl Component for BuiltComponent {
         self.prefix
     }
 
+    fn needs_states(&self, needs: &mut StateNeeds) {
+        self.handler.needs_states(needs);
+    }
+
     fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         let handler = Arc::clone(&self.handler);
         let permissions = self.permissions;
@@ -781,6 +805,7 @@ impl Component for BuiltComponent {
 /// The handler with its marker erased.
 trait Run: MaybeSend + MaybeSync + 'static {
     fn run(&self, ctx: Ctx) -> BoxFuture<'static, Result>;
+    fn needs_states(&self, needs: &mut StateNeeds);
 }
 
 struct Erase<H, M>(H, std::marker::PhantomData<fn() -> M>);
@@ -792,6 +817,10 @@ where
 {
     fn run(&self, ctx: Ctx) -> BoxFuture<'static, Result> {
         Arc::clone(&self.0).call(ctx)
+    }
+
+    fn needs_states(&self, needs: &mut StateNeeds) {
+        <H as CtxHandler<M>>::needs_states(needs);
     }
 }
 
@@ -1079,6 +1108,12 @@ impl BuiltGroup {
 impl Command for BuiltGroup {
     fn spec(&self) -> CommandSpec {
         self.spec.clone()
+    }
+
+    fn needs_states(&self, needs: &mut StateNeeds) {
+        for (_, child) in self.children.iter() {
+            needs.subcommand(&**child);
+        }
     }
 
     fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {

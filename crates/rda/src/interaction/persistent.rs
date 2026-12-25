@@ -1228,7 +1228,7 @@ mod tests {
             .await
             .unwrap();
         let version = kv.get(&key).await.unwrap().unwrap().version;
-        views
+        let _reply = views
             .render_with(&draft, owner, Some((id.to_owned(), version)))
             .await
             .unwrap();
