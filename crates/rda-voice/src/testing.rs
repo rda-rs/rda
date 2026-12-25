@@ -191,6 +191,10 @@ impl FakeVoice {
     }
 
     /// Moves the bot to `channel` in `guild`, as a moderator does.
+    ///
+    /// # Panics
+    ///
+    /// When `guild` or `channel` is 0, which is no ID.
     pub fn move_to(&self, guild: u64, channel: u64) {
         let guild = guild_id(guild);
         let channel = ChannelId::new(channel).expect("the ID of a channel is not 0");

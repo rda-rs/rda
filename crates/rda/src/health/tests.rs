@@ -397,36 +397,37 @@ fn a_lost_connection_is_handed_on_once_and_only_by_the_serving_generation() {
     let (serving, other) = (generation(1), generation(2));
     let send = |from: &Observed, notice| {
         from.try_dispatch(Envelope::new(0, Mono::ZERO, Payload::Lifecycle(notice)))
+            .is_ok()
     };
     let told = || std::mem::take(&mut *handlers.notices.lock().unwrap());
     monitor.begin();
     monitor.set_shards(0..1, false);
 
     // The first connection never comes up.
-    assert!(send(&serving, lost(true)).is_ok());
+    assert!(send(&serving, lost(true)));
     assert_eq!(told(), []);
 
     monitor.ready(0, []);
     // A full dispatcher gets the news again.
     handlers.full.store(1, Ordering::Relaxed);
-    assert!(send(&serving, lost(true)).is_err());
-    assert!(send(&serving, lost(true)).is_ok());
+    assert!(!send(&serving, lost(true)));
+    assert!(send(&serving, lost(true)));
     assert_eq!(told(), [lost(true)]);
-    assert!(send(&serving, lost(true)).is_ok());
+    assert!(send(&serving, lost(true)));
     assert_eq!(told(), [], "an attempt that failed");
     assert_eq!(monitor.snapshot().shards()[0], ShardReadiness::Resuming);
-    assert!(send(&serving, Lifecycle::SessionInvalidated).is_ok());
+    assert!(send(&serving, Lifecycle::SessionInvalidated));
     assert_eq!(told(), [Lifecycle::SessionInvalidated]);
 
     // A generation that does not serve yet has no news for the handlers.
     monitor.resumed(0);
-    assert!(send(&other, lost(true)).is_ok());
-    assert!(send(&other, Lifecycle::SessionInvalidated).is_ok());
+    assert!(send(&other, lost(true)));
+    assert!(send(&other, Lifecycle::SessionInvalidated));
     assert_eq!(told(), []);
 
     // The end of a shard is always told.
-    assert!(send(&serving, lost(true)).is_ok());
-    assert!(send(&serving, lost(false)).is_ok());
+    assert!(send(&serving, lost(true)));
+    assert!(send(&serving, lost(false)));
     assert_eq!(told(), [lost(true), lost(false)]);
 }
 

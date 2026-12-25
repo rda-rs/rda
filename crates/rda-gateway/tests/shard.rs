@@ -404,7 +404,7 @@ async fn a_shard_waiting_for_its_consumer_stops_when_the_consumer_is_gone() {
     let mut server = connected(&mut harness).await;
     send_burst(&mut server, 2..=40).await;
     // Let the shard fill the channel.
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    RealClock::new().sleep(Duration::from_millis(200)).await;
     assert_eq!(harness.events.len(), 16);
     drop(harness.events);
     assert_eq!(

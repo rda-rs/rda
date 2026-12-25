@@ -16,7 +16,12 @@ use rda_rt::crypto::{CustomIdSigner, SigningKey};
 use rda_rt::test::TestClock;
 use rda_test::bot::{TestBot, TestOutcome};
 use rda_test::mock::MockCall;
-use tokio::time::sleep;
+
+/// Waits on the paused clock of the test.
+async fn sleep(time: std::time::Duration) {
+    use rda_base::time::Clock;
+    rda_rt::tokio::RealClock::new().sleep(time).await;
+}
 
 const MESSAGE: u64 = 900;
 const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";

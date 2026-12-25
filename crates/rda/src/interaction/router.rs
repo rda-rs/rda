@@ -887,6 +887,10 @@ pub struct Router {
     /// The commands that also run from messages.
     prefix_routes: Vec<Arc<super::prefix::PrefixRoute>>,
     /// The subcommands to add to groups once every command is registered.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pending_extensions: Vec<super::extend::Pending>,
     /// Every route with the settings all of its uses share, or `None`
     /// when they may differ (a group whose subcommands set their own):
@@ -1623,6 +1627,13 @@ impl Router {
     }
 
     /// Makes `scope` the one new routes belong to; returns the one before.
+    #[cfg_attr(
+        not(any(
+            feature = "flows",
+            all(feature = "gateway", not(target_arch = "wasm32"))
+        )),
+        allow(dead_code)
+    )]
     pub(crate) fn enter_scope(&mut self, scope: Option<usize>) -> Option<usize> {
         std::mem::replace(&mut self.current_scope, scope)
     }

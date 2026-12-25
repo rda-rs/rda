@@ -207,9 +207,12 @@ mod tests {
 
     #[test]
     fn closing_the_input_stops_the_bot_and_removes_the_copy() {
-        let Some(sort) = find_sort() else {
-            // Only a linked `sort` is no reason to fail; Windows has none.
-            assert!(!cfg!(windows), "`sort.exe` is part of Windows");
+        let sort = find_sort();
+        // Only a linked `sort` is no reason to fail; Windows has none.
+        if cfg!(windows) {
+            assert!(sort.is_some(), "`sort.exe` is part of Windows");
+        }
+        let Some(sort) = sort else {
             return;
         };
         // Copies go next to the binary: use a private folder for them,

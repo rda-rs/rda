@@ -240,6 +240,10 @@ impl OpenForm {
 #[derive(Debug)]
 pub(crate) struct ViewClick {
     /// The form the action may open and wait for.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) form: Arc<OpenForm>,
     /// Whether the View can be closed: only one kept in memory.
     in_memory: bool,

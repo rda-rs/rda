@@ -2,6 +2,7 @@
 //! bot builder: the [`IntoCommands`] and [`IntoComponents`] conversions,
 //! [`BuildError`] and the setup checks both builders run.
 
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use std::any::TypeId;
 use std::collections::HashMap;
 use std::fmt;

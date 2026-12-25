@@ -262,8 +262,8 @@ async fn playing(ctx: Ctx) -> Result {
 
 fn texts(english: &str, german: &str) -> Locales {
     Locales::new("en-US")
-        .and_then(|texts| texts.add("en-US", &format!("music-empty = {english}")))
-        .and_then(|texts| texts.add("de", &format!("music-empty = {german}")))
+        .and_then(|texts| texts.add("en-US", format!("music-empty = {english}")))
+        .and_then(|texts| texts.add("de", format!("music-empty = {german}")))
         .unwrap()
 }
 

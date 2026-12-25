@@ -42,6 +42,10 @@ pub(super) struct Pending {
 #[derive(Clone)]
 pub(super) struct Added {
     pub(super) name: String,
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(super) command: Arc<dyn Command>,
     /// The scopes of its plugins that are not the group's as well,
     /// outermost first.

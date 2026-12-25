@@ -233,6 +233,7 @@ struct Inner {
     shown: bool,
     /// The error says that the bot was not given what was asked for, such
     /// as shared state, a store or the cache.
+    #[cfg_attr(not(feature = "framework"), allow(dead_code))]
     not_provided: bool,
 }
 
