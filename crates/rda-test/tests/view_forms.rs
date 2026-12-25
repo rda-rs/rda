@@ -1,0 +1,355 @@
+//! Views whose actions open forms, replace what they rendered before, or
+//! close; and the message a click comes from.
+
+#![cfg(feature = "gateway")]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda::interaction::view::{Ui, View};
+use rda::prelude::*;
+use rda_base::time::Wall;
+use rda_http::route::Method;
+use rda_rt::crypto::{CustomIdSigner, SigningKey};
+use rda_rt::test::TestClock;
+use rda_test::bot::{TestBot, TestOutcome};
+use rda_test::mock::MockResponse;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tokio::time::sleep;
+
+const MESSAGE: u64 = 900;
+
+#[derive(rda::Modal)]
+#[modal(title = "Rename")]
+struct Rename {
+    #[input(label = "Name")]
+    name: String,
+}
+
+#[derive(rda::Modal)]
+#[modal(title = "Size")]
+struct Size {
+    #[input(label = "Size", max = 10)]
+    size: u8,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Room {
+    name: String,
+    visits: u32,
+}
+
+impl View for Room {
+    type Action = String;
+
+    fn render(&self, ui: &mut Ui<Self>) {
+        ui.content(format!("{}: {}", self.name, self.visits));
+        ui.buttons([("Rename", "rename"), ("Visit", "visit"), ("Size", "size")]);
+    }
+
+    async fn on_action(&mut self, ctx: ComponentCtx, action: String) -> Result {
+        match action.as_str() {
+            "rename" => self.name = ctx.modal::<Rename>().await?.into_form().name,
+            "size" => self.visits = ctx.modal::<Size>().await?.into_form().size.into(),
+            _ => self.visits += 1,
+        }
+        Ok(())
+    }
+}
+
+impl PersistentView for Room {
+    const NAME: &'static str = "room";
+}
+
+fn hall() -> Room {
+    Room {
+        name: "Hall".to_owned(),
+        visits: 0,
+    }
+}
+
+/// Opens a room anyone may use
+#[command]
+async fn room(ctx: Ctx) -> Result {
+    ctx.reply_view(hall()).shared().await?;
+    Ok(())
+}
+
+/// Opens a room that survives restarts
+#[command]
+async fn lasting_room(ctx: Ctx) -> Result {
+    let reply = ctx.persistent_views()?.render(&hall(), None).await?;
+    ctx.reply(reply).await?;
+    Ok(())
+}
+
+fn bot() -> TestBot {
+    TestBot::new(|router| {
+        let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+        let signer = CustomIdSigner::new(
+            SigningKey::new('A', &[7; 32]).unwrap(),
+            Arc::new(clock.clone()),
+        );
+        router
+            .state(signer)
+            .state(rda::store::Store::memory(Arc::new(clock)))
+            .view::<Room>()
+            .register(room)
+            .register(lasting_room)
+    })
+}
+
+/// The custom ID of the button labeled `label` in the last message.
+fn button(outcome: &TestOutcome, label: &str) -> String {
+    let message = outcome.last_reply().and_then(|reply| reply.sent()).unwrap();
+    message.button(label).unwrap().custom_id.clone().unwrap()
+}
+
+async fn a_closed_form_gives_the_view_back(command: &str) {
+    let bot = bot();
+    let opened = bot.slash(command).send().await;
+    let (rename, visit) = (button(&opened, "Rename"), button(&opened, "Visit"));
+    let form = bot.click(&rename, MESSAGE).answered().await;
+    assert!(form.modal().is_some(), "{form:?}");
+
+    // Another user is told at once instead of waiting for the form.
+    sleep(Duration::from_secs(5)).await;
+    let other = bot.click(&visit, MESSAGE).user(8).answered().await;
+    let reply = other.reply().unwrap();
+    assert!(reply.ephemeral());
+    assert_eq!(
+        reply.content(),
+        Some("Someone else is filling in a form here. Try again in a moment.")
+    );
+
+    // The user closed the form, which Discord does not tell, and clicks on.
+    let clicked = bot.click(&visit, MESSAGE).answered().await;
+    assert_eq!(clicked.reply().unwrap().content(), Some("Hall: 1"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_form_does_not_freeze_a_view() {
+    a_closed_form_gives_the_view_back("room").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_form_does_not_freeze_a_persistent_view() {
+    a_closed_form_gives_the_view_back("lasting_room").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_double_click_keeps_the_form() {
+    let bot = bot();
+    let opened = bot.slash("room").send().await;
+    let rename = button(&opened, "Rename");
+    let form = bot.click(&rename, MESSAGE).answered().await;
+    let id = form.modal().unwrap()["custom_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let second = bot.click(&rename, MESSAGE).answered().await;
+    assert_eq!(second.responses()[0].callback_type(), Some(6), "{second:?}");
+    assert!(second.modal().is_none());
+
+    let sent = bot
+        .submit(&id, &[("name", "Kitchen")])
+        .on_message(MESSAGE)
+        .answered()
+        .await;
+    assert!(!sent.responses().is_empty());
+    sleep(Duration::from_secs(1)).await;
+    let visit = button(&opened, "Visit");
+    let clicked = bot.click(&visit, MESSAGE).answered().await;
+    assert_eq!(clicked.reply().unwrap().content(), Some("Kitchen: 1"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_value_is_told_once_where_it_was_sent() {
+    let bot = bot();
+    let opened = bot.slash("room").send().await;
+    let click = bot.click(&button(&opened, "Size"), MESSAGE);
+    let form = click.answered().await;
+    let id = form.modal().unwrap()["custom_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let sent = bot
+        .submit(&id, &[("size", "many")])
+        .on_message(MESSAGE)
+        .answered()
+        .await;
+    sleep(Duration::from_secs(5)).await;
+    let text = sent.reply().unwrap().content().unwrap().to_owned();
+    assert!(text.contains("many") || text.contains("number"), "{text}");
+    let followups = bot.discord().calls_to(
+        Method::Post,
+        "/webhooks/{application_id}/{interaction_token}",
+    );
+    assert!(followups.is_empty(), "told twice: {followups:?}");
+}
+
+struct Shop {
+    sold: bool,
+}
+
+#[view]
+impl Shop {
+    fn render(&self, ui: &mut Ui<Self>) {
+        if self.sold {
+            ui.embed(Embed::new().title("Sold out"));
+        } else {
+            ui.content("One hat left.");
+            ui.button("Buy", Self::buy);
+            ui.button("Close", Self::close);
+            ui.button("Delete", Self::delete);
+        }
+    }
+
+    #[action]
+    async fn buy(&mut self, _ctx: ComponentCtx) -> Result {
+        self.sold = true;
+        Ok(())
+    }
+
+    #[action]
+    async fn close(&mut self, ctx: ComponentCtx) -> Result {
+        ctx.close_view()
+    }
+
+    #[action]
+    async fn delete(&mut self, ctx: ComponentCtx) -> Result {
+        ctx.defer_update().await?;
+        Ok(())
+    }
+}
+
+/// Opens the shop
+#[command]
+async fn shop(ctx: Ctx) -> Result {
+    ctx.reply_view(Shop { sold: false }).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_render_replaces_the_one_before() {
+    let bot = TestBot::new(|router| router.register(shop));
+    let opened = bot.slash("shop").send().await;
+    let bought = bot.click(&button(&opened, "Buy"), MESSAGE).send().await;
+    let message = bought.reply().unwrap().message().unwrap();
+    assert_eq!(message["content"], "", "the old text goes away: {message}");
+    assert_eq!(message["components"], json!([]), "and the buttons");
+    assert_eq!(message["embeds"][0]["title"], "Sold out");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_action_closes_its_view() {
+    let bot = TestBot::new(|router| router.register(shop));
+    let opened = bot.slash("shop").send().await;
+    let close = button(&opened, "Close");
+    let closed = bot.click(&close, MESSAGE).send().await;
+    let message = closed.reply().unwrap().message().unwrap();
+    assert_eq!(message["content"], "One hat left.");
+    for button in message["components"][0]["components"].as_array().unwrap() {
+        assert_eq!(button["disabled"], true, "{button}");
+    }
+    let late = bot.click(&close, MESSAGE).send().await;
+    assert_eq!(late.reply().unwrap().content(), Some("This menu expired."));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_view_whose_message_is_gone_ends_quietly() {
+    let bot = TestBot::new(|router| router.register(shop));
+    let opened = bot.slash("shop").send().await;
+    let delete = button(&opened, "Delete");
+    bot.discord().respond_always(
+        Method::Patch,
+        "/webhooks/{application_id}/{interaction_token}/messages/@original",
+        MockResponse::json(404, r#"{"message": "Unknown Message", "code": 10008}"#),
+    );
+    let clicked = bot.click(&delete, MESSAGE).send().await;
+    assert!(clicked.replies().next().is_none(), "{clicked:?}");
+    let late = bot.click(&delete, MESSAGE).send().await;
+    assert_eq!(late.reply().unwrap().content(), Some("This menu expired."));
+}
+
+/// The "Approve" button under a request
+#[component("request:approve")]
+async fn approve(ctx: ComponentCtx) -> Result {
+    let message = ctx.message().ok_or_else(|| Error::internal("no message"))?;
+    let title = message.embeds[0].title.clone().unwrap_or_default();
+    ctx.update(format!("{title}: approved.")).await?;
+    Ok(())
+}
+
+/// Takes the reason for turning a request down
+#[modal("request:deny")]
+async fn deny(ctx: ModalCtx, form: Rename) -> Result {
+    let text = ctx.message().map(|message| message.content.to_string());
+    ctx.reply(format!("{text:?} by {}", form.name)).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_handler_reads_the_message_that_was_clicked() {
+    let bot = TestBot::new(|router| router.register(approve).register(deny));
+    let approved = bot
+        .click("request:approve", MESSAGE)
+        .message_fields(json!({"embeds": [{"title": "A new logo"}]}))
+        .send()
+        .await;
+    assert_eq!(
+        approved.reply().unwrap().content(),
+        Some("A new logo: approved.")
+    );
+    let form = || bot.submit("request:deny", &[("name", "Ada")]);
+    let denied = form()
+        .message_fields(json!({"content": "Logo"}))
+        .send()
+        .await;
+    assert_eq!(
+        denied.reply().unwrap().content(),
+        Some("Some(\"Logo\") by Ada")
+    );
+    let from_command = form().send().await;
+    assert_eq!(from_command.reply().unwrap().content(), Some("None by Ada"));
+}
+
+/// Requests, one a page, each with a button of its own
+#[command]
+async fn requests(ctx: Ctx) -> Result {
+    let page = |name: &str| {
+        Reply::new()
+            .content(format!("Request {name}"))
+            .component(Component::row([Button::success(
+                "Approve",
+                "request:approve",
+            )]))
+    };
+    ctx.paginate(vec![page("one"), page("two")]).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_end_of_a_pagination_keeps_what_a_page_wrote() {
+    const ORIGINAL: &str = "/webhooks/{application_id}/{interaction_token}/messages/@original";
+    let bot = TestBot::new(|router| router.register(requests).register(approve));
+    let opened = bot.slash("requests").answered().await;
+    let approve = button(&opened, "Approve");
+    let approved = bot
+        .click(&approve, MESSAGE)
+        .message_fields(json!({"embeds": [{"title": "One"}]}))
+        .answered()
+        .await;
+    assert_eq!(approved.reply().unwrap().content(), Some("One: approved."));
+    sleep(Duration::from_secs(6 * 60)).await;
+    let edits: Vec<_> = bot
+        .discord()
+        .calls()
+        .into_iter()
+        .filter(|call| call.method == Method::Patch && call.path_and_query.contains("@original"))
+        .map(|call| serde_json::from_slice::<serde_json::Value>(&call.body).unwrap())
+        .collect();
+    assert_eq!(edits.len(), 1, "{ORIGINAL}: {edits:?}");
+    assert_eq!(edits[0]["components"], json!([]));
+    assert!(edits[0].get("content").is_none(), "{}", edits[0]);
+}

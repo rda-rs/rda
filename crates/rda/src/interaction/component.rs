@@ -178,16 +178,26 @@ pub trait Component: MaybeSend + MaybeSync + 'static {
     }
 }
 
+/// The error for a component whose custom ID a handler cannot read: it was
+/// sent before the handler's template changed, or somebody made it up. The
+/// user is told that the button is no longer valid; `what` goes to the log.
+fn outdated(what: String) -> Error {
+    tracing::debug!("{what}");
+    Error::user_text(crate::texts::COMPONENT_INVALID, INVALID)
+}
+
+const INVALID: &str = "This button is no longer valid.";
+
 /// The placeholder texts of `custom_id` for a template split into its
 /// static `literals` (one more than the placeholders; the last may be
 /// empty). The last placeholder takes the rest of the ID.
 ///
 /// # Errors
 ///
-/// An internal [`Error`] when the ID does not have the template's shape.
+/// A user [`Error`] when the ID does not have the template's shape.
 pub(crate) fn split_custom_id<'a>(custom_id: &'a str, literals: &[&str]) -> Result<Vec<&'a str>> {
     let mismatch = || {
-        Error::internal(format!(
+        outdated(format!(
             "custom ID `{custom_id}` does not match the component template"
         ))
     };
@@ -214,10 +224,10 @@ pub(crate) fn split_custom_id<'a>(custom_id: &'a str, literals: &[&str]) -> Resu
 ///
 /// # Errors
 ///
-/// An internal [`Error`] when the text is not a `T`.
+/// A user [`Error`] when the text is not a `T`.
 pub(crate) fn parse_segment<T: IdSegment>(text: &str, name: &str) -> Result<T> {
     T::parse(text).ok_or_else(|| {
-        Error::internal(format!(
+        outdated(format!(
             "custom ID placeholder `{name}` has an unexpected value `{text}`"
         ))
     })
@@ -274,6 +284,35 @@ impl ComponentCtx {
         self.interaction.core.message_id
     }
 
+    /// The message the component is on, as it was when the user clicked: its
+    /// text, embeds and components. Discord sends it with the interaction, so
+    /// this makes no request and works for ephemeral messages too.
+    ///
+    /// `None` only when RDA could not read what Discord sent; the message's ID
+    /// is then still in [`message_id`](Self::message_id).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// The "Approve" button under a request
+    /// #[component("request:approve")]
+    /// async fn approve(ctx: ComponentCtx) -> Result {
+    ///     let title = ctx
+    ///         .message()
+    ///         .and_then(|message| message.embeds.first())
+    ///         .and_then(|embed| embed.title.as_deref())
+    ///         .unwrap_or("The request");
+    ///     ctx.update(Reply::new().content(format!("{title}: approved.")).clear_components())
+    ///         .await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn message(&self) -> Option<&rda_model::message::Message> {
+        self.interaction.message()
+    }
+
     /// Edits the message the component is on, as the answer to the click.
     ///
     /// Chain more options on the returned [`ReplyBuilder`] and `.await` it
@@ -295,6 +334,55 @@ impl ComponentCtx {
     /// As for [`Responder::defer_update`](super::Responder::defer_update).
     pub async fn defer_update(&self) -> Result {
         Ok(self.interaction.responder.defer_update().await?)
+    }
+
+    /// Closes the View whose action this click runs: when the action
+    /// returns without an error, the message is updated to the last render
+    /// with its buttons and selects grayed out,
+    /// and the View is gone. [`View::on_timeout`](super::view::View::on_timeout)
+    /// does not run, and clicks still under way get "This menu expired.".
+    ///
+    /// An action may also delete the message, for a "Close" button.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when the click is not handled by an in-memory
+    /// View. A persistent View has nothing to close: render it without
+    /// components instead.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// struct Offer {
+    ///     taken: bool,
+    /// }
+    ///
+    /// #[view(timeout = secs(30), disable_on_timeout)]
+    /// impl Offer {
+    ///     fn render(&self, ui: &mut Ui<Self>) {
+    ///         ui.content(if self.taken { "Taken!" } else { "Who wants it?" });
+    ///         ui.button("Me", Self::take);
+    ///     }
+    ///
+    ///     #[action]
+    ///     async fn take(&mut self, ctx: ComponentCtx) -> Result {
+    ///         self.taken = true;
+    ///         ctx.close_view()
+    ///     }
+    /// }
+    /// ```
+    pub fn close_view(&self) -> Result {
+        match &self.interaction.view_click {
+            Some(click) if click.close() => Ok(()),
+            Some(_) => Err(Error::internal(
+                "a persistent View cannot be closed; render it without components instead",
+            )),
+            None => Err(Error::internal(
+                "`close_view` works only in an action of a View",
+            )),
+        }
     }
 
     /// The values chosen in a select menu, parsed as `T`: the option
@@ -420,6 +508,6 @@ mod tests {
         i32::MIN.write(&mut out);
         assert_eq!(out.len(), i32::MAX_LEN);
         assert_eq!(bool::parse("1"), Some(true));
-        assert!(!parse_segment::<u8>("300", "choice").unwrap_err().is_user());
+        assert!(parse_segment::<u8>("300", "choice").unwrap_err().is_user());
     }
 }

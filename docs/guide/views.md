@@ -64,6 +64,12 @@ async fn counter(ctx: Ctx) -> Result {
   `ctx.reply_view` makes the View the invoking user's: others get "This
   menu isn't yours.". `ctx.views()?.open(view, None)` opens one anyone
   may click.
+- `ctx.close_view()` in an action ends the View: its buttons are grayed out
+  after the action, or gone if the action deletes the message.
+- An action may open a form with `ctx.modal::<M>()`. While one is open, other
+  people's clicks are answered with a short note; the user who opened it can
+  click again, for example after closing it.
+- `ui.embed(..)` puts an embed above the buttons.
 - A View is kept in memory: it closes after five minutes without clicks
   and with the process, and later clicks get "This menu expired.".
 
@@ -83,8 +89,9 @@ impl Offer {
     }
 
     #[action]
-    async fn take(&mut self, _ctx: ComponentCtx) -> Result {
-        Ok(())
+    async fn take(&mut self, ctx: ComponentCtx) -> Result {
+        ctx.reply(format!("It goes to {}.", ctx.user_id().mention())).await?;
+        ctx.close_view() // no more clicks, and `over` does not run
     }
 
     #[on_timeout]

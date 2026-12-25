@@ -36,6 +36,7 @@ pub(crate) mod responder;
 pub mod router;
 pub mod scope;
 pub mod view;
+mod view_click;
 pub(crate) mod worker;
 
 #[cfg(feature = "cache")]

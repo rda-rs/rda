@@ -128,6 +128,7 @@ use super::ctx::{Ctx, States};
 use super::reply::ReplyHandle;
 use super::router::Router;
 use super::view::{Ui, View, ViewAction};
+use super::view_click::{Clicked, OpenForm, ViewClick};
 use crate::base64url::{decode, encode};
 use crate::error::{Error, Result};
 use crate::jobs::{JobCtx, JobHandler, JobOptions, Jobs};
@@ -667,7 +668,7 @@ async fn note(interaction: &IncomingInteraction, key: &'static str, english: &st
 
 /// Handles a click on a component of a `T` View.
 async fn click<T: PersistentView>(
-    interaction: IncomingInteraction,
+    mut interaction: IncomingInteraction,
     locks: Arc<MessageLocks>,
 ) -> Result {
     let views = PersistentViews::from_interaction(&interaction.states, &interaction)?;
@@ -688,7 +689,15 @@ async fn click<T: PersistentView>(
         note(&interaction, texts::COMPONENT_INVALID, INVALID).await;
         return Ok(());
     };
-    let _guard = locks.lock(interaction.core.message_id).await;
+    let user = interaction.core.user_id;
+    let mut turn = locks.enter(interaction.core.message_id);
+    let form = Arc::clone(&turn.lock.form);
+    let opened = match form.clicked(user, interaction.responder.clock().mono()) {
+        Clicked::Go(opened) => opened,
+        Clicked::Double => return Ok(interaction.responder.defer_update().await?),
+        Clicked::Busy => return super::view::busy(&interaction).await,
+    };
+    turn.wait().await;
     let loaded = match payload {
         Payload::Inline { owner, state } => decode(state)
             .and_then(|mut json| state_from::<T>(&mut json))
@@ -711,12 +720,25 @@ async fn click<T: PersistentView>(
         note(&interaction, texts::COMPONENT_INVALID, INVALID).await;
         return Ok(());
     };
+    if form.opened_since(opened, user) {
+        // The click before this one opened a form: this was the second half
+        // of a double click.
+        return Ok(responder.defer_update().await?);
+    }
+    interaction.view_click = Some(ViewClick::new(form, false));
     let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
     view.on_action(ctx, action).await?;
     let reply = views.render_with(&view, owner, record).await?;
     // If the action answered already, the responder edits the View's
     // message by its ID instead.
-    responder.update(reply).await?;
+    if let Err(error) = responder.update(reply).await.map_err(Error::from) {
+        if error.discord_code() != Some(rda_http::error::codes::UNKNOWN_MESSAGE) {
+            return Err(error);
+        }
+        // The action deleted the message, or someone else did.
+        tracing::debug!(view = T::NAME, %error, "the View's message is gone");
+        return Ok(());
+    }
     if let (Some(channel), Some(message)) = (channel, message) {
         views.expire_later(&view, channel, message).await;
     }
@@ -771,41 +793,60 @@ async fn load_record<T: PersistentView>(
 
 /// One lock per message, so that clicks on one View run one at a time.
 #[derive(Default)]
-struct MessageLocks(Mutex<HashMap<u64, Arc<tokio::sync::Mutex<()>>>>);
+struct MessageLocks(Mutex<HashMap<u64, MessageLock>>);
 
-/// Holds a message's lock; removes it from the map when nobody else
-/// waits for it.
-struct MessageGuard<'a> {
+#[derive(Clone, Default)]
+struct MessageLock {
+    turn: Arc<tokio::sync::Mutex<()>>,
+    /// The form the running action waits for.
+    form: Arc<OpenForm>,
+}
+
+/// A click's place at a message's lock, and the lock once it is its turn;
+/// removes the lock from the map when nobody else is there.
+struct MessageTurn<'a> {
     locks: &'a MessageLocks,
     message: u64,
+    lock: MessageLock,
     guard: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
 
 impl MessageLocks {
-    async fn lock(&self, message: Option<MessageId>) -> MessageGuard<'_> {
+    /// A place for a click on `message`.
+    fn enter(&self, message: Option<MessageId>) -> MessageTurn<'_> {
         let message = message.map_or(0, MessageId::get);
-        let lock = Arc::clone(
-            self.0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .entry(message)
-                .or_default(),
-        );
-        MessageGuard {
+        let lock = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(message)
+            .or_default()
+            .clone();
+        MessageTurn {
             locks: self,
             message,
-            guard: Some(lock.lock_owned().await),
+            lock,
+            guard: None,
         }
     }
 }
 
-impl Drop for MessageGuard<'_> {
+impl MessageTurn<'_> {
+    /// Waits for the clicks before this one.
+    async fn wait(&mut self) {
+        self.guard = Some(Arc::clone(&self.lock.turn).lock_owned().await);
+    }
+}
+
+impl Drop for MessageTurn<'_> {
     fn drop(&mut self) {
         drop(self.guard.take());
         let mut locks = self.locks.0.lock().unwrap_or_else(PoisonError::into_inner);
+        // Two are the map's and this one's: whoever comes next enters
+        // through the map, which is locked here.
         if locks
             .get(&self.message)
-            .is_some_and(|lock| Arc::strong_count(lock) == 1)
+            .is_some_and(|lock| Arc::strong_count(&lock.turn) == 2)
         {
             locks.remove(&self.message);
         }
@@ -936,9 +977,24 @@ impl JobHandler for PersistentViewExpiry {
                 .api()
                 .update_message(channel, message, Reply::new().clear_components().into())
                 .await;
-            if let Err(error) = edit {
-                // A deleted or ephemeral message: nothing left to remove.
-                tracing::debug!(%error, "an expired View's message could not be edited");
+            match edit {
+                Ok(_) => {}
+                // A deleted or ephemeral message, or a channel the bot lost:
+                // nothing left to remove.
+                Err(error) if matches!(error.status(), Some(403 | 404)) => {
+                    tracing::debug!(%error, "an expired View's message could not be edited");
+                }
+                // discord: developers/resources/message.mdx, "Edit Message": a
+                // message cannot be left empty, which one made of components
+                // alone would be. Trying again would not help.
+                Err(error) if error.status() == Some(400) => {
+                    tracing::warn!(
+                        %error,
+                        "Discord refused to remove the components of an expired View"
+                    );
+                }
+                // The job runs again, so the key must stay.
+                Err(error) => return Err(error.into()),
             }
             store
                 .kv()

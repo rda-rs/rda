@@ -34,6 +34,7 @@ JSON:
 | `out.deferred()`, `out.edits()`, `out.suggestions()`, `out.modal()` | Defers, edits, autocomplete suggestions and modals |
 | `bot.discord().sent_messages()` | The messages sent to channels (`POST /channels/{channel_id}/messages`), each a `SentMessage` with its `channel_id` |
 | `bot.discord().routes()` | Every request as `"METHOD /template"` lines, in order |
+| `.message_fields(json!({..}))` on a click or message menu | What the clicked message holds, for handlers that read `ctx.message()` |
 | `bot.discord().calls()` | Every request with its path, headers and body; `call.json()` and `call.message()` read the body |
 
 `TestBot` runs commands, components and forms. For events, plugins and tasks,

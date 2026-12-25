@@ -243,6 +243,8 @@ pub struct IncomingInteraction {
     pub(crate) waiters: Option<Registry<IncomingInteraction>>,
     /// The open in-memory Views, for opening one from the handler.
     pub(crate) views: Option<Views>,
+    /// Shared with the View whose action handles this click.
+    pub(crate) view_click: Option<Arc<super::view_click::ViewClick>>,
     /// When the handler must be done; `None` outside a worker.
     pub(crate) deadline: Option<Arc<HandlerDeadline>>,
 }
@@ -267,6 +269,7 @@ impl IncomingInteraction {
             details: self.parts.details.clone(),
             invoker: self.parts.invoker.clone(),
             entitlements: self.parts.entitlements.clone(),
+            message: std::sync::OnceLock::new(),
         });
         copy
     }
@@ -286,6 +289,33 @@ impl IncomingInteraction {
     /// [`Parsed::Unparsed`].
     pub fn entitlements(&self) -> &[Parsed<Entitlement>] {
         &self.parts.entitlements
+    }
+
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Structure": `message` is the message the component was
+    // attached to, or for a modal the one of the component that opened it.
+    /// The message of the clicked component, or of the component that
+    /// opened the submitted form, as it was when the user clicked. Discord
+    /// sends it along, so reading it makes no request, needs no permission
+    /// and works for ephemeral messages.
+    ///
+    /// `None` for commands, for a form a command opened, and for a message
+    /// RDA could not read (the raw [`payload`](Self::payload) still has it).
+    /// It is read on the first call.
+    pub fn message(&self) -> Option<&rda_model::message::Message> {
+        self.parts
+            .message
+            .get_or_init(|| {
+                let raw = self.payload.get("message").filter(|raw| !raw.is_null())?;
+                match raw.to_typed() {
+                    Ok(message) => Some(Box::new(message)),
+                    Err(error) => {
+                        tracing::debug!(%error, "the interaction's message could not be read");
+                        None
+                    }
+                }
+            })
+            .as_deref()
     }
 
     /// The user who triggered the interaction, as Discord sent it: the
@@ -351,6 +381,8 @@ pub(crate) struct Parts {
     pub(crate) entitlements: Vec<Parsed<Entitlement>>,
     /// The invoking user and member; `None` for a PING.
     pub(crate) invoker: Option<Arc<Invoker>>,
+    /// The typed `message`, read when a handler first asks for it.
+    pub(crate) message: std::sync::OnceLock<Option<Box<rda_model::message::Message>>>,
 }
 
 /// Who used an interaction or a prefix command: the user, and their
@@ -1149,12 +1181,14 @@ impl InteractionWorker {
                 details,
                 entitlements,
                 invoker,
+                message: std::sync::OnceLock::new(),
             }),
             responder,
             states: inner.states.clone(),
             #[cfg(feature = "gateway")]
             waiters: inner.config.waiters.clone(),
             views: inner.config.views.clone(),
+            view_click: None,
             deadline: Some(Arc::new(HandlerDeadline {
                 at: deadline,
                 limit: timeout,

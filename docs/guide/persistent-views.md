@@ -87,7 +87,9 @@ ID carries only the record's key.
   `remove_on_expiry` (`REMOVE_ON_EXPIRY = true` by hand) and the bot's [jobs](jobs.md) run the
   `PersistentViewExpiry` job: `Jobs::new(store).register(PersistentViewExpiry)`.
   Each render then schedules the removal of its message's components at
-  its expiry; a later click moves it.
+  its expiry; a later click moves it. A failed edit is tried again.
+- `ctx.modal::<M>()` works in its actions as in a View in memory;
+  `ctx.close_view()` does not: render the closed state without buttons.
 - Signing proves a custom ID came from the bot, not that the clicker may
   do what it says: check permissions in the action as a command would.
   Anyone can read a custom ID, so never put secrets in a View's state.

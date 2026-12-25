@@ -145,3 +145,70 @@ async fn a_user_menu_gets_the_membership_discord_sends() {
     assert_eq!(answer("Joined", true).await, "Here");
     assert_eq!(answer("Joined", false).await, "Gone");
 }
+
+/// Draws a picture
+#[rda::command(concurrency = per_user(1), cooldown = per_user(mins(1)))]
+async fn paint(ctx: Ctx) -> rda::Result {
+    RealClock::new().sleep(secs(1)).await;
+    ctx.reply("Drawn").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_use_that_finds_no_slot_costs_no_cooldown() {
+    use rda::interaction::builder::CommandBuilder;
+    use rda::interaction::concurrency::Concurrency;
+    use rda::interaction::cooldown::Cooldown;
+
+    // Two uses a minute: the refused one between them must not count.
+    let built = CommandBuilder::slash("built", "Draws a picture")
+        .concurrency(Concurrency::per_user(1))
+        .cooldown(Cooldown::per_user(rda_base::time::mins(1)).uses(2))
+        .handler(async |ctx: Ctx| {
+            RealClock::new().sleep(secs(1)).await;
+            ctx.reply("Drawn").await?;
+            Ok(())
+        });
+    let bot = TestBot::new(|router| router.register(built).register(paint));
+    let text = async |name: &str| {
+        let out = bot.slash(name).user(7).send().await;
+        out.reply().unwrap().content().unwrap().to_owned()
+    };
+    let (first, second) = tokio::join!(text("built"), text("built"));
+    let both = [first, second];
+    assert!(both.contains(&"Drawn".to_owned()), "{both:?}");
+    assert!(
+        both.iter().any(|text| text.contains("already running")),
+        "{both:?}"
+    );
+    assert_eq!(text("built").await, "Drawn");
+    assert!(text("built").await.contains("Slow down"));
+
+    // The macro says the same: "already running", not "slow down".
+    let (first, second) = tokio::join!(text("paint"), text("paint"));
+    let both = [first, second];
+    assert!(
+        both.iter().any(|text| text.contains("already running")),
+        "{both:?}"
+    );
+}
+
+#[rda::component("page:{page}", cooldown = per_user(mins(1)))]
+async fn page(ctx: ComponentCtx, page: u8) -> rda::Result {
+    ctx.reply(format!("Page {page}")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_button_of_an_old_template_says_so_and_costs_nothing() {
+    let bot = TestBot::new(|router| router.register_component(page));
+    let click = async |id: &str| {
+        let out = bot.click(id, 900).user(7).send().await;
+        out.reply().unwrap().content().unwrap().to_owned()
+    };
+    for old in ["page:next", "page:3:asc"] {
+        let text = click(old).await;
+        assert!(text.contains("This button is no longer valid."), "{text}");
+    }
+    assert_eq!(click("page:3").await, "Page 3");
+}

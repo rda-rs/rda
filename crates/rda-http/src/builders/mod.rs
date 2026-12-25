@@ -1008,6 +1008,25 @@ impl Reply {
         self.replace_components || !self.components.is_empty()
     }
 
+    /// Whether an edit with this reply changes the message's components: it
+    /// has components, or removes the old ones
+    /// ([`clear_components`](Self::clear_components),
+    /// [`replace_message`](Self::replace_message)). Otherwise an edit leaves
+    /// the components as they are.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    ///
+    /// let text = Reply::new().content("Approved.");
+    /// assert!(!text.sets_components());
+    /// assert!(text.clear_components().sets_components());
+    /// ```
+    pub fn sets_components(&self) -> bool {
+        self.has_components()
+    }
+
     /// The flags to send: the chosen ones, plus V2 when needed.
     pub(crate) fn effective_flags(&self) -> MessageFlags {
         if self.is_v2() {

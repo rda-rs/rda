@@ -63,6 +63,8 @@ use super::component::ComponentId;
 use super::ctx::{Ctx, Entry};
 use super::reply::{ReplyBuilder, ReplyKind};
 use crate::error::{Error, Result};
+#[cfg(feature = "gateway")]
+use crate::sync::{Either, first};
 use crate::texts::{self, Value};
 
 /// A typed modal form; derive it with `#[derive(rda::Modal)]`.
@@ -835,6 +837,38 @@ impl ModalCtx {
             .map_or_else(|| Ok(Vec::new()), |data| uploaded(data, custom_id))
     }
 
+    /// The message of the component that opened the modal, as it was when the user clicked: its
+    /// text, embeds and components. Discord sends it with the interaction, so
+    /// this makes no request and works for ephemeral messages too.
+    ///
+    /// `None` for a modal a command opened, and when RDA could not read what
+    /// Discord sent.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// #[derive(rda::Modal)]
+    /// #[modal(title = "Why not?")]
+    /// struct Reason {
+    ///     #[input(label = "Reason")]
+    ///     reason: String,
+    /// }
+    ///
+    /// /// Takes the reason for turning a request down
+    /// #[modal("request:deny")]
+    /// async fn deny(ctx: ModalCtx, form: Reason) -> Result {
+    ///     let request = ctx.message().map(|message| message.content.to_string());
+    ///     ctx.reply(format!("{}: {}", request.unwrap_or_default(), form.reason))
+    ///         .await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn message(&self) -> Option<&rda_model::message::Message> {
+        self.interaction.message()
+    }
+
     /// Edits the message of the component that opened the modal, as the
     /// answer to the submission. Only for modals opened from a component.
     ///
@@ -940,7 +974,9 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
     /// # Errors
     ///
     /// [`ErrorKind::WaitTimedOut`](crate::error::ErrorKind::WaitTimedOut) when the
-    /// user does not send the modal in time (nothing is shown to them);
+    /// user does not send the modal in time (nothing is shown to them), or,
+    /// in an action of a View, when they click on the View again: they
+    /// closed the form then;
     /// [`ErrorKind::ModalTooLate`](crate::error::ErrorKind::ModalTooLate)
     /// when the interaction was already answered;
     /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
@@ -948,10 +984,13 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
     /// outside a gateway client, which alone can receive the submission.
     ///
     /// The error of [`Modal::read`] when the submission does not match
-    /// `M` (the form sent and the struct differ). The submission has been
-    /// answered then, with the same short ephemeral failure note a failed
-    /// handler gets, since no handler receives it; the returned error is
-    /// for logging and the error handlers.
+    /// `M`: a user error for a value the user can correct (text in a number
+    /// field, a number over its `max`), an internal one when the form sent
+    /// and the struct differ. The submission has been answered then, since
+    /// no handler receives it: with the user error's message, or with the
+    /// short failure note a failed handler gets. The returned error is for
+    /// logging and the error handlers; returning it from the handler shows
+    /// the user nothing more.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let interaction = self
@@ -981,8 +1020,29 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
                 None => M::form(id),
             };
             self.ctx.show_modal(form).await?;
-            let mut submitted = crate::waiting::waiting(subscription.next())
-                .await
+            // In an action of a View, the user's next click on the View
+            // tells that they closed the form.
+            let wait = interaction
+                .view_click
+                .as_ref()
+                .map(|click| click.form.open(self.ctx.user_id(), waiters.clock().mono()));
+            let closed = async {
+                match &wait {
+                    Some(wait) => wait.given_up().await,
+                    None => std::future::pending().await,
+                }
+            };
+            let answer = crate::waiting::waiting(first(subscription.next(), closed));
+            let submitted = match answer.await {
+                Either::Left(submitted) => submitted,
+                Either::Right(()) => {
+                    return Err(Error::timed_out(
+                        "the user closed the modal and clicked something else",
+                    ));
+                }
+            };
+            drop(wait);
+            let mut submitted = submitted
                 .ok_or_else(|| Error::timed_out("the user did not send the modal in time"))?;
             // The worker hands waits the submission before a router fills
             // in its shared values; give it the handler's, for `state` and
@@ -995,8 +1055,14 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
                     // the user instead of leaving them on "thinking…".
                     let translator =
                         crate::texts::Translator::new(&submitted.states, &submitted.payload);
-                    submitted.responder.answer_failure(&translator).await;
-                    return Err(error);
+                    if error.user_message().is_none() {
+                        submitted.responder.answer_failure(&translator).await;
+                        return Err(error);
+                    }
+                    // A value the user can correct: say which, here, where
+                    // they sent it.
+                    super::router::present(&submitted.responder, &error, &translator).await;
+                    return Err(error.shown());
                 }
             };
             let ctx = ModalCtx::new(Ctx::new(submitted)?)?;

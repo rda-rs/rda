@@ -160,12 +160,14 @@ use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component, Select};
+use rda_http::builders::embed::RichEmbed;
 use rda_model::id::UserId;
 
 use super::IncomingInteraction;
 use super::component::ComponentCtx;
 use super::ctx::{Ctx, State, States};
 use super::reply::ReplyHandle;
+use super::view_click::{Clicked, OpenForm, ViewClick};
 use crate::error::{Error, ErrorKind, Result};
 use crate::sync::SharedFn;
 
@@ -179,6 +181,7 @@ pub const DEFAULT_VIEW_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const NOT_YOURS: &str = "This menu isn't yours.";
 const EXPIRED: &str = "This menu expired.";
 const INVALID: &str = "This button is no longer valid.";
+const BUSY: &str = "Someone else is filling in a form here. Try again in a moment.";
 
 /// A message whose components drive a state: implement it on the state
 /// struct.
@@ -208,7 +211,15 @@ pub trait View: MaybeSend + Sized + 'static {
     /// ID instead.
     ///
     /// Clicks on one View run one at a time, so `&mut self` needs no
-    /// lock.
+    /// lock. An action that waits (for a form with
+    /// [`Ctx::modal`](super::ctx::Ctx::modal), a click, a slow request) holds
+    /// the others back meanwhile, with one exception: a form ends with the
+    /// next click of the user who got it, because they must have closed it.
+    /// The wait then gives
+    /// [`ErrorKind::WaitTimedOut`](crate::error::ErrorKind::WaitTimedOut).
+    /// Other users who click while a form is open are told to try again.
+    ///
+    /// [`ComponentCtx::close_view`] ends the View with this action.
     ///
     /// # Errors
     ///
@@ -618,12 +629,19 @@ impl<V: ViewActions> Ui<V> {
     }
 
     /// The message rendered, or the first action that could not be named.
+    /// As an update it replaces the whole message, so what this render leaves
+    /// out goes away.
     pub(crate) fn finish(mut self) -> Result<Reply> {
         self.end_row();
-        match self.failure {
-            Some(error) => Err(error),
-            None => Ok(self.reply),
+        if let Some(error) = self.failure {
+            return Err(error);
         }
+        if self.reply.is_empty() {
+            return Err(Error::internal(
+                "the render is empty; give it a text, an embed or a component",
+            ));
+        }
+        Ok(self.reply.replace_message())
     }
 
     /// The custom ID for `action` of this View, for a component built by
@@ -651,6 +669,61 @@ impl<V: ViewActions> Ui<V> {
     /// Sets the message text.
     pub fn content(&mut self, content: impl Into<rda_model::str::Str>) -> &mut Self {
         self.reply = std::mem::take(&mut self.reply).content(content);
+        self
+    }
+
+    /// Adds an embed below the text; up to ten fit in a message.
+    ///
+    /// An embed cannot go together with Components V2 (a
+    /// [`Container`](rda_http::builders::component::Container), a text
+    /// display and the like): Discord refuses both in one message, and so
+    /// does the render.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// struct Shop {
+    ///     coins: u32,
+    /// }
+    ///
+    /// #[view]
+    /// impl Shop {
+    ///     fn render(&self, ui: &mut Ui<Self>) {
+    ///         ui.embed(
+    ///             Embed::new()
+    ///                 .title("Shop")
+    ///                 .description(format!("You have {} coins.", self.coins)),
+    ///         );
+    ///         if self.coins >= 10 {
+    ///             ui.button("Buy a hat (10)", Self::buy);
+    ///         }
+    ///     }
+    ///
+    ///     #[action]
+    ///     async fn buy(&mut self, _ctx: ComponentCtx) -> Result {
+    ///         self.coins -= 10;
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
+    pub fn embed(&mut self, embed: impl Into<RichEmbed>) -> &mut Self {
+        self.reply = std::mem::take(&mut self.reply).embed(embed);
+        self
+    }
+
+    /// Adds every embed of `embeds`, in order; see [`embed`](Self::embed).
+    pub fn embeds<E: Into<RichEmbed>>(&mut self, embeds: impl IntoIterator<Item = E>) -> &mut Self {
+        self.reply = std::mem::take(&mut self.reply).embeds(embeds);
+        self
+    }
+
+    /// Makes the message ephemeral: only the user sees it. It counts when
+    /// the render is sent as a new message; a message that is there already
+    /// keeps its visibility.
+    pub fn ephemeral(&mut self) -> &mut Self {
+        self.reply = std::mem::take(&mut self.reply).ephemeral();
         self
     }
 
@@ -725,6 +798,8 @@ impl<V: ViewActions> Ui<V> {
 /// An open View.
 struct Slot {
     view: crate::sync::Mutex<Box<dyn ErasedView>>,
+    /// The form the running action waits for.
+    form: Arc<OpenForm>,
     owner: Option<UserId>,
     /// The shared values of the handler that opened the View, for its
     /// actions; `None` when opened outside a handler.
@@ -834,6 +909,7 @@ impl Views {
         let deadline = self.inner.clock.mono().saturating_add(timeout);
         let slot = Arc::new(Slot {
             view: crate::sync::Mutex::new(Box::new(view)),
+            form: Arc::default(),
             owner,
             states,
             message: Mutex::new(None),
@@ -919,10 +995,32 @@ impl Views {
             interaction.states = states.clone();
         }
         slot.restart(&*self.inner.clock);
+        let user = interaction.core.user_id;
+        let opened = match slot.form.clicked(user, self.inner.clock.mono()) {
+            Clicked::Go(opened) => opened,
+            Clicked::Double => return Ok(responder.defer_update().await?),
+            Clicked::Busy => return busy(&interaction).await,
+        };
+        let click = ViewClick::new(Arc::clone(&slot.form), true);
+        interaction.view_click = Some(Arc::clone(&click));
         let translator = crate::texts::Translator::new(&interaction.states, &interaction.payload);
         let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
         // One click at a time per View.
         let mut view = slot.view.lock().await;
+        if !self.slots().contains_key(&id) {
+            // Closed while this click waited for its turn.
+            drop(view);
+            let text = translator.show_key(crate::texts::VIEW_EXPIRED, EXPIRED);
+            responder
+                .reply(Reply::new().content(text).ephemeral())
+                .await?;
+            return Ok(());
+        }
+        if slot.form.opened_since(opened, user) {
+            // The click before this one opened a form: this was the second
+            // half of a double click.
+            return Ok(responder.defer_update().await?);
+        }
         let Some(work) = view.on_action(ctx, &action) else {
             drop(view);
             let text = translator.show_key(crate::texts::COMPONENT_INVALID, INVALID);
@@ -932,18 +1030,39 @@ impl Views {
             return Ok(());
         };
         work.await?;
-        let reply = render(&**view, id)?;
+        let closes = click.closes();
+        let reply = render(&**view, id);
         let timeout = nanos(view.timeout().unwrap_or(self.inner.timeout));
+        if closes {
+            self.close(id);
+        }
         drop(view);
+        let mut reply = reply?;
+        if closes {
+            reply = reply.disable_components();
+        }
         if slot.timeout.swap(timeout, Ordering::Relaxed) != timeout {
             slot.restart(&*self.inner.clock);
         }
         // Pending: the update is the click's answer. If the action answered
         // already, the responder edits the View's message by its ID instead
         // (the action's answer is now the interaction's response).
-        let message = responder.update(reply).await?;
-        slot.sent(&message, &self.inner.tracker);
-        Ok(())
+        match responder.update(reply).await.map_err(Error::from) {
+            Ok(message) => {
+                if !closes {
+                    slot.sent(&message, &self.inner.tracker);
+                }
+                Ok(())
+            }
+            Err(error) if error.discord_code() == Some(rda_http::error::codes::UNKNOWN_MESSAGE) => {
+                // The action deleted the message, or someone else did:
+                // nobody can click the View any more.
+                tracing::debug!(%error, "a View's message is gone; the View is closed");
+                self.close(id);
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn slots(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Arc<Slot>>> {
@@ -1068,6 +1187,18 @@ impl Inner {
             }
         }));
     }
+}
+
+/// Tells the user of `interaction` that somebody else fills in a form of
+/// the View, which takes one click at a time.
+pub(super) async fn busy(interaction: &IncomingInteraction) -> Result {
+    let text = crate::texts::Translator::new(&interaction.states, &interaction.payload)
+        .show_key(crate::texts::VIEW_BUSY, BUSY);
+    interaction
+        .responder
+        .reply(Reply::new().content(text).ephemeral())
+        .await?;
+    Ok(())
 }
 
 /// `duration` in nanoseconds, at most `u64::MAX` (over 500 years).

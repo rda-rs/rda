@@ -402,3 +402,42 @@ async fn an_expired_view_loses_its_buttons_when_asked_to() {
     let _ = stop.send(());
     worker.await.unwrap();
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_expiry_that_fails_is_tried_again() {
+    use rda::interaction::persistent::PersistentViewExpiry;
+    use rda::jobs::Jobs;
+    use rda_base::time::Clock;
+
+    let setup = Setup::new();
+    let jobs = Jobs::new(setup.store.clone()).register(PersistentViewExpiry);
+    let (signer, store, for_router) = (setup.signer('A'), setup.store.clone(), jobs.clone());
+    let bot = TestBot::new(move |router: Router| {
+        router
+            .state(signer)
+            .state(store)
+            .state(for_router)
+            .view::<Tally>()
+            .register(tally)
+    });
+    // More answers of 500 than the client tries by itself.
+    for _ in 0..8 {
+        bot.discord()
+            .respond(Method::Patch, EDIT, MockResponse::json(500, "{}"));
+    }
+    bot.discord()
+        .respond_always(Method::Patch, EDIT, MockResponse::json(200, EDITED));
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let worker = tokio::spawn(jobs.worker(bot.http().clone()).run(async move {
+        let _ = stopped.await;
+    }));
+    let id = button(&bot.slash("tally").send().await);
+    bot.click(&id, MESSAGE).channel(10).send().await;
+    let edits = || bot.discord().calls_to(Method::Patch, EDIT).len();
+    for _ in 0..60 {
+        setup.clock.sleep(Duration::from_secs(60)).await;
+    }
+    assert!(edits() > 8, "{} edits: the job did not run again", edits());
+    let _ = stop.send(());
+    worker.await.unwrap();
+}

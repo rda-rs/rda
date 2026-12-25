@@ -1,0 +1,208 @@
+//! What a View and the click that runs one of its actions share: the form
+//! an action waits for, and whether the action closes the View.
+//!
+//! Discord tells nobody that a user closed a form. An action that waits for
+//! one would hold the View until the wait's timeout, so a later click of the
+//! same user, which is only possible once the form is off their screen, ends
+//! the wait.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
+
+use rda_base::time::Mono;
+use rda_model::id::UserId;
+
+use crate::sync::Event;
+
+/// A click this soon after a form was opened is the second half of a double
+/// click, not one made after closing the form.
+const DOUBLE_CLICK: Duration = Duration::from_secs(1);
+
+/// The form that the running action of a View waits for, if any.
+#[derive(Debug, Default)]
+pub(crate) struct OpenForm(Mutex<Forms>);
+
+#[derive(Default)]
+struct Forms {
+    /// How many forms the View's actions opened, and for whom the last.
+    opened: u64,
+    last: Option<UserId>,
+    waiting: Option<Waiting>,
+}
+
+struct Waiting {
+    user: UserId,
+    since: Mono,
+    /// Gone once the action waits no more.
+    wait: Weak<GivenUp>,
+}
+
+#[derive(Debug, Default)]
+struct GivenUp {
+    done: AtomicBool,
+    changed: Event,
+}
+
+/// An action's wait for a form, from [`OpenForm::open`].
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+#[derive(Debug)]
+pub(crate) struct FormWait(Arc<GivenUp>);
+
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+impl FormWait {
+    fn is_given_up(&self) -> bool {
+        self.0.done.load(Ordering::Acquire)
+    }
+
+    /// Completes when the user gave the form up.
+    pub(crate) async fn given_up(&self) {
+        while !self.is_given_up() {
+            let changed = self.0.changed.listen();
+            if self.is_given_up() {
+                return;
+            }
+            changed.await;
+        }
+    }
+}
+
+impl std::fmt::Debug for Forms {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Forms")
+            .field("opened", &self.opened)
+            .field("waiting", &self.waiting.is_some())
+            .finish()
+    }
+}
+
+/// What a new click means for the form an action waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Clicked {
+    /// Handle the click. The number of forms opened so far, for
+    /// [`OpenForm::opened_since`].
+    Go(u64),
+    /// The second half of the double click that opened the form.
+    Double,
+    /// Somebody else fills in a form.
+    Busy,
+}
+
+impl OpenForm {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Forms> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Notes that `user` got a form at `now`, for as long as the returned
+    /// wait lives.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) fn open(&self, user: UserId, now: Mono) -> FormWait {
+        let wait = Arc::<GivenUp>::default();
+        let mut forms = self.lock();
+        forms.opened += 1;
+        forms.last = Some(user);
+        forms.waiting = Some(Waiting {
+            user,
+            since: now,
+            wait: Arc::downgrade(&wait),
+        });
+        FormWait(wait)
+    }
+
+    /// A click of `user` at `now`: gives up the form they had open, since
+    /// they could not click behind it.
+    pub(crate) fn clicked(&self, user: Option<UserId>, now: Mono) -> Clicked {
+        let mut forms = self.lock();
+        let opened = forms.opened;
+        let Some(waiting) = &forms.waiting else {
+            return Clicked::Go(opened);
+        };
+        let Some(wait) = waiting.wait.upgrade() else {
+            forms.waiting = None;
+            return Clicked::Go(opened);
+        };
+        if Some(waiting.user) != user {
+            return Clicked::Busy;
+        }
+        if now.saturating_duration_since(waiting.since) < DOUBLE_CLICK {
+            return Clicked::Double;
+        }
+        forms.waiting = None;
+        wait.done.store(true, Ordering::Release);
+        wait.changed.notify(usize::MAX);
+        Clicked::Go(opened)
+    }
+
+    /// Whether `user` got a form since [`clicked`](Self::clicked) gave
+    /// `opened`: a click made before that was the second half of a double
+    /// click.
+    pub(crate) fn opened_since(&self, opened: u64, user: Option<UserId>) -> bool {
+        let forms = self.lock();
+        forms.opened != opened && forms.last == user
+    }
+}
+
+/// One click on a View, as its action sees it.
+#[derive(Debug)]
+pub(crate) struct ViewClick {
+    /// The form the action may open and wait for.
+    pub(crate) form: Arc<OpenForm>,
+    /// Whether the View can be closed: only one kept in memory.
+    in_memory: bool,
+    close: AtomicBool,
+}
+
+impl ViewClick {
+    pub(crate) fn new(form: Arc<OpenForm>, in_memory: bool) -> Arc<Self> {
+        Arc::new(Self {
+            form,
+            in_memory,
+            close: AtomicBool::new(false),
+        })
+    }
+
+    /// Asks for the View to be closed after the action; `false` when it is
+    /// not one that can be.
+    pub(crate) fn close(&self) -> bool {
+        self.close.store(true, Ordering::Relaxed);
+        self.in_memory
+    }
+
+    /// Whether the action asked for it.
+    pub(crate) fn closes(&self) -> bool {
+        self.close.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(millis: u64) -> Mono {
+        Mono::from_nanos(millis * 1_000_000)
+    }
+
+    #[test]
+    fn only_the_same_users_later_click_gives_up_a_form() {
+        let (ada, bob) = (UserId::new(1), UserId::new(2));
+        let form = OpenForm::default();
+        assert_eq!(form.clicked(ada, at(0)), Clicked::Go(0));
+        let wait = form.open(ada.unwrap(), at(100));
+        assert!(form.opened_since(0, ada));
+        assert!(!form.opened_since(0, bob));
+        assert!(!form.opened_since(1, ada));
+        assert_eq!(form.clicked(ada, at(300)), Clicked::Double);
+        assert_eq!(form.clicked(bob, at(5_000)), Clicked::Busy);
+        assert!(!wait.is_given_up());
+        assert_eq!(form.clicked(ada, at(5_000)), Clicked::Go(1));
+        assert!(wait.is_given_up());
+        assert_eq!(form.clicked(bob, at(5_000)), Clicked::Go(1));
+    }
+
+    #[test]
+    fn a_form_nobody_waits_for_any_more_holds_nothing() {
+        let form = OpenForm::default();
+        drop(form.open(UserId::new(1).unwrap(), at(0)));
+        assert_eq!(form.clicked(UserId::new(2), at(10)), Clicked::Go(1));
+    }
+}

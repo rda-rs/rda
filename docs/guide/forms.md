@@ -85,7 +85,9 @@ The second value is a `ModalCtx` for answering the submission. Closing the
 form sends nothing to the bot, so a user who closes it is seen only when
 the time runs out: the call then returns a timeout error, and nothing is
 shown to the user. `.prefill(value)` fills the inputs with
-earlier values. An inline wait does not survive a restart.
+earlier values. An inline wait does not survive a restart. A value that does
+not fit its field (`abc` for a number) is explained to the user by itself, and
+the call returns an error: `?` ends the handler without a second message.
 
 See the [`modal_feedback`](../../examples/examples/modal_feedback.rs)
 example for both styles.

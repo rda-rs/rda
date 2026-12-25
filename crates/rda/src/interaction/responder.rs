@@ -327,6 +327,8 @@ struct Inner {
     /// tracker's shutdown cancels it too.
     answered: Cancellation,
     ephemeral: std::sync::atomic::AtomicBool,
+    /// What the updates of the component's message set so far.
+    updated: std::sync::OnceLock<Updated>,
     /// The outgoing middleware, set by the router; unset when there are
     /// none.
     outgoing: std::sync::OnceLock<Chain<point::Outgoing>>,
@@ -343,6 +345,12 @@ struct Inner {
     /// Whether the claim was asked for already: it is taken once.
     #[cfg(feature = "broker")]
     claimed: std::sync::atomic::AtomicBool,
+}
+
+/// What the updates of a component's message set.
+#[derive(Debug, Default)]
+struct Updated {
+    components: std::sync::atomic::AtomicBool,
 }
 
 /// Who answered an interaction first, when a worker lost its claim.
@@ -445,6 +453,12 @@ impl Responder {
         &self.inner.http
     }
 
+    /// The clock its deadlines are counted on.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) fn clock(&self) -> &dyn Clock {
+        &*self.inner.clock
+    }
+
     /// The tracker its tasks run in: the worker's.
     pub(crate) fn tracker(&self) -> &TaskTracker {
         &self.inner.tracker
@@ -468,6 +482,7 @@ impl Responder {
                 state: Arc::new(Mutex::new(ResponseState::Pending)),
                 answered,
                 ephemeral: std::sync::atomic::AtomicBool::new(false),
+                updated: std::sync::OnceLock::new(),
                 outgoing: std::sync::OnceLock::new(),
                 path: std::sync::Mutex::new(InitialPath::RestCallback),
                 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -707,6 +722,30 @@ impl Responder {
     /// source message or after a deferred message response; otherwise as
     /// for [`reply`](Self::reply).
     pub async fn update(&self, reply: Reply) -> Result<ReplyHandle, ResponseError> {
+        let components = reply.sets_components();
+        let sent = self.send_update(reply).await?;
+        let updated = self.inner.updated.get_or_init(Updated::default);
+        if components {
+            updated
+                .components
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        Ok(sent)
+    }
+
+    /// Whether the component's message was updated through this responder,
+    /// and if so, whether an update set its components.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) fn updated(&self) -> Option<bool> {
+        let updated = self.inner.updated.get()?;
+        Some(
+            updated
+                .components
+                .load(std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+
+    async fn send_update(&self, reply: Reply) -> Result<ReplyHandle, ResponseError> {
         let mut reply = self
             .outgoing(OutgoingKind::InteractionUpdate, reply)
             .await?;
