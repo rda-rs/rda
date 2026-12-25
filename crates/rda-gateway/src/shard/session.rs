@@ -426,10 +426,16 @@ impl Session {
         self.seq_check = envelope
             .seq
             .map_or(SeqCheck::Next, |seq| self.seq.observe(seq));
-        if self.seq_check == SeqCheck::Duplicate {
+        let name = envelope.event_name(raw);
+        // RESUMED ends the replay whatever its number is: when nothing was
+        // missed it may repeat the last one, and dropping it as a duplicate
+        // would leave the shard resuming until the connection counts as dead.
+        // discord: discord-api-docs developers/events/gateway.mdx, "Resuming"
+        // (a RESUMED event signals that all missed events were replayed).
+        if self.seq_check == SeqCheck::Duplicate && name != Some(b"RESUMED".as_slice()) {
             return Step::None;
         }
-        match envelope.event_name(raw) {
+        match name {
             Some(b"READY") => {
                 #[derive(Deserialize)]
                 struct Ready {
@@ -819,5 +825,135 @@ mod tests {
                 failure: Failure::Reconnect
             }
         );
+    }
+
+    /// A session that was READY at sequence number 1 and lost its
+    /// connection, on its next one: HELLO arrived and RESUME went out.
+    fn resuming() -> Session {
+        let mut session = session();
+        session.on_open(at(0));
+        feed(&mut session, HELLO, at(0));
+        session.identify(at(0)).unwrap();
+        feed(&mut session, READY, at(0));
+        session.on_close(Failure::Closed(None));
+        session.on_open(at(0));
+        feed(&mut session, HELLO, at(0));
+        assert_eq!(session.phase(), Phase::Resuming);
+        session
+    }
+
+    #[test]
+    fn resumed_ends_the_replay_whatever_its_sequence_number() {
+        // Nothing was missed and RESUMED repeats the last number, or it has
+        // none (a gateway proxy answers a resume itself that way).
+        for s in ["1", "null", "2"] {
+            let mut session = resuming();
+            let resumed = format!(r#"{{"op":0,"s":{s},"t":"RESUMED","d":{{}}}}"#);
+            assert_eq!(feed(&mut session, &resumed, at(10)), Step::Dispatch, "{s}");
+            assert_eq!(session.phase(), Phase::Connected, "{s}");
+            assert_eq!(session.sequence(), Some(if s == "2" { 2 } else { 1 }));
+            // No timeout of the resume is left: a quiet connection stays.
+            for ms in (100..60_000).step_by(500) {
+                match session.poll(at(ms)) {
+                    Step::None => {}
+                    Step::Send(_) => {
+                        feed(&mut session, r#"{"op":11}"#, at(ms));
+                    }
+                    other => panic!("{other:?} at {ms} ms with {s}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_resume_may_take_long_but_not_be_silent() {
+        let mut session = resuming();
+        for (seq, ms) in [(2, 14_000), (3, 28_000), (4, 42_000)] {
+            let event = format!(r#"{{"op":0,"s":{seq},"t":"X","d":{{}}}}"#);
+            assert_eq!(feed(&mut session, &event, at(ms)), Step::Dispatch);
+        }
+        assert!(matches!(session.poll(at(56_999)), Step::Send(_)));
+        assert_eq!(
+            session.poll(at(57_000)),
+            Step::Reconnect {
+                code: 4000,
+                failure: Failure::Zombie
+            }
+        );
+        assert!(session.on_close(Failure::Zombie), "and is tried again");
+        assert_eq!(session.sequence(), Some(4), "after what was replayed");
+    }
+
+    #[test]
+    fn an_invalid_session_that_may_be_resumed_is_kept() {
+        let mut session = resuming();
+        assert_eq!(
+            feed(&mut session, r#"{"op":9,"d":true}"#, at(1)),
+            Step::Reconnect {
+                code: 4000,
+                failure: Failure::InvalidSession { resumable: true }
+            }
+        );
+        assert!(session.on_close(Failure::InvalidSession { resumable: true }));
+        assert_eq!(session.session_id(), Some("sess"));
+        assert_eq!(session.sequence(), Some(1));
+    }
+
+    #[test]
+    fn every_failure_keeps_or_ends_the_session() {
+        // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
+        // "Gateway Close Event Codes"; developers/events/gateway.mdx,
+        // "Resuming".
+        let kept = [
+            Failure::Closed(None),
+            Failure::Closed(Some(1000)),
+            Failure::Closed(Some(1001)),
+            Failure::Closed(Some(4000)),
+            Failure::Closed(Some(4001)),
+            Failure::Closed(Some(4002)),
+            Failure::Closed(Some(4003)),
+            Failure::Closed(Some(4005)),
+            Failure::Closed(Some(4008)),
+            Failure::Zombie,
+            Failure::Reconnect,
+            Failure::Backpressure,
+            Failure::Decompress,
+            Failure::ClockJumped,
+            Failure::Requested { resume: true },
+        ];
+        let ended = [
+            Failure::Closed(Some(4004)),
+            Failure::Closed(Some(4007)),
+            Failure::Closed(Some(4009)),
+            Failure::Closed(Some(4010)),
+            Failure::Closed(Some(4011)),
+            Failure::Closed(Some(4012)),
+            Failure::Closed(Some(4013)),
+            Failure::Closed(Some(4014)),
+            Failure::Oversized,
+            Failure::Requested { resume: false },
+        ];
+        for (failures, keeps) in [(&kept[..], true), (&ended[..], false)] {
+            for &failure in failures {
+                assert_eq!(resuming().on_close(failure), keeps, "{failure:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hello_without_an_interval_is_an_error() {
+        for frame in [
+            r#"{"op":10,"d":null}"#,
+            r#"{"op":10,"d":{}}"#,
+            r#"{"op":10,"d":{"heartbeat_interval":-1}}"#,
+        ] {
+            let mut session = session();
+            session.on_open(at(0));
+            let envelope = peek(frame.as_bytes()).unwrap();
+            let error = session
+                .on_frame(frame.as_bytes(), &envelope, at(0), 0.0)
+                .unwrap_err();
+            assert!(error.to_string().contains("HELLO"), "{error}");
+        }
     }
 }
