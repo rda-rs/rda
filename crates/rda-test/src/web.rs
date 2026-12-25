@@ -27,7 +27,6 @@
 //! The fetcher's policy applies as in the real bot, so a test also shows when
 //! a host was forgotten. Only host names are not looked up.
 
-use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rda_http::fetch::{FetchPolicy, Fetcher, WebRequest, WebResponse};
@@ -39,8 +38,10 @@ pub struct MockWeb(Arc<Mutex<State>>);
 
 #[derive(Debug, Default)]
 struct State {
-    queued: HashMap<String, VecDeque<WebResponse>>,
-    always: HashMap<String, WebResponse>,
+    /// Links with their next answers, in order.
+    queued: Vec<(String, WebResponse)>,
+    /// Links with their lasting answers; the last one for a link counts.
+    always: Vec<(String, WebResponse)>,
     requests: Vec<WebRequest>,
 }
 
@@ -53,16 +54,17 @@ impl MockWeb {
 
     /// Queues `response` for the next request to `url`, the whole link with
     /// its query. Queued responses are used once each, in order.
+    ///
+    /// The link may be written in any way that means the same address: see
+    /// [`WebRequest::is_for`].
     pub fn respond(&self, url: &str, response: WebResponse) {
-        let mut state = self.lock();
-        let queue = state.queued.entry(url.to_owned()).or_default();
-        queue.push_back(response);
+        self.lock().queued.push((url.to_owned(), response));
     }
 
     /// Answers every request to `url` with `response` once its queue is
     /// empty. Replaces an earlier one for the same link.
     pub fn respond_always(&self, url: &str, response: WebResponse) {
-        self.lock().always.insert(url.to_owned(), response);
+        self.lock().always.push((url.to_owned(), response));
     }
 
     /// A fetcher with `policy` that this answers.
@@ -81,11 +83,15 @@ impl MockWeb {
     fn answer(&self, request: &WebRequest) -> WebResponse {
         let mut state = self.lock();
         state.requests.push(request.clone());
-        let queued = state.queued.get_mut(&request.url);
-        queued
-            .and_then(VecDeque::pop_front)
-            .or_else(|| state.always.get(&request.url).cloned())
-            .unwrap_or_else(|| WebResponse::new(404, "MockWeb has no answer for this link"))
+        let is_meant = |(link, _): &(String, WebResponse)| request.is_for(link);
+        if let Some(next) = state.queued.iter().position(is_meant) {
+            return state.queued.remove(next).1;
+        }
+        let always = state.always.iter().rfind(|entry| is_meant(entry));
+        always.map_or_else(
+            || WebResponse::new(404, "MockWeb has no answer for this link"),
+            |(_, response)| response.clone(),
+        )
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -120,5 +126,24 @@ mod tests {
         let requests = web.requests();
         assert_eq!(requests.len(), 3, "a refused link asks nobody");
         assert_eq!(requests[1].header("If-None-Match"), Some("v1"));
+    }
+
+    #[tokio::test]
+    async fn a_link_is_found_however_it_is_written() {
+        let web = MockWeb::new();
+        web.respond("https://example.com", WebResponse::new(200, "first"));
+        web.respond("https://EXAMPLE.com:443/", WebResponse::new(200, "second"));
+        web.respond_always("https://example.com/a b", WebResponse::new(200, "old"));
+        web.respond_always("https://example.com/a%20b", WebResponse::new(200, "new"));
+        let fetcher = web.fetcher(FetchPolicy::hosts(["example.com"]));
+        let mut seen = Vec::new();
+        for link in [
+            "https://example.com/",
+            "https://example.com",
+            "https://example.com/a b",
+        ] {
+            seen.push(fetcher.get(link).await.unwrap());
+        }
+        assert_eq!(seen, ["first", "second", "new"]);
     }
 }

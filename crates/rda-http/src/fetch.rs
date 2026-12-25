@@ -296,7 +296,8 @@ where
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct WebRequest {
-    /// The link, as the server would see it.
+    /// The link in its normal form, as the server would see it; compare it
+    /// with [`is_for`](Self::is_for).
     pub url: String,
     /// The headers set on the request, with lower-case names.
     pub headers: Vec<(String, String)>,
@@ -309,6 +310,34 @@ impl WebRequest {
         let mut headers = self.headers.iter();
         let (_, value) = headers.find(|(known, _)| known.eq_ignore_ascii_case(name))?;
         Some(value)
+    }
+
+    /// Whether the request is for `link`, however that is written: `url` is
+    /// the link in its normal form, with a `/` after a bare host, the host in
+    /// lower case, special characters escaped and no default port.
+    ///
+    /// The query counts, with the order of its parameters. A `link` that
+    /// cannot be read is compared letter by letter.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::fetch::{FetchAnswers, WebRequest, WebResponse};
+    ///
+    /// fn answer(request: &WebRequest) -> WebResponse {
+    ///     // The request's `url` is "https://example.com/".
+    ///     if request.is_for("https://example.com") {
+    ///         WebResponse::new(200, "Hello")
+    ///     } else {
+    ///         WebResponse::new(404, "")
+    ///     }
+    /// }
+    /// # fn check(_: impl FetchAnswers) {}
+    /// # check(answer);
+    /// ```
+    #[must_use]
+    pub fn is_for(&self, link: &str) -> bool {
+        self.url == link || Url::parse(link).is_ok_and(|link| link.as_str() == self.url)
     }
 }
 
