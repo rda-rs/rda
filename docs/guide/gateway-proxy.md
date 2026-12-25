@@ -87,7 +87,9 @@ How it works:
   events go to the worker that holds the guild. Member requests and
   voice states that waited more than a minute (a proxy that was down)
   are dropped. The last presence is kept in Redis, so a shard that has
-  to identify again shows it. Commands are signed with the envelope
+  to identify again shows it, and shards that a reshard adds take the one
+  the others share. A presence set for one shard stays with its number.
+  Commands are signed with the envelope
   keys, and the proxy sends only presence updates, voice states and
   member requests. The commands fail as "shard not running" for the
   first moments after a worker starts, until it read the shard count

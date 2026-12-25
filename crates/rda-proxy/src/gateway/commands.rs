@@ -138,9 +138,10 @@ impl Routes {
 }
 
 /// Reads the commands for the shards in `handles` (by shard number) and
-/// sends them, until `cancel` fires.
+/// sends them, until `cancel` fires. `first` is sent before anything read.
 pub(crate) async fn run(
     mut reader: Reader,
+    mut first: Vec<ShardCommand>,
     handles: HashMap<u32, ShardHandle>,
     routes: Arc<Routes>,
     clock: Arc<dyn Clock>,
@@ -150,9 +151,13 @@ pub(crate) async fn run(
     let tracker = TaskTracker::new();
     let mut queues: HashMap<u32, mpsc::UnboundedSender<ShardCommand>> = HashMap::new();
     loop {
-        let read = tokio::select! {
-            () = cancel.cancelled() => break,
-            read = reader.read() => read,
+        let read = if first.is_empty() {
+            tokio::select! {
+                () = cancel.cancelled() => break,
+                read = reader.read() => read,
+            }
+        } else {
+            Ok(std::mem::take(&mut first))
         };
         stats.commands.rejected(reader.rejected());
         let commands = match read {

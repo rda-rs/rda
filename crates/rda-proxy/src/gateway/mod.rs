@@ -43,6 +43,7 @@ mod defer;
 pub(crate) mod fatal;
 pub(crate) mod health;
 mod leases;
+mod presence;
 mod publish;
 mod reshard;
 #[cfg(test)]
@@ -341,7 +342,7 @@ async fn serve(
         exits,
     };
     let generation_cancel = cancel.child();
-    let handles = launcher
+    let (handles, presences) = launcher
         .launch(
             number,
             &mut current.slots,
@@ -357,6 +358,7 @@ async fn serve(
         number,
         taken: current,
         handles,
+        presences,
         cancel: generation_cancel,
         watch: None,
     };
@@ -370,8 +372,7 @@ async fn serve(
     let mut forwarding = cancel.child();
     let _ = shard_tasks.spawn(forward_commands(
         broker.clone(),
-        shards,
-        current.handles.clone(),
+        current.serving(),
         Arc::clone(&routes),
         Arc::clone(&clock),
         Arc::clone(&stats),
@@ -428,8 +429,7 @@ async fn serve(
             forwarding = cancel.child();
             let _ = shard_tasks.spawn(forward_commands(
                 broker.clone(),
-                new.taken.shards,
-                new.handles.clone(),
+                new.serving(),
                 Arc::clone(&routes),
                 Arc::clone(&clock),
                 Arc::clone(&stats),
@@ -594,7 +594,7 @@ async fn serve(
                 );
                 let watch = Arc::new(ReadyWatch::held(overlap.clone(), slice.end - slice.start));
                 let generation_cancel = cancel.child();
-                let handles = launcher
+                let (handles, presences) = launcher
                     .launch(
                         number,
                         &mut taken.slots,
@@ -621,6 +621,7 @@ async fn serve(
                     number,
                     taken,
                     handles,
+                    presences,
                     cancel: generation_cancel,
                     watch: Some(watch),
                 });
@@ -685,11 +686,24 @@ pub(crate) struct Taken {
     slots: Vec<Slot>,
 }
 
+/// The handles of a generation's shards, by shard number.
+type Handles = std::collections::HashMap<u32, control::ShardHandle>;
+
+/// The shards that send the workers' commands.
+struct Serving {
+    shards: Shards,
+    handles: Handles,
+    /// The presences the shards identified with.
+    presences: presence::Presences,
+}
+
 /// A generation of the proxy's shards that runs.
 struct Running {
     number: u64,
     taken: Taken,
-    handles: std::collections::HashMap<u32, rda_gateway::shard::control::ShardHandle>,
+    handles: Handles,
+    /// The presences its shards identified with.
+    presences: presence::Presences,
     /// Stops its shard tasks (their publishers drain).
     cancel: Cancellation,
     /// The hold and ready watch of a generation started next to another.
@@ -697,6 +711,15 @@ struct Running {
 }
 
 impl Running {
+    /// What forwards the workers' commands to these shards.
+    fn serving(&self) -> Serving {
+        Serving {
+            shards: self.taken.shards,
+            handles: self.handles.clone(),
+            presences: self.presences.clone(),
+        }
+    }
+
     /// Stops the generation for good: its shards close with 1000 (their
     /// sessions end), and its leases are released without saving.
     async fn retire(self) {
@@ -807,9 +830,10 @@ struct Launcher {
 
 impl Launcher {
     /// Starts a shard per slot of generation `number`, until `cancel`
-    /// fires, and returns their handles. `filter` sees every dispatch
-    /// frame; while `hold` holds the generation, its publishers drop the
-    /// events instead of publishing them.
+    /// fires, and returns their handles and the presences they identify
+    /// with. `filter` sees every dispatch frame; while `hold` holds the
+    /// generation, its publishers drop the events instead of publishing
+    /// them.
     async fn launch(
         &self,
         number: u64,
@@ -817,12 +841,16 @@ impl Launcher {
         filter: Arc<dyn FrameFilter>,
         hold: Option<Arc<ReadyWatch>>,
         cancel: &Cancellation,
-    ) -> std::collections::HashMap<u32, rda_gateway::shard::control::ShardHandle> {
-        let mut handles = std::collections::HashMap::new();
+    ) -> (Handles, presence::Presences) {
+        let numbers: Vec<u32> = slots.iter().map(|(shard, ..)| shard.number()).collect();
+        let presences = presence::of_shards(&self.broker, &numbers).await;
+        let mut handles = Handles::new();
         for (shard, stored, park) in slots {
             let mut session =
                 SessionConfig::new(self.config.token.clone(), *shard, self.config.intents);
-            session.presence = last_presence(&self.broker, shard.number()).await;
+            session.presence = presences
+                .get(&shard.number())
+                .and_then(|payload| BotPresence::from_payload(payload));
             let mut options = ShardOptions::new(session, self.url.clone());
             let (handle, control) = control::channel();
             options.control = Some(control);
@@ -867,7 +895,7 @@ impl Launcher {
                 self.stop_publishing.clone(),
             ));
         }
-        handles
+        (handles, presences)
     }
 }
 
@@ -1056,41 +1084,39 @@ async fn gateway(
     ))
 }
 
-/// The presence a worker last set for shard `number`, for the shard to
-/// identify with; none when there is none or Redis fails.
-async fn last_presence(broker: &Bus, number: u32) -> Option<BotPresence> {
-    match broker.last_presence(number).await {
-        Ok(command) => command.and_then(|command| BotPresence::from_payload(&command.payload)),
-        Err(error) => {
-            tracing::warn!(%error, shard = number, "cannot read the shard's last presence");
-            None
-        }
-    }
-}
-
 /// Announces the shard count to the workers, then reads their commands and
-/// sends them on the shards, until `cancel` fires. Retries while Redis
-/// fails.
+/// sends them on the shards, until `cancel` fires. Shards the count adds get
+/// the presence of the others. Retries while Redis fails.
 async fn forward_commands(
     broker: Bus,
-    shards: Shards,
-    handles: std::collections::HashMap<u32, rda_gateway::shard::control::ShardHandle>,
+    serving: Serving,
     routes: Arc<commands::Routes>,
     clock: Arc<dyn Clock>,
     stats: Arc<GatewayStats>,
     cancel: Cancellation,
 ) {
-    let reader = loop {
+    let Serving {
+        shards,
+        handles,
+        presences,
+    } = serving;
+    let (reader, missed) = loop {
         let started = async {
+            presence::keep(&broker, shards.total).await?;
             broker.announce_shards(shards.total).await?;
-            broker.command_reader(shards.start..shards.end).await
+            let owned = shards.start..shards.end;
+            let reader = broker.command_reader(owned.clone()).await?;
+            // Read after the reader is there: a presence set from now on
+            // reaches it.
+            let missed = presence::missed(&broker, owned, &presences).await?;
+            Ok::<_, rda_store::StoreError>((reader, missed))
         };
         let result = tokio::select! {
             () = cancel.cancelled() => return,
             result = started => result,
         };
         match result {
-            Ok(reader) => break reader,
+            Ok(started) => break started,
             Err(error) => {
                 tracing::warn!(%error, "cannot set up the worker command streams; retrying");
             }
@@ -1100,7 +1126,7 @@ async fn forward_commands(
             () = clock.sleep(Duration::from_secs(1)) => {}
         }
     };
-    commands::run(reader, handles, routes, clock, stats, cancel).await;
+    commands::run(reader, missed, handles, routes, clock, stats, cancel).await;
 }
 
 /// The saved session of `shard`, if it can be resumed; its cache snapshot

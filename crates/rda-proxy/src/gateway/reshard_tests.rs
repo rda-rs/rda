@@ -10,6 +10,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use rda_base::metrics::{GATEWAY_RESHARDS_TOTAL, GATEWAY_SHARD_GENERATION};
+use rda_base::time::Wall;
+use rda_gateway::shard::command::BotPresence;
+use rda_gateway::source::command::ShardCommand;
 use rda_redis::RedisStore;
 use rda_redis::broker::RedisBroker;
 use rda_store::generation::{GenerationRecord, GenerationStore};
@@ -70,6 +73,19 @@ async fn discord(gateway_url: String, shards: Arc<AtomicU32>) -> String {
 /// any IDENTIFY (the identify queue lets them identify 5 s apart); returns
 /// them with their `[shard, total]`, sorted by shard.
 async fn identified(gateway: &FakeGateway, count: usize) -> Vec<(Connection, u32, u32)> {
+    let connected = identified_with(gateway, count).await;
+    connected
+        .into_iter()
+        .map(|(connection, number, total, _)| (connection, number, total))
+        .collect()
+}
+
+/// [`identified`], with the status each shard identified with (empty for
+/// none).
+async fn identified_with(
+    gateway: &FakeGateway,
+    count: usize,
+) -> Vec<(Connection, u32, u32, String)> {
     let mut accepted = Vec::new();
     for _ in 0..count {
         let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
@@ -86,9 +102,15 @@ async fn identified(gateway: &FakeGateway, count: usize) -> Vec<(Connection, u32
         let shard = &identify["d"]["shard"];
         let number = u32::try_from(shard[0].as_u64().unwrap()).unwrap();
         let total = u32::try_from(shard[1].as_u64().unwrap()).unwrap();
-        connected.push((connection, number, total));
+        let status = identify["d"]["presence"]["status"].as_str();
+        connected.push((
+            connection,
+            number,
+            total,
+            status.unwrap_or_default().to_owned(),
+        ));
     }
-    connected.sort_by_key(|(_, number, _)| *number);
+    connected.sort_by_key(|(_, number, ..)| *number);
     connected
 }
 
@@ -233,6 +255,74 @@ async fn a_4011_reshards_and_a_restart_resumes_the_new_generation() {
     assert_eq!(resumed, ["new-0", "new-1"]);
     stop(proxy).await;
     consuming.cancel();
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_presence_stays_when_the_proxy_reshards() {
+    let Some(url) = redis_url() else { return };
+    let prefix = prefix("proxy-reshard-presence");
+    let gateway = FakeGateway::start().await.unwrap();
+    let shards = Arc::new(AtomicU32::new(1));
+    let mut settings = config(&url, &prefix, &gateway);
+    settings.gateway_url = None;
+    settings.upstream = discord(gateway.url().to_owned(), Arc::clone(&shards)).await;
+    settings.shards = Some(Shards {
+        start: 0,
+        end: 1,
+        total: 1,
+    });
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let broker = RedisBroker::new(store.clone()).partitions(4);
+    // As a worker sends it, which knows the announced shard count.
+    let set = async |presence: BotPresence, at: i64| {
+        let payload = presence.payload().unwrap();
+        let command = ShardCommand::new(0, payload, Wall::from_unix_millis(at)).unwrap();
+        broker.send_command(&command).await.unwrap();
+    };
+
+    let proxy = start(settings);
+    let mut old = identified(&gateway, 1).await;
+    old[0].0.ready("old-0", "").await.unwrap();
+    timeout(LIMIT, async {
+        while broker.shard_count().await.unwrap() != Some(1) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    set(BotPresence::dnd(), 1_000).await;
+
+    shards.store(2, Ordering::SeqCst);
+    old[0].0.close(4011, "Sharding required").await.unwrap();
+    let mut new = identified_with(&gateway, 2).await;
+    assert_eq!(
+        new.iter()
+            .map(|(_, number, _, status)| (*number, status.as_str()))
+            .collect::<Vec<_>>(),
+        [(0, "dnd"), (1, "dnd")],
+        "the added shard too"
+    );
+    // Set while the new shards connect: both send it once they serve.
+    set(BotPresence::idle(), 2_000).await;
+    new[0].0.ready("new-0", "").await.unwrap();
+    new[1].0.ready("new-1", "").await.unwrap();
+    for (connection, ..) in &mut new {
+        let sent = timeout(LIMIT, connection.expect_op(3))
+            .await
+            .expect("the shard sends the presence")
+            .unwrap();
+        assert!(sent.contains(r#""idle""#), "{sent}");
+    }
+    // Kept for the next start.
+    let kept = broker.last_presence(1).await.unwrap().unwrap();
+    assert_eq!(kept.sent_at, Wall::from_unix_millis(2_000));
+
+    stop(proxy).await;
     cleanup(&url, &prefix).await;
 }
 

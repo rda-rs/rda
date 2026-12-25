@@ -61,6 +61,23 @@ impl Bus {
         }
     }
 
+    /// The shard count announced last; `None` before any was.
+    pub(crate) async fn shard_count(&self) -> Result<Option<u32>, StoreError> {
+        match self {
+            Self::Redis(broker) => broker.shard_count().await,
+            Self::Log(broker) => broker.shard_count().await,
+        }
+    }
+
+    /// Publishes `command` to its shard; a presence is also kept as the
+    /// shard's last one.
+    pub(crate) async fn send_command(&self, command: &ShardCommand) -> Result<(), StoreError> {
+        match self {
+            Self::Redis(broker) => broker.send_command(command).await,
+            Self::Log(broker) => broker.send_command(command).await,
+        }
+    }
+
     /// The last presence a worker sent to `shard`.
     pub(crate) async fn last_presence(
         &self,
