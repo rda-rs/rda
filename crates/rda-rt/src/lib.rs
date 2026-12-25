@@ -21,6 +21,10 @@
 //!   configuration of every connection RDA opens, with the crypto
 //!   provider picked by the features `tls-aws-lc` and `tls-ring`.
 //!
+//! - [`proxy`](mod@crate::proxy) (native targets): the outbound HTTP
+//!   proxy of connections to Discord, from the environment or the bot's
+//!   settings.
+//!
 //! The health endpoint follows. Bot authors normally use these
 //! through the `rda` crate.
 #![doc(
@@ -34,6 +38,8 @@ mod jumps;
 #[cfg(feature = "crypto")]
 pub mod crypto;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod proxy;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod timer;
 #[cfg(all(feature = "tls", not(target_arch = "wasm32")))]
