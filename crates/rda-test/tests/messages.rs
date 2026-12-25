@@ -248,3 +248,146 @@ async fn voice_messages_upload_one_recording_with_its_metadata() {
     assert!(error.to_string().contains("only its recording"), "{error}");
     assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn any_message_can_be_replied_to() {
+    use rda::ext::MessageRef;
+    use rda_model::id::MessageId;
+
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Post,
+        MESSAGES,
+        MockResponse::json(200, message_json(30, 10, "")),
+    );
+    let http = client(&discord);
+    message(5, 10, "question")
+        .reply_to(&http, "answer")
+        .await
+        .unwrap();
+    MessageRef::new(ChannelId::new(10).unwrap(), MessageId::new(6).unwrap())
+        .reply_to(&http, "ping")
+        .ping_reply()
+        .await
+        .unwrap();
+    let bodies: Vec<serde_json::Value> = discord
+        .calls_to(Method::Post, MESSAGES)
+        .iter()
+        .map(|call| serde_json::from_slice(&call.body).unwrap())
+        .collect();
+    let reference = |id: &str| {
+        // A deleted message must not make the reply fail.
+        serde_json::json!({"message_id": id, "fail_if_not_exists": false})
+    };
+    assert_eq!(bodies[0]["message_reference"], reference("5"));
+    assert_eq!(bodies[0]["content"], "answer");
+    assert_ne!(bodies[0]["allowed_mentions"]["replied_user"], true);
+    assert_eq!(bodies[1]["message_reference"], reference("6"));
+    assert_eq!(bodies[1]["allowed_mentions"]["replied_user"], true);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_dm_channel_of_a_user_is_opened_once() {
+    use rda::ext::UserIdExt as _;
+    use rda_model::id::UserId;
+
+    const DMS: &str = "/users/@me/channels";
+    let discord = MockDiscord::new();
+    let dm = |id: u64| {
+        MockResponse::json(
+            200,
+            format!(
+                r#"{{"id": "{id}", "type": 1, "last_message_id": null, "flags": 0,
+                "recipients": [{{"id": "7", "username": "a", "discriminator": "0"}}]}}"#
+            ),
+        )
+    };
+    let sent = || MockResponse::json(200, message_json(30, 70, ""));
+    discord.respond(Method::Post, DMS, dm(70));
+    discord.respond(Method::Post, DMS, dm(71));
+    discord.respond(Method::Post, MESSAGES, sent());
+    discord.respond(Method::Post, MESSAGES, sent());
+    discord.respond(
+        Method::Post,
+        MESSAGES,
+        MockResponse::error(404, 10003, "Unknown Channel"),
+    );
+    discord.respond(Method::Post, MESSAGES, sent());
+    let http = client(&discord);
+    let user = UserId::new(7).unwrap();
+    for text in ["one", "two"] {
+        user.send(&http, text).await.unwrap();
+    }
+    assert_eq!(discord.calls_to(Method::Post, DMS).len(), 1);
+    // The remembered channel is gone: a new one is opened.
+    user.send(&http, "three").await.unwrap();
+    assert_eq!(discord.calls_to(Method::Post, DMS).len(), 2);
+    let calls = discord.calls_to(Method::Post, MESSAGES);
+    assert_eq!(calls.len(), 4);
+    assert_eq!(calls[3].path_and_query, "/api/v10/channels/71/messages");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_with_a_nonce_is_sent_again_after_a_server_error() {
+    use rda::ext::ChannelIdExt as _;
+    use rda_http::builders::Reply;
+
+    let discord = MockDiscord::new();
+    let failed = || MockResponse::json(502, "{}");
+    discord.respond(Method::Post, MESSAGES, failed());
+    discord.respond(
+        Method::Post,
+        MESSAGES,
+        MockResponse::json(200, message_json(30, 20, "")),
+    );
+    let http = client(&discord);
+    let channel = ChannelId::new(20).unwrap();
+    channel
+        .send(&http, Reply::new().content("paid").nonce("order-7"))
+        .await
+        .unwrap();
+    let calls = discord.calls_to(Method::Post, MESSAGES);
+    assert_eq!(calls.len(), 2);
+    let body: serde_json::Value = serde_json::from_slice(&calls[1].body).unwrap();
+    assert_eq!(body["nonce"], "order-7");
+    assert_eq!(body["enforce_nonce"], true);
+
+    // Without one, it may have arrived: not repeated.
+    discord.respond(Method::Post, MESSAGES, failed());
+    channel.send(&http, "hello").await.unwrap_err();
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_edit_keeps_or_removes_the_files_it_is_told_to() {
+    use rda_http::builders::Reply;
+    use rda_model::id::AttachmentId;
+
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Patch,
+        ONE,
+        MockResponse::json(200, message_json(5, 10, "")),
+    );
+    let http = client(&discord);
+    let original = message(5, 10, "old");
+    let kept = AttachmentId::new(8).unwrap();
+    for reply in [
+        Reply::new().content("text only"),
+        Reply::new().content("no files").clear_files(),
+        Reply::new().content("one file").keep_file(kept),
+    ] {
+        original.edit(&http, reply).await.unwrap();
+    }
+    let attachments: Vec<serde_json::Value> = discord
+        .calls_to(Method::Patch, ONE)
+        .iter()
+        .map(|call| {
+            let body: serde_json::Value = serde_json::from_slice(&call.body).unwrap();
+            body["attachments"].clone()
+        })
+        .collect();
+    assert_eq!(attachments[0], serde_json::Value::Null, "left as they are");
+    assert_eq!(attachments[1], serde_json::json!([]));
+    assert_eq!(attachments[2], serde_json::json!([{"id": "8"}]));
+}

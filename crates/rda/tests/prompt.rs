@@ -639,3 +639,39 @@ async fn a_deleted_message_ends_the_pagination_quietly() {
     assert!(matches!(*ended.lock().unwrap(), Some(Ok(()))));
     assert!(setup.edits().is_empty(), "nothing left to edit");
 }
+
+/// The body of the callback sent to interaction `id`, which may have files.
+fn json_part(body: &str) -> serde_json::Value {
+    let start = body.find('{').expect("a JSON body");
+    serde_json::Deserializer::from_str(&body[start..])
+        .into_iter::<serde_json::Value>()
+        .next()
+        .expect("a JSON body")
+        .unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_image_of_a_page_does_not_stay_under_the_next() {
+    use rda_http::builders::Reply;
+    use rda_http::builders::upload::Upload;
+
+    let (setup, _) = paginate_setup(|| {
+        Paginator::new([
+            Reply::new()
+                .content("a chart")
+                .file(Upload::bytes("chart.png", b"chart".to_vec())),
+            Reply::new().content("only text"),
+        ])
+    });
+    setup.run();
+    settle().await;
+    setup.click(11, INVOKER, "rda:page:8:next");
+    settle().await;
+    let next = json_part(&setup.answer(11));
+    assert_eq!(next["data"]["content"], "only text");
+    assert_eq!(next["data"]["attachments"], serde_json::json!([]));
+    // Back again, the image comes along.
+    setup.click(12, INVOKER, "rda:page:8:previous");
+    settle().await;
+    assert!(setup.answer(12).contains("chart.png"));
+}

@@ -828,12 +828,14 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
                 break;
             }
         };
+        let mut shown = next.clone().replace_message();
+        if next.files().is_empty() && !page.files().is_empty() {
+            // Files stay in an edit that has none: the image of the page
+            // before would stay under this one.
+            shown = shown.clear_files();
+        }
         match click
-            .update(
-                next.clone()
-                    .replace_message()
-                    .component(navigation.row(target, count)),
-            )
+            .update(shown.component(navigation.row(target, count)))
             .await
         {
             Ok(_) => {

@@ -1688,6 +1688,8 @@ impl ChannelIdExt for ChannelId {
             outgoing: outgoing_of(via),
             gate: Gate::of(via),
             to: To::Channel(self),
+            answers: None,
+            ping_reply: false,
             reply: reply.into(),
         }
     }
@@ -1925,6 +1927,8 @@ impl UserIdExt for UserId {
             outgoing: outgoing_of(via),
             gate: Gate::of(via),
             to: To::User(self),
+            answers: None,
+            ping_reply: false,
             reply: reply.into(),
         }
     }
@@ -1936,21 +1940,50 @@ enum To {
     User(UserId),
 }
 
-/// A new message, from [`ChannelIdExt::send`] or [`UserIdExt::send`].
-/// Await it to send.
+/// A new message, from [`ChannelIdExt::send`], [`UserIdExt::send`] or
+/// [`MessageExt::reply_to`]. Await it to send.
 #[must_use = "a message is sent only when it is awaited"]
 pub struct SendMessage {
     http: Http,
     outgoing: Option<Chain<point::Outgoing>>,
     gate: Gate,
     to: To,
+    /// The message this one replies to.
+    answers: Option<MessageId>,
+    ping_reply: bool,
     reply: Reply,
+}
+
+impl SendMessage {
+    /// Lets a reply ([`MessageExt::reply_to`]) ping the author of the
+    /// message it answers; by default it does not. It changes nothing for
+    /// a message that is not a reply.
+    pub fn ping_reply(self) -> Self {
+        self.ping_reply_if(true)
+    }
+
+    /// Lets a reply ping the author of the message it answers if
+    /// `condition` is true and leaves them unpinged if it is false; see
+    /// [`ping_reply`](Self::ping_reply).
+    pub fn ping_reply_if(mut self, condition: bool) -> Self {
+        self.ping_reply = condition;
+        self
+    }
+
+    /// Changes the message with `change`, for example to add a file to a
+    /// text: `channel.send(&ctx, "Here it is.").with(|reply|
+    /// reply.file(upload))`.
+    pub fn with(mut self, change: impl FnOnce(Reply) -> Reply) -> Self {
+        self.reply = change(self.reply);
+        self
+    }
 }
 
 impl fmt::Debug for SendMessage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SendMessage")
             .field("to", &self.to)
+            .field("answers", &self.answers)
             .field("reply", &self.reply)
             .finish_non_exhaustive()
     }
@@ -1971,11 +2004,13 @@ impl IntoFuture for SendMessage {
     /// user error when the [preflight](self#permission-preflight) knows the
     /// bot cannot send in the channel (View Channel and Send Messages, or
     /// Send Messages In Threads in a thread, Send Polls for a message
-    /// with a [poll](Reply::poll), and Send Voice Messages for a
-    /// [voice message](Reply::voice_message)); otherwise when Discord
-    /// rejects it:
+    /// with a [poll](Reply::poll), Send Voice Messages for a
+    /// [voice message](Reply::voice_message), and Read Message History for
+    /// a reply to a message); otherwise when Discord rejects it:
     /// missing permissions in the channel, or a user who does not accept
-    /// DMs.
+    /// DMs. A message with a [nonce](Reply::nonce) is tried again after a
+    /// network error or a server error; any other one is not, since it may
+    /// have arrived.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let mut reply = run_outgoing(
@@ -2000,30 +2035,59 @@ impl IntoFuture for SendMessage {
                         let required = ChannelAction::Require(Permissions::SEND_VOICE_MESSAGES);
                         self.gate.channel(channel, required)?;
                     }
+                    if self.answers.is_some() {
+                        // discord: developers/resources/message.mdx, "Create
+                        // Message", "Limitations".
+                        let required = ChannelAction::Require(Permissions::READ_MESSAGE_HISTORY);
+                        self.gate.channel(channel, required)?;
+                    }
                     channel
                 }
-                To::User(user) => {
-                    let body = CreatePrivateChannelRequest::new().recipient_id(user);
-                    match self.http.api().create_dm(body).await? {
-                        DmChannel::Dm(dm) => dm.id,
-                        _ => {
-                            return Err(Error::internal(
-                                "Discord answered a DM request with a channel that is not a DM",
-                            ));
-                        }
-                    }
-                }
+                To::User(user) => dm_channel(&self.http, user).await?,
             };
             let files = reply.take_files();
-            let body = reply.into_message(None, false);
-            Ok(self
-                .http
-                .api()
-                .create_message(channel, body)
-                .files(&files)
-                .await?)
+            let safe_to_repeat = reply.has_nonce();
+            let reference = self
+                .answers
+                .map(|message| MessageReferenceRequest::new(message).fail_if_not_exists(false));
+            let body = reply.into_message(reference, self.ping_reply);
+            let create = |channel, body| {
+                self.http
+                    .api()
+                    .create_message(channel, body)
+                    .files(&files)
+                    .idempotent_if(safe_to_repeat)
+            };
+            let To::User(user) = self.to else {
+                return Ok(create(channel, body).await?);
+            };
+            match create(channel, body.clone()).await {
+                // The remembered channel is no longer the DM with the user.
+                Err(error) if error.code() == Some(codes::UNKNOWN_CHANNEL) => {
+                    self.http.dm_channels().remove(user);
+                    let channel = dm_channel(&self.http, user).await?;
+                    Ok(create(channel, body).await?)
+                }
+                sent => Ok(sent?),
+            }
         })
     }
+}
+
+/// The bot's DM channel with `user`: the one the client remembers, else the
+/// one Discord opens.
+async fn dm_channel(http: &Http, user: UserId) -> Result<ChannelId> {
+    if let Some(channel) = http.dm_channels().get(user) {
+        return Ok(channel);
+    }
+    let body = CreatePrivateChannelRequest::new().recipient_id(user);
+    let DmChannel::Dm(dm) = http.api().create_dm(body).await? else {
+        return Err(Error::internal(
+            "Discord answered a DM request with a channel that is not a DM",
+        ));
+    };
+    http.dm_channels().insert(user, dm.id);
+    Ok(dm.id)
 }
 
 /// Methods on a message: a [`Message`] such as one
@@ -2059,7 +2123,9 @@ impl IntoFuture for SendMessage {
 pub trait MessageExt {
     /// Edits the message; only what `reply` sets changes. The bot can edit
     /// only its own messages. Files in `reply` replace the message's
-    /// attachments; without files they are kept.
+    /// attachments; without files they are kept. To keep some of them next
+    /// to new ones use [`Reply::keep_file`], to remove them all
+    /// [`Reply::clear_files`].
     ///
     /// Through a context, the edit passes the client's outgoing middleware
     /// first (as [`OutgoingKind::MessageEdit`]); see the
@@ -2081,6 +2147,56 @@ pub trait MessageExt {
         via: &impl AsHttp,
         reply: impl Into<Reply>,
     ) -> BoxFuture<'static, Result<Message>>;
+
+    /// Replies to the message with `reply`, in its channel. Await the
+    /// returned [`SendMessage`] to send it.
+    ///
+    /// It works on every message the bot knows the IDs of: one it sent or
+    /// fetched, the target of a message command, or a stored
+    /// [`MessageRef`]. In a handler of a new message,
+    /// `message.reply("..")` on the event is shorter and does the same.
+    /// The answer of a command is [`Ctx::reply`](crate::interaction::ctx::Ctx::reply).
+    ///
+    /// The author of the message is not pinged unless
+    /// [`ping_reply`](SendMessage::ping_reply) asks for it. When the
+    /// message is deleted already, the reply is sent as a plain message.
+    /// Through a context, it passes the client's outgoing middleware first
+    /// (as [`OutgoingKind::ChannelMessage`]).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::ext::MessageRef;
+    /// use rda::prelude::*;
+    ///
+    /// # async fn remind(ctx: Ctx, channel: ChannelId, message: MessageId) -> rda::Result {
+    /// MessageRef::new(channel, message)
+    ///     .reply_to(&ctx, "Here is your reminder!")
+    ///     .ping_reply()
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails as for [`ChannelIdExt::send`]; the bot also needs
+    /// the Read Message History permission in a server. Discord does not
+    /// allow replies to system messages, such as "a user joined".
+    fn reply_to(&self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage
+    where
+        Self: AsMessage,
+    {
+        let message = self.message_ref();
+        SendMessage {
+            http: via.as_http().clone(),
+            outgoing: outgoing_of(via),
+            gate: Gate::of(via),
+            to: To::Channel(message.channel_id),
+            answers: Some(message.id),
+            ping_reply: false,
+            reply: reply.into(),
+        }
+    }
 
     /// Deletes the message. Deleting another user's message needs the
     /// Manage Messages permission in the channel.

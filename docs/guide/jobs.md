@@ -202,7 +202,25 @@ the second step does not repeat the first.
 
 Jobs run **at least once**, not exactly once: if the bot stops in the
 middle of a job, the job runs again. Make a job's effects safe to repeat,
-for example by checking whether the work is already done. A long job can
+for example by checking whether the work is already done. For a message,
+a nonce does it: Discord does not post a second message with the same
+nonce within a few minutes, and gives the job the first one instead.
+
+```rust
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct Reminder { channel: ChannelId, text: String }
+#[job]
+async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+    let message = Reply::new()
+        .content(reminder.text)
+        .nonce(ctx.idempotency_nonce("reminder"));
+    reminder.channel.send(&ctx, message).await?;
+    Ok(())
+}
+```
+
+A message with a nonce is also sent again by itself after a network error.
+A long job can
 save its progress with `ctx.checkpoint(&progress)` and read it back on
 the next attempt with `ctx.saved()`.
 

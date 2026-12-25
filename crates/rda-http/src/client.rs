@@ -255,7 +255,8 @@ impl fmt::Debug for Condition {
     }
 }
 
-/// Headers one request sends besides the client's own, and how it is sent.
+/// Headers one request sends besides the client's own, and how it may be
+/// sent.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ExtraHeaders {
     /// `X-Audit-Log-Reason`, already encoded.
@@ -270,6 +271,9 @@ pub(crate) struct ExtraHeaders {
     pub(crate) timeout: Option<Duration>,
     /// Asked right before each attempt.
     pub(crate) condition: Option<Condition>,
+    /// Whether the caller said the request is safe to repeat, whatever its
+    /// method. Not a header.
+    pub(crate) idempotent: bool,
 }
 
 impl ExtraHeaders {
@@ -871,6 +875,7 @@ impl HttpBuilder {
             user_agent,
             transport,
             limiter,
+            dm_channels: crate::dm::DmChannels::default(),
             clock,
             metrics: RestMetrics::new(self.metrics),
             timeouts: self.timeouts,
@@ -1030,6 +1035,8 @@ struct Inner {
     user_agent: HeaderValue,
     transport: Arc<dyn Transport>,
     limiter: RateLimiter,
+    /// The DM channels the bot has opened.
+    dm_channels: crate::dm::DmChannels,
     clock: Arc<dyn Clock>,
     timeouts: Timeouts,
     /// Where the REST metrics go, once a sink is set.
@@ -1712,6 +1719,7 @@ impl Http {
         let inner = &*self.0;
         inner.lock().budget.request(inner.clock.mono());
         let sublimit = SublimitKey::of(route.key(), body.as_ref().map(|body| &body.bytes[..]));
+        let idempotent = headers.idempotent || route.method().is_idempotent();
         let mut attempt = 0;
         let mut refused = 0;
         loop {
@@ -1825,7 +1833,7 @@ impl Http {
                     // A request that never left repeats nothing, whatever
                     // its method.
                     if attempt < MAX_ATTEMPTS
-                        && (route.method().is_idempotent() || !source.maybe_applied())
+                        && (idempotent || !source.maybe_applied())
                         && inner.may_retry(route)
                         && inner.try_retry()
                     {
@@ -1988,7 +1996,7 @@ impl Http {
             }
             if status >= 500
                 && attempt < MAX_ATTEMPTS
-                && route.method().is_idempotent()
+                && idempotent
                 && inner.may_retry(route)
                 && inner.try_retry()
             {
@@ -2003,6 +2011,13 @@ impl Http {
                 body: bytes,
             });
         }
+    }
+
+    /// The DM channels this client remembers, so that writing to the same
+    /// user again does not open the DM again; see
+    /// [`DmChannels`](crate::dm::DmChannels). Clones share them.
+    pub fn dm_channels(&self) -> &crate::dm::DmChannels {
+        &self.0.dm_channels
     }
 
     /// How close the client is to Discord's invalid request limit.

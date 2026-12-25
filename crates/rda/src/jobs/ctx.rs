@@ -82,9 +82,49 @@ impl JobCtx {
     }
 
     /// The job's ID, the same on every attempt. Use it to make effects
-    /// safe to repeat (for example as part of a message nonce).
+    /// safe to repeat, for example as the key under which the job saves
+    /// what it did. For messages there is
+    /// [`idempotency_nonce`](Self::idempotency_nonce).
     pub fn id(&self) -> JobId {
         self.inner.claim.id
+    }
+
+    /// A [nonce](rda_http::builders::Reply::nonce) for a message this job
+    /// sends, so that a job that runs again does not send it again.
+    ///
+    /// A job runs at least once: when the bot stops after the message was
+    /// sent and before the job was marked as done, the job runs again. The
+    /// nonce is the same on every attempt of this job, and Discord answers
+    /// a second message with the same nonce with the first one.
+    ///
+    /// `step` names the message within the job: use another one for each
+    /// message, since two messages with one nonce count as the same
+    /// message. In a loop, put the number or the ID into it
+    /// (`&format!("winner-{user_id}")`).
+    ///
+    /// Discord remembers nonces only for a few minutes. That covers a
+    /// crash with a quick restart and the first retries; for a job that
+    /// may run again later, also save a
+    /// [`checkpoint`](Self::checkpoint) after sending.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::jobs::JobCtx;
+    /// use rda::model::id::ChannelId;
+    /// use rda::prelude::*;
+    ///
+    /// async fn remind(ctx: JobCtx, channel: ChannelId) -> rda::Result {
+    ///     let reminder = Reply::new()
+    ///         .content("Time to stretch!")
+    ///         .nonce(ctx.idempotency_nonce("reminder"));
+    ///     channel.send(&ctx, reminder).await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn idempotency_nonce(&self, step: &str) -> String {
+        let claim = &self.inner.claim;
+        job_nonce(claim.id, self.inner.name, &claim.payload, step)
     }
 
     /// The job's name ([`JobHandler::NAME`](super::JobHandler::NAME)).
@@ -360,5 +400,62 @@ impl fmt::Debug for JobCtx {
             .field("max_attempts", &self.max_attempts())
             .field("late_by", &self.late_by())
             .finish_non_exhaustive()
+    }
+}
+
+/// The nonce of the message `step` of a job: the job's ID and a hash of
+/// what makes the message another one. The job's name and payload are part
+/// of it because IDs start again in a new store. At most 25 characters, as
+/// Discord allows: 13 for the largest ID, a dash and 11 of the hash.
+fn job_nonce(id: JobId, name: &str, payload: &[u8], step: &str) -> String {
+    /// FNV-1a: small, and the same in every version of the program, which
+    /// the standard library's hasher does not promise.
+    fn hash(parts: [&[u8]; 3]) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        for part in parts {
+            let length = (part.len() as u64).to_le_bytes();
+            for byte in length.iter().chain(part) {
+                hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        hash
+    }
+    fn base36(mut number: u64, digits: usize) -> String {
+        const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+        let mut text = Vec::new();
+        while number > 0 && text.len() < digits {
+            text.push(char::from(DIGITS[(number % 36) as usize]));
+            number /= 36;
+        }
+        text.iter().rev().collect()
+    }
+    let hash = hash([name.as_bytes(), payload, step.as_bytes()]);
+    format!("{}-{}", base36(id.0, 13), base36(hash, 11))
+}
+
+#[cfg(test)]
+mod nonce_tests {
+    use rda_http::builders::MAX_NONCE_CHARS;
+
+    use super::*;
+
+    #[test]
+    fn a_nonce_is_stable_short_and_another_one_for_every_message() {
+        let nonce =
+            |id, name, payload: &str, step| job_nonce(JobId(id), name, payload.as_bytes(), step);
+        let first = nonce(7, "remind", "{}", "start");
+        // Written out: an update of the bot must not change it.
+        assert_eq!(first, "7-dfbohtmoshb");
+        for other in [
+            nonce(8, "remind", "{}", "start"),
+            nonce(7, "raffle", "{}", "start"),
+            nonce(7, "remind", "[]", "start"),
+            nonce(7, "remind", "{}", "end"),
+            nonce(7, "remind{", "}", "start"),
+        ] {
+            assert_ne!(first, other);
+        }
+        let longest = nonce(u64::MAX, "remind", "{}", "start");
+        assert!(longest.len() <= MAX_NONCE_CHARS, "{longest}");
     }
 }

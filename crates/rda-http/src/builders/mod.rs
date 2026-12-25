@@ -28,14 +28,14 @@ pub use self::embed::Embed;
 
 use self::component::Component;
 use rda_model::format::Mention;
-use rda_model::id::StickerId;
-use rda_model::message::MessageFlags;
+use rda_model::id::{AttachmentId, StickerId};
+use rda_model::message::{MessageFlags, Nonce};
 use rda_model::str::Str;
 
 use crate::api::{
     IncomingWebhookInteractionRequest, IncomingWebhookRequestPartial,
     IncomingWebhookUpdateForInteractionCallbackRequestPartial, IncomingWebhookUpdateRequestPartial,
-    MessageAllowedMentionsRequest, RichEmbed,
+    MessageAllowedMentionsRequest, MessageAttachmentRequest, RichEmbed,
 };
 
 // discord: developers/interactions/receiving-and-responding.mdx and
@@ -50,6 +50,11 @@ pub const MAX_EMBEDS: usize = 10;
 // holds up to 3 stickers.
 /// The most stickers in one message.
 pub const MAX_STICKERS: usize = 3;
+
+// discord: developers/resources/message.mdx, "Create Message": `nonce` has
+// up to 25 characters.
+/// The longest [nonce](Reply::nonce) of a message, in characters.
+pub const MAX_NONCE_CHARS: usize = 25;
 
 /// A message or component broke one of Discord's limits; found before
 /// sending, so no invalid request reaches Discord.
@@ -236,8 +241,12 @@ pub struct Reply {
     pings: Vec<Mention>,
     tts: bool,
     files: Vec<upload::Upload>,
+    /// The files of the edited message that stay (set by `clear_files` and
+    /// `keep_file`); `None` when the reply does not say.
+    kept_files: Option<Vec<AttachmentId>>,
     poll: Option<poll::Poll>,
     stickers: Vec<StickerId>,
+    nonce: Option<Str>,
 }
 
 impl Reply {
@@ -254,6 +263,9 @@ impl Reply {
 
     /// Attaches a file. Refer to it from an embed or component as
     /// `attachment://<name>` with [`Upload::name`](upload::Upload::name).
+    ///
+    /// In an edit, new files replace every file the message has; name the
+    /// ones that stay with [`keep_file`](Self::keep_file).
     pub fn file(mut self, file: upload::Upload) -> Self {
         self.files.push(file);
         self
@@ -269,6 +281,81 @@ impl Reply {
     /// while the rest of the reply becomes the JSON part.
     pub fn take_files(&mut self) -> Vec<upload::Upload> {
         std::mem::take(&mut self.files)
+    }
+
+    /// Removes every file from the message: drops the files attached so
+    /// far and makes an edit or a component update with this reply take
+    /// away the files the message has. Files attached afterwards are sent
+    /// instead, and [`keep_file`](Self::keep_file) after it names files
+    /// that stay.
+    ///
+    /// Without this an edit leaves the message's files alone unless the
+    /// reply attaches some or keeps some. A new message has no earlier
+    /// files, so there it only drops the ones attached so far.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::api::IncomingWebhookUpdateRequestPartial;
+    /// use rda_http::builders::Reply;
+    ///
+    /// let reply = Reply::new().content("The chart is out of date.").clear_files();
+    /// let edit = IncomingWebhookUpdateRequestPartial::from(reply);
+    /// let json = serde_json::to_string(&edit).unwrap();
+    /// assert!(json.contains(r#""attachments":[]"#));
+    /// ```
+    // discord: developers/resources/message.mdx, "Edit Message": the
+    // `attachments` array lists every file that stays, old and new.
+    pub fn clear_files(mut self) -> Self {
+        self.files.clear();
+        self.kept_files = Some(Vec::new());
+        self
+    }
+
+    /// Keeps the file `id` of the message that an edit or a component
+    /// update with this reply changes; call it once for each file that
+    /// stays. Files of the message that are not kept are removed, whether
+    /// or not the reply [attaches](Self::file) new ones, which go behind
+    /// the kept ones. The IDs are in the message's `attachments`.
+    ///
+    /// To remove every file use [`clear_files`](Self::clear_files); to
+    /// leave the files as they are, call neither. A new message has no
+    /// earlier files, so there it changes nothing.
+    ///
+    /// # Examples
+    ///
+    /// A log that gets one more screenshot and keeps the earlier ones:
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    /// use rda_http::builders::upload::Upload;
+    /// use rda_model::message::Message;
+    ///
+    /// fn with_screenshot(log: &Message, image: Vec<u8>) -> Reply {
+    ///     log.attachments
+    ///         .iter()
+    ///         .fold(Reply::new(), |reply, file| reply.keep_file(file.id))
+    ///         .file(Upload::bytes("screenshot.png", image))
+    /// }
+    /// ```
+    pub fn keep_file(mut self, id: AttachmentId) -> Self {
+        let kept = self.kept_files.get_or_insert_default();
+        if !kept.contains(&id) {
+            kept.push(id);
+        }
+        self
+    }
+
+    /// The `attachments` of an edit body: the kept files, or `None` when
+    /// the reply does not say which stay. New files join the list when the
+    /// body becomes a multipart one.
+    fn take_kept_files(&mut self) -> Option<Vec<MessageAttachmentRequest>> {
+        let kept = self.kept_files.take()?;
+        Some(
+            kept.into_iter()
+                .map(|id| MessageAttachmentRequest::new(id.cast()))
+                .collect(),
+        )
     }
 
     /// Attaches a poll to the message, replacing any poll set before. A
@@ -342,6 +429,56 @@ impl Reply {
     /// [`stickers`](Self::stickers).
     pub fn sticker_ids(&self) -> &[StickerId] {
         &self.stickers
+    }
+
+    /// Gives a new channel message a `nonce`, a name of up to
+    /// [`MAX_NONCE_CHARS`] characters that makes it safe to send twice:
+    /// when the bot already sent a message with the same nonce in the past
+    /// few minutes, Discord creates nothing and answers with that earlier
+    /// message.
+    ///
+    /// Use it for messages sent by work that may run again, such as a
+    /// background job that stops between sending and saving. The nonce
+    /// must be the same each time, so make it from what the message is
+    /// about (`format!("reminder-{id}")`) and never from the time or a
+    /// random number; a job context makes one with `idempotency_nonce`.
+    /// Different messages need different nonces: the second one would not
+    /// be sent, whatever its text.
+    ///
+    /// The message helpers of RDA also try such a message again after a
+    /// network error or a server error, which they do not do without a
+    /// nonce because the first try may have arrived.
+    ///
+    /// Discord remembers a nonce only for a few minutes. Work that runs
+    /// again after an hour sends its message again, so save what was sent
+    /// where that matters.
+    ///
+    /// Only new channel messages have a nonce: messages sent to a channel
+    /// or a user and replies to a message. Interaction responses,
+    /// followups, webhook messages, forum posts and edits leave it out.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    ///
+    /// let reply = Reply::new().content("Time to stretch!").nonce("reminder-1042");
+    /// let json = serde_json::to_string(&reply.into_message(None, false)).unwrap();
+    /// assert!(json.contains(r#""nonce":"reminder-1042""#));
+    /// assert!(json.contains(r#""enforce_nonce":true"#));
+    /// ```
+    // discord: developers/resources/message.mdx, "Create Message", `nonce`
+    // and `enforce_nonce`: "checked for uniqueness in the past few minutes";
+    // the earlier message is returned.
+    pub fn nonce(mut self, nonce: impl Into<Str>) -> Self {
+        self.nonce = Some(nonce.into());
+        self
+    }
+
+    /// Whether the message has a [`nonce`](Self::nonce), so that sending it
+    /// twice creates it once.
+    pub fn has_nonce(&self) -> bool {
+        self.nonce.is_some()
     }
 
     /// Makes the message a voice message playing `voice`: attaches the
@@ -598,7 +735,9 @@ impl Reply {
     /// added so far). Embeds and components added afterwards are sent as
     /// usual. A Components V2 reply carries no text or embeds, so only its
     /// components are replaced; call this after adding the components that
-    /// make it V2. Attachments and the poll are not affected.
+    /// make it V2. The poll is not affected, and neither are the files: they
+    /// stay unless the reply attaches new ones or removes them with
+    /// [`clear_files`](Self::clear_files).
     ///
     /// For a new message (an initial response, a followup, a channel
     /// message) it changes nothing visible: such a message has no earlier
@@ -640,10 +779,12 @@ impl Reply {
     /// # Errors
     ///
     /// The first rule broken: content over 2000 characters, more than
-    /// [`MAX_FILES`](upload::MAX_FILES) files or more than
+    /// [`MAX_FILES`](upload::MAX_FILES) files (the ones an edit
+    /// [keeps](Self::keep_file) included) or more than
     /// [`MAX_REQUEST_BYTES`](upload::MAX_REQUEST_BYTES) in them, a file
     /// description over 1024 characters, more than 100 users or roles to
-    /// ping, more than 10
+    /// ping, an empty [`nonce`](Self::nonce) or one over
+    /// [`MAX_NONCE_CHARS`], more than 10
     /// embeds, an embed text over its limit or more than 6000 embed
     /// characters in all (see [`embed`]), more than [`MAX_STICKERS`]
     /// stickers, content, embeds, a poll or stickers in a Components V2
@@ -667,13 +808,32 @@ impl Reply {
                 ));
             }
         }
-        if self.files.len() > upload::MAX_FILES {
+        let files = self.files.len() + self.kept_files.as_ref().map_or(0, Vec::len);
+        if files > upload::MAX_FILES {
             return Err(ValidationError::new(
                 "attachments",
                 "files",
                 upload::MAX_FILES,
-                self.files.len(),
+                files,
             ));
+        }
+        if let Some(nonce) = &self.nonce {
+            let chars = nonce.chars().count();
+            if chars == 0 {
+                return Err(ValidationError::invalid(
+                    "nonce",
+                    "a nonce cannot be empty; leave it out or make it from what the message \
+                     is about",
+                ));
+            }
+            if chars > MAX_NONCE_CHARS {
+                return Err(ValidationError::new(
+                    "nonce",
+                    "characters",
+                    MAX_NONCE_CHARS,
+                    chars,
+                ));
+            }
         }
         for (index, file) in self.files.iter().enumerate() {
             // discord: discord-api-spec openapi.json,
@@ -1273,7 +1433,8 @@ impl Reply {
     ///
     /// `reference` makes it a reply to that message. `ping_reply` lets the
     /// reply ping the replied-to message's author; it does not by default.
-    /// Channel messages cannot be ephemeral, so that flag is left out.
+    /// Channel messages cannot be ephemeral, so that flag is left out. A
+    /// [`nonce`](Self::nonce) is sent together with `enforce_nonce`.
     pub fn into_message(
         mut self,
         reference: Option<crate::api::MessageReferenceRequest>,
@@ -1284,7 +1445,11 @@ impl Reply {
         let mentions = self.allowed_mentions();
         let poll = self.poll.take();
         let stickers = std::mem::take(&mut self.stickers);
+        let nonce = self.nonce.take();
         let mut body = fill!(crate::api::MessageCreateRequest::new(), self);
+        if let Some(nonce) = nonce {
+            body = body.nonce(Nonce::String(nonce)).enforce_nonce(true);
+        }
         if let Some(poll) = poll {
             body = body.poll(poll.into());
         }
@@ -1343,7 +1508,11 @@ impl From<Reply> for IncomingWebhookUpdateRequestPartial {
         let flags = reply.effective_flags().difference(MessageFlags::EPHEMERAL);
         let v2 = reply.is_v2();
         let poll = reply.poll.take();
+        let kept = reply.take_kept_files();
         let mut body = fill!(Self::new(), reply);
+        if let Some(kept) = kept {
+            body = body.attachments(kept);
+        }
         if let Some(poll) = poll {
             body = body.poll(poll.into());
         }
@@ -1363,10 +1532,14 @@ impl From<Reply> for crate::api::MessageEditRequestPartial {
     /// ephemeral, so that flag is left out. An edit to Components V2 clears
     /// content and embeds explicitly, which Discord requires. A poll cannot
     /// be edited and is left out; see [`Reply::validate_edit`].
-    fn from(reply: Reply) -> Self {
+    fn from(mut reply: Reply) -> Self {
         let flags = reply.effective_flags().difference(MessageFlags::EPHEMERAL);
         let v2 = reply.is_v2();
+        let kept = reply.take_kept_files();
         let mut body = fill!(Self::new(), reply);
+        if let Some(kept) = kept {
+            body = body.attachments(kept);
+        }
         if v2 {
             body = body.clear_content().clear_embeds();
         }
@@ -1382,10 +1555,14 @@ impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     /// cannot be added by an update and is left out; see
     /// [`Reply::validate_edit`]. An update to Components V2 clears content
     /// and embeds explicitly, which Discord requires.
-    fn from(reply: Reply) -> Self {
+    fn from(mut reply: Reply) -> Self {
         let flags = reply.effective_flags().difference(MessageFlags::EPHEMERAL);
         let v2 = reply.is_v2();
+        let kept = reply.take_kept_files();
         let mut body = fill!(Self::new(), reply);
+        if let Some(kept) = kept {
+            body = body.attachments(kept);
+        }
         if v2 {
             body = body.clear_content().clear_embeds();
         }
@@ -1399,6 +1576,85 @@ impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The edit bodies a reply can become, as JSON.
+    fn edits(reply: &Reply) -> [serde_json::Value; 3] {
+        let response = IncomingWebhookUpdateRequestPartial::from(reply.clone());
+        let message = crate::api::MessageEditRequestPartial::from(reply.clone());
+        let update = IncomingWebhookUpdateForInteractionCallbackRequestPartial::from(reply.clone());
+        [
+            serde_json::to_value(&response).unwrap(),
+            serde_json::to_value(&message).unwrap(),
+            serde_json::to_value(&update).unwrap(),
+        ]
+    }
+
+    #[test]
+    fn an_edit_says_which_files_stay_only_when_asked() {
+        let id = |id| AttachmentId::new(id).unwrap();
+        for body in edits(&Reply::new().content("Hi").replace_message()) {
+            assert!(body.get("attachments").is_none(), "{body}");
+        }
+        for body in edits(&Reply::new().clear_files()) {
+            assert_eq!(body["attachments"], serde_json::json!([]));
+        }
+        let kept = Reply::new()
+            .keep_file(id(5))
+            .keep_file(id(7))
+            .keep_file(id(5));
+        for body in edits(&kept) {
+            assert_eq!(
+                body["attachments"],
+                serde_json::json!([{"id": "5"}, {"id": "7"}])
+            );
+        }
+        // Clearing starts over, also for the files attached so far.
+        let cleared = kept.file(upload::Upload::bytes("a.txt", "a")).clear_files();
+        assert!(cleared.files().is_empty());
+        for body in edits(&cleared.keep_file(id(9))) {
+            assert_eq!(body["attachments"], serde_json::json!([{"id": "9"}]));
+        }
+    }
+
+    #[test]
+    fn a_new_message_has_no_files_to_keep() {
+        let reply = Reply::new().content("Hi").clear_files();
+        let message = serde_json::to_value(reply.clone().into_message(None, false)).unwrap();
+        assert!(message.get("attachments").is_none());
+        let response = serde_json::to_value(IncomingWebhookInteractionRequest::from(reply));
+        assert!(response.unwrap().get("attachments").is_none());
+    }
+
+    #[test]
+    fn kept_files_count_toward_the_limit() {
+        let ids = (1..=10).map(|id| AttachmentId::new(id).unwrap());
+        let full = ids.fold(Reply::new(), Reply::keep_file);
+        assert!(full.validate().is_ok());
+        let error = full
+            .file(upload::Upload::bytes("a.txt", "a"))
+            .validate()
+            .unwrap_err();
+        assert_eq!((error.path.as_str(), error.actual), ("attachments", 11));
+    }
+
+    #[test]
+    fn a_nonce_is_enforced_and_only_new_channel_messages_have_one() {
+        let reply = Reply::new().content("Hi").nonce("job-1");
+        assert!(reply.has_nonce());
+        let message = serde_json::to_value(reply.clone().into_message(None, false)).unwrap();
+        assert_eq!(message["nonce"], "job-1");
+        assert_eq!(message["enforce_nonce"], true);
+        let response = IncomingWebhookInteractionRequest::from(reply.clone());
+        let response = serde_json::to_value(&response).unwrap();
+        for body in edits(&reply).into_iter().chain([response]) {
+            assert!(body.get("nonce").is_none(), "{body}");
+        }
+        assert!(reply.validate().is_ok());
+        let nonce = |nonce: String| Reply::new().nonce(nonce).validate();
+        assert!(nonce("n".repeat(25)).is_ok());
+        assert_eq!(nonce("n".repeat(26)).unwrap_err().path, "nonce");
+        assert_eq!(nonce(String::new()).unwrap_err().path, "nonce");
+    }
 
     #[test]
     fn an_update_to_components_v2_clears_the_old_content_and_embeds() {

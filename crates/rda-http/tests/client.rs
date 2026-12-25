@@ -259,6 +259,25 @@ async fn server_errors_are_retried_only_for_idempotent_methods() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_post_that_is_safe_to_repeat_is_retried() {
+    let failed = || Err(TransportError::new(TransportErrorKind::Connect, None));
+    let script = Script::new([failed(), response(503, &[], ""), response(200, &[], "{}")]);
+    let (http, _clock) = client(&script);
+    let post = |http| {
+        rda_http::request::Request::<rda_http::client::RawResponse>::new(
+            http,
+            route(Method::Post, RouteKind::Standard),
+        )
+    };
+    post(&http).idempotent().await.unwrap();
+    assert_eq!(script.seen.lock().unwrap().len(), 3);
+    script.replies.lock().unwrap().push_back(failed());
+    let error = post(&http).idempotent().idempotent_if(false).await;
+    assert!(matches!(error, Err(HttpError::Transport { .. })));
+    assert_eq!(script.seen.lock().unwrap().len(), 4, "sent once");
+}
+
+#[tokio::test(start_paused = true)]
 async fn connection_errors_are_retried_for_idempotent_methods() {
     let failed = || Err(TransportError::new(TransportErrorKind::Connect, None));
     let script = Script::new([failed(), failed(), failed()]);

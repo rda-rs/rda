@@ -70,6 +70,7 @@ pub mod commands;
 // so it is unused while Discord has announced no removals.
 #[allow(dead_code)]
 mod deprecation;
+pub mod dm;
 pub mod dry_run;
 pub mod error;
 #[cfg(not(target_arch = "wasm32"))]

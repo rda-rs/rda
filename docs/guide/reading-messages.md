@@ -18,10 +18,13 @@ let stored = MessageRef::new(channel, message_id);
 stored.edit(&ctx, "Updated from a task.").await?;
 ```
 
-- An edit changes only what the `Reply` sets; embeds, components and
-  attachments stay unless you clear or replace them. Files in an edit
-  replace the message's attachments. `.replace_message()` makes the edit
-  replace everything, which suits one message that shows different pages.
+- An edit changes only what the `Reply` sets; the rest stays. Clear what
+  you want gone with `.clear_embeds()`, `.clear_components()` or
+  `.clear_files()`. `.replace_message()` makes the edit replace the text,
+  the embeds and the components together, which suits one message that
+  shows different pages; the files stay without `.clear_files()`.
+- New files in an edit replace the message's files. To keep one of them,
+  name it: `.keep_file(attachment.id)` for each file that stays.
 - The bot can edit only its own messages. Deleting another user's
   message needs the Manage Messages permission;
   `delete_with_reason(&ctx, "Spam")` puts a reason into the audit log.
@@ -30,6 +33,17 @@ stored.edit(&ctx, "Updated from a task.").await?;
   follow it; `forward(&ctx, to)` forwards it to another channel the way
   Discord's "Forward" does; `suppress_embeds(&ctx, true)` hides its link
   previews.
+
+`reply_to` answers any of these messages. In a handler of a new message,
+`message.reply("..")` is shorter and does the same:
+
+```rust
+# let (ctx, stored): (Ctx, rda::ext::MessageRef) = any();
+stored.reply_to(&ctx, "Here is your reminder!").ping_reply().await?;
+```
+
+`.ping_reply()` notifies the author of the message; without it nobody is
+pinged. If the message was deleted, the text is sent without the reply.
 
 Reading messages:
 

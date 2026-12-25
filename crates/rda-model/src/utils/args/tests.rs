@@ -15,6 +15,15 @@ fn input_limit() {
 }
 
 #[test]
+fn the_longest_message_fits_in_every_script() {
+    for text in ["a", "\u{8a9e}", "\u{1f600}"] {
+        let message = text.repeat(4000);
+        let mut args = Args::new(&message).unwrap();
+        assert_eq!(args.string().unwrap(), message);
+    }
+}
+
+#[test]
 fn argument_limit() {
     let input = "a ".repeat(MAX_ARGUMENTS + 1);
     let mut args = Args::new(&input).unwrap();

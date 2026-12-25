@@ -539,6 +539,48 @@ impl<'a, T> Request<'a, T> {
         self
     }
 
+    /// Says that sending this request twice does the same as sending it
+    /// once, so the client may try it again after a network error or a
+    /// server error (`5xx`), when nobody knows whether the first try
+    /// arrived.
+    ///
+    /// `GET`, `PUT`, `PATCH` and `DELETE` requests are tried again anyway.
+    /// A `POST` usually creates something new each time, so the client does
+    /// not repeat it on its own; set this on one that is safe to repeat,
+    /// such as [`create_message`](crate::client::Api::create_message) with
+    /// a [`nonce`](crate::api::MessageCreateRequest::nonce) and
+    /// [`enforce_nonce`](crate::api::MessageCreateRequest::enforce_nonce)
+    /// (what [`Reply::nonce`](crate::builders::Reply::nonce) sets). On any
+    /// other `POST` the action may happen twice.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(
+    /// #     http: rda_http::client::Http,
+    /// #     channel: rda_model::id::ChannelId,
+    /// # ) -> Result<(), rda_http::error::HttpError> {
+    /// use rda_http::builders::Reply;
+    ///
+    /// let reply = Reply::new().content("The raffle has ended.").nonce("raffle-17");
+    /// http.api()
+    ///     .create_message(channel, reply.into_message(None, false))
+    ///     .idempotent()
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn idempotent(self) -> Self {
+        self.idempotent_if(true)
+    }
+
+    /// Like [`idempotent`](Self::idempotent) if `condition` is true; if it
+    /// is false, only the request's method decides whether it is tried
+    /// again, as by default.
+    pub fn idempotent_if(mut self, condition: bool) -> Self {
+        self.headers.idempotent = condition;
+        self
+    }
+
     /// The route this request goes to.
     pub fn route(&self) -> &Route {
         &self.route

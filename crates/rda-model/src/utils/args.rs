@@ -72,11 +72,15 @@ pub use value::{AnyEmoji, CustomEmoji, FromArg};
 
 /// The longest input [`Args::new`] accepts, in bytes.
 ///
-/// A bot's own messages hold at most 2000 characters; users with Nitro can
-/// send longer ones. The limit counts bytes, not characters, to bound the
-/// work done per message: longer commands are refused unread.
-// discord: developers/resources/message.mdx, "Create Message" (content up to 2000 characters).
-pub const MAX_INPUT_LEN: usize = 4000;
+/// Messages hold at most 2000 characters, and 4000 from users with Nitro.
+/// A character takes up to four bytes (three for most Chinese, Japanese and
+/// Korean ones), so every message fits. The limit counts bytes to bound the
+/// work done per input: longer text, which no message can be, is refused
+/// unread.
+// discord: developers/resources/message.mdx, "Create Message" (content up to
+// 2000 characters); discord-api-spec openapi.json, MessageCreateRequest:
+// `content` has a `maxLength` of 4000.
+pub const MAX_INPUT_LEN: usize = 16_000;
 
 /// The most arguments read from one input; reading another one is an
 /// [`ArgErrorKind::TooManyArguments`] error. [`Args::rest`] does not count.

@@ -40,7 +40,9 @@ everywhere a `Reply` is taken.
 | `.ping(..)`, `.mentions(..)` | Who may be pinged; see [Mentions and pings](formatting.md#mentions-and-pings). |
 | `.tts()` | Sends the message as text-to-speech. |
 | `.clear_embeds()`, `.clear_components()` | An edit removes the message's embeds or components. |
-| `.replace_message()` | An edit replaces the whole message instead of only the parts it sets. |
+| `.replace_message()` | An edit replaces the text, the embeds and the components, also the ones the reply does not set. Files stay. |
+| `.clear_files()`, `.keep_file(id)` | An edit removes the message's files, or all but the ones you keep. |
+| `.nonce("raffle-17")` | Discord posts the message once, even when your code sends it again within a few minutes. |
 
 A `Reply` is checked against Discord's limits before it is sent: text
 length, the number of embeds and their texts, files, poll rules and
