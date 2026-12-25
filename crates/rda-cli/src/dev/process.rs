@@ -208,6 +208,8 @@ mod tests {
     #[test]
     fn closing_the_input_stops_the_bot_and_removes_the_copy() {
         let Some(sort) = find_sort() else {
+            // Only a linked `sort` is no reason to fail; Windows has none.
+            assert!(!cfg!(windows), "`sort.exe` is part of Windows");
             return;
         };
         // Copies go next to the binary: use a private folder for them,

@@ -579,9 +579,16 @@ mod tests {
     use super::*;
     use crate::input::InputKind;
 
-    /// Whether the machine has FFmpeg; tests that need it pass without it.
+    /// Whether the machine has FFmpeg; tests that need it pass without it,
+    /// but not on CI, where it is installed and a skipped test would hide
+    /// that it no longer is.
     fn installed() -> bool {
-        Command::new("ffmpeg").arg("-version").output().is_ok()
+        let installed = Command::new("ffmpeg").arg("-version").output().is_ok();
+        assert!(
+            installed || std::env::var_os("CI").is_none(),
+            "install FFmpeg on this runner: its tests did not run"
+        );
+        installed
     }
 
     fn source(input: Input) -> Box<dyn PcmSource> {

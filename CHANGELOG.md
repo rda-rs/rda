@@ -152,6 +152,8 @@ All crates in the workspace share one version and one changelog.
   the limit.
 - `Cache::sweepers` leaves out the member sweeper when the member policy keeps
   everyone: it looked at every member and removed none.
+- A cache snapshot is kept for at least `Persistence::max_session_age`, also
+  when `max_snapshot_age` is shorter.
 
 ### Fixed
 
@@ -194,6 +196,20 @@ All crates in the workspace share one version and one changelog.
 - An open `wait_for` or `collect` is only asked about events of its kind, and
   no longer copies each of them before its filter runs. With hundreds of open
   waits on messages that took a good part of a processor core.
+- `rda` builds with `oauth` as its only feature beside a TLS backend.
+- On `wasm32`, a wait longer than about 24 days no longer wakes its task all
+  the time (Node.js turns such a timer into one of 1 ms).
+- A bot whose sessions may be resumed for longer than ten minutes
+  (`Persistence::max_session_age`) resumes them with a cache, too. The cache
+  snapshot expired first, so the shards identified instead.
+- A shard is connected after `RESUMED` whatever sequence number the event has.
+  One that repeats the last number was dropped as a duplicate, and the shard
+  reconnected again and again as if the connection were dead.
+- A 429 with the scope `shared` that names no bucket is not counted as an
+  invalid request, and `TooManyKind::Shared` is reported for it. Later
+  requests still wait until it ends.
+- A rate limit bucket with a reported limit of zero opens again after its
+  window.
 
 ## [0.1.1] - 2026-12-23
 

@@ -472,7 +472,7 @@ async fn the_shared_count_is_refreshed_without_own_invalid_requests() {
 async fn proxies_share_the_count_through_redis() {
     use rda_redis::{RedisSharedCounters, RedisStore};
 
-    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+    let Some(url) = crate::test_redis::url() else {
         return;
     };
     // Unique per run; the counter expires ten minutes after its last write.

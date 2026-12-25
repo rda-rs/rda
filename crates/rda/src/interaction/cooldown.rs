@@ -795,7 +795,7 @@ mod tests {
     #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
     #[tokio::test]
     async fn shared_cooldowns_count_in_redis() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_redis::url() else {
             return;
         };
         let prefix = crate::test_redis::prefix("cooldown");

@@ -897,7 +897,7 @@ mod tests {
     async fn a_redis_store_shares_state_and_identify_pacing() {
         use rda_store::Expect;
 
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_redis::url() else {
             return;
         };
         let clock = Arc::new(rda_rt::tokio::RealClock::new());

@@ -1,6 +1,7 @@
 //! The gateway proxy against a fake gateway and a real Redis server. The
-//! tests run only when `RDA_TEST_REDIS_URL` is set (for example
-//! `redis://127.0.0.1:6379/15`) and pass trivially otherwise.
+//! tests run only when `RDA_TEST_REDIS_URL` (for example
+//! `redis://127.0.0.1:6379/15`) or `RDA_TEST_REDIS_CLUSTER_URLS` is set and
+//! pass trivially otherwise.
 
 // Unique key prefixes across runs come from the system time.
 #![allow(clippy::disallowed_methods)]
@@ -29,13 +30,11 @@ use super::config::{GatewayConfig, Shards};
 use super::fatal::{Manage, manage};
 use super::leases::ShardLeases;
 use super::leases::tests::{CONFLICT, RENEW, UNAVAILABLE, Unreliable};
+pub(crate) use crate::test_redis::{cleanup, url as redis_url};
+
 use super::{GatewayStats, SESSION_LEASE, Stopped, resumable, run, save};
 
 const LIMIT: Duration = Duration::from_secs(60);
-
-pub(crate) fn redis_url() -> Option<String> {
-    std::env::var("RDA_TEST_REDIS_URL").ok()
-}
 
 pub(crate) fn prefix(test: &str) -> String {
     let nanos = std::time::SystemTime::now()
@@ -43,23 +42,6 @@ pub(crate) fn prefix(test: &str) -> String {
         .unwrap()
         .as_nanos();
     format!("rda-test:{test}:{nanos}:")
-}
-
-pub(crate) async fn cleanup(url: &str, prefix: &str) {
-    let client = redis::Client::open(url).unwrap();
-    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
-    let keys: Vec<String> = redis::cmd("KEYS")
-        .arg(format!("{prefix}*"))
-        .query_async(&mut connection)
-        .await
-        .unwrap();
-    if !keys.is_empty() {
-        let _: () = redis::cmd("DEL")
-            .arg(keys)
-            .query_async(&mut connection)
-            .await
-            .unwrap();
-    }
 }
 
 /// The settings of a proxy running shard 0 of 1 against `gateway`.

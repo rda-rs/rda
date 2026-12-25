@@ -35,6 +35,8 @@ mod telemetry;
 mod tls;
 
 #[cfg(test)]
+mod test_redis;
+#[cfg(test)]
 mod tests;
 
 use std::process::ExitCode;

@@ -471,6 +471,7 @@ mod tests {
 
     use super::*;
     use crate::gateway::tests::{cleanup, prefix, redis_url};
+    use crate::test_redis;
 
     const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
     const LIMIT: Duration = Duration::from_secs(20);
@@ -685,17 +686,14 @@ mod tests {
             return;
         };
         let stream = format!("{}{{broker:1}}:events", setup.prefix);
-        let client = redis::Client::open(setup.url.as_str()).unwrap();
-        let mut connection = client.get_multiplexed_async_connection().await.unwrap();
-        let () = redis::cmd("XGROUP")
+        let mut create = redis::cmd("XGROUP");
+        create
             .arg("CREATE")
             .arg(&stream)
             .arg("bot")
             .arg("$")
-            .arg("MKSTREAM")
-            .query_async(&mut connection)
-            .await
-            .unwrap();
+            .arg("MKSTREAM");
+        let () = test_redis::run(&setup.url, &create).await;
         // Answered: the worker holds the claim.
         let claims = setup.broker.interaction_claims();
         assert_eq!(
@@ -715,16 +713,14 @@ mod tests {
             r#"{"id":"22","type":2,"token":"tok","data":{"type":1,"name":"stats"}}"#,
         )
         .await;
-        let _: Value = redis::cmd("XREADGROUP")
-            .arg("GROUP")
+        let mut read = redis::cmd("XREADGROUP");
+        read.arg("GROUP")
             .arg("bot")
             .arg("worker")
             .arg("STREAMS")
             .arg(&stream)
-            .arg(">")
-            .query_async(&mut connection)
-            .await
-            .unwrap();
+            .arg(">");
+        let _: Value = test_redis::run(&setup.url, &read).await;
         settled(&setup.stats, 2).await;
         assert_eq!(setup.stats.get(Outcome::Read), 1);
         assert!(setup.discord.calls().is_empty());

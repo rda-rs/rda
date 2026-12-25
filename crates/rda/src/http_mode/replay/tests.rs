@@ -40,7 +40,7 @@ async fn the_memory_store_remembers_ids_for_the_window() {
 #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn a_redis_store_is_shared_by_replicas() {
-    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+    let Some(url) = crate::test_redis::url() else {
         return;
     };
     let clock: Arc<dyn rda_base::time::Clock> = Arc::new(rda_rt::tokio::RealClock::new());

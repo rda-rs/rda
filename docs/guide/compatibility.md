@@ -20,7 +20,7 @@ changelog.
 |---|---|
 | Linux | Supported, tested in CI |
 | Windows | Supported, tested in CI |
-| macOS | Supported, tested in CI |
+| macOS | Supported, but not covered by the regular CI runs: a separate weekly job tests it when a runner is free |
 | `wasm32-unknown-unknown` | `rda` with `default-features = false` and `http-mode` (commands, components, modals, middleware, `HttpBot::into_handler`) or `worker-09` (Cloudflare Workers), without tokio; the low-level crates `rda-base`, `rda-rt`, `rda-model`, `rda-cache`, `rda-store` and `rda-http` (feature `fetch`). The gateway client is native-only. See [Serverless and Cloudflare Workers](workers.md). |
 
 Building needs a C toolchain for the default TLS backend (aws-lc-rs): `cc`

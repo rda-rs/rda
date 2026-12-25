@@ -1,0 +1,41 @@
+name: macOS
+
+# The tests on macOS, apart from CI: a hosted macOS runner is often not free
+# for hours, and a job that never starts would make every nightly run of CI
+# look failed.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 3 * * 6"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # As in ci.yml.
+  EXCLUDE: --exclude rda-examples --exclude rda-bench --exclude rda-guide-check
+
+jobs:
+  test:
+    name: Test (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The tests of playing through FFmpeg fail on CI when it is missing.
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+      - name: Test (default features)
+        run: cargo +stable test --workspace $EXCLUDE
+      - name: Test (all features)
+        run: cargo +stable test --workspace $EXCLUDE --all-features

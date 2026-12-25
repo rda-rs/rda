@@ -1,6 +1,7 @@
 //! Several proxies sharing buckets and global limits through a real Redis
-//! server. They run only when `RDA_TEST_REDIS_URL` is set (for example
-//! `redis://127.0.0.1:6379/15`) and pass trivially otherwise.
+//! server. They run only when `RDA_TEST_REDIS_URL` (for example
+//! `redis://127.0.0.1:6379/15`) or `RDA_TEST_REDIS_CLUSTER_URLS` is set and
+//! pass trivially otherwise.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -12,6 +13,7 @@ use tokio::task::JoinHandle;
 
 use super::*;
 use crate::cluster::Unavailable;
+use crate::test_redis::cleanup;
 
 /// A mock Discord with real limits: every path is its own bucket of
 /// `limit` requests per `window` (starting at its first request), and the
@@ -181,23 +183,6 @@ async fn store(url: &str, prefix: &str) -> RedisStore {
         .unwrap()
 }
 
-async fn cleanup(url: &str, prefix: &str) {
-    let client = redis::Client::open(url).unwrap();
-    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
-    let keys: Vec<String> = redis::cmd("KEYS")
-        .arg(format!("{prefix}*"))
-        .query_async(&mut connection)
-        .await
-        .unwrap();
-    if !keys.is_empty() {
-        let _: () = redis::cmd("DEL")
-            .arg(keys)
-            .query_async(&mut connection)
-            .await
-            .unwrap();
-    }
-}
-
 /// A proxy of a cluster, forwarding to `discord`.
 fn clustered(
     discord: Arc<dyn Transport>,
@@ -250,7 +235,7 @@ async fn burst(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_proxies_never_exceed_a_bucket_together() {
-    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+    let Some(url) = crate::test_redis::url() else {
         return;
     };
     let prefix = prefix("bucket");
@@ -277,7 +262,7 @@ async fn two_proxies_never_exceed_a_bucket_together() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_global_limit_and_global_429s_are_shared() {
-    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+    let Some(url) = crate::test_redis::url() else {
         return;
     };
     let prefix = prefix("global");
@@ -359,7 +344,7 @@ async fn the_global_limit_and_global_429s_are_shared() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn without_redis_proxies_fall_back_to_their_share_or_refuse() {
-    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+    let Some(url) = crate::test_redis::url() else {
         return;
     };
     let prefix = prefix("outage");

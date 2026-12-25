@@ -1659,7 +1659,7 @@ mod tests {
     async fn a_worker_reads_what_the_projection_holds() {
         use rda_redis::{RedisCacheProjection, RedisStore};
 
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_redis::url() else {
             return;
         };
         let prefix = crate::test_redis::prefix("resolve");
