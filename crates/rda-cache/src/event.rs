@@ -56,7 +56,8 @@ impl CacheEvent {
 
 /// The cached value an update event replaces or a delete event removes,
 /// read by [`Cache::old_value`](crate::Cache::old_value) just before the
-/// event is applied. It is the cache's own `Arc`, not a copy.
+/// event is applied. It is the cache's own `Arc`, not a copy, except for
+/// [`Member`](Self::Member).
 ///
 /// Each variant names the events that produce it and the cache resource
 /// that must be kept for it to be found; with the resource off, or for a
@@ -83,11 +84,17 @@ pub enum OldValue {
     /// `GUILD_ROLE_DELETE` removes. Roles come complete with their guild,
     /// so every role of a cached guild has one.
     Role(Arc<rda_model::guild::GuildRole>),
-    /// The member before a `GUILD_MEMBER_UPDATE`, or the member a
-    /// `GUILD_MEMBER_REMOVE` or `GUILD_BAN_ADD` removes, if the member
-    /// policy kept them (see
+    /// The member before a `GUILD_MEMBER_UPDATE`, the member a
+    /// `GUILD_MEMBER_REMOVE` removes, or the member a `GUILD_BAN_ADD` is
+    /// about, if the member policy kept them (see
     /// [`CachePolicy::members`](crate::CachePolicy::members); by default
     /// only the bot's own membership is kept).
+    ///
+    /// It is a copy with the user (username, global name, avatar) from
+    /// before the event, also when a presence update brought the change to
+    /// the cache first. Users are shared by all guilds, so of the member
+    /// updates Discord sends for one such change, one per guild, only the
+    /// first has the earlier user.
     Member(Arc<crate::CachedMember>),
     /// The user's voice state before a `VOICE_STATE_UPDATE`, if
     /// [kept](crate::CachePolicy::voice_states) (the bot's own is always

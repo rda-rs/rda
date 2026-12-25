@@ -3,13 +3,24 @@
 
 use super::*;
 
-#[test]
-fn a_ban_gives_the_member_it_removes() {
+/// A cache of every member after READY, its guild still loading.
+fn member_cache() -> Cache {
     let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
-    cache.apply(&event(
-        EventKind::GuildCreate,
-        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
-    ));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache
+}
+
+/// The old member `event` replaces or removes.
+fn old_member(cache: &Cache, event: &DispatchEvent) -> Arc<CachedMember> {
+    match cache.old_value(event, None) {
+        Some(OldValue::Member(member)) => member,
+        other => panic!("no old member but {other:?}"),
+    }
+}
+
+#[test]
+fn a_ban_and_the_leave_after_it_both_give_the_member() {
+    let cache = member_cache();
     let ban = |user: u64| {
         event(
             EventKind::GuildBanAdd,
@@ -17,16 +28,67 @@ fn a_ban_gives_the_member_it_removes() {
         )
     };
     cache.apply(&member_add(GUILD, 5, r#""nick""#));
-    let Some(OldValue::Member(member)) = cache.old_value(&ban(5), None) else {
-        panic!("no banned member");
-    };
-    assert_eq!(member.nick.as_deref(), Some("nick"));
+    assert_eq!(old_member(&cache, &ban(5)).nick.as_deref(), Some("nick"));
     cache.apply(&ban(5));
-    assert!(
-        cache.old_value(&ban(5), None).is_none(),
-        "the ban removed the member"
-    );
+    let leave = member_remove(GUILD, 5);
+    assert_eq!(old_member(&cache, &leave).nick.as_deref(), Some("nick"));
+    cache.apply(&leave);
+    assert!(cache.old_value(&leave, None).is_none(), "gone");
     assert!(cache.old_value(&ban(6), None).is_none(), "never a member");
+}
+
+/// A `GUILD_MEMBER_UPDATE` of user 5 of `guild`, now called `name`.
+fn renamed(guild: u64, name: &str) -> DispatchEvent {
+    let user = user_json(5).replace(r#""username":"u5""#, &format!(r#""username":"{name}""#));
+    event(
+        EventKind::GuildMemberUpdate,
+        &format!(
+            r#"{{"guild_id":"{guild}","roles":[],"user":{user},"nick":null,"avatar":null,"premium_since":null,"pending":false,"deaf":false,"mute":false,"flags":0}}"#
+        ),
+    )
+}
+
+/// A `PRESENCE_UPDATE` that says user 5 is called `name`.
+fn seen_as(name: &str) -> DispatchEvent {
+    let user = user_json(5).replace(r#""username":"u5""#, &format!(r#""username":"{name}""#));
+    event(EventKind::PresenceUpdate, &presence_json(&user, "online"))
+}
+
+#[test]
+fn an_old_member_keeps_the_user_it_had() {
+    let cache = member_cache();
+    cache.apply(&member_add(GUILD, 5, "null"));
+    let update = renamed(GUILD, "b");
+    let old = old_member(&cache, &update);
+    cache.apply(&update);
+    assert_eq!(&*old.user().username, "u5", "before the update");
+    let leave = member_remove(GUILD, 5);
+    let old = old_member(&cache, &leave);
+    cache.apply(&leave);
+    assert_eq!(&*old.user().username, "b");
+    // The copy holds no reference to the shared user.
+    assert!(cache.user(UserId::new(5).unwrap()).is_none());
+}
+
+#[test]
+fn a_rename_a_presence_told_first_still_has_its_old_user() {
+    let cache = member_cache();
+    cache.apply(&member_add(GUILD, 5, "null"));
+    let name = |event: &DispatchEvent| old_member(&cache, event).user().username.to_string();
+
+    // Two renames, each told by a presence before its member update.
+    cache.apply(&seen_as("b"));
+    cache.apply(&seen_as("c"));
+    assert_eq!(name(&renamed(GUILD, "b")), "u5");
+    cache.apply(&renamed(GUILD, "b"));
+    assert_eq!(name(&renamed(GUILD, "c")), "b");
+    cache.apply(&renamed(GUILD, "c"));
+    // Told once: a later update of the same user changed something else.
+    assert_eq!(name(&renamed(GUILD, "c")), "c");
+
+    // A presence without a change after it means nothing for another name.
+    cache.apply(&seen_as("d"));
+    assert_eq!(name(&renamed(GUILD, "e")), "d");
 }
 
 #[test]

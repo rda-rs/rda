@@ -100,7 +100,8 @@ cached! {
     /// documented order. If the removal comes first, the cache no longer
     /// has the member when the ban arrives and `old` is `None`; the
     /// [`GuildMemberRemove`](super::GuildMemberRemove) handler got it
-    /// instead.
+    /// instead. If the ban comes first, both have it: the cache keeps the
+    /// member until the removal.
     // discord: developers/events/gateway-events.mdx, "Guild Ban Add" (the
     // payload is `guild_id` and `user` only); gateway.mdx, "List of
     // Intents" (GUILD_MODERATION).

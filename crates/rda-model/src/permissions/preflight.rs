@@ -680,9 +680,11 @@ fn role_obstacle(
 ///
 /// With `strict`, a role the guild view does not know makes the answer
 /// unknown: for the bot, ignoring a role could only make it look lower
-/// and deny a request that would work. For a target, unknown roles
-/// (usually deleted roles still listed on the member) are skipped, which
-/// can only make the target look lower and let a request through.
+/// and deny a request that would work. Unless the view has all roles
+/// ([`GuildView::has_all_roles`]): the role was deleted then, and ranks
+/// nobody. For a target, unknown roles (usually deleted roles still listed
+/// on the member) are skipped, which can only make the target look lower
+/// and let a request through.
 pub(super) fn highest_role<'g>(
     guild: &'g impl GuildView,
     roles: &[RoleId],
@@ -695,7 +697,7 @@ pub(super) fn highest_role<'g>(
         match guild.role(id) {
             Some(role) if outranks(guild, &role, &highest) => highest = role,
             Some(_) => {}
-            None if strict => return Err(UnknownReason::RolesMissing),
+            None if strict && !guild.has_all_roles() => return Err(UnknownReason::RolesMissing),
             None => {}
         }
     }

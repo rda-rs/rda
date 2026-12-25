@@ -213,7 +213,8 @@ impl Cache {
     /// data is not cached (or not current),
     /// [`MemberMissing`](UnknownReason::MemberMissing) when the bot's own
     /// membership is not, [`RolesMissing`](UnknownReason::RolesMissing)
-    /// when one of the bot's roles is not.
+    /// when the guild's roles are not. A role of the bot that the guild
+    /// does not have was deleted and is skipped.
     pub fn moderation_by_bot(
         &self,
         guild: GuildId,
@@ -239,8 +240,9 @@ impl Cache {
     /// The [`UnknownReason`] when the answer cannot be trusted:
     /// [`GuildNotReady`](UnknownReason::GuildNotReady) when the guild's
     /// data is not cached (or not current),
-    /// [`RolesMissing`](UnknownReason::RolesMissing) when one of the
-    /// actor's roles is not.
+    /// [`RolesMissing`](UnknownReason::RolesMissing) when the guild's roles
+    /// are not. A role of the actor that the guild does not have was
+    /// deleted and is skipped.
     pub fn moderation_by(
         &self,
         guild: GuildId,

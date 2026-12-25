@@ -4,17 +4,19 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use rda_base::time::Wall;
 use rda_model::automod::AutoModerationRule;
-use rda_model::channel::{Channel, StageInstance, Thread};
+use rda_model::channel::{Channel, ChannelType, StageInstance, Thread};
 use rda_model::gateway::{
     DispatchEvent, GatewayIntegration, GuildCreate, InviteCreate, Presence, Ready, ThreadListSync,
     ThreadMembersUpdate,
 };
 use rda_model::guild::{Guild, GuildChannel, SoundboardSound};
 use rda_model::id::{
-    AutoModerationRuleId, ChannelId, GuildId, IntegrationId, ScheduledEventId, SoundboardSoundId,
-    UserId,
+    AutoModerationRuleId, ChannelId, GuildId, IntegrationId, RoleId, ScheduledEventId,
+    SoundboardSoundId, UserId,
 };
+use rda_model::permissions::{MemberView, Permissions};
 use rda_model::scheduled_event::AnyScheduledEvent;
 use rda_model::user::User;
 use rda_model::voice::VoiceState;
@@ -52,11 +54,17 @@ impl Cache {
             DispatchEvent::Ready(ready) => self.ready(ready),
             DispatchEvent::GuildCreate(guild) => self.guild_create(guild),
             DispatchEvent::GuildUpdate(guild) => self.with_guild(guild.id, |cache| {
+                let former = cache.structure().owner_id();
                 // Discord sends the full role, emoji and sticker lists here.
                 cache.update(|structure| {
                     structure.set_guild(Guild::clone(guild));
                     self.policy.leave_out(structure);
                 });
+                // A policy may have kept the former owner for owning the
+                // guild. The new one comes with their next member event.
+                if let Some(former) = former.filter(|former| *former != guild.owner_id) {
+                    self.judge_again(cache, former, cache.in_voice(former));
+                }
             }),
             DispatchEvent::GuildDelete(guild) => {
                 // discord: developers/events/gateway-events.mdx, "Guild
@@ -186,6 +194,7 @@ impl Cache {
                     structure.roles.remove(&event.role_id);
                 });
                 cache.tombstone(event.role_id);
+                self.forget_own_role(cache, event.role_id);
             }),
             DispatchEvent::ThreadCreate(thread) => self.with_guild(thread.guild_id, |cache| {
                 let mut threads = cache.threads.write();
@@ -224,16 +233,26 @@ impl Cache {
                 let current_user = self.current_user_id();
                 self.with_guild(update.guild_id, |cache| {
                     thread_members_update(cache, update, current_user, self.policy.thread_members);
+                    if removes(update, current_user) && self.lost_thread(cache, update.id) {
+                        cache.threads.write().remove(update.id);
+                        self.forget_channel_messages(update.id);
+                    }
                 });
             }
             DispatchEvent::GuildMemberAdd(member) => self.with_guild(member.guild_id, |cache| {
                 let owner = cache.structure().owner_id();
                 let in_voice = cache.in_voice(member.user.id);
+                // discord: developers/events/gateway-events.mdx, "Guild
+                // Member Add": "may also be sent for users who are already
+                // members of the guild".
+                let joined = !cache.has_member(member.user.id);
                 let admitted = self.admit(&member.user, owner, in_voice, |user| {
                     CachedMember::from_add(member, user)
                 });
                 self.store(cache, member.user.id, admitted);
-                cache.count_member(true);
+                if joined {
+                    cache.count_member(true);
+                }
             }),
             DispatchEvent::GuildMemberUpdate(update) => self.with_guild(update.guild_id, |cache| {
                 let owner = cache.structure().owner_id();
@@ -243,6 +262,7 @@ impl Cache {
                     CachedMember::from_update(update, old.as_deref(), user)
                 });
                 self.store(cache, update.user.id, admitted);
+                self.renames.told(&update.user);
             }),
             DispatchEvent::GuildMemberRemove(member) => self.with_guild(member.guild_id, |cache| {
                 self.member_left(cache, member.user.id);
@@ -267,6 +287,11 @@ impl Cache {
                     if admitted.member.is_some() {
                         self.store_member(cache, member.user.id, admitted.member);
                     }
+                }
+                // Only a request that asks for presences gets them.
+                for presence in chunk.presences.iter().flatten() {
+                    self.presence_user(presence);
+                    self.store_presence(cache, presence);
                 }
             }),
             DispatchEvent::GuildSoundboardSoundCreate(sound)
@@ -360,14 +385,9 @@ impl Cache {
                 });
             }
             DispatchEvent::PresenceUpdate(presence) => {
-                user::merge_presence_user(&self.users, &presence.user);
-                if let Some(guild) = presence.guild_id.filter(|_| self.policy.presences) {
-                    self.with_guild(guild, |cache| {
-                        cache
-                            .presences
-                            .write()
-                            .insert(presence.user.id, Arc::new(Presence::clone(presence)));
-                    });
+                self.presence_user(presence);
+                if let Some(guild) = presence.guild_id {
+                    self.with_guild(guild, |cache| self.store_presence(cache, presence));
                 }
             }
             DispatchEvent::GuildBanAdd(ban) => self.with_guild(ban.guild_id, |cache| {
@@ -377,9 +397,11 @@ impl Cache {
                         .write()
                         .insert(ban.user.id, Arc::new(ban.user.clone()));
                 }
-                // A ban removes the user from the guild; without the
-                // `GUILD_MEMBERS` intent no member remove event follows.
-                self.member_left(cache, ban.user.id);
+                // The member itself goes with the `GUILD_MEMBER_REMOVE`,
+                // which has it as its old value then. Without the
+                // `GUILD_MEMBERS` intent none comes, but neither are
+                // members kept then that voice states do not remove.
+                self.traces_left(cache, ban.user.id);
             }),
             DispatchEvent::GuildBanRemove(ban) => self.with_guild(ban.guild_id, |cache| {
                 cache.bans.write().remove(&ban.user.id);
@@ -583,13 +605,16 @@ impl Cache {
                 structure.role(role.role_id).cloned().map(OldValue::Role)
             }
             DispatchEvent::GuildMemberUpdate(member) => {
-                guild.member(member.user.id).map(OldValue::Member)
+                let old = guild.member(member.user.id)?;
+                let user = self.renames.before(&member.user);
+                Some(old_member(&old, user))
             }
-            DispatchEvent::GuildMemberRemove(member) => {
-                guild.member(member.user.id).map(OldValue::Member)
-            }
-            // The ban removes the member: this is its last known state.
-            DispatchEvent::GuildBanAdd(ban) => guild.member(ban.user.id).map(OldValue::Member),
+            DispatchEvent::GuildMemberRemove(member) => guild
+                .member(member.user.id)
+                .map(|member| old_member(&member, None)),
+            DispatchEvent::GuildBanAdd(ban) => guild
+                .member(ban.user.id)
+                .map(|member| old_member(&member, None)),
             DispatchEvent::VoiceStateUpdate(state) => {
                 guild.voice_state(state.user_id).map(OldValue::VoiceState)
             }
@@ -995,36 +1020,107 @@ impl Cache {
                 states.remove(&state.user_id);
             }
         }
-        let owner = cache.structure().owner_id();
-        if let Some(member) = &state.member {
+        // Someone who leaves voice may have left the guild before, and the
+        // event for that never comes again: only who joins voice is new.
+        if let Some(member) = &state.member
+            && (in_voice || cache.has_member(state.user_id))
+        {
+            let owner = cache.structure().owner_id();
             let admitted = self.admit(&member.user, owner, in_voice, |user| {
                 CachedMember::from_member(member, user)
             });
             self.store(cache, state.user_id, admitted);
             return;
         }
-        // No member data: judge the cached member again (it may have been
-        // kept only for being in voice).
+        // No member data, and the member may have been kept only for being
+        // in voice.
+        self.judge_again(cache, state.user_id, in_voice);
+    }
+
+    /// Judges the cached member `user_id` again, after something other than
+    /// its data changed, and removes it if the policy no longer keeps it.
+    fn judge_again(&self, cache: &GuildCache, user_id: UserId, in_voice: bool) {
         let facts = MemberFacts {
-            owner,
+            owner: cache.structure().owner_id(),
             current_user: self.current_user_id(),
             in_voice,
         };
-        if let Some(cached) = cache.member(state.user_id)
+        if let Some(cached) = cache.member(user_id)
             && !self.policy.members.keeps(&cached, facts)
         {
-            self.store_member(cache, state.user_id, None);
+            self.store_member(cache, user_id, None);
         }
         // Models keep no full member to judge: only what the facts tell.
         let models = &self.policy.member_models;
         if !models.is_empty() {
             for (map, model) in cache.models.write().iter_mut().zip(models) {
-                if map.contains(state.user_id) && !model.select.keeps_by_facts(state.user_id, facts)
-                {
-                    map.set(model, state.user_id, None);
+                if map.contains(user_id) && !model.select.keeps_by_facts(user_id, facts) {
+                    map.set(model, user_id, None);
                 }
             }
         }
+    }
+
+    /// Takes the user of `presence` into the cache, remembering the one it
+    /// replaced for the member update that tells the same change.
+    fn presence_user(&self, presence: &Presence) {
+        if let Some((before, after)) = user::merge_presence_user(&self.users, &presence.user) {
+            self.renames.remember(before, after);
+        }
+    }
+
+    /// Stores `presence` if the policy keeps presences.
+    fn store_presence(&self, cache: &GuildCache, presence: &Presence) {
+        if self.policy.presences {
+            cache
+                .presences
+                .write()
+                .insert(presence.user.id, Arc::new(Presence::clone(presence)));
+        }
+    }
+
+    /// Removes the deleted role `role` from the bot's own cached member:
+    /// the role hierarchy checks rest on it, and nothing says that Discord
+    /// sends a member update for it. Other members keep the ID until their
+    /// next event (every lookup skips it): going through all of them would
+    /// hold up a large guild's events.
+    fn forget_own_role(&self, cache: &GuildCache, role: RoleId) {
+        let Some(own) = self.current_user_id().and_then(|user| cache.member(user)) else {
+            return;
+        };
+        if own.roles.contains(&role) {
+            let mut member = CachedMember::clone(&own);
+            member.roles = own.roles.iter().copied().filter(|id| *id != role).collect();
+            // The same user reference moves on to the changed member.
+            cache.members.write().insert(own.user_id, Arc::new(member));
+        }
+    }
+
+    /// Whether the bot, just removed from thread `id`, no longer gets the
+    /// thread's events: a private thread, unless the bot may manage threads.
+    // discord: developers/topics/threads.mdx, "Gaining Access to Private
+    // Threads": "Private threads are only synced to you if you are a member
+    // or a moderator"; "Public & Private Threads" (moderator:
+    // `MANAGE_THREADS`).
+    fn lost_thread(&self, cache: &GuildCache, id: ChannelId) -> bool {
+        let Some(thread) = cache.thread(id) else {
+            return false;
+        };
+        if thread.kind != ChannelType::PrivateThread {
+            return false;
+        }
+        let own = self.current_user_id().and_then(|user| cache.member(user));
+        let (Some(own), Some(parent)) = (own, thread.parent_id) else {
+            return false;
+        };
+        // A timeout does not take the thread away, so it is left out.
+        let member = MemberView::new(own.user_id, &own.roles);
+        cache
+            .permissions_in(&member, parent, Wall::from_unix_millis(0), None)
+            .known()
+            .is_some_and(|granted| {
+                !granted.intersects(Permissions::MANAGE_THREADS | Permissions::ADMINISTRATOR)
+            })
     }
 
     /// Stores `member` as guild member `user_id`, or removes that member
@@ -1172,13 +1268,18 @@ impl Cache {
         current
     }
 
-    /// Guild member `user_id` left, was kicked or banned: its member,
-    /// presence and thread memberships go. Discord sends no presence or
-    /// thread member event for a user who leaves the guild, so these would
-    /// otherwise show the user online and in threads until the next
-    /// `GUILD_CREATE`.
+    /// Guild member `user_id` left or was kicked: its member, presence and
+    /// thread memberships go.
     fn member_left(&self, cache: &GuildCache, user_id: UserId) {
         self.store_member(cache, user_id, None);
+        self.traces_left(cache, user_id);
+    }
+
+    /// Removes what the cache keeps of `user_id` besides the member, for a
+    /// user who left the guild. Discord sends no presence or thread member
+    /// event for them, so these would otherwise show the user online and in
+    /// threads until the next `GUILD_CREATE`.
+    fn traces_left(&self, cache: &GuildCache, user_id: UserId) {
         self.remove_models(cache, user_id);
         cache.presences.write().remove(&user_id);
         let mut threads = cache.threads.write();
@@ -1393,16 +1494,25 @@ fn thread_members_update(
         .iter()
         .flatten()
         .any(|member| member.user_id == current_user);
-    let removed = update
-        .removed_member_ids
-        .iter()
-        .flatten()
-        .any(|user| *user == current_user);
     if added {
         threads.joined.insert(update.id);
-    } else if removed {
+    } else if removes(update, Some(current_user)) {
         threads.joined.remove(&update.id);
     }
+}
+
+/// Whether `update` removes `user` from its thread.
+fn removes(update: &ThreadMembersUpdate, user: Option<UserId>) -> bool {
+    let mut removed = update.removed_member_ids.iter().flatten();
+    user.is_some_and(|user| removed.any(|id| *id == user))
+}
+
+/// `member` as an old value: with its user of now, or with `user`, the one
+/// from before a change the cache has already. The shared user would show
+/// the event's own change by the time a handler looks.
+fn old_member(member: &CachedMember, user: Option<Arc<User>>) -> OldValue {
+    let user = user.unwrap_or_else(|| member.user());
+    OldValue::Member(Arc::new(member.frozen(user)))
 }
 
 /// The guild and ID of an auto moderation rule of a known trigger type.

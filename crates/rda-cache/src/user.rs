@@ -1,6 +1,7 @@
 //! Users, kept once for all guilds and counted by the memberships that use
 //! them.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -28,8 +29,14 @@ impl UserEntry {
     /// An entry outside the map, for looking at a member before deciding
     /// whether to cache it.
     pub(crate) fn detached(user: &User) -> Arc<Self> {
+        Self::frozen(Arc::new(user.clone()))
+    }
+
+    /// An entry outside the map that keeps showing `user`, for a member as
+    /// it was: the shared entry shows every later change.
+    pub(crate) fn frozen(user: Arc<User>) -> Arc<Self> {
         Arc::new(Self {
-            user: ArcSwap::from_pointee(user.clone()),
+            user: ArcSwap::new(user),
             refs: AtomicU32::new(0),
         })
     }
@@ -107,17 +114,17 @@ pub(crate) fn release(users: &Users, entry: &Arc<UserEntry>) {
 /// Merges the user of a presence update into the cached user, if there is
 /// one. Presence users are often partial: only a payload with a username
 /// is taken as a full profile (the rest are just an ID), so a partial one
-/// never erases cached fields. Nothing is written when nothing changed.
-pub(crate) fn merge_presence_user(users: &Users, partial: &PresenceUser) {
+/// never erases cached fields. Nothing is written when nothing changed;
+/// returns the user before and after when something did.
+pub(crate) fn merge_presence_user(
+    users: &Users,
+    partial: &PresenceUser,
+) -> Option<(Arc<User>, Arc<User>)> {
     // discord: developers/events/gateway-events.mdx, "Presence Update":
     // only `id` is guaranteed in `user`.
-    let Some(username) = &partial.username else {
-        return;
-    };
+    let username = partial.username.as_ref()?;
     let users = users.pin();
-    let Some(entry) = users.get(&partial.id) else {
-        return;
-    };
+    let entry = users.get(&partial.id)?;
     let current = entry.user.load_full();
     let mut merged = User::clone(&current);
     merged.username = username.clone();
@@ -129,8 +136,73 @@ pub(crate) fn merge_presence_user(users: &Users, partial: &PresenceUser) {
     if partial.bot.is_some() {
         merged.bot = partial.bot;
     }
-    if merged != *current {
-        entry.user.store(Arc::new(merged));
+    if merged == *current {
+        return None;
+    }
+    let merged = Arc::new(merged);
+    entry.user.store(Arc::clone(&merged));
+    Some((current, merged))
+}
+
+/// How many changes [`Renames`] remembers.
+const RENAMES: usize = 256;
+
+/// The latest changes of users that presence updates brought. Discord sends
+/// a change of a user's name or avatar as a presence update and as a member
+/// update for each guild; when the presence comes first, the member update
+/// finds the new user in the cache already, and this has the one it
+/// replaced. The oldest are dropped, so a bot that gets no member updates
+/// keeps a bounded number.
+#[derive(Debug, Default)]
+pub(crate) struct Renames(parking_lot::Mutex<VecDeque<Rename>>);
+
+/// One change: the user before and after.
+#[derive(Debug)]
+struct Rename {
+    before: Arc<User>,
+    after: Arc<User>,
+}
+
+impl Rename {
+    /// Whether the change made the user what a member update says they are,
+    /// as far as a presence tells.
+    fn made(&self, user: &User) -> bool {
+        self.after.id == user.id
+            && self.after.username == user.username
+            && self.after.discriminator == user.discriminator
+            && self.after.global_name == user.global_name
+            && self.after.avatar == user.avatar
+    }
+}
+
+impl Renames {
+    pub(crate) fn remember(&self, before: Arc<User>, after: Arc<User>) {
+        let mut renames = self.0.lock();
+        if renames.len() >= RENAMES {
+            renames.pop_front();
+        }
+        renames.push_back(Rename { before, after });
+    }
+
+    /// The user before the change that a presence told and a member update
+    /// with `user` is about to tell again.
+    pub(crate) fn before(&self, user: &User) -> Option<Arc<User>> {
+        let renames = self.0.lock();
+        let rename = renames.iter().rev().find(|rename| rename.made(user))?;
+        Some(Arc::clone(&rename.before))
+    }
+
+    /// Forgets that change and the user's earlier ones: a member update
+    /// with `user` was applied.
+    pub(crate) fn told(&self, user: &User) {
+        let mut renames = self.0.lock();
+        if let Some(last) = renames.iter().rposition(|rename| rename.made(user)) {
+            let mut index = 0;
+            renames.retain(|rename| {
+                index += 1;
+                index > last + 1 || rename.after.id != user.id
+            });
+        }
     }
 }
 

@@ -214,7 +214,8 @@ impl fmt::Display for ModerationBlock {
 /// [`UnknownReason::RolesMissing`] when the guild's `@everyone` role or
 /// one of the actor's roles is not known, so the answer could be wrong.
 /// Unknown roles of the target (usually deleted roles still listed on the
-/// member) are skipped.
+/// member) are skipped, and so are the actor's when the view has all roles
+/// of the guild ([`GuildView::has_all_roles`]).
 pub fn check_moderation(
     guild: &impl GuildView,
     actor: &MemberView<'_>,

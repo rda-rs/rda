@@ -486,3 +486,41 @@ fn a_restored_snapshot_ends_the_remembered_misses() {
     restored.restore(&bytes, 0, 1).unwrap();
     assert_eq!(restored.guild_of_channel(text), Some(guild()));
 }
+
+#[test]
+fn deleting_a_role_of_the_bot_keeps_the_hierarchy_checks_working() {
+    let extra = 40;
+    let json = guild_json()
+        .replacen(
+            r#""roles": [{"id""#,
+            &format!(
+                r#""roles": [{},{{"id""#,
+                role(extra, 1, "Extra", Permissions::empty())
+            ),
+            1,
+        )
+        .replace(
+            &format!(r#""roles": ["{BOT_ROLE}"]"#),
+            &format!(r#""roles": ["{BOT_ROLE}","{extra}"]"#),
+        );
+    let cache = Cache::new();
+    cache.apply(&event(EventKind::Ready, &ready()));
+    cache.apply(&event(EventKind::GuildCreate, &json));
+    let bot = || cache.current_member(guild()).unwrap();
+    assert_eq!(bot().roles.len(), 2);
+    cache.apply(&event(
+        EventKind::GuildRoleDelete,
+        &format!(r#"{{"guild_id":"{GUILD}","role_id":"{extra}"}}"#),
+    ));
+    assert_eq!(*bot().roles, [RoleId::new(BOT_ROLE).unwrap()]);
+
+    let plain = MemberView::new(UserId::new(7).unwrap(), &[]);
+    let blocked = cache.moderation_by_bot(guild(), &plain, ModerationAction::Ban, now());
+    assert_eq!(blocked, Ok(None));
+
+    // A moderator whose roles still name the deleted one is judged too.
+    let roles = [RoleId::new(MOD).unwrap(), RoleId::new(extra).unwrap()];
+    let actor = MemberView::new(UserId::new(8).unwrap(), &roles);
+    let blocked = cache.moderation_by(guild(), &actor, &plain, ModerationAction::Manage, now());
+    assert_eq!(blocked, Ok(None));
+}

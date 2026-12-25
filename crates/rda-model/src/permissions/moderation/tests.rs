@@ -27,6 +27,7 @@ fn id<M>(value: u64) -> crate::id::Id<M> {
 
 struct Guild {
     roles: HashMap<u64, (i64, &'static str, Permissions)>,
+    all_roles: bool,
 }
 
 impl GuildView for Guild {
@@ -46,6 +47,9 @@ impl GuildView for Guild {
         let (position, name, _) = self.roles.get(&role.get())?;
         Some(RoleView::new(role, *position, name))
     }
+    fn has_all_roles(&self) -> bool {
+        self.all_roles
+    }
 }
 
 fn guild() -> Guild {
@@ -61,6 +65,7 @@ fn guild() -> Guild {
             (MOD, (3, "Mod", moderation)),
             (ADMIN, (4, "Admin", Permissions::ADMINISTRATOR)),
         ]),
+        all_roles: false,
     }
 }
 
@@ -328,6 +333,26 @@ fn unknown_roles_of_the_actor_make_the_answer_unknown() {
         check(BOT, &[BOT_ROLE, GHOST], USER, &[], ModerationAction::Manage),
         Err(UnknownReason::RolesMissing)
     );
+}
+
+#[test]
+fn a_view_with_all_roles_skips_a_deleted_role_of_the_actor() {
+    let guild = Guild {
+        all_roles: true,
+        ..guild()
+    };
+    let (held, low) = (roles(&[BOT_ROLE, GHOST]), roles(&[MEMBER]));
+    let check = |target: &[RoleId]| {
+        check_moderation(
+            &guild,
+            &MemberView::new(id(BOT), &held),
+            &MemberView::new(id(USER), target),
+            ModerationAction::Ban,
+            Wall::from_unix_millis(0),
+        )
+    };
+    assert_eq!(check(&low), Ok(None));
+    assert_eq!(check(&roles(&[MOD])), Ok(Some(hierarchy("Mod", "Bot"))));
 }
 
 #[test]

@@ -2545,14 +2545,16 @@ fn leaving_or_banned_members_lose_their_presence_and_thread_memberships() {
     assert!(guild.presence(left).is_none(), "not online after leaving");
     assert!(guild.thread_member(thread, left).is_none());
 
-    // Without the members intent a ban is the only event; it also ends
-    // the membership.
+    // Without the members intent a ban is the only event. The member itself
+    // stays for the `GUILD_MEMBER_REMOVE` that follows with the intent.
     cache.apply(&event(
         EventKind::GuildBanAdd,
         &format!(r#"{{"guild_id":"{GUILD}","user":{}}}"#, user_json(8)),
     ));
     assert!(guild.presence(banned).is_none());
     assert!(guild.thread_member(thread, banned).is_none());
+    assert!(guild.member(banned).is_some());
+    cache.apply(&member_remove(GUILD, 8));
     assert!(guild.member(banned).is_none());
     assert_eq!(guild.ban(banned), None, "bans are off");
 }
@@ -2847,6 +2849,7 @@ fn old_values_stay_two_words() {
 }
 
 mod audience;
+mod members;
 mod models;
 mod old_values;
 

@@ -174,6 +174,17 @@ pub trait GuildView {
         let _ = role;
         None
     }
+
+    /// Whether the view knows every role the guild has, so a role it does
+    /// not have was deleted. The role hierarchy checks then skip such a
+    /// role of the bot or the acting member (Discord may leave a deleted
+    /// role on its members for a while) instead of giving no answer.
+    ///
+    /// The default is `false`: an unknown role may exist, and skipping it
+    /// could rank the member too low.
+    fn has_all_roles(&self) -> bool {
+        false
+    }
 }
 
 /// A channel as seen by the permission computation.

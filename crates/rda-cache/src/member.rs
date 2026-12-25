@@ -28,7 +28,9 @@ pub struct CachedMember {
     pub nick: Option<Str>,
     /// The member's guild avatar.
     pub avatar: Option<ImageHash>,
-    /// The member's roles, without the @everyone role.
+    /// The member's roles, without the @everyone role. A role deleted since
+    /// the member's last event can still be listed (not for the bot itself):
+    /// the guild no longer has it, and lookups and permission checks skip it.
     pub roles: Box<[RoleId]>,
     /// When the member joined; `None` for a member invited as a guest, which
     /// has no join time, or when Discord left it out of an update to a
@@ -88,9 +90,20 @@ impl CachedMember {
         self.user_id.mention()
     }
 
-    /// The member's user, as last seen in any guild.
+    /// The member's user, as last seen in any guild. A member that is the
+    /// [old value](crate::OldValue::Member) of an event keeps the user from
+    /// before the event.
     pub fn user(&self) -> Arc<User> {
         self.user.user()
+    }
+
+    /// This member with `user`, which later changes of the shared user do
+    /// not reach.
+    pub(crate) fn frozen(&self, user: Arc<User>) -> Self {
+        Self {
+            user: UserEntry::frozen(user),
+            ..self.clone()
+        }
     }
 
     /// The member as the permission computation sees it, without a voice

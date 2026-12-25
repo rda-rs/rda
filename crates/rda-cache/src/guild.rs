@@ -73,8 +73,8 @@ pub enum GuildCacheState {
     /// voice states or presences, and listing members needs the
     /// privileged `GUILD_MEMBERS` intent and a request per thousand
     /// members, so a refresh fetches none of them. What the cache has of
-    /// them is only what gateway events brought since (a member who sent
-    /// a message, a voice state that changed), or what it kept from
+    /// them is only what gateway events brought since (a member who joined
+    /// or changed, a voice state that changed), or what it kept from
     /// before the guild was refreshed; a missing entry says nothing about
     /// the guild. Member chunks requested over the gateway (opcode 8)
     /// fill members and presences in as for any guild, but do not change
@@ -656,6 +656,14 @@ impl GuildStructure {
 
     /// Channel `id` (visible or obfuscated), if the guild has it. Threads are
     /// not channels here.
+    ///
+    /// A channel is as its last channel event described it. Discord sends
+    /// none for a message or a pin, so `last_message_id` and
+    /// `last_pin_timestamp` are older than the channel's newest message
+    /// and pin: note the time of each message event yourself, or fetch the
+    /// channel, to find out whether it is quiet.
+    // discord: developers/events/gateway-events.mdx, "Channel Update"
+    // ("This is not sent when the field `last_message_id` is altered").
     pub fn channel(&self, id: ChannelId) -> Option<&CachedChannel> {
         self.channels.get(&id)
     }
@@ -721,6 +729,11 @@ impl GuildView for GuildStructure {
     fn role(&self, role: RoleId) -> Option<RoleView<'_>> {
         let role = self.roles.get(&role)?;
         Some(RoleView::new(role.id, role.position, &role.name))
+    }
+
+    /// Roles come complete with the guild's data and follow their events.
+    fn has_all_roles(&self) -> bool {
+        self.guild.is_some()
     }
 
     fn channel(&self, channel: ChannelId) -> Option<ChannelView<'_>> {
@@ -803,6 +816,10 @@ impl GuildView for PermissionView<'_> {
 
     fn role(&self, role: RoleId) -> Option<RoleView<'_>> {
         GuildView::role(self.structure, role)
+    }
+
+    fn has_all_roles(&self) -> bool {
+        self.structure.has_all_roles()
     }
 
     fn channel(&self, channel: ChannelId) -> Option<ChannelView<'_>> {
@@ -889,9 +906,14 @@ impl GuildCache {
     ///
     /// Discord gives the number with the guild. Members who join and leave
     /// change it with the privileged `GUILD_MEMBERS` intent only: without it,
-    /// the number stays as it was when the bot connected. It is also `None`
-    /// after a session was resumed from a snapshot that RDA 0.1.0 or 0.1.1
-    /// saved, which has no number, until the shard starts a new session.
+    /// the number stays as it was when the bot connected. Discord may send a
+    /// join again for someone who is a member already; it is not counted if
+    /// the cache has that member, so with a policy that keeps few members the
+    /// number can grow a little too high until the next session.
+    ///
+    /// It is also `None` after a session was resumed from a snapshot that RDA
+    /// 0.1.0 or 0.1.1 saved, which has no number, until the shard starts a
+    /// new session.
     /// [`members`](Self::members) has only the members the policy keeps.
     pub fn member_count(&self) -> Option<u64> {
         Some(self.member_count.load(Ordering::Acquire)).filter(|count| *count != u64::MAX)
@@ -963,6 +985,9 @@ impl GuildCache {
 
     /// Active thread `id`, if the cache has it. Archived threads are kept
     /// only while Discord keeps sending them.
+    ///
+    /// The thread is as its last thread event described it: new messages
+    /// change neither its `last_message_id` nor its message counts here.
     pub fn thread(&self, id: ChannelId) -> Option<Arc<Thread>> {
         self.threads.read().threads.get(&id).cloned()
     }
@@ -1195,6 +1220,13 @@ impl GuildCache {
     /// See [`invite`](Self::invite).
     pub fn invites(&self) -> Vec<Arc<InviteCreate>> {
         self.invites.read().values().cloned().collect()
+    }
+
+    /// Whether the cache knows that `user` is a member: as a full member or
+    /// as a custom model.
+    pub(crate) fn has_member(&self, user: UserId) -> bool {
+        self.members.read().contains_key(&user)
+            || self.models.read().iter().any(|map| map.contains(user))
     }
 
     pub(crate) fn in_voice(&self, user: UserId) -> bool {

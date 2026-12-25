@@ -128,6 +128,9 @@ pub struct Cache {
     mailboxes: papaya::HashMap<u64, Arc<command::Mailbox>>,
     /// Users of cached members, shared by all guilds.
     users: user::Users,
+    /// Changes of users that a presence update told before the member
+    /// update.
+    renames: user::Renames,
     /// Entitlements, shared by all shards.
     entitlements: entitlement::Entitlements,
     /// Subscriptions, shared by all shards.
@@ -173,6 +176,11 @@ impl Cache {
             policy,
             ..Self::default()
         }
+    }
+
+    /// What the cache keeps, as given to [`with_policy`](Self::with_policy).
+    pub fn policy(&self) -> &CachePolicy {
+        &self.policy
     }
 
     /// User `id`, if a cached member uses it. A user stays cached while at
