@@ -104,7 +104,8 @@ pub enum TooManyKind {
     /// A limit without bucket headers (for example renaming a channel), keyed by
     /// the route and the shape of the body. The client remembers when it
     /// resets and holds later requests of the same shape until then; other
-    /// requests on the route are not held.
+    /// requests on the route are not held. A 429 that says it is
+    /// [`Shared`](Self::Shared) but names no bucket is held the same way.
     Sublimit,
     /// Cloudflare blocked the IP: all non-interaction traffic stops.
     Cloudflare,
@@ -166,12 +167,15 @@ pub fn classify_429<'a>(header: impl Fn(&str) -> Option<&'a str> + Copy, body: &
         .unwrap_or(DEFAULT_RETRY_AFTER)
         .min(MAX_RETRY_AFTER);
     let global = json.is_some_and(|value| value.global);
+    let shared = header("x-ratelimit-scope").is_some_and(|scope| scope == "shared");
     let kind = match &headers {
         Some(headers) if headers.global || headers.scope == Scope::Global => TooManyKind::Global,
         Some(headers) if headers.scope == Scope::Shared => TooManyKind::Shared,
         Some(_) => TooManyKind::Bucket,
         None if header("x-ratelimit-global").is_some() || global => TooManyKind::Global,
-        None if json.is_none() || (header("cf-ray").is_some() && header("via").is_none()) => {
+        None if json.is_none()
+            || (!shared && header("cf-ray").is_some() && header("via").is_none()) =>
+        {
             return TooMany {
                 kind: TooManyKind::Cloudflare,
                 retry_after: retry_header
@@ -179,6 +183,10 @@ pub fn classify_429<'a>(header: impl Fn(&str) -> Option<&'a str> + Copy, body: &
                     .min(MAX_RETRY_AFTER),
             };
         }
+        // discord: discord-api-docs topics/rate-limits.mdx, "Invalid Request
+        // Limit" (a 429 with the scope `shared` is not counted), also when
+        // it names no bucket.
+        None if shared => TooManyKind::Shared,
         None => TooManyKind::Sublimit,
     };
     TooMany { kind, retry_after }
@@ -320,5 +328,73 @@ mod tests {
             classify_429(lookup(&[("via", "x")]), b"{}").retry_after,
             Duration::from_secs(5)
         );
+    }
+
+    #[test]
+    fn the_documented_429s_are_classified() {
+        // discord: discord-api-docs topics/rate-limits.mdx, "Exceeding A Rate
+        // Limit": the example responses for a user, a resource and a global
+        // limit.
+        let limits = [
+            ("x-ratelimit-limit", "10"),
+            ("x-ratelimit-reset", "1470173023.123"),
+            ("x-ratelimit-reset-after", "64.57"),
+            ("x-ratelimit-bucket", "abcd1234"),
+        ];
+        let mut user = limits.to_vec();
+        user.extend([
+            ("retry-after", "65"),
+            ("x-ratelimit-remaining", "0"),
+            ("x-ratelimit-scope", "user"),
+        ]);
+        let mut resource = limits.to_vec();
+        resource.extend([
+            ("retry-after", "1337"),
+            ("x-ratelimit-remaining", "9"),
+            ("x-ratelimit-scope", "shared"),
+        ]);
+        let global = [
+            ("retry-after", "65"),
+            ("x-ratelimit-global", "true"),
+            ("x-ratelimit-scope", "global"),
+        ];
+        let wait = |ms| Duration::from_millis(ms);
+        for (headers, body, expected) in [
+            (
+                &user[..],
+                r#"{"message": "You are being rate limited.", "retry_after": 64.57, "global": false}"#,
+                TooMany::new(TooManyKind::Bucket, wait(64_570)),
+            ),
+            (
+                &resource[..],
+                r#"{"message": "The resource is being rate limited.", "retry_after": 1336.57, "global": false}"#,
+                TooMany::new(TooManyKind::Shared, wait(1_336_570)),
+            ),
+            (
+                &global[..],
+                r#"{"message": "You are being rate limited.", "retry_after": 64.57, "global": true}"#,
+                TooMany::new(TooManyKind::Global, wait(64_570)),
+            ),
+        ] {
+            assert_eq!(classify_429(lookup(headers), body.as_bytes()), expected);
+        }
+    }
+
+    #[test]
+    fn a_shared_429_without_bucket_headers_is_not_an_invalid_request() {
+        // discord: discord-api-docs topics/rate-limits.mdx, "Invalid Request
+        // Limit": 429s with the scope `shared` are not counted.
+        let shared = classify_429(
+            lookup(&[("via", "1.1 google"), ("x-ratelimit-scope", "shared")]),
+            br#"{"retry_after": 120}"#,
+        );
+        assert_eq!(
+            shared,
+            TooMany::new(TooManyKind::Shared, Duration::from_secs(120))
+        );
+        assert!(!shared.is_invalid_request());
+        // An answer of Cloudflare itself stays one.
+        let ban = classify_429(lookup(&[("x-ratelimit-scope", "shared")]), b"<html>");
+        assert_eq!(ban.kind, TooManyKind::Cloudflare);
     }
 }

@@ -1688,8 +1688,16 @@ impl Http {
                 let too_many = classify_429(lookup, &bytes);
                 inner.metrics.too_many(too_many.kind);
                 stats.too_many_requests += 1;
+                let has_bucket = headers
+                    .as_ref()
+                    .is_some_and(|headers| headers.bucket.is_some());
                 if too_many.kind == TooManyKind::Sublimit {
                     stats.sublimits += 1;
+                }
+                // A shared limit that names no bucket closes none either.
+                let sublimited = too_many.kind == TooManyKind::Sublimit
+                    || (too_many.kind == TooManyKind::Shared && !has_bucket);
+                if sublimited {
                     // Remembered, so later requests of the same shape wait
                     // here instead of drawing more 429s.
                     let now = inner.clock.mono();
@@ -1703,14 +1711,7 @@ impl Http {
                 }
                 // Whether the limiter makes the retry wait out this 429.
                 let held = permit.is_some()
-                    && limiter_holds_retry(
-                        route.key(),
-                        route.kind(),
-                        too_many.kind,
-                        headers
-                            .as_ref()
-                            .is_some_and(|headers| headers.bucket.is_some()),
-                    );
+                    && limiter_holds_retry(route.key(), route.kind(), too_many.kind, has_bucket);
                 if let Some(permit) = permit {
                     permit.complete(headers, Some(too_many));
                 }
@@ -1748,7 +1749,6 @@ impl Http {
                 // route outside the global limit) is waited out here, within
                 // the request's `max_wait`; a sublimit is waited out by
                 // `wait_sublimit` at the top of the loop.
-                let sublimited = too_many.kind == TooManyKind::Sublimit;
                 if attempt < MAX_ATTEMPTS
                     && (held || too_many.retry_after <= max_wait)
                     && inner.try_retry()

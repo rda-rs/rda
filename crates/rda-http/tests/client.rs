@@ -906,6 +906,34 @@ async fn a_remembered_sublimit_is_waited_out_within_max_wait() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_shared_429_without_bucket_headers_is_remembered_but_not_counted() {
+    // discord: discord-api-docs topics/rate-limits.mdx, "Invalid Request
+    // Limit": 429s with the scope `shared` are not counted.
+    let shared = response(
+        429,
+        &[("via", "1.1 google"), ("x-ratelimit-scope", "shared")],
+        r#"{"message": "The resource is being rate limited.", "retry_after": 30, "global": false}"#,
+    );
+    let script = Script::new([shared, response(200, &[], "{}")]);
+    let (http, clock) = client(&script);
+    let send = |max_wait| {
+        let http = http.clone();
+        async move {
+            http.request(&route(Method::Patch, RouteKind::Standard), None, max_wait)
+                .await
+        }
+    };
+    let error = send(secs(1)).await.unwrap_err();
+    assert!(matches!(error, HttpError::RateLimited { .. }), "{error}");
+    assert_eq!(http.invalid_requests(), 0);
+    // The next request waits for the reset instead of drawing another 429.
+    let start = clock.mono();
+    send(secs(60)).await.unwrap();
+    assert_eq!(clock.mono() - start, secs(30));
+    assert_eq!(script.seen.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_sublimit_on_another_route_holds_the_whole_route() {
     let sublimit = response(
         429,

@@ -54,7 +54,10 @@ impl Bucket {
     /// [`Limiter::update`]).
     fn refresh(&mut self, now: Mono) {
         if now >= self.reset_at {
-            self.remaining = self.limit;
+            // A limit of zero (Discord sends none; a proxy might) would
+            // otherwise keep the bucket closed for good, as only a response
+            // changes the limit.
+            self.remaining = self.limit.max(1);
             self.reset_at = now + self.window;
         }
     }
@@ -671,6 +674,51 @@ mod tests {
         assert_eq!(
             limiter.check(MESSAGES, RouteKind::Standard, at(40)),
             Decision::Go
+        );
+    }
+
+    #[test]
+    fn a_limit_of_zero_does_not_close_a_route_for_good() {
+        let mut limiter = Limiter::new(50);
+        limiter.check(MESSAGES, RouteKind::Standard, at(0));
+        limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abc", 0, 0, 1000)),
+            None,
+            at(0),
+        );
+        assert_eq!(
+            limiter.check(MESSAGES, RouteKind::Standard, at(500)),
+            Decision::Until(at(1000))
+        );
+        assert_eq!(
+            limiter.check(MESSAGES, RouteKind::Standard, at(1000)),
+            Decision::Go,
+            "one request asks again after the window"
+        );
+    }
+
+    #[test]
+    fn a_shared_429_closes_the_bucket_for_its_whole_wait() {
+        // discord: discord-api-docs topics/rate-limits.mdx, "Example
+        // Exceeded Resource Rate Limit Response": requests remain and the
+        // window ends long before the resource is free again.
+        let mut limiter = Limiter::new(50);
+        limiter.check(MESSAGES, RouteKind::Standard, at(0));
+        limiter.update(
+            MESSAGES,
+            RouteKind::Standard,
+            Some(&headers("abcd1234", 10, 9, 64_570)),
+            Some(TooMany::new(
+                TooManyKind::Shared,
+                Duration::from_millis(1_336_570),
+            )),
+            at(0),
+        );
+        assert_eq!(
+            limiter.check(MESSAGES, RouteKind::Standard, at(100_000)),
+            Decision::Until(at(1_336_570))
         );
     }
 }
