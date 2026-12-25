@@ -38,6 +38,8 @@ spec:
       # save sessions with their cache snapshots, close resumably. No
       # preStop sleep: it would only delay that.
       terminationGracePeriodSeconds: {{ .Values.bot.terminationGracePeriodSeconds }}
+      # No `RDA_..` variables for Services with such a name.
+      enableServiceLinks: false
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -45,7 +47,7 @@ spec:
       {{- include "rda.podSecurity" . | nindent 6 }}
       containers:
         - name: bot
-          image: {{ include "rda.image" (dict "root" . "image" .Values.bot.image) | quote }}
+          image: {{ include "rda.botImage" (dict "name" "bot" "image" .Values.bot.image) | quote }}
           imagePullPolicy: {{ .Values.bot.image.pullPolicy }}
           {{- with .Values.bot.args }}
           args:

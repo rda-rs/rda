@@ -28,6 +28,9 @@ spec:
       # SIGTERM starts the graceful shutdown: handlers finish, sessions are
       # saved to Redis and the next pod resumes them.
       terminationGracePeriodSeconds: 45
+      # Without this, a Service named `rda-..` would add `RDA_..` variables
+      # to the pods, which look like settings of the bot.
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

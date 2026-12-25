@@ -34,6 +34,8 @@ spec:
       # SIGTERM: stop reading, finish the handlers, acknowledge, hand the
       # partitions over.
       terminationGracePeriodSeconds: {{ .Values.workers.terminationGracePeriodSeconds }}
+      # No `RDA_..` variables for Services with such a name.
+      enableServiceLinks: false
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -41,7 +43,7 @@ spec:
       {{- include "rda.podSecurity" . | nindent 6 }}
       containers:
         - name: worker
-          image: {{ include "rda.image" (dict "root" . "image" .Values.workers.image) | quote }}
+          image: {{ include "rda.botImage" (dict "name" "workers" "image" .Values.workers.image) | quote }}
           imagePullPolicy: {{ .Values.workers.image.pullPolicy }}
           {{- with .Values.workers.args }}
           args:

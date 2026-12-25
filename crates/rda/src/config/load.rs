@@ -779,7 +779,8 @@ fn invalid(origin: Origin, key: Key, message: String) -> ConfigError {
 }
 
 /// Refuses an `RDA_*` variable that RDA does not know: a typo would
-/// otherwise be ignored without a word.
+/// otherwise be ignored without a word. The variables Kubernetes adds for
+/// a Service named `rda-..` are let through.
 fn check_variables(env: &[(String, String)]) -> Result<(), ConfigError> {
     let known: Vec<&str> = Key::ALL
         .iter()
@@ -792,6 +793,7 @@ fn check_variables(env: &[(String, String)]) -> Result<(), ConfigError> {
         if !name.starts_with("RDA_")
             || known.contains(&name.as_str())
             || TOOL_VARIABLES.contains(&name.as_str())
+            || rda_base::is_service_link(name, env.iter().map(|(name, _)| name.as_str()))
         {
             continue;
         }

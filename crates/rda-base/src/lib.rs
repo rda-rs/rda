@@ -32,6 +32,10 @@
 pub mod error;
 pub mod metrics;
 pub mod rt;
+mod service_links;
 pub mod skew;
 pub mod time;
 pub mod trace;
+
+#[doc(hidden)]
+pub use service_links::is_service_link;

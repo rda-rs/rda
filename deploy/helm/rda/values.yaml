@@ -1,5 +1,5 @@
 # Default values of the rda chart. Every setting is documented here; see
-# docs/guide/deploying.md ("Kubernetes with Helm") for the whole picture.
+# docs/guide/containers.md ("Kubernetes with Helm") for the whole picture.
 #
 # Two layouts:
 #   - A sharded bot: `bot.enabled` (default). Each pod of a StatefulSet
@@ -122,7 +122,7 @@ bot:
   image:
     # -- The bot's image (built, for example, from deploy/docker/bot.Dockerfile).
     repository: ghcr.io/example/my-bot
-    # -- Image tag; defaults to the chart's appVersion.
+    # -- The image's tag. Required: the chart cannot know it.
     tag: ""
     pullPolicy: IfNotPresent
   # -- Pods. Defaults to total / perPod rounded up when 0.
@@ -192,6 +192,7 @@ restProxy:
   image:
     # -- The rda-proxy image (crates/rda-proxy/Dockerfile).
     repository: ghcr.io/example/rda-proxy
+    # -- Image tag; defaults to the chart's appVersion.
     tag: ""
     pullPolicy: IfNotPresent
   # -- Pods. Without `cluster.enabled` each has its own rate limiter, so
@@ -240,6 +241,7 @@ gatewayProxy:
   enabled: false
   image:
     repository: ghcr.io/example/rda-proxy
+    # -- Image tag; defaults to the chart's appVersion.
     tag: ""
     pullPolicy: IfNotPresent
   # -- Proxies. Defaults to total / perPod rounded up when 0.
@@ -348,6 +350,7 @@ workers:
   enabled: false
   image:
     repository: ghcr.io/example/my-bot
+    # -- The image's tag. Required with `workers.enabled`.
     tag: ""
     pullPolicy: IfNotPresent
   # -- Pods, when autoscaling is off.

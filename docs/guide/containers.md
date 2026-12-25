@@ -7,19 +7,30 @@ several processes.
 
 `deploy/docker/bot.Dockerfile` builds a bot into a small image: a release
 build on a distroless base, running as a non-root user. Copy it into the
-bot's repository as `Dockerfile` and build it with the binary's name:
+bot's repository as `Dockerfile`, with `deploy/docker/bot.dockerignore`
+beside it as `.dockerignore`, which keeps the token in `.env` and the
+`target` folder out of the build. Build it with the binary's name:
 
 ```sh
 docker build --build-arg BOT=my-bot -t my-bot .
 docker run --ulimit core=0 -v /srv/secrets:/run/secrets:ro \
+  -v my-bot-data:/home/nonroot/data \
   -e RDA_TOKEN_FILE=/run/secrets/bot-token my-bot
 ```
+
+The bot runs in `/home/nonroot`. A store on disk, such as
+`Store::local("data/bot.redb")`, is a file in the container, and **a new
+container starts without it**: settings, jobs and saved sessions are gone
+after an update. The volume `my-bot-data` keeps the `data` folder. A bot
+that has no store, or one in Redis or Postgres, does not need it.
 
 Give the token as a file (`RDA_TOKEN_FILE`), not as an environment
 value, and keep core dumps off (`--ulimit core=0`) so a crash cannot
 write the token to disk. The container stops with SIGTERM, which the
-client handles with a [graceful shutdown](updating.md#graceful-shutdown). The REST
-proxy has its own image (`crates/rda-proxy/Dockerfile`).
+client handles with a [graceful shutdown](updating.md#graceful-shutdown); an
+[HTTP bot](http-interactions.md) does when it is given
+`rda::shutdown_signal()`. The REST proxy has its own image
+(`crates/rda-proxy/Dockerfile`).
 
 ## Kubernetes with Helm
 
@@ -36,7 +47,9 @@ kubectl create secret generic rda-secrets \
 helm install my-bot deploy/helm/rda -f my-values.yaml
 ```
 
-Every setting is described in `values.yaml`. What the chart does:
+Every setting is described in `values.yaml`. Set the tag of your bot's
+image (`bot.image.tag`, and `workers.image.tag` with workers); the chart
+does not install without it. What the chart does:
 
 - **Sharded bot.** A StatefulSet whose pod *k* runs shards
   `k × perPod` up to `perPod` more of `shards.total`; it starts as many
@@ -99,6 +112,10 @@ Every setting is described in `values.yaml`. What the chart does:
   `networkPolicy.enabled` keeps the health, metrics and snapshot ports
   inside the release, and `serviceMonitor.enabled` adds Prometheus
   Operator ServiceMonitors.
+- **No service variables.** The pods set `enableServiceLinks: false`:
+  Kubernetes would otherwise give every pod variables named after the
+  Services around it, such as `RDA_REST_SERVICE_HOST`. Do the same in
+  manifests of your own.
 - **OpenTelemetry.** Each component's `env` has commented examples of
   `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and
   `OTEL_TRACES_SAMPLER` (a 10% ratio on the gateway proxy, parent-based

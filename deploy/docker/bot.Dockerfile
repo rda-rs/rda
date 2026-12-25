@@ -1,7 +1,9 @@
 # An image for an RDA bot: the bot built in release mode on a distroless
 # base, run as a non-root user. Copy this file into your bot's repository
 # (as `Dockerfile`), set BOT to the name of the bot's binary and build it
-# from the repository root:
+# from the repository root. Copy bot.dockerignore beside it (as
+# `.dockerignore`), which keeps your .env and the build output out of the
+# image's build:
 #
 #   docker build --build-arg BOT=my-bot -t my-bot .
 #
@@ -11,8 +13,14 @@
 #
 #   docker run --ulimit core=0 \
 #     -v /path/to/secrets:/run/secrets:ro \
+#     -v my-bot-data:/home/nonroot/data \
 #     -e RDA_TOKEN_FILE=/run/secrets/bot-token \
 #     my-bot
+#
+# The bot runs in /home/nonroot. The volume keeps what it saves in `data`
+# there (a store on disk, as in `Store::local("data/bot.redb")`); without
+# one, a new container starts without those files. A bot that saves nothing
+# on disk does not need it.
 #
 # A bot that calls `ClientBuilder::health_server(address)` answers
 # /healthz and /readyz on that address (use 0.0.0.0 inside a container);
@@ -41,10 +49,14 @@ WORKDIR /src
 COPY . .
 RUN test -n "$BOT" || (echo "set --build-arg BOT=<binary name>" && false)
 RUN cargo build --release --locked --bin "$BOT" \
-    && cp "target/release/$BOT" /bot
+    && cp "target/release/$BOT" /bot \
+    && mkdir /data
 
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /bot /usr/local/bin/bot
+# A new volume mounted here belongs to the user the bot runs as.
+COPY --from=build --chown=nonroot:nonroot /data /home/nonroot/data
+WORKDIR /home/nonroot
 USER nonroot:nonroot
 # Stop gracefully: the client handles SIGTERM, saves sessions when
 # `persist_sessions` is on and lets running handlers finish.

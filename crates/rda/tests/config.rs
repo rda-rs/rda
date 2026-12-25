@@ -97,6 +97,33 @@ fn a_missing_default_file_is_fine_and_a_named_one_is_not() {
 }
 
 #[test]
+fn the_variables_kubernetes_adds_for_a_service_are_accepted() {
+    // What a pod gets for a Service named `rda-rest` with a port 8080.
+    let service = [
+        ("RDA_REST_SERVICE_HOST", "10.0.0.7"),
+        ("RDA_REST_SERVICE_PORT", "8080"),
+        ("RDA_REST_SERVICE_PORT_HTTP", "8080"),
+        ("RDA_REST_PORT", "tcp://10.0.0.7:8080"),
+        ("RDA_REST_PORT_8080_TCP", "tcp://10.0.0.7:8080"),
+        ("RDA_REST_PORT_8080_TCP_PROTO", "tcp"),
+        ("RDA_REST_PORT_8080_TCP_PORT", "8080"),
+        ("RDA_REST_PORT_8080_TCP_ADDR", "10.0.0.7"),
+    ];
+    without_file(&service, &[]).load().unwrap();
+    // Without the Service, such a name is a mistake like any other.
+    let error = refused(&without_file(&[("RDA_REST_PORT", "8080")], &[]));
+    assert_eq!(error.variable(), Some("RDA_REST_PORT"));
+    let error = refused(&without_file(
+        &[
+            ("RDA_REST_SERVICE_HOST", "10.0.0.7"),
+            ("RDA_REST_POTR", "1"),
+        ],
+        &[],
+    ));
+    assert_eq!(error.variable(), Some("RDA_REST_POTR"));
+}
+
+#[test]
 fn an_unknown_rda_variable_is_refused_with_a_suggestion() {
     let loader = without_file(&[("RDA_DEV_GIULD", "1"), ("PATH", "/bin")], &[]);
     let error = refused(&loader);

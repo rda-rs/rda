@@ -41,6 +41,8 @@ spec:
       # SIGTERM: close the shards resumably (up to 10 s), publish the last
       # events (shutdownGrace), save the sessions with cache snapshots.
       terminationGracePeriodSeconds: {{ .Values.gatewayProxy.terminationGracePeriodSeconds }}
+      # No `RDA_..` variables for Services with such a name.
+      enableServiceLinks: false
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}

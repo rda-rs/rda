@@ -42,7 +42,16 @@ app.kubernetes.io/component: {{ .component }}
 {{- div (add $total (sub $per 1)) $per }}
 {{- end }}
 
-{{/* An image reference; pass a dict with "root" and "image". */}}
+{{/*
+The image of the bot or the workers, which is your own, so there is no tag
+to assume; pass a dict with "name" (its section in the values) and "image".
+*/}}
+{{- define "rda.botImage" -}}
+{{- $tag := required (printf "%s.image.tag must name the tag of your bot's image" .name) .image.tag }}
+{{- printf "%s:%s" .image.repository (toString $tag) }}
+{{- end }}
+
+{{/* The image of a proxy; pass a dict with "root" and "image". */}}
 {{- define "rda.image" -}}
 {{- printf "%s:%s" .image.repository (default .root.Chart.AppVersion .image.tag) }}
 {{- end }}

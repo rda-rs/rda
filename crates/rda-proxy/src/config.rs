@@ -488,7 +488,8 @@ pub(crate) fn given(
 }
 
 /// Refuses an `RDA_PROXY_*` variable that no subcommand knows: most likely
-/// a typo that would otherwise be ignored silently.
+/// a typo that would otherwise be ignored silently. The variables
+/// Kubernetes adds for a Service named `rda-proxy..` are let through.
 pub(crate) fn check_environment(sources: &Sources<'_>) -> Result<(), ConfigError> {
     let known = |name: &String| {
         OPTIONS
@@ -496,11 +497,11 @@ pub(crate) fn check_environment(sources: &Sources<'_>) -> Result<(), ConfigError
             .chain(crate::gateway::config::OPTIONS)
             .any(|(_, var, _)| var == name)
     };
-    match sources
-        .env_names
-        .iter()
-        .find(|name| name.starts_with("RDA_PROXY_") && !known(name))
-    {
+    match sources.env_names.iter().find(|name| {
+        name.starts_with("RDA_PROXY_")
+            && !known(name)
+            && !rda_base::is_service_link(name, sources.env_names.iter().map(String::as_str))
+    }) {
         Some(unknown) => Err(ConfigError::Invalid(format!(
             "unknown environment variable `{unknown}`; check its spelling"
         ))),
@@ -637,6 +638,22 @@ mod tests {
         assert_eq!(config.max_body, 100 * 1024 * 1024);
         assert_eq!(config.upstream, "https://discord.com/api/v10");
         assert!(config.secret.is_none());
+    }
+
+    #[test]
+    fn the_variables_kubernetes_adds_for_a_service_are_accepted() {
+        // What a pod gets for a Service named `rda-proxy`.
+        let service = [
+            ("RDA_TOKEN", "abc.def"),
+            ("RDA_PROXY_SERVICE_HOST", "10.0.0.7"),
+            ("RDA_PROXY_SERVICE_PORT", "80"),
+            ("RDA_PROXY_PORT", "tcp://10.0.0.7:80"),
+            ("RDA_PROXY_PORT_80_TCP", "tcp://10.0.0.7:80"),
+            ("RDA_PROXY_PORT_80_TCP_ADDR", "10.0.0.7"),
+        ];
+        load(&[], &service).unwrap();
+        let error = load(&[], &[("RDA_PROXY_PORT", "8080")]).unwrap_err();
+        assert!(error.to_string().contains("RDA_PROXY_PORT"), "{error}");
     }
 
     #[test]

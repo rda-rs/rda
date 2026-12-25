@@ -264,3 +264,55 @@ fn the_parsers_see_what_they_should() {
     let found = actions(Path::new("x"), "a {{- if .x }} b {{ end -}}");
     assert_eq!(found, ["if .x", "end"]);
 }
+
+#[test]
+fn pods_get_no_variables_for_the_services_around_them() {
+    // Kubernetes names them after the Service, so one called `rda-..`
+    // would add `RDA_..` variables to every pod.
+    let production = workspace().join("crates/rda-cli/templates/production/statefulset.yaml.tmpl");
+    let mut pods = 0;
+    for (path, text) in templates()
+        .into_iter()
+        .chain([(production.clone(), read(&production))])
+    {
+        let containers = text.matches("\n      containers:\n").count();
+        pods += containers;
+        assert_eq!(
+            text.matches("\n      enableServiceLinks: false\n").count(),
+            containers,
+            "{}",
+            path.display()
+        );
+    }
+    assert_eq!(pods, 5);
+}
+
+#[test]
+fn a_bot_image_needs_its_own_tag() {
+    for file in ["bot-statefulset.yaml", "workers-deployment.yaml"] {
+        let text = read(&chart().join("templates").join(file));
+        assert!(text.contains(r#"include "rda.botImage""#), "{file}");
+    }
+    let helpers = read(&chart().join("templates/_helpers.tpl"));
+    assert!(helpers.contains("required"), "the tag is required");
+}
+
+#[test]
+fn guide_pages_named_in_the_chart_exist() {
+    for file in ["values.yaml", "Chart.yaml", "templates/NOTES.txt"] {
+        let text = read(&chart().join(file));
+        for part in text.split("docs/guide/").skip(1) {
+            let page: String = part
+                .chars()
+                .take_while(|character| {
+                    character.is_ascii_alphanumeric() || "-.".contains(*character)
+                })
+                .collect();
+            let page = page.trim_end_matches('.');
+            assert!(
+                workspace().join("docs/guide").join(page).is_file(),
+                "{file}: docs/guide/{page}"
+            );
+        }
+    }
+}

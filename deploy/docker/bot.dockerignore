@@ -1,0 +1,8 @@
+# Copy beside the bot's Dockerfile as `.dockerignore`: the token, the build
+# output and the bot's own data stay out of the build.
+/target
+.git
+.env
+.env.*
+/data
+/secrets

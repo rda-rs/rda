@@ -43,6 +43,8 @@ After=network-online.target
 [Service]
 ExecStart=/usr/local/bin/suggestion-box
 DynamicUser=yes
+StateDirectory=suggestion-box
+WorkingDirectory=/var/lib/suggestion-box
 LoadCredential=token:/etc/suggestion-box/token
 Environment=RDA_TOKEN_FILE=%d/token
 Restart=on-failure
@@ -56,6 +58,11 @@ WantedBy=multi-user.target
 ```sh
 sudo systemctl enable --now suggestion-box
 ```
+
+`StateDirectory` creates `/var/lib/suggestion-box`, the one folder the bot
+may write to, and the bot runs in it. A bot with a [store on
+disk](settings.md), such as `Store::local("data/bot.redb")`, keeps its file
+there, also through updates.
 
 It now starts with the server and comes back after a crash. Exit code 78
 means that the setup is wrong, for example a rejected token; restarting

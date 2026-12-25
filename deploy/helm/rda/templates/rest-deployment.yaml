@@ -39,6 +39,8 @@ spec:
       {{- end }}
     spec:
       terminationGracePeriodSeconds: {{ .Values.restProxy.terminationGracePeriodSeconds }}
+      # No `RDA_..` variables for Services with such a name.
+      enableServiceLinks: false
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
