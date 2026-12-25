@@ -34,6 +34,7 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Wall, secs};
 
+use crate::blob::{BlobInfo, BlobReader, BlobStore, MAX_NAME_LEN, MAX_READ_LEN, MAX_SEGMENT_LEN};
 use crate::kv::{Expect, Kv};
 use crate::lease::LeaseStore;
 use crate::queue::{
@@ -46,7 +47,7 @@ use crate::{StoreError, StoreErrorKind};
 /// [`inspection`], [`extreme_times`], [`trace_contexts`] and [`signals`]
 /// against one store. It
 /// needs a backend with a dead set; one without runs the other suites one
-/// by one.
+/// by one. Blob storage is a backend of its own: test it with [`blobs`].
 ///
 /// # Panics
 ///
@@ -1275,4 +1276,384 @@ async fn due_now<S: QueueStore + ?Sized>(store: &S, queue: &str) -> Wall {
     let now = ok(store.next_due(&probe).await, "next_due").expect("the probe job is queued");
     assert!(ok(store.remove(&probe, id).await, "remove"));
     now
+}
+
+/// Tests the [`BlobStore`] contract: atomic publishing, replacing, reading a
+/// blob that is replaced or deleted meanwhile, several writers, names,
+/// listing in pages, and deletion.
+///
+/// `advance` moves the store's time ([`BlobStore::now`]) forward, as for the
+/// other suites. The blobs are named `conformance/..`; the suite deletes most
+/// of them, so give it a fresh store.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn blobs<S, A, F>(store: &S, advance: A)
+where
+    S: BlobStore + ?Sized,
+    A: Fn(Duration) -> F,
+    F: Future<Output = ()>,
+{
+    blob_contents(store, &advance).await;
+    blob_writers(store).await;
+    blob_names(store).await;
+    blob_lists(store).await;
+}
+
+/// Writes `pieces` as the blob `name`.
+async fn write_blob<S: BlobStore + ?Sized>(store: &S, name: &str, pieces: &[&[u8]]) -> BlobInfo {
+    let mut writer = ok(store.create(name).await, "create");
+    for piece in pieces {
+        ok(writer.write(piece.to_vec()).await, "write");
+    }
+    ok(writer.finish().await, "finish")
+}
+
+/// Reads what is left of a blob.
+async fn read_rest(reader: &mut Box<dyn BlobReader>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    while let Some(piece) = ok(reader.read().await, "read") {
+        assert!(!piece.is_empty(), "a piece must not be empty");
+        assert!(
+            piece.len() <= MAX_READ_LEN,
+            "a piece must not be longer than MAX_READ_LEN, got {}",
+            piece.len()
+        );
+        bytes.extend_from_slice(&piece);
+    }
+    assert_eq!(
+        ok(reader.read().await, "read at the end"),
+        None,
+        "the end must stay the end"
+    );
+    bytes
+}
+
+/// The contents of the blob `name`, `None` when it is absent. Checks that
+/// `info` and the reader agree on it.
+async fn read_blob<S: BlobStore + ?Sized>(store: &S, name: &str) -> Option<Vec<u8>> {
+    let info = ok(store.info(name).await, "info");
+    let Some(mut reader) = ok(store.open(name).await, "open") else {
+        assert_eq!(info, None, "info finds {name:?} but open does not");
+        return None;
+    };
+    assert_eq!(
+        info.as_ref(),
+        Some(reader.info()),
+        "info and the reader must agree"
+    );
+    let bytes = read_rest(&mut reader).await;
+    assert_eq!(&*reader.info().name, name);
+    assert_eq!(reader.info().size, bytes.len() as u64, "size of {name:?}");
+    Some(bytes)
+}
+
+async fn blob_contents<S, A, F>(store: &S, advance: A)
+where
+    S: BlobStore + ?Sized,
+    A: Fn(Duration) -> F,
+    F: Future<Output = ()>,
+{
+    let name = "conformance/contents.bin";
+    assert_eq!(read_blob(store, name).await, None, "a new name is absent");
+    assert!(
+        !ok(store.delete(name).await, "delete"),
+        "deleting an absent blob must return false"
+    );
+
+    let before = ok(store.now().await, "now");
+    let written = write_blob(store, name, &[b"Hello", b"", b", ", b"world"]).await;
+    assert_eq!((&*written.name, written.size), (name, 12));
+    assert_eq!(
+        read_blob(store, name).await.as_deref(),
+        Some(&b"Hello, world"[..])
+    );
+    advance(secs(60)).await;
+    let info = ok(store.info(name).await, "info").expect("the blob is there");
+    let rounding = secs(2);
+    assert!(
+        info.written_at >= before.saturating_sub(rounding)
+            && info.written_at <= before.saturating_add(secs(30)),
+        "written_at must be the store time of the write ({before:?}), got {:?}",
+        info.written_at
+    );
+
+    // Replacing changes the contents and the time.
+    let mut old = ok(store.open(name).await, "open").expect("the blob is there");
+    write_blob(store, name, &[b"new"]).await;
+    let info = ok(store.info(name).await, "info").expect("the blob is there");
+    assert!(
+        info.written_at >= before.saturating_add(secs(60)).saturating_sub(rounding),
+        "replacing a blob must set its time again"
+    );
+    assert_eq!(read_blob(store, name).await.as_deref(), Some(&b"new"[..]));
+    assert_eq!(
+        read_rest(&mut old).await,
+        b"Hello, world",
+        "a reader must keep reading the blob it was opened on after it is replaced"
+    );
+    let mut old = ok(store.open(name).await, "open").expect("the blob is there");
+    assert!(ok(store.delete(name).await, "delete"));
+    assert_eq!(read_blob(store, name).await, None, "a deleted blob is gone");
+    assert_eq!(
+        read_rest(&mut old).await,
+        b"new",
+        "a reader must keep reading the blob it was opened on after it is deleted"
+    );
+    assert!(!ok(store.delete(name).await, "delete again"));
+
+    // Nothing in it, with and without an empty write.
+    write_blob(store, name, &[]).await;
+    assert_eq!(read_blob(store, name).await.as_deref(), Some(&b""[..]));
+    write_blob(store, name, &[b""]).await;
+    assert_eq!(read_blob(store, name).await.as_deref(), Some(&b""[..]));
+
+    // Longer than any piece, in writes of very different lengths. The
+    // pattern does not repeat at a power of two, so swapped pieces show.
+    let large: Vec<u8> = (0..3 * MAX_READ_LEN + 77)
+        .map(|index| u8::try_from(index % 251).unwrap_or(0))
+        .collect();
+    let (first, rest) = large.split_at(10);
+    let (second, rest) = rest.split_at(MAX_READ_LEN + 1);
+    let mut pieces = vec![first, second];
+    pieces.extend(rest.chunks(100_003));
+    write_blob(store, name, &pieces).await;
+    assert!(
+        read_blob(store, name)
+            .await
+            .is_some_and(|read| read == large),
+        "a large blob must come back unchanged"
+    );
+    assert!(ok(store.delete(name).await, "delete"));
+}
+
+async fn blob_writers<S: BlobStore + ?Sized>(store: &S) {
+    let name = "conformance/writers.bin";
+
+    // Unfinished blobs are invisible, and leave nothing when dropped.
+    let mut writer = ok(store.create(name).await, "create");
+    ok(writer.write(vec![1; 2 * MAX_READ_LEN]).await, "write");
+    assert_eq!(
+        read_blob(store, name).await,
+        None,
+        "a blob must not be visible before finish"
+    );
+    assert!(
+        ok(store.list("conformance/", None, 10).await, "list").is_empty(),
+        "an unfinished blob must not be listed"
+    );
+    drop(writer);
+    assert_eq!(read_blob(store, name).await, None);
+
+    write_blob(store, name, &[b"kept"]).await;
+    let mut writer = ok(store.create(name).await, "create");
+    ok(writer.write(b"dropped".to_vec()).await, "write");
+    assert_eq!(read_blob(store, name).await.as_deref(), Some(&b"kept"[..]));
+    drop(writer);
+    assert_eq!(
+        read_blob(store, name).await.as_deref(),
+        Some(&b"kept"[..]),
+        "a dropped writer must leave the earlier blob"
+    );
+
+    // Two writers of one name: the last to finish wins, unmixed.
+    let mut one = ok(store.create(name).await, "create");
+    let mut two = ok(store.create(name).await, "create");
+    ok(one.write(b"one".to_vec()).await, "write");
+    ok(two.write(b"two".to_vec()).await, "write");
+    ok(one.write(b" one".to_vec()).await, "write");
+    ok(two.finish().await, "finish");
+    assert_eq!(read_blob(store, name).await.as_deref(), Some(&b"two"[..]));
+    ok(one.finish().await, "finish");
+    assert_eq!(
+        read_blob(store, name).await.as_deref(),
+        Some(&b"one one"[..]),
+        "the writer that finishes last must win"
+    );
+
+    // Many at the same time, while others delete.
+    let writes = (0..16_u8)
+        .map(|number| {
+            Box::pin(async move {
+                let bytes = vec![number; 1000];
+                write_blob(store, name, &[&bytes, &bytes]).await;
+                if number % 4 == 0 {
+                    ok(store.delete(name).await, "delete");
+                }
+            }) as BoxFuture<'_, ()>
+        })
+        .collect();
+    join_all(writes).await;
+    if let Some(bytes) = read_blob(store, name).await {
+        assert_eq!(bytes.len(), 2000);
+        assert!(
+            bytes.iter().all(|byte| *byte == bytes[0]),
+            "the blobs of two writers must not be mixed"
+        );
+    }
+    ok(store.delete(name).await, "delete");
+}
+
+async fn blob_names<S: BlobStore + ?Sized>(store: &S) {
+    // Each is a blob of its own, on every operating system.
+    let segment = "s".repeat(MAX_SEGMENT_LEN);
+    let mut long = [segment.as_str(); 6].join("/");
+    long.truncate(MAX_NAME_LEN - "conformance/names/".len());
+    let long = long.trim_end_matches('/').to_owned();
+    let names = [
+        "a",
+        "A",
+        "a/b",
+        "a/b/c",
+        "a.b",
+        "a.b/c",
+        "a.",
+        "a ",
+        " a",
+        "a%2fb",
+        "a:b",
+        "C:/x",
+        ".hidden",
+        "...",
+        "con",
+        "nul.txt",
+        "com1",
+        "*?\"<>|",
+        "\u{e9}",
+        "e\u{301}",
+        "\u{1f600}",
+        "-rf",
+        "~",
+        "$HOME",
+        "%",
+        &long,
+    ];
+    for name in names {
+        let name = format!("conformance/names/{name}");
+        write_blob(store, &name, &[name.as_bytes()]).await;
+    }
+    let mut expected: Vec<String> = names
+        .iter()
+        .map(|name| format!("conformance/names/{name}"))
+        .collect();
+    expected.sort_unstable();
+    for name in &expected {
+        assert_eq!(
+            read_blob(store, name).await.as_deref(),
+            Some(name.as_bytes()),
+            "{name:?} must be a blob of its own"
+        );
+    }
+    let listed = ok(store.list("conformance/names/", None, 1000).await, "list");
+    let listed: Vec<&str> = listed.iter().map(|blob| &*blob.name).collect();
+    assert_eq!(listed, expected, "names must be listed as written, sorted");
+    for name in &expected {
+        assert!(ok(store.delete(name).await, "delete"), "{name:?}");
+    }
+
+    let too_long = "s/".repeat(MAX_NAME_LEN / 2) + "s";
+    let long_segment = "s".repeat(MAX_SEGMENT_LEN + 1);
+    for name in [
+        "",
+        "/",
+        "/a",
+        "a/",
+        "a//b",
+        ".",
+        "..",
+        "../a",
+        "a/../b",
+        "a/..",
+        "a/./b",
+        "a\\b",
+        "..\\a",
+        "a\0",
+        "a\nb",
+        &too_long,
+        &long_segment,
+    ] {
+        let kinds = [
+            ("create", store.create(name).await.map(drop)),
+            ("open", store.open(name).await.map(drop)),
+            ("info", store.info(name).await.map(drop)),
+            ("delete", store.delete(name).await.map(drop)),
+        ];
+        for (what, result) in kinds {
+            match result {
+                Err(error) if error.kind() == StoreErrorKind::Invalid => {}
+                other => panic!("{what} must refuse the name {name:?} as invalid, got {other:?}"),
+            }
+        }
+    }
+}
+
+async fn blob_lists<S: BlobStore + ?Sized>(store: &S) {
+    let names = [
+        "conformance/list/1/a.txt",
+        "conformance/list/1/b",
+        "conformance/list/10/a.txt",
+        "conformance/list/2",
+        // `-` sorts before `/`, and `/` before `0`.
+        "conformance/list/2-x/a.txt",
+        "conformance/list/2/a.txt",
+        "conformance/list/20",
+    ];
+    for name in names.iter().rev() {
+        write_blob(store, name, &[name.as_bytes()]).await;
+    }
+    let mut sorted = names;
+    sorted.sort_unstable();
+    assert_eq!(sorted, names, "the suite's own order");
+
+    let list = async |prefix: &str, after: Option<&str>, limit: usize| -> Vec<String> {
+        ok(store.list(prefix, after, limit).await, "list")
+            .into_iter()
+            .map(|blob| {
+                assert_eq!(blob.size, blob.name.len() as u64, "size in a list");
+                blob.name.into()
+            })
+            .collect()
+    };
+    let all = "conformance/list/";
+    assert_eq!(
+        list(all, None, 100).await,
+        names,
+        "a list is sorted by name"
+    );
+    assert_eq!(list("conformance/list/1", None, 100).await, names[..3]);
+    assert_eq!(list("conformance/list/1/", None, 100).await, names[..2]);
+    assert_eq!(list("conformance/list/2", None, 100).await, names[3..]);
+    assert_eq!(
+        list("conformance/list/1/a.txt", None, 100).await,
+        names[..1]
+    );
+    assert!(list("conformance/list/3", None, 100).await.is_empty());
+    assert!(list("../", None, 100).await.is_empty());
+    assert!(list(all, None, 0).await.is_empty());
+    for limit in 1..=names.len() + 1 {
+        let mut found: Vec<String> = Vec::new();
+        loop {
+            let page = list(all, found.last().map(String::as_str), limit).await;
+            assert!(page.len() <= limit, "a page must keep to its limit");
+            let last = page.len() < limit;
+            found.extend(page);
+            if last {
+                break;
+            }
+        }
+        assert_eq!(found, names, "pages of {limit} must add up to the list");
+    }
+    // `after` need not name a blob, nor have the prefix.
+    assert_eq!(
+        list(all, Some("conformance/list/1/zzz"), 100).await,
+        names[2..]
+    );
+    assert_eq!(list(all, Some("a"), 100).await, names);
+    assert!(list(all, Some("d"), 100).await.is_empty());
+
+    for name in names {
+        assert!(ok(store.delete(name).await, "delete"));
+    }
+    assert!(list(all, None, 100).await.is_empty(), "all were deleted");
 }

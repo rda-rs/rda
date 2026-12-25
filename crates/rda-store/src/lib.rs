@@ -1,8 +1,8 @@
-//! Storage capability traits (key-value, lease, queue), the domain stores built on them, an in-memory backend and a conformance test suite for backend authors.
+//! Storage capability traits (key-value, lease, queue, blobs), the domain stores built on them, an in-memory backend and a conformance test suite for backend authors.
 //!
 //! # Capabilities
 //!
-//! A storage backend implements up to three capability traits, and RDA builds
+//! A storage backend implements one or more capability traits, and RDA builds
 //! its persistent features on them:
 //!
 //! | Trait | Operations | Used for |
@@ -10,6 +10,7 @@
 //! | [`Kv`] | get, compare-and-set, delete, expiry | View and Flow state, guild configuration, deduplication |
 //! | [`LeaseStore`] | acquire, renew, release, fence token | shard sessions, singletons, partitions |
 //! | [`QueueStore`] | enqueue, claim, heartbeat, checkpoint, complete, release, wake-up signals | durable jobs, cluster cron, the outbox |
+//! | [`BlobStore`] | streaming write and read, atomic publish, list by prefix, delete | large data: transcripts, recordings, backups |
 //!
 //! # Backends
 //!
@@ -20,6 +21,10 @@
 //! - [`tables::TableStore`]: the semantics of `Memory` on any synchronous,
 //!   transactional ordered key-value storage you plug in (such as the
 //!   SQLite storage of a Cloudflare Durable Object).
+//!
+//! Large data has backends of its own, since a key-value store is the wrong
+//! place for it: [`MemoryBlobs`], and `DirectoryBlobs` (not on wasm32) for a
+//! directory on disk. See [`blob`].
 //!
 //! Every backend, including third-party ones, must pass the shared
 //! [`conformance`] suite.
@@ -37,6 +42,9 @@
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+pub mod blob;
+#[cfg(not(target_arch = "wasm32"))]
+mod blocking;
 pub mod conformance;
 mod engine;
 mod error;
@@ -52,6 +60,9 @@ pub mod session;
 mod signal;
 pub mod tables;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use blob::DirectoryBlobs;
+pub use blob::{BlobStore, Blobs, MemoryBlobs};
 pub use error::{StoreError, StoreErrorKind};
 pub use kv::{Expect, Kv, KvEntry};
 pub use lease::{Lease, LeaseStore};

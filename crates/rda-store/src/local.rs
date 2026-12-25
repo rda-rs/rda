@@ -1,12 +1,9 @@
 //! [`LocalStore`]: the persistent single-process backend, one file on disk.
 
 use std::fmt;
-use std::future::Future;
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::task::{Context, Poll, Waker};
+use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, Runtime};
@@ -14,6 +11,7 @@ use rda_base::time::{Clock, Wall};
 use redb::{Database, ReadableTable, TableDefinition, WriteTransaction};
 
 use crate::StoreError;
+use crate::blocking;
 use crate::engine::{self, Entries, Table, Txn};
 use crate::kv::{Expect, Kv, KvEntry};
 use crate::lease::{Lease, LeaseStore};
@@ -171,43 +169,35 @@ impl LocalStore {
         F: FnOnce(&mut dyn Txn, Wall) -> Result<T, StoreError> + Send + 'static,
     {
         let inner = Arc::clone(&self.0);
-        let (sender, receiver) = oneshot();
-        let work = move || {
-            let result = (|| {
-                let txn = inner
-                    .db
-                    .begin_write()
-                    .map_err(|error| backend(error, &inner.path))?;
-                // Read the time only once this transaction holds the write
-                // lock: an operation queued behind others (or behind a slow
-                // fsync) then acts at the time it applies, never at a time
-                // earlier than an operation applied before it. Otherwise a
-                // claim could see a heartbeat's renewal as already lapsed,
-                // or a TTL would start before the write happened.
-                let now = inner.clock.wall();
-                let mut tables = RedbTxn::new(&txn);
-                let result = op(&mut tables, now);
-                let dirty = tables.dirty;
-                match result {
-                    Ok(value) if dirty => {
-                        txn.commit().map_err(|error| backend(error, &inner.path))?;
-                        Ok(value)
-                    }
-                    other => {
-                        txn.abort().map_err(|error| backend(error, &inner.path))?;
-                        other
-                    }
+        // The database is let go before the result is reported, so that once
+        // the last handle is dropped after an awaited operation, the file is
+        // closed and can be opened again at once.
+        blocking::run(&self.0.runtime, move || {
+            let txn = inner
+                .db
+                .begin_write()
+                .map_err(|error| backend(error, &inner.path))?;
+            // Read the time only once this transaction holds the write lock:
+            // an operation queued behind others (or behind a slow fsync)
+            // then acts at the time it applies, never at a time earlier than
+            // an operation applied before it. Otherwise a claim could see a
+            // heartbeat's renewal as already lapsed, or a TTL would start
+            // before the write happened.
+            let now = inner.clock.wall();
+            let mut tables = RedbTxn::new(&txn);
+            let result = op(&mut tables, now);
+            let dirty = tables.dirty;
+            match result {
+                Ok(value) if dirty => {
+                    txn.commit().map_err(|error| backend(error, &inner.path))?;
+                    Ok(value)
                 }
-            })();
-            // Let go of the database before reporting, so that once the last
-            // handle is dropped after an awaited operation, the file is closed
-            // and can be opened again at once.
-            drop(inner);
-            sender.send(result);
-        };
-        // The handle is dropped: the work runs to completion detached.
-        drop(self.0.runtime.spawn_blocking(Box::new(work)));
-        Box::pin(receiver)
+                other => {
+                    txn.abort().map_err(|error| backend(error, &inner.path))?;
+                    other
+                }
+            }
+        })
     }
 }
 
@@ -351,65 +341,6 @@ impl Txn for RedbTxn<'_> {
             entries.push((key.value().to_vec(), value.value().to_vec()));
         }
         Ok(entries)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// A one-shot channel from the blocking pool back to the awaiting task.
-
-struct Slot<T> {
-    value: Option<Result<T, StoreError>>,
-    closed: bool,
-    waker: Option<Waker>,
-}
-
-struct Sender<T>(Arc<Mutex<Slot<T>>>);
-struct Receiver<T>(Arc<Mutex<Slot<T>>>);
-
-fn oneshot<T>() -> (Sender<T>, Receiver<T>) {
-    let slot = Arc::new(Mutex::new(Slot {
-        value: None,
-        closed: false,
-        waker: None,
-    }));
-    (Sender(Arc::clone(&slot)), Receiver(slot))
-}
-
-impl<T> Sender<T> {
-    fn send(self, value: Result<T, StoreError>) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).value = Some(value);
-        // Dropping `self` closes the slot and wakes the receiver.
-    }
-}
-
-impl<T> Drop for Sender<T> {
-    fn drop(&mut self) {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.closed = true;
-        if let Some(waker) = slot.waker.take() {
-            waker.wake();
-        }
-    }
-}
-
-impl<T> Future for Receiver<T> {
-    type Output = Result<T, StoreError>;
-
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(value) = slot.value.take() {
-            return Poll::Ready(value);
-        }
-        if slot.closed {
-            // The work was dropped without sending: it panicked, or the
-            // runtime shut down before running it.
-            return Poll::Ready(Err(StoreError::unavailable(
-                "the storage operation stopped before it finished (it panicked or the \
-                 runtime shut down)",
-            )));
-        }
-        slot.waker = Some(cx.waker().clone());
-        Poll::Pending
     }
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "rda-store"
-description = "Storage traits for RDA (key-value, lease, queue) with in-memory and on-disk backends."
+description = "Storage traits for RDA (key-value, lease, queue, blobs) with in-memory and on-disk backends."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
