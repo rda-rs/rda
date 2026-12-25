@@ -28,6 +28,7 @@ use wasm_bindgen::{JsCast, JsValue};
 
 use crate::jumps::JumpHub;
 
+mod delay;
 mod task;
 
 pub use self::task::{Cancellation, ShutdownTimeout, TaskTracker};
@@ -167,8 +168,7 @@ impl WasmSleep {
                 waker.wake();
             }
         });
-        // Round up so the timer never fires before the deadline.
-        let millis = JsValue::from_f64((remaining.as_secs_f64() * 1000.0).ceil());
+        let millis = JsValue::from_f64(delay::timer_millis(remaining));
         if let Ok(id) = set.call2(&JsValue::NULL, callback.as_ref(), &millis) {
             self.timer = Some(Timer {
                 id,
@@ -191,7 +191,8 @@ impl SleepImpl for WasmSleep {
             .as_ref()
             .is_some_and(|timer| timer.waker.borrow().is_none())
         {
-            // The timer fired early (timers are coarse): arm a new one.
+            // The timer fired before the deadline (timers are coarse, and a
+            // long wait takes several): arm a new one.
             this.timer = None;
         }
         this.arm(cx.waker());

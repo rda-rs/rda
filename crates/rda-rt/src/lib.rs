@@ -47,8 +47,11 @@ pub mod test;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 
-// The wasm task tracker's bookkeeping is plain Rust: its tests run on
-// native targets too.
+// The delays of wasm timers and the wasm task tracker's bookkeeping are plain
+// Rust: their tests run on native targets too.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "wasm/delay.rs"]
+mod wasm_delay;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "wasm/task.rs"]
 #[allow(unreachable_pub, dead_code, reason = "the wasm32 API, tested natively")]
