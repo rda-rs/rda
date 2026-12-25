@@ -46,6 +46,8 @@ Each kind of data is a `CacheResource`. Servers, channels, roles,
 threads, emojis, stickers, stage instances and scheduled events are
 always kept; members besides the bot, presences, voice states, bans,
 invites, messages and a few others are off until you turn them on.
+The bot's own member stays whichever members you choose, except with
+`MemberPolicy::none()`: its permissions are read from it.
 Sweepers remove what no event ever removes (archived threads, expired
 invites, ...); `.sweep(..)` changes how often they run:
 

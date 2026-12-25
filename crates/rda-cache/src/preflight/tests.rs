@@ -389,6 +389,32 @@ fn a_role_with_more_permissions_than_the_member_has_is_named() {
 }
 
 #[test]
+fn an_administrator_gives_a_role_with_a_permission_nobody_knows_yet() {
+    let new = Permissions::from_bits_retain(1 << 62) | Permissions::SEND_MESSAGES;
+    let low = role(40, 1, "Low", new);
+    let admin = role(41, 3, "Admin", Permissions::ADMINISTRATOR);
+    let staff = role(
+        42,
+        3,
+        "Staff",
+        Permissions::MANAGE_ROLES | Permissions::SEND_MESSAGES,
+    );
+    let json = guild_json().replacen(r#"[{"id""#, &format!(r#"[{low},{admin},{staff},{{"id""#), 1);
+    let cache = Cache::new();
+    cache.apply(&event(EventKind::Ready, &ready()));
+    cache.apply(&event(EventKind::GuildCreate, &json));
+    let block = |with: u64| {
+        let roles = [RoleId::new(with).unwrap()];
+        let member = MemberView::new(UserId::new(7).unwrap(), &roles);
+        cache
+            .role_block_for(guild(), &member, RoleId::new(40).unwrap(), now())
+            .unwrap()
+    };
+    assert_eq!(block(41), None, "an administrator has every permission");
+    assert!(matches!(block(42), Some(RoleBlock::GrantsMore(_))));
+}
+
+#[test]
 fn permissions_in_the_whole_guild_need_no_channel() {
     let cache = cache();
     let bot = cache.bot_permissions(guild(), now()).unwrap();

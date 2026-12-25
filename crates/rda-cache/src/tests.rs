@@ -1110,6 +1110,27 @@ fn the_voice_policy_keeps_members_while_they_are_in_voice() {
 }
 
 #[test]
+fn every_member_policy_but_none_keeps_the_bot_itself() {
+    let kept = |policy: MemberPolicy| {
+        let cache = Cache::with_policy(CachePolicy::default().members(policy));
+        cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+        let json = FIXTURE.replace(r#""owner_id": "80351110224678912""#, r#""owner_id": "1""#);
+        cache.apply(&event(EventKind::GuildCreate, &json));
+        // The bot joins and leaves voice: its member stays.
+        cache.apply(&voice_update(BOT, Some(VOICE), true));
+        cache.apply(&voice_update(BOT, None, false));
+        cache.sweep(Sweeper::Members, far_future());
+        let guild = cache.guild(guild_id()).unwrap();
+        guild.member(UserId::new(BOT).unwrap()).is_some()
+    };
+    assert!(kept(MemberPolicy::voice()));
+    assert!(kept(MemberPolicy::owner()));
+    assert!(kept(MemberPolicy::voice().or(MemberPolicy::owner())));
+    assert!(kept(MemberPolicy::filter(|_| false)));
+    assert!(!kept(MemberPolicy::none()));
+}
+
+#[test]
 fn a_guest_in_voice_is_cached_without_a_join_time() {
     // discord: discord-api-docs developers/resources/guild.mdx, "Guild
     // Member Structure": a member invited as a guest has a null
@@ -1259,7 +1280,8 @@ fn sweeps_remove_only_what_still_qualifies_when_the_writer_runs() {
 #[test]
 fn the_member_sweeper_applies_policy_changes_events_cannot() {
     let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::owner()));
-    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    // The bot is someone else, whose member the policy would always keep.
+    cache.apply(&event(EventKind::Ready, &ready_json(7)));
     cache.apply(&event(EventKind::GuildCreate, FIXTURE));
     let guild = cache.guild(guild_id()).unwrap();
     let owner = UserId::new(BOT).unwrap();

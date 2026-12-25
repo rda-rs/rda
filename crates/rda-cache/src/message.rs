@@ -157,7 +157,9 @@ impl MessagePolicy {
 
     /// Exempts the messages `keep` returns `true` for from eviction, both
     /// from the per-channel limit and from the byte budget; they still
-    /// count against the budget, and leave when deleted.
+    /// count against the budget, and leave when deleted or older than
+    /// [`max_age`](Self::max_age). A message [`only`](Self::only) refuses is
+    /// not kept, whatever `keep` says.
     ///
     /// `keep` runs on the processing task each time a message is stored or
     /// changed (a reaction or vote changes it too), never under a cache
@@ -871,7 +873,10 @@ impl Cache {
     /// [`CachePolicy::messages`](crate::CachePolicy::messages) set, from
     /// `MESSAGE_CREATE` and `MESSAGE_UPDATE`; they leave when deleted, when
     /// their channel, thread or guild goes, when newer messages push them
-    /// over their channel's limit, or when the byte budget evicts them.
+    /// over their channel's limit, when they are older than the policy's
+    /// [`max_age`](crate::MessagePolicy::max_age), or when the byte budget
+    /// evicts them. A message the policy's
+    /// [`only`](crate::MessagePolicy::only) refuses never enters.
     /// Messages sent before the bot connected are not cached until an
     /// update about them arrives.
     pub fn message(&self, id: MessageId) -> Option<Arc<CachedMessage>> {

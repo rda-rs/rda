@@ -20,6 +20,10 @@ use crate::resource::{CacheResource, Sweep};
 /// matching (for example after an update) is removed. Each kept member also
 /// keeps its user in the cache's global user map.
 ///
+/// The bot's own member is kept with every policy given to
+/// [`CachePolicy::members`] except [`none`](Self::none), so `voice()` there
+/// means the members in voice channels and the bot itself.
+///
 /// Receiving other members at all needs the privileged `GUILD_MEMBERS`
 /// intent; without it, Discord sends only the bot's own member events.
 ///
@@ -28,9 +32,8 @@ use crate::resource::{CacheResource, Sweep};
 /// ```
 /// use rda_cache::MemberPolicy;
 ///
-/// // The bot itself, the guild owners, and members with a nickname.
-/// let policy = MemberPolicy::own()
-///     .or(MemberPolicy::owner())
+/// // The guild owners and members with a nickname.
+/// let policy = MemberPolicy::owner()
 ///     .or(MemberPolicy::filter(|member| member.nick.is_some()));
 /// # let _ = policy;
 /// ```
@@ -110,7 +113,8 @@ impl MemberPolicy {
     }
 
     /// No members, not even the bot's own: the bot's permissions are then
-    /// always unknown.
+    /// always unknown. With every other policy
+    /// [`CachePolicy::members`] keeps the bot's own member too.
     pub fn none() -> Self {
         Self(Rule::None)
     }
@@ -312,6 +316,7 @@ impl<T> std::fmt::Debug for SweepFilter<T> {
 /// use rda_base::time::{hours, mins};
 /// use rda_cache::{Cache, CachePolicy, CacheResource, Lru, MemberPolicy, Sweep};
 ///
+/// // Of the members: those in voice channels, the owners and the bot itself.
 /// let policy = CachePolicy::default()
 ///     .messages(Lru(200).keep(|message| message.pinned))
 ///     .members(MemberPolicy::voice().or(MemberPolicy::owner()))
@@ -323,7 +328,8 @@ impl<T> std::fmt::Debug for SweepFilter<T> {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct CachePolicy {
-    /// Which guild members to keep.
+    /// Which guild members to keep. Set it with the
+    /// [`members`](Self::members) method, which adds the bot's own member.
     pub members: MemberPolicy,
     /// Whether to keep every voice state. The bot's own voice state is
     /// always kept (permission checks need it). Off by default; needs the
@@ -597,11 +603,29 @@ impl CachePolicy {
             .map(|(_, sweep)| *sweep)
     }
 
-    /// Keeps the guild members `policy` selects.
+    /// Keeps the guild members `policy` selects, and always the bot's own
+    /// member in each guild: without it the cache cannot tell what the bot
+    /// may do. Only [`MemberPolicy::none`] leaves that out too.
+    ///
+    /// Assigning the [`members`](field@Self::members) field instead
+    /// keeps exactly what the policy selects.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::{CachePolicy, MemberPolicy};
+    ///
+    /// // The members in voice channels, and the bot itself.
+    /// let policy = CachePolicy::default().members(MemberPolicy::voice());
+    /// # let _ = policy;
+    /// ```
     #[must_use]
     pub fn members(mut self, policy: MemberPolicy) -> Self {
         self.voice_states |= policy.uses_voice();
-        self.members = policy;
+        self.members = match policy.0 {
+            Rule::Own | Rule::None | Rule::All => policy,
+            _ => MemberPolicy::own().or(policy),
+        };
         self
     }
 

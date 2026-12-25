@@ -273,7 +273,12 @@ fn role_block(
         return Ok(None);
     } else if highest() <= Some(rank(found)) {
         RoleBlock::RoleHierarchy
-    } else if person && !has.contains(found.permissions) {
+    // An administrator has every permission, also one Discord added after
+    // this version was made, which `has` cannot name.
+    } else if person
+        && !has.contains(Permissions::ADMINISTRATOR)
+        && !has.contains(found.permissions)
+    {
         RoleBlock::GrantsMore(found.permissions - has)
     } else {
         return Ok(None);
