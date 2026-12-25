@@ -253,6 +253,12 @@ async fn a_change_is_not_blamed_on_who_made_the_one_before() {
         .build()
         .unwrap();
     let mut bot = support::connected_with_flags(&client, MEMBERS).await;
+    let guild = include_str!("../../rda-model/tests/fixtures/guild_create.json")
+        .replace("197038439483310086", "30");
+    bot.connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
     let role = r#"[{"key": "$add", "new_value": [{"id": "201", "name": "Mod"}]}]"#;
     let nick = r#"[{"key": "nick", "new_value": "Mia"}]"#;
     for (name, data) in [

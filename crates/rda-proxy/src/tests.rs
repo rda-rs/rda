@@ -1042,7 +1042,7 @@ async fn a_changed_token_list_keeps_the_limits_of_the_bots_that_stay() {
         list.iter().map(|text| Token::new(*text).unwrap()).collect()
     };
     assert_eq!(status_for(&proxy, TOKEN).await, 200);
-    assert_eq!(status_for(&proxy, "second-bot.a").await, 401, "unknown");
+    assert_eq!(status_for(&proxy, "second-bot.a").await, 407, "unknown");
 
     let (added, removed) = proxy.set_tokens(&tokens(&[TOKEN, "second-bot.a"]), &runtime);
     assert_eq!((added.len(), removed.len()), (1, 0));
@@ -1055,7 +1055,7 @@ async fn a_changed_token_list_keeps_the_limits_of_the_bots_that_stay() {
 
     let (added, removed) = proxy.set_tokens(&tokens(&["second-bot.a"]), &runtime);
     assert_eq!((added.len(), removed.len()), (0, 1));
-    assert_eq!(status_for(&proxy, TOKEN).await, 401, "removed");
+    assert_eq!(status_for(&proxy, TOKEN).await, 407, "removed");
     let unchanged = proxy.set_tokens(&tokens(&["second-bot.a"]), &runtime);
     assert_eq!(unchanged, (vec![], vec![]));
 }
@@ -1098,7 +1098,7 @@ async fn the_tokens_file_is_followed_and_a_broken_one_changes_nothing() {
 
     write("second-bot.a\n");
     settle().await;
-    assert_eq!(status_for(&proxy, TOKEN).await, 401);
+    assert_eq!(status_for(&proxy, TOKEN).await, 407);
     following.abort();
     std::fs::remove_dir_all(&directory).unwrap();
 }

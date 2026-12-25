@@ -240,7 +240,7 @@ async fn handlers_read_and_consume_the_payload_entitlements() {
     assert_eq!(calls.len(), 1);
     assert_eq!(
         calls[0].path_and_query,
-        "/api/v10/applications/1000000000000000000/entitlements/1100000000000000000/consume"
+        "/api/v10/applications/3/entitlements/1100000000000000000/consume"
     );
 
     let none = bot.slash("claim").send().await;

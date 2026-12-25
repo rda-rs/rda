@@ -170,23 +170,25 @@ async fn a_use_that_finds_no_slot_costs_no_cooldown() {
             Ok(())
         });
     let bot = TestBot::new(|router| router.register(built).register(paint));
-    let text = async |name: &str| {
+    let texts = async |name: &str| -> Vec<String> {
         let out = bot.slash(name).user(7).send().await;
-        out.reply().unwrap().content().unwrap().to_owned()
+        let texts = out.responses().iter().filter_map(|one| one.content());
+        texts.map(ToOwned::to_owned).collect()
     };
-    let (first, second) = tokio::join!(text("built"), text("built"));
-    let both = [first, second];
+    // Of two uses at once, each sees the answers to both.
+    let (first, second) = tokio::join!(texts("built"), texts("built"));
+    let both = [first, second].concat();
     assert!(both.contains(&"Drawn".to_owned()), "{both:?}");
     assert!(
         both.iter().any(|text| text.contains("already running")),
         "{both:?}"
     );
-    assert_eq!(text("built").await, "Drawn");
-    assert!(text("built").await.contains("Slow down"));
+    assert_eq!(texts("built").await, ["Drawn"]);
+    assert!(texts("built").await[0].contains("Slow down"));
 
     // The macro says the same: "already running", not "slow down".
-    let (first, second) = tokio::join!(text("paint"), text("paint"));
-    let both = [first, second];
+    let (first, second) = tokio::join!(texts("paint"), texts("paint"));
+    let both = [first, second].concat();
     assert!(
         both.iter().any(|text| text.contains("already running")),
         "{both:?}"

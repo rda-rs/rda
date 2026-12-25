@@ -5,6 +5,7 @@ use rda::client::{Client, ClientBuilder};
 use rda::interaction::commands::CommandInfo;
 use rda::prelude::*;
 use rda_http::route::Method;
+use rda_model::gateway::Intents;
 use rda_model::secret::Token;
 use rda_test::client::{TestClient, TestGuild};
 use serde_json::Value;
@@ -47,6 +48,7 @@ async fn custom(ctx: Ctx) -> Result {
 fn my_bot(client: ClientBuilder) -> ClientBuilder {
     client
         .commands((ping, list))
+        .intents(Intents::MESSAGE_CONTENT)
         .prefix(PrefixConfig::new().prefix("!"))
         .guild_commands([SUPPORT], staff)
 }

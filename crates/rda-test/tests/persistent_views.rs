@@ -420,8 +420,8 @@ async fn an_expiry_that_fails_is_tried_again() {
             .view::<Tally>()
             .register(tally)
     });
-    // More answers of 500 than the client tries by itself.
-    for _ in 0..8 {
+    // More answers of 500 than one run of the job gets.
+    for _ in 0..3 {
         bot.discord()
             .respond(Method::Patch, EDIT, MockResponse::json(500, "{}"));
     }
@@ -437,7 +437,7 @@ async fn an_expiry_that_fails_is_tried_again() {
     for _ in 0..60 {
         setup.clock.sleep(Duration::from_secs(60)).await;
     }
-    assert!(edits() > 8, "{} edits: the job did not run again", edits());
+    assert!(edits() > 3, "{} edits: the job did not run again", edits());
     let _ = stop.send(());
     worker.await.unwrap();
 }

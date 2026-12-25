@@ -182,10 +182,9 @@ async fn a_refused_value_is_told_once_where_it_was_sent() {
     sleep(Duration::from_secs(5)).await;
     let text = sent.reply().unwrap().content().unwrap().to_owned();
     assert!(text.contains("many") || text.contains("number"), "{text}");
-    let followups = bot.discord().calls_to(
-        Method::Post,
-        "/webhooks/{application_id}/{interaction_token}",
-    );
+    let followups = bot
+        .discord()
+        .calls_to(Method::Post, "/webhooks/{webhook_id}/{webhook_token}");
     assert!(followups.is_empty(), "told twice: {followups:?}");
 }
 
@@ -264,7 +263,7 @@ async fn a_view_whose_message_is_gone_ends_quietly() {
     let delete = button(&opened, "Delete");
     bot.discord().respond_always(
         Method::Patch,
-        "/webhooks/{application_id}/{interaction_token}/messages/@original",
+        "/webhooks/{webhook_id}/{webhook_token}/messages/@original",
         MockResponse::json(404, r#"{"message": "Unknown Message", "code": 10008}"#),
     );
     let clicked = bot.click(&delete, MESSAGE).send().await;

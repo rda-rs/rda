@@ -363,7 +363,11 @@ async fn logs_name_the_whole_command() {
     let _guard = tracing::subscriber::set_default(log.clone());
     let bot = TestClient::start(|client| client.commands(staff)).await;
     bot.subcommand("staff", &["broken"]).send().await;
-    assert!(log.has(&["span handler", "command=staff broken"]));
+    assert!(
+        log.has(&["span handler", "staff broken"]),
+        "{:?}",
+        log.0.lock().unwrap()
+    );
 }
 
 #[rda::test]

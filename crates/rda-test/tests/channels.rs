@@ -705,9 +705,12 @@ async fn a_purge_can_filter_and_returns_the_messages() {
 #[tokio::test(start_paused = true)]
 async fn a_purge_looks_at_no_more_than_it_should() {
     let discord = MockDiscord::new();
-    // Recent messages without end.
-    let ids: Vec<MessageId> = (1..=100).map(snowflake).collect();
-    discord.respond_always(Method::Get, MESSAGES, messages(&ids));
+    // More recent messages than it reads: ten pages for the first purge, two
+    // for the second.
+    for page in (0..10).chain(0..2) {
+        let ids: Vec<MessageId> = (1..=100).map(|age| snowflake(page * 100 + age)).collect();
+        discord.respond(Method::Get, MESSAGES, messages(&ids));
+    }
     let http = client(&discord);
     let purge = || {
         let purge = ChannelId::new(10).unwrap().purge(&http, 5);

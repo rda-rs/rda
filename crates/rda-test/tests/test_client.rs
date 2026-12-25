@@ -280,8 +280,9 @@ async fn a_click_brings_the_message_it_is_on() {
     assert_eq!(first, 900);
     assert_ne!(question, 900);
     let click = async |message| bot.click("answer", message).send().await;
-    click(question).await.assert_replied_with("To 2 + 2?");
+    // The answer to a click is message 900 from then on.
     click(first).await.assert_replied_with("To Ready?");
+    click(question).await.assert_replied_with("To 2 + 2?");
 }
 
 /// Manages the commands of the server

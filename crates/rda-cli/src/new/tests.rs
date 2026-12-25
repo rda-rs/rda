@@ -85,7 +85,7 @@ fn the_minimal_template_is_one_file() {
         .collect();
     assert_eq!(sources, ["src/main.rs"]);
     let manifest = file(&files, "Cargo.toml");
-    assert!(manifest.contains("\nrda = \"0."), "{manifest}");
+    assert!(manifest.contains("\nrda = { version = \"0."), "{manifest}");
     assert!(!manifest.contains("rda-store"), "{manifest}");
     assert!(!manifest.contains("tokio"), "{manifest}");
     let main = file(&files, "src/main.rs");
@@ -114,7 +114,7 @@ fn the_moderation_template_has_its_commands() {
         assert!(content.ends_with('\n'), "{path}");
     }
     let manifest = file(&files, "Cargo.toml");
-    assert!(manifest.contains("\nrda = \"0."), "{manifest}");
+    assert!(manifest.contains("\nrda = { version = \"0."), "{manifest}");
     assert!(!manifest.contains("rda-store"), "{manifest}");
     let main = file(&files, "src/main.rs");
     assert!(main.contains("Client::from_env()?"), "{main}");

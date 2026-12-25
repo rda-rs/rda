@@ -866,12 +866,12 @@ async fn soundboard_sounds_are_listed_created_edited_and_deleted() {
 
     guild
         .create_soundboard_sound(&http, "written", MP3)
-        .emoji("<:horn:7>")
+        .emoji("<:horn:392938283556143104>")
         .await
         .unwrap();
     guild
         .edit_soundboard_sound(&http, sound)
-        .emoji("<a:horn:7>")
+        .emoji("<a:horn:392938283556143104>")
         .await
         .unwrap();
 
@@ -886,8 +886,8 @@ async fn soundboard_sounds_are_listed_created_edited_and_deleted() {
         })
     );
     assert_eq!(posts[0].headers["x-audit-log-reason"], "Celebrations");
-    assert_eq!(body(&posts[1])["emoji_id"], "7");
-    assert_eq!(body(&posts[2])["emoji_id"], "7");
+    assert_eq!(body(&posts[1])["emoji_id"], "392938283556143104");
+    assert_eq!(body(&posts[2])["emoji_id"], "392938283556143104");
     let edits = discord.calls_to(Method::Patch, SOUND);
     assert_eq!(
         edits[0].path_and_query,
@@ -895,7 +895,7 @@ async fn soundboard_sounds_are_listed_created_edited_and_deleted() {
     );
     assert_eq!(
         body(&edits[0]),
-        json!({"name": "trumpet", "volume": 0.5, "emoji_id": "7", "emoji_name": null})
+        json!({"name": "trumpet", "volume": 0.5, "emoji_id": "392938283556143104", "emoji_name": null})
     );
     assert_eq!(edits[0].headers["x-audit-log-reason"], "Quieter");
     assert_eq!(
@@ -904,7 +904,7 @@ async fn soundboard_sounds_are_listed_created_edited_and_deleted() {
     );
     assert_eq!(
         body(&edits[2]),
-        json!({"emoji_id": "7", "emoji_name": null})
+        json!({"emoji_id": "392938283556143104", "emoji_name": null})
     );
     let deletes = discord.calls_to(Method::Delete, SOUND);
     assert_eq!(deletes[0].headers["x-audit-log-reason"], "Unused");
@@ -1024,7 +1024,7 @@ async fn onboarding_is_fetched_and_replaced_keeping_existing_prompts() {
                     .channels([gaming, gaming])
                     .roles([RoleId::new(6).unwrap()]),
             )
-            .option(PromptOptionDraft::new("Music").emoji("<a:notes:8>")),
+            .option(PromptOptionDraft::new("Music").emoji("<a:notes:392938283556143104>")),
     );
     guild
         .edit_onboarding(&http)
@@ -1056,7 +1056,7 @@ async fn onboarding_is_fetched_and_replaced_keeping_existing_prompts() {
                         "title": "Games", "description": "Every game channel",
                         "channel_ids": ["72"], "role_ids": ["6"], "emoji_name": "🎮"
                     }, {
-                        "title": "Music", "emoji_id": "8", "emoji_name": "notes",
+                        "title": "Music", "emoji_id": "392938283556143104", "emoji_name": "notes",
                         "emoji_animated": true
                     }]
                 }
@@ -1099,7 +1099,8 @@ async fn the_welcome_screen_is_fetched_and_edited() {
             WelcomeChannel::new(rules, "Read the rules").emoji("📜"),
             WelcomeChannel::new(ChannelId::new(71).unwrap(), "Say hello")
                 .custom_emoji(EmojiId::new(7).unwrap(), "wave"),
-            WelcomeChannel::new(ChannelId::new(72).unwrap(), "Play").emoji("<:dice:8>"),
+            WelcomeChannel::new(ChannelId::new(72).unwrap(), "Play")
+                .emoji("<:dice:392938283556143104>"),
         ])
         .reason("Welcome")
         .await
@@ -1120,7 +1121,7 @@ async fn the_welcome_screen_is_fetched_and_edited() {
                 {"channel_id": "70", "description": "Read the rules", "emoji_name": "📜"},
                 {"channel_id": "71", "description": "Say hello", "emoji_id": "7",
                     "emoji_name": "wave"},
-                {"channel_id": "72", "description": "Play", "emoji_id": "8",
+                {"channel_id": "72", "description": "Play", "emoji_id": "392938283556143104",
                     "emoji_name": "dice"}
             ]
         })

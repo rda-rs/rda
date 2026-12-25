@@ -150,7 +150,7 @@ impl Ctx {
             .and_then(|value| value.downcast_ref::<Arc<T>>())
             .map(|value| Extension(Arc::clone(value)))
             .ok_or_else(|| {
-                Error::internal(format!(
+                Error::not_provided(format!(
                     "nothing stored a `{}` for this use; store it with `Ctx::insert_extension` \
                      in a middleware or check that runs before",
                     type_name::<T>()

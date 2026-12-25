@@ -245,6 +245,11 @@ impl FlowHarness {
     /// `(custom_id, value)`; the custom IDs are the field names of the
     /// [`Modal`](rda::interaction::modal::Modal) type.
     ///
+    /// Discord sends the prompt's message with a modal that a click opened.
+    /// Add it with [`on_message`](Invocation::on_message) and
+    /// [`PROMPT_MESSAGE`] where it matters: when the flow updates the prompt,
+    /// or refuses a value and lets the user open the modal again.
+    ///
     /// # Panics
     ///
     /// When `prompt` shows no flow modal.

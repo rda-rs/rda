@@ -224,19 +224,19 @@ async fn an_interaction_can_come_from_anywhere() {
         .edit(|interaction| interaction["attachment_size_limit"] = 1024.into())
         .send()
         .await
-        .assert_replied_with(r#"- - - - "7" - 5 1024"#);
+        .assert_replied_with(r#"- - - - "42" - 5 1024"#);
     // An app that the user has installed, among friends.
     bot.slash("where")
         .guild(5)
         .context(InteractionContextType::PrivateChannel)
         .send()
         .await
-        .assert_replied_with(r#"- - 2 - "7" {"1":"7"} - -"#);
+        .assert_replied_with(r#"- - 2 - "42" {"1":"42"} - -"#);
     bot.slash("where")
         .context(InteractionContextType::BotDm)
         .send()
         .await
-        .assert_replied_with(r#"- - 1 - "7" {"0":"0"} - -"#);
+        .assert_replied_with(r#"- - 1 - "42" {"0":"0"} - -"#);
     bot.slash("where")
         .guild(5)
         .user(8)

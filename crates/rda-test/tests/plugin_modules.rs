@@ -37,7 +37,7 @@ fn problems(result: std::result::Result<Client, BuildError>) -> Vec<String> {
 }
 
 fn store() -> Store {
-    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(1_800_000_000_000)));
     Store::memory(clock)
 }
 
@@ -306,7 +306,7 @@ async fn a_plugin_can_answer_unknown_commands() {
 // Subcommands in a group of someone else.
 
 /// Shows the state of the bot
-#[command]
+#[command(prefix)]
 async fn status(ctx: Ctx) -> Result {
     ctx.reply("Fine").await?;
     Ok(())
@@ -348,6 +348,7 @@ async fn a_plugin_adds_a_subcommand_to_the_bots_group() {
         // Before the group is there.
         client
             .store(store.clone())
+            .intents(rda::model::gateway::Intents::MESSAGE_CONTENT)
             .prefix(rda::interaction::prefix::PrefixConfig::new().prefix("!"))
             .plugin(backups())
             .commands(admin)

@@ -475,14 +475,10 @@ async fn components_route_by_template_and_parse_placeholders() {
     );
     assert_eq!(out.reply().unwrap().content(), Some("9: a:b"));
 
+    // A button of another version of the bot.
     let out = bot.click("vote:42:maybe", 100).send().await;
-    assert!(
-        out.reply()
-            .unwrap()
-            .content()
-            .unwrap()
-            .starts_with("Something went wrong")
-    );
+    let told = out.reply().unwrap().content().unwrap();
+    assert!(told.contains("This button is no longer valid."), "{told}");
 }
 
 #[rda::component("units")]

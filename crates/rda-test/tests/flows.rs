@@ -12,7 +12,7 @@ use rda::interaction::ctx::Ctx;
 use rda::interaction::router::Router;
 use rda_base::time::mins;
 use rda_http::route::Method;
-use rda_test::flow::FlowHarness;
+use rda_test::flow::{FlowHarness, PROMPT_MESSAGE};
 use serde::{Deserialize, Serialize};
 
 const EDIT: &str = "/channels/{channel_id}/messages/{message_id}";
@@ -319,10 +319,10 @@ async fn a_flow_of_a_newer_build_waits_for_a_process_that_knows_it() {
     let started = harness.start("setup").send().await;
     harness.restart_with(|router: Router| router.flow(asking(3)).register(setup));
     let answer = harness.click(&started, "Yes").send().await;
-    assert_eq!(
-        answer.reply().unwrap().content(),
-        Some("This menu expired.")
-    );
+    // The prompt loses its buttons, and the user is told.
+    assert_eq!(answer.responses().len(), 2);
+    let told = answer.last_reply().unwrap();
+    assert_eq!(told.content(), Some("This menu expired."));
     let state = harness.instance(&started).await.unwrap();
     assert_eq!(state.status, FlowStatus::Failed);
 }
@@ -434,7 +434,11 @@ async fn a_refused_modal_value_lets_the_user_try_again() {
     let harness = size_harness();
     let started = harness.start("pick_size").send().await;
     let form = harness.click(&started, "Go").send().await;
-    let refused = harness.submit(&form, &[("size", "many")]).send().await;
+    let refused = harness
+        .submit(&form, &[("size", "many")])
+        .on_message(PROMPT_MESSAGE)
+        .send()
+        .await;
     let reply = refused.reply().unwrap();
     assert!(reply.ephemeral());
     assert!(reply.content().unwrap().starts_with('❌'), "{reply:?}");
