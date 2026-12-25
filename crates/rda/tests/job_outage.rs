@@ -4,13 +4,13 @@
 #![cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use rda::Result;
+use rda::ext::ChannelIdExt as _;
 use rda::jobs::{DeadReason, Job, JobCtx, JobHandler, Jobs};
 use rda::prelude::ChannelId;
 use rda::store::Store;
-use rda_base::time::{Clock, Wall, hours, mins, secs};
+use rda_base::time::{Clock, Wall, hours, mins};
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_http::transport::TransportErrorKind;

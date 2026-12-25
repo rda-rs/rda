@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use super::escape::escape_all;
+use super::{FormattedTimestamp, Mention, escape::escape_all};
 use crate::str::Str;
 
 /// `text` with at most `max_chars` characters: as it is when it fits, else

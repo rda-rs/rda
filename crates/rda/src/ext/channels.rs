@@ -21,8 +21,8 @@ use rda_http::builders::Reply;
 use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_model::channel::{
-    Channel, ChannelType, CreatedThread, ForumLayout, Thread, ThreadAutoArchiveDuration,
-    ThreadSortOrder, VideoQualityMode,
+    Channel, ChannelPermissionOverwrite, ChannelType, CreatedThread, ForumLayout, Thread,
+    ThreadAutoArchiveDuration, ThreadSortOrder, VideoQualityMode,
 };
 use rda_model::flags::ChannelFlags;
 use rda_model::guild::GuildChannel;
@@ -1249,6 +1249,49 @@ impl CreateChannel {
     ) -> Self {
         add_overwrite(&mut self.overwrites, target.into(), edit);
         self
+    }
+
+    /// Gives the new channel the overwrites of another one, such as those of
+    /// its category: a channel created with overwrites has exactly these, so
+    /// a private ticket in a staff category needs both the category's and
+    /// its own.
+    ///
+    /// Each overwrite is merged into what was set for its target before, and
+    /// later calls of [`overwrite`](Self::overwrite) change these. The bot
+    /// can only pass on permissions it has itself.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::ext::{CreateChannel, GuildIdExt as _};
+    /// use rda::model::guild::GuildChannel;
+    /// use rda::model::id::UserId;
+    /// use rda::model::permissions::Permissions;
+    /// use rda::prelude::Ctx;
+    ///
+    /// fn ticket(ctx: &Ctx, category: &GuildChannel, user: UserId) -> rda::Result<CreateChannel> {
+    ///     let guild = ctx.guild_id()?;
+    ///     let channel = guild
+    ///         .create_channel(ctx, "ticket")
+    ///         .parent(category.id)
+    ///         .overwrites(category.permission_overwrites.iter().flatten())
+    ///         .overwrite(user, |edit| edit.allow(Permissions::VIEW_CHANNEL));
+    ///     Ok(channel)
+    /// }
+    /// # let _ = ticket;
+    /// ```
+    pub fn overwrites<'a>(
+        self,
+        overwrites: impl IntoIterator<Item = &'a ChannelPermissionOverwrite>,
+    ) -> Self {
+        overwrites.into_iter().fold(self, |channel, overwrite| {
+            match OverwriteTarget::of(overwrite) {
+                Some(target) => channel.overwrite(target, |edit| {
+                    edit.allow(overwrite.allow).deny(overwrite.deny)
+                }),
+                None => channel,
+            }
+        })
     }
 
     /// The reason shown in the guild's audit log, up to 512 characters.

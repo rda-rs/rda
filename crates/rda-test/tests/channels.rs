@@ -351,6 +351,49 @@ async fn a_channel_is_created_with_its_kind_parent_and_overwrites() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_new_channel_starts_with_the_overwrites_of_its_category() {
+    use rda::model::channel::ChannelPermissionOverwrite;
+
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Post,
+        GUILD_CHANNELS,
+        MockResponse::json(201, text_channel_json()),
+    );
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    // A role, a member and a kind of a later version, which is left out.
+    let category: Vec<ChannelPermissionOverwrite> = serde_json::from_value(json!([
+        {"id": "9", "type": 0, "allow": "0", "deny": "1024"},
+        {"id": "7", "type": 1, "allow": "1024", "deny": "2048"},
+        {"id": "8", "type": 9, "allow": "1024", "deny": "0"}
+    ]))
+    .unwrap();
+
+    guild
+        .create_channel(&http, "ticket")
+        .overwrites(&category)
+        .overwrite(UserId::new(7).unwrap(), |p| {
+            p.allow(Permissions::SEND_MESSAGES)
+        })
+        .overwrite(UserId::new(6).unwrap(), |p| {
+            p.allow(Permissions::VIEW_CHANNEL)
+        })
+        .await
+        .unwrap();
+
+    let calls = discord.calls_to(Method::Post, GUILD_CHANNELS);
+    assert_eq!(
+        body(&calls[0])["permission_overwrites"],
+        json!([
+            {"id": "9", "type": 0, "allow": "0", "deny": "1024"},
+            {"id": "7", "type": 1, "allow": "3072", "deny": "0"},
+            {"id": "6", "type": 1, "allow": "1024", "deny": "0"}
+        ])
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_channel_is_edited_and_deleted_with_a_reason() {
     let discord = MockDiscord::new();
     discord.respond_always(
@@ -750,7 +793,7 @@ async fn a_forum_is_created_with_its_settings() {
         .require_tag(true)
         .default_reaction(UpdateDefaultReactionEmojiRequest::new().emoji_name("👍"))
         .default_sort_order(ThreadSortOrder::CreationDate)
-        .default_layout(ForumLayout::ListView)
+        .default_layout(ForumLayout::List)
         .default_auto_archive(ThreadAutoArchiveDuration::SevenDay)
         .thread_slowmode(Duration::from_secs(5))
         .await

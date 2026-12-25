@@ -320,8 +320,9 @@ pub trait Message {
     fn args(&self) -> Vec<(&'static str, Arg<'_>)>;
 }
 
-/// A value that can fill a message's placeholder: text (`&str`,
-/// `String`) or a number. Implement it to pass your own types.
+/// A value that can fill a message's placeholder: text (`&str`, `String`,
+/// `Str`), a number, a mention (`user.mention()`) or a time
+/// (`timestamp.relative()`). Implement it to pass your own types.
 pub trait ToArg {
     /// The value as a placeholder argument.
     fn to_arg(&self) -> Arg<'_>;
@@ -336,6 +337,27 @@ impl ToArg for str {
 impl ToArg for String {
     fn to_arg(&self) -> Arg<'_> {
         Arg::Text(Cow::Borrowed(self))
+    }
+}
+
+impl ToArg for rda_model::str::Str {
+    fn to_arg(&self) -> Arg<'_> {
+        Arg::Text(Cow::Borrowed(self))
+    }
+}
+
+/// The mention as message markup, `<@id>`.
+impl ToArg for rda_model::format::Mention {
+    fn to_arg(&self) -> Arg<'_> {
+        Arg::Text(Cow::Owned(self.to_string()))
+    }
+}
+
+/// The time as message markup, which every reader sees in their own
+/// language and time zone.
+impl ToArg for rda_model::format::FormattedTimestamp {
+    fn to_arg(&self) -> Arg<'_> {
+        Arg::Text(Cow::Owned(self.to_string()))
     }
 }
 
@@ -374,7 +396,8 @@ number_to_args!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
 
 impl<Marker> ToArg for rda_model::id::Id<Marker> {
     /// The ID as text: Discord IDs are far beyond the integers a number
-    /// argument holds exactly.
+    /// argument holds exactly. Users see the digits; to name a user, a role
+    /// or a channel, pass `id.mention()`.
     fn to_arg(&self) -> Arg<'_> {
         Arg::from(*self)
     }

@@ -65,7 +65,7 @@
 //!   [`ErrorCtx::message`](super::router::ErrorCtx::message).
 //! - A prefix command runs like an event handler: in its channel's turn,
 //!   with the time limit of event handlers (60 s by default, see
-//!   [`event_handler_timeout`](crate::client::ClientBuilder::event_handler_timeout)).
+//!   `ClientBuilder::event_handler_timeout`).
 //!   While it waits for a click, a form or an event, the limit stands
 //!   still and the channel's next messages are handled. Spawn longer work.
 //! - Messages from bots (the bot itself included), webhooks and system

@@ -437,6 +437,44 @@ All crates in the workspace share one version and one changelog.
   that give each move its own time.
 - `Http::dm_channels`: the DM channels the client remembers.
 - `Registry::end_waiters` and `Subscription::restart` in `rda-gateway`.
+- `Id::to_i64` and `from_i64` for databases without unsigned numbers, with
+  `From` and `TryFrom` for `i64` and `u64`; `Id::created()` is the time of the
+  ID as a `Timestamp`. `rda::model::id::as_u64` saves an ID as a number in
+  formats such as postcard.
+- `#[choice(prefix)]` lets a `Choice` enum be typed in prefix commands, by
+  value or name. `#[choice(list)]` adds `CHOICES` and `select_options()`, and
+  `#[choice(id)]` lets it stand in a custom ID. In 0.2 every `Choice` will
+  have all three.
+- `#[task]` and `#[job]` functions take `Arc<Cache>`, `Resolver` and `Http`,
+  and types of your own that implement `context::FromContext`.
+- `ctx.cache()` in every context. The error for `State<Cache>` says to take an
+  `Arc<Cache>`.
+- `CanUpdate` is the trait of the contexts with `update(..)`, for a panel that
+  buttons and forms redraw. `InteractionContext` has `user_permissions`,
+  `app_permissions`, `guild_locale` and `voice_channel`.
+- `MessageRef`, `MessageLink`, `AnyEmoji`, `CustomEmoji` and `ReactionEmoji`
+  can be saved with `serde`, and all but the first implement `FromStr`.
+- `format::truncate` cuts text to a limit, `format::safe` makes a user's text
+  harmless, and `format::duration` writes a `Duration` as `1d12h`.
+- `SelectedOne<T>` gives a menu's handler the one value that was chosen.
+- `ctx.resolve()` has `find_member`, `find_channel`, `find_role` and
+  `find_user`, which give `None` for what does not exist and an error only
+  when Discord cannot be asked.
+- `UserOrMember` is an option for commands such as `/ban`: any user, with the
+  membership of those in the server.
+- `ctx.plugin_enabled::<P>(guild)` tells the events and tasks of a switchable
+  plugin whether it is on.
+- `TaskCtx::scheduled_at` is the scheduled time as a `Timestamp`, and the
+  permission checks of the cache and `Schedule::at` take a `Timestamp` too.
+- Mentions and `Timestamp` markup convert to text (`embed.field("By",
+  user.mention())`) and fill placeholders of `i18n!` messages; an avatar URL
+  can be given to `Embed::thumbnail` as it is.
+- `CreateChannel::overwrites` copies the permission overwrites of another
+  channel, `OverwriteTarget::of` tells whose overwrite one is.
+- `Cache::guild_name`, `GuildCache::voice_channel_of` and
+  `GuildCache::channel_and_parents`.
+- The prelude has `ConfigSection`, `Toggle`, `MessageRef`, `AsHttp`,
+  `CanUpdate`, `SelectedOne` and `UserOrMember`.
 
 ### Changed
 
@@ -634,6 +672,12 @@ All crates in the workspace share one version and one changelog.
   bot must receive message events for it.
 - `user.send` opens the DM channel once and remembers it, up to 10,000 of
   them, instead of asking Discord for it before each message.
+- An audit log reason of more than 512 characters is cut and ends in `…`. The
+  request used to fail, so the ban did not happen.
+- An optional handler parameter (`Option<GuildConfig<T>>`,
+  `Option<CurrentGuild>`) is `None` only when there is nothing: outside a
+  server, for something Discord does not know, or without a store or cache.
+  When the store or Discord fails, the command now stops with that error.
 
 ### Fixed
 
@@ -979,6 +1023,8 @@ All crates in the workspace share one version and one changelog.
   fits in every script.
 - A paginator kept the image of the page before when the next page had no
   file.
+- `Attachment::save` writes the file on a thread of its own, so a slow disk
+  does not stop the bot's other work.
 
 ## [0.1.1] - 2026-12-23
 

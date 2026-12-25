@@ -333,7 +333,7 @@ impl PluginToggles {
 /// Whether the plugin `P` of the client with the shared values of `ctx` is
 /// on in `guild`; see [`Context::plugin_enabled`](crate::context::Context::plugin_enabled).
 pub(crate) async fn plugin_enabled<P: super::Plugin>(
-    ctx: &impl crate::context::Context,
+    ctx: &(impl crate::context::Context + ?Sized),
     guild: GuildId,
 ) -> Result<bool> {
     let plugin = std::any::type_name::<P>();

@@ -1079,8 +1079,8 @@ async fn objects_are_read_by_mention_id_or_name() {
 }
 
 /// Shows whether someone is here
-#[command(prefix)]
-async fn here(ctx: Ctx, who: UserOrMember) -> Result {
+#[command(name = "here", prefix)]
+async fn is_here(ctx: Ctx, who: UserOrMember) -> Result {
     let member = who.member.as_ref().map_or("no member", |_| "member");
     ctx.reply(format!("{} {} {member}", who.id(), who.display_name()))
         .await?;
@@ -1090,7 +1090,7 @@ async fn here(ctx: Ctx, who: UserOrMember) -> Result {
 #[tokio::test]
 async fn a_user_or_member_is_found_inside_and_outside_the_server() {
     let client = builder(PrefixConfig::new().prefix("!"))
-        .commands(here)
+        .commands(is_here)
         .build()
         .unwrap();
     let mut running = start_client(client).await;

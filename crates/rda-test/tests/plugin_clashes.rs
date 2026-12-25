@@ -165,10 +165,10 @@ mod second {
     use super::*;
 
     #[derive(Serialize, Deserialize)]
-    pub struct Clean {}
+    pub(super) struct Clean {}
 
     #[rda::job]
-    pub async fn clean(_: JobCtx, Job(_): Job<Clean>) -> Result {
+    pub(super) async fn clean(_: JobCtx, Job(_): Job<Clean>) -> Result {
         Ok(())
     }
 }

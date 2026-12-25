@@ -434,8 +434,8 @@ fn adds_page(name: &'static str) -> impl Plugin {
 }
 
 /// Lists the pages
-#[command]
-async fn pages(ctx: Ctx, State(pages): State<Pages>) -> Result {
+#[command(name = "pages")]
+async fn list_pages(ctx: Ctx, State(pages): State<Pages>) -> Result {
     ctx.reply(pages.0.join(", ")).await?;
     Ok(())
 }
@@ -447,7 +447,7 @@ async fn plugins_add_to_a_shared_value() {
             .state(Pages(vec!["general"]))
             .plugin(adds_page("welcome"))
             .plugin(adds_page("levels"))
-            .commands(pages)
+            .commands(list_pages)
     })
     .await;
     let listed = bot.slash("pages").send().await;
@@ -517,8 +517,8 @@ async fn a_plugin_that_several_need_is_added_once() {
     })
     .await;
     // It is no part of the plugin that brought it, which is off here.
-    let status = bot.slash("status").guild(GUILD).send().await;
-    status.assert_replied_with("Fine");
+    let answer = bot.slash("status").guild(GUILD).send().await;
+    answer.assert_replied_with("Fine");
 
     let before = builder()
         .store(store())

@@ -2,7 +2,10 @@
 //! so its methods work on every message type: a fetched [`Message`], a
 //! gateway message, a cached message, or two IDs.
 
+use std::fmt;
+
 use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
+use rda_model::json::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
 use rda_model::message::{BasicMessage, Message, MessageFlags, MessageReference, Poll};
 
 /// Whether a message has a poll, and whether it has ended, as far as the
@@ -59,6 +62,26 @@ impl PollState {
 /// message.delete(&ctx).await?;
 /// # Ok(()) }
 /// ```
+///
+/// # Saving it
+///
+/// With `serde` it is saved as the four IDs, so settings can remember the
+/// message of a panel. The flags and the poll are left out, since they may
+/// have changed when it is read again: they are not known then.
+///
+/// ```
+/// use rda::prelude::*;
+///
+/// #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+/// struct RolePanel {
+///     message: Option<MessageRef>,
+///     roles: Vec<RoleId>,
+/// }
+///
+/// impl ConfigSection for RolePanel {
+///     const NAME: &'static str = "role-panel";
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct MessageRef {
@@ -108,6 +131,73 @@ impl MessageRef {
     pub const fn with_author(mut self, author_id: UserId) -> Self {
         self.author_id = Some(author_id);
         self
+    }
+}
+
+/// The names of the saved fields.
+const SAVED: &[&str] = &["channel_id", "id", "guild_id", "author_id"];
+
+/// Saves the IDs; see [`MessageRef`].
+impl Serialize for MessageRef {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use ser::SerializeStruct as _;
+
+        let mut saved = serializer.serialize_struct("MessageRef", SAVED.len())?;
+        saved.serialize_field("channel_id", &self.channel_id)?;
+        saved.serialize_field("id", &self.id)?;
+        saved.serialize_field("guild_id", &self.guild_id)?;
+        saved.serialize_field("author_id", &self.author_id)?;
+        saved.end()
+    }
+}
+
+/// Reads the saved IDs; the guild and the author may be missing, and other
+/// fields are skipped.
+impl<'de> Deserialize<'de> for MessageRef {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_struct("MessageRef", SAVED, Saved)
+    }
+}
+
+/// Reads a [`MessageRef`].
+struct Saved;
+
+impl<'de> de::Visitor<'de> for Saved {
+    type Value = MessageRef;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the IDs of a message and its channel")
+    }
+
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<MessageRef, A::Error> {
+        let missing = |index| de::Error::invalid_length(index, &self);
+        let channel = seq.next_element()?.ok_or_else(|| missing(0))?;
+        let id = seq.next_element()?.ok_or_else(|| missing(1))?;
+        let mut message = MessageRef::new(channel, id);
+        message.guild_id = seq.next_element()?.flatten();
+        message.author_id = seq.next_element()?.flatten();
+        Ok(message)
+    }
+
+    fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<MessageRef, A::Error> {
+        let (mut channel, mut id, mut guild, mut author) = (None, None, None, None);
+        while let Some(field) = map.next_key::<rda_model::str::Str>()? {
+            match field.as_str() {
+                "channel_id" => channel = Some(map.next_value()?),
+                "id" => id = Some(map.next_value()?),
+                "guild_id" => guild = map.next_value()?,
+                "author_id" => author = map.next_value()?,
+                _ => {
+                    map.next_value::<de::IgnoredAny>()?;
+                }
+            }
+        }
+        let missing = |field| de::Error::missing_field(field);
+        let channel = channel.ok_or_else(|| missing("channel_id"))?;
+        let mut message = MessageRef::new(channel, id.ok_or_else(|| missing("id"))?);
+        message.guild_id = guild;
+        message.author_id = author;
+        Ok(message)
     }
 }
 

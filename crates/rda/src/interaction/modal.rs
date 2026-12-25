@@ -286,7 +286,7 @@ impl ModalField for Duration {
             .placeholder("1h30m")
             .max_length(100);
         match current {
-            Some(duration) => input.value(written_duration(*duration)).into(),
+            Some(duration) => input.value(rda_model::format::duration(*duration)).into(),
             None => input.into(),
         }
     }
@@ -340,23 +340,6 @@ impl ModalField for AnyEmoji {
     }
 }
 
-/// `duration` in the form its field reads, such as `1d2h`; parts of a
-/// second are left out.
-fn written_duration(duration: Duration) -> String {
-    let mut rest = duration.as_secs();
-    let mut text = String::new();
-    for (unit, seconds) in [("d", 86_400), ("h", 3600), ("m", 60), ("s", 1)] {
-        if rest >= seconds {
-            text.push_str(&format!("{}{unit}", rest / seconds));
-            rest %= seconds;
-        }
-    }
-    if text.is_empty() {
-        text.push_str("0s");
-    }
-    text
-}
-
 /// A modal field that `min` and `max` can limit. For the generated code of
 /// `#[derive(Modal)]`; not a public API.
 #[doc(hidden)]
@@ -383,7 +366,7 @@ impl Bounded for Duration {
     }
 
     fn show(bound: &Self) -> String {
-        written_duration(*bound)
+        rda_model::format::duration(*bound)
     }
 }
 

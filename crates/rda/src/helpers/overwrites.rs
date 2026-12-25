@@ -41,7 +41,7 @@
 //! assert_eq!(merged.deny, Permissions::ATTACH_FILES);
 //! ```
 
-use rda_model::channel::PermissionOverwriteType;
+use rda_model::channel::{ChannelPermissionOverwrite, PermissionOverwriteType};
 use rda_model::id::marker::GenericMarker;
 use rda_model::id::{Id, RoleId, UserId};
 use rda_model::permissions::Permissions;
@@ -64,6 +64,34 @@ pub enum OverwriteTarget {
 }
 
 impl OverwriteTarget {
+    /// Whose overwrite `overwrite` of a channel is; `None` for a kind that
+    /// this version of RDA does not know.
+    ///
+    /// With `OverwriteEdit::from(overwrite)`, which holds what it allows and
+    /// denies, an overwrite read from one channel can be set in another.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::helpers::overwrites::{OverwriteEdit, OverwriteTarget};
+    /// use rda::model::guild::GuildChannel;
+    ///
+    /// fn overwrites(channel: &GuildChannel) -> Vec<(OverwriteTarget, OverwriteEdit)> {
+    ///     let overwrites = channel.permission_overwrites.iter().flatten();
+    ///     overwrites
+    ///         .filter_map(|one| Some((OverwriteTarget::of(one)?, one.into())))
+    ///         .collect()
+    /// }
+    /// # let _ = overwrites;
+    /// ```
+    pub fn of(overwrite: &ChannelPermissionOverwrite) -> Option<Self> {
+        match overwrite.kind {
+            PermissionOverwriteType::Role => Some(Self::Role(overwrite.id.cast())),
+            PermissionOverwriteType::Member => Some(Self::Member(overwrite.id.cast())),
+            _ => None,
+        }
+    }
+
     /// The overwrite's ID: the role's or the user's.
     pub const fn id(self) -> Id<GenericMarker> {
         match self {
@@ -167,6 +195,14 @@ impl OverwriteEdit {
             allow: allow.difference(changed).union(self.allow),
             deny: deny.difference(changed).union(self.deny),
         }
+    }
+}
+
+/// An edit that sets everything `overwrite` allows and denies, to give
+/// another channel the same.
+impl From<&ChannelPermissionOverwrite> for OverwriteEdit {
+    fn from(overwrite: &ChannelPermissionOverwrite) -> Self {
+        Self::new().allow(overwrite.allow).deny(overwrite.deny)
     }
 }
 

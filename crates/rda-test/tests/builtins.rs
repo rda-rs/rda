@@ -6,6 +6,7 @@ use rda::builtins;
 use rda::interaction::builder::{BuiltCommand, CommandBuilder, GroupBuilder};
 use rda::interaction::ctx::Ctx;
 use rda::model::command::{CommandOption, CommandSpec};
+use rda::model::interaction::InteractionContextType;
 use rda::model::permissions::Permissions;
 use rda_test::bot::TestBot;
 use serde_json::Value;
@@ -583,8 +584,10 @@ async fn help_in_a_dm_leaves_out_what_only_servers_have() {
     let bot = TestBot::new(|router| {
         router
             .register(
-                CommandBuilder::from_spec(CommandSpec::slash("kick", "Kicks").guild_only())
-                    .handler(async |_: Ctx| Ok(())),
+                CommandBuilder::from_spec(
+                    CommandSpec::slash("kick", "Kicks").contexts([InteractionContextType::Guild]),
+                )
+                .handler(async |_: Ctx| Ok(())),
             )
             .register(
                 CommandBuilder::from_spec(
