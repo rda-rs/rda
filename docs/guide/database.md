@@ -7,9 +7,11 @@ same way as any other shared value (see
 [Shared state](commands.md#shared-state)).
 
 This recipe uses [sqlx](https://crates.io/crates/sqlx), a crate of its
-own that RDA does not depend on, so unlike the other recipes it is not
-compiled with the project. It is written for sqlx 0.9. Any database client with a cloneable pool (sqlx with SQLite or
-MySQL, `deadpool-postgres`, `diesel-async`, ...) fits the same pattern.
+own that RDA does not depend on, so the code here is not compiled with the
+project. It is written for sqlx 0.9. Any database client with a cloneable
+pool (sqlx with SQLite or MySQL, `deadpool-postgres`, `diesel-async`, ...)
+fits the same pattern. For a few settings per server you need no database:
+see [Per-guild settings](settings.md).
 
 **Needs:** no intents. A PostgreSQL database whose URL is in
 `DATABASE_URL`, and sqlx:

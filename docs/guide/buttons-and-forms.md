@@ -11,15 +11,6 @@ This is the finished bot. Replace `src/main.rs` with:
 
 <!-- file: examples/examples/suggestion_box.rs -->
 ```rust
-//! The suggestion box from the guide's tutorial: `/suggest` posts an idea,
-//! moderators approve it with a button or reject it with a reason. The
-//! buttons keep working after a restart, because all they need is in their
-//! custom ID.
-//!
-//! ```text
-//! RDA_TOKEN=... cargo run -p rda-examples --example suggestion_box
-//! ```
-
 use rda::prelude::*;
 
 /// Sends an idea to the server
