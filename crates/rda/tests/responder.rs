@@ -108,6 +108,17 @@ async fn a_reply_after_a_defer_fills_or_replaces_the_placeholder() {
     );
     assert_eq!(discord.calls_to(Method::Patch, ORIGINAL).len(), 1);
 
+    // A private placeholder is filled by any reply, which stays private.
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    discord.respond(Method::Patch, ORIGINAL, MockResponse::json(200, MESSAGE));
+    let private = responder_for(&discord);
+    private.defer(true).await.unwrap();
+    let sent = private.reply("x".into()).await.unwrap();
+    assert!(sent.is_ephemeral());
+    assert_eq!(discord.calls_to(Method::Patch, ORIGINAL).len(), 1);
+    assert!(discord.calls_to(Method::Post, FOLLOWUP).is_empty());
+
     // A public placeholder cannot become ephemeral: it is deleted and the
     // reply follows up with its own visibility.
     let discord = MockDiscord::new();

@@ -681,6 +681,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The first reply after `ctx.defer_ephemeral()` was public unless it was marked
+  `.ephemeral()` itself. It now fills the private placeholder and stays
+  private.
 - `ctx.confirm(..)` and `ctx.paginate(..)` missed a click that came before
   Discord had confirmed the message. They no longer ask Discord for the message
   either, and two confirmations of one command have different buttons.

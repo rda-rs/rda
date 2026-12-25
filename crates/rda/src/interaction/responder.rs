@@ -305,7 +305,7 @@ impl InteractionTarget {
 /// | State | [`reply`](Self::reply) | [`followup`](Self::followup) | [`update`](Self::update) |
 /// |---|---|---|---|
 /// | pending | initial message | initial message | updates the component's message |
-/// | deferred, placeholder not filled | fills the placeholder (same visibility) or deletes it and follows up | new message | error |
+/// | deferred, placeholder not filled | fills the placeholder, which stays private if it was; an ephemeral reply deletes a public one and follows up | new message | error |
 /// | deferred update | new message | new message | edits the component's message |
 /// | answered | new message | new message | edits the component's message by ID |
 ///
@@ -661,7 +661,10 @@ impl Responder {
                     ephemeral,
                     filled: true,
                 };
-                if reply.is_ephemeral() == ephemeral {
+                // A private placeholder stays private, whatever the reply says:
+                // the handler promised it, and an answer meant for one user
+                // must not become public.
+                if ephemeral || !wanted {
                     let body = reply.into();
                     let message = http
                         .api()
@@ -676,8 +679,8 @@ impl Responder {
                         Some(message),
                     ));
                 }
-                // The placeholder's visibility cannot change: remove it and
-                // send the reply as a new message with its own visibility.
+                // A public placeholder cannot become ephemeral: remove it and
+                // send the reply as a new message.
                 http.api()
                     .delete_original_interaction_response(application, token)
                     .await

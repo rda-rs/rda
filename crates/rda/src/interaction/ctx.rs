@@ -1875,7 +1875,8 @@ impl Ctx {
         }
     }
 
-    /// [`defer`](Self::defer), with an answer only the user sees. For a
+    /// [`defer`](Self::defer), with an answer only the user sees: the next
+    /// [`reply`](Self::reply) is private too, without being marked. For a
     /// prefix command it is the same as [`defer`](Self::defer).
     ///
     /// # Errors
