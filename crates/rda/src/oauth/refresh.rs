@@ -31,7 +31,7 @@ use tracing::Instrument as _;
 
 use super::tokens::{StoredToken, TokenStore};
 use super::{OAuthError, OAuthManager};
-use crate::sync::{Either, first};
+use crate::race::{Either, first};
 
 /// How often a process that waits for another process's refresh looks
 /// for its result.

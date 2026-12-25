@@ -196,6 +196,11 @@ pub mod persist;
 pub mod playback;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod plugin;
+#[cfg(any(
+    feature = "framework",
+    all(feature = "oauth", not(target_arch = "wasm32"))
+))]
+mod race;
 #[cfg(all(feature = "record", not(target_arch = "wasm32")))]
 pub mod record;
 #[cfg(feature = "cache")]

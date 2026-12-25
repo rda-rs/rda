@@ -7,16 +7,14 @@
 //! notifications, and a small one-shot channel of our own. None of them
 //! needs a runtime to wake its waiters.
 
-use std::future::Future;
-use std::pin::pin;
-use std::task::Poll;
-
 use rda_base::rt::{MaybeSend, MaybeSync};
 
 pub(crate) use async_lock::{
     Mutex, MutexGuardArc as OwnedMutexGuard, Semaphore, SemaphoreGuardArc as OwnedSemaphorePermit,
 };
 pub(crate) use event_listener::Event;
+
+pub(crate) use crate::race::{Either, first};
 
 /// The task tracker of the target: tokio's on native targets, the
 /// JavaScript event loop's on wasm32.
@@ -63,29 +61,6 @@ impl<A, B, R, F: Fn(A, B) -> R + MaybeSend + MaybeSync> SharedFn2<A, B, R> for F
 pub(crate) trait SendFnOnce<A, R>: FnOnce(A) -> R + MaybeSend {}
 
 impl<A, R, F: FnOnce(A) -> R + MaybeSend> SendFnOnce<A, R> for F {}
-
-/// Which of two futures finished first; see [`first`].
-#[derive(Debug)]
-pub(crate) enum Either<A, B> {
-    /// The first future.
-    Left(A),
-    /// The second future.
-    Right(B),
-}
-
-/// Runs `left` and `right` together until one finishes, then drops the
-/// other. `left` is polled first, so it wins when both are ready.
-pub(crate) async fn first<A: Future, B: Future>(left: A, right: B) -> Either<A::Output, B::Output> {
-    let mut left = pin!(left);
-    let mut right = pin!(right);
-    std::future::poll_fn(|cx| {
-        if let Poll::Ready(value) = left.as_mut().poll(cx) {
-            return Poll::Ready(Either::Left(value));
-        }
-        right.as_mut().poll(cx).map(Either::Right)
-    })
-    .await
-}
 
 /// A channel for exactly one value.
 pub(crate) mod oneshot {
