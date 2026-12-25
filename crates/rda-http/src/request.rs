@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use http::HeaderValue;
 use rda_base::rt::{BoxFuture, MaybeSend};
+use rda_model::format::truncate;
 use rda_model::limits;
 
 use crate::client::{Body, Condition, ExtraHeaders, Http, Priority, RawResponse, Response};
@@ -191,26 +192,18 @@ impl<'a, T> Request<'a, T> {
     /// The text is sent URL-encoded, so any characters are fine. Leading
     /// and trailing whitespace is trimmed; an empty reason sends no header.
     ///
-    /// # Errors
-    ///
-    /// Awaiting the request fails with [`HttpError::InvalidBody`] without
-    /// sending it when the reason is longer than 512 characters.
+    /// A reason longer than the 512 characters Discord takes is cut to fit
+    /// and then ends in `…`: a long note must not keep a ban from happening.
     pub fn reason(mut self, reason: &str) -> Self {
-        let reason = reason.trim();
         // discord: developers/resources/audit-log.mdx, "Audit Log Entry
         // Object": 1-512 URL-encoded UTF-8 characters.
-        if reason.chars().count() > AUDIT_LOG_REASON_MAX {
-            self.invalid = Some(format!(
-                "the audit log reason is longer than {AUDIT_LOG_REASON_MAX} characters; shorten it"
-            ));
-            return self;
-        }
+        let reason = truncate(reason.trim(), AUDIT_LOG_REASON_MAX);
         if reason.is_empty() {
             self.headers.reason = None;
             return self;
         }
         let mut encoded = String::with_capacity(reason.len());
-        encode(&mut encoded, reason);
+        encode(&mut encoded, &reason);
         // Percent-encoding leaves only visible ASCII, which is always a
         // valid header value.
         self.headers.reason = HeaderValue::from_str(&encoded).ok();

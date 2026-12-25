@@ -115,12 +115,29 @@ async fn invalid_settings_send_nothing() {
         .delete_messages(Duration::from_secs(8 * 24 * 3600))
         .await;
     assert!(too_long.is_err());
-    let reason = guild
-        .bulk_ban(&http, users(1..=1))
-        .reason("x".repeat(513))
-        .await;
-    assert!(reason.is_err(), "a reason over 512 characters is refused");
     assert!(discord.calls().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_long_reason_is_cut_and_the_ban_still_happens() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Put, BAN, MockResponse::no_content());
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let user = UserId::new(5).unwrap();
+    for length in [512, 513, 2000] {
+        let reason = "x".repeat(length);
+        guild.ban(&http, user).reason(reason).await.unwrap();
+    }
+    let sent = |call: usize| {
+        let calls = discord.calls_to(Method::Put, BAN);
+        calls[call].headers["x-audit-log-reason"].clone()
+    };
+    assert_eq!(sent(0), "x".repeat(512).as_str());
+    // The ellipsis is one character and three encoded bytes.
+    let cut = format!("{}%E2%80%A6", "x".repeat(511));
+    assert_eq!(sent(1), cut.as_str());
+    assert_eq!(sent(2), cut.as_str());
 }
 
 const BAN: &str = "/guilds/{guild_id}/bans/{user_id}";

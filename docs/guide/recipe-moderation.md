@@ -48,14 +48,10 @@ fn check_target(ctx: &Ctx, cache: &Cache, target: &Member, action: ModerationAct
     Ok(())
 }
 
-/// The audit log reason: who did it, and why. Discord keeps up to 512
-/// characters.
+/// The audit log reason: who did it, and why.
 fn audit_reason(ctx: &Ctx, reason: Option<&str>) -> String {
     let reason = reason.unwrap_or("No reason given");
     format!("{} ({}): {reason}", ctx.user().username, ctx.user_id())
-        .chars()
-        .take(512)
-        .collect()
 }
 
 /// Bans a member
@@ -172,7 +168,7 @@ Notes:
 - `ctx.confirm` answers "no" when nobody clicks within a minute. Its
   question is ephemeral; the result is posted with `ctx.followup`, which
   everyone in the channel sees.
-- Audit log reasons are cut to Discord's 512 characters. A ban can delete
+- RDA cuts audit log reasons to Discord's 512 characters. A ban can delete
   up to 7 days of the member's messages.
 - `Member` options only accept members of the server. To ban someone who
   already left, take a `UserId` option and skip the role check.

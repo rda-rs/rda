@@ -43,14 +43,10 @@ fn check_target(ctx: &Ctx, cache: &Cache, target: &Member, action: ModerationAct
     Ok(())
 }
 
-/// The audit log reason: who did it, and why. Discord keeps up to 512
-/// characters.
+/// The audit log reason: who did it, and why.
 fn audit_reason(ctx: &Ctx, reason: Option<&str>) -> String {
     let reason = reason.unwrap_or("No reason given");
     format!("{} ({}): {reason}", ctx.user().username, ctx.user_id())
-        .chars()
-        .take(512)
-        .collect()
 }
 
 /// Bans a member
