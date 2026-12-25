@@ -154,7 +154,9 @@ impl Names {
 impl NatsLog {
     /// Settings for a log on the NATS server at `url` (`nats://host:4222`,
     /// with `user:password@` or a token when the server needs it, or
-    /// `tls://` for TLS; several URLs separated by commas).
+    /// `tls://` for TLS). For a cluster, give several complete URLs separated
+    /// by commas; the first that answers is used, and the others when it is
+    /// gone.
     pub fn builder(url: &str) -> NatsLogBuilder {
         NatsLogBuilder {
             url: url.to_owned(),
@@ -299,7 +301,7 @@ impl NatsLogBuilder {
             })?;
         }
         let client = options
-            .connect(self.url.as_str())
+            .connect(servers(&self.url))
             .await
             .map_err(unavailable)?;
         let names = Names {
@@ -424,6 +426,25 @@ impl PartitionLog for NatsLog {
     }
 }
 
+/// The URLs in the comma-separated list `urls`. A comma counts only before
+/// another URL: a password may hold one.
+fn servers(urls: &str) -> Vec<&str> {
+    let mut servers = Vec::new();
+    let mut start = 0;
+    for (comma, _) in urls.match_indices(',') {
+        let next = urls[comma + 1..].trim_start();
+        if ["nats://", "tls://", "ws://", "wss://"]
+            .iter()
+            .any(|scheme| next.starts_with(scheme))
+        {
+            servers.push(urls[start..comma].trim());
+            start = comma + 1;
+        }
+    }
+    servers.push(urls[start..].trim());
+    servers
+}
+
 /// Where an ordered consumer starts for a read from `from`. Stream
 /// sequences start at 1, so offset 0 means the whole stream.
 fn deliver_policy(from: Option<u64>) -> consumer::DeliverPolicy {
@@ -527,6 +548,27 @@ mod tests {
             consumer::DeliverPolicy::ByStartSequence { start_sequence: 42 }
         );
         assert!(valid_name("RDA") && !valid_name("a.b") && !valid_name(""));
+    }
+
+    #[test]
+    fn a_list_of_servers_is_split_into_its_urls() {
+        for (list, expected) in [
+            ("nats://a:4222", vec!["nats://a:4222"]),
+            ("a:4222", vec!["a:4222"]),
+            (
+                "nats://a:4222, tls://b:4222,nats://u:p,w@c",
+                vec!["nats://a:4222", "tls://b:4222", "nats://u:p,w@c"],
+            ),
+        ] {
+            let found = servers(list);
+            assert_eq!(found, expected);
+            for url in found {
+                assert!(url.parse::<async_nats::ServerAddr>().is_ok(), "{url}");
+            }
+        }
+        // The client itself reads a list as one URL, and refuses it.
+        let list = "nats://a:4222,nats://b:4222";
+        assert!(list.parse::<async_nats::ServerAddr>().is_err());
     }
 
     #[test]
