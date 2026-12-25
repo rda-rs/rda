@@ -20,6 +20,10 @@ what a user can enter, and `Option<T>` makes it optional:
 | `rda::model::id::GenericId` | A user or role (mentionable), read as the ID |
 | `rda::model::id::AttachmentId` | A file upload, read as the ID |
 | `Duration` | Text such as `10m`, `2h` or `1h30m`, read as a `std::time::Duration` |
+| `Timestamp` | Text with a time, such as `<t:1766700000>` or `2027-01-31T18:00:00Z` |
+| `Color` | Text with a color, such as `#5865F2` or `blue` |
+| `EmojiId` | Text with a custom emoji, read as its ID |
+| `InviteCode` (`rda::model::utils::args`) | Text with an invite link or code, read as the code |
 | `MessageLink` (`rda::model::utils::args`) | Text holding a message link ("Copy Message Link"), read as the server, channel and message IDs |
 | a `#[derive(Choice)]` enum | A fixed list of choices |
 

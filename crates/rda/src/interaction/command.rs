@@ -1344,6 +1344,111 @@ impl SlashOption for rda_model::utils::args::AnyEmoji {
     }
 }
 
+/// A point in time, from a STRING option: a timestamp of Discord's message
+/// markup (`<t:1766700000>` or `<t:1766700000:R>`), or a time in RFC 3339
+/// with its offset (`2027-01-31T18:00:00Z`). Say in the option's description
+/// what it takes. For "in two hours", take a `Duration`.
+///
+/// Other text is a user error (framework text `rda-invalid-time`, with the
+/// option's name as `$option`; German built in). A time in the past is read
+/// like any other: compare it with the clock where that matters.
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::model::format::TimestampStyle;
+/// use rda::model::timestamp::Timestamp;
+/// use rda::prelude::*;
+///
+/// /// Announces a raid
+/// #[command]
+/// async fn raid(ctx: Ctx, #[option(desc = "When it starts, such as <t:1766700000>")] start: Timestamp) -> Result {
+///     ctx.reply(format!("The raid starts {}.", start.format(TimestampStyle::Relative))).await?;
+///     Ok(())
+/// }
+/// # let _ = raid;
+/// ```
+impl SlashOption for rda_model::timestamp::Timestamp {
+    const KIND: OptionKind = OptionKind::String;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        use rda_model::utils::args::FromArg as _;
+
+        let text = required(value)?
+            .as_str()
+            .ok_or_else(|| wrong("is not text"))?;
+        Self::from_arg(text).map_err(|_| {
+            OptionError::invalid_text(
+                crate::texts::INVALID_TIME,
+                "is not a time such as `<t:1766700000>`.",
+            )
+        })
+    }
+}
+
+/// A color, from a STRING option: `#5865F2`, `0x5865F2`, `#fff` or a name
+/// such as `blue`; see [`Color::parse`](rda_model::color::Color::parse).
+/// Other text is a user error (framework text `rda-invalid-color`, with the
+/// option's name as `$option`; German built in).
+impl SlashOption for rda_model::color::Color {
+    const KIND: OptionKind = OptionKind::String;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        let text = required(value)?
+            .as_str()
+            .ok_or_else(|| wrong("is not text"))?;
+        Self::parse(text).ok_or_else(|| {
+            OptionError::invalid_text(
+                crate::texts::INVALID_COLOR,
+                "is not a color such as `#5865F2` or `blue`.",
+            )
+        })
+    }
+}
+
+/// The code of an invite, from a STRING option with the code or the link; see
+/// [`InviteCode`](rda_model::utils::args::InviteCode) for the accepted
+/// forms. It says nothing about whether the invite works: look it up with
+/// [`fetch_invite`](crate::ext::fetch_invite). Other text is a user error
+/// (framework text `rda-invalid-invite`; German built in).
+impl SlashOption for rda_model::utils::args::InviteCode {
+    const KIND: OptionKind = OptionKind::String;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        let text = required(value)?
+            .as_str()
+            .ok_or_else(|| wrong("is not text"))?;
+        Self::parse(text).ok_or_else(|| {
+            OptionError::invalid_text(
+                crate::texts::INVALID_INVITE,
+                "is not an invite such as `https://discord.gg/abc`.",
+            )
+        })
+    }
+}
+
+/// The ID of a custom emoji, from a STRING option with the emoji
+/// (`<:name:id>`) or the ID alone. A Unicode emoji has none: to take both,
+/// use [`AnyEmoji`](rda_model::utils::args::AnyEmoji). Other text is a user
+/// error (framework text `rda-invalid-custom-emoji`; German built in).
+impl SlashOption for rda_model::id::EmojiId {
+    const KIND: OptionKind = OptionKind::String;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        use rda_model::utils::args::FromArg as _;
+
+        let text = required(value)?
+            .as_str()
+            .ok_or_else(|| wrong("is not text"))?;
+        Self::from_arg(text).map_err(|_| {
+            OptionError::invalid_text(
+                crate::texts::INVALID_CUSTOM_EMOJI,
+                "is not a server's own emoji.",
+            )
+        })
+    }
+}
+
 impl<T: SlashOption> SlashOption for Option<T> {
     const KIND: OptionKind = T::KIND;
     const REQUIRED: bool = false;

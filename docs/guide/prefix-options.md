@@ -81,6 +81,7 @@ with RDA's argument reader (`rda::model::utils::args`):
 
 Option types must work both ways: strings, integers, `f64`, `bool`,
 `Duration`, `UserId`, `ChannelId` and `RoleId` (a mention or an ID),
+`EmojiId`, `Timestamp`, `Color`, `InviteCode`,
 and `MessageLink`: a link such as
 `https://discord.com/channels/<server>/<channel>/<message>` (also from
 the `canary.` and `ptb.` clients, with `@me` for DMs, or wrapped in

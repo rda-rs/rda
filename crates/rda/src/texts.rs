@@ -23,6 +23,10 @@
 //! | `rda-not-a-member` | | This user is not in this server. |
 //! | `rda-invalid-duration` | `$option` (the option's name) | `length` is not a duration such as `10m`, `2h` or `1h30m`. |
 //! | `rda-invalid-emoji` | `$option` (the option's name) | `symbol` is not an emoji. |
+//! | `rda-invalid-custom-emoji` | `$option` (the option's name) | `symbol` is not a server's own emoji. |
+//! | `rda-invalid-time` | `$option` (the option's name) | `start` is not a time such as `<t:1766700000>`. |
+//! | `rda-invalid-color` | `$option` (the option's name) | `color` is not a color such as `#5865F2` or `blue`. |
+//! | `rda-invalid-invite` | `$option` (the option's name) | `invite` is not an invite such as `https://discord.gg/abc`. |
 //! | `rda-needs-interaction` | | This only works with the slash command. |
 //! | `rda-owners-only` | | Only the bot's owners can use this. |
 //! | `rda-missing-role` | `$count` (accepted roles) | You don't have the role needed to use this. |
@@ -134,6 +138,18 @@ pub const INVALID_DURATION: &str = "rda-invalid-duration";
 /// The key of the text for an option or a form field that takes an emoji and
 /// got other text, with the variable `$option`, its name.
 pub const INVALID_EMOJI: &str = "rda-invalid-emoji";
+/// The key of the text for an option that takes the ID of a custom emoji and
+/// got other text, with the variable `$option`, its name.
+pub const INVALID_CUSTOM_EMOJI: &str = "rda-invalid-custom-emoji";
+/// The key of the text for an option that takes a time (`<t:..>`) and got
+/// other text, with the variable `$option`, its name.
+pub const INVALID_TIME: &str = "rda-invalid-time";
+/// The key of the text for an option that takes a color and got other text,
+/// with the variable `$option`, its name.
+pub const INVALID_COLOR: &str = "rda-invalid-color";
+/// The key of the text for an option that takes an invite and got other
+/// text, with the variable `$option`, its name.
+pub const INVALID_INVITE: &str = "rda-invalid-invite";
 /// The key of the text for a form field whose text is not what the field
 /// takes, such as a number, with the variables `$field`, `$input`,
 /// `$expected`.
@@ -638,6 +654,22 @@ fn german(text: &Text) -> Option<String> {
         GUILD_ONLY => "Das funktioniert nur auf einem Server.".to_owned(),
         DM_ONLY => "Das funktioniert nur in Direktnachrichten.".to_owned(),
         INVALID_EMOJI => format!("`{}` ist kein Emoji.", words(text, "option")),
+        INVALID_CUSTOM_EMOJI => format!(
+            "`{}` ist kein eigenes Emoji eines Servers.",
+            words(text, "option")
+        ),
+        INVALID_TIME => format!(
+            "`{}` ist kein Zeitpunkt wie `<t:1766700000>`.",
+            words(text, "option")
+        ),
+        INVALID_COLOR => format!(
+            "`{}` ist keine Farbe wie `#5865F2` oder `blue`.",
+            words(text, "option")
+        ),
+        INVALID_INVITE => format!(
+            "`{}` ist keine Einladung wie `https://discord.gg/abc`.",
+            words(text, "option")
+        ),
         FIELD_INVALID => format!(
             "{}: `{}` passt hier nicht.",
             words(text, "field"),

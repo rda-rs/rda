@@ -188,3 +188,67 @@ async fn duration_options_parse_and_explain_mistakes() {
         Some("❌ `length` ist keine Dauer wie `10m`, `2h` oder `1h30m`.")
     );
 }
+
+/// Shows what the option types read
+#[rda::command]
+async fn read(
+    ctx: Ctx,
+    #[option(desc = "A time")] time: Option<rda::model::timestamp::Timestamp>,
+    #[option(desc = "A color")] color: Option<rda::model::color::Color>,
+    #[option(desc = "An invite")] invite: Option<rda::model::utils::args::InviteCode>,
+    #[option(desc = "An emoji")] emoji: Option<rda::model::id::EmojiId>,
+) -> rda::Result {
+    let time = time.map(|time| time.as_unix_secs());
+    let invite = invite.map(|invite| invite.as_str().to_owned());
+    ctx.reply(format!("{time:?} {color:?} {invite:?} {emoji:?}"))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn times_colors_invites_and_emojis_are_options() {
+    let bot = TestBot::new(|router| router.register(read));
+    let ask = async |name: &str, text: &str, locale: &str| {
+        let command = bot.slash("read").option(name, text).locale(locale);
+        let out = command.send().await;
+        out.reply().unwrap().content().unwrap().to_owned()
+    };
+
+    let time = ask("time", "<t:1766700000:R>", "en-US").await;
+    assert!(time.starts_with("Some(1766700000) None"), "{time}");
+    let color = ask("color", "#fff", "en-US").await;
+    assert!(
+        color.contains("16777215") || color.contains("FFFFFF"),
+        "{color}"
+    );
+    let invite = ask("invite", "https://discord.gg/abc", "en-US").await;
+    assert!(invite.contains(r#"Some("abc")"#), "{invite}");
+    let emoji = ask("emoji", "<:a:392938283556143104>", "en-US").await;
+    assert!(emoji.contains("392938283556143104"), "{emoji}");
+
+    for (name, english, german) in [
+        (
+            "time",
+            "`time` is not a time such as `<t:1766700000>`.",
+            "`time` ist kein Zeitpunkt wie `<t:1766700000>`.",
+        ),
+        (
+            "color",
+            "`color` is not a color such as `#5865F2` or `blue`.",
+            "`color` ist keine Farbe wie `#5865F2` oder `blue`.",
+        ),
+        (
+            "invite",
+            "`invite` is not an invite such as `https://discord.gg/abc`.",
+            "`invite` ist keine Einladung wie `https://discord.gg/abc`.",
+        ),
+        (
+            "emoji",
+            "`emoji` is not a server's own emoji.",
+            "`emoji` ist kein eigenes Emoji eines Servers.",
+        ),
+    ] {
+        assert_eq!(ask(name, "a b", "en-US").await, format!("❌ {english}"));
+        assert_eq!(ask(name, "a b", "de").await, format!("❌ {german}"));
+    }
+}
