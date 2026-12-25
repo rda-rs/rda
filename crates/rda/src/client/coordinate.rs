@@ -355,6 +355,7 @@ pub(super) fn launch_late(
                 Generation {
                     number: generation,
                     range,
+                    shards: 0..0,
                     handles,
                     cancel: launcher.stop.child(),
                     presence: launcher.inner.presences.version(),

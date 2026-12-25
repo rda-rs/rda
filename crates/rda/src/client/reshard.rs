@@ -67,8 +67,12 @@ pub(super) struct PrepareError {
 pub(super) struct Generation {
     /// Its number: 0 for the shards the client started with.
     pub(super) number: u64,
-    /// Its shards.
+    /// The shards of this process; of a generation it runs no shard of,
+    /// the whole range.
     pub(super) range: ShardRange,
+    /// The numbers of the shards this process runs: those of `range`, or
+    /// none.
+    pub(super) shards: std::ops::Range<u32>,
     /// A handle per shard number, for commands.
     pub(super) handles: Vec<ShardHandle>,
     /// Stops its shard tasks; their processing tasks then drain.
@@ -169,6 +173,7 @@ impl Launcher {
         Generation {
             number,
             range,
+            shards: range.shards(),
             handles,
             cancel,
             presence,
@@ -317,12 +322,12 @@ impl Launcher {
         let inner = &self.inner;
         let range = generation.range;
         self.current.store(generation.number, Ordering::Release);
-        inner.health.reshard(range.shards());
+        inner.health.reshard(generation.shards.clone());
         *inner.shards.lock().unwrap_or_else(PoisonError::into_inner) =
             std::mem::take(&mut generation.handles);
         self.catch_up_presence(generation.presence);
         if let Some(workers) = &self.job_workers {
-            workers.follow(range);
+            workers.follow(generation.shards.clone(), range.total());
         }
         inner.metrics.registry.set(
             rda_base::metrics::GATEWAY_SHARD_GENERATION,

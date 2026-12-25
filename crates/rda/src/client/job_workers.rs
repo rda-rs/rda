@@ -4,6 +4,7 @@
 //! while they still hold jobs.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -32,8 +33,11 @@ pub(super) struct JobWorkers {
 
 /// Which shard parts of the queues this process works on.
 struct Parts {
-    /// The shards this process runs.
-    range: ShardRange,
+    /// The shards this process runs; empty when it runs none of the
+    /// current generation.
+    shards: Range<u32>,
+    /// The number of shards of all processes.
+    total: u32,
     /// What stops the workers of each part, by part.
     running: BTreeMap<u32, Cancellation>,
 }
@@ -56,14 +60,15 @@ impl JobWorkers {
             tracker,
             stop,
             parts: Mutex::new(Parts {
-                range,
+                shards: range.shards(),
+                total: range.total(),
                 running: BTreeMap::new(),
             }),
         });
         for worker in workers.jobs.queue_workers(&workers.http) {
             workers.spawn(worker, workers.stop.clone());
         }
-        workers.follow(range);
+        workers.follow(range.shards(), range.total());
         let this = Arc::clone(&workers);
         let _ = workers.tracker.spawn(async move {
             this.stop.run_until_cancelled(this.watch_abandoned()).await;
@@ -145,19 +150,19 @@ impl JobWorkers {
     /// Whether shard part `part` belongs to this process.
     fn owns(&self, part: u32) -> bool {
         let parts = self.parts.lock().unwrap_or_else(PoisonError::into_inner);
-        let range = parts.range;
-        (range.start()..range.end()).contains(&(part % range.total().max(1)))
+        parts.shards.contains(&(part % parts.total.max(1)))
     }
 
-    /// Works on the shard parts that belong to `range` from now on: starts
-    /// the workers of the new ones and stops those of parts that belong to
-    /// another process now. The plain queues do not depend on the shards.
-    pub(super) fn follow(self: &Arc<Self>, range: ShardRange) {
-        self.jobs.set_shard_total(range.total());
+    /// Works on the shard parts that belong to `shards` (of `total`) from
+    /// now on: starts the workers of the new ones and stops those of parts
+    /// that belong to another process now. The plain queues do not depend
+    /// on the shards.
+    pub(super) fn follow(self: &Arc<Self>, shards: Range<u32>, total: u32) {
+        self.jobs.set_shard_total(total);
         if !self.jobs.is_shard_affine() {
             return;
         }
-        self.apply(Some(range));
+        self.apply(Some((shards, total)));
         // The parts of a former, higher shard count may still hold jobs.
         // Reading that count must not hold up the shards.
         let this = Arc::clone(self);
@@ -179,18 +184,17 @@ impl JobWorkers {
     }
 
     /// Starts and stops part workers until the running ones are those of
-    /// `range` (the last one without it).
-    fn apply(&self, range: Option<ShardRange>) {
+    /// the shards `now` of a total (the last ones without it).
+    fn apply(&self, now: Option<(Range<u32>, u32)>) {
         if self.stop.is_cancelled() {
             return;
         }
         let mut parts = self.parts.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(range) = range {
-            parts.range = range;
+        if let Some((shards, total)) = now {
+            (parts.shards, parts.total) = (shards, total);
         }
-        let range = parts.range;
-        let total = range.total().max(1);
-        let owned = |part: u32| (range.start()..range.end()).contains(&(part % total));
+        let (shards, total) = (parts.shards.clone(), parts.total.max(1));
+        let owned = |part: u32| shards.contains(&(part % total));
         parts.running.retain(|&part, stop| {
             let keep = owned(part);
             if !keep {
@@ -310,11 +314,17 @@ mod tests {
         // Two processes with one shard each, going to two of four.
         let (a, b) = (start(range("0..1/2")), start(range("1..2/2")));
         assert_eq!((parts(&a), parts(&b)), (vec![0], vec![1]));
-        a.follow(range("0..2/4"));
-        b.follow(range("2..4/4"));
+        a.follow(0..2, 4);
+        b.follow(2..4, 4);
         clock.sleep(std::time::Duration::from_secs(1)).await;
         assert_eq!((parts(&a), parts(&b)), (vec![0, 1], vec![2, 3]));
         assert_eq!(a.jobs.shard_total(), 4);
+        // A generation with too few shards for both: one runs none of it
+        // and leaves all the parts to the other.
+        a.follow(0..1, 1);
+        b.follow(0..0, 1);
+        clock.sleep(std::time::Duration::from_secs(1)).await;
+        assert_eq!((parts(&a), parts(&b)), (vec![0, 1, 2, 3], vec![]));
         // A later start with fewer shards still works on the old parts.
         let (a, b) = (start(range("0..1/2")), start(range("1..2/2")));
         clock.sleep(std::time::Duration::from_secs(1)).await;
