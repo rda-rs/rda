@@ -162,6 +162,7 @@ pub fn emit_enum(def: &EnumDef) -> Result<TokenStream, String> {
 
     let tokens = match def.kind {
         EnumKind::Int => {
+            let titles = def.variants.iter().map(|v| &v.title);
             let literals = def
                 .variants
                 .iter()
@@ -197,6 +198,16 @@ pub fn emit_enum(def: &EnumDef) -> Result<TokenStream, String> {
                         match value {
                             #( #literals => Self::#variant_idents, )*
                             other => Self::Unknown(UnknownValue::new(other)),
+                        }
+                    }
+
+                    /// The name Discord's documentation gives this value, for
+                    /// logs and lists; `None` for a value this version of RDA
+                    /// does not know, whose number [`value`](Self::value) has.
+                    pub const fn name(self) -> Option<&'static str> {
+                        match self {
+                            #( Self::#variant_idents => Some(#titles), )*
+                            Self::Unknown(_) => None,
                         }
                     }
                 }
@@ -683,6 +694,8 @@ mod tests {
         let text = format_file(int, "// header").unwrap();
         assert!(text.starts_with("// header\n"));
         assert!(text.contains("Unknown(UnknownValue<i64>)"));
+        assert!(text.contains("Self::V0 => Some(\"V_0\")"), "{text}");
+        assert!(text.contains("Self::Unknown(_) => None"), "{text}");
         let string = emit_enum(&def(EnumKind::Str, &["a".into()])).unwrap();
         assert!(
             format_file(string, "")

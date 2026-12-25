@@ -3,12 +3,6 @@
 use super::{Message, MessageType};
 use crate::id::UserId;
 
-/// The type of a purchase notification, which the generated enum does not
-/// name.
-// discord: developers/resources/message.mdx, "Message Types"
-// (PURCHASE_NOTIFICATION).
-const PURCHASE_NOTIFICATION: i64 = 44;
-
 impl Message {
     /// What a system message says, such as "Nelly pinned a message.", in
     /// English and without formatting; `None` for a message somebody wrote
@@ -148,7 +142,7 @@ impl Message {
                 }
             }
             Kind::HdStreamingUpgraded => format!("{who} upgraded the quality of streams."),
-            kind if kind.value() == PURCHASE_NOTIFICATION => {
+            Kind::PurchaseNotification => {
                 let purchase = self.purchase_notification.as_ref();
                 match purchase.and_then(|purchase| purchase.guild_product_purchase.as_ref()) {
                     Some(product) => format!("{who} bought {}.", product.product_name),

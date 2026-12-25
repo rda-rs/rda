@@ -18,8 +18,8 @@ fn pinned_schema_has_the_expected_structure() {
 
     assert_eq!(report.paths, 161);
     assert_eq!(report.operations, 255);
-    assert_eq!(report.schemas, 573);
-    assert_eq!(report.enums.len(), 94);
+    assert_eq!(report.schemas, 574);
+    assert_eq!(report.enums.len(), 95);
     assert_eq!(report.warnings, Vec::<String>::new());
 
     let primitives: BTreeSet<&str> = report.primitives.iter().map(String::as_str).collect();

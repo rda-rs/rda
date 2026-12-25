@@ -7,6 +7,59 @@ pub use crate::generated::user::*;
 use crate::cdn::{CdnUrl, default_avatar_index};
 use crate::format::{Mention, Mentionable};
 
+impl Locale {
+    /// The language's name in English, such as "German", for a log, a list or
+    /// a menu; `None` for a locale this version of RDA does not know, whose tag
+    /// [`value`](Self::value) has.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::user::Locale;
+    ///
+    /// assert_eq!(Locale::De.language_name(), Some("German"));
+    /// assert_eq!(Locale::from_value("xx").language_name(), None);
+    /// ```
+    // discord: developers/reference.mdx, "Locales" (names as in the table).
+    pub const fn language_name(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Id => "Indonesian",
+            Self::Da => "Danish",
+            Self::De => "German",
+            Self::EnGb => "English, UK",
+            Self::EnUs => "English, US",
+            Self::EsEs => "Spanish",
+            Self::Es419 => "Spanish, LATAM",
+            Self::Fr => "French",
+            Self::Hr => "Croatian",
+            Self::It => "Italian",
+            Self::Lt => "Lithuanian",
+            Self::Hu => "Hungarian",
+            Self::Nl => "Dutch",
+            Self::No => "Norwegian",
+            Self::Pl => "Polish",
+            Self::PtBr => "Portuguese, Brazilian",
+            Self::Ro => "Romanian, Romania",
+            Self::Fi => "Finnish",
+            Self::SvSe => "Swedish",
+            Self::Vi => "Vietnamese",
+            Self::Tr => "Turkish",
+            Self::Cs => "Czech",
+            Self::El => "Greek",
+            Self::Bg => "Bulgarian",
+            Self::Ru => "Russian",
+            Self::Uk => "Ukrainian",
+            Self::Hi => "Hindi",
+            Self::Th => "Thai",
+            Self::ZhCn => "Chinese, China",
+            Self::Ja => "Japanese",
+            Self::ZhTw => "Chinese, Taiwan",
+            Self::Ko => "Korean",
+            Self::Unknown(_) => return None,
+        })
+    }
+}
+
 /// What a server may have at its boost level.
 ///
 /// These are the limits of the level alone. Discord gives some servers more

@@ -235,3 +235,265 @@ doc = "Characters in the platform username of a user's role connection."
 value = 100
 source = "discord-api-docs resources/user.mdx (Application Role Connection Structure: metadata values, max 100 characters); the spec agrees"
 doc = "Characters in one metadata value of a user's role connection (at least 1)."
+
+# --- Messages: polls and bulk deletes ------------------------------------------
+
+[POLL_QUESTION]
+spec = "PollMediaCreateRequest.text.maxLength"
+doc = "Characters in the question of a poll."
+
+[POLL_ANSWER]
+value = 55
+source = "discord-api-docs resources/poll.mdx (Poll Media Object)"
+doc = "Characters in one answer of a poll."
+
+[POLL_ANSWERS]
+spec = "PollCreateRequest.answers.maxItems"
+doc = "Answers of one poll."
+
+[POLL_DURATION_HOURS]
+spec = "PollCreateRequest.duration.maximum"
+doc = "Hours a poll can stay open."
+
+[BULK_DELETE_MESSAGES]
+value = 100
+source = "discord-api-docs resources/message.mdx (Bulk Delete Messages)"
+doc = "Messages in one bulk delete (at least 2)."
+
+[BULK_DELETE_AGE_DAYS]
+value = 14
+source = "discord-api-docs resources/message.mdx (Bulk Delete Messages: not older than 2 weeks)"
+doc = "Days after which a message cannot be deleted in bulk any more, only one at a time."
+
+[PINS_PER_CHANNEL]
+value = 250
+source = "discord-api-docs topics/opcodes-and-status-codes.mdx (JSON error code 30003)"
+doc = "Pinned messages of one channel."
+
+[REACTIONS_PER_MESSAGE]
+value = 20
+source = "discord-api-docs topics/opcodes-and-status-codes.mdx (JSON error code 30010)"
+doc = "Different reactions on one message."
+
+[USER_INSTALL_FOLLOWUPS]
+value = 5
+source = "discord-api-docs interactions/receiving-and-responding.mdx (Create Followup Message)"
+doc = "Followup messages for one interaction when only the user installed the app, not the server."
+
+# --- Members -------------------------------------------------------------------
+
+[NICKNAME]
+spec = "BotAddGuildMemberRequest.nick.maxLength"
+doc = "Characters in the nickname of a member."
+
+[TIMEOUT_DAYS]
+value = 28
+source = "discord-api-docs resources/guild.mdx (Modify Guild Member)"
+doc = "Days a member can be timed out for."
+
+[BULK_BAN_USERS]
+spec = "BulkBanUsersRequest.user_ids.maxItems"
+doc = "Users in one bulk ban."
+
+[BAN_DELETE_MESSAGE_SECONDS]
+spec = "BanUserFromGuildRequest.delete_message_seconds.maximum"
+doc = "Seconds back from now for which a ban can delete the messages of the user (7 days)."
+
+[AUDIT_LOG_REASON]
+value = 512
+source = "discord-api-docs resources/audit-log.mdx (Audit Log Entry Structure)"
+doc = "Characters in a reason for the audit log."
+
+# --- Servers, roles and channels -----------------------------------------------
+
+[GUILD_NAME]
+spec = "GuildPatchRequestPartial.name.maxLength"
+doc = "Characters in the name of a server (at least 2)."
+
+[GUILD_DESCRIPTION]
+spec = "GuildPatchRequestPartial.description.maxLength"
+doc = "Characters in the description of a server."
+
+[ROLE_NAME]
+spec = "CreateRoleRequest.name.maxLength"
+doc = "Characters in the name of a role."
+
+[ROLES_PER_GUILD]
+value = 250
+source = "discord-api-docs topics/opcodes-and-status-codes.mdx (JSON error code 30005)"
+doc = "Roles of one server."
+
+[CHANNEL_NAME]
+spec = "CreateGuildChannelRequest.name.maxLength"
+doc = "Characters in the name of a channel or thread."
+
+[CHANNEL_TOPIC]
+value = 1024
+source = "discord-api-docs resources/channel.mdx (Channel Structure)"
+doc = "Characters in the topic of a channel that is not a forum or media channel."
+
+[FORUM_TOPIC]
+spec = "CreateGuildChannelRequest.topic.maxLength"
+doc = "Characters in the topic (the guidelines) of a forum or media channel."
+
+[CHANNELS_PER_GUILD]
+value = 500
+source = "discord-api-docs topics/opcodes-and-status-codes.mdx (JSON error code 30013)"
+doc = "Channels of one server."
+
+[SLOWMODE_SECONDS]
+spec = "CreateGuildChannelRequest.rate_limit_per_user.maximum"
+doc = "Seconds of slowmode in a channel or thread (6 hours)."
+
+[FORUM_TAGS]
+spec = "CreateGuildChannelRequest.available_tags.maxItems"
+doc = "Tags that a forum or media channel offers."
+
+[FORUM_TAG_NAME]
+value = 20
+source = "discord-api-docs resources/channel.mdx (Forum Tag Structure)"
+provisional = "the spec allows 50"
+doc = "Characters in the name of a forum tag."
+
+[POST_TAGS]
+spec = "CreateForumThreadRequest.applied_tags.maxItems"
+doc = "Tags on one post of a forum or media channel."
+
+[STAGE_TOPIC]
+value = 120
+source = "discord-api-docs resources/stage-instance.mdx (Stage Instance Structure)"
+doc = "Characters in the topic of a stage."
+
+[WEBHOOK_NAME]
+value = 80
+source = "discord-api-docs resources/webhook.mdx (Create Webhook)"
+doc = "Characters in the name of a webhook."
+
+[INVITE_USES]
+spec = "CreateGuildInviteRequest.max_uses.maximum"
+doc = "Uses after which an invite can be made to end."
+
+[TEMPLATE_NAME]
+value = 100
+source = "discord-api-docs resources/guild-template.mdx (Create Guild Template)"
+doc = "Characters in the name of a server template."
+
+[TEMPLATE_DESCRIPTION]
+value = 120
+source = "discord-api-docs resources/guild-template.mdx (Create Guild Template)"
+doc = "Characters in the description of a server template."
+
+# --- Scheduled events ----------------------------------------------------------
+
+[SCHEDULED_EVENT_NAME]
+spec = "ExternalScheduledEventCreateRequest.name.maxLength"
+doc = "Characters in the name of a scheduled event."
+
+[SCHEDULED_EVENT_DESCRIPTION]
+spec = "ExternalScheduledEventCreateRequest.description.maxLength"
+doc = "Characters in the description of a scheduled event."
+
+[SCHEDULED_EVENT_LOCATION]
+spec = "EntityMetadataExternal.location.maxLength"
+doc = "Characters in the location of a scheduled event outside Discord."
+
+# --- Emoji, stickers and sounds ------------------------------------------------
+
+[EMOJI_NAME]
+value = 32
+source = "discord-api-spec openapi.json (POST /guilds/{guild_id}/emojis)"
+doc = "Characters in the name of a custom emoji (at least 2)."
+
+[EMOJI_FILE_BYTES]
+value = 262144
+source = "discord-api-docs resources/emoji.mdx (Create Guild Emoji: 256 KiB)"
+doc = "Bytes in the image of a custom emoji."
+
+[STICKER_NAME]
+value = 30
+source = "discord-api-docs resources/sticker.mdx (Create Guild Sticker)"
+doc = "Characters in the name of a sticker (at least 2)."
+
+[STICKER_DESCRIPTION]
+value = 100
+source = "discord-api-docs resources/sticker.mdx (Create Guild Sticker)"
+doc = "Characters in the description of a sticker (none, or at least 2)."
+
+[STICKER_TAGS]
+value = 200
+source = "discord-api-docs resources/sticker.mdx (Create Guild Sticker)"
+doc = "Characters in the tags of a sticker together."
+
+[STICKER_FILE_BYTES]
+value = 524288
+source = "discord-api-docs resources/sticker.mdx (Create Guild Sticker: 512 KiB)"
+doc = "Bytes in the file of a sticker."
+
+[SOUNDBOARD_SOUND_NAME]
+spec = "SoundboardCreateRequest.name.maxLength"
+doc = "Characters in the name of a soundboard sound (at least 2)."
+
+[SOUNDBOARD_SOUND_BYTES]
+value = 524288
+source = "discord-api-docs resources/soundboard.mdx (Create Guild Soundboard Sound: 512 KiB)"
+doc = "Bytes in the file of a soundboard sound, which also may not be longer than 5.2 seconds."
+
+# --- AutoMod -------------------------------------------------------------------
+
+[AUTOMOD_RULE_NAME]
+spec = "KeywordUpsertRequest.name.maxLength"
+doc = "Characters in the name of an AutoMod rule."
+
+[AUTOMOD_ACTIONS]
+spec = "KeywordUpsertRequest.actions.maxItems"
+doc = "Actions of one AutoMod rule."
+
+[AUTOMOD_EXEMPT_ROLES]
+spec = "KeywordUpsertRequest.exempt_roles.maxItems"
+doc = "Roles that one AutoMod rule leaves alone."
+
+[AUTOMOD_EXEMPT_CHANNELS]
+spec = "KeywordUpsertRequest.exempt_channels.maxItems"
+doc = "Channels that one AutoMod rule leaves alone."
+
+[AUTOMOD_KEYWORDS]
+spec = "KeywordTriggerMetadata.keyword_filter.maxItems"
+doc = "Keywords of one AutoMod rule."
+
+[AUTOMOD_KEYWORD]
+value = 60
+source = "discord-api-docs resources/auto-moderation.mdx (Trigger Metadata Field Limits)"
+doc = "Characters in one keyword or allowed text of an AutoMod rule."
+
+[AUTOMOD_REGEX_PATTERNS]
+spec = "KeywordTriggerMetadata.regex_patterns.maxItems"
+doc = "Regular expressions of one AutoMod rule."
+
+[AUTOMOD_REGEX_PATTERN]
+value = 260
+source = "discord-api-docs resources/auto-moderation.mdx (Trigger Metadata Field Limits)"
+doc = "Characters in one regular expression of an AutoMod rule."
+
+[AUTOMOD_MENTIONS]
+spec = "MentionSpamTriggerMetadata.mention_total_limit.maximum"
+doc = "The highest number of mentions per message that an AutoMod rule can allow."
+
+[AUTOMOD_CUSTOM_MESSAGE]
+value = 150
+source = "discord-api-docs resources/auto-moderation.mdx (Action Metadata)"
+provisional = "the spec allows 300"
+doc = "Characters in the text that AutoMod shows a member whose message it blocked."
+
+# --- Welcome screen ------------------------------------------------------------
+
+[WELCOME_CHANNELS]
+spec = "WelcomeScreenPatchRequestPartial.welcome_channels.maxItems"
+doc = "Channels on the welcome screen."
+
+[WELCOME_DESCRIPTION]
+spec = "WelcomeScreenPatchRequestPartial.description.maxLength"
+doc = "Characters in the server description on the welcome screen."
+
+[WELCOME_CHANNEL_DESCRIPTION]
+spec = "GuildWelcomeChannel.description.maxLength"
+doc = "Characters in the description of one channel on the welcome screen."

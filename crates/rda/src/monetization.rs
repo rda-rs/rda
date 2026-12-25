@@ -67,10 +67,6 @@ pub use rda_http::monetization::EntitlementOwner;
 pub use rda_http::paginate::Entitlements;
 pub use rda_model::monetization::{Entitlement, EntitlementType, Sku, SkuFlags, SkuKind};
 
-// discord: developers/resources/entitlement.mdx, "Entitlement Types":
-// TEST_MODE_PURCHASE.
-const TEST_MODE_PURCHASE: i64 = 4;
-
 /// Whether an entitlement with these fields grants its SKU at `now`: not
 /// deleted, not consumed, started (or without a start) and not ended
 /// (or without an end). The one rule behind [`EntitlementExt::is_active`]
@@ -184,7 +180,7 @@ impl EntitlementExt for Entitlement {
         // Types": TEST_MODE_PURCHASE; developers/events/webhook-events.mdx,
         // "Entitlement Create Example": a payload without dates for any
         // entitlement, so a missing `starts_at` says nothing.
-        self.kind.value() == TEST_MODE_PURCHASE
+        self.kind == EntitlementType::TestModePurchase
     }
 
     fn is_guild_subscription(&self) -> bool {
@@ -548,7 +544,7 @@ mod tests {
         let guild = entitlement(r#","guild_id": "3""#);
         assert!(guild.is_guild_subscription());
         let mut test_mode = bought.clone();
-        test_mode.kind = EntitlementType::from_value(4);
+        test_mode.kind = EntitlementType::TestModePurchase;
         assert!(test_mode.is_test());
     }
 

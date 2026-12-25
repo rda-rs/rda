@@ -1217,3 +1217,23 @@ values = [
   { name = "INVISIBLE", value = "invisible", doc = "Invisible: shown as offline. Only sent, never received." },
   { name = "OFFLINE", value = "offline", doc = "Offline." },
 ]
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Status
+# Display Types". The published field stays a plain number; an accessor reads
+# it as this type.
+[enum.StatusDisplayType]
+type = "integer"
+values = [
+  { name = "NAME", value = 0, doc = "The activity's name, as in \"Listening to Spotify\"." },
+  { name = "STATE", value = 1, doc = "The activity's state, as in \"Listening to Rick Astley\"." },
+  { name = "DETAILS", value = 2, doc = "The activity's details, as in \"Listening to Never Gonna Give You Up\"." },
+]
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Voice
+# Channel Effect Send", "Animation Types". Read by an accessor as well.
+[enum.VoiceChannelEffectAnimationType]
+type = "integer"
+values = [
+  { name = "PREMIUM", value = 0, doc = "A fun animation, sent by a Nitro subscriber." },
+  { name = "BASIC", value = 1, doc = "The standard animation." },
+]

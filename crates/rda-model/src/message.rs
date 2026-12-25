@@ -85,6 +85,25 @@ impl MessageReference {
     }
 }
 
+impl MessageEmbed {
+    /// The embed's [`kind`](Self::kind) as a type, to match on; `None` when
+    /// Discord left it out.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::message::{EmbedType, Message};
+    ///
+    /// fn has_preview(message: &Message) -> bool {
+    ///     let mut embeds = message.embeds.iter();
+    ///     embeds.any(|embed| embed.embed_type().is_some_and(|kind| kind != EmbedType::Rich))
+    /// }
+    /// ```
+    pub fn embed_type(&self) -> Option<EmbedType> {
+        self.kind.as_deref().map(EmbedType::from_value)
+    }
+}
+
 impl Attachment {
     /// The expiry information of the attachment's signed [`url`](Self::url),
     /// or `None` if the URL carries no readable signature.

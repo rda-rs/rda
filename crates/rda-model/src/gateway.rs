@@ -363,6 +363,32 @@ impl ReadyApplication {
     }
 }
 
+impl Activity {
+    /// Which of the activity's texts clients show in the member list, from
+    /// [`status_display_type`](Self::status_display_type); `None` when Discord
+    /// left it out.
+    pub fn status_display(&self) -> Option<StatusDisplayType> {
+        self.status_display_type.map(StatusDisplayType::from_value)
+    }
+}
+
+impl VoiceChannelEffectSend {
+    /// How the emoji is animated, from
+    /// [`animation_type`](Self::animation_type); `None` for an effect without
+    /// an animation.
+    pub fn animation(&self) -> Option<VoiceChannelEffectAnimationType> {
+        self.animation_type
+            .map(VoiceChannelEffectAnimationType::from_value)
+    }
+}
+
+impl crate::guild::WidgetMember {
+    /// The member's online [`status`](Self::status) as a type.
+    pub fn presence_status(&self) -> PresenceStatus {
+        PresenceStatus::from_value(&self.status)
+    }
+}
+
 impl From<&ThreadCreate> for crate::channel::Thread {
     /// The thread of a `THREAD_CREATE`, without the event-only
     /// `newly_created` flag: the shape `THREAD_UPDATE` and the thread lists

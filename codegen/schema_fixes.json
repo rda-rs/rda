@@ -422,5 +422,60 @@
         "premium_subscription_count"
       ]
     }
+  },
+  {
+    "schema": "EmbedTypes",
+    "source": "discord-api-docs developers/resources/message.mdx, Embed Types",
+    "published": null,
+    "replacement": {
+      "type": "string",
+      "oneOf": [
+        {
+          "title": "RICH",
+          "description": "A normal embed with a title, a text, fields and so on",
+          "const": "rich"
+        },
+        {
+          "title": "IMAGE",
+          "description": "An image",
+          "const": "image"
+        },
+        {
+          "title": "VIDEO",
+          "description": "A video",
+          "const": "video"
+        },
+        {
+          "title": "AUDIO",
+          "description": "Audio, shown with a player",
+          "const": "audio"
+        },
+        {
+          "title": "GIFV",
+          "description": "An animated GIF shown as a video",
+          "const": "gifv"
+        },
+        {
+          "title": "ARTICLE",
+          "description": "An article",
+          "const": "article"
+        },
+        {
+          "title": "LINK",
+          "description": "A link",
+          "const": "link"
+        },
+        {
+          "title": "POLL_RESULT",
+          "description": "The result of a poll that ended",
+          "const": "poll_result"
+        },
+        {
+          "title": "COMPONENTS",
+          "description": "A link preview built from message components",
+          "const": "components"
+        }
+      ]
+    }
   }
 ]

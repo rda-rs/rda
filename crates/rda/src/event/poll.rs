@@ -2,7 +2,7 @@
 
 use rda_model::gateway::{DispatchEvent, EventKind, MessageCreate};
 use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId};
-use rda_model::message::{MessageEmbed, MessageType};
+use rda_model::message::{EmbedType, MessageEmbed, MessageType};
 
 use super::{Event, EventImpl};
 
@@ -67,7 +67,7 @@ impl PollEnded {
         let embed = message
             .embeds
             .iter()
-            .find(|embed| embed.kind.as_deref() == Some("poll_result"))?;
+            .find(|embed| embed.embed_type() == Some(EmbedType::PollResult))?;
         let field = |name: &str| field(embed, name);
         let number = |name: &str| field(name).and_then(|value| value.parse::<u64>().ok());
         let winner = number("victor_answer_id").map(|answer_id| PollWinner {

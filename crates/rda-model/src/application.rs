@@ -21,6 +21,15 @@ impl Application {
     }
 }
 
+impl ApplicationIdentity {
+    /// The kind of account, [`provider_type`](Self::provider_type), as a type:
+    /// [`None`](ApplicationIdentityProviderAuthType::None) for an identity
+    /// that only holds game data.
+    pub fn provider(&self) -> ApplicationIdentityProviderAuthType {
+        ApplicationIdentityProviderAuthType::from_value(&self.provider_type)
+    }
+}
+
 impl Team {
     /// The URL of the team's icon, or `None` if it has none.
     pub fn icon_url(&self) -> Option<CdnUrl> {
