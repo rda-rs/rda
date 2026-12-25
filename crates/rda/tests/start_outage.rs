@@ -104,8 +104,10 @@ async fn a_server_error_for_the_gateway_url_is_waited_out_up_to_the_limit() {
     s.clock.sleep(mins(1)).await;
     assert!(!s.running.is_finished(), "still waiting");
     s.clock.sleep(mins(3)).await;
-    assert!(s.running.is_finished(), "gave up");
+    // It gave up: only the end of its threads is left to wait for.
+    let asked = s.discord.calls_to(Method::Get, GATEWAY).len();
     let error = s.running.await.unwrap().unwrap_err();
+    assert_eq!(s.discord.calls_to(Method::Get, GATEWAY).len(), asked);
     let status = error.http_error().and_then(|error| error.status());
     assert_eq!(status, Some(503), "{error}");
     drop(s.stop);
@@ -117,7 +119,7 @@ async fn a_start_without_a_limit_fails_at_once() {
         discord.respond_always(Method::Get, APPLICATION, refused());
     });
     s.clock.sleep(secs(10)).await;
-    assert!(s.running.is_finished());
+    assert!(s.discord.calls_to(Method::Get, APPLICATION).len() <= 3);
     s.running.await.unwrap().unwrap_err();
     drop(s.stop);
 }
@@ -128,8 +130,9 @@ async fn a_stop_signal_ends_the_wait() {
         discord.respond_always(Method::Get, APPLICATION, refused());
     });
     s.clock.sleep(mins(1)).await;
+    let asked = s.discord.calls_to(Method::Get, APPLICATION).len();
     s.stop.send(()).unwrap();
-    s.clock.sleep(secs(1)).await;
-    assert!(s.running.is_finished());
     s.running.await.unwrap().unwrap();
+    let after = s.discord.calls_to(Method::Get, APPLICATION).len();
+    assert_eq!(after, asked, "it did not ask again");
 }

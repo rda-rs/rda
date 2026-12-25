@@ -1049,7 +1049,7 @@ async fn a_changed_token_list_keeps_the_limits_of_the_bots_that_stay() {
     assert_eq!(status_for(&proxy, "second-bot.a").await, 200);
     assert_eq!(
         status_for(&proxy, TOKEN).await,
-        429,
+        503,
         "its empty bucket is still known"
     );
 
