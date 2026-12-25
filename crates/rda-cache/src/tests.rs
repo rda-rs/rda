@@ -368,6 +368,58 @@ fn bot_cache() -> Cache {
 }
 
 #[test]
+fn a_guild_without_data_has_no_name() {
+    let cache = Cache::new();
+    assert_eq!(cache.guild_name(guild_id()), None);
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    assert_eq!(cache.guild_name(guild_id()), None);
+    let cache = bot_cache();
+    let name = cache.guild_name(guild_id()).unwrap();
+    let structure = cache.guild(guild_id()).unwrap().structure();
+    assert_eq!(name, structure.guild().unwrap().name);
+    assert!(!name.is_empty());
+}
+
+#[test]
+fn the_places_of_a_thread_are_its_channel_and_category() {
+    const CATEGORY: u64 = 70;
+    let cache = bot_cache();
+    let id = |id| ChannelId::new(id).unwrap();
+    let channel = |id: u64, kind: u8, parent: &str| {
+        format!(
+            r#"{{"id":"{id}","guild_id":"{GUILD}","type":{kind},"name":"c","position":0,"flags":0,"permission_overwrites":[],"parent_id":{parent}}}"#
+        )
+    };
+    cache.apply(&event(
+        EventKind::ChannelCreate,
+        &channel(CATEGORY, 4, "null"),
+    ));
+    let text = channel(71, 0, &format!(r#""{CATEGORY}""#));
+    cache.apply(&event(EventKind::ChannelCreate, &text));
+    let thread = thread_json(THREAD, 11, true).replace(&TEXT.to_string(), "71");
+    cache.apply(&event(EventKind::ThreadCreate, &thread));
+
+    let guild = cache.guild(guild_id()).unwrap();
+    let places = |channel| guild.channel_and_parents(id(channel));
+    assert_eq!(places(THREAD), [id(THREAD), id(71), id(CATEGORY)]);
+    assert_eq!(places(71), [id(71), id(CATEGORY)]);
+    assert_eq!(places(CATEGORY), [id(CATEGORY)]);
+    assert_eq!(places(5), [id(5)], "an unknown channel is its only place");
+}
+
+#[test]
+fn permission_checks_take_the_time_of_a_context() {
+    let cache = bot_cache();
+    let now = rda_model::timestamp::Timestamp::from_unix_millis(0).unwrap();
+    let text = ChannelId::new(TEXT).unwrap();
+    assert_eq!(
+        cache.current_permissions_in(guild_id(), text, now),
+        bot_permissions(&cache, TEXT)
+    );
+    assert!(cache.bot_permissions(guild_id(), now).is_ok());
+}
+
+#[test]
 fn roles_with_an_owner_are_found_by_their_tags() {
     let cache = bot_cache();
     assert!(cache.current_bot_role(guild_id()).is_none());
@@ -1090,8 +1142,10 @@ fn the_voice_policy_keeps_members_while_they_are_in_voice() {
     ));
     let guild = cache.guild(guild_id()).unwrap();
     let five = UserId::new(5).unwrap();
+    assert_eq!(guild.voice_channel_of(five), None);
     cache.apply(&voice_update(5, Some(VOICE), true));
     assert!(guild.member(five).is_some());
+    assert_eq!(guild.voice_channel_of(five), ChannelId::new(VOICE));
     assert_eq!(
         guild.voice_state(five).unwrap().channel_id.unwrap().get(),
         VOICE

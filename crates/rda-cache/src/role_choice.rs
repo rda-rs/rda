@@ -120,9 +120,9 @@ impl Cache {
         &self,
         guild: GuildId,
         member: &MemberView<'_>,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> Result<Permissions, UnknownReason> {
-        guild_permissions(&*self.structured(guild)?.structure(), member, now)
+        guild_permissions(&*self.structured(guild)?.structure(), member, now.into())
     }
 
     /// What the bot may do in the whole guild `guild`: as
@@ -136,24 +136,28 @@ impl Cache {
     /// # Examples
     ///
     /// ```
-    /// use rda_base::time::Wall;
     /// use rda_cache::Cache;
     /// use rda_model::id::GuildId;
     /// use rda_model::permissions::Permissions;
+    /// use rda_model::timestamp::Timestamp;
     ///
     /// /// Whether the bot can read the audit log; no while that is not known.
-    /// fn reads_audit_log(cache: &Cache, guild: GuildId, now: Wall) -> bool {
+    /// fn reads_audit_log(cache: &Cache, guild: GuildId, now: Timestamp) -> bool {
     ///     cache
     ///         .bot_permissions(guild, now)
     ///         .is_ok_and(|may| may.contains(Permissions::VIEW_AUDIT_LOG))
     /// }
     /// # let _ = reads_audit_log;
     /// ```
-    pub fn bot_permissions(&self, guild: GuildId, now: Wall) -> Result<Permissions, UnknownReason> {
+    pub fn bot_permissions(
+        &self,
+        guild: GuildId,
+        now: impl Into<Wall>,
+    ) -> Result<Permissions, UnknownReason> {
         let cache = self.structured(guild)?;
         let bot = self.current_user_id().and_then(|user| cache.member(user));
         let bot = bot.ok_or(UnknownReason::MemberMissing)?;
-        guild_permissions(&*cache.structure(), &bot.view(), now)
+        guild_permissions(&*cache.structure(), &bot.view(), now.into())
     }
 
     /// Whether the bot can give `role` of `guild` to members: `Ok(None)` if
@@ -168,12 +172,12 @@ impl Cache {
         &self,
         guild: GuildId,
         role: RoleId,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> Result<Option<RoleBlock>, UnknownReason> {
         let cache = self.structured(guild)?;
         let bot = self.current_user_id().and_then(|user| cache.member(user));
         let bot = bot.ok_or(UnknownReason::MemberMissing)?;
-        role_block(&*cache.structure(), &bot.view(), role, now, false)
+        role_block(&*cache.structure(), &bot.view(), role, now.into(), false)
     }
 
     /// Whether `member` could give `role` of `guild` to others themselves:
@@ -194,13 +198,13 @@ impl Cache {
         guild: GuildId,
         member: &MemberView<'_>,
         role: RoleId,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> Result<Option<RoleBlock>, UnknownReason> {
         role_block(
             &*self.structured(guild)?.structure(),
             member,
             role,
-            now,
+            now.into(),
             true,
         )
     }

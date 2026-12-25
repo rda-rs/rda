@@ -1112,7 +1112,12 @@ impl GuildCache {
     /// [`CachePolicy::members`](crate::CachePolicy::members)) and has them.
     /// It computes the permissions of every member: meant for a command,
     /// not for every message of a large server.
-    pub fn members_who_can_view(&self, channel: ChannelId, now: Wall) -> Vec<Arc<CachedMember>> {
+    pub fn members_who_can_view(
+        &self,
+        channel: ChannelId,
+        now: impl Into<Wall>,
+    ) -> Vec<Arc<CachedMember>> {
+        let now = now.into();
         let needed = Permissions::VIEW_CHANNEL;
         self.members()
             .into_iter()
@@ -1172,6 +1177,50 @@ impl GuildCache {
     /// bot's always).
     pub fn voice_state(&self, user: UserId) -> Option<Arc<VoiceState>> {
         self.voice_states.read().get(&user).cloned()
+    }
+
+    /// The voice or stage channel `user` is in; `None` when it is in none or
+    /// its [`voice_state`](Self::voice_state) is not cached.
+    pub fn voice_channel_of(&self, user: UserId) -> Option<ChannelId> {
+        self.voice_states.read().get(&user)?.channel_id
+    }
+
+    /// `channel` itself, then the channels it is in: for a thread its
+    /// parent channel and that one's category, for other channels the
+    /// category.
+    ///
+    /// Use it for settings that name channels, such as "no logs from here",
+    /// where someone who chose a category means everything inside. The list
+    /// always starts with `channel` and is shorter when the cache does not
+    /// know the rest.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildCache;
+    /// use rda_model::id::ChannelId;
+    ///
+    /// fn is_ignored(guild: &GuildCache, channel: ChannelId, ignored: &[ChannelId]) -> bool {
+    ///     let places = guild.channel_and_parents(channel);
+    ///     places.iter().any(|place| ignored.contains(place))
+    /// }
+    /// # let _ = is_ignored;
+    /// ```
+    pub fn channel_and_parents(&self, channel: ChannelId) -> Vec<ChannelId> {
+        let structure = self.structure();
+        let mut places = vec![channel];
+        let mut last = channel;
+        // The deepest place is a thread: channel and category above it.
+        while places.len() < 3 {
+            let parent = match structure.channel(last) {
+                Some(found) => found.parent_id(),
+                None => self.thread(last).and_then(|thread| thread.parent_id),
+            };
+            let Some(parent) = parent else { break };
+            places.push(parent);
+            last = parent;
+        }
+        places
     }
 
     /// The cached voice states, copied out (in no particular order).

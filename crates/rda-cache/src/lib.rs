@@ -88,6 +88,7 @@ use rda_base::time::Wall;
 use rda_model::guild::GuildRole;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
+use rda_model::str::Str;
 
 pub use self::audience::SaidIn;
 pub use self::command::{
@@ -337,6 +338,30 @@ impl Cache {
         UserId::new(self.current_user.load(Ordering::Acquire))
     }
 
+    /// The name of guild `guild`; `None` when the guild is not cached or its
+    /// data has not arrived yet.
+    ///
+    /// Also right after a guild event: many of them carry only the guild's
+    /// ID.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::Cache;
+    /// use rda_model::id::GuildId;
+    ///
+    /// fn title(cache: &Cache, guild: GuildId) -> String {
+    ///     let name = cache.guild_name(guild);
+    ///     format!("Rules of {}", name.as_deref().unwrap_or("this server"))
+    /// }
+    /// # let guild = GuildId::new(1).unwrap();
+    /// # assert_eq!(title(&Cache::new(), guild), "Rules of this server");
+    /// ```
+    pub fn guild_name(&self, guild: GuildId) -> Option<Str> {
+        let structure = self.guild(guild)?.structure();
+        Some(structure.guild()?.name.clone())
+    }
+
     /// The bot's own membership in guild `guild`, if cached.
     pub fn current_member(&self, guild: GuildId) -> Option<Arc<CachedMember>> {
         self.guild(guild)?.member(self.current_user_id()?)
@@ -411,10 +436,12 @@ impl Cache {
         guild: GuildId,
         member: &MemberView<'_>,
         channel: ChannelId,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> ChannelPermissions {
         match self.guild(guild) {
-            Some(cache) => cache.permissions_in(member, channel, now, self.current_user_id()),
+            Some(cache) => {
+                cache.permissions_in(member, channel, now.into(), self.current_user_id())
+            }
             None => ChannelPermissions::Unknown(UnknownReason::GuildNotReady),
         }
     }
@@ -426,7 +453,7 @@ impl Cache {
         &self,
         guild: GuildId,
         channel: ChannelId,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> ChannelPermissions {
         let Some(cache) = self
             .guild(guild)
@@ -442,7 +469,12 @@ impl Cache {
         let voice = current_user
             .and_then(|user| cache.voice_state(user))
             .and_then(|state| state.channel_id);
-        cache.permissions_in(&member.view().in_voice(voice), channel, now, current_user)
+        cache.permissions_in(
+            &member.view().in_voice(voice),
+            channel,
+            now.into(),
+            current_user,
+        )
     }
 }
 
