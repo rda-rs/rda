@@ -527,6 +527,8 @@ fn tail(mut errors: impl Read) -> String {
 }
 
 impl Produce for Producer {
+    type Unit = f32;
+
     fn next(&mut self, output: &mut Vec<f32>) -> Result<bool, InputError> {
         let Some(running) = &mut self.running else {
             return Ok(false);

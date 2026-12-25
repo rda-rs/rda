@@ -140,11 +140,14 @@ alone turns it off again. Strong gains distort, so lower the volume a little.
 ## Audio inputs
 
 `Input::bytes(data)` reads a file from memory and picks the reader by its
-first bytes. The readers, also usable on their own:
+first bytes. `Input::file(path)` does the same with a file that it reads
+from the disk while it plays, for recordings of hours, and
+`Input::reader(reader)` with audio that arrives while it plays, such as
+speech from a service. The readers, also usable on their own:
 
 - `OggOpus` plays an Ogg Opus file (`.opus`) without decoding it.
-  Encode files with 20 ms frames, the default of `opusenc` and of
-  `ffmpeg -c:a libopus`:
+  Discord wants frames of 20 ms, which most encoders make by default; a
+  file with others is decoded. To make one that is not:
 
   ```sh
   ffmpeg -i song.mp3 -c:a libopus -b:a 96k -ar 48000 -ac 2 song.opus

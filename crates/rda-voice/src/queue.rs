@@ -36,7 +36,9 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::future::Future;
 use std::panic::{AssertUnwindSafe, RefUnwindSafe, UnwindSafe};
-use std::path::{Path, PathBuf};
+#[cfg(feature = "decode")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -145,12 +147,12 @@ impl Song {
         let data = data.into();
         Self::new(title, move || {
             let data = Arc::clone(&data);
-            read(move || Ok(data.to_vec()))
+            open(move || Input::bytes(&*data))
         })
     }
 
-    /// A song from the audio file at `path`, read shortly before it plays. See
-    /// [`Input::bytes`] for the formats.
+    /// A song from the audio file at `path`, opened shortly before it plays
+    /// and read while it does. See [`Input::file`] for the formats.
     ///
     /// Never make `path` from something a user typed: it can name any
     /// file the bot can read. Let users pick from a list instead.
@@ -158,7 +160,7 @@ impl Song {
         let path = path.into();
         Self::new(title, move || {
             let path = path.clone();
-            read(move || read_file(&path))
+            open(move || Input::file(path))
         })
     }
 
@@ -368,6 +370,7 @@ impl Song {
     }
 }
 
+#[cfg(feature = "decode")]
 fn read_file(path: &Path) -> Result<Vec<u8>, InputError> {
     std::fs::read(path)
         .map_err(|error| InputError::new(format!("cannot read {}: {error}", path.display())))
@@ -384,13 +387,6 @@ fn name_in(url: &str) -> &str {
         "" => "Unknown title",
         name => name,
     }
-}
-
-/// Gets a file's bytes and opens them on a blocking thread.
-async fn read(
-    bytes: impl FnOnce() -> Result<Vec<u8>, InputError> + Send + 'static,
-) -> Result<Input, InputError> {
-    open(move || Input::bytes(bytes()?)).await
 }
 
 /// Opens an audio file on a blocking thread. A reader that panics on a broken

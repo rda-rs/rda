@@ -5,18 +5,27 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::time::Duration;
 
+#[cfg(feature = "mixer")]
 use super::pcm::CHANNELS;
 use super::{InputError, SeekError};
+use crate::rtp::SILENCE_FRAME;
 
 /// Samples per block handed to the mixer: 20 ms of stereo.
 pub(super) const BLOCK: usize = 1_920;
 /// Blocks made ahead: half a second.
 const AHEAD: usize = 25;
 
-/// Makes 48 kHz stereo samples; may block.
+/// Makes 48 kHz stereo samples or the bytes of Opus packets; may block.
 pub(super) trait Produce: Send + 'static {
-    /// Appends the next samples to `output`; `false` at the end.
-    fn next(&mut self, output: &mut Vec<f32>) -> Result<bool, InputError>;
+    /// `f32` for samples, `u8` for packets.
+    type Unit: Copy + Send + 'static;
+    /// Whether each [`next`](Self::next) makes one block, a packet, instead
+    /// of samples to cut into blocks.
+    const WHOLE: bool = false;
+
+    /// Appends the next samples, or the next packet, to `output`; `false` at
+    /// the end.
+    fn next(&mut self, output: &mut Vec<Self::Unit>) -> Result<bool, InputError>;
 
     /// Goes on at `position`, also after the end; `false` when that is past
     /// the end.
@@ -25,16 +34,16 @@ pub(super) trait Produce: Send + 'static {
 
 /// The mixer's side of a [`Produce`] on its thread. Reading never blocks;
 /// dropping it ends the thread.
-pub(super) struct Ahead {
-    messages: Receiver<Message>,
+pub(super) struct Ahead<T = f32> {
+    messages: Receiver<Message<T>>,
     /// Returns used blocks to the decoder. A message also wakes a decoder
     /// that waits at the end of the file, and dropping it ends the thread.
-    used: SyncSender<Vec<f32>>,
+    used: SyncSender<Vec<T>>,
     jump: Arc<Jump>,
     /// The number of the last jump; older messages are out of date.
     number: u64,
-    block: Vec<f32>,
-    /// Samples of `block` already played.
+    block: Vec<T>,
+    /// How much of `block` already played.
     played: usize,
     ended: bool,
     /// Whether the decoder is expected to need a moment: at the start and
@@ -52,20 +61,32 @@ struct Jump {
     nanoseconds: AtomicU64,
 }
 
-struct Message {
+struct Message<T> {
     /// The jump this belongs to.
     number: u64,
-    content: Content,
+    content: Content<T>,
 }
 
-enum Content {
-    Samples(Vec<f32>),
+enum Content<T> {
+    Samples(Vec<T>),
     End(Result<(), InputError>),
 }
 
-impl Ahead {
+/// What there is to play next.
+enum Next {
+    /// The rest of the current block.
+    Block,
+    /// Nothing yet.
+    Late,
+    End,
+}
+
+impl<T: Copy + Send + 'static> Ahead<T> {
     /// Starts the thread.
-    pub(super) fn start(producer: impl Produce, can_seek: bool) -> Result<Self, InputError> {
+    pub(super) fn start(
+        producer: impl Produce<Unit = T>,
+        can_seek: bool,
+    ) -> Result<Self, InputError> {
         let (send, messages) = sync_channel(AHEAD);
         let (used, returned) = sync_channel(AHEAD);
         let jump = Arc::new(Jump::default());
@@ -93,6 +114,7 @@ impl Ahead {
     /// # Errors
     ///
     /// The producer's error, or that there is no audio.
+    #[cfg(feature = "mixer")]
     pub(super) fn wait(&mut self) -> Result<(), InputError> {
         match self.messages.recv().map(|message| message.content) {
             Ok(Content::Samples(block)) => {
@@ -105,16 +127,19 @@ impl Ahead {
         }
     }
 
-    fn give_back(&mut self, mut block: Vec<f32>) {
+    fn give_back(&mut self, mut block: Vec<T>) {
         block.clear();
         // When there is no room, the decoder has enough blocks.
         let _ = self.used.try_send(block);
     }
 
-    /// See [`PcmSource::read`](super::PcmSource::read).
-    pub(super) fn read(&mut self, samples: &mut [f32]) -> Result<usize, InputError> {
-        let wanted = samples.len() / CHANNELS * CHANNELS;
-        while !self.ended && self.played == self.block.len() {
+    /// Goes to the next block when the current one has played.
+    fn advance(&mut self) -> Result<Next, InputError> {
+        while self.played == self.block.len() {
+            if self.ended {
+                self.starting = false;
+                return Ok(Next::End);
+            }
             match self.messages.try_recv() {
                 Ok(message) if message.number != self.number => {
                     if let Content::Samples(block) = message.content {
@@ -133,12 +158,10 @@ impl Ahead {
                     }
                 },
                 Err(TryRecvError::Empty) => {
-                    // Not decoded yet. 0 would end the track.
                     if !self.starting {
                         self.underruns += 1;
                     }
-                    samples[..wanted].fill(0.0);
-                    return Ok(wanted);
+                    return Ok(Next::Late);
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.ended = true;
@@ -146,12 +169,8 @@ impl Ahead {
                 }
             }
         }
-        let rest = &self.block[self.played..];
-        let count = rest.len().min(wanted);
-        samples[..count].copy_from_slice(&rest[..count]);
-        self.played += count;
         self.starting = false;
-        Ok(count)
+        Ok(Next::Block)
     }
 
     /// Continues at `position` as soon as the decoder is there, usually
@@ -180,21 +199,61 @@ impl Ahead {
 
     /// The silent frames since the start, without the moment the decoder
     /// needs at the start and after a jump.
+    #[cfg_attr(not(feature = "mixer"), expect(dead_code))]
     pub(super) fn underruns(&self) -> u64 {
         self.underruns
     }
 }
 
+#[cfg(feature = "mixer")]
+impl Ahead<f32> {
+    /// See [`PcmSource::read`](super::PcmSource::read).
+    pub(super) fn read(&mut self, samples: &mut [f32]) -> Result<usize, InputError> {
+        let wanted = samples.len() / CHANNELS * CHANNELS;
+        match self.advance()? {
+            Next::Block => {
+                let rest = &self.block[self.played..];
+                let count = rest.len().min(wanted);
+                samples[..count].copy_from_slice(&rest[..count]);
+                self.played += count;
+                Ok(count)
+            }
+            // 0 would end the track.
+            Next::Late => {
+                samples[..wanted].fill(0.0);
+                Ok(wanted)
+            }
+            Next::End => Ok(0),
+        }
+    }
+}
+
+impl Ahead<u8> {
+    /// See [`OpusSource::next_frame`](super::OpusSource::next_frame).
+    pub(super) fn packet(&mut self, packet: &mut Vec<u8>) -> Result<bool, InputError> {
+        match self.advance()? {
+            Next::Block => {
+                packet.extend_from_slice(&self.block);
+                self.played = self.block.len();
+            }
+            Next::Late => packet.extend_from_slice(&SILENCE_FRAME),
+            Next::End => return Ok(false),
+        }
+        Ok(true)
+    }
+}
+
 /// The decoder's thread: decodes ahead until the source is dropped.
-fn run(
-    mut decoder: impl Produce,
-    messages: &SyncSender<Message>,
-    returned: &Receiver<Vec<f32>>,
+fn run<P: Produce>(
+    mut decoder: P,
+    messages: &SyncSender<Message<P::Unit>>,
+    returned: &Receiver<Vec<P::Unit>>,
     jump: &Jump,
 ) {
     let mut number = 0;
     let mut decoded = Vec::new();
     let mut ended = false;
+    let least = if P::WHOLE { 1 } else { BLOCK };
     loop {
         let wanted = jump.number.load(Ordering::Acquire);
         let mut result = Ok(true);
@@ -212,16 +271,21 @@ fn run(
             }
             continue;
         }
-        while matches!(result, Ok(true)) && decoded.len() < BLOCK {
+        while matches!(result, Ok(true)) && decoded.len() < least {
             result = decoder.next(&mut decoded);
         }
         ended = !matches!(result, Ok(true));
-        let full = decoded.len() / BLOCK * BLOCK;
+        let size = if P::WHOLE {
+            decoded.len().max(1)
+        } else {
+            BLOCK
+        };
+        let full = decoded.len() / size * size;
         let ready = if ended { decoded.len() } else { full };
-        for samples in decoded[..ready].chunks(BLOCK) {
+        for samples in decoded[..ready].chunks(size) {
             let mut block = returned
                 .try_recv()
-                .unwrap_or_else(|_| Vec::with_capacity(BLOCK));
+                .unwrap_or_else(|_| Vec::with_capacity(size));
             block.extend_from_slice(samples);
             let content = Content::Samples(block);
             if messages.send(Message { number, content }).is_err() {

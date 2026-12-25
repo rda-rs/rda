@@ -672,7 +672,9 @@ mod tests {
     fn splits_long_streams_into_pages_with_valid_crcs() {
         let mut writer = OggOpusWriter::new(Vec::new()).unwrap();
         for index in 0..1000u32 {
-            let opus = vec![index as u8; 255 + index as usize % 3];
+            let mut opus = vec![index as u8; 255 + index as usize % 3];
+            // The first byte of a packet of 20 ms.
+            opus[0] = 0xF8;
             writer
                 .write_frame(&frame(1, 7, index * 960, Some(&opus)))
                 .unwrap();

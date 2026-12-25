@@ -57,7 +57,7 @@ impl Metadata {
     /// [`InputError`] when `data` is no audio file of a known format.
     pub fn read(data: impl AsRef<[u8]> + Send + Sync + 'static) -> Result<Self, InputError> {
         // The general reader does not know how long Opus files are.
-        let opus = OggOpus::is_opus(data.as_ref())
+        let opus = super::ogg::is_opus(data.as_ref())
             .then(|| OggOpus::new(data.as_ref()))
             .transpose()?;
         let mut format = probe(Box::new(Cursor::new(data)))?;

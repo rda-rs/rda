@@ -40,7 +40,7 @@ the song before it plays, so a long queue takes little memory:
 
 | Song | Where the audio comes from |
 |---|---|
-| `Song::file(title, path)` | A file on the bot's machine. Never build the path from what a user typed |
+| `Song::file(title, path)` | A file on the bot's machine, read while it plays. Never build the path from what a user typed |
 | `Song::bytes(title, data)` | A file in memory |
 | `Song::url(title, &fetcher, link)` | [A link](#songs-from-links) |
 | `Song::stream(title, &fetcher, link)` | [A radio stream](#radio) |

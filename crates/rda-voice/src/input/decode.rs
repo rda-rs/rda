@@ -1,9 +1,10 @@
 //! Compressed audio files (MP3, AAC, FLAC, ...), decoded while they play.
 
 use std::fmt;
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
@@ -80,14 +81,29 @@ impl Decoded {
     /// or more than two channels, its sample rate is out of range, or the
     /// decoder's thread could not be started.
     pub fn new(data: impl Into<Vec<u8>>) -> Result<Self, InputError> {
-        let decoder = Decoder::new(data.into().into())?;
+        Self::again(Decoder::new(data.into().into())?)
+    }
+
+    /// Like [`new`](Self::new) for the file at `path`, read while it plays.
+    pub(super) fn file(path: PathBuf) -> Result<Self, InputError> {
+        let open = move || -> Result<Box<dyn MediaSource>, InputError> {
+            Ok(Box::new(super::ogg::open_file(&path)?))
+        };
+        Self::again(Decoder::again(Box::new(open))?)
+    }
+
+    fn again(decoder: Decoder) -> Result<Self, InputError> {
         let duration = decoder.duration;
         let ahead = Ahead::start(decoder, true)?;
         Ok(Self { ahead, duration })
     }
 
     /// Starts decoding audio that arrives while it plays.
-    #[cfg(feature = "url")]
+    pub(super) fn reader(input: impl Read + Send + 'static) -> Result<Self, InputError> {
+        Self::live(Box::new(Arriving(Mutex::new(input))))
+    }
+
+    /// Like [`reader`](Self::reader), for the audio library's own kind.
     pub(super) fn live(source: Box<dyn MediaSource>) -> Result<Self, InputError> {
         Ok(Self {
             ahead: Ahead::start(Decoder::open(source, None)?, false)?,
@@ -126,10 +142,40 @@ impl PcmSource for Decoded {
     }
 }
 
+/// Audio that arrives while it plays. The audio library wants to share it
+/// between threads; the lock is never taken.
+struct Arriving<R>(Mutex<R>);
+
+impl<R: Read> Read for Arriving<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let input = self.0.get_mut().unwrap_or_else(PoisonError::into_inner);
+        input.read(buffer)
+    }
+}
+
+impl<R> Seek for Arriving<R> {
+    fn seek(&mut self, _position: SeekFrom) -> std::io::Result<u64> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
+
+impl<R: Read + Send> MediaSource for Arriving<R> {
+    fn is_seekable(&self) -> bool {
+        false
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        None
+    }
+}
+
+/// Opens a file once more, from its start.
+type Again = Box<dyn Fn() -> Result<Box<dyn MediaSource>, InputError> + Send>;
+
 /// Decodes a file packet by packet to 48 kHz stereo.
 struct Decoder {
-    /// The file; `None` for audio that arrives while it plays.
-    data: Option<Arc<[u8]>>,
+    /// `None` for audio that arrives while it plays.
+    again: Option<Again>,
     /// Whether the end was reached. The readers of some formats cannot
     /// seek after that and have to be made again.
     at_end: bool,
@@ -214,11 +260,17 @@ pub(super) fn length(track: &Track) -> Option<Duration> {
 
 impl Decoder {
     fn new(data: Arc<[u8]>) -> Result<Self, InputError> {
-        let source = Box::new(Cursor::new(Arc::clone(&data)));
-        Self::open(source, Some(data))
+        let open = move || -> Result<Box<dyn MediaSource>, InputError> {
+            Ok(Box::new(Cursor::new(Arc::clone(&data))))
+        };
+        Self::again(Box::new(open))
     }
 
-    fn open(source: Box<dyn MediaSource>, data: Option<Arc<[u8]>>) -> Result<Self, InputError> {
+    fn again(again: Again) -> Result<Self, InputError> {
+        Self::open(again()?, Some(again))
+    }
+
+    fn open(source: Box<dyn MediaSource>, again: Option<Again>) -> Result<Self, InputError> {
         let format = probe(source)?;
         let no_audio = || InputError::new("the file has no audio that can be played");
         let track = format
@@ -240,7 +292,7 @@ impl Decoder {
         .map_err(|error| broken(&error))?;
         let duration = length(track);
         Ok(Self {
-            data,
+            again,
             at_end: false,
             track: track.id,
             time_base: track.time_base,
@@ -271,6 +323,8 @@ impl Decoder {
 }
 
 impl Produce for Decoder {
+    type Unit = f32;
+
     /// Appends the samples of the next packet to `output`; `false` at the
     /// end of the file.
     fn next(&mut self, output: &mut Vec<f32>) -> Result<bool, InputError> {
@@ -355,9 +409,9 @@ impl Produce for Decoder {
             return Ok(false);
         };
         if self.at_end
-            && let Some(data) = &self.data
+            && let Some(again) = self.again.take()
         {
-            *self = Self::new(Arc::clone(data))?;
+            *self = Self::again(again)?;
         }
         let to = SeekTo::Time {
             time,
@@ -631,5 +685,38 @@ mod tests {
         }
         let error = Input::bytes(b"<html>not found</html>".to_vec()).unwrap_err();
         assert!(error.to_string().contains("no supported format"), "{error}");
+    }
+
+    /// Everything `source` plays.
+    fn all(mut source: Decoded) -> usize {
+        let mut samples = [0.0; BLOCK];
+        let mut heard = 0;
+        loop {
+            match source.read(&mut samples).unwrap() {
+                0 => return heard,
+                _ if samples.iter().all(|sample| *sample == 0.0) => std::thread::yield_now(),
+                count => heard += count,
+            }
+        }
+    }
+
+    #[test]
+    fn files_on_disk_and_readers_play_like_files_in_memory() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/input/testdata/tone.mp3");
+        let whole = all(Decoded::new(MP3).unwrap());
+        assert!(whole > 0);
+        let on_disk = Decoded::file(path.into()).unwrap();
+        assert_eq!(on_disk.duration(), Decoded::new(MP3).unwrap().duration());
+        assert_eq!(all(on_disk), whole);
+        assert_eq!(all(Decoded::reader(MP3).unwrap()), whole);
+
+        let mut arriving = Input::reader(MP3).unwrap();
+        assert_eq!(arriving.duration(), None);
+        let super::super::InputKind::Pcm(source) = &mut arriving.kind else {
+            panic!("it is decoded");
+        };
+        assert_eq!(source.seek(Duration::ZERO), Err(SeekError::Unsupported));
+        assert!(Input::file(path).unwrap().duration().is_some());
+        assert!(Input::reader(&b"no audio"[..]).is_err());
     }
 }

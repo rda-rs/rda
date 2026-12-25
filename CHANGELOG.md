@@ -120,6 +120,15 @@ All crates in the workspace share one version and one changelog.
 - Guide: "Changing a bot that is running", on names that are storage keys, old
   buttons, rolling out and going back; how to rotate the View secret; what is
   lost when a bot moves to another store.
+- `Voice::calls` and `Lavalink::players` list the calls and players of every
+  server, for example to save all queues before the bot stops.
+- `Input::file` plays a file from the disk while it reads it, so a recording
+  of hours takes no more memory than a short sound; `Song::file` uses it.
+  `Input::reader` plays audio that arrives while it plays, such as speech from
+  a service.
+- `insert`, `move_to` and `shuffle` of the Lavalink `Queue`, as the queue of
+  `rda-voice` has them.
+- `RecordError::CallEnded`.
 
 ### Changed
 
@@ -174,6 +183,14 @@ All crates in the workspace share one version and one changelog.
 - `GuildConfig::update` runs its closure on the newest stored value at once,
   and keeps stored top-level fields that the type does not have.
 - `PluginToggles::set` logs a warning for a name no toggleable plugin has.
+- `Voice::join` and `Lavalink::join` return at once when the bot is connected
+  in the channel already, and send Discord nothing.
+- `Player::enqueue` starts the track that waited longest when nothing plays
+  but tracks wait, and answers `Queued` for the new one.
+- `CallEvent::Disconnected` comes after the `TrackEnd` events of the tracks
+  that the end of the call stopped.
+- `OggOpus` used as an `OpusSource` of its own ends with an error when the
+  file's packets are not 20 ms long; as an `Input` it is decoded.
 
 ### Fixed
 
@@ -249,6 +266,43 @@ All crates in the workspace share one version and one changelog.
   out.
 - `GuildCache::member_count` documents that it is `None` after a resume from a
   snapshot of 0.1.0 or 0.1.1.
+- A move to a channel that is full or closed to the bot no longer ends the
+  music: `join` fails, and the call or the Lavalink player goes on in its
+  channel. Before, any member could end everybody's queue that way.
+- The timeout of an old `join` no longer ends a newer one, and a `join` that
+  nobody waits for any more is undone.
+- A Lavalink node that restarts or hangs no longer stops the queues of all
+  servers: its players are restored in the background, 16 at a time.
+- A call or player that someone moves waits for the new voice server instead
+  of connecting to the old one with a token that is no longer valid.
+- A late "left the channel" of the old gateway session no longer ends the call
+  or the player that is joining again.
+- A Lavalink player asks for a new voice connection when Discord closed it
+  with 4006 or 4009, up to three times in a row.
+- A Lavalink track that fails before the node has answered no longer blocks
+  the queue.
+- `PlayerMoved` is also sent when only a later attempt to move a player to
+  another node succeeds.
+- `Player::play` sends the track's `user_data` along.
+- `Recording::start` fails with `CallEnded` when the call has ended, instead
+  of a recording whose `next` waits for ever.
+- `Call::play_only` keeps the queue's song that is still loading, and holds
+  back songs that were pushed just before.
+- A crossfade into a song with `start_at` is at most half of what is left of
+  that song.
+- Ogg Opus files whose packets are not 20 ms long play at the right speed.
+  <!-- For the one who merges, not for the changelog. Not proven, because it
+  depends on what Discord or Lavalink sends (only fake servers were used):
+- 5 (moved by someone else): which of the two events comes first, and how
+  Discord answers the old token. The new code is right for both orders;
+  without a new server it tries the known one after 3 seconds.
+- 6 (late leave after a new gateway session): whether Discord sends it. If the
+  bot is really out, the call ends at its 10 second deadline and the Lavalink
+  player after the voice timeout.
+- 7 (join in the same channel): what Discord answers. Nothing is sent now.
+- 8 (4006/4009 with Lavalink): whether the Lavalink server recovers by itself.
+- 9 (event before the answer): seen with a fake node only.
+- 13 (TrackEnd before Disconnected): a race; the order is now fixed. -->
 
 ## [0.1.1] - 2026-12-23
 
