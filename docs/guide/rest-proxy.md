@@ -47,7 +47,7 @@ Security rules, all on by default:
 
 - **Only the bot tokens it is given.** The proxy forwards requests that
   carry one of its configured bot tokens (`--tokens-file` holds one per
-  line, at most 64; lines starting with `#` are comments). A request
+  line, at most 1000; lines starting with `#` are comments). A request
   without a token, with another token or with an OAuth2 bearer token is
   refused; the proxy never adds a token on its own.
 - **A proxy secret or client certificates off loopback.** To listen on
@@ -92,7 +92,7 @@ with an `X-Rda-Proxy` header and the client turns it into an error:
 unlike a 401 from Discord, never makes the client doubt the bot token),
 an unknown route (404) or a proxy that is shutting down (503);
 `HttpError::RateLimited` when the request would have waited longer than
-its priority allows; `HttpError::InvalidRequestBrake` when the IP address
+the client allows, as it would without a proxy; `HttpError::InvalidRequestBrake` when the IP address
 is close to the invalid request limit. When the proxy could not reach
 Discord (502 or 504), the client retries idempotent requests as after a
 network error. The proxy never retries on its own, so retries are not
@@ -104,6 +104,10 @@ period, and exits.
 
 Things to know:
 
+- **Bots come and go without a restart.** The proxy reads the tokens file
+  every five seconds. Bots that stay keep their rate limits, and requests
+  of a removed bot that are under way still finish. A file with a mistake
+  is logged and changes nothing.
 - **Share the invalid request count per IP address.** The invalid
   request limit is per address. Proxies behind one address (for example
   several proxies behind one NAT gateway) add up their counts in Redis

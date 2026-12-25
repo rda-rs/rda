@@ -5,7 +5,7 @@
 //! a socket; the server only reads bodies and writes responses.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use bytes::Bytes;
 use http::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, PROXY_AUTHORIZATION, RETRY_AFTER};
@@ -16,15 +16,15 @@ use rda_base::time::{Clock, Mono};
 use rda_base::trace::{TRACEPARENT, TraceContext};
 use rda_http::client::Priority;
 use rda_http::proxy::{
-    INVALID_REQUESTS_HEADER, PRIORITY_HEADER, PROXY_HEADER, ProxyRefusal, ProxySecret,
-    RETRIED_HEADER,
+    INVALID_REQUESTS_HEADER, LONGEST_WAIT, MAX_WAIT_HEADER, PRIORITY_HEADER, PROXY_HEADER,
+    ProxyRefusal, ProxySecret, RETRIED_HEADER,
 };
 use rda_http::ratelimit::{
     AcquireError, BrakeLevel, InvalidRequests, Permit, RateLimitHeaders, RateLimiter,
     SharedCounters, TooManyKind, classify_429,
 };
 use rda_http::route::{Method, Route, RouteKind};
-use rda_http::transport::{Transport, TransportErrorKind};
+use rda_http::transport::{RequestTimeout, Transport, TransportErrorKind};
 use rda_model::secret::Token;
 use tracing::Instrument as _;
 
@@ -65,6 +65,33 @@ struct Bot {
     shared: Option<SharedBot>,
 }
 
+impl Bot {
+    fn new(token: Token, limiter: RateLimiter, shared: Option<SharedBot>) -> Self {
+        let tag = token_tag(&token);
+        let mut authorization = HeaderValue::from_str(&format!("Bot {}", token.expose_secret()))
+            .unwrap_or_else(|_| HeaderValue::from_static(""));
+        authorization.set_sensitive(true);
+        Self {
+            token,
+            tag,
+            authorization,
+            limiter,
+            shared,
+        }
+    }
+}
+
+/// The limits of the bot with `token` that the proxies of a cluster share
+/// in `store`.
+fn share(store: &rda_redis::RedisStore, token: &Token, global_limit: u32) -> SharedBot {
+    let name = crate::cluster::bot_name(token);
+    SharedBot::new(rda_redis::RedisRateLimits::new(
+        store.clone(),
+        &name,
+        global_limit,
+    ))
+}
+
 /// How often the shared invalid request count is read: one small script
 /// call, so the count of the other processes is at most this old.
 pub(crate) const SHARED_REFRESH: std::time::Duration = std::time::Duration::from_secs(5);
@@ -76,7 +103,9 @@ const INVALID_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 * 
 
 /// The proxy's shared state.
 pub(crate) struct Proxy {
-    bots: Vec<Bot>,
+    /// Replaced as a whole when the tokens file changes; a request holds
+    /// its bot until it is done, so one of a removed bot still finishes.
+    bots: RwLock<Vec<Arc<Bot>>>,
     secret: Option<ProxySecret>,
     upstream: String,
     transport: Arc<dyn Transport>,
@@ -96,7 +125,7 @@ pub(crate) struct Proxy {
     global_limit: u32,
     /// Set when the buckets and global limits are shared with other
     /// proxies.
-    cluster: Option<Cluster>,
+    cluster: Option<(Cluster, rda_redis::RedisStore)>,
     /// Cleared on shutdown: new requests are refused as `unavailable`.
     accepting: AtomicBool,
     pub(crate) metrics: Metrics,
@@ -129,22 +158,11 @@ impl Proxy {
             .map(|token| {
                 let (limiter, task) = RateLimiter::spawn(runtime, Arc::clone(&clock), global_limit);
                 tasks.push(task);
-                let tag = token_tag(&token);
-                let mut authorization =
-                    HeaderValue::from_str(&format!("Bot {}", token.expose_secret()))
-                        .unwrap_or_else(|_| HeaderValue::from_static(""));
-                authorization.set_sensitive(true);
-                Bot {
-                    token,
-                    tag,
-                    authorization,
-                    limiter,
-                    shared: None,
-                }
+                Arc::new(Bot::new(token, limiter, None))
             })
             .collect();
         let proxy = Self {
-            bots,
+            bots: RwLock::new(bots),
             secret,
             upstream,
             transport,
@@ -183,13 +201,74 @@ impl Proxy {
         store: &rda_redis::RedisStore,
         unavailable: Unavailable,
     ) -> Self {
-        for bot in &mut self.bots {
-            let name = crate::cluster::bot_name(&bot.token);
-            let limits = rda_redis::RedisRateLimits::new(store.clone(), &name, self.global_limit);
-            bot.shared = Some(SharedBot::new(limits));
+        {
+            let mut bots = self.bots.write().unwrap_or_else(PoisonError::into_inner);
+            for bot in bots.iter_mut() {
+                let shared = share(store, &bot.token, self.global_limit);
+                *bot = Arc::new(Bot::new(
+                    bot.token.clone(),
+                    bot.limiter.clone(),
+                    Some(shared),
+                ));
+            }
         }
-        self.cluster = Some(Cluster::new(unavailable));
+        self.cluster = Some((Cluster::new(unavailable), store.clone()));
         self
+    }
+
+    /// Forwards for exactly `tokens` from now on. A bot that stays keeps
+    /// its rate limiter with everything it learned, a new one gets its own
+    /// on `runtime`, and requests a removed bot already has under way
+    /// still finish. Returns the log tags of the added and of the removed
+    /// bots; both are empty when nothing changed.
+    pub(crate) fn set_tokens(
+        &self,
+        tokens: &[Token],
+        runtime: &dyn Runtime,
+    ) -> (Vec<String>, Vec<String>) {
+        let mut bots = self.bots.write().unwrap_or_else(PoisonError::into_inner);
+        let mut added = Vec::new();
+        let next: Vec<Arc<Bot>> = tokens
+            .iter()
+            .map(|token| {
+                if let Some(bot) = bots.iter().find(|bot| bot.token == *token) {
+                    return Arc::clone(bot);
+                }
+                // The task ends by itself with the last handle and permit.
+                let (limiter, _task) =
+                    RateLimiter::spawn(runtime, Arc::clone(&self.clock), self.global_limit);
+                let shared = self
+                    .cluster
+                    .as_ref()
+                    .map(|(_, store)| share(store, token, self.global_limit));
+                let bot = Bot::new(token.clone(), limiter, shared);
+                added.push(bot.tag.clone());
+                Arc::new(bot)
+            })
+            .collect();
+        let removed = bots
+            .iter()
+            .filter(|bot| !tokens.contains(&bot.token))
+            .map(|bot| bot.tag.clone())
+            .collect();
+        *bots = next;
+        (added, removed)
+    }
+
+    /// The configured bot with `token`. Every token is compared (in
+    /// constant time), so the answer's timing does not tell which one
+    /// nearly matched.
+    fn bot(&self, token: &Token) -> Option<Arc<Bot>> {
+        let bots = self.bots.read().unwrap_or_else(PoisonError::into_inner);
+        bots.iter()
+            .fold(None, |found, bot| {
+                if bot.token == *token {
+                    Some(bot)
+                } else {
+                    found
+                }
+            })
+            .cloned()
     }
 
     /// Reads the shared count every [`SHARED_REFRESH`] until `stop`
@@ -243,8 +322,8 @@ impl Proxy {
     }
 
     /// Checks the head of a request: the secret, the route and the bot token.
-    /// Returns the bot's index and the route.
-    fn admit(&self, head: &Parts) -> Result<(usize, Route), Refusal> {
+    /// Returns the bot and the route.
+    fn admit(&self, head: &Parts) -> Result<(Arc<Bot>, Route), Refusal> {
         if !self.is_accepting() {
             return Err(Refusal::new(ProxyRefusal::Unavailable));
         }
@@ -258,23 +337,13 @@ impl Proxy {
             }
         }
         let route = recognize(head).ok_or(Refusal::new(ProxyRefusal::Route))?;
-        // Only configured bot tokens are forwarded; every token is compared
-        // (in constant time) so the answer's timing does not tell which one
-        // nearly matched.
+        // Only configured bot tokens are forwarded.
         let token = header(AUTHORIZATION.as_str())
             .and_then(|value| value.strip_prefix("Bot "))
             .and_then(|value| Token::new(value).ok())
             .ok_or(Refusal::new(ProxyRefusal::Auth))?;
-        let index = (self.bots.iter().enumerate())
-            .fold(None, |found, (index, bot)| {
-                if bot.token == token {
-                    Some(index)
-                } else {
-                    found
-                }
-            })
-            .ok_or(Refusal::new(ProxyRefusal::Auth))?;
-        Ok((index, route))
+        let bot = self.bot(&token).ok_or(Refusal::new(ProxyRefusal::Auth))?;
+        Ok((bot, route))
     }
 
     async fn forward(
@@ -282,7 +351,7 @@ impl Proxy {
         request: Request<Bytes>,
     ) -> Result<Response<Bytes>, Refusal> {
         let (head, body) = request.into_parts();
-        let (index, route) = self.admit(&head)?;
+        let (bot, route) = self.admit(&head)?;
         let request = Request::from_parts(head, body);
         let header = |name: &str| text(request.headers(), name);
         let interaction = route.kind() == RouteKind::Interaction;
@@ -292,6 +361,14 @@ impl Proxy {
             Some(priority) => priority,
             None => Priority::Interaction,
         };
+        // Old clients do not say how long the request may wait.
+        let max_wait = header(MAX_WAIT_HEADER)
+            .and_then(|value| value.trim().parse().ok())
+            .map_or(
+                priority.default_max_wait(),
+                std::time::Duration::from_millis,
+            )
+            .min(LONGEST_WAIT);
         // The client's trace: the request's span continues it, so the
         // proxy's log lines carry the trace ID of the handler that made
         // the request and an exported span sits below the client's. Never
@@ -299,13 +376,13 @@ impl Proxy {
         let trace = header(TRACEPARENT).and_then(TraceContext::from_traceparent);
         let span = tracing::info_span!(
             "proxy.request",
-            bot = %self.bots[index].tag,
+            bot = %bot.tag,
             method = %route.method(),
             route = route.template(),
             trace_id = tracing::field::Empty,
         );
         crate::telemetry::begin(&span, trace);
-        self.exchange(index, route, interaction, priority, request)
+        self.exchange(bot, route, interaction, priority, max_wait, request)
             .instrument(span)
             .await
     }
@@ -315,18 +392,18 @@ impl Proxy {
     /// the client.
     async fn exchange(
         self: &Arc<Self>,
-        index: usize,
+        bot: Arc<Bot>,
         route: Route,
         interaction: bool,
         priority: Priority,
+        max_wait: std::time::Duration,
         request: Request<Bytes>,
     ) -> Result<Response<Bytes>, Refusal> {
-        let bot = &self.bots[index];
         self.brake(interaction, priority)?;
-        let deadline = self.clock.mono() + priority.default_max_wait();
+        let deadline = self.clock.mono() + max_wait;
         let permit = bot
             .limiter
-            .acquire(&route, priority, priority.default_max_wait())
+            .acquire(&route, priority, max_wait)
             .await
             .map_err(|error| match error {
                 AcquireError::RateLimited { retry_after } => {
@@ -337,7 +414,7 @@ impl Proxy {
         // The local limiter keeps this proxy's order and priorities; the
         // shared limits keep the cluster within Discord's.
         let passed = match (&self.cluster, &bot.shared) {
-            (Some(cluster), Some(shared)) => cluster
+            (Some((cluster, _)), Some(shared)) => cluster
                 .acquire(shared, &route, deadline, &*self.clock, &self.metrics)
                 .await
                 .map_err(|held| match held {
@@ -352,14 +429,14 @@ impl Proxy {
         // request waited for its turn.
         if let Err(refusal) = self.brake(interaction, priority) {
             drop(permit);
-            self.report_shared(bot, &route, passed, None, None).await;
+            self.report_shared(&bot, &route, passed, None, None).await;
             return Err(refusal);
         }
-        let upstream = self.upstream_request(&route, bot, request)?;
+        let upstream = self.upstream_request(&route, &bot, request)?;
         // On a task of its own: when the client goes away, its connection
         // drops this future, but what Discord answers still has to reach the
         // rate limits and the invalid request count.
-        let sending = Arc::clone(self).send(index, route, permit, passed, upstream);
+        let sending = Arc::clone(self).send(bot, route, permit, passed, upstream);
         tokio::spawn(sending.in_current_span())
             .await
             .unwrap_or_else(|error| {
@@ -372,13 +449,13 @@ impl Proxy {
     /// the limits.
     async fn send(
         self: Arc<Self>,
-        index: usize,
+        bot: Arc<Bot>,
         route: Route,
         permit: Permit,
         passed: Passed,
         upstream: Request<Bytes>,
     ) -> Result<Response<Bytes>, Refusal> {
-        let bot = &self.bots[index];
+        let bot = &*bot;
         let response = match self.transport.send(upstream).await {
             Ok(response) => response,
             Err(error) => {
@@ -457,7 +534,7 @@ impl Proxy {
         if passed != Passed::Shared {
             return;
         }
-        if let (Some(cluster), Some(shared)) = (&self.cluster, &bot.shared) {
+        if let (Some((cluster, _)), Some(shared)) = (&self.cluster, &bot.shared) {
             cluster
                 .complete(
                     shared,
@@ -566,7 +643,13 @@ impl Proxy {
         if !matches!(route.kind(), RouteKind::Webhook | RouteKind::OAuth) {
             builder = builder.header(AUTHORIZATION, bot.authorization.clone());
         }
+        let content_type = parts
+            .headers
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
         builder
+            .extension(RequestTimeout::for_body(content_type, body.len()))
             .body(body)
             .map_err(|_| Refusal::new(ProxyRefusal::Route))
     }

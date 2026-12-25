@@ -18,9 +18,10 @@ use rda_model::secret::{TOKEN_VARIABLES, Token};
 use crate::cluster::Unavailable;
 use crate::tls::{ClientCa, ServerTls};
 
-/// The most bot tokens one proxy forwards for. The token list is fixed at
-/// start-up and never grows with traffic.
-pub(crate) const MAX_TOKENS: usize = 64;
+/// The most bot tokens one proxy forwards for: far more than one IP
+/// address serves well, but a wrong file must not start a limiter for every
+/// line. Every request is compared with all of them.
+pub(crate) const MAX_TOKENS: usize = 1000;
 
 /// The options of `rda-proxy rest`: flag, environment variable, help text.
 pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
@@ -57,7 +58,7 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--tokens-file",
         "RDA_PROXY_TOKENS_FILE",
-        "File with the bot tokens to forward for, one per line [default: RDA_TOKEN, RDA_TOKEN_FILE or DISCORD_TOKEN]",
+        "File with the bot tokens to forward for, one per line; read again when it changes [default: RDA_TOKEN, RDA_TOKEN_FILE or DISCORD_TOKEN]",
     ),
     (
         "--global-limit",
@@ -121,6 +122,29 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
 /// global limit would round to almost nothing beyond it.
 pub(crate) const MAX_CLUSTER_SIZE: u32 = 50;
 
+/// The file named by `--tokens-file`.
+#[derive(Clone, Debug)]
+pub(crate) struct TokensFile {
+    pub(crate) path: String,
+    /// The option or variable that named it, for messages.
+    source: String,
+}
+
+impl TokensFile {
+    /// The tokens in `text`, the file's content.
+    pub(crate) fn parse(&self, text: &str) -> Result<Vec<Token>, ConfigError> {
+        tokens(text, &self.source)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new(path: String) -> Self {
+        Self {
+            path,
+            source: "--tokens-file".to_owned(),
+        }
+    }
+}
+
 /// Where the invalid request count is shared with other processes.
 pub(crate) struct SharedCounter {
     /// The Redis URL; it may hold a password, so it is never shown.
@@ -152,6 +176,9 @@ pub(crate) struct RestConfig {
     pub(crate) tls: Option<ServerTls>,
     /// The bot tokens forwarded for.
     pub(crate) tokens: Vec<Token>,
+    /// Where the tokens came from, to read them again when they change;
+    /// `None` for a single token of the environment.
+    pub(crate) tokens_file: Option<TokensFile>,
     /// Requests per second per bot.
     pub(crate) global_limit: u32,
     /// Invalid requests per ten minutes the brakes allow.
@@ -253,9 +280,15 @@ impl RestConfig {
             None => None,
         };
         let tls = crate::tls::load(&value, &read, ClientCa::Required)?;
-        let tokens = match value("--tokens-file") {
-            Some((source, path)) => tokens(&read(&source, &path)?, &source)?,
-            None => vec![token_from_env(sources)?],
+        let (tokens, tokens_file) = match value("--tokens-file") {
+            Some((source, path)) => {
+                let file = TokensFile {
+                    path: path.trim().to_owned(),
+                    source,
+                };
+                (file.parse(&read(&file.source, &file.path)?)?, Some(file))
+            }
+            None => (vec![token_from_env(sources)?], None),
         };
         let upstream = value("--upstream")
             .map_or_else(|| DEFAULT_BASE_URL.to_owned(), |(_, url)| url)
@@ -282,6 +315,7 @@ impl RestConfig {
             secret,
             tls,
             tokens,
+            tokens_file,
             global_limit,
             invalid_request_limit: in_range(
                 parse("--invalid-request-limit")?,

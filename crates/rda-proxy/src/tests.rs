@@ -951,3 +951,162 @@ async fn snapshots_over_tls_need_a_client_certificate_but_health_checks_do_not()
     assert_eq!(status(ca, "/snapshot/0").await, 407);
     assert_eq!(status(worker, "/snapshot/0").await, 200);
 }
+
+#[tokio::test]
+async fn a_request_waits_as_long_as_its_client_allows() {
+    // One request per second in the channel's bucket.
+    let discord = Discord::new(|_, _| {
+        Ok((
+            200,
+            vec![
+                ("x-ratelimit-bucket", "b"),
+                ("x-ratelimit-limit", "1"),
+                ("x-ratelimit-remaining", "0"),
+                ("x-ratelimit-reset-after", "12"),
+            ],
+            Duration::ZERO,
+        ))
+    });
+    let proxy = Arc::new(proxy(&discord, 10_000));
+    let get = || request("GET", "/api/v10/channels/1");
+    assert_eq!(send(&proxy, get()).await.status(), 200);
+    // The default for its priority (10 s) is not enough, and is what a
+    // client gets that does not send the header.
+    let refused = send(&proxy, get()).await;
+    assert_eq!(refusal(&refused), Some("ratelimited"));
+    for never in ["0", "1000"] {
+        let refused = send(&proxy, get().header("x-rda-max-wait", never)).await;
+        assert_eq!(refusal(&refused), Some("ratelimited"), "{never}");
+        let after = refused.headers()["retry-after"].to_str().unwrap();
+        assert!((1..=12).contains(&after.parse::<u32>().unwrap()), "{after}");
+    }
+    let mut waiting = std::pin::pin!(send(&proxy, get().header("x-rda-max-wait", "30000")));
+    let early = tokio::time::timeout(Duration::from_millis(500), &mut waiting).await;
+    assert!(early.is_err(), "it waits instead of being refused");
+    assert_eq!(discord.seen().len(), 1);
+}
+
+#[tokio::test]
+async fn uploads_get_the_time_of_an_upload_on_the_way_to_discord() {
+    use rda_http::transport::RequestTimeout;
+
+    let discord = Discord::ok();
+    let proxy = Arc::new(proxy(&discord, 10_000));
+    let post = || request("POST", "/api/v10/channels/1/messages");
+    let upload = post().header("content-type", "multipart/form-data; boundary=x");
+    send(&proxy, upload).await;
+    send(&proxy, post().header("content-type", "application/json")).await;
+    let seen = discord.seen.lock().unwrap();
+    let time = |index: usize| {
+        let request: &Request<Bytes> = &seen[index].0;
+        let timeout = request.extensions().get::<RequestTimeout>();
+        timeout
+            .copied()
+            .unwrap_or_default()
+            .over(Duration::from_secs(15))
+    };
+    assert_eq!(
+        (time(0), time(1)),
+        (Duration::from_secs(120), Duration::from_secs(15))
+    );
+}
+
+/// A request as `bot`, answered with its status.
+async fn status_for(proxy: &Arc<Proxy>, bot: &str) -> u16 {
+    let request = Request::builder()
+        .method("GET")
+        .uri("http://proxy/api/v10/channels/1/messages")
+        .header("proxy-authorization", format!("Bearer {SECRET}"))
+        .header("authorization", format!("Bot {bot}"));
+    send(proxy, request).await.status().as_u16()
+}
+
+#[tokio::test]
+async fn a_changed_token_list_keeps_the_limits_of_the_bots_that_stay() {
+    // The first answer empties a bucket that stays empty for an hour.
+    let discord = Discord::new(|_, _| {
+        Ok((
+            200,
+            vec![
+                ("x-ratelimit-bucket", "b1"),
+                ("x-ratelimit-limit", "1"),
+                ("x-ratelimit-remaining", "0"),
+                ("x-ratelimit-reset-after", "3600"),
+            ],
+            Duration::ZERO,
+        ))
+    });
+    let proxy = Arc::new(proxy(&discord, 10_000));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let tokens = |list: &[&str]| -> Vec<Token> {
+        list.iter().map(|text| Token::new(*text).unwrap()).collect()
+    };
+    assert_eq!(status_for(&proxy, TOKEN).await, 200);
+    assert_eq!(status_for(&proxy, "second-bot.a").await, 401, "unknown");
+
+    let (added, removed) = proxy.set_tokens(&tokens(&[TOKEN, "second-bot.a"]), &runtime);
+    assert_eq!((added.len(), removed.len()), (1, 0));
+    assert_eq!(status_for(&proxy, "second-bot.a").await, 200);
+    assert_eq!(
+        status_for(&proxy, TOKEN).await,
+        429,
+        "its empty bucket is still known"
+    );
+
+    let (added, removed) = proxy.set_tokens(&tokens(&["second-bot.a"]), &runtime);
+    assert_eq!((added.len(), removed.len()), (0, 1));
+    assert_eq!(status_for(&proxy, TOKEN).await, 401, "removed");
+    let unchanged = proxy.set_tokens(&tokens(&["second-bot.a"]), &runtime);
+    assert_eq!(unchanged, (vec![], vec![]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_tokens_file_is_followed_and_a_broken_one_changes_nothing() {
+    let discord = Discord::new(|_, _| Ok((200, vec![], Duration::ZERO)));
+    let proxy = Arc::new(proxy(&discord, 10_000));
+    let directory = tempfile_directory("tokens-file");
+    let path = directory.join("tokens.txt");
+    let write = |text: &str| std::fs::write(&path, text).unwrap();
+    write(TOKEN);
+    let file = crate::config::TokensFile::new(path.to_str().unwrap().to_owned());
+    let clock = Arc::new(rda_rt::test::TestClock::new(
+        rda_base::time::Wall::from_unix_millis(0),
+    ));
+    let following = tokio::spawn({
+        let (proxy, clock) = (proxy.clone(), clock.clone());
+        async move {
+            let runtime = TokioRuntime::new(TaskTracker::new());
+            crate::reload::follow(&proxy, &file, &runtime, &*clock).await;
+        }
+    });
+    // Paused time moves on only while nothing runs, the reading included.
+    // A change counts from the second read that finds it.
+    let settle = || clock.sleep(crate::reload::EVERY * 4);
+    settle().await;
+    write(&format!("{TOKEN}\nsecond-bot.a\n"));
+    settle().await;
+    assert_eq!(status_for(&proxy, "second-bot.a").await, 200);
+
+    for broken in ["", "# no bots\n", "not a token\n"] {
+        write(broken);
+        settle().await;
+        assert_eq!(status_for(&proxy, "second-bot.a").await, 200, "{broken:?}");
+    }
+    std::fs::remove_file(&path).unwrap();
+    settle().await;
+    assert_eq!(status_for(&proxy, "second-bot.a").await, 200);
+
+    write("second-bot.a\n");
+    settle().await;
+    assert_eq!(status_for(&proxy, TOKEN).await, 401);
+    following.abort();
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+/// A new empty directory for one test.
+fn tempfile_directory(name: &str) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("rda-proxy-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).unwrap();
+    path
+}

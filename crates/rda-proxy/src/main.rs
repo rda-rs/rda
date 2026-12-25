@@ -30,6 +30,7 @@ mod config;
 mod forward;
 mod gateway;
 mod metrics;
+mod reload;
 mod server;
 mod telemetry;
 mod tls;
@@ -504,6 +505,17 @@ async fn run(config: RestConfig, metrics: Option<Arc<dyn MetricsSink>>) -> u8 {
         clock.clone(),
         None,
     ));
+    let following = config.tokens_file.map(|file| {
+        let (proxy, stop) = (proxy.clone(), stop.clone());
+        let (limiters, clock) = (limiters.clone(), clock.clone());
+        tokio::spawn(async move {
+            let follow = reload::follow(&proxy, &file, &limiters, &*clock);
+            tokio::select! {
+                () = stop.cancelled() => {}
+                () = follow => {}
+            }
+        })
+    });
     let refreshing = tokio::spawn({
         let (proxy, stop) = (proxy.clone(), stop.clone());
         async move { proxy.refresh_shared(stop.cancelled()).await }
@@ -513,6 +525,9 @@ async fn run(config: RestConfig, metrics: Option<Arc<dyn MetricsSink>>) -> u8 {
     proxy.stop_accepting();
     let drained = connections.shutdown(&*clock, config.shutdown_grace).await;
     let _ = (serving.await, managing.await, refreshing.await);
+    if let Some(following) = following {
+        let _ = following.await;
+    }
     match drained {
         Ok(()) => {
             tracing::info!("stopped");
