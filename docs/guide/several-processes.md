@@ -110,8 +110,9 @@ Things to know about Postgres:
   fewer rights, create the tables once with a privileged account and
   connect with `PostgresStoreBuilder::migrate(false)`.
 - **Housekeeping.** Expired key-value rows stay until they are
-  overwritten or purged; the jobs worker purges them now and then
-  (`Store::purge_expired`), and completed jobs are deleted at once.
+  overwritten or purged. A running client or jobs worker purges them
+  every hour; elsewhere (HTTP mode) call `Store::purge_expired` from a
+  timer. Completed jobs are deleted at once.
 - **New jobs wake the workers.** Each store keeps one extra connection
   that `LISTEN`s on the channel `rda_queues`; a job added by any process
   (also in your own transaction, when it commits) wakes the workers at

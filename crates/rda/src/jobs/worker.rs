@@ -32,7 +32,7 @@ const MIN_WAIT: Duration = Duration::from_millis(250);
 
 /// How often the worker purges expired key-value entries from the store
 /// ([`Store::purge_expired`](crate::store::Store::purge_expired)).
-const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
+pub(crate) const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
 
 /// The share of the [visibility](Worker::visibility), in fifths, after
 /// which a running job whose claim could not be renewed is stopped: at 3/5

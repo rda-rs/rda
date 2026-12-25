@@ -449,9 +449,10 @@ impl Store {
     /// Expired entries already read as absent; purging frees the space
     /// they take, which matters for entries written with a TTL that are
     /// never read or overwritten again (such as the state of persistent
-    /// views nobody clicks). A running jobs [`Worker`]
-    /// calls this every hour; without one, call it now and then yourself,
-    /// for example from a timer.
+    /// views nobody clicks). A running bot with a gateway connection calls
+    /// this every hour, and so does a running jobs [`Worker`]; in a process
+    /// with neither (an HTTP-mode bot, a tool), call it now and then
+    /// yourself, for example from a timer.
     ///
     /// # Errors
     ///

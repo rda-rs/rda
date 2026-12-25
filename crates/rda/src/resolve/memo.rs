@@ -1,7 +1,7 @@
 //! [`RestMemo`]: guilds and channels the resolver fetched over REST, kept
 //! for a short while.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -41,8 +41,8 @@ use super::Place;
 /// `CHANNEL_DELETE`, `THREAD_UPDATE` and `THREAD_DELETE` for a channel or
 /// thread. Those events need the `GUILDS` intent; without it (and in HTTP
 /// mode, which has no gateway) the time limit is the only bound. A REST
-/// answer that was in flight while such an event arrived is not
-/// remembered, so it cannot bring the old value back.
+/// answer that was in flight while such an event changed the same guild or
+/// channel is not remembered, so it cannot bring the old value back.
 ///
 /// For a check that must see the latest state, ask Discord directly
 /// through the REST client instead, or give the client a memo with a
@@ -84,13 +84,59 @@ pub struct RestMemo {
     inner: Mutex<Inner>,
 }
 
-/// The remembered values. `generation` grows with every invalidation, so
-/// a fetch that started before one can tell that its answer may be old.
+/// How many invalidations are kept to compare with the requests on their
+/// way. A request that takes longer than this many is not remembered.
+const RECENT: usize = 1024;
+
+/// What an invalidation concerned.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Forgotten {
+    /// A guild itself, not its channels.
+    Guild(GuildId),
+    /// A guild with all its channels and threads.
+    WholeGuild(GuildId),
+    /// A channel or thread.
+    Place(ChannelId),
+}
+
+/// The remembered values, and what was forgotten lately, so that a fetch
+/// can tell whether its answer may be older than a change of the same
+/// thing.
 #[derive(Default)]
 struct Inner {
+    /// How many invalidations there were.
     generation: u64,
+    /// The latest ones, each with the generation it made, oldest first.
+    recent: VecDeque<(u64, Forgotten)>,
+    /// Up to this generation, `recent` does not tell what was forgotten.
+    unknown_until: u64,
     guilds: HashMap<GuildId, Entry<Arc<Guild>>>,
     places: HashMap<ChannelId, Entry<Place>>,
+}
+
+impl Inner {
+    /// Notes that `what` was forgotten.
+    fn forgot(&mut self, what: Forgotten) {
+        self.generation += 1;
+        self.recent.push_back((self.generation, what));
+        if self.recent.len() > RECENT
+            && let Some((generation, _)) = self.recent.pop_front()
+        {
+            self.unknown_until = generation;
+        }
+    }
+
+    /// Whether something that `concerns` a value was forgotten since
+    /// `ticket`.
+    fn forgotten_since(&self, ticket: Ticket, concerns: impl Fn(Forgotten) -> bool) -> bool {
+        ticket.0 < self.unknown_until
+            || self
+                .recent
+                .iter()
+                .rev()
+                .take_while(|(generation, _)| *generation > ticket.0)
+                .any(|(_, what)| concerns(*what))
+    }
 }
 
 struct Entry<T> {
@@ -98,8 +144,8 @@ struct Entry<T> {
     expires: Mono,
 }
 
-/// Where a REST fetch started, from [`RestMemo::start`]: the memo
-/// generation then.
+/// When a REST fetch started, from [`RestMemo::start`]: the generation of
+/// the memo then.
 #[derive(Clone, Copy)]
 pub(super) struct Ticket(u64);
 
@@ -141,7 +187,7 @@ impl RestMemo {
     /// Forgets guild `guild` and the channels and threads of it.
     pub fn forget_guild(&self, guild: GuildId) {
         let mut inner = self.lock();
-        inner.generation += 1;
+        inner.forgot(Forgotten::WholeGuild(guild));
         inner.guilds.remove(&guild);
         inner
             .places
@@ -152,14 +198,14 @@ impl RestMemo {
     /// channels and threads.
     pub fn forget_guild_structure(&self, guild: GuildId) {
         let mut inner = self.lock();
-        inner.generation += 1;
+        inner.forgot(Forgotten::Guild(guild));
         inner.guilds.remove(&guild);
     }
 
     /// Forgets channel or thread `channel`.
     pub fn forget_channel(&self, channel: ChannelId) {
         let mut inner = self.lock();
-        inner.generation += 1;
+        inner.forgot(Forgotten::Place(channel));
         inner.places.remove(&channel);
     }
 
@@ -167,6 +213,8 @@ impl RestMemo {
     pub fn clear(&self) {
         let mut inner = self.lock();
         inner.generation += 1;
+        inner.unknown_until = inner.generation;
+        inner.recent.clear();
         inner.guilds.clear();
         inner.places.clear();
     }
@@ -187,15 +235,17 @@ impl RestMemo {
         Ticket(self.lock().generation)
     }
 
-    /// Remembers `found`, fetched since `ticket`, unless something was
+    /// Remembers `found`, fetched since `ticket`, unless the guild was
     /// forgotten in the meantime.
     pub(super) fn remember_guild(&self, ticket: Ticket, found: Arc<Guild>, now: Mono) {
         let id = found.id;
-        self.remember(ticket, now, |inner| &mut inner.guilds, id, found);
+        let concerns =
+            |what: Forgotten| what == Forgotten::Guild(id) || what == Forgotten::WholeGuild(id);
+        self.remember(ticket, concerns, now, |inner| &mut inner.guilds, id, found);
     }
 
-    /// Remembers `found`, fetched since `ticket`, unless something was
-    /// forgotten in the meantime.
+    /// Remembers `found`, fetched since `ticket`, unless the channel or
+    /// its whole guild was forgotten in the meantime.
     pub(super) fn remember_place(
         &self,
         ticket: Ticket,
@@ -203,12 +253,24 @@ impl RestMemo {
         found: Place,
         now: Mono,
     ) {
-        self.remember(ticket, now, |inner| &mut inner.places, channel, found);
+        let guild = found.guild_id();
+        let concerns = |what: Forgotten| {
+            what == Forgotten::Place(channel) || what == Forgotten::WholeGuild(guild)
+        };
+        self.remember(
+            ticket,
+            concerns,
+            now,
+            |inner| &mut inner.places,
+            channel,
+            found,
+        );
     }
 
     fn remember<K: Eq + Hash + Copy, T>(
         &self,
         ticket: Ticket,
+        concerns: impl Fn(Forgotten) -> bool,
         now: Mono,
         map: impl FnOnce(&mut Inner) -> &mut HashMap<K, Entry<T>>,
         key: K,
@@ -218,9 +280,9 @@ impl RestMemo {
             return;
         }
         let mut inner = self.lock();
-        if inner.generation != ticket.0 {
-            // An event changed something while the request was in flight;
-            // the answer may predate it.
+        if inner.forgotten_since(ticket, concerns) {
+            // An event changed it while the request was in flight; the
+            // answer may predate that.
             return;
         }
         let map = map(&mut inner);
@@ -343,6 +405,16 @@ mod tests {
         Arc::new(rda_model::json::from_slice(&mut json.into_bytes()).unwrap())
     }
 
+    /// A channel of guild `guild`.
+    fn place(guild: u64) -> Place {
+        let json = format!(
+            r#"{{"id":"41771983423143937","guild_id":"{guild}","name":"general","type":0,"position":0,"permission_overwrites":[]}}"#
+        );
+        Place::Channel(Arc::new(
+            rda_model::json::from_slice(&mut json.into_bytes()).unwrap(),
+        ))
+    }
+
     fn id(id: u64) -> GuildId {
         GuildId::new(id).unwrap()
     }
@@ -363,6 +435,58 @@ mod tests {
         memo.remember_guild(ticket, guild(1), at(0));
         assert!(memo.guild(id(1), at(9)).is_some());
         assert!(memo.guild(id(1), at(10)).is_none(), "expired");
+    }
+
+    #[test]
+    fn an_answer_is_kept_when_events_change_other_guilds_and_channels() {
+        let memo = RestMemo::default();
+        let ticket = memo.start();
+        // What a large bot sees while one request is on its way.
+        for other in 2..100 {
+            memo.forget_guild_structure(id(other));
+            memo.forget_guild(id(other));
+            memo.forget_channel(ChannelId::new(other).unwrap());
+        }
+        memo.remember_guild(ticket, guild(1), at(0));
+        assert!(memo.guild(id(1), at(0)).is_some());
+
+        let channel = ChannelId::new(41_771_983_423_143_937).unwrap();
+        let ticket = memo.start();
+        memo.forget_channel(ChannelId::new(2).unwrap());
+        // The guild's name or roles say nothing about the channel.
+        memo.forget_guild_structure(place(1).guild_id());
+        memo.remember_place(ticket, channel, place(1), at(0));
+        assert!(memo.place(channel, at(0)).is_some());
+    }
+
+    #[test]
+    fn an_answer_is_refused_when_its_guild_or_channel_went_meanwhile() {
+        let memo = RestMemo::default();
+        let channel = ChannelId::new(41_771_983_423_143_937).unwrap();
+        let forget: [fn(&RestMemo, ChannelId); 3] = [
+            |memo, channel| memo.forget_channel(channel),
+            |memo, _| memo.forget_guild(id(1)),
+            |memo, _| memo.clear(),
+        ];
+        for forget in forget {
+            let ticket = memo.start();
+            forget(&memo, channel);
+            memo.forget_channel(ChannelId::new(2).unwrap());
+            memo.remember_place(ticket, channel, place(1), at(0));
+            assert!(memo.place(channel, at(0)).is_none());
+        }
+    }
+
+    #[test]
+    fn an_answer_older_than_the_record_of_changes_is_refused() {
+        let memo = RestMemo::default();
+        let ticket = memo.start();
+        memo.forget_guild_structure(id(1));
+        for other in 2..5000 {
+            memo.forget_guild_structure(id(other));
+        }
+        memo.remember_guild(ticket, guild(1), at(0));
+        assert!(memo.guild(id(1), at(0)).is_none());
     }
 
     #[test]

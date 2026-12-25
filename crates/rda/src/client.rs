@@ -3470,6 +3470,13 @@ impl Client {
                 cancellation.run_until_cancelled(collect).await;
             }));
         }
+        if let Some(store) = self.store_to_purge() {
+            let purges = run_purges(store, Arc::clone(&self.inner.clock));
+            let cancellation = tracker.cancellation().child();
+            drop(tracker.spawn(async move {
+                cancellation.run_until_cancelled(purges).await;
+            }));
+        }
         #[cfg(feature = "cache")]
         if let Some(cache) = &self.inner.cache {
             let cache = Arc::clone(cache);
@@ -3481,6 +3488,17 @@ impl Client {
                     .await;
             }));
         }
+    }
+
+    /// The bot's store, unless a job worker of this client works on the
+    /// same one: that one removes the expired entries.
+    fn store_to_purge(&self) -> Option<crate::store::Store> {
+        let states = self.inner.router.states();
+        let store = states.get::<crate::store::Store>().ok()?;
+        let worked_on = states
+            .get::<crate::jobs::Jobs>()
+            .is_ok_and(|jobs| Arc::ptr_eq(jobs.store().kv(), store.kv()));
+        (!worked_on).then(|| crate::store::Store::clone(&store))
     }
 
     async fn start_health_server(&self, tracker: &TaskTracker, stop: &Cancellation) -> Result {
@@ -4999,6 +5017,17 @@ async fn shutdown_signal() {
     }
 }
 
+/// Removes the expired entries of `store` every hour, forever.
+async fn run_purges(store: crate::store::Store, clock: Arc<dyn Clock>) {
+    loop {
+        clock.sleep(crate::jobs::PURGE_INTERVAL).await;
+        match store.purge_expired().await {
+            Ok(purged) => tracing::debug!(purged, "purged expired store entries"),
+            Err(error) => tracing::warn!(%error, "could not purge expired store entries"),
+        }
+    }
+}
+
 /// Runs the sweepers the cache's policy needs, each at its own interval,
 /// forever.
 #[cfg(feature = "cache")]
@@ -5022,6 +5051,8 @@ async fn run_sweepers(cache: Arc<rda_cache::Cache>, clock: Arc<dyn Clock>) {
                     tracing::debug!(?sweeper, removed, "cache sweep");
                 }
                 *next = now + *interval;
+                // Each looks at the whole cache: let other tasks in between.
+                tokio::task::yield_now().await;
             }
         }
     }
@@ -5038,6 +5069,31 @@ mod tests {
                 .find(|(found, _)| *found == name)
                 .map(|(_, value)| (*value).to_owned())
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_without_a_job_worker_purges_its_store() {
+        use rda_base::time::{Wall, hours, mins};
+        use rda_store::Expect;
+
+        let clock = rda_rt::test::TestClock::new(Wall::from_unix_millis(1_000_000));
+        let store = crate::store::Store::memory(Arc::new(clock.clone()));
+        let client = builder().store(store.clone()).build().unwrap();
+        let purged = client.store_to_purge().expect("no worker purges it");
+        let task = tokio::spawn(run_purges(purged, Arc::new(clock.clone())));
+        store
+            .kv()
+            .put("expires", b"x".to_vec(), Some(mins(1)), Expect::Any)
+            .await
+            .unwrap();
+        clock.advance(mins(2)).await;
+        clock.advance(hours(2)).await;
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(store.purge_expired().await.unwrap(), 0, "already purged");
+        task.abort();
+        assert!(builder().build().unwrap().store_to_purge().is_none());
     }
 
     #[test]
