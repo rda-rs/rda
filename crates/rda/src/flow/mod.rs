@@ -571,6 +571,10 @@ impl crate::interaction::ctx::Ctx {
     /// answering in any other way (and use `defer = off` on a command
     /// whose flow opens with a [`modal`](Flow::modal)).
     ///
+    /// Started from a `#[component]` handler, the flow goes on in the
+    /// message that was clicked. Started from an action of a View, it sends
+    /// a message of its own, and the View stays as it is.
+    ///
     /// # Errors
     ///
     /// An internal error when the flow is not registered, the client has

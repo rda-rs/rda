@@ -131,6 +131,16 @@ async fn expired(interaction: &IncomingInteraction) {
     note(interaction, texts::VIEW_EXPIRED, EXPIRED).await;
 }
 
+/// Answers an interaction with a flow that is over. With a `fresh` one it is
+/// a modal opened from a View, whose message keeps its components.
+async fn over(interaction: &IncomingInteraction, fresh: bool) {
+    if fresh {
+        note(interaction, texts::VIEW_EXPIRED, EXPIRED).await;
+    } else {
+        expired(interaction).await;
+    }
+}
+
 /// Acknowledges a click on an older prompt without doing anything.
 pub(super) async fn stale(interaction: &IncomingInteraction) {
     if interaction.core.message_id.is_some() {
@@ -184,7 +194,7 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         return Ok(());
     };
     if record.status != Status::Running {
-        expired(&interaction).await;
+        over(&interaction, record.fresh).await;
         return Ok(());
     }
     if record.owner.is_some() && record.owner != interaction.core.user_id {
@@ -217,7 +227,7 @@ async fn answer(interaction: IncomingInteraction) -> Result {
             "an answer to a flow that this build does not know was not taken"
         );
         if late {
-            expired(&interaction).await;
+            over(&interaction, record.fresh).await;
         } else {
             note(&interaction, texts::NOT_AVAILABLE, NOT_AVAILABLE).await;
         }
@@ -225,6 +235,7 @@ async fn answer(interaction: IncomingInteraction) -> Result {
     }
     let Some(def) = def.filter(|_| fits && !late) else {
         // An older version or a late answer: the flow ends here.
+        let fresh = record.fresh;
         if !late {
             tracing::warn!(
                 flow = record.name,
@@ -245,7 +256,7 @@ async fn answer(interaction: IncomingInteraction) -> Result {
                 tracing::debug!(%error, "an ended flow was not saved");
             }
         }
-        expired(&interaction).await;
+        over(&interaction, fresh).await;
         return Ok(());
     };
     let Some(pending) = pending else {
@@ -303,7 +314,9 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         let record = &mut state.record;
         record.pending = None;
         record.channel = turn.interaction.core.channel_id.or(record.channel);
-        record.message = turn.interaction.core.message_id.or(record.message);
+        if !record.fresh {
+            record.message = turn.interaction.core.message_id.or(record.message);
+        }
         if pending.kind == StepKind::Ask {
             record.answered_by = turn.interaction.core.user_id;
         }

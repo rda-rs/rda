@@ -85,7 +85,8 @@ The steps:
 | `flow.finish(reply)` | the final message | ends the flow |
 
 A prompt replaces the message of the button that was clicked; after a
-command, or a modal opened by one, it is sent as a new message. A modal
+command, or a modal opened by one, it is sent as a new message. So it is
+when an action of a [View](views.md) starts the flow: the View stays. A modal
 is sent as the interaction's first answer, which is why flow components
 are never deferred automatically. Start a flow that opens with a modal
 from a command with `defer = off`.

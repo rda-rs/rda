@@ -234,6 +234,8 @@ impl Turn {
         }
         let settings = def.settings();
         let id = new_id(def.name());
+        // The View goes on, so the flow must not write on its message.
+        let fresh = interaction.view_click.is_some();
         let record = Record {
             name: def.name().to_owned(),
             version: def.version(),
@@ -247,7 +249,7 @@ impl Turn {
             deadline: Wall::from_unix_millis(0),
             expires: Wall::from_unix_millis(0),
             channel: interaction.core.channel_id,
-            message: interaction.core.message_id,
+            message: interaction.core.message_id.filter(|_| !fresh),
             input,
             pending: None,
             journal: Vec::new(),
@@ -258,6 +260,7 @@ impl Turn {
             since: 0,
             answered_by: None,
             private: interaction.responder.is_ephemeral_by_default(),
+            fresh,
         };
         let turn = Self::new(def.clone(), id, interaction, record, 0)?;
         let now = turn.now();
@@ -552,12 +555,15 @@ impl Turn {
             return Err(error);
         }
         let reply = ui.finish()?;
+        let updates = self.updates_message();
+        // Saved before the message is sent: a click on it finds this record.
+        self.lock().record.fresh = false;
         self.save().await?;
         self.schedule_timeout(turn, deadline).await;
         // discord: developers/interactions/receiving-and-responding.mdx,
         // "Interaction Callback Type": UPDATE_MESSAGE answers components
         // and modals opened from one; others get a new message.
-        let sent = if self.interaction.core.message_id.is_some() {
+        let sent = if updates {
             self.interaction.responder.update(reply).await?
         } else {
             self.interaction.responder.reply(reply).await?
@@ -652,10 +658,16 @@ impl Turn {
         std::future::pending().await
     }
 
+    /// Whether the next message replaces the one the interaction came from.
+    fn updates_message(&self) -> bool {
+        self.interaction.core.message_id.is_some() && !self.lock().record.fresh
+    }
+
     /// Ends the flow with `reply` as the answer.
     pub(super) async fn finish(&self, reply: Reply) -> Result {
+        let updates = self.updates_message();
         self.end(Status::Finished).await?;
-        if self.interaction.core.message_id.is_some() {
+        if updates {
             self.interaction.responder.update(reply).await?;
         } else {
             self.interaction.responder.reply(reply).await?;

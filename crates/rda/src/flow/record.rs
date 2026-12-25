@@ -111,6 +111,10 @@ pub(crate) struct Record {
     /// Whether the flow answers ephemerally, because the command that
     /// started it does.
     pub(crate) private: bool,
+    /// Whether an action of a View started the flow and no prompt was sent
+    /// yet: the clicked message is the View's, so the first message of the
+    /// flow is one of its own.
+    pub(crate) fresh: bool,
 }
 
 impl Record {
@@ -166,7 +170,7 @@ impl Record {
         out.extend(self.shown.to_be_bytes());
         out.extend(self.since.to_be_bytes());
         out.extend(self.answered_by.map_or(0, UserId::get).to_be_bytes());
-        out.push(u8::from(self.private));
+        out.push(u8::from(self.private) | (u8::from(self.fresh) << 1));
         out
     }
 
@@ -222,15 +226,15 @@ impl Record {
                 _ => return None,
             },
         };
-        let (shown, since, answered_by, private) = if format == FORMAT {
+        let (shown, since, answered_by, flags) = if format == FORMAT {
             (
                 u32::from_be_bytes(reader.array()?),
                 u32::from_be_bytes(reader.array()?),
                 UserId::new(u64::from_be_bytes(reader.array()?)),
-                reader.byte()? != 0,
+                reader.byte()?,
             )
         } else {
-            (0, turn, None, false)
+            (0, turn, None, 0)
         };
         reader.0.is_empty().then_some(Self {
             name,
@@ -249,7 +253,8 @@ impl Record {
             shown,
             since,
             answered_by,
-            private,
+            private: flags & 1 != 0,
+            fresh: flags & 2 != 0,
         })
     }
 }
@@ -345,6 +350,7 @@ mod tests {
             since: 3,
             answered_by: UserId::new(42),
             private: true,
+            fresh: false,
         }
     }
 
@@ -359,6 +365,7 @@ mod tests {
             pending: None,
             journal: Vec::new(),
             trace: None,
+            fresh: true,
             ..record
         };
         assert_eq!(Record::decode(&ended.encode()), Some(ended));
