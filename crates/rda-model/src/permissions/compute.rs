@@ -447,7 +447,7 @@ fn compute(
     now: Wall,
 ) -> Result<Permissions, UnknownReason> {
     let channel = visible(guild.channel(channel_id))?;
-    let thread = is_thread(channel.kind);
+    let thread = channel.kind.is_thread();
     // A thread inherits its parent's overwrites and channel type rules.
     let overwrites_from = match (thread, channel.parent_id) {
         (false, _) => channel,
@@ -575,13 +575,6 @@ fn overwrite(
         permissions = (permissions - own.deny) | own.allow;
     }
     permissions
-}
-
-pub(super) const fn is_thread(kind: ChannelType) -> bool {
-    matches!(
-        kind,
-        ChannelType::AnnouncementThread | ChannelType::PublicThread | ChannelType::PrivateThread
-    )
 }
 
 /// The permissions that belong only to channel types other than `kind`, to

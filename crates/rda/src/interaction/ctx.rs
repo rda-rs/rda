@@ -832,11 +832,9 @@ impl Ctx {
         }
         let resolver = self.resolve();
         match self.channel_kind() {
-            Some(
-                ChannelType::PublicThread
-                | ChannelType::PrivateThread
-                | ChannelType::AnnouncementThread,
-            ) => Ok(Channel::Thread((*resolver.thread(channel).await?).clone())),
+            Some(kind) if kind.is_thread() => {
+                Ok(Channel::Thread((*resolver.thread(channel).await?).clone()))
+            }
             Some(
                 ChannelType::GuildText
                 | ChannelType::GuildVoice

@@ -636,12 +636,7 @@ impl<'a> Invocation<'a> {
             "nsfw": false, "flags": 0, "rate_limit_per_user": 0, "topic": null,
             "position": 0, "last_message_id": null
         });
-        if matches!(
-            kind,
-            ChannelType::PublicThread
-                | ChannelType::PrivateThread
-                | ChannelType::AnnouncementThread
-        ) {
+        if kind.is_thread() {
             object["thread_metadata"] = json!({
                 "archived": false, "auto_archive_duration": 1440,
                 "archive_timestamp": "2026-01-01T00:00:00Z", "locked": false

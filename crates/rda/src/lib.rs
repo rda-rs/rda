@@ -586,9 +586,10 @@ pub use rda_base::metrics;
 /// `max`, `min_length`, `max_length`, `channel_types = [text, voice]` (the
 /// channel types a channel option offers: `text`, `dm`, `voice`,
 /// `group_dm`, `category`, `announcement`, `announcement_thread`,
-/// `public_thread`, `private_thread`, `stage_voice`, `directory`, `forum`,
-/// `media`; the channel types of [`resolved`](crate::interaction::resolved)
-/// such as `TextChannel` set it by themselves and reject the key),
+/// `public_thread`, `private_thread`, `stage_voice` (or `stage`),
+/// `directory`, `forum`, `media`; the channel types of
+/// [`resolved`](crate::interaction::resolved) such as `TextChannel` set it by
+/// themselves and reject the key),
 /// `types = ["image", ".zip"]` (the files an
 /// [`Attachment`](crate::model::message::Attachment) option accepts:
 /// `image`, `video`, `audio` or dot-prefixed extensions, at most 10;

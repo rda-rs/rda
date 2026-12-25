@@ -305,7 +305,8 @@ fn parse_file_types(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<Strin
 
 // discord: developers/resources/channel.mdx, "Channel Types": the names
 // without their `GUILD_` prefix, lowercase.
-const CHANNEL_TYPES: [(&str, u16); 13] = [
+// `stage`, as everybody calls the channel, is a second name for `stage_voice`.
+const CHANNEL_TYPES: [(&str, u16); 14] = [
     ("text", 0),
     ("dm", 1),
     ("voice", 2),
@@ -316,6 +317,7 @@ const CHANNEL_TYPES: [(&str, u16); 13] = [
     ("public_thread", 11),
     ("private_thread", 12),
     ("stage_voice", 13),
+    ("stage", 13),
     ("directory", 14),
     ("forum", 15),
     ("media", 16),
@@ -1955,6 +1957,17 @@ mod tests {
             output.contains("channel_types ([0u16 , 13u16])"),
             "{output}"
         );
+        let output = expand(
+            quote!(),
+            quote! {
+                /// Moves a talk
+                async fn moves(interaction: I, #[option(channel_types = [stage])] to: C) -> R {
+                    Ok(())
+                }
+            },
+        )
+        .to_string();
+        assert!(output.contains("channel_types ([13u16])"), "{output}");
         let output = expand(
             quote!(),
             quote! {

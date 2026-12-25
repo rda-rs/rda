@@ -4,7 +4,7 @@
 
 pub use crate::generated::guild::*;
 
-use std::borrow::Cow;
+use std::borrow::{Borrow, Cow};
 use std::fmt;
 
 use rda_base::time::Wall;
@@ -104,10 +104,17 @@ macro_rules! guild_methods {
             // discord: developers/resources/channel.mdx, "Modify Channel" (bitrate:
             // VIP_REGIONS allows 384000).
             pub fn max_bitrate(&self) -> usize {
-                if self.features.contains(&GuildFeature::VipRegions) {
+                if self.has(GuildFeature::VipRegions) {
                     return crate::user::PremiumGuildTier::Tier3.max_bitrate();
                 }
                 self.premium_tier.max_bitrate()
+            }
+
+            /// Whether the guild has `feature`, such as
+            /// `guild.has(GuildFeature::Community)`. Takes the feature or a
+            /// reference to it.
+            pub fn has(&self, feature: impl Borrow<GuildFeature>) -> bool {
+                self.features.contains(feature.borrow())
             }
 
             /// Whether nobody can join with an invite at `now`: invites are paused
@@ -133,7 +140,7 @@ macro_rules! guild_methods {
             // discord: developers/resources/guild.mdx, "Guild Features"
             // (INVITES_DISABLED) and "Incidents Data Object".
             pub fn invites_paused(&self, now: impl Into<Wall>) -> bool {
-                self.features.contains(&GuildFeature::InvitesDisabled)
+                self.has(GuildFeature::InvitesDisabled)
                     || self
                         .incidents_data
                         .as_ref()
@@ -329,12 +336,6 @@ impl GuildRole {
     }
 }
 
-/// The value of the `ENHANCED_ROLE_COLORS` guild feature, which this
-/// version of the generated [`GuildFeature`] does not name.
-// discord: developers/resources/guild.mdx, "Guild Features"
-// (ENHANCED_ROLE_COLORS: guild is able to set gradient colors to roles)
-const ENHANCED_ROLE_COLORS: &str = "ENHANCED_ROLE_COLORS";
-
 /// A role's colors: one solid color, a gradient between two, or
 /// Discord's holographic style.
 ///
@@ -464,15 +465,12 @@ impl RoleColors {
     /// ```
     /// use rda_model::guild::{GuildFeature, RoleColors};
     ///
-    /// let features = [GuildFeature::from_value("ENHANCED_ROLE_COLORS")];
+    /// let features = [GuildFeature::EnhancedRoleColors];
     /// assert!(RoleColors::HOLOGRAPHIC.allowed_in(&features));
     /// assert!(!RoleColors::HOLOGRAPHIC.allowed_in(&[]));
     /// ```
     pub fn allowed_in(self, features: &[GuildFeature]) -> bool {
-        !self.is_enhanced()
-            || features
-                .iter()
-                .any(|feature| feature.value() == ENHANCED_ROLE_COLORS)
+        !self.is_enhanced() || features.contains(&GuildFeature::EnhancedRoleColors)
     }
 }
 

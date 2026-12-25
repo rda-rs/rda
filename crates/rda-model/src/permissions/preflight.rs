@@ -119,7 +119,6 @@ use std::fmt;
 
 use rda_base::time::Wall;
 
-use super::compute::is_thread;
 use super::{
     ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, UnknownReason,
     guild_permissions, permissions_in,
@@ -510,7 +509,7 @@ pub fn check_channel(
             // Limitations; developers/topics/threads.mdx (sending in a
             // thread needs SEND_MESSAGES_IN_THREADS)
             ChannelAction::SendMessage => match guild.channel(channel) {
-                Some(ChannelView::Visible(view)) if is_thread(view.kind) => {
+                Some(ChannelView::Visible(view)) if view.kind.is_thread() => {
                     Permissions::SEND_MESSAGES_IN_THREADS
                 }
                 _ => Permissions::SEND_MESSAGES,

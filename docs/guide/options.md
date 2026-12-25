@@ -89,10 +89,10 @@ commands, where a missing word takes the default.
 `ResolvedChannel` or `ChannelId` option offers. The names are Discord's
 channel types in lowercase without `GUILD_`: `text`, `dm`, `voice`,
 `group_dm`, `category`, `announcement`, `announcement_thread`,
-`public_thread`, `private_thread`, `stage_voice`, `directory`, `forum`,
-`media`. `TextChannel` (text and announcement), `VoiceChannel` (voice and
-stage), `Thread` (all threads) and `ForumChannel` (forum and media) set it
-for you.
+`public_thread`, `private_thread`, `stage_voice` (or `stage`),
+`directory`, `forum`, `media`. `TextChannel` (text and announcement),
+`VoiceChannel` (voice and stage), `Thread` (all threads) and `ForumChannel`
+(forum and media) set it for you.
 
 `types = ["image", ".zip"]` limits the files an `Attachment` option
 accepts: the groups `image`, `video` and `audio`, or extensions starting

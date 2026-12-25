@@ -43,7 +43,6 @@ use std::sync::Arc;
 
 use rda_cache::{Cache, CacheCommand, CacheEntity, CachedMember, ExternalStore, RoleBlock};
 use rda_http::client::Http;
-use rda_model::channel::ChannelType;
 use rda_model::channel::{Channel, Thread};
 use rda_model::guild::{
     Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker, MemberData,
@@ -879,7 +878,7 @@ impl Resolver {
             .known()?;
         let is_voice = self
             .local(guild, |cached| match cached.structure().channel(channel) {
-                Some(rda_cache::CachedChannel::Visible(found)) => Some(is_voice(found.kind)),
+                Some(rda_cache::CachedChannel::Visible(found)) => Some(found.kind.is_voice_based()),
                 _ => None,
             })
             .unwrap_or(false);
@@ -1102,14 +1101,8 @@ impl Place {
     }
 
     fn is_voice(&self) -> bool {
-        matches!(self, Self::Channel(channel) if is_voice(channel.kind))
+        matches!(self, Self::Channel(channel) if channel.kind.is_voice_based())
     }
-}
-
-/// Whether channels of `kind` are voice channels, whose permissions depend
-/// on Connect.
-fn is_voice(kind: ChannelType) -> bool {
-    matches!(kind, ChannelType::GuildVoice | ChannelType::GuildStageVoice)
 }
 
 /// Whether the member's voice channel can change `found`: in a voice

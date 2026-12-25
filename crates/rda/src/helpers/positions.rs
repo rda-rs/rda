@@ -355,7 +355,7 @@ pub fn plan_channel_move(
 ) -> Result<Vec<ChannelPosition>, PositionError> {
     let all: Vec<ChannelSlot> = channels
         .into_iter()
-        .filter(|slot| !is_thread(slot.kind))
+        .filter(|slot| !slot.kind.is_thread())
         .collect();
     let moving = *all
         .iter()
@@ -424,13 +424,6 @@ fn sort_group(kind: ChannelType) -> i64 {
         ChannelType::GuildVoice | ChannelType::GuildStageVoice => ChannelType::GuildVoice.value(),
         other => other.value(),
     }
-}
-
-const fn is_thread(kind: ChannelType) -> bool {
-    matches!(
-        kind,
-        ChannelType::AnnouncementThread | ChannelType::PublicThread | ChannelType::PrivateThread
-    )
 }
 
 fn id_of<T>(raw: u64) -> Id<T> {
