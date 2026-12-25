@@ -347,6 +347,11 @@ async fn without_redis_proxies_fall_back_to_their_share_or_refuse() {
     let Some(url) = crate::test_redis::url() else {
         return;
     };
+    // A relay cannot stand between the proxies and a Redis Cluster: the
+    // nodes name each other's own addresses.
+    if url.starts_with("redis+cluster://") {
+        return;
+    }
     let prefix = prefix("outage");
     let (_, target) = through(&url, "127.0.0.1:1".parse().unwrap());
     let relay = Relay::start("127.0.0.1:0", target.clone()).await;
