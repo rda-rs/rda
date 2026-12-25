@@ -106,7 +106,8 @@ not happen twice.
   file can be open in one process only, and each shard's session can be
   used by one process only. Use a restart or a "recreate" deployment
   strategy, not a rolling one. Leave the old process enough time to
-  stop: ten seconds of drain plus a moment for the snapshot (give
+  stop: ten seconds of drain, a moment for the snapshot and up to five
+  seconds for `on_stopped` handlers (give
   containers a stop timeout of 30 seconds or more).
 - **Crashes are not covered.** Only a graceful shutdown saves the
   sessions; after a crash the next start identifies as before.

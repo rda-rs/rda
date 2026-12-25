@@ -15,7 +15,19 @@ again.
 - a gateway connection stops for good, for example after the token was
   reset while the bot was running,
 - starting the shards would use the reserve of the daily
-  [session starts](session-starts.md) (the message says when they reset).
+  [session starts](session-starts.md) (the message says when they reset),
+- Discord could not be reached for ten minutes (see below).
+
+## Discord cannot be reached
+
+When the bot starts while the network is down or Discord answers with
+server errors, it does not give up at the first failed request. It tries
+again after a wait that grows from a second to a minute, logs a warning
+each time, and stays in the health state `starting`. After ten minutes
+`run` returns the last error, so whatever watches the bot takes notice.
+
+`ClientBuilder::start_retry_limit(duration)` sets another limit: more
+where nothing restarts the bot, `Duration::ZERO` to fail at once.
 
 ## Restart loops
 

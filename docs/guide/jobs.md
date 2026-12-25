@@ -194,9 +194,8 @@ got to Discord (no connection, a rate limit, a paused
 [route](outages.md#rest-outages-and-circuit-breakers)), it runs again
 after a wait that grows to five minutes, for up to 24 hours;
 `outage_limit = hours(48)` in `#[job(..)]` changes that. A server error or
-a timeout counts as such too, except for `POST` requests such as sending a
-message: the message may have been sent, so `max_attempts` limits how
-often it can appear. Raise `max_attempts` for a job that must get its
+a timeout does use an attempt: the message may have been sent, so
+`max_attempts` limits how often it can appear. Raise `max_attempts` for a job that must get its
 message out even if that means sending it twice. A job with several steps
 starts over each time: save its progress (see below), so that an outage in
 the second step does not repeat the first.

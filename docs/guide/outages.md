@@ -4,11 +4,26 @@ What a running bot does when a connection keeps failing or a part of
 Discord is down. You need nothing from this page to run a small bot: the
 protections are on by default.
 
+## A connection that cannot be made
+
+While the network is down or Discord's gateway takes no connections, a
+shard tries again after a wait that grows to a minute, for as long as it
+takes. It keeps its session, so it can catch up on what it missed when the
+connection is back soon. The same holds when a connection is accepted and
+dropped before the shard could identify or resume. After a failed TLS
+handshake (a wrong system clock, a proxy or a login page that answers for
+Discord) it waits five minutes and logs a warning.
+
+A bot that **starts** during an outage waits too: it repeats its first
+requests for up to ten minutes
+([more](startup-problems.md#discord-cannot-be-reached)). [Jobs](jobs.md#failures-and-retries)
+that cannot reach Discord run again later without using an attempt.
+
 ## A connection that keeps failing
 
-A shard whose connection keeps failing the same way (five times in ten
-minutes, or three times for a close code RDA does not know) does not
-stop the bot either. It uses its *reconnect budget* up: it logs an error
+A shard whose connection keeps failing the same way once it could identify
+or resume (five times in ten minutes, or three times for a close code RDA
+does not know) does not stop the bot either. It uses its *reconnect budget* up: it logs an error
 naming the last failure, counts
 `rda_gateway_reconnect_budget_exhausted_total{shard}`, reports the shard
 as `backing_off` with the degraded mode `reconnect_budget_exhausted` in

@@ -91,21 +91,20 @@
 //! uses no attempt, so a due reminder outlives an outage. That is the case
 //! when the connection could not be opened, a
 //! [circuit breaker](rda_http::client::Http) or a rate limit held the
-//! request back, or the REST proxy could not pass it on; a `5xx` status or a
-//! timeout counts as such for every method but `POST`. The job is put back
+//! request back, or the REST proxy could not pass it on. The job is put back
 //! and tried again after a wait that grows with the outage, up to five
 //! minutes, and never sooner than the error asks for. Once this has gone on
 //! for [`outage_limit`](JobOptions::outage_limit) (24 hours by default),
 //! the job moves to the dead jobs.
 //!
-//! A `POST` that ends with a `5xx` or a timeout may have been carried out
-//! (the message may be there), so it does use an attempt: `max_attempts`
-//! bounds how often the message can appear.
+//! A request that ends with a `5xx` status or a timeout may have been
+//! carried out, so it does use an attempt: `max_attempts` bounds how often
+//! its effect, such as a message, can appear.
 //!
-//! A job runs again from its start. One that sends a message and then does
-//! something that fails this way sends the message again in every run, so
-//! let such a job save its progress with [`JobCtx::checkpoint`], or give it
-//! an `outage_limit` of zero.
+//! A job runs again from its start. One that sends a message and then waits
+//! for a long rate limit in its next step sends the message again in every
+//! run, so let a job with several steps save its progress with
+//! [`JobCtx::checkpoint`], or give it an `outage_limit` of zero.
 //!
 //! The job's errors say since when Discord could not be reached. A store
 //! that keeps no errors does not know, so there the time is not limited;

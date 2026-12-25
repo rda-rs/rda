@@ -43,6 +43,7 @@ mod presence;
 mod refresh;
 mod reshard;
 mod reshard_tool;
+mod start_up;
 mod tooling;
 #[cfg(rda_worker)]
 mod worker;
@@ -185,6 +186,8 @@ pub struct ClientBuilder {
     allow_mass_identify: bool,
     /// The session start reserve, when set instead of the default.
     session_start_reserve: Option<u32>,
+    /// How long a start repeats requests Discord does not answer.
+    start_retry_limit: Duration,
     /// Makes the identify queue, set in code (wins over the store's).
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
@@ -1897,6 +1900,43 @@ impl ClientBuilder {
         self
     }
 
+    /// How long the client keeps trying to start while Discord cannot be
+    /// reached or answers with server errors. The default is 10 minutes.
+    ///
+    /// Before the first shard connects, the client reads the application,
+    /// syncs the commands and reads the gateway URL. When one of these
+    /// requests fails for a reason that may pass (no connection, a timeout,
+    /// a `5xx` status, a rate limit), it is repeated after a wait that grows
+    /// from about a second to a minute, with a warning each time. The
+    /// [health](crate::health) state stays `Starting` meanwhile, and a stop
+    /// signal ends the wait. After `limit`, counted from the start of the
+    /// run, [`Client::run`] returns the last error, so the program exits
+    /// and whatever watches it takes notice.
+    ///
+    /// Errors that a repeat does not change (a rejected token, a missing
+    /// intent, a refused command list) are returned at once. Pass
+    /// [`Duration::ZERO`] to return every error at once, for example in a
+    /// deployment check. Raise it where nothing restarts the bot.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use std::time::Duration;
+    ///
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(token: rda::model::secret::Token) -> rda::Result {
+    /// Client::builder(token)
+    ///     .start_retry_limit(Duration::from_secs(3600))
+    ///     .run()
+    ///     .await
+    /// # }
+    /// ```
+    pub fn start_retry_limit(mut self, limit: Duration) -> Self {
+        self.start_retry_limit = limit;
+        self
+    }
+
     /// Paces IDENTIFY with the queue `make` returns for the bot's
     /// `max_concurrency` (from Discord, read when the client starts),
     /// instead of the [store](Self::store)'s shared queue or the in-memory
@@ -2210,6 +2250,7 @@ impl ClientBuilder {
                 auto_reshard: self.auto_reshard,
                 allow_mass_identify: self.allow_mass_identify,
                 session_start_reserve: self.session_start_reserve,
+                start_retry_limit: self.start_retry_limit,
                 identify_queue: self.identify_queue,
                 source: self.source,
                 #[cfg(feature = "broker")]
@@ -2939,6 +2980,8 @@ struct Inner {
     allow_mass_identify: bool,
     /// The session start reserve, when set instead of the default.
     session_start_reserve: Option<u32>,
+    /// How long a start repeats requests Discord does not answer.
+    start_retry_limit: Duration,
     /// Makes the identify queue, when set in the builder.
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
@@ -3150,6 +3193,7 @@ impl Client {
             auto_reshard: true,
             allow_mass_identify: false,
             session_start_reserve: None,
+            start_retry_limit: start_up::DEFAULT_START_RETRY_LIMIT,
             identify_queue: None,
             source: None,
             #[cfg(feature = "broker")]
@@ -3579,7 +3623,9 @@ impl Client {
     /// # Errors
     ///
     /// An [`Error`] when the token is rejected, a privileged intent is not
-    /// enabled in the Developer Portal, command sync fails, or a shard
+    /// enabled in the Developer Portal, command sync fails, Discord cannot
+    /// be reached for longer than the
+    /// [`start_retry_limit`](ClientBuilder::start_retry_limit), or a shard
     /// stops for good (for example an invalid token or disallowed intents).
     /// A rejected token and missing privileged intents are configuration
     /// errors ([`Culprit::Config`](crate::error::Culprit::Config)), with or
@@ -4085,6 +4131,7 @@ impl Client {
     /// the leases of `leadership` to be given up.
     async fn sync_commands(
         &self,
+        start: &start_up::StartUp<'_>,
         http: &Http,
         application: ApplicationId,
         leadership: Option<&leader::Leadership>,
@@ -4129,10 +4176,12 @@ impl Client {
                     inner.command_ids.replace(&registered);
                     Ok(())
                 }
-                None => read_command_ids(inner, http, application, sync, &commands).await,
+                None => read_command_ids(inner, start, http, application, sync, &commands).await,
             };
         }
-        let work = http.sync_commands(application, &sync, &commands);
+        let work = start.repeat("syncing the commands", start_up::sync_class, || {
+            http.sync_commands(application, &sync, &commands)
+        });
         let synced = match leading {
             Some(leadership) => leadership.hold(work).await,
             None => work.await,
@@ -4157,7 +4206,7 @@ impl Client {
                      `ClientBuilder::allow_command_mass_delete`, or run \
                      `rda commands sync --apply --allow-delete`"
                 );
-                return read_command_ids(inner, http, application, sync, &commands).await;
+                return read_command_ids(inner, start, http, application, sync, &commands).await;
             }
         };
         inner.command_ids.replace(&report.commands);
@@ -4184,9 +4233,14 @@ impl Client {
     ) -> Result {
         let inner = &self.inner;
         let mut signal = std::pin::pin!(signal);
+        let start = start_up::StartUp::new(&*inner.clock, inner.start_retry_limit);
         // Every request of the start can wait long (for a rate limit, for
         // Discord to come back), so a stop ends it. Nothing runs yet.
-        let read = crate::capabilities::capabilities(&http);
+        let read = start.repeat(
+            "reading the application",
+            rda_http::error::HttpError::retry_class,
+            || crate::capabilities::capabilities(&http),
+        );
         let Some(capabilities) = self.unless_stopped(signal.as_mut(), read).await else {
             return Ok(());
         };
@@ -4224,7 +4278,12 @@ impl Client {
             &self.synced_commands(),
         )
         .filter(|_| inner.dry_run.is_none());
-        let sync = self.sync_commands(&http, capabilities.application_id, leadership.as_ref());
+        let sync = self.sync_commands(
+            &start,
+            &http,
+            capabilities.application_id,
+            leadership.as_ref(),
+        );
         match self.unless_stopped(signal.as_mut(), sync).await {
             Some(synced) => synced?,
             None => {
@@ -4245,7 +4304,9 @@ impl Client {
                 None,
             ),
             None => {
-                let plan = self.shard_plan(&http);
+                let plan = start.repeat("planning the shards", Error::retry_class, || {
+                    self.shard_plan(&http)
+                });
                 let Some(plan) = self.unless_stopped(signal.as_mut(), plan).await else {
                     return Ok(());
                 };
@@ -5509,13 +5570,19 @@ impl Client {
 /// nothing on Discord.
 async fn read_command_ids(
     inner: &Inner,
+    start: &start_up::StartUp<'_>,
     http: &Http,
     application: rda_model::id::ApplicationId,
     sync: CommandSync,
     commands: &[CommandSpec],
 ) -> Result {
-    let report = http
-        .sync_commands(application, &sync.force().dry_run(), commands)
+    let sync = sync.force().dry_run();
+    let report = start
+        .repeat(
+            "reading the registered commands",
+            start_up::sync_class,
+            || http.sync_commands(application, &sync, commands),
+        )
         .await
         .map_err(|error| Error::from(error).context("reading the registered commands"))?;
     inner.command_ids.replace(&report.commands);

@@ -212,16 +212,9 @@ fn outage(error: &Error) -> Option<Duration> {
         _ if matches!(error, HttpError::GuildForbidden { .. }) => None,
         RetryClass::After(wait) => Some(wait),
         RetryClass::Backoff => Some(Duration::ZERO),
-        // A POST may have been carried out: its repeats must stay counted.
-        RetryClass::OnlyIfIdempotent => {
-            let (HttpError::Transport { route, .. }
-            | HttpError::Status { route, .. }
-            | HttpError::Proxy { route, .. }) = error
-            else {
-                return None;
-            };
-            (!route.starts_with("POST ")).then_some(Duration::ZERO)
-        }
+        // Discord got the request. Whatever its method was, the job may have
+        // sent a message before it, which every run sends again: its runs
+        // must stay counted.
         _ => None,
     }
 }

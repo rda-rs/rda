@@ -355,6 +355,13 @@ All crates in the workspace share one version and one changelog.
 - `DiscordError::fields` lists the fields of a request that Discord refused
   ("Invalid Form Body"), each with its path, code and reason.
 - A poll answer takes the `AnyEmoji` that a user entered.
+- `ClientBuilder::start_retry_limit`: how long a client keeps trying to start
+  while Discord cannot be reached (ten minutes by default).
+- `JobOptions::outage_limit` and `#[job(outage_limit = ..)]`: how long a job
+  that cannot reach Discord is tried again without using an attempt (24 hours
+  by default).
+- `Charge::pressure` tells which memory budget for received events is nearly
+  full.
 
 ### Changed
 
@@ -531,6 +538,17 @@ All crates in the workspace share one version and one changelog.
   and crates that an example needs are shown.
 - Guide: *Use a database* is under "Data and time" now, and "Get started" on
   the website and in the README begins with *Create your app*.
+- A client that starts while Discord cannot be reached repeats its first
+  requests, with a warning each time, instead of returning the first error. A
+  stop signal ends the wait.
+- A job whose request never got to Discord (no connection, a rate limit, an
+  open circuit breaker) runs again later without using an attempt. Before, an
+  outage of a few minutes moved every due job to the dead jobs.
+- `POST` and `PATCH` requests are tried again too when no connection could be
+  made, since nothing was sent then.
+- The executor drops the waiting events of the key that holds the most memory
+  before a shard's budget is full, limits what a guild may have waiting behind
+  a guild-wide event, and warns when it drops events.
 
 ### Fixed
 
@@ -849,6 +867,18 @@ All crates in the workspace share one version and one changelog.
 - `Fetcher::get` names the status of an error page that is larger than the
   size limit, instead of "the file is larger ..".
 - `FetchPolicy::hosts` accepts names with letters beyond ASCII.
+- An answer to an interaction no longer counts as sent when no connection to
+  Discord could be made: it is tried again while there is time, and then fails
+  with an error.
+- A gateway that accepts connections and drops them before the shard could
+  identify costs neither the session nor a pause of 30 minutes; nor does a
+  failed TLS handshake.
+- A correction of the system clock by less than ten seconds no longer
+  reconnects every shard.
+- A shard notices sooner that its connection died while a Windows machine
+  slept.
+- A cron task no longer stays silent until its old next time when the system
+  clock is set back by five minutes or more; the same for cluster tasks.
 
 ## [0.1.1] - 2026-12-23
 

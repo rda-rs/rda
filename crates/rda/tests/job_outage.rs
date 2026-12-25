@@ -116,7 +116,7 @@ async fn a_reminder_outlives_an_hour_without_a_connection() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn server_errors_cost_attempts_only_where_a_repeat_could_show() {
+async fn server_errors_cost_attempts() {
     let s = setup();
     let down = MockResponse::error(503, 0, "down");
     s.fail(Method::Post, MESSAGES, down.clone());
@@ -126,13 +126,11 @@ async fn server_errors_cost_attempts_only_where_a_repeat_could_show() {
     s.start();
     s.clock.sleep(hours(1)).await;
     let dead = s.jobs.dead(10).await.unwrap();
-    let names: Vec<_> = dead.iter().map(|job| job.name.as_deref()).collect();
-    assert_eq!(
-        names,
-        [Some("remind")],
-        "the message may have been sent, so its tries stay limited"
+    assert_eq!(dead.len(), 2, "Discord got the requests: {dead:?}");
+    assert!(
+        dead.iter()
+            .all(|job| job.reason == DeadReason::AttemptsExhausted)
     );
-    assert_eq!(dead[0].reason, DeadReason::AttemptsExhausted);
     assert_eq!(s.discord.calls_to(Method::Post, MESSAGES).len(), 5);
 }
 
