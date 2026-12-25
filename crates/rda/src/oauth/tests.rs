@@ -489,6 +489,26 @@ async fn tampered_moved_or_foreign_key_records_fail_to_decrypt() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_previous_key_with_the_same_id_still_reads_its_records() {
+    let setup = Setup::new();
+    let token = grant("access", Some("refresh"), Wall::from_unix_millis(5_000));
+    let old = token_store(&setup, key(1));
+    old.save(user(42), &token, Expect::Any).await.unwrap();
+
+    // Neither key was given an ID, so both have the default one.
+    let rotated = token_store(&setup, key(2)).previous_key(key(1));
+    let loaded = rotated.load(user(42)).await.unwrap().unwrap();
+    assert_eq!(loaded.token, token);
+    // A key that is not there is still an error.
+    let error = token_store(&setup, key(3))
+        .previous_key(key(2))
+        .load(user(42))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, OAuthError::Decrypt { .. }), "{error:?}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_rotated_key_reads_old_records_and_writes_new_ones() {
     let setup = Setup::new();
     let old = token_store(&setup, key(1));
@@ -820,6 +840,34 @@ async fn a_refreshed_token_survives_a_failing_store() {
     fresh(manager.token(user(42)).await.unwrap());
     fresh(stored().await);
     assert_eq!(setup.script.seen().len(), 1, "one refresh is enough");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_revocation_keeps_the_refreshed_token() {
+    let setup = Setup::new();
+    let (manager, failures) = flaky_manager(&setup);
+    setup.store_token(&manager, user(42), 10).await;
+    failures.store(100, std::sync::atomic::Ordering::Relaxed);
+    setup.script.push(200, REFRESHED);
+    manager.token(user(42)).await.unwrap();
+
+    setup.script.push(400, r#"{"error": "invalid_request"}"#);
+    manager.revoke(user(42)).await.unwrap_err();
+    // The next call revokes the token that is in use, not the dead one in
+    // the store.
+    setup.script.push(200, "");
+    assert!(manager.revoke(user(42)).await.unwrap());
+    let seen = setup.script.seen();
+    assert_eq!(body(&seen[1]), body(&seen[2]));
+    assert!(
+        body(&seen[2]).starts_with("token=new-refresh"),
+        "{}",
+        body(&seen[2])
+    );
+    // Nothing is left that would be saved again.
+    failures.store(0, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(manager.stored(user(42)).await.unwrap(), None);
+    manager.token(user(42)).await.unwrap_err();
 }
 
 #[tokio::test(start_paused = true)]

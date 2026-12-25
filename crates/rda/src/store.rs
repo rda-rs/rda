@@ -139,7 +139,12 @@ struct Cache {
     /// one ([`Store::note_section`]).
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     sections: HashMap<&'static str, Vec<(std::any::TypeId, &'static str)>>,
+    /// How many entries it takes for the next look for stale ones.
+    sweep_at: usize,
 }
+
+/// The fewest entries for which [`Store::remember`] looks for stale ones.
+const MIN_SWEEP: usize = 4096;
 
 /// Taken with [`Store::ticket`] before a read from the backend, and
 /// handed to [`Store::remember`] with what the read returned.
@@ -826,12 +831,15 @@ impl Store {
             return;
         }
         // Bounded by the number of distinct keys read; drop stale entries
-        // now and then so it does not grow with guilds that left.
-        if cache.entries.len() >= 4096 {
+        // now and then so it does not grow with guilds that left. The next
+        // look waits until the map has doubled: with many fresh entries, a
+        // look at each insert would read the whole map every time.
+        if cache.entries.len() >= cache.sweep_at.max(MIN_SWEEP) {
             let now = self.inner.clock.mono();
             cache
                 .entries
                 .retain(|_, cached| now.saturating_duration_since(cached.read_at) < ttl);
+            cache.sweep_at = cache.entries.len() * 2;
         }
         cache.entries.insert(key.to_owned(), entry);
     }
@@ -998,6 +1006,25 @@ mod tests {
         shared.remember("k", value(1), Some(1), ticket);
         assert!(shared.cached("k").is_none(), "a zero TTL caches nothing");
         assert!(format!("{shared:?}").contains("0ns"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stale_entries_are_dropped_when_the_cache_has_doubled() {
+        let store = store();
+        let fill = |from: usize, to: usize| {
+            for n in from..to {
+                store.remember(&n.to_string(), value(1), Some(1), store.ticket());
+            }
+        };
+        fill(0, super::MIN_SWEEP + 1);
+        // All were fresh: nothing went, and the next look comes later.
+        assert_eq!(store.cache().entries.len(), super::MIN_SWEEP + 1);
+        assert_eq!(store.cache().sweep_at, super::MIN_SWEEP * 2);
+        rda_base::time::Clock::sleep(&*store.inner.clock, store.ttl()).await;
+        fill(super::MIN_SWEEP + 1, super::MIN_SWEEP * 2);
+        assert_eq!(store.cache().entries.len(), super::MIN_SWEEP * 2);
+        fill(super::MIN_SWEEP * 2, super::MIN_SWEEP * 2 + 1);
+        assert_eq!(store.cache().entries.len(), super::MIN_SWEEP);
     }
 
     #[tokio::test(start_paused = true)]

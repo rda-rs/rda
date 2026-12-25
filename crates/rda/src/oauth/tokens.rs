@@ -252,8 +252,11 @@ impl KvTokenStore {
     }
 
     /// Adds a key that is no longer used for writing but still decrypts
-    /// the records written under it, after a rotation. Its ID must differ
-    /// from the current key's.
+    /// the records written under it, after a rotation.
+    ///
+    /// Give each key an [ID](TokenKey::id) of its own, so a record names
+    /// the key it needs. Keys with the same ID work too: each of them is
+    /// tried, the current one first.
     #[must_use]
     pub fn previous_key(mut self, key: TokenKey) -> Self {
         self.previous.push(key);
@@ -264,10 +267,12 @@ impl KvTokenStore {
         format!("rda:oauth:{}:token:{}", self.application.get(), user.get())
     }
 
-    fn key_by_id(&self, id: u8) -> Option<&TokenKey> {
+    /// The keys with the ID `id`: more than one when a rotation did not
+    /// give the new key another ID.
+    fn keys_by_id(&self, id: u8) -> impl Iterator<Item = &TokenKey> {
         std::iter::once(&self.key)
             .chain(&self.previous)
-            .find(|key| key.id == id)
+            .filter(move |key| key.id == id)
     }
 
     fn seal(&self, record_key: &str, token: &TokenGrant) -> Result<Vec<u8>, OAuthError> {
@@ -304,12 +309,12 @@ impl KvTokenStore {
         if version != TOKEN_V1 {
             return Err(OAuthError::Corrupt("user token"));
         }
-        let key = self.key_by_id(key_id).ok_or(OAuthError::Decrypt { user })?;
-        let plain = Secret::new(
-            key.key
-                .open(&aad(key_id, record_key), sealed)
-                .map_err(|_| OAuthError::Decrypt { user })?,
-        );
+        let aad = aad(key_id, record_key);
+        let plain = self
+            .keys_by_id(key_id)
+            .find_map(|key| key.key.open(&aad, sealed).ok())
+            .map(Secret::new)
+            .ok_or(OAuthError::Decrypt { user })?;
         decode(plain.expose_secret()).ok_or(OAuthError::Corrupt("user token"))
     }
 }

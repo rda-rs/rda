@@ -175,7 +175,7 @@ impl OAuthManager {
         };
         let oauth = &self.inner.oauth;
         // A refreshed token that could not be saved replaces the stored one.
-        let kept = self.kept().remove(&user);
+        let kept = self.kept().get(&user).cloned();
         let token = kept.map_or(stored.token, |(_, token)| token);
         // discord: developers/topics/oauth2.mdx, "Token Revocation
         // Example" (revoking either token revokes the whole authorization)
@@ -183,6 +183,8 @@ impl OAuthManager {
             Some(refresh) => oauth.revoke_refresh_token(refresh).await?,
             None => oauth.revoke_access_token(token.access_token()).await?,
         }
+        // Only now: after a failed request the next call needs it again.
+        self.kept().remove(&user);
         tokens.delete(user, Expect::Any).await
     }
 
