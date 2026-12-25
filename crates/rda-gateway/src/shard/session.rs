@@ -28,6 +28,10 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(20);
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 /// After RESUME: how long the connection may stay completely silent.
 const RESUME_SILENCE: Duration = Duration::from_secs(15);
+/// From how large a forward jump of the clock the machine is taken to have
+/// been suspended, so that the connection is probably dead without having
+/// noticed. A step of the clock below it is a correction.
+pub(crate) const SUSPENDED_AFTER: Duration = Duration::from_secs(10);
 
 /// A shard's position: its number and the total shard count.
 ///
@@ -341,6 +345,13 @@ impl Session {
         self.deadline = Some(now.saturating_add(HELLO_TIMEOUT));
     }
 
+    /// Whether neither IDENTIFY nor RESUME was sent on the connection yet,
+    /// so that its end spends no session start and says nothing about the
+    /// session.
+    pub(crate) fn is_before_identify(&self) -> bool {
+        matches!(self.phase, Phase::AwaitingHello | Phase::AwaitingIdentify)
+    }
+
     /// The connection ended with `failure`. Updates what survives it and
     /// returns whether a session to resume remains.
     pub fn on_close(&mut self, failure: Failure) -> bool {
@@ -365,7 +376,7 @@ impl Session {
         if ends_session {
             self.resumable = None;
             self.seq.reset();
-        } else if failure == Failure::Connect
+        } else if matches!(failure, Failure::Connect | Failure::Tls)
             && let Some(resumable) = &mut self.resumable
         {
             // The resume host may be the problem: retry against the base URL.
@@ -603,6 +614,16 @@ impl Session {
         let Some(heartbeat) = &mut self.heartbeat else {
             return Step::None;
         };
+        // Where monotonic time goes on while the machine sleeps (Windows),
+        // a suspend is no clock jump: it shows as a heartbeat that is late
+        // by a whole interval. Discord has given the connection up by then.
+        let late = now.saturating_duration_since(heartbeat.due());
+        if self.phase == Phase::Connected && late >= heartbeat.interval().max(SUSPENDED_AFTER) {
+            return Step::Reconnect {
+                code: 4000,
+                failure: Failure::ClockJumped,
+            };
+        }
         match heartbeat.poll(now) {
             Beat::Wait => Step::None,
             Beat::Zombie => Step::Reconnect {
@@ -648,6 +669,24 @@ mod tests {
 
     const HELLO: &str = r#"{"op":10,"s":null,"t":null,"d":{"heartbeat_interval":1000}}"#;
     const READY: &str = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"sess","resume_gateway_url":"wss://resume.example","guilds":[]}}"#;
+
+    #[test]
+    fn a_heartbeat_far_too_late_means_the_machine_slept() {
+        let mut session = session();
+        session.on_open(at(0));
+        feed(&mut session, HELLO, at(0));
+        session.identify(at(0)).unwrap();
+        feed(&mut session, READY, at(0));
+        let late = |by| at(1000).saturating_add(SUSPENDED_AFTER).saturating_add(by);
+        assert_eq!(
+            session.poll(late(Duration::ZERO)),
+            Step::Reconnect {
+                code: 4000,
+                failure: Failure::ClockJumped
+            }
+        );
+        assert!(session.on_close(Failure::ClockJumped), "it resumes");
+    }
 
     #[test]
     fn identify_then_ready_then_resume_after_a_drop() {

@@ -14,6 +14,7 @@ use std::time::Duration;
 use futures_core::Stream;
 use futures_sink::Sink;
 use rda_base::metrics::{self, MetricsSink, Registry};
+use rda_base::rt::BoxFuture;
 use rda_base::time::{Boot, Clock, ClockEpoch, ClockJumps, Mono, Sleep, SleepImpl, Wall};
 use rda_gateway::shard::governor::BUDGET_EXHAUSTED_BACKOFF;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
@@ -21,7 +22,7 @@ use rda_gateway::shard::task::{self, ShardEvent, ShardExit, ShardOptions};
 use rda_model::gateway::Intents;
 use rda_model::secret::Token;
 use rda_rt::tokio::{Cancellation, RealClock};
-use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
+use rda_store::identify::{IdentifyError, IdentifyQueue, MemoryIdentifyQueue};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -137,6 +138,10 @@ struct Harness {
 }
 
 async fn start() -> Harness {
+    start_with(|clock| Arc::new(MemoryIdentifyQueue::new(clock, 1))).await
+}
+
+async fn start_with(queue: impl FnOnce(Arc<dyn Clock>) -> Arc<dyn IdentifyQueue>) -> Harness {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let session = SessionConfig::new(
@@ -153,7 +158,7 @@ async fn start() -> Harness {
     options.metrics = Some(Arc::clone(&metrics) as Arc<dyn MetricsSink>);
     let clock = ShiftClock::new();
     let shared: Arc<dyn Clock> = Arc::new(clock.clone());
-    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&shared), 1));
+    let queue = queue(Arc::clone(&shared));
     let (sender, events) = mpsc::channel(16);
     let cancel = Cancellation::new();
     let shard = tokio::spawn(task::run(options, shared, queue, sender, cancel.clone()));
@@ -296,6 +301,74 @@ async fn a_repeating_failure_pauses_for_half_an_hour_then_starts_over() {
         timeout(LIMIT, harness.shard).await.unwrap().unwrap(),
         ShardExit::Cancelled
     );
+}
+
+/// A load balancer that takes connections and drops them, as in an outage.
+#[tokio::test]
+async fn connections_dropped_before_hello_keep_the_session() {
+    let mut harness = start().await;
+    let mut server = harness.accept().await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive_skipping_heartbeats(&mut server).await;
+    let url = harness.listener.local_addr().unwrap();
+    let ready = format!(
+        r#"{{"op":0,"s":1,"t":"READY","d":{{"session_id":"abc","resume_gateway_url":"ws://{url}","guilds":[]}}}}"#
+    );
+    send(&mut server, Message::text(ready)).await;
+    assert!(matches!(harness.event().await, ShardEvent::Dispatch { .. }));
+    drop(server);
+    assert!(matches!(
+        harness.event().await,
+        ShardEvent::Disconnected { .. }
+    ));
+    for _ in 0..7 {
+        drop(harness.accept().await);
+        let event = harness.event().await;
+        assert!(
+            matches!(event, ShardEvent::Disconnected { .. }),
+            "{event:?}"
+        );
+    }
+    let mut server = harness.accept().await;
+    send(&mut server, Message::text(HELLO)).await;
+    let resume = receive_skipping_heartbeats(&mut server).await;
+    assert!(resume.contains(r#""op":6"#), "{resume}");
+    assert_eq!(harness.exhausted_count(), None);
+    harness.cancel.cancel();
+}
+
+/// An identify queue whose turn never comes.
+#[derive(Debug)]
+struct Waiting;
+
+impl IdentifyQueue for Waiting {
+    fn acquire(&self, _: u32) -> BoxFuture<'_, Result<(), IdentifyError>> {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn connections_lost_while_waiting_to_identify_do_not_pause_the_shard() {
+    let mut harness = start_with(|_| Arc::new(Waiting)).await;
+    for _ in 0..7 {
+        let mut server = harness.accept().await;
+        send(&mut server, Message::text(HELLO)).await;
+        // A heartbeat, or the end of a while without one: HELLO arrived.
+        let _ = timeout(
+            Duration::from_millis(100),
+            receive_skipping_heartbeats(&mut server),
+        )
+        .await;
+        drop(server);
+        let event = harness.event().await;
+        assert!(
+            matches!(event, ShardEvent::Disconnected { .. }),
+            "{event:?}"
+        );
+    }
+    harness.accept().await;
+    assert_eq!(harness.exhausted_count(), None);
+    harness.cancel.cancel();
 }
 
 #[tokio::test]

@@ -39,7 +39,7 @@ use super::outbound::GatewayCommandError;
 use super::outbox::{Next, Outbox, Reply};
 use super::overlap::FrameFilter;
 use super::peek::{self, peek};
-use super::session::{Phase, Session, SessionConfig, Step};
+use super::session::{Phase, SUSPENDED_AFTER, Session, SessionConfig, Step};
 use crate::persist::{ParkedSession, SessionPark, StoredSession};
 use crate::pipeline::budget::{self, Charge, ShardBudget};
 use crate::pipeline::watermark::{DEFAULT_RING_SLOTS, SeqToken, Watermark};
@@ -515,10 +515,17 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
         shard.outbox.fail_queued();
         let now = shard.clock.mono();
         let had_session = shard.session.can_resume();
-        let can_resume = shard.session.on_close(failure);
+        // Logs and metrics name what happened; what follows depends on how
+        // far the connection got.
+        let counted = if shard.session.is_before_identify() {
+            failure.before_identify()
+        } else {
+            failure
+        };
+        let can_resume = shard.session.on_close(counted);
         let plan = shard
             .governor
-            .on_failure(failure, can_resume, now, fastrand::f64());
+            .on_failure(counted, can_resume, now, fastrand::f64());
         if plan.action == CloseAction::Identify {
             shard.session.forget();
         }
@@ -1166,7 +1173,12 @@ impl Shard {
                         // After a suspend the socket is most likely dead
                         // without knowing it; resume now instead of waiting
                         // for a missed heartbeat.
-                        Some(jump) if jump.kind == JumpKind::Forward && jump.epoch > opened_in => {
+                        // A small step is a clock correction (NTP on a
+                        // virtual machine): the connection lives on.
+                        Some(jump) if jump.kind == JumpKind::Forward
+                            && jump.by >= SUSPENDED_AFTER
+                            && jump.epoch > opened_in =>
+                        {
                             Step::Reconnect { code: 4000, failure: Failure::ClockJumped }
                         }
                         Some(_) => Step::None,
@@ -1599,6 +1611,13 @@ fn log_disconnect(shard: u32, failure: Failure, code: Option<u16>, plan: &Plan, 
              proxies and firewalls between the bot and Discord, and Discord's status page \
              (earlier failures are logged at DEBUG)",
             describe_wait(plan.delay)
+        ),
+        // Unlike a network that is away, this rarely ends by itself.
+        _ if failure == Failure::Tls => tracing::warn!(
+            shard,
+            retry_after = ?plan.delay,
+            "the TLS handshake with the gateway failed; check the system clock and whether a \
+             proxy or a login page of the network answers for Discord"
         ),
         action if reconnects == 0 => tracing::info!(
             shard,

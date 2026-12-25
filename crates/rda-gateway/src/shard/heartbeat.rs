@@ -62,6 +62,11 @@ impl Heartbeat {
         }
     }
 
+    /// The time between two heartbeats.
+    pub(crate) fn interval(&self) -> Duration {
+        self.interval
+    }
+
     /// When the next heartbeat is due.
     pub fn due(&self) -> Mono {
         self.next

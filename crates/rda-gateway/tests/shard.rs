@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures_core::Stream;
 use futures_sink::Sink;
-use rda_base::time::Clock;
+use rda_base::time::{Clock, JumpKind, Wall};
 use rda_gateway::pipeline::budget::ByteBudget;
 use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::interaction;
@@ -15,6 +15,7 @@ use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardEvent, ShardExit, ShardOptions};
 use rda_model::gateway::Intents;
 use rda_model::secret::Token;
+use rda_rt::test::TestClock;
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
 use tokio::net::{TcpListener, TcpStream};
@@ -67,6 +68,10 @@ async fn start() -> Harness {
 }
 
 async fn start_with(configure: impl FnOnce(&mut ShardOptions)) -> Harness {
+    start_on(Arc::new(RealClock::new()), configure).await
+}
+
+async fn start_on(clock: Arc<dyn Clock>, configure: impl FnOnce(&mut ShardOptions)) -> Harness {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let token = Token::new("test-token").unwrap();
@@ -77,7 +82,6 @@ async fn start_with(configure: impl FnOnce(&mut ShardOptions)) -> Harness {
         options.compression = None;
     }
     configure(&mut options);
-    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
     let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock), 1));
     let (sender, events) = mpsc::channel(16);
     let cancel = Cancellation::new();
@@ -165,6 +169,25 @@ async fn identifies_then_resumes_after_a_reconnect_request() {
         timeout(LIMIT, harness.shard).await.unwrap().unwrap(),
         ShardExit::Cancelled
     );
+}
+
+#[tokio::test]
+async fn a_clock_correction_keeps_the_connection_and_a_suspend_replaces_it() {
+    let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+    let mut harness = start_on(Arc::new(clock.clone()), |_| {}).await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive_skipping_heartbeats(&mut server).await;
+    clock.jump_wall(JumpKind::Forward, Duration::from_millis(400));
+    let ended = timeout(Duration::from_millis(300), harness.events.recv()).await;
+    assert!(ended.is_err(), "{ended:?}");
+    clock.jump_wall(JumpKind::Forward, Duration::from_secs(60));
+    let ended = timeout(LIMIT, harness.events.recv()).await.unwrap();
+    assert!(
+        matches!(ended, Some(ShardEvent::Disconnected { .. })),
+        "{ended:?}"
+    );
+    harness.cancel.cancel();
 }
 
 #[tokio::test]

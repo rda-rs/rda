@@ -74,7 +74,9 @@ pub enum Failure {
     /// keeps an outage from spending the day's session starts.
     Unready,
     /// The TLS handshake failed: possibly an intercepting proxy or a wrong
-    /// system clock. Never downgraded, retried only slowly.
+    /// system clock. Never downgraded, retried only slowly (every five
+    /// minutes); like [`Connect`](Self::Connect) it spends no session start,
+    /// so it neither costs the session nor pauses the shard.
     Tls,
     /// Cloudflare refused the connection (a ban).
     CloudflareBan,
@@ -85,8 +87,9 @@ pub enum Failure {
     /// The event consumer fell behind; the connection is replaced with a
     /// resume so Discord replays the missed events.
     Backpressure,
-    /// The wall clock jumped forward (the machine was suspended, or the
-    /// clock was stepped): the connection is probably dead without having
+    /// The machine was suspended (the wall clock jumped forward by ten
+    /// seconds or more, or a heartbeat was late by a whole interval): the
+    /// connection is probably dead without having
     /// noticed, so it is replaced with a resume at once instead of waiting
     /// for a missed heartbeat.
     ClockJumped,
@@ -103,6 +106,24 @@ pub enum Failure {
     /// is unknown, and a resume would make Discord replay the same message:
     /// the shard starts a new session instead.
     Oversized,
+}
+
+impl Failure {
+    /// The failure to act on when the connection ended with this one before
+    /// the shard sent IDENTIFY or RESUME. In an outage a load balancer often
+    /// still accepts the socket and drops it before HELLO; that spends as
+    /// little as a connection that never stood, so it counts as
+    /// [`Connect`](Self::Connect). Close codes that end the session or stop
+    /// the shard, and codes nobody knows, keep their meaning.
+    pub(crate) fn before_identify(self) -> Self {
+        match self {
+            Self::Closed(code) if close::action_for(code, true) != Some(CloseAction::Resume) => {
+                self
+            }
+            Self::Closed(_) | Self::Unready | Self::Zombie | Self::Decompress => Self::Connect,
+            _ => self,
+        }
+    }
 }
 
 /// What to do next.
@@ -258,6 +279,13 @@ impl Governor {
             self.consecutive = self.consecutive.saturating_add(1);
             return Plan::new(resume_or_identify, self.backoff(jitter));
         }
+        // The same for a failed TLS handshake, only slower: a captive portal
+        // or a wrong system clock does not go away in seconds.
+        if failure == Failure::Tls {
+            self.consecutive = self.consecutive.saturating_add(1);
+            let delay = self.backoff(jitter).max(LONG_BACKOFF);
+            return Plan::new(resume_or_identify, delay);
+        }
 
         self.recent
             .retain(|(_, at)| now.saturating_duration_since(*at) < REPEAT_WINDOW);
@@ -289,11 +317,12 @@ impl Governor {
                 let delay = Duration::from_secs(1) + Duration::from_secs(4).mul_f64(jitter);
                 return self.escalated(CloseAction::Identify, repeats, delay);
             }
-            Failure::Tls | Failure::CloudflareBan => {
+            Failure::CloudflareBan => {
                 let delay = self.backoff(jitter).max(LONG_BACKOFF);
                 return self.escalated(resume_or_identify, repeats, delay);
             }
             Failure::Connect
+            | Failure::Tls
             | Failure::Unready
             | Failure::Zombie
             | Failure::Decompress
@@ -470,6 +499,13 @@ mod tests {
             assert!(plan.delay <= MAX_BACKOFF);
             now += plan.delay.as_secs().max(1);
         }
+        // A captive portal: retried slowly, without costing anything.
+        for i in 0..20 {
+            let plan = governor.on_failure(Failure::Tls, true, at(now + i * 300), 1.0);
+            assert_eq!(plan.action, CloseAction::Resume);
+            assert!(!plan.budget_exhausted);
+            assert_eq!(plan.delay, LONG_BACKOFF);
+        }
         // The same for a bot that starts while the network is down: no
         // session start is spent before a connection stands.
         let mut fresh = Governor::new();
@@ -576,6 +612,29 @@ mod tests {
                 (CloseAction::Fatal(reason), Duration::ZERO, false),
                 "{code}"
             );
+        }
+    }
+
+    #[test]
+    fn an_end_before_identify_counts_as_a_failed_connection() {
+        for failure in [
+            Failure::Closed(None),
+            Failure::Closed(Some(1001)),
+            Failure::Unready,
+            Failure::Zombie,
+            Failure::Decompress,
+        ] {
+            assert_eq!(failure.before_identify(), Failure::Connect, "{failure:?}");
+        }
+        for failure in [
+            Failure::Closed(Some(4004)),
+            Failure::Closed(Some(4009)),
+            Failure::Closed(Some(4999)),
+            Failure::Tls,
+            Failure::CloudflareBan,
+            Failure::Requested { resume: true },
+        ] {
+            assert_eq!(failure.before_identify(), failure);
         }
     }
 
