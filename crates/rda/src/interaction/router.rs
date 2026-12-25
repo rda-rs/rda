@@ -1222,6 +1222,23 @@ impl Router {
         }
     }
 
+    /// The names of the plugins that servers can switch off.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn toggleable_plugins(&self) -> Vec<&'static str> {
+        let Ok(catalog) = self.states.get::<Catalog>() else {
+            return Vec::new();
+        };
+        let plugins = catalog
+            .plugins
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        plugins
+            .iter()
+            .filter(|plugin| plugin.toggle.is_some())
+            .filter_map(|plugin| plugin.name)
+            .collect()
+    }
+
     /// The plugin scope `index`, to add to while its plugin sets up.
     pub(crate) fn plugin_scope_mut(&mut self, index: usize) -> &mut Scope {
         &mut self.plugin_scopes[index].scope

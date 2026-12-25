@@ -353,9 +353,13 @@ impl ClientBuilder {
     /// [`build`](Self::build) with the client's clock. A missing, empty,
     /// unreadable or too short secret, or both variables set, makes
     /// `build` fail with a message naming the variable (never the secret),
-    /// so the bot does not start with Views it cannot sign. To rotate keys,
-    /// build a [`CustomIdSigner`](rda_rt::crypto::CustomIdSigner) with
-    /// [`with_previous`](rda_rt::crypto::CustomIdSigner::with_previous)
+    /// so the bot does not start with Views it cannot sign.
+    ///
+    /// Changing the secret makes every open View and flow invalid. To rotate
+    /// it, build a [`CustomIdSigner`](rda_rt::crypto::CustomIdSigner) with the
+    /// new secret under another key ID and the old one, which has the ID
+    /// `'A'` here, as
+    /// [`with_previous`](rda_rt::crypto::CustomIdSigner::with_previous),
     /// and pass it to `custom_id_signer` instead; giving both is an error.
     ///
     /// Lower-level equivalent: `custom_id_signer(CustomIdSigner::new(
@@ -1082,10 +1086,13 @@ impl ClientBuilder {
     }
 
     /// Lets the startup command sync remove more than 20% (and more than
-    /// three) of the registered commands. Without it, such a sync stops
-    /// startup with an error, which protects against a deployment that
-    /// lost most of its commands by mistake. Turn it on for the deployment
-    /// that removes them on purpose.
+    /// three) of the registered commands. Without it, such a sync is
+    /// refused: the client logs an error, leaves the registered commands as
+    /// they are and starts, which protects against a deployment that lost
+    /// most of its commands by mistake, and lets an older version start
+    /// again after a rollback. Commands it does not know answer that they
+    /// are not available. Turn this on for the deployment that removes
+    /// commands on purpose.
     pub fn allow_command_mass_delete(self) -> Self {
         self.allow_command_mass_delete_if(true)
     }
@@ -1858,6 +1865,10 @@ impl ClientBuilder {
         }
         if !problems.is_empty() {
             return Err(BuildError::new(problems));
+        }
+        #[cfg(feature = "gateway")]
+        if let Ok(store) = self.router.states().get::<crate::store::Store>() {
+            store.note_toggleable(self.router.toggleable_plugins());
         }
         let command_ids = CommandIds::default();
         let shard_handles = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -3628,24 +3639,40 @@ impl Client {
             .await
             {
                 leader::Claim::Lead(held) => {
-                    let report = match http.sync_commands(application, &sync, &commands).await {
-                        Ok(report) => report,
+                    let synced = http.sync_commands(application, &sync, &commands).await;
+                    match synced {
+                        Ok(report) => {
+                            inner.command_ids.replace(&report.commands);
+                            if let Some(held) = held {
+                                held.publish(&report.commands).await;
+                            }
+                            tracing::info!(
+                                commands = commands.len(),
+                                guild = ?sync_guild(inner),
+                                "synced the commands"
+                            );
+                        }
                         Err(error) => {
                             if let Some(held) = held {
                                 held.release().await;
                             }
-                            return Err(Error::from(error).context("syncing the commands"));
+                            if !matches!(error, rda_http::commands::SyncError::MassDelete { .. }) {
+                                return Err(Error::from(error).context("syncing the commands"));
+                            }
+                            // An older build after a rollback, or a build that
+                            // lost commands by mistake: a bot that answers what
+                            // it can beats one that is down.
+                            tracing::error!(
+                                %error,
+                                guild = ?sync_guild(inner),
+                                "the commands were not synced; the bot starts with the registered \
+                                 ones. If removing them is intended, call \
+                                 `ClientBuilder::allow_command_mass_delete`, or run \
+                                 `rda commands sync --apply --allow-delete`"
+                            );
+                            read_command_ids(inner, &http, application, sync, &commands).await?;
                         }
-                    };
-                    inner.command_ids.replace(&report.commands);
-                    if let Some(held) = held {
-                        held.publish(&report.commands).await;
                     }
-                    tracing::info!(
-                        commands = commands.len(),
-                        guild = ?sync_guild(inner),
-                        "synced the commands"
-                    );
                     if sync_guild(inner).is_some() {
                         dev_guild_globals(inner, &http, application).await?;
                     }
@@ -3656,13 +3683,7 @@ impl Client {
                 leader::Claim::Follow(None) => {
                     // The leader has not recorded the IDs (yet): read them
                     // without changing anything.
-                    let report = http
-                        .sync_commands(application, &sync.force().dry_run(), &commands)
-                        .await
-                        .map_err(|error| {
-                            Error::from(error).context("reading the registered commands")
-                        })?;
-                    inner.command_ids.replace(&report.commands);
+                    read_command_ids(inner, &http, application, sync, &commands).await?;
                 }
             }
         } else {
@@ -4838,6 +4859,23 @@ impl Client {
     }
 }
 
+/// Reads the IDs of the registered commands for `commands`, changing
+/// nothing on Discord.
+async fn read_command_ids(
+    inner: &Inner,
+    http: &Http,
+    application: rda_model::id::ApplicationId,
+    sync: CommandSync,
+    commands: &[CommandSpec],
+) -> Result {
+    let report = http
+        .sync_commands(application, &sync.force().dry_run(), commands)
+        .await
+        .map_err(|error| Error::from(error).context("reading the registered commands"))?;
+    inner.command_ids.replace(&report.commands);
+    Ok(())
+}
+
 /// After a sync to the dev guild: warns about global commands, which the
 /// guild shows next to its own ([`DevMode::GuildOnly`]), or removes them
 /// ([`DevMode::ClearGlobal`]).
@@ -5189,6 +5227,28 @@ mod tests {
         )
         .unwrap_err();
         assert!(unreadable.contains("(VIEW_SECRET_FILE)"), "{unreadable}");
+    }
+
+    #[test]
+    fn the_documented_rotation_accepts_what_the_old_secret_signed() {
+        use rda_rt::crypto::{CustomIdSigner, SigningKey};
+        let secret = "0123456789abcdef0123456789abcdef";
+        let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+        let from_env = views_key_from("VIEW_SECRET", |name| {
+            (name == "VIEW_SECRET").then(|| format!("{secret}\n"))
+        })
+        .unwrap();
+        let old = CustomIdSigner::new(from_env, Arc::clone(&clock));
+        let id = old.sign("tally", b"", None).unwrap();
+
+        let previous = SigningKey::new('A', secret.as_bytes()).unwrap();
+        let new = SigningKey::new('B', &[7; 32]).unwrap();
+        let rotated = CustomIdSigner::new(new, clock)
+            .with_previous(previous, None)
+            .unwrap();
+        assert_eq!(rotated.verify(&id, b"").unwrap().body, "tally");
+        let id = rotated.sign("tally", b"", None).unwrap();
+        assert!(old.verify(&id, b"").is_err());
     }
 
     #[test]

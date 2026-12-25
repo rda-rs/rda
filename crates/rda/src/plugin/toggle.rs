@@ -117,10 +117,22 @@ impl PluginToggles {
     /// process; other processes sharing the store see it within the
     /// store's cache time.
     ///
+    /// A `plugin` that no toggleable plugin of the client is called is saved
+    /// all the same, with a warning in the log: it is most likely misspelled
+    /// or missing its [`toggleable`](super::App::toggleable) call, and the
+    /// switch then does nothing.
+    ///
     /// # Errors
     ///
     /// The store's error when it cannot be written.
     pub async fn set(&self, plugin: &str, guild: GuildId, on: bool) -> Result<()> {
+        if self.store.is_unknown_toggle(plugin) {
+            tracing::warn!(
+                plugin,
+                "a plugin was turned on or off, but no toggleable plugin has this name; the name \
+                 is what `Plugin::name` returns"
+            );
+        }
         let key = key(plugin, guild);
         let value = if on { b"1".to_vec() } else { b"0".to_vec() };
         let ticket = self.store.ticket();
@@ -223,6 +235,23 @@ mod tests {
 
     use super::{PluginToggles, Toggle, key};
     use crate::store::Store;
+
+    #[test]
+    fn a_name_no_toggleable_plugin_has_is_noticed() {
+        let store = || Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(0))));
+        let alone = store();
+        assert!(!alone.is_unknown_toggle("music"), "no client is known");
+        let shared = store();
+        let builder =
+            crate::client::Client::builder(rda_model::secret::Token::new("test.token").unwrap())
+                .store(shared.clone())
+                .plugin_fn(|app| {
+                    app.toggleable(Toggle::On);
+                    Ok(())
+                });
+        builder.build().unwrap();
+        assert!(shared.is_unknown_toggle("music"));
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_late_read_does_not_undo_a_newer_set() {

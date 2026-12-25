@@ -89,6 +89,9 @@ struct Inner {
     /// The cache TTL in nanoseconds, shared by every clone.
     ttl: AtomicU64,
     cache: Mutex<Cache>,
+    /// The toggleable plugins of the clients built with this store; `None`
+    /// before there is one.
+    toggleable: Mutex<Option<std::collections::BTreeSet<&'static str>>>,
 }
 
 /// Makes an identify queue for a bot's `max_concurrency`, timed by a
@@ -158,6 +161,7 @@ impl Store {
                 backend: "custom",
                 ttl: AtomicU64::new(nanos(DEFAULT_CACHE_TTL)),
                 cache: Mutex::default(),
+                toggleable: Mutex::default(),
             }),
         }
     }
@@ -500,6 +504,7 @@ impl Store {
                 backend: self.inner.backend,
                 ttl: AtomicU64::new(self.inner.ttl.load(Ordering::Relaxed)),
                 cache: Mutex::default(),
+                toggleable: Mutex::default(),
             }),
         }
     }
@@ -520,8 +525,38 @@ impl Store {
                 backend: self.inner.backend,
                 ttl: AtomicU64::new(self.inner.ttl.load(Ordering::Relaxed)),
                 cache: Mutex::default(),
+                toggleable: Mutex::default(),
             }),
         }
+    }
+
+    /// Notes the toggleable plugins of a client that uses this store.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn note_toggleable(&self, plugins: Vec<&'static str>) {
+        self.inner
+            .toggleable
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_default()
+            .extend(plugins);
+    }
+
+    /// Whether clients use this store and none of them has a toggleable
+    /// plugin called `plugin`.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn is_unknown_toggle(&self, plugin: &str) -> bool {
+        self.inner
+            .toggleable
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|known| !known.contains(plugin))
     }
 
     /// Names the kind of backend of a store just made.

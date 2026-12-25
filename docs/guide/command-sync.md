@@ -26,9 +26,15 @@ Two guards protect a running bot from a bad deploy:
 - An empty command list is never synced over registered commands, so a
   build that forgot `.commands(..)` cannot wipe them.
 - A sync that would remove more than 20% of the registered commands (and
-  more than three) is refused, and the bot does not start. For the
-  deployment that removes them on purpose, call
-  `.allow_command_mass_delete()` on the builder.
+  more than three) is refused: the bot logs an error, keeps the registered
+  commands and starts with them. For the deployment that removes them on
+  purpose, call `.allow_command_mass_delete()` on the builder, or run
+  `rda commands sync --apply --allow-delete` once.
+
+This also matters when you go back to an older build: it knows fewer
+commands. If that is more than the guard allows, the newer commands stay
+visible and answer "This isn't available right now." until the next build that
+has them, or until you remove them as above.
 
 Commands synced to the test server while developing stay there. Once the
 same commands are also registered globally, that server shows both

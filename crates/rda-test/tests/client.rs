@@ -1562,7 +1562,10 @@ async fn removing_most_commands_needs_the_mass_delete_opt_in() {
         )
         .await
         .unwrap();
-        assert!(result.is_err());
+        // The refused sync keeps the registered commands and lets the bot
+        // start with them: it stops at the missing gateway address only.
+        let error = result.unwrap_err().to_string();
+        assert!(!error.contains("syncing the commands"), "{error}");
         let overwritten = discord.calls_to(Method::Put, GUILD_COMMANDS).len();
         assert_eq!(overwritten, usize::from(allow), "allow = {allow}");
     }
