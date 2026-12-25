@@ -60,7 +60,9 @@ mod wasm {
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{AbortSignal, Headers, Request, RequestInit, RequestRedirect, Response};
 
-    use super::super::{Transport, TransportConfig, TransportError, TransportErrorKind};
+    use super::super::{
+        RequestTimeout, Transport, TransportConfig, TransportError, TransportErrorKind,
+    };
     use super::{classify_rejection, declared_too_large, keeps_header, timeout_millis};
 
     #[wasm_bindgen::prelude::wasm_bindgen]
@@ -94,7 +96,7 @@ mod wasm {
     /// runtime such as Cloudflare Workers, Deno or Node.js.
     #[derive(Clone, Debug)]
     pub struct FetchTransport {
-        timeout: u32,
+        timeout: Duration,
         body_limit: usize,
     }
 
@@ -103,7 +105,7 @@ mod wasm {
         #[must_use]
         pub fn new(config: &TransportConfig) -> Self {
             Self {
-                timeout: timeout_millis(config.timeout),
+                timeout: config.timeout,
                 body_limit: config.body_limit,
             }
         }
@@ -186,7 +188,12 @@ mod wasm {
             &self,
             request: http::Request<Bytes>,
         ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
-            let (timeout, limit) = (self.timeout, self.body_limit);
+            let limit = self.body_limit;
+            let timeout = request
+                .extensions()
+                .get::<RequestTimeout>()
+                .map_or(self.timeout, |timeout| timeout.over(self.timeout));
+            let timeout = timeout_millis(timeout);
             Box::pin(async move {
                 let request = build(&request, timeout)?;
                 let response = JsFuture::from(global_fetch(&request))

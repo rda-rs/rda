@@ -293,3 +293,48 @@ async fn tls_settings_need_an_https_proxy() {
     assert!(error.to_string().contains("https://"), "{error}");
     assert!(build("https://rest-proxy:8443/api/v10").is_ok());
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_proxy_is_told_how_long_a_request_may_wait_and_given_that_time() {
+    use rda_http::request::Request;
+    use rda_http::transport::RequestTimeout;
+
+    let ok = || response(200, &[]);
+    let (http, script) = client([ok(), ok(), ok()]);
+    http.request(&messages(Method::Post), None, secs(90))
+        .await
+        .unwrap();
+    Request::<()>::new(&http, messages(Method::Post))
+        .reject_on_ratelimit()
+        .await
+        .unwrap();
+    // More than a proxy ever waits.
+    http.request(&messages(Method::Post), None, secs(3600))
+        .await
+        .unwrap();
+    let seen = script.seen.lock().unwrap();
+    let header: Vec<_> = seen.iter().map(|r| header(r, "x-rda-max-wait")).collect();
+    assert_eq!(header, [Some("90000"), Some("0"), Some("900000")]);
+    let time = |request: &http::Request<Bytes>| {
+        let timeout = request.extensions().get::<RequestTimeout>().unwrap();
+        timeout.over(secs(15))
+    };
+    // The wait, the usual time, and a little so the proxy answers first.
+    let times: Vec<_> = seen.iter().map(time).collect();
+    assert_eq!(times, [secs(110), secs(20), secs(920)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn requests_straight_to_discord_carry_no_proxy_headers() {
+    let (http, script) = client([response(200, &[])]);
+    let webhook = Route::new(
+        Method::Get,
+        "/webhooks/{webhook_id}/{webhook_token}",
+        Major::webhook(5, Some("webhook-token")),
+        RouteKind::Webhook,
+        "/webhooks/5/webhook-token".to_owned(),
+    );
+    http.request(&webhook, None, secs(90)).await.unwrap();
+    let seen = script.seen.lock().unwrap();
+    assert_eq!(header(&seen[0], "x-rda-max-wait"), None);
+}

@@ -1028,3 +1028,121 @@ async fn the_warning_level_halves_background_requests_and_stops_bulk_ones() {
     assert_eq!(clock.mono(), started);
     assert_eq!(script.seen.lock().unwrap().len(), 31);
 }
+
+/// The timeout the client asked the transport for, when the transport's own
+/// limit is 15 seconds.
+fn asked(request: &http::Request<Bytes>) -> Duration {
+    request
+        .extensions()
+        .get::<rda_http::transport::RequestTimeout>()
+        .copied()
+        .unwrap_or_default()
+        .over(secs(15))
+}
+
+#[tokio::test(start_paused = true)]
+async fn uploads_get_more_time_than_other_requests() {
+    let ok = || response(200, &[], "{}");
+    let script = Script::new([ok(), ok(), ok(), ok()]);
+    let (http, _clock) = client(&script);
+    let post = || route(Method::Post, RouteKind::Standard);
+    let send = |body: Body| {
+        let request = rda_http::request::Request::<()>::new(&http, post());
+        request.body(body)
+    };
+    send(Body::json(&b"{}"[..])).await.unwrap();
+    send(Body::new(&b"x"[..], "multipart/form-data; boundary=x"))
+        .await
+        .unwrap();
+    // An image inside JSON.
+    send(Body::json(vec![b' '; 300 * 1024])).await.unwrap();
+    send(Body::new(&b"x"[..], "multipart/form-data; boundary=x"))
+        .timeout(secs(600))
+        .await
+        .unwrap();
+    let seen = script.seen.lock().unwrap();
+    let times: Vec<_> = seen.iter().map(asked).collect();
+    assert_eq!(times, [secs(15), secs(120), secs(120), secs(600)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_builder_sets_the_timeouts_of_all_requests() {
+    let ok = || response(200, &[], "{}");
+    let script = Script::new([ok(), ok(), ok()]);
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(script.clone())
+        .timeout(secs(5))
+        .upload_timeout(secs(300))
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let post = route(Method::Post, RouteKind::Standard);
+    http.request(&post, None, secs(1)).await.unwrap();
+    let upload = Body::new(&b"x"[..], "multipart/form-data; boundary=x");
+    http.request(&post, Some(upload), secs(1)).await.unwrap();
+    rda_http::request::Request::<()>::new(&http, route(Method::Get, RouteKind::Standard))
+        .timeout(secs(1))
+        .await
+        .unwrap();
+    let seen = script.seen.lock().unwrap();
+    let times: Vec<_> = seen.iter().map(asked).collect();
+    assert_eq!(times, [secs(5), secs(300), secs(1)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn uploads_that_time_out_do_not_open_a_circuit() {
+    use rda_http::circuit::{CircuitClass, CircuitState};
+
+    let timed_out = || Err(TransportError::new(TransportErrorKind::Timeout, None));
+    let post = route(Method::Post, RouteKind::Standard);
+    let state_after = async |body: fn() -> Body| {
+        let script = Script::new((0..60).map(|_| timed_out()));
+        let (http, clock) = client(&script);
+        for _ in 0..60 {
+            let _ = http.request(&post, Some(body()), secs(30)).await;
+            clock.advance(Duration::from_millis(300)).await;
+        }
+        http.circuit_state(CircuitClass::DiscordHost)
+    };
+    let small = state_after(|| Body::json(&b"{}"[..])).await;
+    assert_ne!(small, CircuitState::Closed, "the test sends too little");
+    let upload = state_after(|| Body::new(&b"x"[..], "multipart/form-data; boundary=x")).await;
+    assert_eq!(upload, CircuitState::Closed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_condition_is_asked_after_the_wait_and_before_every_retry() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    let script = Script::new([
+        response(500, &[], "{}"),
+        response(200, &[], "{}"),
+        response(200, &[], "{}"),
+    ]);
+    let (http, _clock) = client(&script);
+    let get =
+        || rda_http::request::Request::<()>::new(&http, route(Method::Get, RouteKind::Standard));
+    // Wanted for the first attempt only: the 500 is not retried.
+    let asked = Arc::new(AtomicU32::new(0));
+    let count = Arc::clone(&asked);
+    let error = get()
+        .only_if(move || count.fetch_add(1, Ordering::Relaxed) == 0)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::NotWanted { .. }), "{error}");
+    assert_eq!(asked.load(Ordering::Relaxed), 2);
+    assert_eq!(script.seen.lock().unwrap().len(), 1);
+
+    let error = get().only_if(|| false).await.unwrap_err();
+    assert!(matches!(error, HttpError::NotWanted { .. }), "{error}");
+    assert_eq!(script.seen.lock().unwrap().len(), 1);
+    // The one that was not sent holds no place, and one with a condition is
+    // not shared with one that has none.
+    let (wanted, other) = tokio::join!(get().only_if(|| true), get());
+    wanted.unwrap();
+    other.unwrap();
+    assert_eq!(script.seen.lock().unwrap().len(), 3);
+}

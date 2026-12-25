@@ -238,6 +238,15 @@ pub enum HttpError {
         /// The route, as `METHOD /template`.
         route: String,
     },
+    /// The condition given with
+    /// [`Request::only_if`](crate::request::Request::only_if) said no when
+    /// it was the request's turn, so it was not sent. This is what was
+    /// asked for, not a failure: usually it is ignored.
+    #[non_exhaustive]
+    NotWanted {
+        /// The route, as `METHOD /template`.
+        route: String,
+    },
     /// Discord answered with an error status.
     #[non_exhaustive]
     Status {
@@ -442,6 +451,7 @@ impl fmt::Debug for HttpError {
                 .field("status", status)
                 .finish(),
             Self::DryRun { route } => f.debug_struct("DryRun").field("route", route).finish(),
+            Self::NotWanted { route } => f.debug_struct("NotWanted").field("route", route).finish(),
             Self::Status {
                 route,
                 status,
@@ -471,7 +481,7 @@ impl HttpError {
     ///   status), so repeating a message send could duplicate it.
     /// - [`Never`](RetryClass::Never): the request itself is wrong, or the
     ///   credentials are (`4xx` statuses, an invalid body, a rejected
-    ///   token, a gone webhook, a dry run).
+    ///   token, a gone webhook, a dry run), or it is no longer wanted.
     ///
     /// The client already retries what it safely can; this is for callers
     /// that retry on their own, such as a job queue.
@@ -536,6 +546,7 @@ impl HttpError {
             | Self::MissingScope { .. }
             | Self::Reauthorize { .. }
             | Self::DryRun { .. }
+            | Self::NotWanted { .. }
             | Self::Status { .. } => RetryClass::Never,
         }
     }
@@ -583,6 +594,7 @@ impl HttpError {
             | Self::RateLimiterUnavailable
             | Self::InvalidBody { .. }
             | Self::InvalidRequest { .. }
+            | Self::NotWanted { .. }
             | Self::Status { .. } => Culprit::Developer,
         }
     }
@@ -692,6 +704,10 @@ impl fmt::Display for HttpError {
                 f,
                 "{route} was not sent: the bot runs a dry run, which only reads; run it in live \
                  mode to send changes"
+            ),
+            Self::NotWanted { route } => write!(
+                f,
+                "{route} was not sent: its `only_if` condition no longer held when it was its turn"
             ),
             Self::Status {
                 route,

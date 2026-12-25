@@ -10,7 +10,8 @@
 //! - sends every request made with the bot token to the proxy, with its
 //!   usual `Authorization` header, plus `Proxy-Authorization: Bearer`
 //!   with the [`ProxySecret`] when one is set, [`PRIORITY_HEADER`] with
-//!   the request's [`Priority`](crate::client::Priority), and the W3C
+//!   the request's [`Priority`](crate::client::Priority),
+//!   [`MAX_WAIT_HEADER`] with how long it may wait there, and the W3C
 //!   `traceparent` of the [current trace](rda_base::trace::current) when
 //!   the request is made inside one (an event or interaction handler), so
 //!   the proxy's log lines for it carry the same trace ID;
@@ -24,6 +25,10 @@
 //! - recognizes answers the proxy made itself by [`PROXY_HEADER`] and
 //!   turns them into errors without treating them as Discord's (a `407`
 //!   from the proxy never starts the bot token check a `401` starts).
+//!
+//! The client allows such a request its waiting time on top of the
+//! [request timeout](crate::client::HttpBuilder::timeout), since the
+//! proxy holds it that long before it sends it on.
 //!
 //! The proxy does not retry; the client's retry rules apply unchanged.
 //!
@@ -50,6 +55,21 @@ pub const PROXY_HEADER: &str = "x-rda-proxy";
 /// `realtime`, `background` or `bulk`), which the proxy uses when requests
 /// wait for the global limit.
 pub const PRIORITY_HEADER: &str = "x-rda-priority";
+
+/// The header a client sends with how long the request may still wait for
+/// the rate limit, in whole milliseconds (its
+/// [`max_wait`](crate::request::Request::max_wait) less what it waited in
+/// the client); `0` never waits. The proxy holds the request at most that
+/// long, and at most [`LONGEST_WAIT`]. Without the header, as from a client
+/// before 0.1.2, it uses the
+/// [default of the priority](crate::client::Priority::default_max_wait).
+pub const MAX_WAIT_HEADER: &str = "x-rda-max-wait";
+
+/// The longest a proxy holds a request for the rate limit, whatever
+/// [`MAX_WAIT_HEADER`] asks for: 15 minutes, longer than every limit
+/// Discord resets by itself on a route a bot waits for, such as renaming a
+/// channel (twice per 10 minutes).
+pub const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// The header a proxy sets on responses it forwarded from Discord: always
 /// `0`, because a proxy never retries on its own.

@@ -85,6 +85,9 @@ channel.send(&ctx, Reply::new().content("The log:").file(log)).await?;
 - A message holds up to 10 files and 25 MiB in all; a larger message is
   refused before sending. In an interaction, `ctx.details()` says the
   largest file the reply may attach (`attachment_size_limit`).
+- Uploads get two minutes instead of the usual 15 seconds. For a slow
+  connection, build the REST client with `HttpBuilder::upload_timeout`, or
+  set `.timeout(..)` on a single request of `ctx.http().api()`.
 - Files a user sends to a command arrive as an `Attachment` option; see
   [Options](options.md).
 

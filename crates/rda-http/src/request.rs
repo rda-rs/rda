@@ -8,7 +8,7 @@ use std::time::Duration;
 use http::HeaderValue;
 use rda_base::rt::{BoxFuture, MaybeSend};
 
-use crate::client::{Body, ExtraHeaders, Http, Priority, RawResponse, Response};
+use crate::client::{Body, Condition, ExtraHeaders, Http, Priority, RawResponse, Response};
 use crate::error::HttpError;
 use crate::ratelimit::RateLimitStats;
 use crate::route::Route;
@@ -427,6 +427,93 @@ impl<'a, T> Request<'a, T> {
     /// the priority ([`Priority::default_max_wait`]).
     pub fn max_wait(mut self, max_wait: Duration) -> Self {
         self.max_wait = Some(max_wait);
+        self
+    }
+
+    /// How long one attempt may take once it is sent, from connecting to
+    /// the end of the response, before it fails with
+    /// [`HttpError::Transport`] (kind
+    /// [`Timeout`](crate::transport::TransportErrorKind::Timeout)). Waiting
+    /// for the rate limit does not count; that is
+    /// [`max_wait`](Self::max_wait).
+    ///
+    /// The default is 15 seconds, and 120 seconds for uploads (files, or a
+    /// body of 256 KiB and more); change it for the whole client with
+    /// [`HttpBuilder::timeout`](crate::client::HttpBuilder::timeout) and
+    /// [`upload_timeout`](crate::client::HttpBuilder::upload_timeout). Set
+    /// it here for a request that needs more, such as very large files over
+    /// a slow connection.
+    ///
+    /// Behind a REST proxy the proxy's own limit for its connection to
+    /// Discord (the defaults above) still applies. A custom
+    /// [`Transport`](crate::transport::Transport) has to honour the value
+    /// ([`RequestTimeout`](crate::transport::RequestTimeout)). A `GET` with
+    /// its own timeout is not coalesced with an identical one.
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda_http::client::Http, video: rda_http::builders::upload::Upload,
+    /// #     message: rda_http::api::MessageCreateRequest) -> Result<(), rda_http::error::HttpError> {
+    /// use std::time::Duration;
+    /// use rda_model::id::ChannelId;
+    ///
+    /// http.api()
+    ///     .create_message(ChannelId::new(80351110224678912).unwrap(), message)
+    ///     .files(&[video])
+    ///     .timeout(Duration::from_secs(600))
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.headers.timeout = Some(timeout);
+        self
+    }
+
+    /// Sends the request only if `wanted` still says yes when it is its
+    /// turn: after every wait for the rate limit, right before it is sent,
+    /// and again before each retry. When it says no, the request fails with
+    /// [`HttpError::NotWanted`] and its place in the rate limit goes to the
+    /// next one.
+    ///
+    /// For work that can become pointless while it waits: an edit that a
+    /// newer edit replaces, a message about something that is over, a role
+    /// for a member who left.
+    ///
+    /// `wanted` is called on the request's task and must be quick; a
+    /// request sent without waiting is asked once. Behind a REST proxy the
+    /// request waits in the proxy, which cannot ask, so only waits in the
+    /// client and retries are covered. A `GET` with a condition is not
+    /// coalesced with an identical one.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda_http::client::Http, edit: rda_http::api::MessageEditRequestPartial)
+    /// #     -> Result<(), rda_http::error::HttpError> {
+    /// use std::sync::Arc;
+    /// use std::sync::atomic::{AtomicU64, Ordering};
+    ///
+    /// use rda_http::error::HttpError;
+    /// use rda_model::id::{ChannelId, MessageId};
+    ///
+    /// # let (channel, message) = (ChannelId::new(1).unwrap(), MessageId::new(2).unwrap());
+    /// // Counts up with every change of the scoreboard.
+    /// let latest = Arc::new(AtomicU64::new(7));
+    ///
+    /// let mine = latest.load(Ordering::Relaxed);
+    /// let result = http
+    ///     .api()
+    ///     .update_message(channel, message, edit)
+    ///     .only_if(move || latest.load(Ordering::Relaxed) == mine)
+    ///     .await;
+    /// match result {
+    ///     // A newer edit is on its way.
+    ///     Err(HttpError::NotWanted { .. }) => {}
+    ///     other => { other?; }
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn only_if(mut self, wanted: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        self.headers.condition = Some(Condition::new(wanted));
         self
     }
 

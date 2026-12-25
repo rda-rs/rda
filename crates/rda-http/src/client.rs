@@ -29,7 +29,8 @@ use crate::dry_run::DryRun;
 use crate::error::{DiscordError, HttpError};
 use crate::observe::RestMetrics;
 use crate::proxy::{
-    INVALID_REQUESTS_HEADER, PRIORITY_HEADER, PROXY_HEADER, ProxyRefusal, RestProxy,
+    INVALID_REQUESTS_HEADER, LONGEST_WAIT, MAX_WAIT_HEADER, PRIORITY_HEADER, PROXY_HEADER,
+    ProxyRefusal, RestProxy,
 };
 use crate::ratelimit::{
     AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, ForbiddenGuilds, INVALID_REQUEST_LIMIT,
@@ -39,7 +40,12 @@ use crate::ratelimit::{
 use crate::retry_budget::RetryBudget;
 use crate::route::{Major, Method, Route, RouteKind};
 use crate::sync::{Sender, oneshot};
-use crate::transport::{Transport, TransportError, TransportErrorKind};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::transport::NetworkProxy;
+use crate::transport::{
+    DEFAULT_UPLOAD_TIMEOUT, RequestTimeout, Transport, TransportError, TransportErrorKind,
+    is_upload,
+};
 
 mod date;
 mod download;
@@ -63,6 +69,11 @@ const BASE_BACKOFF: Duration = Duration::from_millis(500);
 
 /// How long requests are held while a 401 is being verified.
 const VERIFY_HOLD: Duration = Duration::from_secs(2);
+
+/// What a request through a REST proxy may take beyond its wait there and
+/// its timeout, so that the proxy's answer about a timeout arrives instead
+/// of a second one here.
+const PROXY_GRACE: Duration = Duration::from_secs(5);
 
 /// The header that records why an action was taken in the audit log.
 // discord: developers/resources/audit-log.mdx, "Audit Logs".
@@ -216,7 +227,23 @@ impl Priority {
     }
 }
 
-/// Headers one request sends besides the client's own.
+/// The condition of [`Request::only_if`](crate::request::Request::only_if).
+#[derive(Clone)]
+pub(crate) struct Condition(Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl Condition {
+    pub(crate) fn new(wanted: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(wanted))
+    }
+}
+
+impl fmt::Debug for Condition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Condition(..)")
+    }
+}
+
+/// Headers one request sends besides the client's own, and how it is sent.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ExtraHeaders {
     /// `X-Audit-Log-Reason`, already encoded.
@@ -227,11 +254,28 @@ pub(crate) struct ExtraHeaders {
     /// Headers added with [`Request::header`](crate::request::Request::header),
     /// in the order they were added. Marked sensitive.
     pub(crate) other: Vec<(http::HeaderName, HeaderValue)>,
+    /// The timeout set for this request alone.
+    pub(crate) timeout: Option<Duration>,
+    /// Asked right before each attempt.
+    pub(crate) condition: Option<Condition>,
 }
 
 impl ExtraHeaders {
+    /// Whether the request is like any other of its route, so that callers
+    /// may share one.
     fn is_empty(&self) -> bool {
-        self.reason.is_none() && self.authorization.is_none() && self.other.is_empty()
+        self.reason.is_none()
+            && self.authorization.is_none()
+            && self.other.is_empty()
+            && self.timeout.is_none()
+            && self.condition.is_none()
+    }
+
+    /// Whether the request is still to be sent.
+    fn wanted(&self) -> bool {
+        self.condition
+            .as_ref()
+            .is_none_or(|condition| (condition.0)())
     }
 }
 
@@ -250,6 +294,11 @@ impl Body {
             bytes: bytes.into(),
             content_type: "application/json",
         }
+    }
+
+    /// Whether sending the body takes the time of an upload.
+    fn is_upload(&self) -> bool {
+        is_upload(self.content_type, self.bytes.len())
     }
 }
 
@@ -446,9 +495,76 @@ pub struct HttpBuilder {
     metrics: Option<Arc<dyn MetricsSink>>,
     dry_run: Option<DryRun>,
     circuit_breakers: bool,
+    timeouts: Timeouts,
+    #[cfg(not(target_arch = "wasm32"))]
+    network_proxy: Option<NetworkProxy>,
+}
+
+/// How long one attempt may take.
+#[derive(Clone, Copy)]
+struct Timeouts {
+    /// `None` leaves it to the transport.
+    request: Option<Duration>,
+    /// `None` for the default, or the transport's limit if longer.
+    upload: Option<Duration>,
 }
 
 impl HttpBuilder {
+    /// How long one attempt of a request may take once it is sent, from
+    /// connecting to the end of the response. The default is the
+    /// transport's limit, 15 seconds for the built-in one. A request that
+    /// takes longer fails with [`HttpError::Transport`], after the retries
+    /// its method allows. Waiting for the rate limit does not count.
+    ///
+    /// Uploads have their own limit,
+    /// [`upload_timeout`](Self::upload_timeout), and one request can be
+    /// given another with
+    /// [`Request::timeout`](crate::request::Request::timeout).
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeouts.request = Some(timeout);
+        self
+    }
+
+    /// How long one attempt of an upload may take: a request with files,
+    /// or with a body of 256 KiB and more (images travel inside JSON). The
+    /// default is 120 seconds, or the transport's limit if that is longer.
+    ///
+    /// Raise it for a bot that sends large files over a slow connection:
+    /// 100 MiB at 2 Mbit/s take seven minutes.
+    pub fn upload_timeout(mut self, timeout: Duration) -> Self {
+        self.timeouts.upload = Some(timeout);
+        self
+    }
+
+    /// Reaches Discord through the outbound HTTP proxy `proxy`, for
+    /// networks that allow no direct connections. The default is the proxy
+    /// of the environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`);
+    /// [`NetworkProxy::none`] turns that off.
+    ///
+    /// Requests go through a tunnel, so the proxy never sees them or the
+    /// token; see [`rda_rt::proxy`]. With a custom
+    /// [`transport`](Self::transport) the setting has no effect. A [REST
+    /// proxy](Self::rest_proxy) with an `http://` address is always reached
+    /// directly; one with `https://` is too, unless the environment's proxy
+    /// applies to its host.
+    ///
+    /// Not on `wasm32`, where the JavaScript runtime makes the connections.
+    ///
+    /// ```no_run
+    /// # fn run(token: rda_model::secret::Token) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::client::Http;
+    /// use rda_http::transport::NetworkProxy;
+    ///
+    /// let proxy = NetworkProxy::new("http://proxy.example:3128")?;
+    /// let http = Http::builder(token).network_proxy(proxy).build_default()?;
+    /// # let _ = http; Ok(()) }
+    /// ```
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn network_proxy(mut self, proxy: NetworkProxy) -> Self {
+        self.network_proxy = Some(proxy);
+        self
+    }
+
     /// Whether the client uses [circuit breakers](crate::circuit): when
     /// half of a group of routes' requests fail on Discord's side (`5xx`,
     /// timeouts, connection errors) over 30 seconds, further requests of
@@ -657,6 +773,26 @@ impl HttpBuilder {
         clock: Arc<dyn Clock>,
     ) -> Result<(Http, TaskHandle), TransportError> {
         let global_share = self.global_share();
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut rest_transport = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        let transport: Arc<dyn Transport> = match (self.transport, self.network_proxy) {
+            (Some(transport), _) => transport,
+            (None, None) => default_transport()?,
+            (None, Some(proxy)) => {
+                let config = crate::transport::TransportConfig {
+                    network_proxy: proxy,
+                    ..Default::default()
+                };
+                // Set up for Discord alone: a REST proxy without TLS
+                // settings is reached by the environment's rules.
+                if self.rest_proxy.is_some() {
+                    rest_transport = Some(default_transport()?);
+                }
+                Arc::new(crate::transport::ReqwestTransport::new(&config)?)
+            }
+        };
+        #[cfg(target_arch = "wasm32")]
         let transport = match self.transport {
             Some(transport) => transport,
             None => default_transport()?,
@@ -704,7 +840,7 @@ impl HttpBuilder {
                 #[cfg(target_arch = "wasm32")]
                 let transport = None;
                 #[cfg(not(target_arch = "wasm32"))]
-                let transport = proxy_transport(&proxy)?;
+                let transport = proxy_transport(&proxy)?.or(rest_transport);
                 Some(ProxyTarget {
                     url: proxy.url().to_owned(),
                     authorization,
@@ -725,6 +861,7 @@ impl HttpBuilder {
             limiter,
             clock,
             metrics: RestMetrics::new(self.metrics),
+            timeouts: self.timeouts,
             dry_run: self.dry_run,
             flights: Flights::default(),
             coalesce_gets: self.coalesce_gets,
@@ -882,6 +1019,7 @@ struct Inner {
     transport: Arc<dyn Transport>,
     limiter: RateLimiter,
     clock: Arc<dyn Clock>,
+    timeouts: Timeouts,
     /// Where the REST metrics go, once a sink is set.
     metrics: RestMetrics,
     /// Refuses changing requests, if set.
@@ -1276,6 +1414,12 @@ impl Http {
             metrics: None,
             dry_run: None,
             circuit_breakers: true,
+            timeouts: Timeouts {
+                request: None,
+                upload: None,
+            },
+            #[cfg(not(target_arch = "wasm32"))]
+            network_proxy: None,
         }
     }
 
@@ -1558,6 +1702,7 @@ impl Http {
         let mut refused = 0;
         loop {
             attempt += 1;
+            let began = inner.clock.mono();
             // Read on every attempt: a coalesced request is raised when a
             // more urgent caller joins it.
             let priority = shared_priority.get();
@@ -1602,6 +1747,13 @@ impl Http {
                 drop(permit);
                 return Err(error);
             }
+            // Dropped, the permit gives the request's place to the next.
+            if !headers.wanted() {
+                drop(permit);
+                return Err(HttpError::NotWanted {
+                    route: route.to_string(),
+                });
+            }
             let ticket = match inner.pass_breakers(route) {
                 Ok(ticket) => ticket,
                 Err(error) => {
@@ -1616,7 +1768,10 @@ impl Http {
                     return Err(error);
                 }
             };
-            let request = inner.build(route, query, body.as_ref(), &headers, priority)?;
+            let waited = inner.clock.mono().saturating_duration_since(began);
+            let wait_left = max_wait.saturating_sub(waited);
+            let request =
+                inner.build(route, query, body.as_ref(), &headers, priority, wait_left)?;
             stats.attempts += 1;
             let started = inner.clock.mono();
             let sent = match inner.transport_for(route).send(request).await {
@@ -1642,7 +1797,16 @@ impl Http {
                     if source.kind() == TransportErrorKind::Timeout {
                         inner.metrics.timeout();
                     }
-                    ticket.settle(true);
+                    // A slow upload that ran out of time says more about the
+                    // bot's own connection than about Discord. The breakers
+                    // of its group must not open for it.
+                    if source.kind() == TransportErrorKind::Timeout
+                        && body.as_ref().is_some_and(Body::is_upload)
+                    {
+                        drop(ticket);
+                    } else {
+                        ticket.settle(true);
+                    }
                     if attempt < MAX_ATTEMPTS
                         && route.method().is_idempotent()
                         && inner.may_retry(route)
@@ -2366,6 +2530,7 @@ impl Inner {
                 None,
                 &ExtraHeaders::default(),
                 Priority::Interaction,
+                VERIFY_HOLD,
             )
             .ok()?;
         let response = self.transport_for(route).send(request).await.ok()?;
@@ -2408,6 +2573,7 @@ impl Inner {
         body: Option<&Body>,
         headers: &ExtraHeaders,
         priority: Priority,
+        wait_left: Duration,
     ) -> Result<http::Request<Bytes>, HttpError> {
         let proxy = self.proxy.as_ref().filter(|_| self.proxied(route));
         let base = proxy.map_or(self.base_url.as_str(), |proxy| proxy.url.as_str());
@@ -2421,6 +2587,8 @@ impl Inner {
                 request = request.header(PROXY_AUTHORIZATION, authorization.clone());
             }
             request = request.header(PRIORITY_HEADER, priority.as_str());
+            let wait = u64::try_from(wait_left.min(LONGEST_WAIT).as_millis()).unwrap_or(u64::MAX);
+            request = request.header(MAX_WAIT_HEADER, wait);
             // The proxy's work for the request joins the caller's trace.
             if let Some(trace) = rda_base::trace::current() {
                 request = request.header(TRACEPARENT, trace.traceparent());
@@ -2442,6 +2610,13 @@ impl Inner {
         for (name, value) in &headers.other {
             request = request.header(name, value.clone());
         }
+        let mut timeout = self.timeout(body, headers);
+        if proxy.is_some() {
+            timeout = timeout.plus_wait(wait_left.min(LONGEST_WAIT).saturating_add(PROXY_GRACE));
+        }
+        if timeout != RequestTimeout::default() {
+            request = request.extension(timeout);
+        }
         let bytes = match body {
             Some(body) => {
                 request = request.header(CONTENT_TYPE, body.content_type);
@@ -2457,6 +2632,24 @@ impl Inner {
                 Some("the request URL is invalid; check the base URL".into()),
             ),
         })
+    }
+
+    /// How long an attempt may take: what the request, then the client,
+    /// then the transport says.
+    fn timeout(&self, body: Option<&Body>, headers: &ExtraHeaders) -> RequestTimeout {
+        let upload = body.is_some_and(Body::is_upload);
+        let set = headers.timeout.or(if upload {
+            self.timeouts.upload
+        } else {
+            self.timeouts.request
+        });
+        match set {
+            Some(timeout) => RequestTimeout::exactly(timeout),
+            None if upload => RequestTimeout::at_least(
+                DEFAULT_UPLOAD_TIMEOUT.max(self.timeouts.request.unwrap_or_default()),
+            ),
+            None => RequestTimeout::default(),
+        }
     }
 
     /// Waits a random time up to `BASE_BACKOFF * 2^(attempt - 1)` (full jitter).

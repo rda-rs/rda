@@ -21,12 +21,103 @@ pub const DEFAULT_BODY_LIMIT: usize = 16 * 1024 * 1024;
 /// `Authorization` header elsewhere), must not decompress bodies on their own,
 /// and must never put the request URL into an error, because it can contain a
 /// token.
+///
+/// A request may carry a [`RequestTimeout`] in its extensions when it needs
+/// another time limit than the transport's own, such as an upload. Honour
+/// it with [`RequestTimeout::over`]; a transport that ignores it works, but
+/// gives every request the same time.
 pub trait Transport: MaybeSend + MaybeSync + 'static {
     /// Sends `request` and reads the whole response body.
     fn send(
         &self,
         request: http::Request<Bytes>,
     ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>>;
+}
+
+/// How long a request with a large body may take by default: files at the
+/// upload limit still arrive over a connection of about 1 Mbit/s.
+pub const DEFAULT_UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// From this size on, a body counts as an upload whatever its type: images
+/// also travel inside JSON (avatars, emojis, role icons).
+const UPLOAD_SIZE: usize = 256 * 1024;
+
+/// How long one request may take when that differs from the transport's own
+/// limit ([`TransportConfig::timeout`]). The client puts it into the
+/// extensions of the [`http::Request`] it hands to a [`Transport`].
+///
+/// ```
+/// use std::time::Duration;
+///
+/// use rda_http::transport::RequestTimeout;
+///
+/// let own = Duration::from_secs(15);
+/// let minute = Duration::from_secs(60);
+/// assert_eq!(RequestTimeout::exactly(minute).over(own), minute);
+/// assert_eq!(RequestTimeout::at_least(minute).over(own), minute);
+/// // A transport that already allows more keeps its limit.
+/// assert_eq!(RequestTimeout::at_least(minute).over(2 * minute), 2 * minute);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RequestTimeout {
+    exact: Option<Duration>,
+    at_least: Duration,
+    waiting: Duration,
+}
+
+impl RequestTimeout {
+    /// Exactly `timeout`, longer or shorter than the transport's limit.
+    #[must_use]
+    pub fn exactly(timeout: Duration) -> Self {
+        Self {
+            exact: Some(timeout),
+            ..Self::default()
+        }
+    }
+
+    /// The transport's limit, or `timeout` if that is longer.
+    #[must_use]
+    pub fn at_least(timeout: Duration) -> Self {
+        Self {
+            at_least: timeout,
+            ..Self::default()
+        }
+    }
+
+    /// The limit for a request with a body of `length` bytes and the
+    /// `Content-Type` `content_type`: at least [`DEFAULT_UPLOAD_TIMEOUT`]
+    /// for an upload (a `multipart/form-data` body, or any of 256 KiB and
+    /// more), otherwise the transport's own.
+    #[must_use]
+    pub fn for_body(content_type: &str, length: usize) -> Self {
+        if is_upload(content_type, length) {
+            Self::at_least(DEFAULT_UPLOAD_TIMEOUT)
+        } else {
+            Self::default()
+        }
+    }
+
+    /// Allows `wait` on top, for a server that holds the request before it
+    /// works on it (a REST proxy whose rate limiter lets it wait).
+    #[must_use]
+    pub fn plus_wait(mut self, wait: Duration) -> Self {
+        self.waiting = self.waiting.saturating_add(wait);
+        self
+    }
+
+    /// How long the request may take, on a transport whose own limit is
+    /// `default`.
+    #[must_use]
+    pub fn over(self, default: Duration) -> Duration {
+        self.exact
+            .unwrap_or_else(|| default.max(self.at_least))
+            .saturating_add(self.waiting)
+    }
+}
+
+/// Whether a body is large enough to need the time of an upload.
+pub(crate) fn is_upload(content_type: &str, length: usize) -> bool {
+    content_type.starts_with("multipart/") || length >= UPLOAD_SIZE
 }
 
 /// What went wrong in a [`Transport`].
@@ -112,12 +203,20 @@ impl std::error::Error for TransportError {
 pub struct TransportConfig {
     /// How long establishing a connection (TCP and TLS) may take. Default 5 s.
     pub connect_timeout: Duration,
-    /// How long a whole request may take, body included. Default 15 s.
+    /// How long a whole request may take, body included. Default 15 s. A
+    /// request with a [`RequestTimeout`] of its own, such as an upload,
+    /// may take longer.
     pub timeout: Duration,
     /// How long an unused pooled connection is kept. Default 90 s.
     pub pool_idle_timeout: Duration,
     /// The largest response body accepted. Default 16 MiB.
     pub body_limit: usize,
+    /// The outbound HTTP proxy for `https://` addresses. Default: the one
+    /// of the environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`).
+    /// `http://` addresses are always reached directly, since a proxy
+    /// would read their requests. Not on `wasm32`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub network_proxy: NetworkProxy,
 }
 
 impl Default for TransportConfig {
@@ -127,12 +226,16 @@ impl Default for TransportConfig {
             timeout: Duration::from_secs(15),
             pool_idle_timeout: Duration::from_secs(90),
             body_limit: DEFAULT_BODY_LIMIT,
+            #[cfg(not(target_arch = "wasm32"))]
+            network_proxy: NetworkProxy::from_env(),
         }
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::ReqwestTransport;
+#[cfg(not(target_arch = "wasm32"))]
+pub use rda_rt::proxy::{InvalidNetworkProxy, NetworkProxy, ProxyServer};
 
 #[cfg(any(all(feature = "fetch", target_arch = "wasm32"), test))]
 mod fetch;
@@ -146,7 +249,9 @@ mod native {
     use bytes::{Bytes, BytesMut};
     use rda_base::rt::BoxFuture;
 
-    use super::{Transport, TransportConfig, TransportError, TransportErrorKind};
+    use rda_rt::proxy::NetworkProxy;
+
+    use super::{RequestTimeout, Transport, TransportConfig, TransportError, TransportErrorKind};
 
     /// The default transport: HTTP/2 over TLS (rustls with the operating
     /// system's certificate verifier and the crypto provider of the
@@ -154,10 +259,16 @@ mod native {
     ///
     /// Redirects are not followed and bodies are not decompressed.
     /// Certificate verification cannot be turned off. Needs a tokio runtime.
+    ///
+    /// Behind an outbound HTTP proxy ([`TransportConfig::network_proxy`]),
+    /// requests to `https://` addresses go through a tunnel the proxy
+    /// cannot read.
     #[derive(Clone, Debug)]
     pub struct ReqwestTransport {
         client: reqwest::Client,
         body_limit: usize,
+        timeout: Duration,
+        network_proxy: NetworkProxy,
     }
 
     impl ReqwestTransport {
@@ -208,7 +319,13 @@ mod native {
                 .map_err(|error| {
                     TransportError::new(TransportErrorKind::Other, Some(Box::new(error)))
                 })?;
-            let client = reqwest::Client::builder()
+            // reqwest's own reading of the environment would also send
+            // plain `http://` requests, token included, to a proxy.
+            let mut builder = reqwest::Client::builder().no_proxy();
+            if let Some(proxy) = tunnels(&config.network_proxy)? {
+                builder = builder.proxy(proxy);
+            }
+            let client = builder
                 .tls_backend_preconfigured(tls)
                 .connect_timeout(config.connect_timeout)
                 .timeout(config.timeout)
@@ -221,8 +338,69 @@ mod native {
             Ok(Self {
                 client,
                 body_limit: config.body_limit,
+                timeout: config.timeout,
+                network_proxy: config.network_proxy.clone(),
             })
         }
+    }
+
+    /// `proxy` for reqwest: which requests it tunnels, and how it
+    /// authenticates to the proxy.
+    fn tunnels(proxy: &NetworkProxy) -> Result<Option<reqwest::Proxy>, TransportError> {
+        let Some(server) = proxy.server() else {
+            return Ok(None);
+        };
+        let invalid = |error: Box<dyn std::error::Error + Send + Sync>| {
+            TransportError::new(TransportErrorKind::Other, Some(error))
+        };
+        let address: reqwest::Url = server
+            .to_string()
+            .parse()
+            .map_err(|_| invalid("the address of the network proxy is not a valid URL".into()))?;
+        let authorization = match server.authorization() {
+            Some(value) => {
+                let mut value =
+                    http::HeaderValue::from_str(value).map_err(|error| invalid(error.into()))?;
+                value.set_sensitive(true);
+                Some(value)
+            }
+            None => None,
+        };
+        let proxy = proxy.clone();
+        let tunnels = reqwest::Proxy::custom(move |url| {
+            let port = url.port_or_known_default()?;
+            let used = url.scheme() == "https"
+                && matches!(proxy.server_for(url.host_str()?, port), Ok(Some(_)));
+            used.then(|| address.clone())
+        });
+        Ok(Some(match authorization {
+            Some(value) => tunnels.custom_http_auth(value),
+            None => tunnels,
+        }))
+    }
+
+    /// Like [`strip`], and names the proxy when a tunnel through one could
+    /// not be made: "check the network" does not lead anyone to it.
+    fn explain(error: reqwest::Error, proxy: Option<String>) -> TransportError {
+        let (true, false, Some(proxy)) = (error.is_connect(), error.is_timeout(), proxy) else {
+            return strip(error);
+        };
+        let error = error.without_url();
+        let mut cause: &dyn std::error::Error = &error;
+        while let Some(source) = cause.source() {
+            cause = source;
+        }
+        TransportError::new(
+            TransportErrorKind::Connect,
+            Some(
+                format!(
+                    "no connection through the network proxy {proxy}: {cause}; check the \
+                     proxy's address, user name and password (HTTPS_PROXY or the \
+                     `network_proxy` setting)"
+                )
+                .into(),
+            ),
+        )
     }
 
     /// Classifies a reqwest error and drops its URL, which may hold a token.
@@ -245,9 +423,32 @@ mod native {
         ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
             let client = self.client.clone();
             let limit = self.body_limit;
+            let timeout = request
+                .extensions()
+                .get::<RequestTimeout>()
+                .map(|timeout| timeout.over(self.timeout));
+            let proxy = match request.uri() {
+                uri if uri.scheme_str() == Some("https") => self
+                    .network_proxy
+                    .server_for(
+                        uri.host().unwrap_or_default(),
+                        uri.port_u16().unwrap_or(443),
+                    )
+                    .map(|server| server.map(ToString::to_string)),
+                _ => Ok(None),
+            };
             Box::pin(async move {
-                let request = reqwest::Request::try_from(request).map_err(strip)?;
-                let mut response = client.execute(request).await.map_err(strip)?;
+                let proxy = proxy.map_err(|error| {
+                    TransportError::new(TransportErrorKind::Connect, Some(Box::new(error)))
+                })?;
+                let mut request = reqwest::Request::try_from(request).map_err(strip)?;
+                if let Some(timeout) = timeout {
+                    *request.timeout_mut() = Some(timeout);
+                }
+                let mut response = client
+                    .execute(request)
+                    .await
+                    .map_err(|error| explain(error, proxy))?;
                 let mut builder = http::Response::builder().status(response.status());
                 if let Some(headers) = builder.headers_mut() {
                     *headers = std::mem::take(response.headers_mut());
