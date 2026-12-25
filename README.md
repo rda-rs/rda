@@ -67,8 +67,8 @@ async fn main() -> Result {
 Run it with the bot token in `RDA_TOKEN` and type `/hello` in a server the
 bot is in. The doc comment becomes the command's description, commands are
 synced to Discord at startup (only changes are sent), and Ctrl-C shuts the
-bot down cleanly. [Getting started](https://rda.rs/guide/getting-started.html) walks
-through creating the application and inviting the bot; `rda new` sets up a
+bot down cleanly. [The guide](https://rda.rs/guide/create-app.html) starts
+with creating the application and inviting the bot; `rda new` sets up a
 project for you (`cargo install rda-cli`).
 
 ## What's included

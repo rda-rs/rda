@@ -1,26 +1,47 @@
 # Put it online
 
 The bot stops when you close the terminal. To keep it running, put it on a
-computer that is always on: a small Linux server is enough. A bot needs no
-domain and no open port.
+computer that is always on: a small Linux server (a "VPS" from any hosting
+company) is enough. A bot needs no domain and no open port.
 
 You need: the bot from [Buttons and forms](buttons-and-forms.md) and a
-Linux server you can log in to.
+Linux server you can log in to. The names below assume that your project is
+called `suggestion-box`.
 
-## 1. Build it for release
+## 1. Copy the bot to the server
 
-On the server (or on a computer with the same system):
+A program built on Windows or macOS does not run on Linux, so the server
+builds it. In the project folder on your computer:
 
 ```sh
+ssh you@your-server "mkdir -p suggestion-box"
+scp -r Cargo.toml Cargo.lock src you@your-server:suggestion-box/
+```
+
+Then log in with `ssh you@your-server` and install Rust and a C compiler,
+here on Debian or Ubuntu:
+
+```sh
+sudo apt install build-essential curl
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+```
+
+## 2. Build it for release
+
+On the server:
+
+```sh
+cd suggestion-box
 cargo build --release
 sudo install target/release/suggestion-box /usr/local/bin/
 ```
 
 A release build ignores `RDA_DEV_GUILD` and registers the commands for
-every server the bot is in. Your test server then shows them twice until
-you [remove the test copies](command-sync.md).
+every server the bot is in. Your test server then shows them twice. That is
+harmless, and you can [remove the test copies](command-sync.md#remove-the-copies-in-a-test-server).
 
-## 2. Store the token
+## 3. Store the token
 
 ```sh
 sudo install -d -m 700 /etc/suggestion-box
@@ -30,7 +51,7 @@ sudo nano /etc/suggestion-box/token
 
 Paste the token, save and close. Only root can read the file.
 
-## 3. Run it as a service
+## 4. Run it as a service
 
 Create `/etc/systemd/system/suggestion-box.service`:
 
@@ -69,14 +90,30 @@ means that the setup is wrong, for example a rejected token; restarting
 does not help then, so systemd leaves the bot stopped. `%d` needs systemd
 250 or newer.
 
-## 4. Read the log
+`StateDirectory` gives the bot a folder it may write to,
+`/var/lib/suggestion-box`. This bot saves nothing yet, but a bot with
+[settings](settings.md) keeps its file there.
+
+## 5. Read the log
 
 ```sh
 journalctl -u suggestion-box -f
 ```
 
 When a user reports "Something went wrong (ref `1a2b3c`)", search the log
-for that reference to find the full error.
+for that reference to find the full error. [Logs](logs.md) says how to show
+more or less.
+
+## Update it
+
+Copy `src`, `Cargo.toml` and `Cargo.lock` to the server again. Then, on the
+server, in `suggestion-box`:
+
+```sh
+cargo build --release
+sudo install target/release/suggestion-box /usr/local/bin/
+sudo systemctl restart suggestion-box
+```
 
 <details>
 <summary>With Docker instead</summary>

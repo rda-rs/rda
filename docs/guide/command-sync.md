@@ -36,14 +36,31 @@ commands. If that is more than the guard allows, the newer commands stay
 visible and answer "This isn't available right now." until the next build that
 has them, or until you remove them as above.
 
+## Remove the copies in a test server
+
 Commands synced to the test server while developing stay there. Once the
 same commands are also registered globally, that server shows both
-copies. Remove them once with `Http::clear_commands`:
+copies. They do no harm. To remove them, save this program as
+`examples/clear.rs` in your project, put in your server's ID and run
+`cargo run --example clear` once, with the bot's token set as usual:
 
 ```rust
-# let (http, application_id, test_guild): (Http, rda::model::id::ApplicationId, GuildId) = any();
-http.clear_commands(application_id, Some(test_guild)).await?;
+use rda::prelude::*;
+
+#[rda::main]
+async fn main() -> Result {
+    let http = Http::new(Token::from_env()?);
+    let app = http.api().get_my_application().await?.id;
+    let test_server = GuildId::new(123456789012345678).unwrap();
+    http.clear_commands(app, Some(test_server)).await?;
+    println!("Done.");
+    Ok(())
+}
 ```
+
+A debug build of the bot with `RDA_DEV_GUILD` adds them again.
+
+## Other things to know
 
 Commands that a server adds while the bot runs are a page of their own:
 [Commands a server makes itself](server-commands.md).

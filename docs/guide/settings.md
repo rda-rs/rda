@@ -6,34 +6,36 @@ and hands them to commands as a typed parameter.
 
 ## A store
 
-A store is where the bot keeps data that must outlive a command. Give
-the client one:
+A store is where the bot keeps data that must outlive a command.
+`Store::local` keeps it in one file. It needs a feature of `rda`:
+
+```sh
+cargo add rda --features local-store
+```
+
+Give the store to the client in `main`:
 
 ```rust
 use rda::prelude::*;
 use rda::store::Store;
 
-let client = Client::from_env()?
-    .store(Store::in_memory())
-    // ...
-    .build()?;
+Client::from_env()?
+    .store(Store::local("data/bot.redb")?)
+    // ... your commands ...
+    .run()
+    .await?;
 ```
 
-`Store::in_memory` keeps everything in memory: fine for trying things
-out, but the settings are gone when the bot restarts. For settings that
-survive a restart, use `Store::local` (feature `local-store` of `rda`),
-which keeps them in one file:
+The path starts at the folder the bot runs in; on a server, the service of
+[Put it online](put-online.md#4-run-it-as-a-service) sets it. Only one process
+can open the file at a time.
 
-```toml
-rda = { version = "0.1", features = ["local-store"] }
-```
+`Store::in_memory()` needs no feature and no file, but forgets everything
+when the bot stops. A test that runs the bot on a test clock gives the store
+that clock: `Store::memory(clock)`.
 
-```rust
-let store = Store::local("data/bot.redb")?;
-```
-
-Only one process can open the file at a time. A test that runs the bot
-on a test clock gives the store that clock: `Store::memory(clock)`.
+This store is for settings: a few values per server. Points, tickets and
+other data that grows belong in a [database](database.md).
 
 ## A settings type
 
@@ -112,11 +114,13 @@ the command answers that it only works in one.
 /// Sets the welcome message
 #[command(guild_only, default_permissions = MANAGE_GUILD)]
 async fn set_welcome(ctx: Ctx, mut welcome: GuildConfig<Welcome>, text: String) -> Result {
+    let here = ctx.channel_id();
     welcome.update(|welcome| {
         welcome.enabled = true;
         welcome.text = text.clone();
+        welcome.channel = Some(here);
     }).await?;
-    ctx.reply("Saved.").await?;
+    ctx.reply("Saved. New members are welcomed in this channel.").await?;
     Ok(())
 }
 ```
@@ -147,6 +151,9 @@ client.on(async |member: GuildMemberAdd, ctx: EventCtx| {
     Ok(())
 })
 ```
+
+A `GuildMemberAdd` handler needs the Server Members intent, which you switch
+on in the Developer Portal: see [Intents](intents.md).
 
 Without a context, `GuildConfig::<Welcome>::load(&store, guild_id)`
 reads them from a `Store` you hold, and `GuildConfig::<Welcome>::delete` removes

@@ -36,7 +36,8 @@ Pick your test server and confirm. The bot appears in the member list,
 offline for now.
 
 `permissions=3072` asks for View Channels and Send Messages, which is all
-this tutorial needs.
+this tutorial needs. You can
+[give the bot more](how-do-i.md#give-the-bot-a-permission) later.
 
 ## Privileged intents
 

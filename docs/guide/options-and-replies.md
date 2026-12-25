@@ -72,7 +72,8 @@ never ping unless you ask for it.
 
 ## When something goes wrong
 
-Return an error to stop the command. `ensure!` makes one for the user:
+Return an error to stop the command. `ensure!` makes one for the user. Put
+this line at the top of `suggest`, before `let author`:
 
 ```rust
 # let idea = String::new();

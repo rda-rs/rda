@@ -13,16 +13,29 @@ beside it as `.dockerignore`, which keeps the token in `.env` and the
 
 ```sh
 docker build --build-arg BOT=my-bot -t my-bot .
-docker run --ulimit core=0 -v /srv/secrets:/run/secrets:ro \
-  -v my-bot-data:/home/nonroot/data \
+```
+
+The bot runs as user 65532, not as root. Give it a folder for its data and a
+token file that this user can read:
+
+```sh
+sudo install -d -o 65532 -m 700 /srv/my-bot/data /srv/my-bot/secrets
+sudo install -o 65532 -m 400 /dev/null /srv/my-bot/secrets/bot-token
+sudo nano /srv/my-bot/secrets/bot-token   # paste the token
+```
+
+```sh
+docker run -d --name my-bot --restart on-failure \
+  --stop-timeout 30 --ulimit core=0 \
+  -v /srv/my-bot/data:/data \
+  -v /srv/my-bot/secrets:/run/secrets:ro \
   -e RDA_TOKEN_FILE=/run/secrets/bot-token my-bot
 ```
 
-The bot runs in `/home/nonroot`. A store on disk, such as
-`Store::local("data/bot.redb")`, is a file in the container, and **a new
-container starts without it**: settings, jobs and saved sessions are gone
-after an update. The volume `my-bot-data` keeps the `data` folder. A bot
-that has no store, or one in Redis or Postgres, does not need it.
+A container's own files are gone when you replace it, so a bot with a store
+keeps it in `/data`: `Store::local("/data/bot.redb")`. A bot without a store, or
+with one in Redis or Postgres, does not need that folder. `--stop-timeout 30`
+gives the bot time to finish its work; Docker's default is 10 seconds.
 
 Give the token as a file (`RDA_TOKEN_FILE`), not as an environment
 value, and keep core dumps off (`--ulimit core=0`) so a crash cannot

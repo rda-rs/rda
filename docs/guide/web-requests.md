@@ -36,11 +36,11 @@ async fn fact(ctx: Ctx, State(web): State<Fetcher>) -> Result {
     Ok(())
 }
 
-#[tokio::main]
+#[rda::main]
 async fn main() -> Result {
+    rda::telemetry::init()?;
     let web = Fetcher::new(FetchPolicy::hosts(["facts.example.com"]))?;
-    Client::from_env()?.state(web).commands(fact).run().await?;
-    Ok(())
+    Client::from_env()?.state(web).commands(fact).run().await
 }
 ```
 
