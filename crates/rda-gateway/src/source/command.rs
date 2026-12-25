@@ -310,6 +310,10 @@ pub fn remote_shards(
                     );
                     continue;
                 }
+                Request::CommandsLeft(reply) => {
+                    let _ = reply.send(Err(GatewayCommandError::Unsupported));
+                    continue;
+                }
             };
             let payload = match kind {
                 Queued::Presence(_, payload)

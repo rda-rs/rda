@@ -50,7 +50,7 @@ rda-rt = { workspace = true, features = ["crypto", "tls"] }
 rda-store = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["net", "sync", "macros"] }
+tokio = { workspace = true, features = ["net", "sync", "macros", "io-util"] }
 tokio-websockets = { workspace = true }
 zstd = { workspace = true, optional = true }
 

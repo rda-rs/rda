@@ -5,6 +5,7 @@ pub mod close;
 pub mod command;
 #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
 pub mod compress;
+mod connect;
 pub mod control;
 pub mod governor;
 pub mod heartbeat;

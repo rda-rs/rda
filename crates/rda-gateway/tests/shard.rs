@@ -917,3 +917,56 @@ async fn a_stored_session_marks_the_events_received_before_as_replays() {
     assert_eq!(seen[0].session(), seen[1].session());
     harness.cancel.cancel();
 }
+
+#[tokio::test]
+async fn the_shard_tells_how_many_commands_it_can_still_send() {
+    use rda_gateway::shard::control;
+    use rda_gateway::shard::outbound::GatewayCommandError;
+
+    let (handle, shard_control) = control::channel();
+    let mut harness = start_with(|options| {
+        options.control = Some(shard_control);
+        options.session.library_name = "my-library".to_owned();
+    })
+    .await;
+    let mut server = accept(&harness.listener).await;
+    assert_eq!(
+        handle.commands_left().await,
+        Err(GatewayCommandError::SessionInactive)
+    );
+    send(&mut server, Message::text(HELLO)).await;
+    let identify = receive(&mut server).await;
+    let identify: serde_json::Value = serde_json::from_str(&identify).unwrap();
+    let properties = &identify["d"]["properties"];
+    assert_eq!(
+        (&properties["browser"], &properties["device"]),
+        (&"my-library".into(), &"my-library".into())
+    );
+    let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
+    send(&mut server, Message::text(ready)).await;
+    timeout(LIMIT, harness.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let before = handle.commands_left().await.unwrap();
+    handle
+        .send_raw(31, &serde_json::json!({ "guild_ids": ["1"] }))
+        .await
+        .unwrap();
+    let sent = receive_skipping_heartbeats(&mut server).await;
+    let sent: serde_json::Value = serde_json::from_str(&sent).unwrap();
+    assert_eq!(sent["op"], 31);
+    assert_eq!(sent["d"]["guild_ids"][0], "1");
+    // A heartbeat may have gone out in between.
+    let after = handle.commands_left().await.unwrap();
+    assert!((before - 2..before).contains(&after), "{before} {after}");
+    assert!(before <= 114, "the reserve is not counted: {before}");
+
+    harness.cancel.cancel();
+    timeout(LIMIT, harness.shard).await.unwrap().unwrap();
+    assert_eq!(
+        handle.commands_left().await,
+        Err(GatewayCommandError::ShardStopped)
+    );
+}

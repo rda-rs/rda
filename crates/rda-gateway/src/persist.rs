@@ -363,16 +363,21 @@ pub(crate) fn trusted_resume_url(url: &str, gateway_url: &str) -> bool {
 
 /// The scheme, host and port of a WebSocket URL, lowercased.
 #[derive(Debug, PartialEq, Eq)]
-struct Origin {
+pub(crate) struct Origin {
     scheme: String,
-    host: String,
-    port: u16,
+    pub(crate) host: String,
+    pub(crate) port: u16,
 }
 
 impl Origin {
+    /// Whether connections to it use TLS (`wss://`).
+    pub(crate) fn is_secure(&self) -> bool {
+        self.scheme == "wss"
+    }
+
     /// `None` for anything but a `ws://` or `wss://` URL with a host, or
     /// one with user information.
-    fn parse(url: &str) -> Option<Self> {
+    pub(crate) fn parse(url: &str) -> Option<Self> {
         let (scheme, rest) = url.split_once("://")?;
         let scheme = scheme.to_ascii_lowercase();
         let default_port = match scheme.as_str() {

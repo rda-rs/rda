@@ -104,6 +104,13 @@ pub struct SessionConfig {
     /// to the running shard replaces it, so a new session keeps the
     /// latest presence.
     pub presence: Option<BotPresence>,
+    /// The library name Discord is told on IDENTIFY (the connection
+    /// properties `browser` and `device`). The default is `rda`; a library
+    /// built on this crate puts its own name here. It is not a way to look
+    /// like one of Discord's own apps, which bots must not do.
+    // discord: developers/events/gateway-events.mdx, "Identify Connection
+    // Properties": "Your library name".
+    pub library_name: String,
 }
 
 impl SessionConfig {
@@ -115,6 +122,7 @@ impl SessionConfig {
             intents,
             large_threshold: 50,
             presence: None,
+            library_name: "rda".to_owned(),
         }
     }
 }
@@ -293,6 +301,21 @@ impl Session {
         match &mut self.outbound {
             Some(outbound) if self.phase == Phase::Connected => {
                 outbound.try_acquire(Sender::User, now)
+            }
+            _ => Err(GatewayCommandError::SessionInactive),
+        }
+    }
+
+    /// How many user commands the outgoing limit lets through at `now`.
+    ///
+    /// # Errors
+    ///
+    /// [`GatewayCommandError::SessionInactive`] unless the session is
+    /// connected.
+    pub(crate) fn commands_left(&self, now: Mono) -> Result<u32, GatewayCommandError> {
+        match &self.outbound {
+            Some(outbound) if self.phase == Phase::Connected => {
+                Ok(outbound.left(Sender::User, now))
             }
             _ => Err(GatewayCommandError::SessionInactive),
         }
@@ -484,7 +507,11 @@ impl Session {
             "op": 2,
             "d": {
                 "token": self.config.token.expose_secret(),
-                "properties": { "os": std::env::consts::OS, "browser": "rda", "device": "rda" },
+                "properties": {
+                    "os": std::env::consts::OS,
+                    "browser": self.config.library_name,
+                    "device": self.config.library_name,
+                },
                 "compress": false,
                 "large_threshold": self.config.large_threshold.clamp(50, 250),
                 "shard": [number, total],

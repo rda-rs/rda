@@ -20,17 +20,16 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, ClockJumps, JumpKind, Mono};
 use rda_base::trace::TraceContext;
 use rda_model::gateway::EventKind;
+use rda_rt::proxy::NetworkProxy;
 use rda_rt::tokio::Cancellation;
 use rda_store::identify::IdentifyQueue;
-use tokio::net::TcpStream;
 use tokio::sync::mpsc;
-use tokio_websockets::{
-    ClientBuilder, CloseCode, Connector, Limits, MaybeTlsStream, Message, WebSocketStream,
-};
+use tokio_websockets::{CloseCode, Message};
 
 use super::close::{CloseAction, FatalReason};
 #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
 use super::compress::{Decompressor, Inflated, Scheme};
+use super::connect::{ConnectError, Socket, connect, proxy_of};
 use super::control::{self, CommandKind, Reconnect, Request, ShardControl};
 use super::governor::{Failure, Governor, Plan};
 use super::identify::{SessionStartGate, StartRefused, describe_wait};
@@ -57,8 +56,6 @@ const MAX_BACKPRESSURE_OFFLINE: Duration = Duration::from_secs(60);
 /// Discord's messages wait in the network buffers meanwhile. The wait is far
 /// shorter than a heartbeat interval, and heartbeats are still sent.
 const EVENT_CHANNEL_PATIENCE: Duration = Duration::from_secs(2);
-
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// How long connecting (TCP, TLS and the upgrade) may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -161,6 +158,16 @@ pub struct ShardOptions {
     /// use the reserve. Give all shards of a process the same gate.
     /// `None` (the default) counts nothing.
     pub session_starts: Option<Arc<SessionStartGate>>,
+    /// The outbound HTTP proxy the shard reaches a `wss://` gateway
+    /// through, resume URLs included. The default is the one of the
+    /// environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`). The connection
+    /// is a tunnel the proxy cannot read; a `ws://` gateway is always
+    /// reached directly. See [`rda_rt::proxy`].
+    ///
+    /// A proxy that refuses the tunnel is a failed connection like any
+    /// other: the shard keeps trying with its usual backoff, and logs once,
+    /// at `ERROR`, what the proxy said.
+    pub network_proxy: NetworkProxy,
 }
 
 /// Sees the dispatch frames of a shard, for example to record them.
@@ -216,6 +223,7 @@ impl ShardOptions {
             filter: None,
             epoch_base: 0,
             session_starts: None,
+            network_proxy: NetworkProxy::from_env(),
         }
     }
 }
@@ -392,6 +400,8 @@ pub async fn run(
         tap: options.tap,
         filter: options.filter,
         starts: options.session_starts,
+        network_proxy: options.network_proxy,
+        proxy_problem: None,
     };
     if let Some(control) = &shard.control {
         control.publish_progress(shard.watermark.progress());
@@ -638,6 +648,10 @@ struct Shard {
     tap: Option<Arc<dyn FrameTap>>,
     filter: Option<Arc<dyn FrameFilter>>,
     starts: Option<Arc<SessionStartGate>>,
+    network_proxy: NetworkProxy,
+    /// What the network proxy did last to keep the shard offline, once
+    /// logged; `None` after a connection.
+    proxy_problem: Option<String>,
     /// Fires when a handle stops the shard; kept apart from `control`,
     /// which is dropped once every handle is gone.
     stop: Option<Cancellation>,
@@ -902,6 +916,9 @@ impl Shard {
             Request::Reconnect(Reconnect::Identify) => self.session.forget(),
             Request::Reconnect(_) => {}
             Request::Command { kind, reply } => self.on_command(kind, reply, false),
+            Request::CommandsLeft(reply) => {
+                let _ = reply.send(Err(GatewayCommandError::SessionInactive));
+            }
         }
     }
 
@@ -925,6 +942,22 @@ impl Shard {
         }
     }
 
+    /// Logs why the network proxy keeps the shard offline, once per cause:
+    /// "check the network" alone does not lead anyone to it.
+    fn report_proxy(&mut self, problem: Option<String>) {
+        if let Some(problem) = problem
+            && self.proxy_problem.as_ref() != Some(&problem)
+        {
+            tracing::error!(
+                shard = self.number,
+                "the gateway cannot be reached through the network proxy {problem}. The shard \
+                 keeps trying; the proxy comes from HTTPS_PROXY or ALL_PROXY, or the \
+                 `network_proxy` setting"
+            );
+            self.proxy_problem = Some(problem);
+        }
+    }
+
     /// One connection, from connecting to its end. Returns the failure that
     /// ended it and Discord's close code, or an exit.
     async fn connection(
@@ -944,7 +977,7 @@ impl Shard {
         let connecting = timeout(
             &*self.clock,
             CONNECT_TIMEOUT,
-            connect(&url, self.max_message),
+            connect(&url, socket_limit(self.max_message), &self.network_proxy),
         );
         let connected = tokio::select! {
             biased;
@@ -953,12 +986,19 @@ impl Shard {
         };
         let mut socket = match connected {
             Some(Ok(socket)) => socket,
-            Some(Err(failure)) => return Ok((failure, None)),
+            Some(Err(ConnectError { failure, proxy })) => {
+                self.report_proxy(proxy);
+                return Ok((failure, None));
+            }
             None => {
                 tracing::debug!(shard = self.number, "connecting to the gateway timed out");
+                let proxy = proxy_of(&url, &self.network_proxy)
+                    .map(|proxy| format!("{proxy}: connecting through it timed out"));
+                self.report_proxy(proxy);
                 return Ok((Failure::Connect, None));
             }
         };
+        self.proxy_problem = None;
         self.session.on_open(self.clock.mono());
         // Jumps from before this connection (during a backoff) say nothing
         // about it.
@@ -1040,6 +1080,12 @@ impl Shard {
                         // on yet.
                         let connected = self.session.phase() == Phase::Connected;
                         self.on_command(kind, reply, connected);
+                        Step::None
+                    }
+                    Request::CommandsLeft(reply) => {
+                        let left = self.session.commands_left(self.clock.mono());
+                        let waiting = u32::try_from(self.outbox.len()).unwrap_or(u32::MAX);
+                        let _ = reply.send(left.map(|left| left.saturating_sub(waiting)));
                         Step::None
                     }
                 },
@@ -1512,48 +1558,6 @@ fn closed(code: Option<u16>) -> Step {
 /// limit costs anyway (the socket's buffer and the copy the shard keeps).
 fn socket_limit(max_message: usize) -> usize {
     max_message.saturating_mul(2)
-}
-
-/// The TLS connector for `url`: RDA's own rustls configuration
-/// (`rda_rt::tls`, never rustls's process-wide default) for `wss://`,
-/// none for `ws://`.
-fn tls_connector(url: &str) -> Result<Option<Connector>, rda_rt::tls::TlsError> {
-    let secure = url
-        .get(..6)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("wss://"));
-    if !secure {
-        return Ok(None);
-    }
-    Ok(Some(Connector::Rustls(rda_rt::tls::connector()?)))
-}
-
-/// Connects to `url`, classifying failures for the governor.
-async fn connect(url: &str, max_message: usize) -> Result<Socket, Failure> {
-    let connector = tls_connector(url).map_err(|error| {
-        tracing::warn!(%error, "cannot set up TLS for the gateway connection");
-        Failure::Tls
-    })?;
-    let mut builder = ClientBuilder::new()
-        .uri(url)
-        .map_err(|_| Failure::Connect)?
-        .limits(Limits::default().max_payload_len(Some(socket_limit(max_message))));
-    if let Some(connector) = &connector {
-        builder = builder.connector(connector);
-    }
-    match builder.connect().await {
-        Ok((socket, _response)) => Ok(socket),
-        Err(tokio_websockets::Error::Upgrade(
-            tokio_websockets::upgrade::Error::DidNotSwitchProtocols(429),
-        )) => Err(Failure::CloudflareBan),
-        Err(tokio_websockets::Error::Rustls(_)) => Err(Failure::Tls),
-        // tokio-rustls reports handshake failures as InvalidData IO errors.
-        Err(tokio_websockets::Error::Io(error))
-            if error.kind() == std::io::ErrorKind::InvalidData =>
-        {
-            Err(Failure::Tls)
-        }
-        Err(_) => Err(Failure::Connect),
-    }
 }
 
 /// Sends one message and flushes it, within the write timeout. Returns

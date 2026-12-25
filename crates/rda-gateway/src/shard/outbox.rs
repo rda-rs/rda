@@ -109,6 +109,11 @@ impl Outbox {
         }
     }
 
+    /// How many commands wait, the presence included.
+    pub(crate) fn len(&self) -> usize {
+        self.queue.len() + usize::from(self.presence.is_some())
+    }
+
     /// Puts a presence update in the slot, replacing one not yet sent.
     pub(crate) fn set_presence(&mut self, payload: Bytes) {
         self.presence = Some(payload);

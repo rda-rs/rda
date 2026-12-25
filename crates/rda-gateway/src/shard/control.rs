@@ -19,7 +19,7 @@ use crate::pipeline::watermark::Progress;
 use super::command::{
     BotPresence, ChannelInfoRequest, MemberRequest, SoundboardSoundsRequest, VoiceStateRequest,
 };
-use super::outbound::GatewayCommandError;
+use super::outbound::{GatewayCommandError, check_size};
 use super::outbox::Reply;
 
 /// How a requested reconnect continues.
@@ -59,6 +59,8 @@ pub(crate) enum Request {
     Reconnect(Reconnect),
     /// Send a command; the outcome goes to `reply`.
     Command { kind: CommandKind, reply: Reply },
+    /// Tell how many commands may be sent now.
+    CommandsLeft(oneshot::Sender<Result<u32, GatewayCommandError>>),
 }
 
 /// What a [`Request::Command`] sends.
@@ -277,6 +279,78 @@ impl ShardHandle {
         self.command(CommandKind::Send(payload)).await
     }
 
+    /// Sends any gateway command on this shard: `{"op": opcode, "d": data}`.
+    /// For a command Discord added that this version has no method for;
+    /// use the other methods for the ones it has.
+    ///
+    /// It waits for the connection's outgoing limit like every command, in
+    /// the order the commands came, and completes once it was written to
+    /// the connection. That is no answer from Discord: a command it does
+    /// not accept makes it close the connection (code 4001 or 4002), and
+    /// the shard reconnects. A presence (opcode 3) sent this way is not
+    /// paced and not kept for the next session, unlike with
+    /// [`set_presence`](Self::set_presence).
+    ///
+    /// # Errors
+    ///
+    /// [`GatewayCommandError::ReservedOpcode`] for the opcodes the shard
+    /// sends itself: 1 (heartbeat), 2 (IDENTIFY) and 6 (RESUME).
+    /// [`GatewayCommandError::NotSerializable`] when `data` cannot be
+    /// written as JSON, and [`GatewayCommandError::PayloadTooLarge`] when
+    /// the command is larger than 4096 bytes. Otherwise as
+    /// [`request_members`](Self::request_members). Events that come from a
+    /// broker have no shard here, and a raw command for one fails with
+    /// [`GatewayCommandError::Unsupported`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(shard: rda_gateway::shard::control::ShardHandle)
+    /// #     -> Result<(), rda_gateway::shard::outbound::GatewayCommandError> {
+    /// use std::collections::BTreeMap;
+    ///
+    /// // Opcode 31, "Request Soundboard Sounds".
+    /// let data = BTreeMap::from([("guild_ids", ["613425648685547541"])]);
+    /// shard.send_raw(31, &data).await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn send_raw(
+        &self,
+        opcode: u8,
+        data: &(impl serde::Serialize + ?Sized),
+    ) -> impl Future<Output = Result<(), GatewayCommandError>> + Send {
+        // Outside the future, which would need `data` to be `Sync`.
+        let payload = raw_payload(opcode, data);
+        async move { self.command(CommandKind::Send(payload?)).await }
+    }
+
+    /// How many more commands the shard could send right now without
+    /// waiting for its connection's outgoing limit.
+    ///
+    /// Discord allows 120 per connection in any 60 seconds. What the shard
+    /// keeps for its own heartbeats and RESUME is not counted, and the
+    /// commands that wait already are taken off. For spreading optional
+    /// work, such as member requests for many guilds, so that a voice join
+    /// does not have to wait behind it. The number is a snapshot: other
+    /// tasks may use the rest first.
+    ///
+    /// # Errors
+    ///
+    /// [`GatewayCommandError::SessionInactive`] while the shard is not
+    /// connected, [`GatewayCommandError::ShardStopped`] when it is not
+    /// running, and [`GatewayCommandError::Unsupported`] when the shard runs
+    /// in another process, which has the limit.
+    // discord: developers/events/gateway.mdx, "Rate Limiting".
+    pub async fn commands_left(&self) -> Result<u32, GatewayCommandError> {
+        let (reply, answer) = oneshot::channel();
+        self.sender
+            .send(Request::CommandsLeft(reply))
+            .map_err(|_| GatewayCommandError::ShardStopped)?;
+        answer
+            .await
+            .unwrap_or(Err(GatewayCommandError::ShardStopped))
+    }
+
     /// Queues the bot's voice state for a guild (opcode 4) on this shard
     /// and returns at once, without waiting for the outcome. For callers
     /// that cannot wait, such as a voice backend reacting to an event; the
@@ -377,6 +451,23 @@ pub(crate) async fn requested(control: &mut Option<ShardControl>) -> Request {
     std::future::pending().await
 }
 
+/// The payload of [`ShardHandle::send_raw`].
+fn raw_payload(
+    opcode: u8,
+    data: &(impl serde::Serialize + ?Sized),
+) -> Result<Bytes, GatewayCommandError> {
+    // discord: developers/topics/opcodes-and-status-codes.mdx, "Gateway
+    // Opcodes".
+    if matches!(opcode, 1 | 2 | 6) {
+        return Err(GatewayCommandError::ReservedOpcode { opcode });
+    }
+    let payload = serde_json::to_value(data)
+        .and_then(|data| serde_json::to_vec(&serde_json::json!({ "op": opcode, "d": data })))
+        .map_err(|_| GatewayCommandError::NotSerializable)?;
+    check_size(&payload)?;
+    Ok(Bytes::from(payload))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +498,39 @@ mod tests {
             handle.set_presence(BotPresence::online()).await,
             Err(GatewayCommandError::ShardStopped)
         );
+    }
+
+    #[tokio::test]
+    async fn raw_commands_cannot_break_the_session() {
+        let (handle, control) = channel();
+        for opcode in [1, 2, 6] {
+            assert_eq!(
+                handle.send_raw(opcode, &()).await,
+                Err(GatewayCommandError::ReservedOpcode { opcode })
+            );
+        }
+        assert!(matches!(
+            handle.send_raw(31, &"x".repeat(5000)).await,
+            Err(GatewayCommandError::PayloadTooLarge { .. })
+        ));
+        let odd = std::collections::BTreeMap::from([([1, 2], 3)]);
+        assert_eq!(
+            handle.send_raw(31, &odd).await,
+            Err(GatewayCommandError::NotSerializable)
+        );
+        let mut control = Some(control);
+        let sending = tokio::spawn(async move { handle.send_raw(31, &["7"]).await });
+        let Request::Command {
+            kind: CommandKind::Send(payload),
+            reply,
+        } = requested(&mut control).await
+        else {
+            panic!("a command was sent");
+        };
+        let sent: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(sent, serde_json::json!({ "op": 31, "d": ["7"] }));
+        reply.send(Ok(())).unwrap();
+        assert_eq!(sending.await.unwrap(), Ok(()));
     }
 
     #[tokio::test]

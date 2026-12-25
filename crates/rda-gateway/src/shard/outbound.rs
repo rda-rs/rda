@@ -77,6 +77,15 @@ pub enum GatewayCommandError {
     /// The command could not be handed to the process that runs the shard,
     /// because the broker between them cannot be reached. Try again later.
     Unavailable,
+    /// The opcode belongs to the shard itself (heartbeat, IDENTIFY,
+    /// RESUME): sending it from outside would break the session.
+    ReservedOpcode {
+        /// The refused opcode.
+        opcode: u8,
+    },
+    /// The data of a raw command cannot be written as JSON, for example a
+    /// map whose keys are not strings.
+    NotSerializable,
 }
 
 impl fmt::Display for GatewayCommandError {
@@ -103,6 +112,15 @@ impl fmt::Display for GatewayCommandError {
             Self::Unavailable => f.write_str(
                 "the broker to the gateway process cannot be reached; the command was not sent, \
                  try again later",
+            ),
+            Self::ReservedOpcode { opcode } => write!(
+                f,
+                "the shard sends opcode {opcode} itself; heartbeats, IDENTIFY and RESUME cannot \
+                 be sent as commands"
+            ),
+            Self::NotSerializable => f.write_str(
+                "the data of the gateway command cannot be written as JSON; use a struct, or a \
+                 map with string keys",
             ),
         }
     }
@@ -174,6 +192,18 @@ impl Outbound {
         Ok(())
     }
 
+    /// How many more commands `sender` may send at `now`, before
+    /// [`try_acquire`](Self::try_acquire) refuses it.
+    pub fn left(&self, sender: Sender, now: Mono) -> u32 {
+        let recent = self
+            .sent
+            .iter()
+            .filter(|sent| now.saturating_duration_since(**sent) < WINDOW)
+            .count();
+        let recent = u32::try_from(recent).unwrap_or(u32::MAX);
+        self.share(sender).saturating_sub(recent)
+    }
+
     /// Gives back the last slot taken, for a command whose write failed.
     pub fn refund(&mut self) {
         self.sent.pop_back();
@@ -232,6 +262,19 @@ mod tests {
         );
         // The first command leaves the window after 60 s.
         limiter.try_acquire(Sender::Heartbeat, at(60_000)).unwrap();
+    }
+
+    #[test]
+    fn what_is_left_leaves_out_the_reserve_and_old_commands() {
+        let mut limiter = Outbound::new(Duration::from_millis(41_250));
+        assert_eq!(limiter.left(Sender::User, at(0)), 114);
+        for i in 0..114 {
+            assert_eq!(limiter.left(Sender::User, at(i)), 114 - i as u32);
+            limiter.try_acquire(Sender::User, at(i)).unwrap();
+        }
+        assert_eq!(limiter.left(Sender::User, at(200)), 0);
+        assert_eq!(limiter.left(Sender::Session, at(200)), 3);
+        assert_eq!(limiter.left(Sender::User, at(60_004)), 5);
     }
 
     #[test]
