@@ -46,7 +46,7 @@ impl Method {
     }
 
     /// Whether repeating the request has no further effect, so it may be
-    /// retried after a network error (`GET`, `PUT`, `DELETE`).
+    /// retried after any network error (`GET`, `PUT`, `DELETE`).
     pub const fn is_idempotent(self) -> bool {
         matches!(self, Self::Get | Self::Put | Self::Delete)
     }

@@ -10,6 +10,7 @@ use rda_base::time::{Clock, Wall};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_http::route::Method;
+use rda_http::transport::TransportErrorKind;
 use rda_model::id::{ApplicationId, InteractionId, MessageId};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
@@ -246,6 +247,30 @@ async fn an_ambiguous_failure_is_not_sent_again_when_the_interaction_arrived_old
         1,
         "taken as sent"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_response_that_never_left_is_not_taken_as_sent() {
+    let refused = || MockResponse::transport_error(TransportErrorKind::Connect);
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, refused());
+    let responder = responder_for(&discord);
+    let error = responder.reply("x".into()).await.unwrap_err();
+    assert!(matches!(error, ResponseError::Http(_)), "{error}");
+    assert_eq!(
+        responder.state().await,
+        ResponseState::Pending,
+        "nothing was answered"
+    );
+
+    // The connection comes back within the three seconds.
+    let discord = MockDiscord::new();
+    discord.respond(Method::Post, CALLBACK, refused());
+    discord.respond(Method::Post, CALLBACK, refused());
+    discord.respond(Method::Post, CALLBACK, MockResponse::no_content());
+    let responder = responder_for(&discord);
+    responder.defer(false).await.unwrap();
+    assert_eq!(discord.calls_to(Method::Post, CALLBACK).len(), 3);
 }
 
 fn responder_for(discord: &MockDiscord) -> Responder {

@@ -60,8 +60,11 @@ pub fn auto_defer_after(age_at_receipt: Option<Duration>) -> Duration {
     }
 }
 
-/// How long after receipt an ambiguous initial response may be sent again.
+/// How long after receipt a failed initial response may be sent again.
 const RETRY_BUDGET: Duration = Duration::from_millis(2800);
+
+/// The wait before an initial response that never left is tried again.
+const RECONNECT_WAIT: Duration = Duration::from_millis(200);
 
 /// What the user sees when a handler fails without answering.
 const FAILURE_TEXT: &str = "Something went wrong while handling this.";
@@ -1366,9 +1369,11 @@ impl Inner {
         }
     }
 
-    /// Posts the initial response with `files`, once more if its outcome is
-    /// unknown and there is time. A retry sends the same body, since the
-    /// multipart encoding depends only on the message and the files.
+    /// Posts the initial response with `files`: once more if its outcome is
+    /// unknown and there is time, and until the time is up while no
+    /// connection can be made, since then nothing was sent. A retry sends
+    /// the same body, since the multipart encoding depends only on the
+    /// message and the files.
     async fn callback(
         &self,
         body: &InteractionResponse,
@@ -1423,7 +1428,11 @@ impl Inner {
                 Some(UNKNOWN_INTERACTION) => return Err(ResponseError::Expired),
                 _ => {}
             }
-            if !is_ambiguous(&error) {
+            let never_sent = matches!(
+                &error,
+                HttpError::Transport { source, .. } if !source.maybe_applied()
+            );
+            if !never_sent && !is_ambiguous(&error) {
                 return Err(ResponseError::Http(error));
             }
             // Discord's deadline counts from when it created the
@@ -1433,9 +1442,22 @@ impl Inner {
                 .mono()
                 .saturating_duration_since(self.target.received_at)
                 .saturating_add(self.target.age_at_receipt.unwrap_or_default());
+            if never_sent {
+                if age.saturating_add(RECONNECT_WAIT) > RETRY_BUDGET {
+                    return Err(ResponseError::Http(error));
+                }
+                self.clock.sleep(RECONNECT_WAIT).await;
+                continue;
+            }
             if retried || age > RETRY_BUDGET {
                 // Too late to know: assume it arrived, so later answers go
                 // the follow-up way.
+                tracing::warn!(
+                    interaction = id.get(),
+                    %error,
+                    "whether Discord got the response to an interaction is unknown; going on as \
+                     if it did (if not, the user sees that the application did not respond)"
+                );
                 return Ok(None);
             }
             retried = true;
@@ -1492,7 +1514,8 @@ impl Inner {
     }
 }
 
-/// Whether the request may have reached Discord although it failed.
+/// Whether the request may have reached Discord although it failed. A
+/// connection that could not be made is told apart before.
 fn is_ambiguous(error: &HttpError) -> bool {
     match error {
         HttpError::Transport { .. } => true,

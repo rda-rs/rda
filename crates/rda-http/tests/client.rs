@@ -276,6 +276,21 @@ async fn connection_errors_are_retried_for_idempotent_methods() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_post_that_never_left_is_retried_and_one_that_may_have_is_not() {
+    let failed = |kind| Err(TransportError::new(kind, None));
+    let script = Script::new([
+        failed(TransportErrorKind::Connect),
+        response(200, &[], "{}"),
+        failed(TransportErrorKind::Timeout),
+    ]);
+    let (http, _clock) = client(&script);
+    let post = route(Method::Post, RouteKind::Standard);
+    http.request(&post, None, secs(1)).await.unwrap();
+    http.request(&post, None, secs(1)).await.unwrap_err();
+    assert_eq!(script.seen.lock().unwrap().len(), 3, "no fourth request");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_ban_also_stops_a_request_that_waits_for_its_bucket() {
     let used_up = [
         ("x-ratelimit-bucket", "abc"),

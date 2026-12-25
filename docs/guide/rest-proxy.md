@@ -94,8 +94,9 @@ an unknown route (404) or a proxy that is shutting down (503);
 `HttpError::RateLimited` when the request would have waited longer than
 the client allows, as it would without a proxy; `HttpError::InvalidRequestBrake` when the IP address
 is close to the invalid request limit. When the proxy could not reach
-Discord (502 or 504), the client retries idempotent requests as after a
-network error. The proxy never retries on its own, so retries are not
+Discord (502 or 504), the client retries as after a network error of its
+own: idempotent requests, and after a 502 (nothing was sent) all others
+too. The proxy never retries on its own, so retries are not
 multiplied.
 
 On `SIGTERM` or Ctrl-C the proxy stops taking new requests (`/readyz`

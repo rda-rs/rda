@@ -1117,7 +1117,9 @@ fn background_spacing(per_second: u32) -> Duration {
 ///   request but interaction responses fails with
 ///   [`HttpError::CloudflareBan`] without being sent.
 /// - Network errors and 5xx responses are retried only for idempotent methods
-///   (`GET`, `PUT`, `DELETE`), with jittered exponential backoff.
+///   (`GET`, `PUT`, `DELETE`), with jittered exponential backoff. When no
+///   connection could be made, the request was never sent, so every method
+///   is retried.
 /// - Retries of all requests together are capped: within ten seconds, at
 ///   most a tenth of the requests sent, and at least five per second.
 ///   Beyond that a failure is returned at once (a 429 as
@@ -1820,8 +1822,10 @@ impl Http {
                     } else {
                         ticket.settle(true);
                     }
+                    // A request that never left repeats nothing, whatever
+                    // its method.
                     if attempt < MAX_ATTEMPTS
-                        && route.method().is_idempotent()
+                        && (route.method().is_idempotent() || !source.maybe_applied())
                         && inner.may_retry(route)
                         && inner.try_retry()
                     {
