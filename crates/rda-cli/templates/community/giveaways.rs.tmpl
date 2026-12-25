@@ -6,6 +6,7 @@ use rda::config::ConfigSection;
 use rda::ext::MessageRef;
 use rda::jobs::Jobs;
 use rda::model::format::{escape_markdown, message_link};
+use rda::model::message::Nonce;
 use rda::model::utils::args::MessageLink;
 use rda::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,10 @@ struct Giveaway {
     entered: Vec<UserId>,
     /// Whether the winners were drawn.
     ended: bool,
+    /// When the bot first went on to name them, in Unix milliseconds. Saved
+    /// before the message is sent: if the bot stops in between, the next run
+    /// looks for the message instead of sending a second one.
+    naming: Option<i64>,
     /// Whether they were named.
     announced: bool,
     /// Everyone drawn so far.
@@ -102,6 +107,7 @@ async fn start(
         ends: ends.as_unix_millis(),
         entered: Vec::new(),
         ended: false,
+        naming: None,
         announced: false,
         drawn: Vec::new(),
     };
@@ -168,6 +174,7 @@ async fn end(
         giveaways,
         ctx.guild_id()?,
         giveaway.message_id(),
+        ctx.now(),
     )
     .await?;
     ctx.reply("The giveaway is over.").await?;
@@ -186,7 +193,7 @@ async fn reroll(
     let drawn = giveaways
         .update(|giveaways| {
             let giveaway = giveaways.get(message)?;
-            if !giveaway.ended {
+            if !giveaway.announced {
                 return Some((giveaway.clone(), Vec::new()));
             }
             let left = giveaway.entered.iter().copied();
@@ -198,7 +205,7 @@ async fn reroll(
         .await?;
     let (giveaway, winner) = drawn.or_user("There is no giveaway at this message.")?;
     ensure!(
-        giveaway.ended,
+        giveaway.announced,
         "This giveaway still runs; `/giveaway end` ends it."
     );
     ensure!(!winner.is_empty(), "Everyone who entered has already won.");
@@ -211,24 +218,28 @@ async fn reroll(
 #[job(name = "giveaway-end", max_attempts = 5, timeout = secs(60))]
 async fn end_later(ctx: JobCtx, Job((guild, message)): Job<(GuildId, MessageId)>) -> Result {
     let giveaways = GuildConfig::<Giveaways>::load(ctx.jobs().store(), guild).await?;
-    finish(ctx.http(), giveaways, guild, message).await
+    finish(ctx.http(), giveaways, guild, message, ctx.now()).await
 }
 
-/// Draws the winners and names them; both only once, however often it runs.
+/// Draws the winners and names them; both only once, however often it runs
+/// and wherever an earlier run was cut off.
 async fn finish(
     http: &Http,
     mut giveaways: GuildConfig<Giveaways>,
     guild: GuildId,
     message: MessageId,
+    now: Timestamp,
 ) -> Result {
-    let giveaway = giveaways
+    let (giveaway, tried) = giveaways
         .update(|giveaways| {
             let giveaway = giveaways.get(message)?;
             if !giveaway.ended {
                 giveaway.ended = true;
                 giveaway.drawn = draw(giveaway.entered.clone(), giveaway.winners);
             }
-            Some(giveaway.clone())
+            let tried = giveaway.naming;
+            giveaway.naming = tried.or(Some(now.as_unix_millis()));
+            Some((giveaway.clone(), tried))
         })
         .await?
         .or_user("There is no giveaway at this message.")?;
@@ -247,7 +258,13 @@ async fn finish(
     let _ = MessageRef::new(giveaway.channel, message)
         .edit(http, Reply::new().embed(embed).clear_components())
         .await;
-    announce(http, guild, &giveaway, &giveaway.drawn).await?;
+    let named = match tried {
+        Some(since) => was_named(http, guild, &giveaway, since).await?,
+        None => false,
+    };
+    if !named {
+        announce(http, guild, &giveaway, &giveaway.drawn).await?;
+    }
     giveaways
         .update(|giveaways| {
             if let Some(giveaway) = giveaways.get(message) {
@@ -255,6 +272,33 @@ async fn finish(
             }
         })
         .await
+}
+
+/// Whether an earlier run, at `since` or later, named the winners and was cut
+/// off before it could save that. It finds nothing where the bot lacks the Read
+/// Message History permission.
+async fn was_named(http: &Http, guild: GuildId, giveaway: &Giveaway, since: i64) -> Result<bool> {
+    let link = message_link(Some(guild), giveaway.channel, giveaway.message);
+    // A minute earlier, since the clocks here and at Discord may differ.
+    let from = Timestamp::from_unix_millis(since - 60_000)
+        .and_then(|time| MessageId::from_created_at(time.to_wall()))
+        .unwrap_or(giveaway.message);
+    let messages = giveaway.channel.messages(http).oldest_first();
+    let mut messages = messages.after(from).limit(500);
+    while let Some(message) = messages.next().await {
+        let message = message?;
+        if message.author.bot == Some(true) && message.content.contains(&link) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Marks the message that names the winners drawn last. For a few minutes
+/// Discord posts only one message with the same mark, so two runs at the same
+/// time name them once. At most 25 characters.
+fn nonce(giveaway: &Giveaway) -> Nonce {
+    Nonce::String(format!("{}-{}", giveaway.message, giveaway.drawn.len()).into())
 }
 
 /// Names `winners` in the giveaway's channel.
@@ -272,7 +316,11 @@ async fn announce(http: &Http, guild: GuildId, giveaway: &Giveaway, winners: &[U
     let reply = Reply::new()
         .content(text)
         .mentions(AllowedMentions::none().users(winners.iter().copied()));
-    giveaway.channel.send(http, reply).await?;
+    let body = reply
+        .into_message(None, false)
+        .nonce(nonce(giveaway))
+        .enforce_nonce(true);
+    http.api().create_message(giveaway.channel, body).await?;
     Ok(())
 }
 
@@ -306,5 +354,26 @@ mod tests {
         assert_eq!(drawn, users);
         assert_eq!(draw(users, 2).len(), 2);
         assert!(draw(Vec::new(), 1).is_empty());
+    }
+
+    #[test]
+    fn every_draw_has_a_nonce_of_its_own() {
+        let mut giveaway = Giveaway {
+            message: MessageId::new(u64::MAX).unwrap(),
+            channel: ChannelId::new(1).unwrap(),
+            prize: "a book".to_owned(),
+            winners: 20,
+            ends: 0,
+            entered: Vec::new(),
+            ended: true,
+            naming: None,
+            announced: false,
+            drawn: (1..=20).filter_map(UserId::new).collect(),
+        };
+        let first = nonce(&giveaway);
+        assert_eq!(first, nonce(&giveaway));
+        assert!(first.to_string().len() <= 25);
+        giveaway.drawn.push(UserId::new(21).unwrap());
+        assert_ne!(first, nonce(&giveaway));
     }
 }

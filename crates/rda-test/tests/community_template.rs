@@ -14,7 +14,7 @@ use rda::config::{ConfigSection, GuildConfig};
 use rda::store::Store;
 use rda_base::time::Clock as _;
 use rda_http::route::Method;
-use rda_model::id::{ChannelId, GuildId, RoleId};
+use rda_model::id::{ChannelId, GuildId, MessageId, RoleId};
 use rda_model::secret::Token;
 use rda_rt::tokio::RealClock;
 use rda_test::mock::{MockCall, MockDiscord, MockResponse};
@@ -539,6 +539,8 @@ async fn a_giveaway_is_started_entered_ended_and_drawn_again() {
             .unwrap()
             .starts_with("Congratulations <@7>, you won **a book**!")
     );
+    assert_eq!(winner.body["nonce"], "1400000000000000901-1");
+    assert_eq!(winner.body["enforce_nonce"], true);
     assert_eq!(winner.body["allowed_mentions"]["users"], json!(["7"]));
     let closed = calls(&discord, Method::Patch, MESSAGE, 1).await[0].message();
     assert!(closed.components.is_empty() && closed.body["components"] == json!([]));
@@ -554,7 +556,82 @@ async fn a_giveaway_is_started_entered_ended_and_drawn_again() {
     let text = answers(9).await;
     assert!(text.contains("already won"), "{text}");
     assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 2);
+    // The first run had nothing to look for.
+    assert!(discord.calls_to(Method::Get, MESSAGES).is_empty());
     running.stop_within(support::LIMIT).await;
+}
+
+/// Ends a giveaway whose bot stopped while it named the winners, with
+/// `history` as the messages since then, and gives what was sent.
+async fn end_after_a_stop(history: &Value) -> Vec<SentMessage> {
+    // What the bot had saved: the winners are drawn, not yet named.
+    let saved: giveaways::Giveaways = serde_json::from_value(json!({"list": [{
+        "message": "1400000000000000901", "channel": TEXT.to_string(), "prize": "a book",
+        "winners": 1, "ends": 1_754_000_000_000_i64, "entered": ["7", "8"], "ended": true,
+        "naming": 1_754_000_000_000_i64, "announced": false, "drawn": ["8"]}]}))
+    .unwrap();
+    let client = builder()
+        .store(store_with(saved).await)
+        .plugin_fn(giveaways::plugin)
+        .build()
+        .unwrap();
+    let mut running = support::connected(&client).await;
+    let discord = running.discord.clone();
+    accept_messages(&discord);
+    discord.respond_always(
+        Method::Get,
+        MESSAGES,
+        MockResponse::json(200, history.to_string()),
+    );
+    let followup = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+    let answer = message(902, TEXT, "", &json!({})).to_string();
+    discord.respond_always(Method::Patch, followup, MockResponse::json(200, answer));
+    let link = format!("https://discord.com/channels/{GUILD}/{TEXT}/1400000000000000901");
+    for id in 1..=2 {
+        let data = json!({"id": "11", "name": "giveaway", "type": 1, "options": [
+            {"name": "end", "type": 1, "options": [
+                {"name": "giveaway", "type": 3, "value": link}]}]});
+        running
+            .interaction(&interaction(id, 2, 32, &data, None))
+            .await;
+        let count = usize::try_from(id).unwrap();
+        let answers = calls(&discord, Method::Patch, followup, count).await;
+        let text = answers[count - 1].message().content.unwrap();
+        assert_eq!(text, "The giveaway is over.");
+    }
+    // Only the first of the two had to look, from shortly before the stop.
+    let looked = discord.calls_to(Method::Get, MESSAGES);
+    assert_eq!(looked.len(), 1);
+    let start = MessageId::from_created_at(rda_base::time::Wall::from_unix_millis(
+        1_754_000_000_000 - 60_000,
+    ))
+    .unwrap();
+    assert!(
+        looked[0].path_and_query.contains(&format!("after={start}")),
+        "{}",
+        looked[0].path_and_query
+    );
+    running.stop_within(support::LIMIT).await;
+    let sent = discord.calls_to(Method::Post, MESSAGES);
+    sent.iter().map(MockCall::message).collect()
+}
+
+#[tokio::test]
+async fn a_giveaway_names_its_winners_once_when_the_bot_stops_in_between() {
+    let link = format!("https://discord.com/channels/{GUILD}/{TEXT}/1400000000000000901");
+    let bot = json!({"author": {"id": "3", "username": "bot", "discriminator": "0", "bot": true}});
+    let text = format!("Congratulations <@8>, you won **a book**! {link}");
+
+    // It stopped after it had sent the message.
+    let named = json!([message(1_401_000_000_000_000_002, TEXT, &text, &bot)]);
+    assert!(end_after_a_stop(&named).await.is_empty());
+
+    // It stopped before that. A member who posts the link is not the bot.
+    let member = message(1_401_000_000_000_000_002, TEXT, &link, &json!({}));
+    let sent = end_after_a_stop(&json!([member])).await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].content.as_deref(), Some(text.as_str()));
+    assert_eq!(sent[0].body["nonce"], "1400000000000000901-1");
 }
 
 #[tokio::test]
