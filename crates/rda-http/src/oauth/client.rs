@@ -277,8 +277,15 @@ impl OAuth {
     /// `POST /oauth2/token` with `grant_type=client_credentials`: an access
     /// token for the application's owner (for a team application, limited
     /// to `identify` and `applications.commands.update`), without a refresh
-    /// token. Handy for scripts and tests that need a bearer token, such as
-    /// updating command permissions.
+    /// token. Handy for scripts and tests that need a bearer token.
+    ///
+    /// One use is setting who may use a command, which Discord refuses to a
+    /// bot: ask for the `applications.commands.permissions.update` scope and
+    /// call
+    /// [`set_guild_application_command_permissions`](super::OAuthHttp::set_guild_application_command_permissions).
+    /// The owner of a team application cannot get that scope this way; one
+    /// of its members authorizes the application for it instead (see
+    /// [`AuthorizationUrl`](super::AuthorizationUrl)).
     ///
     /// Awaiting it fails with [`HttpError::InvalidBody`] without sending
     /// anything when the client has no secret: this grant requires client

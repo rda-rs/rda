@@ -13,7 +13,7 @@ use rda_model::limits;
 use crate::client::{Body, Condition, ExtraHeaders, Http, Priority, RawResponse, Response};
 use crate::error::HttpError;
 use crate::ratelimit::RateLimitStats;
-use crate::route::Route;
+use crate::route::{Major, Route, RouteKind};
 
 /// A response type an endpoint can return.
 ///
@@ -298,6 +298,26 @@ impl<'a, T> Request<'a, T> {
         }
         value.set_sensitive(true);
         self.headers.other.push((name, value));
+        self
+    }
+
+    /// The same request sent through `http` with a user's OAuth2 access
+    /// token instead of the bot token; `major` is the token's major
+    /// parameter. The caller sets the token itself with
+    /// [`authorization`](Self::authorization).
+    pub(crate) fn with_bearer(mut self, http: &'a Http, major: Major) -> Self {
+        // discord: developers/resources/webhook.mdx and developers/
+        // interactions/receiving-and-responding.mdx: these routes carry
+        // their own token in the path and take no authorization.
+        if self.route.kind() != RouteKind::Standard {
+            let message = format!(
+                "`{}` is not sent with a user's access token; await the request itself instead",
+                self.route
+            );
+            return self.refuse(message);
+        }
+        self.http = http;
+        self.route = self.route.with_bearer(major);
         self
     }
 

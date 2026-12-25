@@ -7,15 +7,18 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock as _, Wall};
+use rda_http::api::ApplicationCommandPermission;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::oauth::{
     AccessToken, AuthorizationCode, ClientSecret, CodeVerifier, OAuth, OAuthHttp, RefreshToken,
     RoleConnection, RoleConnectionMetadata, ScopeSet, TokenError, TokenGrant,
 };
+use rda_http::route::Method;
 use rda_http::transport::{Transport, TransportError};
 use rda_model::application::{MetadataItemType, OAuth2Scope};
-use rda_model::id::{ApplicationId, GuildId, RoleId, SkuId};
+use rda_model::id::{ApplicationId, CommandId, GuildId, LobbyId, RoleId, SkuId, WebhookId};
+use rda_model::interaction::ApplicationCommandPermissionType;
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -463,6 +466,129 @@ async fn a_rejected_token_stops_the_client_but_not_the_bot() {
         header(&script.seen()[1], "authorization"),
         Some("Bot bot.token")
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn any_request_can_be_sent_with_the_user_token() {
+    let script = Script::new([
+        response(204, ""),
+        response(401, r#"{"message": "401: Unauthorized", "code": 0}"#),
+    ]);
+    let http = bot(&script);
+    let user = OAuthHttp::from_grant(&http, &grant("identify"));
+    let lobby = LobbyId::new(9).unwrap();
+
+    user.send(http.api().leave_lobby(lobby)).await.unwrap();
+    let seen = script.seen();
+    assert_eq!(
+        seen[0].uri(),
+        "https://discord.test/api/v10/lobbies/9/members/@me"
+    );
+    assert_eq!(
+        header(&seen[0], "authorization"),
+        Some("Bearer user-access")
+    );
+
+    // A refused user token says nothing about the bot's.
+    let raw = http
+        .raw(Method::Get, "/oauth2/userinfo")
+        .query("extra", "1");
+    let error = user.send(raw).await.unwrap_err();
+    assert!(matches!(error, HttpError::Reauthorize { .. }), "{error}");
+    assert!(user.is_rejected());
+    let seen = script.seen();
+    assert_eq!(
+        seen[1].uri(),
+        "https://discord.test/api/v10/oauth2/userinfo?extra=1"
+    );
+    assert_eq!(seen.len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_route_with_its_own_token_is_not_sent_with_the_user_token() {
+    let script = Script::new([]);
+    let http = bot(&script);
+    let user = OAuthHttp::with_http(&http, &AccessToken::new("user-access"));
+    let webhook = http
+        .api()
+        .get_webhook_by_token(WebhookId::new(5).unwrap(), "secret-token");
+    let error = user.send(webhook).await.unwrap_err();
+    assert!(matches!(error, HttpError::InvalidRequest { .. }), "{error}");
+    assert!(!error.to_string().contains("secret-token"), "{error}");
+    assert!(script.seen().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn command_permissions_are_set_with_the_user_token() {
+    const SCOPE: &str = "applications.commands.permissions.update";
+    let script = Script::new([response(
+        200,
+        r#"{"id": "7", "application_id": "157730590492196864", "guild_id": "5",
+            "permissions": [{"id": "6", "type": 1, "permission": true}]}"#,
+    )]);
+    let http = bot(&script);
+    let (guild, command) = (GuildId::new(5).unwrap(), CommandId::new(7).unwrap());
+    let rule = || {
+        ApplicationCommandPermission::new(
+            RoleId::new(6).unwrap().cast(),
+            true,
+            ApplicationCommandPermissionType::Role,
+        )
+    };
+
+    let owner = OAuthHttp::from_grant(&http, &grant(SCOPE));
+    let set = owner
+        .set_guild_application_command_permissions(app(), guild, command.cast(), [rule()])
+        .await
+        .unwrap();
+    assert_eq!(set.permissions.len(), 1);
+    let seen = script.seen();
+    assert_eq!(seen[0].method(), "PUT");
+    assert_eq!(
+        seen[0].uri().to_string(),
+        format!("https://discord.test/api/v10/applications/{APP}/guilds/5/commands/7/permissions")
+    );
+    assert_eq!(
+        header(&seen[0], "authorization"),
+        Some("Bearer user-access")
+    );
+    assert_eq!(
+        body(&seen[0]),
+        r#"{"permissions":[{"id":"6","permission":true,"type":1}]}"#
+    );
+
+    let many = std::iter::repeat_with(rule).take(101);
+    let error = owner
+        .set_guild_application_command_permissions(app(), guild, command.cast(), many)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
+    let other = OAuthHttp::from_grant(&http, &grant("identify"));
+    let error = other
+        .set_guild_application_command_permissions(app(), guild, command.cast(), [rule()])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, HttpError::MissingScope { scope, .. } if scope == SCOPE),
+        "{error}"
+    );
+    assert_eq!(script.seen().len(), 1, "neither was sent");
+}
+
+#[tokio::test(start_paused = true)]
+async fn lobby_messages_are_read_with_the_user_token() {
+    let script = Script::new([response(200, "[]")]);
+    let user = OAuthHttp::from_grant(&bot(&script), &grant("sdk.social_layer"));
+    let lobby = LobbyId::new(9).unwrap();
+    assert!(user.get_lobby_messages(lobby, 20).await.unwrap().is_empty());
+    assert_eq!(
+        script.seen()[0].uri(),
+        "https://discord.test/api/v10/lobbies/9/messages?limit=20"
+    );
+    for limit in [0, 201] {
+        let error = user.get_lobby_messages(lobby, limit).await.unwrap_err();
+        assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

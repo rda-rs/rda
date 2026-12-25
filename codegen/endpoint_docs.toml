@@ -117,7 +117,8 @@ and returns them.
 
 Discord only accepts it with the bearer token of a user who may manage the
 server and its roles, with the `applications.commands.permissions.update`
-scope: a bot token is refused."""
+scope: a bot token is refused. Use
+[`OAuthHttp::set_guild_application_command_permissions`](crate::oauth::OAuthHttp::set_guild_application_command_permissions)."""
 get_application_role_connections_metadata = """
 The conditions the application offers for linked roles."""
 get_channel = """
@@ -753,7 +754,7 @@ create_or_join_lobby = """
 Joins the lobby with this secret, or creates it, and returns it.
 
 Discord documents it for a user's bearer token with the `sdk.social_layer`
-scope."""
+scope: send it with [`OAuthHttp::send`](crate::oauth::OAuthHttp::send)."""
 create_lobby = """
 Creates a lobby, with members if you name some, and returns it.
 
@@ -773,18 +774,20 @@ Links a server channel to a lobby, or removes the link with an empty body,
 and returns the lobby.
 
 Discord documents it for the bearer token of a member with the
-`CanLinkLobby` flag."""
+`CanLinkLobby` flag: send it with
+[`OAuthHttp::send`](crate::oauth::OAuthHttp::send)."""
 leave_lobby = """
 Leaves a lobby.
 
-Discord documents it for a user's bearer token. Works for someone who is not
-in it, but not for a lobby that does not exist."""
+Discord documents it for a user's bearer token: send it with
+[`OAuthHttp::send`](crate::oauth::OAuthHttp::send). Works for someone who is
+not in it, but not for a lobby that does not exist."""
 create_linked_lobby_guild_invite_for_self = """
 Creates an invite to the channel linked to a lobby, for the calling user
 only, once and for one hour.
 
 Discord documents it for a user's bearer token with the `sdk.social_layer`
-scope."""
+scope: send it with [`OAuthHttp::send`](crate::oauth::OAuthHttp::send)."""
 bulk_update_lobby_members = """
 Adds, edits or removes up to 25 members of a lobby at once.
 
@@ -803,12 +806,14 @@ get_lobby_messages = """
 The latest messages of a lobby.
 
 Discord documents it for the bearer token of a member with the
-`sdk.social_layer` scope."""
+`sdk.social_layer` scope: use
+[`OAuthHttp::get_lobby_messages`](crate::oauth::OAuthHttp::get_lobby_messages)."""
 create_lobby_message = """
 Sends a message to a lobby, and to the channel linked to it, and returns it.
 
 Discord documents it for the bearer token of a member with the
-`sdk.social_layer` scope."""
+`sdk.social_layer` scope: send it with
+[`OAuthHttp::send`](crate::oauth::OAuthHttp::send)."""
 update_lobby_message_external_moderation_metadata = """
 Attaches what your own moderation decided to a message of a lobby.
 
@@ -826,8 +831,9 @@ Discord does not document this endpoint in its API reference."""
 get_openid_connect_userinfo = """
 The OpenID Connect profile of the user an access token belongs to.
 
-It is meant for a bearer token with the `openid` scope; Discord does not
-document this endpoint in its API reference."""
+It is meant for a bearer token with the `openid` scope: send it with
+[`OAuthHttp::send`](crate::oauth::OAuthHttp::send). Discord does not document
+this endpoint in its API reference."""
 update_user_message_external_moderation_metadata = """
 Attaches what your own moderation decided to a direct message between two
 users, for games that use the Social SDK."""

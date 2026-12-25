@@ -187,6 +187,16 @@ impl Route {
         }
     }
 
+    /// The same target, sent with a user's OAuth2 access token whose major
+    /// parameter is `major`: Discord limits each token on its own.
+    pub(crate) fn with_bearer(self, major: Major) -> Self {
+        Self {
+            key: RouteKey { major, ..self.key },
+            kind: RouteKind::OAuth,
+            path: self.path,
+        }
+    }
+
     /// Maps a raw request to the route of the Discord operation it targets,
     /// for requests that do not come from a generated method (a REST proxy, a
     /// mock server, a raw request).

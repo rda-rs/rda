@@ -11,12 +11,16 @@ use http::HeaderValue;
 use rda_base::rt::{BoxFuture, MaybeSend};
 use rda_model::application::{ApplicationUserRoleConnection, OAuth2Scope};
 use rda_model::guild::{GuildMember, MyGuild};
-use rda_model::id::{ApplicationId, GuildId, SkuId};
+use rda_model::id::marker::GenericMarker;
+use rda_model::id::{ApplicationId, GuildId, Id, LobbyId, SkuId};
+use rda_model::interaction::CommandPermissions;
+use rda_model::lobby::LobbyMessage;
 use rda_model::monetization::Entitlement;
 use rda_model::oauth::OAuth2GetAuthorization;
 use rda_model::user::{ConnectedAccount, UserPii};
 
 use super::{AccessToken, RoleConnection, ScopeSet, TokenGrant};
+use crate::api::{ApplicationCommandPermission, SetGuildApplicationCommandPermissionsRequest};
 use crate::client::RawResponse;
 use crate::client::{Http, Priority};
 use crate::error::HttpError;
@@ -27,6 +31,16 @@ use crate::route::{Major, Method, Route};
 // discord: developers/resources/user.mdx, "Get Current User Guilds"
 // (limit 1-200, default 200)
 const MY_GUILDS_LIMIT: u16 = 200;
+
+/// The most overwrites one command can have in a guild.
+// discord: developers/interactions/application-commands.mdx, "Edit
+// Application Command Permissions": "up to 100 permission overwrites"
+const COMMAND_PERMISSIONS_LIMIT: usize = 100;
+
+/// The most messages one `GET /lobbies/{lobby_id}/messages` returns.
+// discord: developers/resources/lobby.mdx, "Get Lobby Messages" (limit
+// 1-200)
+const LOBBY_MESSAGES_LIMIT: u8 = 200;
 
 // The role connection endpoints take only a bearer token, so the
 // generated bot-token endpoints do not provide this impl.
@@ -73,7 +87,9 @@ struct Bearer {
 ///   new client.
 ///
 /// The method names follow the operation names of Discord's OpenAPI
-/// description, as on [`Http`]. Cloning is cheap and shares everything.
+/// description, as on [`Http`]. For an endpoint without a method here, build
+/// the request with [`Http::api`] or [`Http::raw`] and give it to
+/// [`send`](Self::send). Cloning is cheap and shares everything.
 ///
 /// # Examples
 ///
@@ -298,6 +314,154 @@ impl OAuthHttp {
         self.role_connection(Method::Delete, application_id)
     }
 
+    /// `PUT /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions`
+    /// (`set_guild_application_command_permissions`): sets who may use the
+    /// command `command_id` in the server `guild_id`, and returns the new
+    /// rules. `permissions` replaces every rule the command has there; an
+    /// empty list removes them all. `command_id` can also be the
+    /// application's own ID, for the rules of all commands that have none of
+    /// their own.
+    ///
+    /// Discord refuses a bot token here, which is why the method is on this
+    /// client. It needs the `applications.commands.permissions.update`
+    /// scope, from a user who
+    ///
+    /// - has the Manage Server and Manage Roles permissions in the server,
+    /// - may use the command, and
+    /// - may manage the roles, members and channels the rules name.
+    ///
+    /// To read the rules a bot token is enough:
+    /// [`Api::get_guild_application_command_permissions`](crate::client::Api::get_guild_application_command_permissions).
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails with [`HttpError::InvalidBody`] without sending
+    /// anything for more than 100 rules, and with
+    /// [`HttpError::MissingScope`] when the token is known to lack the
+    /// scope.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(user: rda_http::oauth::OAuthHttp, app: rda_model::id::ApplicationId,
+    /// #     guild: rda_model::id::GuildId, command: rda_model::id::CommandId,
+    /// #     moderators: rda_model::id::RoleId) -> Result<(), rda_http::error::HttpError> {
+    /// use rda_http::api::ApplicationCommandPermission;
+    /// use rda_model::interaction::ApplicationCommandPermissionType;
+    ///
+    /// // Only moderators may use the command. The server's ID stands for
+    /// // `@everyone`.
+    /// let rules = [
+    ///     ApplicationCommandPermission::new(
+    ///         guild.cast(),
+    ///         false,
+    ///         ApplicationCommandPermissionType::Role,
+    ///     ),
+    ///     ApplicationCommandPermission::new(
+    ///         moderators.cast(),
+    ///         true,
+    ///         ApplicationCommandPermissionType::Role,
+    ///     ),
+    /// ];
+    /// user.set_guild_application_command_permissions(app, guild, command.cast(), rules)
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/interactions/application-commands.mdx,
+    // "Permissions" and "Edit Application Command Permissions"
+    pub fn set_guild_application_command_permissions(
+        &self,
+        application_id: ApplicationId,
+        guild_id: GuildId,
+        command_id: Id<GenericMarker>,
+        permissions: impl IntoIterator<Item = ApplicationCommandPermission>,
+    ) -> BearerRequest<'_, CommandPermissions> {
+        let permissions: Vec<_> = permissions.into_iter().collect();
+        let count = permissions.len();
+        let body = SetGuildApplicationCommandPermissionsRequest::new().permissions(permissions);
+        let mut request = self
+            .send(self.http.api().set_guild_application_command_permissions(
+                application_id,
+                guild_id,
+                command_id,
+                body,
+            ))
+            .needs(OAuth2Scope::ApplicationsCommandsPermissionsUpdate);
+        if count > COMMAND_PERMISSIONS_LIMIT {
+            request.request = request.request.fail(format!(
+                "a command takes at most {COMMAND_PERMISSIONS_LIMIT} permission rules in a \
+                 server, not {count}"
+            ));
+        }
+        request
+    }
+
+    /// `GET /lobbies/{lobby_id}/messages` (`get_lobby_messages`): the latest
+    /// messages of the lobby `lobby_id`, at most `limit` of them (1 to 200).
+    /// The user must be a member of the lobby. Needs the `sdk.social_layer`
+    /// scope.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails with [`HttpError::InvalidBody`] without sending
+    /// anything when `limit` is outside 1 to 200.
+    // discord: developers/resources/lobby.mdx, "Get Lobby Messages"
+    pub fn get_lobby_messages(
+        &self,
+        lobby_id: LobbyId,
+        limit: u8,
+    ) -> BearerRequest<'_, Vec<LobbyMessage>> {
+        let mut request = self
+            .request(
+                Method::Get,
+                "/lobbies/{lobby_id}/messages",
+                join(&[&"/lobbies/", &lobby_id.get(), &"/messages"]),
+            )
+            .needs(OAuth2Scope::from_value("sdk.social_layer"));
+        request.request = if (1..=LOBBY_MESSAGES_LIMIT).contains(&limit) {
+            request.request.query("limit", limit)
+        } else {
+            request.request.fail(format!(
+                "the message limit must be 1 to {LOBBY_MESSAGES_LIMIT}, not {limit}"
+            ))
+        };
+        request
+    }
+
+    /// Sends `request` with the user's access token instead of the bot
+    /// token: for the endpoints Discord offers to users that this client
+    /// has no method for, such as those of lobbies and of the Social SDK.
+    ///
+    /// Build the request on any [`Http`] client with [`Http::api`] or
+    /// [`Http::raw`], and give it here instead of awaiting it. Its body,
+    /// query, headers, priority and wait limit stay. It goes through this
+    /// client's own `Http`, counts against the user's rate limits only, and
+    /// a 401 makes this client [rejected](Self::is_rejected), as with every
+    /// other method here.
+    ///
+    /// No scope is checked before sending, since RDA does not know which
+    /// one the endpoint needs: Discord answers with a 401 or 403 when it is
+    /// missing.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails with [`HttpError::InvalidRequest`] without sending
+    /// anything for a webhook, interaction or OAuth2 token route, which
+    /// never take a user's token.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda_http::client::Http, user: rda_http::oauth::OAuthHttp,
+    /// #     lobby: rda_model::id::LobbyId) -> Result<(), rda_http::error::HttpError> {
+    /// user.send(http.api().leave_lobby(lobby)).await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn send<'a, T>(&'a self, request: Request<'a, T>) -> BearerRequest<'a, T> {
+        let request = request.with_bearer(&self.http, self.bearer.major);
+        self.signed(request)
+    }
+
     fn role_connection<T>(
         &self,
         method: Method,
@@ -330,7 +494,11 @@ impl OAuthHttp {
             crate::route::RouteKind::OAuth,
             path,
         );
-        let request = Request::new(&self.http, route);
+        self.signed(Request::new(&self.http, route))
+    }
+
+    /// `request` with the bearer token.
+    fn signed<'a, T>(&'a self, request: Request<'a, T>) -> BearerRequest<'a, T> {
         let request = match &self.bearer.authorization {
             Some(authorization) => request.authorization(authorization.clone()),
             None => request.fail(

@@ -2976,7 +2976,8 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Discord only accepts it with the bearer token of a user who may manage the
     /// server and its roles, with the `applications.commands.permissions.update`
-    /// scope: a bot token is refused.
+    /// scope: a bot token is refused. Use
+    /// [`OAuthHttp::set_guild_application_command_permissions`](crate::oauth::OAuthHttp::set_guild_application_command_permissions).
     ///
     /// `PUT /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions` (`set_guild_application_command_permissions`)
     pub fn set_guild_application_command_permissions(
@@ -6967,7 +6968,7 @@ impl<'a> crate::client::Api<'a> {
     /// Joins the lobby with this secret, or creates it, and returns it.
     ///
     /// Discord documents it for a user's bearer token with the `sdk.social_layer`
-    /// scope.
+    /// scope: send it with [`OAuthHttp::send`](crate::oauth::OAuthHttp::send).
     ///
     /// `PUT /lobbies` (`create_or_join_lobby`)
     pub fn create_or_join_lobby(
@@ -7071,7 +7072,8 @@ impl<'a> crate::client::Api<'a> {
     /// and returns the lobby.
     ///
     /// Discord documents it for the bearer token of a member with the
-    /// `CanLinkLobby` flag.
+    /// `CanLinkLobby` flag: send it with
+    /// [`OAuthHttp::send`](crate::oauth::OAuthHttp::send).
     ///
     /// `PATCH /lobbies/{lobby_id}/channel-linking` (`edit_lobby_channel_link`)
     pub fn edit_lobby_channel_link(
@@ -7095,8 +7097,9 @@ impl<'a> crate::client::Api<'a> {
     }
     /// Leaves a lobby.
     ///
-    /// Discord documents it for a user's bearer token. Works for someone who is not
-    /// in it, but not for a lobby that does not exist.
+    /// Discord documents it for a user's bearer token: send it with
+    /// [`OAuthHttp::send`](crate::oauth::OAuthHttp::send). Works for someone who is
+    /// not in it, but not for a lobby that does not exist.
     ///
     /// `DELETE /lobbies/{lobby_id}/members/@me` (`leave_lobby`)
     pub fn leave_lobby(
@@ -7118,7 +7121,7 @@ impl<'a> crate::client::Api<'a> {
     /// only, once and for one hour.
     ///
     /// Discord documents it for a user's bearer token with the `sdk.social_layer`
-    /// scope.
+    /// scope: send it with [`OAuthHttp::send`](crate::oauth::OAuthHttp::send).
     ///
     /// `POST /lobbies/{lobby_id}/members/@me/invites` (`create_linked_lobby_guild_invite_for_self`)
     pub fn create_linked_lobby_guild_invite_for_self(
@@ -7240,7 +7243,8 @@ impl<'a> crate::client::Api<'a> {
     /// The latest messages of a lobby.
     ///
     /// Discord documents it for the bearer token of a member with the
-    /// `sdk.social_layer` scope.
+    /// `sdk.social_layer` scope: use
+    /// [`OAuthHttp::get_lobby_messages`](crate::oauth::OAuthHttp::get_lobby_messages).
     ///
     /// `GET /lobbies/{lobby_id}/messages` (`get_lobby_messages`)
     pub fn get_lobby_messages(
@@ -7263,7 +7267,8 @@ impl<'a> crate::client::Api<'a> {
     /// Sends a message to a lobby, and to the channel linked to it, and returns it.
     ///
     /// Discord documents it for the bearer token of a member with the
-    /// `sdk.social_layer` scope.
+    /// `sdk.social_layer` scope: send it with
+    /// [`OAuthHttp::send`](crate::oauth::OAuthHttp::send).
     ///
     /// `POST /lobbies/{lobby_id}/messages` (`create_lobby_message`)
     pub fn create_lobby_message(
@@ -7369,8 +7374,9 @@ impl<'a> crate::client::Api<'a> {
     }
     /// The OpenID Connect profile of the user an access token belongs to.
     ///
-    /// It is meant for a bearer token with the `openid` scope; Discord does not
-    /// document this endpoint in its API reference.
+    /// It is meant for a bearer token with the `openid` scope: send it with
+    /// [`OAuthHttp::send`](crate::oauth::OAuthHttp::send). Discord does not document
+    /// this endpoint in its API reference.
     ///
     /// `GET /oauth2/userinfo` (`get_openid_connect_userinfo`)
     pub fn get_openid_connect_userinfo(
