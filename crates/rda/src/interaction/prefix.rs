@@ -99,7 +99,7 @@ pub use text::{CodeBlock, KeyValueArgs};
 mod usage;
 pub use self::usage::{PrefixArg, PrefixArgKind};
 #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
-mod edits;
+pub(crate) mod edits;
 #[cfg(feature = "cache")]
 mod object;
 #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
@@ -877,6 +877,8 @@ pub(crate) struct MessageSource {
     pub(crate) files_taken: std::sync::atomic::AtomicUsize,
     /// The remembered invocation, with edit tracking.
     pub(crate) tracked: Option<Arc<edits::Tracked>>,
+    /// Which run of the remembered invocation this is.
+    pub(crate) run: Option<edits::Run>,
     /// Whether this run posted its first message.
     pub(crate) answered: std::sync::atomic::AtomicBool,
     /// The bot's application, learned from `READY`, for persistent

@@ -84,9 +84,13 @@ async fn pages(ctx: Ctx) -> Result {
 }
 
 async fn start() -> Running {
+    start_with(PrefixConfig::new().prefix("!")).await
+}
+
+async fn start_with(prefix: PrefixConfig) -> Running {
     let client = Client::builder(Token::new("test.token").unwrap())
         .commands((pick, counter, wipe, pages))
-        .prefix(PrefixConfig::new().prefix("!"))
+        .prefix(prefix)
         .intents(Intents::GUILDS)
         .dev_guild(GuildId::new(5).unwrap())
         .build()
@@ -216,4 +220,73 @@ async fn confirm_and_paginate_answer_the_clicks_on_a_prefix_answer() {
     let turned = running.callbacks(3).await;
     assert!(turned[2].contains("page two"), "{}", turned[2]);
     running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn an_edited_command_leaves_the_run_before_behind() {
+    use rda::interaction::prefix::EditTracking;
+
+    let tracking = EditTracking::new(secs(60));
+    let mut running = start_with(PrefixConfig::new().prefix("!").edit_tracking(tracking)).await;
+    let edit = |id: u64, content: &str| message(id, 40, content);
+    let answer = |body: &[u8]| serde_json::from_slice::<serde_json::Value>(body).unwrap();
+
+    // The second run asks again on the same message; its click is its own.
+    send(&mut running, 100, 40, "!wipe").await;
+    let first = custom_id(&posted(&running, 1).await[0], 0);
+    let body = edit(100, "!wipe now");
+    running
+        .connection
+        .dispatch("MESSAGE_UPDATE", &body)
+        .await
+        .unwrap();
+    let patches = patched(&running, 1).await;
+    let second = custom_id(&answer(&patches[0].body), 0);
+    assert_ne!(first, second, "the runs' buttons differ");
+    running.interaction(&click(52, 40, 900, &second)).await;
+    let answers = posted(&running, 3).await;
+    let mut texts: Vec<_> = answers[1..]
+        .iter()
+        .map(|body| body["content"].as_str().unwrap().to_owned())
+        .collect();
+    texts.sort();
+    assert_eq!(texts, ["answer: TimedOut", "answer: Yes"]);
+
+    // A View of the run before is closed.
+    send(&mut running, 101, 40, "!counter").await;
+    let view = custom_id(&posted(&running, 4).await[3], 0);
+    let before = running.discord.calls_to(Method::Patch, MESSAGE).len();
+    let body = edit(101, "!pages");
+    running
+        .connection
+        .dispatch("MESSAGE_UPDATE", &body)
+        .await
+        .unwrap();
+    let patches = patched(&running, before + 1).await;
+    assert_eq!(answer(&patches[before].body)["content"], "page one");
+    let callbacks = running.callbacks(1).await.len();
+    running.interaction(&click(53, 40, 900, &view)).await;
+    let expired = running.callbacks(callbacks + 1).await;
+    assert!(
+        expired[callbacks].contains("This menu expired."),
+        "{}",
+        expired[callbacks]
+    );
+    running.stop_within(LIMIT).await;
+}
+
+/// The edits of channel messages, waiting until there are `count`.
+async fn patched(running: &Running, count: usize) -> Vec<rda_test::mock::MockCall> {
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        loop {
+            let calls = running.discord.calls_to(Method::Patch, MESSAGE);
+            if calls.len() >= count {
+                return calls;
+            }
+            clock.sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the message is edited")
 }

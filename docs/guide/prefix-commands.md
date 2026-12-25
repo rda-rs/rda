@@ -127,6 +127,8 @@ let config = PrefixConfig::new()
   (text, embeds, components, files). A poll cannot be added by an edit,
   so such an answer is posted new, as is one whose predecessor was
   deleted.
+- The waits, prompts and Views of the run before end: only a click on the new
+  answer counts.
 - `track_deletion` deletes the answer when the invocation is deleted
   within the window.
 - The re-run passes the same checks, cooldowns and middleware as any

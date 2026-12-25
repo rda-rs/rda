@@ -137,6 +137,28 @@ All crates in the workspace share one version and one changelog.
 - `WebRequest::is_for(link)` tells whether a request is for a link, however
   the link is written: `https://example.com` and `https://EXAMPLE.com:443/`
   are the same.
+- `ComponentCtx::close_view` closes the View whose action runs: its buttons
+  are grayed out and its timeout does not run.
+- `ComponentCtx::message` and `ModalCtx::message` give the message that was
+  clicked. In a test, `Invocation::message_fields` says what is in it.
+- `Ui::embed`, `embeds` and `ephemeral` for the message of a View.
+- `ClientBuilder::unknown_autocomplete` (also on `HttpBotBuilder` and
+  `Router`) suggests values for commands without a handler of their own, and
+  `AutocompleteCtx::command_name` says which command it is.
+- `BuiltComponent` has the limits of `#[component]`: `defer`,
+  `user_permissions`, `bot_permissions`, `owners_only`, `check`,
+  `requires_role`, `any_role`, `cooldown` and `concurrency`.
+- `CommandInfo::contexts` says where a command can be used, and
+  `localized_name` what the user's client calls it.
+- `GuildCommands::refusing` refuses the names of the bot's own commands
+  (`SyncError::Reserved`); `ctx.guild_commands()` does so by itself.
+- `LocalUser::display_name`, `nick` and `avatar`.
+- `Reply::sets_components` tells whether a reply sets or removes the
+  components.
+- `#[choice(integer)]` takes negative values: `Down = -1`.
+- The errors about channel, message and file arguments, the texts of
+  `Flow::confirm`, and a few more can be translated; German is built in. The
+  new keys are in the table of `rda::texts`.
 
 ### Changed
 
@@ -206,6 +228,23 @@ All crates in the workspace share one version and one changelog.
 - `Client::set_presence` no longer fails because one of several shards does
   not run at the moment; that shard identifies with the new presence when it
   starts again. It still fails when none runs.
+- **A key given twice in `#[group]`, `#[view]` or `#[flow]` is a compile
+  error**, as in `#[command]`. The last one won silently, so a permission
+  could be lost.
+- A use costs its cooldown only when it runs: the concurrency limit and the
+  arguments come first now. A use with a typo in its arguments, or one refused
+  because another is running, costs nothing.
+- `/register guild` and `/register clear-guild` ask first when the server has
+  commands the bot does not know, and go on with `confirm`.
+- `Http::clear_commands` keeps the entry point command of an app with an
+  Activity when it clears the global commands, as a sync does.
+- `/help` and `ctx.available_commands()` leave out commands that cannot be
+  used where the user is, such as `guild_only` ones in a DM. `/help` shows and
+  finds commands by the name in the user's language as well.
+- A component or modal prefix that starts with `rda:` logs a warning, because
+  RDA uses it for its own buttons.
+- An error in `#[command]`, `#[group]`, `#[component]`, `#[modal]` or
+  `#[flow]` no longer brings a second one where the item is used.
 
 ### Fixed
 
@@ -335,6 +374,29 @@ All crates in the workspace share one version and one changelog.
   `Paginator::timeout`, the menu of `/help`, `GuildCommands::list`,
   `Cache::message`, `TaskControl::runs` and `is_running`, `count` and
   `channel_id` of audit log entries, and `RequiredPermissions::check`.
+- A user who closed a form that a View's action opened blocked the whole View
+  until the form's time was over. Now the same user can click again, and
+  others are told that someone is filling in a form.
+- A flow went on waiting for a modal that the user had closed. The button
+  opens it again now.
+- A wrong value in a flow's modal ended the flow. The user is told what is
+  wrong and can send the form again.
+- After an edited prefix command ran again, a click on the new question could
+  answer the question of the run before.
+- A flow that started with a private message went on in public after a modal.
+- `ctx.modal()` answered a wrong value with "Something went wrong" before it
+  explained it.
+- A View kept old buttons, embeds or text that its new render no longer has.
+- The end of `ctx.paginate` wrote its last page over what a handler of one of
+  the page's own buttons had written.
+- Buttons made before a custom ID template changed say that they are no longer
+  valid, instead of "Something went wrong", and cost no cooldown.
+- A job that removes the buttons of an expired persistent View tries again
+  after a server error.
+- The menu and buttons of `/help` still mean the same category after a release
+  that adds another one, and members who can use no command are told so.
+- The names that servers give their own commands no longer become metric
+  labels.
 
 ## [0.1.1] - 2026-12-23
 

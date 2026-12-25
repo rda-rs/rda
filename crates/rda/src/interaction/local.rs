@@ -53,6 +53,7 @@ use rda_http::builders::upload::Upload;
 use rda_http::local::{LocalRequest, LocalResponse};
 use rda_http::route::Method;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId, RoleId, UserId};
+use rda_model::image_hash::ImageHash;
 use rda_model::json::FromJson as _;
 use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
@@ -81,6 +82,9 @@ use crate::error::{Error, Result};
 pub struct LocalUser {
     id: UserId,
     name: String,
+    display_name: Option<String>,
+    nick: Option<String>,
+    avatar: Option<ImageHash>,
     guild: Option<(GuildId, Permissions)>,
     roles: Vec<RoleId>,
 }
@@ -91,6 +95,9 @@ impl LocalUser {
         Self {
             id,
             name: name.into(),
+            display_name: None,
+            nick: None,
+            avatar: None,
             guild: None,
             roles: Vec::new(),
         }
@@ -101,6 +108,38 @@ impl LocalUser {
     /// browser.
     pub fn in_guild(mut self, guild: GuildId, permissions: Permissions) -> Self {
         self.guild = Some((guild, permissions));
+        self
+    }
+
+    /// The name the user shows to others instead of the username, which
+    /// handlers greet them with.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::local::LocalUser;
+    /// use rda::model::id::UserId;
+    ///
+    /// let visitor = LocalUser::new(UserId::new(42).unwrap(), "mia_1998").display_name("Mia");
+    /// # let _ = visitor;
+    /// ```
+    pub fn display_name(mut self, name: impl Into<String>) -> Self {
+        self.display_name = Some(name.into());
+        self
+    }
+
+    /// The member's nickname in the server, which comes before the
+    /// [`display_name`](Self::display_name) there. It needs
+    /// [`in_guild`](Self::in_guild).
+    pub fn nick(mut self, nick: impl Into<String>) -> Self {
+        self.nick = Some(nick.into());
+        self
+    }
+
+    /// The hash of the user's avatar, for handlers that show the picture;
+    /// without it they see the default one.
+    pub fn avatar(mut self, avatar: ImageHash) -> Self {
+        self.avatar = Some(avatar);
         self
     }
 
@@ -271,7 +310,8 @@ impl LocalInteraction {
         // "Interaction Structure".
         let user = json!({
             "id": self.user.id.to_string(), "username": self.user.name, "discriminator": "0",
-            "global_name": null, "avatar": null,
+            "global_name": self.user.display_name,
+            "avatar": self.user.avatar.as_ref().map(|avatar| avatar.to_string()),
         });
         let mut payload = json!({
             "id": id.to_string(), "application_id": application.to_string(), "type": self.kind,
@@ -284,7 +324,7 @@ impl LocalInteraction {
                 payload["guild_id"] = guild.to_string().into();
                 payload["context"] = 0.into();
                 payload["member"] = json!({
-                    "user": user, "roles": roles,
+                    "user": user, "roles": roles, "nick": self.user.nick,
                     "permissions": permissions.bits().to_string(),
                     "joined_at": "2015-01-01T00:00:00Z", "deaf": false, "mute": false,
                     "flags": 0, "pending": false,
@@ -365,10 +405,16 @@ impl LocalAnswer {
     /// Whether only the user would see the message.
     #[must_use]
     pub fn is_ephemeral(&self) -> bool {
-        // discord: developers/resources/message.mdx, "Message Flags":
-        // EPHEMERAL is 1 << 6.
-        self.body["flags"].as_u64().unwrap_or(0) & (1 << 6) != 0
+        is_ephemeral(&self.body)
     }
+}
+
+// discord: developers/resources/message.mdx, "Message Flags".
+const EPHEMERAL: u64 = 1 << 6;
+
+/// Whether the message data `body` has the EPHEMERAL flag.
+fn is_ephemeral(body: &Value) -> bool {
+    body["flags"].as_u64().unwrap_or(0) & EPHEMERAL != 0
 }
 
 /// The answers to a [`LocalInteraction`], as they come.
@@ -453,8 +499,8 @@ impl Interactor {
         });
     }
 
-    /// The member `user` of the server `guild` with their name, roles and
-    /// permissions, as someone who uses the bot; `None` when they are not a
+    /// The member `user` of the server `guild` with their names, avatar, roles
+    /// and permissions, as someone who uses the bot; `None` when they are not a
     /// member. Look them up for every use: their permissions may have changed.
     ///
     /// The member comes from the client's cache when its
@@ -483,16 +529,31 @@ impl Interactor {
             return Ok(None);
         };
         let permissions = resolver.permissions(guild, &member).await?;
-        let name = match &member {
-            crate::resolve::AnyMember::Cached(member) => member.user().username.to_string(),
-            crate::resolve::AnyMember::Fetched(member) => member.user.username.to_string(),
+        let (name, display_name, avatar) = match &member {
+            crate::resolve::AnyMember::Cached(member) => {
+                let user = member.user();
+                (
+                    user.username.to_string(),
+                    user.global_name.as_ref().map(ToString::to_string),
+                    user.avatar.clone(),
+                )
+            }
+            crate::resolve::AnyMember::Fetched(member) => {
+                let user = &member.user;
+                (
+                    user.username.to_string(),
+                    user.global_name.as_ref().map(ToString::to_string),
+                    user.avatar.clone(),
+                )
+            }
         };
-        let roles = member.roles().iter().copied();
-        Ok(Some(
-            LocalUser::new(user, name)
-                .in_guild(guild, permissions)
-                .roles(roles),
-        ))
+        let mut found = LocalUser::new(user, name)
+            .in_guild(guild, permissions)
+            .roles(member.roles().iter().copied());
+        found.display_name = display_name;
+        found.nick = member.nick().map(str::to_owned);
+        found.avatar = avatar;
+        Ok(Some(found))
     }
 
     /// Runs the handler for `interaction` as if Discord had sent it, and
@@ -566,6 +627,8 @@ struct Sent {
     original: Option<MessageId>,
     /// A defer promised a message that was not sent yet.
     promised: bool,
+    /// The promised message is for the user only.
+    private: bool,
 }
 
 impl Recorder {
@@ -635,6 +698,7 @@ impl Recorder {
                 }
                 sent.original = id;
                 sent.promised = true;
+                sent.private = is_ephemeral(&data);
                 self.report(LocalAnswerKind::Defer, None, data, Vec::new());
                 None
             }
@@ -676,10 +740,16 @@ impl Recorder {
         &self,
         sent: &mut Sent,
         id: Option<MessageId>,
-        body: Value,
+        mut body: Value,
         files: Vec<Upload>,
     ) -> Value {
         sent.promised &= id.is_none();
+        if id.is_some() && sent.private {
+            // The edit that fills the placeholder does not repeat what the
+            // defer said.
+            let flags = body["flags"].as_u64().unwrap_or(0) | EPHEMERAL;
+            body["flags"] = flags.into();
+        }
         let id = id.or_else(|| MessageId::new(self.interactor.next_id(&*self.clock)));
         let Some(id) = id else {
             return Value::Null;

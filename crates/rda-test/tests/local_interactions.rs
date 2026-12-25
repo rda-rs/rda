@@ -38,6 +38,11 @@ async fn settings(ctx: ComponentCtx, part: String) -> Result {
         "page" => {
             ctx.update(Reply::new().content("The page")).await?;
         }
+        "secret" => {
+            ctx.defer_ephemeral().await?;
+            ctx.reply(format!("Only for {}", ctx.user().display_name()))
+                .await?;
+        }
         "slow" => {
             ctx.defer_update().await?;
             ctx.update(Reply::new().content("Loaded")).await?;
@@ -220,6 +225,24 @@ async fn a_command_without_a_handler_goes_to_the_one_for_unknown_commands() {
         .await;
     let callbacks = running.callbacks(1).await;
     assert!(callbacks[0].contains("rules for Ada"), "{}", callbacks[0]);
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn a_private_answer_after_a_defer_stays_private() {
+    let client = client();
+    let bot = client.interactor();
+    let running = connected(&client).await;
+    let user = staff().display_name("Mia M.");
+    let answers = all(&bot, LocalInteraction::button(user, "settings:secret")).await;
+    assert_eq!(
+        seen(&answers),
+        [
+            (LocalAnswerKind::Defer, ""),
+            (LocalAnswerKind::Message, "Only for Mia M.")
+        ]
+    );
+    assert!(answers[1].is_ephemeral(), "{:?}", answers[1].body);
     running.stop_within(LIMIT).await;
 }
 

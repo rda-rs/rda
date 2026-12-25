@@ -2,11 +2,15 @@
 //! edited, and editing the earlier answer instead of sending a new one.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rda_base::time::Mono;
 use rda_model::id::{ChannelId, MessageId};
+
+use crate::interaction::view::Views;
+use crate::sync::Event;
 
 /// How long and how many invocations edit tracking remembers; see
 /// [`PrefixConfig::edit_tracking`](super::PrefixConfig::edit_tracking).
@@ -93,12 +97,78 @@ impl EditTracking {
 pub(crate) struct Tracked {
     content: Mutex<String>,
     answer: Mutex<Option<(ChannelId, MessageId)>>,
+    /// How many runs began.
+    runs: AtomicU32,
+    /// Notified when another run begins.
+    began: Event,
+    /// The Views opened by the runs so far, whose message the next run's
+    /// answer replaces.
+    views: Mutex<Vec<(Views, u64)>>,
+}
+
+/// One run of a remembered invocation. It is over when the command runs
+/// again: what it still waits for on its answer must not take the clicks on
+/// the next run's, nor edit that answer.
+#[derive(Clone, Debug)]
+pub(crate) struct Run {
+    tracked: Arc<Tracked>,
+    number: u32,
+}
+
+impl Run {
+    /// Its number, from 0.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) fn number(&self) -> u32 {
+        self.number
+    }
+
+    /// Whether a later run began.
+    pub(crate) fn is_over(&self) -> bool {
+        self.tracked.runs.load(Ordering::Acquire) > self.number + 1
+    }
+
+    /// Completes when a later run begins.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) async fn over(&self) {
+        while !self.is_over() {
+            let began = self.tracked.began.listen();
+            if self.is_over() {
+                return;
+            }
+            began.await;
+        }
+    }
+
+    /// Closes View `id` of `views` when a later run begins.
+    pub(crate) fn owns_view(&self, views: Views, id: u64) {
+        let mut open = lock(&self.tracked.views);
+        if self.is_over() {
+            views.close(id);
+        } else {
+            open.push((views, id));
+        }
+    }
 }
 
 impl Tracked {
     /// The first message the bot sent for the invocation, if any.
     pub(crate) fn answer(&self) -> Option<(ChannelId, MessageId)> {
         *lock(&self.answer)
+    }
+
+    /// Begins a run, which ends the one before.
+    pub(crate) fn begin(self: &Arc<Self>) -> Run {
+        let mut views = lock(&self.views);
+        let number = self.runs.fetch_add(1, Ordering::AcqRel);
+        for (views, id) in views.drain(..) {
+            views.close(id);
+        }
+        drop(views);
+        self.began.notify(usize::MAX);
+        Run {
+            tracked: Arc::clone(self),
+            number,
+        }
     }
 
     /// Records `answer` as the message to edit on the next run.
@@ -159,6 +229,9 @@ impl Tracker {
         let tracked = Arc::new(Tracked {
             content: Mutex::new(content.to_owned()),
             answer: Mutex::new(None),
+            runs: AtomicU32::new(0),
+            began: Event::new(),
+            views: Mutex::default(),
         });
         state.entries.insert(message, (now, Arc::clone(&tracked)));
         state.order.push_back(message);

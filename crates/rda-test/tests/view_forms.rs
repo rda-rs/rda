@@ -331,8 +331,28 @@ async fn requests(ctx: Ctx) -> Result {
 
 #[tokio::test(start_paused = true)]
 async fn the_end_of_a_pagination_keeps_what_a_page_wrote() {
-    const ORIGINAL: &str = "/webhooks/{application_id}/{interaction_token}/messages/@original";
     let bot = TestBot::new(|router| router.register(requests).register(approve));
+    // The paginator needs the ID of its message, as Discord gives it.
+    let message = json!({
+        "id": MESSAGE.to_string(), "channel_id": "10", "content": "Request one",
+        "author": {"id": "3", "username": "bot", "discriminator": "0"},
+        "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null, "tts": false,
+        "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
+        "embeds": [], "pinned": false, "type": 0,
+    });
+    let created = json!({
+        "interaction": {
+            "id": "50", "type": 2, "activity_instance_id": null,
+            "response_message_id": MESSAGE.to_string(), "response_message_loading": false,
+            "response_message_ephemeral": false,
+        },
+        "resource": {"type": 4, "message": message},
+    });
+    bot.discord().respond(
+        Method::Post,
+        "/interactions/{interaction_id}/{interaction_token}/callback",
+        MockResponse::json(200, created.to_string()),
+    );
     let opened = bot.slash("requests").answered().await;
     let approve = button(&opened, "Approve");
     let approved = bot
@@ -349,7 +369,7 @@ async fn the_end_of_a_pagination_keeps_what_a_page_wrote() {
         .filter(|call| call.method == Method::Patch && call.path_and_query.contains("@original"))
         .map(|call| serde_json::from_slice::<serde_json::Value>(&call.body).unwrap())
         .collect();
-    assert_eq!(edits.len(), 1, "{ORIGINAL}: {edits:?}");
+    assert_eq!(edits.len(), 1, "{edits:?}");
     assert_eq!(edits[0]["components"], json!([]));
     assert!(edits[0].get("content").is_none(), "{}", edits[0]);
 }

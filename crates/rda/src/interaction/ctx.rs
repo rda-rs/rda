@@ -638,10 +638,18 @@ impl Ctx {
             .invoker
             .prompts
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        match before {
-            0 => format!("rda:{kind}:{}:", self.id()),
-            _ => format!("rda:{kind}:{}.{before}:", self.id()),
+        // A command that runs again after an edit has the same message.
+        let run = self.run().map_or(0, |run| run.number());
+        match (before, run) {
+            (0, 0) => format!("rda:{kind}:{}:", self.id()),
+            (_, 0) => format!("rda:{kind}:{}.{before}:", self.id()),
+            _ => format!("rda:{kind}:{}.{before}.{run}:", self.id()),
         }
+    }
+
+    /// Which run of a prefix command this is, with edit tracking.
+    pub(crate) fn run(&self) -> Option<&super::prefix::edits::Run> {
+        self.message_source()?.run.as_ref()
     }
 
     /// The ID of the interaction this context answers; `None` for a
@@ -1332,7 +1340,12 @@ impl Ctx {
             views.open_slot(view, Some(self.user_id()), Some(self.states().clone()))?;
         let sent = self.reply(reply).await;
         match &sent {
-            Ok(message) => views.sent(id, message),
+            Ok(message) => {
+                views.sent(id, message);
+                if let Some(run) = self.run() {
+                    run.owns_view(views, id);
+                }
+            }
             Err(_) => views.close(id),
         }
         sent

@@ -77,6 +77,7 @@ use rda_http::api::RichEmbed;
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component};
 
+use super::collect::Watch;
 use super::component::ComponentCtx;
 use super::ctx::Ctx;
 use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
@@ -106,7 +107,8 @@ pub enum Answer {
     Yes,
     /// The user clicked the no button.
     No,
-    /// Nobody answered within the timeout, or the client shut down first.
+    /// Nobody answered within the timeout, or the client shut down first,
+    /// or the prefix command that asked ran again after an edit.
     TimedOut,
 }
 
@@ -379,6 +381,9 @@ impl<'a> Confirm<'a> {
             }
             return Ok(answer);
         }
+        if clicks.is_superseded() {
+            return Ok(Answer::TimedOut);
+        }
         drop(clicks);
         finish(
             &handle,
@@ -534,7 +539,11 @@ impl Paginator {
     /// and components a page does not set are removed (see
     /// [`Reply::replace_message`]). A page may carry its own components
     /// besides the navigation row, as long as the message stays within
-    /// Discord's five rows; their clicks go to the handlers as usual. Pages
+    /// Discord's five rows; their clicks go to the handlers as usual. When
+    /// such a handler updates the message (`ctx.update(..)`) and nobody turns
+    /// the page after that, the end of the pagination keeps what it wrote: it
+    /// only removes the buttons, and not even those when the handler set
+    /// components of its own. Pages
     /// with files are not a good fit (the files are sent again with each
     /// page): show images through embeds with URLs instead.
     ///
@@ -780,6 +789,9 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
         .ephemeral_if(paginator.ephemeral)
         .await?;
     clicks.restart(limit(ctx, MAX_TIMEOUT));
+    let watch = handle
+        .message_id()
+        .and_then(|message| Watch::new(ctx, message));
     let invoker = ctx.user_id();
     let mut failure = None;
     // One click at a time: clicks that arrive meanwhile wait in the
@@ -827,6 +839,9 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
             Ok(_) => {
                 index = target;
                 page = next;
+                if let Some(watch) = &watch {
+                    watch.forget();
+                }
             }
             Err(error) => {
                 let gone = is_gone(&error);
@@ -841,8 +856,18 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
             }
         }
     }
+    if clicks.is_superseded() {
+        return Ok(());
+    }
     drop(clicks);
-    finish(&handle, page.replace_message()).await;
+    match watch.and_then(|watch| watch.updated()) {
+        None => finish(&handle, page.replace_message()).await,
+        // A handler of the page's own components wrote on the message, which
+        // now shows its result: only buttons are left to remove, unless it
+        // set its own.
+        Some(false) => finish(&handle, Reply::new().clear_components()).await,
+        Some(true) => {}
+    }
     failure.map_or(Ok(()), Err)
 }
 

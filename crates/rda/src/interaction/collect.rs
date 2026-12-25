@@ -45,6 +45,10 @@
 //! most 15 minutes), run on the client's clock, unregister when dropped and
 //! end at once when the client shuts down.
 //!
+//! A prefix command that runs again because its message was edited ends the
+//! waits of the run before, as if their time was up: that run's message now
+//! shows the new answer.
+//!
 //! A wait by custom ID (`ctx.wait_for_component("reset-confirm")`) is
 //! not tied to one message or one use of the command: when two users run
 //! the command at once, both messages carry the same custom ID and the
@@ -77,6 +81,7 @@ use rda_model::message::Message;
 
 use super::component::{ComponentCtx, ComponentId};
 use super::ctx::{Ctx, States};
+use super::prefix::edits::Run;
 use super::{IncomingInteraction, InteractionCore};
 use crate::error::{Error, Result};
 use crate::sync::SharedFn;
@@ -356,6 +361,9 @@ pub(crate) struct Pending {
     clock: Arc<dyn Clock>,
     started: Mono,
     states: States,
+    /// For a prefix command with edit tracking: the wait ends when the
+    /// command runs again.
+    run: Option<Run>,
 }
 
 /// Registers a wait for clicks on `source` that `criteria` accept,
@@ -365,6 +373,7 @@ fn subscribe(
     source: &ComponentSource,
     invoker: UserId,
     criteria: Criteria,
+    run: Option<Run>,
 ) -> Result<Subscription<IncomingInteraction>> {
     let source = source.clone();
     let wait = WaitOptions::new(Mode::Exclusive, vec![source.key()], MAX_TIMEOUT)
@@ -373,6 +382,7 @@ fn subscribe(
             let core = &interaction.core;
             core.kind == InteractionType::MessageComponent
                 && source.matches(core)
+                && run.as_ref().is_none_or(|run| !run.is_over())
                 && criteria.user.is_none_or(|user| core.user_id == Some(user))
                 && criteria
                     .filter
@@ -384,6 +394,68 @@ fn subscribe(
             "too many open menus and waits; let some finish before opening another",
         )
     })
+}
+
+/// Watches what the bot's handlers write on a message while a paginator
+/// shows its pages there: clicks on the pages' own components, and the forms
+/// they open, go to those handlers.
+#[derive(Debug)]
+pub(crate) struct Watch {
+    /// Takes nothing: its filter only looks.
+    _subscription: Subscription<IncomingInteraction>,
+    seen: Arc<std::sync::Mutex<Vec<super::Responder>>>,
+}
+
+impl Watch {
+    /// Watches the interactions from `message` that no wait takes. `None`
+    /// when there is no room for another wait.
+    pub(crate) fn new(ctx: &Ctx, message: MessageId) -> Option<Self> {
+        let pending = register(ctx, ComponentSource::Message(message)).ok()?;
+        let seen = Arc::<std::sync::Mutex<Vec<super::Responder>>>::default();
+        let watched = Arc::clone(&seen);
+        let wait = WaitOptions::new(
+            Mode::Exclusive,
+            vec![WaitKey::Message(message)],
+            MAX_TIMEOUT,
+        )
+        .filter(move |interaction: &IncomingInteraction| {
+            if interaction.core.message_id == Some(message) {
+                let mut seen = watched
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                // Only the last ones matter; old ones are done.
+                if seen.len() >= 32 {
+                    seen.remove(0);
+                }
+                seen.push(interaction.responder.clone());
+            }
+            false
+        });
+        Some(Self {
+            _subscription: pending.waiters.subscribe(wait).ok()?,
+            seen,
+        })
+    }
+
+    /// Whether a handler updated the message since the last
+    /// [`forget`](Self::forget), and if so, whether its components too.
+    pub(crate) fn updated(&self) -> Option<bool> {
+        let seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        seen.iter()
+            .filter_map(super::Responder::updated)
+            .reduce(|one, other| one || other)
+    }
+
+    /// Forgets what was written so far, since a new page replaced it.
+    pub(crate) fn forget(&self) {
+        self.seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|responder| responder.updated().is_none());
+    }
 }
 
 /// Starts a wait for clicks on `source`, counted against the invoking
@@ -412,6 +484,7 @@ pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
         started: clock.mono(),
         clock,
         states: ctx.states().clone(),
+        run: ctx.run().cloned(),
     })
 }
 
@@ -628,6 +701,7 @@ pub struct ComponentStream {
     idle: Option<Duration>,
     left: usize,
     states: States,
+    run: Option<Run>,
     end: Option<EndReason>,
 }
 
@@ -647,11 +721,18 @@ impl ComponentStream {
             clock,
             started,
             states,
+            run,
         } = pending;
         let subscription = if max == 0 {
             None
         } else {
-            Some(subscribe(&waiters, &source, invoker, criteria)?)
+            Some(subscribe(
+                &waiters,
+                &source,
+                invoker,
+                criteria,
+                run.clone(),
+            )?)
         };
         let mut stream = Self {
             subscription,
@@ -660,12 +741,19 @@ impl ComponentStream {
             idle,
             left: max,
             states,
+            run,
             end: None,
         };
         if max == 0 {
             stream.finish(EndReason::Max);
         }
         Ok(stream)
+    }
+
+    /// Whether it ended because the prefix command it belongs to ran again
+    /// after an edit, and its message now shows the new run's answer.
+    pub(crate) fn is_superseded(&self) -> bool {
+        self.run.as_ref().is_some_and(Run::is_over)
     }
 
     /// Ends `timeout` from now, however long it has been waiting.
@@ -687,6 +775,13 @@ impl ComponentStream {
                     None => std::future::pending().await,
                 }
             };
+            let run = self.run.as_ref();
+            let superseded = async {
+                match run {
+                    Some(run) => run.over().await,
+                    None => std::future::pending().await,
+                }
+            };
             let next = crate::waiting::waiting(async {
                 tokio::select! {
                     // A click already delivered wins over a timer that
@@ -696,6 +791,7 @@ impl ComponentStream {
                     item = subscription.next() => Next::Item(item),
                     () = clock.sleep_until(deadline) => Next::Ended(EndReason::Timeout),
                     () = idle => Next::Ended(EndReason::Idle),
+                    () = superseded => Next::Ended(EndReason::Timeout),
                 }
             })
             .await;
@@ -726,7 +822,8 @@ impl ComponentStream {
         }
     }
 
-    /// Why the collection ended, once it has: [`EndReason::Timeout`],
+    /// Why the collection ended, once it has: [`EndReason::Timeout`] (also
+    /// when a prefix command ran again after an edit),
     /// [`EndReason::Idle`], [`EndReason::Max`], [`EndReason::Shutdown`]
     /// when the client stopped, or [`EndReason::Overflow`] when clicks
     /// came faster than the handler took them.

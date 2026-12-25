@@ -480,6 +480,7 @@ impl PrefixDispatch {
             ephemeral: self.config.ephemeral,
             ephemeral_by_default: used.ephemeral,
             files_taken: std::sync::atomic::AtomicUsize::new(0),
+            run: tracked.as_ref().map(Tracked::begin),
             tracked,
             answered: std::sync::atomic::AtomicBool::new(false),
             application: rda_model::id::ApplicationId::new(
@@ -763,7 +764,7 @@ pub(crate) async fn present(ctx: &Ctx, error: &Error) {
     let Some(source) = ctx.message_source() else {
         return;
     };
-    if matches!(error.kind(), ErrorKind::WaitTimedOut) {
+    if error.is_shown() || matches!(error.kind(), ErrorKind::WaitTimedOut) {
         return;
     }
     let translator = Translator::without_locale(ctx.states());
