@@ -286,12 +286,12 @@ pub mod prelude {
     #[cfg(feature = "gateway")]
     pub use crate::client::{BotActivity, BotPresence, Client, ClientBuilder};
     #[cfg(feature = "gateway")]
-    pub use crate::config::GuildConfig;
-    pub use crate::context::{CanOpenModal, Context, InteractionContext};
+    pub use crate::config::{ConfigSection, GuildConfig};
+    pub use crate::context::{CanOpenModal, CanUpdate, Context, InteractionContext};
     #[cfg(feature = "gateway")]
     pub use crate::event::*;
     pub use crate::ext::{
-        AsHttp as _, AttachmentExt, ChannelIdExt, GuildIdExt, MessageExt, PermissionsExt,
+        AsHttp, AttachmentExt, ChannelIdExt, GuildIdExt, MessageExt, MessageRef, PermissionsExt,
         UserIdExt, WebhookIdExt,
     };
     #[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
@@ -308,7 +308,7 @@ pub mod prelude {
     pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
     #[cfg(feature = "gateway")]
     pub use crate::interaction::prompt::Paginator;
-    pub use crate::interaction::resolved::{Member, Mentionable, ResolvedChannel};
+    pub use crate::interaction::resolved::{Member, Mentionable, ResolvedChannel, UserOrMember};
     pub use crate::interaction::router::ErrorCtx;
     pub use crate::interaction::view::{Ui, View, ViewAction, ViewTimeout};
     // The derive; the trait of the same name comes from `interaction::view`.
@@ -335,9 +335,9 @@ pub mod prelude {
     pub use rda_macros::task;
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;
-    pub use crate::interaction::component::Selected;
+    pub use crate::interaction::component::{Selected, SelectedOne};
     #[cfg(feature = "gateway")]
-    pub use crate::plugin::{App, Plugin};
+    pub use crate::plugin::{App, Plugin, Toggle};
     pub use crate::{Args, Choice, command, component, group, modal};
     pub use crate::{Error, OrUser, Result, ResultExt, bail, ensure};
 
@@ -656,7 +656,61 @@ pub use rda_macros::command;
 /// variants (use autocomplete for more); names and values are 1-100
 /// characters and values must be unique, all checked at compile time.
 /// `Option<Unit>` makes the option optional. The derive also adds
-/// `choice_name()`, the name shown for a value.
+/// `choice_name()`, the name shown for a value, and `choice_value()`, the
+/// value itself. A string enum is read from its value with `text.parse()`
+/// ([`FromStr`](std::str::FromStr)), so `Selected<Unit>` reads a select menu
+/// whose option values are the choice values.
+///
+/// # More uses of the same enum
+///
+/// Three keys on the enum make it fit in more places. They are asked for by
+/// name because an enum may already have the same impls written by hand; from
+/// 0.2 on, every `Choice` has them.
+///
+/// - `prefix`: the enum is an option of commands with a prefix form too
+///   ([`FromArg`](crate::model::utils::args::FromArg)). Users type the value
+///   or the name of a choice, in any case; a name with spaces needs quotes.
+/// - `list`: adds `CHOICES`, a slice of all variants, and `select_options()`,
+///   the same as options of a select menu (`select_option()` for one of
+///   them).
+/// - `id`: the enum can be a placeholder of a custom ID
+///   ([`IdSegment`](crate::interaction::component::IdSegment)), written as
+///   its value. A value with a `:` in it is refused at compile time.
+///
+/// ```
+/// use rda::prelude::*;
+///
+/// #[derive(Choice, Clone, Copy, Debug, PartialEq)]
+/// #[choice(prefix, list, id)]
+/// enum Unit {
+///     Celsius,
+///     Fahrenheit,
+/// }
+///
+/// /// Shows the weather: `/weather` and `!weather fahrenheit`
+/// #[command(prefix)]
+/// async fn weather(ctx: Ctx, unit: Unit) -> Result {
+///     let units = Select::string(unit_chosen::id()).options(Unit::select_options());
+///     let refresh = Button::primary(refresh::id(unit), "Refresh");
+///     ctx.reply(Reply::new().content("12°").row(units).row(refresh)).await?;
+///     Ok(())
+/// }
+///
+/// #[component("refresh:{unit}")]
+/// async fn refresh(ctx: ComponentCtx, unit: Unit) -> Result {
+///     ctx.update(format!("12° {}", unit.choice_name())).await?;
+///     Ok(())
+/// }
+///
+/// #[component("unit")]
+/// async fn unit_chosen(ctx: ComponentCtx, Selected(units): Selected<Unit>) -> Result {
+///     Ok(())
+/// }
+/// # assert_eq!(Unit::CHOICES, [Unit::Celsius, Unit::Fahrenheit]);
+/// # let _ = weather;
+/// ```
+///
+/// # Numbers
 ///
 /// `#[choice(integer)]` or `#[choice(number)]` on the enum makes an
 /// integer or number option instead. Each variant then needs its value:
@@ -1042,9 +1096,11 @@ pub use rda_macros::group;
 ///
 /// The first parameter is the [`JobCtx`](crate::jobs::JobCtx), the second
 /// the payload as `Job(value): Job<T>` (or `payload: Job<T>`), where `T`
-/// is serde-serializable. Shared values may follow as
-/// [`State<T>`](crate::interaction::ctx::State) parameters, as in other
-/// handlers. Keys: `name = "..."` (the saved name; the
+/// is serde-serializable. Shared values may follow, as in other handlers:
+/// [`State<T>`](crate::interaction::ctx::State), `Arc<Cache>`, `Resolver`,
+/// `Http` and types of your own that implement
+/// [`FromContext`](crate::context::FromContext).
+/// Keys: `name = "..."` (the saved name; the
 /// function's name by default), `former_names = ["..."]` (the names it had
 /// before, so that jobs saved under them still run),
 /// `max_attempts`, `timeout`, `outage_limit` (how long
@@ -1093,8 +1149,9 @@ pub use rda_macros::job;
 /// ```
 ///
 /// The first parameter is the [`TaskCtx`](crate::tasks::TaskCtx); each
-/// further one is a shared value as `State(value): State<T>`, read on
-/// every run. Keys: the schedule, `every = period` (fixed rate),
+/// further one is a shared value, read on every run: `State(value):
+/// State<T>`, `Arc<Cache>`, `Resolver`, `Http` or a type of your own that
+/// implements [`FromContext`](crate::context::FromContext). Keys: the schedule, `every = period` (fixed rate),
 /// `fixed_delay = delay` or `cron = "pattern", tz = "Zone/Name"` (feature
 /// `cron`, see [`Cron`]; an invalid pattern or zone
 /// panics when the task is registered); `start_after`, `jitter`, `overlap = Skip`,
@@ -1446,17 +1503,20 @@ pub mod __private {
     #[cfg(not(target_arch = "wasm32"))]
     pub use crate::main_entry::{MainOutput, run_main, run_main_fn};
 
+    pub use crate::context::FromContext;
     pub use crate::error::bail::{UserError, UserErrorFromMessage, UserErrorFromText};
 
     pub use crate::interaction::command::{Defer, RequiredPermissions, ResponseSettings};
     pub use crate::interaction::concurrency::Concurrency;
     pub use crate::interaction::cooldown::Cooldown;
     pub use rda_base::time::{hours, mins, ms, secs};
+    pub use rda_http::builders::component::SelectOption;
     pub use rda_model::application::ApplicationIntegrationType;
     pub use rda_model::command::{ChoiceValue, CommandOption, CommandSpec, OptionKind};
     pub use rda_model::interaction::InteractionContextType;
     pub use rda_model::permissions::Permissions;
     pub use rda_model::raw::RawValue;
+    pub use rda_model::utils::args::{ArgErrorKind, FromArg};
 
     #[cfg(feature = "flows")]
     pub use crate::flow::{Flow, FlowBuilder, FlowDef, FlowExtract, IntoFlow};
@@ -1493,6 +1553,26 @@ pub mod __private {
     pub use crate::middleware::command as command_middleware;
     #[cfg(feature = "gateway")]
     pub use crate::tasks::{Overlap, TaskCtx, TaskHandler, TaskMisfire, TaskOptions, TaskScope};
+
+    /// The value of the choice that a user typed as `text`: of `choices`
+    /// (name and value), the one with this value, or else with this name,
+    /// in any case.
+    pub fn typed_choice<'a>(text: &str, choices: &[(&str, &'a str)]) -> Option<&'a str> {
+        let text = text.trim().to_lowercase();
+        let by_value = choices
+            .iter()
+            .find(|(_, value)| value.to_lowercase() == text);
+        // `2` for the number that is written `2.0`.
+        let by_number = || {
+            let typed: f64 = text.parse().ok()?;
+            choices.iter().find(|(_, value)| value.parse() == Ok(typed))
+        };
+        let by_name = || choices.iter().find(|(name, _)| name.to_lowercase() == text);
+        by_value
+            .or_else(by_number)
+            .or_else(by_name)
+            .map(|(_, value)| *value)
+    }
 
     /// The [`TypeId`](std::any::TypeId) of `value`'s type: of a method
     /// item, for the action table `#[view]` generates.

@@ -26,6 +26,12 @@ fn rules_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
 }
 ```
 
+`cache.guild_name(guild)` is a server's name,
+`guild.voice_channel_of(user)` the voice channel someone is in, and
+`guild.channel_and_parents(channel)` a channel followed by the channel and
+category it is in, for settings where a category stands for all in it. A
+helper that gets only the context asks `ctx.cache()?`.
+
 `guild.members_with_role(role)` returns the cached members who have a role,
 `guild.members_who_can_view(channel, now)` those who can see a channel,
 and `guild.members()` all of them. `structure.channels_in(Some(category))`
@@ -137,7 +143,9 @@ async fn role_name(ctx: Ctx, role: RoleId) -> Result {
 
 `guild`, `channel`, `thread`, `role`, `member`, `emoji`, `sticker` and
 `voice_state` are available; `voice_state` gives `None` for a user who
-is not in a voice channel. A guild whose
+is not in a voice channel. `find_member`, `find_channel`, `find_role` and
+`find_user` give `None` for what no longer exists, such as a member who left,
+and an error only when Discord could not answer. A guild whose
 cache is stale or being repaired is skipped and fetched instead. Values
 fetched from Discord are as fresh as the request; for a check that must
 see the newest state, fetch it with `ctx.http()` directly.

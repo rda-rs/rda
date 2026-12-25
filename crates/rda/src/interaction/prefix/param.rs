@@ -27,7 +27,8 @@ pub struct ObjectMarker;
     label = "not readable from a message",
     note = "a `prefix` command reads its options from the message text: use a type implementing \
             `FromArg` that is also a slash option (String, integers, f64, bool, UserId, \
-            ChannelId, RoleId, MessageLink) or `Option` of one; `User`, `Member`, \
+            ChannelId, RoleId, MessageLink) or `Option` of one; a `Choice` enum with \
+            `#[choice(prefix)]`; `User`, `Member`, \
             `Role`, a channel type or `Message` (with the `cache` feature) or `Option` of \
             one; `Attachment` for a file of the message; or an extractor implementing \
             `HybridExtract`; `#[derive(Args)]` groups, modals and interaction-only extractors need an \

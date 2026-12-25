@@ -18,8 +18,13 @@
 //! - [`CanOpenModal`]: the contexts whose answer may be a modal ([`Ctx`],
 //!   [`ComponentCtx`]); a modal submission cannot answer with another
 //!   modal.
+//! - [`CanUpdate`]: the contexts that can answer by changing the message
+//!   they came from ([`ComponentCtx`], [`ModalCtx`]), for a panel that
+//!   buttons and forms redraw.
 //!
-//! The traits are sealed: they are implemented by RDA's contexts only, so
+//! [`FromContext`] is what a `#[task]` or `#[job]` can take as a parameter.
+//!
+//! The context traits are sealed: they are implemented by RDA's contexts only, so
 //! methods can be added to them without breaking anyone.
 //!
 //! # Examples
@@ -93,11 +98,14 @@
 //! [`ErrorCtx`]: crate::interaction::router::ErrorCtx
 
 use std::future::Future;
+#[cfg(feature = "cache")]
+use std::sync::Arc;
 
 use rda_base::rt::{MaybeSend, MaybeSync, TaskHandle};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::permissions::Permissions;
 use rda_model::timestamp::Timestamp;
 use rda_model::user::{Locale, User};
 
@@ -241,6 +249,63 @@ pub trait Context: sealed::Sealed + AsHttp + MaybeSend + MaybeSync + 'static {
         crate::resolve::Resolver::from_context(self)
     }
 
+    /// The client's in-memory cache, the same as an `Arc<Cache>` handler
+    /// parameter. [`resolve`](Self::resolve) also finds what is not cached.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the cache was turned off, and for a bot
+    /// without a gateway connection, which has none.
+    #[cfg(feature = "cache")]
+    fn cache(&self) -> Result<Arc<rda_cache::Cache>> {
+        self.state::<Arc<rda_cache::Cache>>()
+            .map(|cache| Arc::clone(&*cache))
+            .map_err(|_| crate::interaction::ctx::cache_off())
+    }
+
+    /// Whether the plugin `P` is on in `guild`: for the events and tasks of
+    /// a [toggleable](crate::plugin::App::toggleable) plugin, which run in
+    /// every server. Its commands and components ask by themselves.
+    ///
+    /// The answer is the server's own setting
+    /// ([`PluginToggles`](crate::plugin::PluginToggles)), else the default
+    /// given to `toggleable`. A plugin added by another toggleable plugin is
+    /// off where that one is.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when `P` is not one of the bot's plugins or is not
+    /// toggleable, and when the bot has no store; the store's error when it
+    /// cannot be read.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// struct Levels;
+    ///
+    /// impl Plugin for Levels {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.toggleable(Toggle::Off).on(async |message: MessageCreate, ctx: EventCtx| {
+    ///             let Some(guild) = message.guild_id else { return Ok(()) };
+    ///             if ctx.plugin_enabled::<Levels>(guild).await? {
+    ///                 // .. count the message ..
+    ///             }
+    ///             Ok(())
+    ///         });
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    fn plugin_enabled<P: crate::plugin::Plugin>(
+        &self,
+        guild: GuildId,
+    ) -> impl Future<Output = Result<bool>> + MaybeSend + '_ {
+        crate::plugin::toggle::plugin_enabled::<P>(self, guild)
+    }
+
     /// The bot's recurring tasks, to [control](crate::tasks::TaskControl)
     /// one of them: `ctx.tasks().get("refresh")` pauses, resumes, runs or
     /// reschedules the task `refresh`. Empty when the bot has no tasks.
@@ -284,6 +349,28 @@ pub trait InteractionContext: Context {
     /// The language the user has Discord set to; `None` when Discord sent
     /// none, and for a prefix command (see [`Ctx::locale`]).
     fn locale(&self) -> Option<&Locale>;
+
+    /// The guild's preferred language, for messages the whole server sees;
+    /// see [`Ctx::guild_locale`].
+    fn guild_locale(&self) -> Option<&Locale>;
+
+    /// The permissions of the user who used it, in the channel it was used
+    /// in; `None` outside a guild and for a prefix command. See
+    /// [`Ctx::user_permissions`].
+    fn user_permissions(&self) -> Option<Permissions>;
+
+    /// The permissions the app has where it was used; `None` for a prefix
+    /// command. See [`Ctx::app_permissions`].
+    fn app_permissions(&self) -> Option<Permissions>;
+
+    /// The voice channel the user is in; see [`Ctx::voice_channel`].
+    ///
+    /// # Errors
+    ///
+    /// A user error outside a guild and for a user who is in none, so `?`
+    /// answers the user; otherwise as for [`Ctx::voice_channel`].
+    #[cfg(feature = "cache")]
+    fn voice_channel(&self) -> impl Future<Output = Result<ChannelId>> + MaybeSend + '_;
 
     /// Answers, whatever the state: the first answer, the deferred
     /// placeholder, or a followup once answered. Chain options on the
@@ -331,6 +418,131 @@ pub trait CanOpenModal: InteractionContext {
         &self,
         form: rda_http::builders::modal::Modal,
     ) -> impl Future<Output = Result> + MaybeSend + '_;
+}
+
+/// The contexts that can answer by changing the message they came from:
+/// [`ComponentCtx`] and [`ModalCtx`] (for a modal opened from a component).
+///
+/// Use it for the drawing half of a panel, which its buttons, menus and
+/// forms share:
+///
+/// ```
+/// use rda::prelude::*;
+///
+/// async fn show(ctx: &impl CanUpdate, volume: u8) -> Result {
+///     let louder = Button::primary("louder", "Louder");
+///     ctx.update(Reply::new().content(format!("Volume: {volume}")).row(louder)).await?;
+///     Ok(())
+/// }
+///
+/// #[component("louder")]
+/// async fn louder(ctx: ComponentCtx) -> Result {
+///     show(&ctx, 11).await
+/// }
+/// # let _ = louder;
+/// ```
+pub trait CanUpdate: InteractionContext {
+    /// Edits the message the component is on, as the answer; see
+    /// [`ComponentCtx::update`] and [`ModalCtx::update`].
+    ///
+    /// # Errors
+    ///
+    /// At the `.await`, as for these.
+    fn update(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_>;
+}
+
+impl CanUpdate for ComponentCtx {
+    fn update(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_> {
+        ComponentCtx::update(self, reply)
+    }
+}
+
+impl CanUpdate for ModalCtx {
+    fn update(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_> {
+        ModalCtx::update(self, reply)
+    }
+}
+
+/// What a `#[task]` can take after its context, and a `#[job]` after its
+/// payload: a value made from the context alone.
+///
+/// Implemented for [`State<T>`](State), the REST client [`Http`] and, with
+/// the `cache` feature, `Arc<Cache>` and [`Resolver`](crate::resolve::Resolver).
+/// Implement it for a type of your own to give several tasks the same few
+/// values at once. Commands have [`Extract`](crate::interaction::ctx::Extract)
+/// and events `FromEventCtx` for the same purpose; those can wait for a
+/// request, which a task does in its body.
+///
+/// # Examples
+///
+/// ```
+/// use rda::context::FromContext;
+/// use rda::prelude::*;
+///
+/// struct Db;
+///
+/// /// What most tasks here need.
+/// struct Services {
+///     db: State<Db>,
+///     http: Http,
+/// }
+///
+/// impl FromContext for Services {
+///     fn from_context(ctx: &impl Context) -> Result<Self> {
+///         Ok(Self { db: ctx.state()?, http: ctx.http().clone() })
+///     }
+/// }
+///
+/// #[task(every = hours(1))]
+/// async fn clean_up(ctx: TaskCtx, services: Services) -> Result {
+///     let _ = (&services.db, &services.http);
+///     Ok(())
+/// }
+/// # let _ = clean_up;
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't be a parameter of a task or job",
+    label = "not made from the context",
+    note = "after `ctx: TaskCtx` (or the payload of a job) come shared values: `State<T>`, \
+            `Arc<Cache>`, `Resolver`, `Http`, or a type of yours that implements `FromContext`"
+)]
+pub trait FromContext: Sized {
+    /// Builds the value for one run.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`](crate::Error); the task or job does not run then, and
+    /// the run counts as failed.
+    fn from_context(ctx: &impl Context) -> Result<Self>;
+}
+
+impl<T: MaybeSend + MaybeSync + 'static> FromContext for State<T> {
+    fn from_context(ctx: &impl Context) -> Result<Self> {
+        ctx.state()
+    }
+}
+
+/// The REST client, as from [`Context::http`].
+impl FromContext for Http {
+    fn from_context(ctx: &impl Context) -> Result<Self> {
+        Ok(ctx.http().clone())
+    }
+}
+
+/// The client's in-memory cache, as from [`Context::cache`].
+#[cfg(feature = "cache")]
+impl FromContext for Arc<rda_cache::Cache> {
+    fn from_context(ctx: &impl Context) -> Result<Self> {
+        ctx.cache()
+    }
+}
+
+/// The lookup chain, as from [`Context::resolve`].
+#[cfg(feature = "cache")]
+impl FromContext for crate::resolve::Resolver {
+    fn from_context(ctx: &impl Context) -> Result<Self> {
+        Ok(ctx.resolve())
+    }
 }
 
 /// Implements [`Context`] for a type with inherent `http` and `state`
@@ -540,8 +752,8 @@ run_tasks!(crate::tasks::TaskCtx, "task");
 ))]
 run_tasks!(crate::jobs::JobCtx, "job");
 
-/// Adds the inherent `resolve` to a context type with inherent `http`
-/// and `state` methods.
+/// Adds the inherent `resolve` and `cache` to a context type with inherent
+/// `http` and `state` methods.
 #[cfg(feature = "cache")]
 macro_rules! resolver {
     ($type:ty, $path:literal) => {
@@ -569,6 +781,20 @@ macro_rules! resolver {
             /// ```
             pub fn resolve(&self) -> crate::resolve::Resolver {
                 crate::resolve::Resolver::from_context(self)
+            }
+
+            /// The client's in-memory [`Cache`](rda_cache::Cache), the same
+            /// as an `Arc<Cache>` handler parameter, for helpers that get
+            /// only the context. It answers from memory and says nothing
+            /// about what is not cached; [`resolve`](Self::resolve) asks
+            /// Discord then.
+            ///
+            /// # Errors
+            ///
+            /// An internal error when the cache was turned off, and for a
+            /// bot without a gateway connection, which has none.
+            pub fn cache(&self) -> Result<Arc<rda_cache::Cache>> {
+                Context::cache(self)
             }
         }
     };
@@ -779,6 +1005,23 @@ macro_rules! interaction_context {
                 Ctx::locale(self)
             }
 
+            fn guild_locale(&self) -> Option<&Locale> {
+                Ctx::guild_locale(self)
+            }
+
+            fn user_permissions(&self) -> Option<Permissions> {
+                Ctx::user_permissions(self)
+            }
+
+            fn app_permissions(&self) -> Option<Permissions> {
+                Ctx::app_permissions(self)
+            }
+
+            #[cfg(feature = "cache")]
+            fn voice_channel(&self) -> impl Future<Output = Result<ChannelId>> + MaybeSend + '_ {
+                Ctx::voice_channel(self)
+            }
+
             fn reply(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_> {
                 Ctx::reply(self, reply)
             }
@@ -831,6 +1074,7 @@ mod tests {
         Ok(())
     }
     fn opens_modals<C: CanOpenModal>() {}
+    fn updates<C: CanUpdate>() {}
 
     #[test]
     fn every_context_is_one() {
@@ -841,6 +1085,8 @@ mod tests {
         is_context::<ErrorCtx>();
         opens_modals::<Ctx>();
         opens_modals::<ComponentCtx>();
+        updates::<ComponentCtx>();
+        updates::<ModalCtx>();
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
         {
             is_context::<crate::event::EventCtx>();

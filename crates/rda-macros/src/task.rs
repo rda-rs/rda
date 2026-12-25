@@ -1,10 +1,11 @@
-//! `#[task]`: an `async fn(TaskCtx, State<A>, ..) -> Result` becomes a
+//! `#[task]`: an `async fn(TaskCtx, State<A>, ..) -> Result`, whose later
+//! parameters are made from the context (`FromContext`), becomes a
 //! unit struct implementing `TaskHandler`, which `Tasks::register` takes.
 
 use proc_macro2::{Span, TokenStream};
-use quote::{format_ident, quote};
+use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{Expr, FnArg, GenericArgument, ItemFn, LitStr, Path, PathArguments, Type};
+use syn::{Expr, FnArg, ItemFn, LitStr, Path, Type};
 
 use crate::command::Errors;
 
@@ -308,7 +309,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     function.sig.ident = format_ident!("run", span = ident.span());
     function.vis = syn::parse_quote!(pub);
     let state_values = state_values(&states);
-    let state_bindings = state_bindings(&states);
+    let state_bindings = state_bindings(&states, &private);
 
     quote! {
         #(#docs)*
@@ -344,8 +345,8 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     }
 }
 
-/// The types of the shared values `inputs` takes; an error for every other
-/// parameter, which says that they come after the `first` ones.
+/// The types of the shared values `inputs` takes, which `FromContext`
+/// checks; an error for a `self`.
 pub(crate) fn states<'a>(
     inputs: impl Iterator<Item = &'a FnArg>,
     first: &str,
@@ -353,13 +354,9 @@ pub(crate) fn states<'a>(
 ) -> Vec<Type> {
     let mut states = Vec::new();
     for input in inputs {
-        let state = match input {
-            FnArg::Typed(typed) => state_type(&typed.ty),
-            FnArg::Receiver(_) => None,
-        };
-        match state {
-            Some(state) => states.push(state),
-            None => errors.at(
+        match input {
+            FnArg::Typed(typed) => states.push((*typed.ty).clone()),
+            FnArg::Receiver(_) => errors.at(
                 input.span(),
                 format!(
                     "the parameters after the {first} are shared values: `State(value): State<T>`"
@@ -378,11 +375,17 @@ pub(crate) fn state_values(states: &[Type]) -> Vec<syn::Ident> {
 }
 
 /// Reads the shared values from `ctx`.
-pub(crate) fn state_bindings(states: &[Type]) -> Vec<TokenStream> {
+pub(crate) fn state_bindings(states: &[Type], private: &TokenStream) -> Vec<TokenStream> {
     let values = state_values(states);
     let bindings = states.iter().zip(values);
     bindings
-        .map(|(ty, value)| quote!(let #value = ctx.state::<#ty>()?;))
+        .map(|(ty, value)| {
+            // Spanned, so that a type that cannot be one is marked itself.
+            let span = ty.span().resolved_at(Span::call_site());
+            quote_spanned! {span=>
+                let #value = <#ty as #private::FromContext>::from_context(&ctx)?;
+            }
+        })
         .collect()
 }
 
@@ -404,33 +407,10 @@ fn misfire(value: &Expr) -> syn::Result<TokenStream> {
     }
 }
 
-/// `T` of a `State<T>` parameter type.
-fn state_type(ty: &Type) -> Option<Type> {
-    let Type::Path(path) = ty else { return None };
-    let last = path.path.segments.last()?;
-    if last.ident != "State" {
-        return None;
-    }
-    let PathArguments::AngleBracketed(arguments) = &last.arguments else {
-        return None;
-    };
-    match arguments.args.first()? {
-        GenericArgument::Type(ty) if arguments.args.len() == 1 => Some(ty.clone()),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{expand, state_type};
+    use super::expand;
     use quote::quote;
-
-    #[test]
-    fn state_types_come_from_state_parameters() {
-        let ty = state_type(&syn::parse_quote!(rda::State<Db>)).unwrap();
-        assert_eq!(quote!(#ty).to_string(), quote!(Db).to_string());
-        assert!(state_type(&syn::parse_quote!(Db)).is_none());
-    }
 
     #[test]
     fn tasks_expand_to_handlers() {

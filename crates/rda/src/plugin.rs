@@ -101,7 +101,7 @@
 //! [`ReactionRoles`] hands out roles for reactions on messages.
 
 mod reaction_roles;
-mod toggle;
+pub(crate) mod toggle;
 
 use std::any::TypeId;
 
@@ -247,12 +247,12 @@ fn set_up(
     build: impl FnOnce(&mut App<'_>) -> Result,
 ) {
     let index = builder.plugins.len();
-    let name = record.name;
+    let (name, type_id) = (record.name, record.type_id);
     builder.plugins.push(record);
     // Everything the plugin registers belongs to its scope, inside the
     // scope of the plugin that added it, if any.
     let (outer, scope) = builder.router_mut().open_scope();
-    builder.router_mut().name_plugin(scope, name);
+    builder.router_mut().name_plugin(scope, name, type_id);
     let mut app = App {
         builder: &mut *builder,
         index,

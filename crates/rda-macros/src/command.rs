@@ -180,7 +180,7 @@ impl OptionParam {
     /// order check (`Args` structs are checked when the command is
     /// validated).
     fn is_known_option(&self) -> bool {
-        const KNOWN: [&str; 26] = [
+        const KNOWN: [&str; 27] = [
             "String",
             "i8",
             "i16",
@@ -198,6 +198,7 @@ impl OptionParam {
             "AttachmentId",
             "User",
             "Member",
+            "UserOrMember",
             "GuildRole",
             "Role",
             "Mentionable",

@@ -543,6 +543,96 @@ impl SlashOption for Member {
     }
 }
 
+/// A user named by a USER option, with their membership when they have one:
+/// for a command such as `/ban` or `/whois`, which takes people who are not
+/// in the server and wants the roles of those who are.
+///
+/// [`User`] alone does not say whether the user is a member, and
+/// [`Member`] refuses everyone who is not one. In a prefix command it is a
+/// mention, an ID of any user, or the name of a member.
+///
+/// # Examples
+///
+/// ```
+/// use rda::prelude::*;
+///
+/// /// Shows when someone joined
+/// #[command]
+/// async fn joined(ctx: Ctx, #[option(desc = "Who")] user: UserOrMember) -> Result {
+///     let joined = user.member.as_ref().and_then(|member| member.joined_at());
+///     let text = match joined {
+///         Some(joined) => format!("{} joined {}.", user.mention(), joined.relative()),
+///         None => format!("{} is not in this server.", user.mention()),
+///     };
+///     ctx.reply(text).await?;
+///     Ok(())
+/// }
+/// # let _ = joined;
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct UserOrMember {
+    /// The user.
+    pub user: User,
+    /// Their membership of the server the command was used in; `None` for
+    /// a user who is not in it, and outside a server.
+    pub member: Option<Member>,
+}
+
+impl UserOrMember {
+    /// `user`, who is not a member.
+    pub(super) fn user(user: User) -> Self {
+        Self { user, member: None }
+    }
+
+    /// The user's ID.
+    pub fn id(&self) -> UserId {
+        self.user.id
+    }
+
+    /// The user's mention, `<@id>`.
+    pub fn mention(&self) -> rda_model::format::Mention {
+        self.user.mention()
+    }
+
+    /// The name to show: a member's name in the server, else the user's
+    /// display name, else their username.
+    pub fn display_name(&self) -> &str {
+        match &self.member {
+            Some(member) => member.display_name(),
+            None => self.user.display_name(),
+        }
+    }
+}
+
+impl From<Member> for UserOrMember {
+    fn from(member: Member) -> Self {
+        Self {
+            user: member.user.clone(),
+            member: Some(member),
+        }
+    }
+}
+
+impl SlashOption for UserOrMember {
+    const KIND: OptionKind = OptionKind::User;
+
+    fn from_value(_: Option<&RawValue>) -> Result<Self, OptionError> {
+        Err(OptionError::new(NEEDS_RESOLVED))
+    }
+
+    fn from_resolved(
+        value: Option<&RawValue>,
+        resolved: &Resolved<'_>,
+    ) -> Result<Self, OptionError> {
+        let id = typed_id(value)?;
+        if let Some(member) = Member::find(id, resolved)? {
+            return Ok(member.into());
+        }
+        read(resolved.user(id), "users").map(Self::user)
+    }
+}
+
 /// What a MENTIONABLE option named: a user (with their membership when
 /// the command was used in a server and they are a member) or a role.
 #[derive(Clone, Debug, PartialEq)]

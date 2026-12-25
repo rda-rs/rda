@@ -20,6 +20,8 @@
 //! crashing handler cannot turn every use into a silent failure.
 
 use crate::texts::{self, Text, Translator, Value};
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+use std::any::TypeId;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
@@ -687,6 +689,9 @@ pub(crate) struct Catalog {
 struct ListedPlugin {
     /// The plugin's name; `None` for a scope that is no plugin's.
     name: Option<&'static str>,
+    /// The type of the plugin.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    type_id: Option<TypeId>,
     /// The scope it was opened in.
     parent: Option<usize>,
     /// Whether it is on in servers that never set it; `None` when it cannot
@@ -810,6 +815,19 @@ impl Catalog {
             .read()
             .unwrap_or_else(PoisonError::into_inner);
         extensions.get(group, name)
+    }
+
+    /// The [`toggles`](Self::toggles) of the plugin of type `plugin`; `None`
+    /// when it was not added.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn toggles_of(&self, plugin: TypeId) -> Option<Vec<(&'static str, bool)>> {
+        let scope = self
+            .plugins
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .position(|listed| listed.type_id == Some(plugin))?;
+        Some(self.toggles(scope))
     }
 
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -1663,6 +1681,8 @@ impl Router {
                 .unwrap_or_else(PoisonError::into_inner);
             plugins.push(ListedPlugin {
                 name: None,
+                #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+                type_id: None,
                 parent: outer,
                 toggle: None,
             });
@@ -1680,9 +1700,12 @@ impl Router {
 
     /// Names the plugin of scope `index`, for lists of the commands.
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-    pub(crate) fn name_plugin(&self, index: usize, name: &'static str) {
+    pub(crate) fn name_plugin(&self, index: usize, name: &'static str, type_id: TypeId) {
         if let Ok(catalog) = self.states.get::<Catalog>() {
-            catalog.change_plugin(index, |plugin| plugin.name = Some(name));
+            catalog.change_plugin(index, |plugin| {
+                plugin.name = Some(name);
+                plugin.type_id = Some(type_id);
+            });
         }
     }
 
@@ -2241,14 +2264,19 @@ impl InteractionHandler for Router {
                 }
                 Err(error) => Box::pin(async move { Err(error) }),
             });
-            let result = CatchUnwind(work)
-                .await
-                .unwrap_or_else(|()| Err(Error::internal("an interaction middleware panicked")));
+            let result = CatchPanic(work).await.unwrap_or_else(|panic| {
+                Err(Error::internal(format!(
+                    "an interaction middleware panicked{panic}"
+                )))
+            });
             // What went on is answered by whoever got it, maybe later.
             let went_on = went_on.load(Ordering::Relaxed);
             let error = match result {
                 Ok(()) if went_on => return,
-                Ok(()) => return responder.answer_missing(&translator).await,
+                Ok(()) => {
+                    responder.answer_missing(&translator).await;
+                    return;
+                }
                 Err(error) => error,
             };
             crate::observe::handler_error(responder.http(), "middleware", &error);

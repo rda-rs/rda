@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use rda_base::time::{Clock, Wall};
 use rda_http::client::Http;
+use rda_model::timestamp::Timestamp;
 use rda_rt::tokio::Cancellation;
 
 use super::singleton::Held;
@@ -86,9 +87,19 @@ impl TaskCtx {
     }
 
     /// The time this run was scheduled for (wall-clock time): the tick it
-    /// belongs to.
+    /// belongs to. [`scheduled_at`](Self::scheduled_at) gives it as a
+    /// [`Timestamp`], to show or to compare with [`now`](Self::now).
     pub fn scheduled_for(&self) -> Wall {
         self.inner.scheduled_for
+    }
+
+    /// The time this run was scheduled for: the tick it belongs to. Use it
+    /// instead of [`now`](Self::now) for work that belongs to a day or an
+    /// hour, such as "the messages of yesterday", so that a late or repeated
+    /// run does the same work.
+    pub fn scheduled_at(&self) -> Timestamp {
+        // A schedule outside the years a timestamp has does not happen.
+        Timestamp::from_wall(self.inner.scheduled_for).unwrap_or_else(|| self.now())
     }
 
     /// How late the run started compared to

@@ -59,13 +59,32 @@ use crate::error::{Error, Result};
 #[cfg(feature = "framework")]
 use crate::interaction::ctx::State;
 
-use rda_http::error::codes::{UNKNOWN_MEMBER, UNKNOWN_USER, UNKNOWN_VOICE_STATE};
+use rda_http::error::codes::{
+    UNKNOWN_CHANNEL, UNKNOWN_MEMBER, UNKNOWN_ROLE, UNKNOWN_USER, UNKNOWN_VOICE_STATE,
+};
 
 mod memo;
 
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub(crate) use memo::MemoInvalidation;
 pub use memo::RestMemo;
+
+/// `None` for an error with one of Discord's `unknown` codes. The code and
+/// not the status 404 decides: "Unknown Guild" for a member says nothing
+/// about the member.
+fn known<T>(result: Result<T>, unknown: &[u32]) -> Result<Option<T>> {
+    match result {
+        Ok(found) => Ok(Some(found)),
+        Err(error)
+            if error
+                .discord_code()
+                .is_some_and(|code| unknown.contains(&code)) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
 
 /// The external store given to the client, kept among its shared values
 /// so every handler context can build a [`Resolver`] with it.
@@ -411,6 +430,69 @@ impl Resolver {
         }
         let found = self.http.api().get_guild_member(guild, user).await?;
         Ok(AnyMember::Fetched(Box::new(found)))
+    }
+
+    /// The member `user` of `guild`, or `None` when they are not in it (any
+    /// more): [`member`](Self::member) with a missing member as an answer
+    /// instead of an error.
+    ///
+    /// Prefer it to `member(..).await.ok()`, which also takes an outage for
+    /// "has left".
+    ///
+    /// # Errors
+    ///
+    /// The REST error when Discord answers with anything but "Unknown
+    /// Member" or "Unknown User".
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(ctx: Ctx, user: UserId) -> Result {
+    /// let text = match ctx.resolve().find_member(ctx.guild_id()?, user).await? {
+    ///     Some(member) => format!("{} has {} roles.", member.display_name(), member.roles().len()),
+    ///     None => "They left the server.".to_owned(),
+    /// };
+    /// ctx.reply(text).await?;
+    /// # Ok(()) }
+    /// ```
+    pub async fn find_member(&self, guild: GuildId, user: UserId) -> Result<Option<AnyMember>> {
+        known(
+            self.member(guild, user).await,
+            &[UNKNOWN_MEMBER, UNKNOWN_USER],
+        )
+    }
+
+    /// The guild channel `channel`, or `None` when it does not exist (any
+    /// more); otherwise as [`channel`](Self::channel).
+    ///
+    /// # Errors
+    ///
+    /// As for [`channel`](Self::channel), except for "Unknown Channel". A
+    /// channel the bot cannot see is an error too: it exists.
+    pub async fn find_channel(&self, channel: ChannelId) -> Result<Option<Arc<GuildChannel>>> {
+        known(self.channel(channel).await, &[UNKNOWN_CHANNEL])
+    }
+
+    /// The role `role` of `guild`, or `None` when it does not exist (any
+    /// more); otherwise as [`role`](Self::role).
+    ///
+    /// # Errors
+    ///
+    /// The REST error when Discord answers with anything but "Unknown Role".
+    pub async fn find_role(&self, guild: GuildId, role: RoleId) -> Result<Option<Arc<GuildRole>>> {
+        known(self.role(guild, role).await, &[UNKNOWN_ROLE])
+    }
+
+    /// The user `user`, or `None` when there is no such user; otherwise as
+    /// [`user`](Self::user). A deleted account is still a user.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when Discord answers with anything but "Unknown User".
+    pub async fn find_user(&self, user: UserId) -> Result<Option<Arc<User>>> {
+        known(self.user(user).await, &[UNKNOWN_USER])
     }
 
     /// Those of `users` who are members of `guild`, in the same order and

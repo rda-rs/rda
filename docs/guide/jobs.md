@@ -33,7 +33,7 @@ async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
 ```
 
 Shared state comes as further parameters, `State(db): State<Db>`, as in
-every other handler.
+every other handler; `Arc<Cache>`, `Resolver` and `Http` work too.
 
 The job is saved under its function's name (`remind`); change it with
 `name = "..."`. When you rename a job, list its old name so that the jobs

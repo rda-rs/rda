@@ -207,7 +207,7 @@ server turns it on.
 
 - Event handlers added with `app.on_enabled(..)` skip servers where the plugin
   is off. Those added with `app.on(..)`, tasks and jobs run everywhere; ask
-  `toggles.is_on("music", guild_id)` in them where it matters.
+  `ctx.plugin_enabled::<Music>(guild).await?` in them where it matters.
 - Give the plugin a fixed `name`, since the switch is stored under it. The
   default name changes when the type is renamed or moved, and every server's
   choice would be lost.

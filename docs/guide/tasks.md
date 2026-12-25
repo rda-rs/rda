@@ -9,7 +9,8 @@ is part of the bot's code and runs again and again.
 ## A task
 
 Write the task as an async function with `#[task]`. It gets a `TaskCtx`
-and, after it, any `State<T>` the bot has:
+and, after it, any values it needs: `State<T>`, `Arc<Cache>`, `Resolver`,
+`Http`, or a type of yours that implements `rda::context::FromContext`:
 
 ```rust
 # #[derive(Clone)]

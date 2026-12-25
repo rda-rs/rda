@@ -21,7 +21,7 @@
 //! [`App::middleware`](super::App::middleware), so that no middleware of
 //! the plugin runs where it is off.
 
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::sync::Arc;
 
 use rda_model::id::GuildId;
@@ -330,6 +330,40 @@ impl PluginToggles {
     }
 }
 
+/// Whether the plugin `P` of the client with the shared values of `ctx` is
+/// on in `guild`; see [`Context::plugin_enabled`](crate::context::Context::plugin_enabled).
+pub(crate) async fn plugin_enabled<P: super::Plugin>(
+    ctx: &impl crate::context::Context,
+    guild: GuildId,
+) -> Result<bool> {
+    let plugin = std::any::type_name::<P>();
+    let toggles = ctx
+        .state::<Catalog>()
+        .ok()
+        .and_then(|catalog| catalog.toggles_of(TypeId::of::<P>()))
+        .ok_or_else(|| {
+            Error::internal(format!(
+                "the plugin `{plugin}` is not part of this bot; add it with `.plugin(..)`"
+            ))
+        })?;
+    if toggles.is_empty() {
+        return Err(Error::internal(format!(
+            "the plugin `{plugin}` cannot be switched off; call `App::toggleable` in its `build`"
+        )));
+    }
+    let store = ctx.state::<Store>().map_err(|_| needs_store(plugin))?;
+    let store = PluginToggles::new(&store.0);
+    all_on(&store, &toggles, Some(guild)).await
+}
+
+/// The error for the switch of `plugin` in a bot without a store.
+fn needs_store(plugin: &str) -> Error {
+    Error::internal(format!(
+        "the toggleable plugin `{plugin}` needs a store: give the client one with \
+         `ClientBuilder::store`"
+    ))
+}
+
 /// The store key of `plugin`'s switch in `guild`.
 fn key(plugin: &str, guild: GuildId) -> String {
     format!("rda:plugin:{plugin}:{}", guild.get())
@@ -374,13 +408,7 @@ impl Gate {
     /// Fails with a user error when the plugin is off in the interaction's
     /// guild. Outside guilds it runs unless it is off everywhere.
     pub(crate) async fn check(&self, ctx: &Ctx) -> Result<()> {
-        let store = ctx.state::<Store>().map_err(|_| {
-            Error::internal(format!(
-                "the toggleable plugin `{}` needs a store: give the client one with \
-                 `ClientBuilder::store`",
-                self.plugin
-            ))
-        })?;
+        let store = ctx.state::<Store>().map_err(|_| needs_store(self.plugin))?;
         let toggles = PluginToggles::new(&store.0);
         if !toggles.is_on_everywhere(self.plugin).await? {
             return Err(Error::plugin_unavailable());

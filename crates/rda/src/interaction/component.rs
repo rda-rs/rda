@@ -476,6 +476,43 @@ impl<T: FromStr + MaybeSend> Extract for Selected<T> {
     }
 }
 
+/// The first value chosen in a select menu, as a component parameter, for
+/// menus where the user picks one: `SelectedOne(color): SelectedOne<Color>`.
+///
+/// With nothing chosen, which a menu with `min_values(0)` allows, the
+/// handler does not run and the user is asked to choose something (framework
+/// text `rda-nothing-chosen`). Take `Option<SelectedOne<T>>` when an empty
+/// choice means something, such as "none of these"; it is `None` then.
+/// [`Selected`] gives all values.
+///
+/// # Examples
+///
+/// ```
+/// use rda::prelude::*;
+///
+/// #[component("log-channel")]
+/// async fn log_channel(ctx: ComponentCtx, chosen: Option<SelectedOne<ChannelId>>) -> Result {
+///     let text = match chosen {
+///         Some(SelectedOne(channel)) => format!("Logs go to {}.", channel.mention()),
+///         None => "Logs are off.".to_owned(),
+///     };
+///     ctx.update(text).await?;
+///     Ok(())
+/// }
+/// # let _ = log_channel;
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectedOne<T>(pub T);
+
+impl<T: FromStr + MaybeSend> Extract for SelectedOne<T> {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        let first = select_values(ctx)?.into_iter().next();
+        first.map(Self).ok_or_else(|| {
+            Error::user_text(crate::texts::NOTHING_CHOSEN, "Choose something first.")
+        })
+    }
+}
+
 impl Entry for ComponentCtx {}
 
 impl super::ctx::sealed::EntryImpl for ComponentCtx {

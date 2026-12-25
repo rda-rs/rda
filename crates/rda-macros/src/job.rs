@@ -216,7 +216,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     function.vis = syn::parse_quote!(pub);
 
     let state_values = crate::task::state_values(&states);
-    let state_bindings = crate::task::state_bindings(&states);
+    let state_bindings = crate::task::state_bindings(&states, &private);
 
     quote! {
         #(#docs)*

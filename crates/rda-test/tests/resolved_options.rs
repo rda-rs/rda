@@ -7,7 +7,7 @@ use rda::interaction::builder::CommandBuilder;
 use rda::interaction::command::{Command, SlashOption};
 use rda::interaction::ctx::Ctx;
 use rda::interaction::resolved::{
-    Member, Mentionable, ResolvedChannel, TextChannel, Thread, VoiceChannel,
+    Member, Mentionable, ResolvedChannel, TextChannel, Thread, UserOrMember, VoiceChannel,
 };
 use rda_model::channel::ChannelType;
 use rda_model::guild::GuildRole;
@@ -242,6 +242,38 @@ async fn a_member_is_read_in_a_server_and_refused_in_a_dm() {
         out.reply().unwrap().content(),
         Some("❌ `member` is not a member of this server.")
     );
+}
+
+/// Shows whether someone is a member
+#[rda::command]
+async fn standing(
+    ctx: Ctx,
+    #[option(desc = "Who")] user: UserOrMember,
+    #[option(desc = "Why")] reason: Option<String>,
+) -> rda::Result {
+    let roles = user.member.as_ref().map(|member| member.member.roles.len());
+    let reason = reason.unwrap_or_default();
+    ctx.reply(format!("{} {roles:?}{reason}", user.display_name()))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_user_or_member_takes_everyone_and_knows_the_members() {
+    let bot = TestBot::new(|router| router.register(standing));
+    let out = bot
+        .slash("standing")
+        .guild(GUILD)
+        .member_option("user", 7)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("user-7 Some(0)"));
+    let stranger = bot.slash("standing").guild(GUILD).user_option("user", 7);
+    let out = stranger.send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("user-7 None"));
+    let out = bot.slash("standing").user_option("user", 7).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("user-7 None"));
+    assert_eq!(options(&standing)[0]["type"], 6);
 }
 
 #[tokio::test(start_paused = true)]

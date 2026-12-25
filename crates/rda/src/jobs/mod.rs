@@ -1851,8 +1851,8 @@ impl<J: JobHandler> Schedule<'_, J> {
     }
 
     /// Runs the job at `at` (at once if it has passed).
-    pub fn at(mut self, at: Wall) -> Self {
-        self.at = When::At(at);
+    pub fn at(mut self, at: impl Into<Wall>) -> Self {
+        self.at = When::At(at.into());
         self
     }
 

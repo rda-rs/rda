@@ -1,5 +1,5 @@
 //! Prefix parameters that name Discord objects: users, server members
-//! and roles, read from a mention, an ID or a name.
+//! (or either) and roles, read from a mention, an ID or a name.
 
 use rda_base::rt::{BoxFuture, MaybeSend};
 use rda_model::guild::{GuildMember, GuildRole};
@@ -10,7 +10,7 @@ use rda_model::utils::args::{Args, FromArg as _};
 use super::param::{ObjectMarker, PrefixParam, arg_error, argument_number};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::Ctx;
-use crate::interaction::resolved::Member;
+use crate::interaction::resolved::{Member, UserOrMember};
 use crate::texts::{self, Value};
 
 /// How many members one name search asks Discord for. The search matches
@@ -255,6 +255,38 @@ impl Object for Member {
     }
 }
 
+impl Object for UserOrMember {
+    const NOUN: &'static str = User::NOUN;
+    const EXPECTED: &'static str = User::EXPECTED;
+    const IN_GUILD: bool = false;
+
+    fn id(text: &str) -> Option<u64> {
+        User::id(text)
+    }
+
+    fn by_id(ctx: &Ctx, id: u64) -> BoxFuture<'_, Result<Option<Self>>> {
+        Box::pin(async move {
+            if ctx.guild_id().is_ok()
+                && let Some(member) = Member::by_id(ctx, id).await?
+            {
+                return Ok(Some(member.into()));
+            }
+            Ok(User::by_id(ctx, id).await?.map(Self::user))
+        })
+    }
+
+    fn by_name<'a>(ctx: &'a Ctx, name: &'a str) -> BoxFuture<'a, Result<Vec<Self>>> {
+        Box::pin(async move {
+            if ctx.guild_id().is_ok() {
+                let members = Member::by_name(ctx, name).await?;
+                return Ok(members.into_iter().map(Self::from).collect());
+            }
+            let users = User::by_name(ctx, name).await?;
+            Ok(users.into_iter().map(Self::user).collect())
+        })
+    }
+}
+
 impl Object for GuildRole {
     const NOUN: &'static str = "role";
     const EXPECTED: &'static str = "a role mention, ID or name";
@@ -324,7 +356,7 @@ macro_rules! objects {
     )*};
 }
 
-objects!(User, Member, GuildRole);
+objects!(User, Member, UserOrMember, GuildRole);
 
 #[cfg(test)]
 mod tests {

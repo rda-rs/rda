@@ -19,6 +19,7 @@
 //! | `rda-temporarily-unavailable` | | This is temporarily unavailable. Please try again later. |
 //! | `rda-dm-only` | | This only works in DMs. |
 //! | `rda-not-in-voice` | | You are not in a voice channel. |
+//! | `rda-nothing-chosen` | | Choose something first. |
 //! | `rda-field-invalid` | `$field` (its label), `$input`, `$expected` (in English) | Days: `many` is not a non-negative integer. |
 //! | `rda-not-a-member` | | This user is not in this server. |
 //! | `rda-invalid-duration` | `$option` (the option's name) | `length` is not a duration such as `10m`, `2h` or `1h30m`. |
@@ -160,6 +161,9 @@ pub const NOT_A_MEMBER: &str = "rda-not-a-member";
 /// The key of the text for a command that needs the user in a voice
 /// channel (`Ctx::voice_channel`) used by someone who is not in one.
 pub const NOT_IN_VOICE: &str = "rda-not-in-voice";
+/// The key of the text for a select menu used without choosing anything,
+/// where the handler needs a value (`SelectedOne`).
+pub const NOTHING_CHOSEN: &str = "rda-nothing-chosen";
 /// The key of the text for a command whose concurrency limit is reached.
 pub const ALREADY_RUNNING: &str = "rda-already-running";
 /// The key of the text for an `owners_only` command used by someone else.
@@ -677,6 +681,7 @@ fn german(text: &Text) -> Option<String> {
         ),
         NOT_A_MEMBER => "Diese Person ist nicht auf diesem Server.".to_owned(),
         NOT_IN_VOICE => "Du bist in keinem Sprachkanal.".to_owned(),
+        NOTHING_CHOSEN => "Wähle zuerst etwas aus.".to_owned(),
         INVALID_DURATION => format!(
             "`{}` ist keine Dauer wie `10m`, `2h` oder `1h30m`.",
             words(text, "option")
