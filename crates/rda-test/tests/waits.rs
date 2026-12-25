@@ -326,3 +326,194 @@ async fn a_connection_the_shard_gave_up_on_is_skipped() {
     client.unwrap();
     connection.expect("the retry is accepted");
 }
+
+#[tokio::test]
+async fn a_wait_ends_when_its_message_is_deleted() {
+    /// Waits on its message
+    #[rda::command]
+    async fn doomed(ctx: Ctx, State(report): State<Report>) -> rda::Result {
+        let sent = ctx.reply("Click me.").await?.message().await?;
+        let mut clicks = ctx.collect_components(&sent).timeout(mins(10)).stream()?;
+        report.send("waiting");
+        let click = clicks.next().await;
+        report.send(format!("{} {:?}", click.is_some(), clicks.end_reason()));
+        Ok(())
+    }
+
+    for (event, payload) in [
+        ("MESSAGE_DELETE", r#"{"id": "900", "channel_id": "20"}"#),
+        (
+            "MESSAGE_DELETE_BULK",
+            r#"{"ids": ["899", "900"], "channel_id": "20", "guild_id": "5"}"#,
+        ),
+    ] {
+        let (client, mut received) = client_with(doomed);
+        let mut bot = connected(&client).await;
+        bot.interaction(&slash(50, 7, "doomed")).await;
+        assert_eq!(next(&mut received).await, "waiting");
+        // Another message's end changes nothing.
+        for (event, payload) in [
+            ("MESSAGE_DELETE", r#"{"id": "901", "channel_id": "20"}"#),
+            (event, payload),
+        ] {
+            bot.connection.dispatch(event, payload).await.unwrap();
+        }
+        assert_eq!(
+            next(&mut received).await,
+            format!("false {:?}", Some(EndReason::Deleted)),
+            "{event}"
+        );
+        bot.stop_within(LIMIT).await;
+    }
+}
+
+#[tokio::test]
+async fn a_restarted_collection_goes_on() {
+    /// Gives each click new time
+    #[rda::command]
+    async fn moves(ctx: Ctx, State(report): State<Report>) -> rda::Result {
+        let sent = ctx.reply("Move!").await?.message().await?;
+        let mut clicks = ctx.collect_components(&sent).timeout(ms(50)).stream()?;
+        clicks.restart(mins(5));
+        report.send("waiting");
+        let click = clicks.next().await;
+        clicks.restart(ms(50));
+        let end = clicks.next().await;
+        report.send(format!(
+            "{} {} {:?}",
+            click.is_some(),
+            end.is_some(),
+            clicks.end_reason()
+        ));
+        Ok(())
+    }
+
+    let (client, mut received) = client_with(moves);
+    let mut bot = connected(&client).await;
+    bot.interaction(&slash(50, 7, "moves")).await;
+    assert_eq!(next(&mut received).await, "waiting");
+    // Past the first timeout.
+    rda_rt::tokio::RealClock::new().sleep(ms(200)).await;
+    bot.interaction(&click(51, 7, 900, "move")).await;
+    assert_eq!(
+        next(&mut received).await,
+        format!("true false {:?}", Some(EndReason::Timeout))
+    );
+    bot.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn an_event_handler_waits_for_a_click() {
+    use rda::event::{EventCtx, ReactionAdd};
+    use rda_model::id::{MessageId, UserId};
+
+    let (sender, mut received) = mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |reaction: ReactionAdd, ctx: EventCtx| {
+            let sender = sender.clone();
+            async move {
+                let message: MessageId = reaction.message_id;
+                let error = ctx
+                    .wait_for_component(message)
+                    .only_invoker()
+                    .await
+                    .expect_err("nobody invoked the handler");
+                let _ = sender.send(error.to_string());
+                let mut clicks = ctx
+                    .collect_components(message)
+                    .user(UserId::new(7).unwrap())
+                    .timeout(mins(5))
+                    .max(1)
+                    .stream()?;
+                let _ = sender.send("waiting".to_owned());
+                let click = clicks.next().await.expect("a click");
+                click.update("Thanks").await?;
+                let _ = sender.send(format!("clicked by {}", click.user_id()));
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let mut bot = connected(&client).await;
+    bot.connection
+        .dispatch("MESSAGE_REACTION_ADD", &reaction(8, 900, "✅"))
+        .await
+        .unwrap();
+    assert!(next(&mut received).await.contains("only_invoker"));
+    assert_eq!(next(&mut received).await, "waiting");
+    bot.interaction(&click(51, 8, 900, "ok")).await;
+    bot.interaction(&click(52, 7, 900, "ok")).await;
+    assert_eq!(next(&mut received).await, "clicked by 7");
+    bot.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn interaction_middleware_see_the_clicks_waits_take() {
+    use rda::interaction::ctx::Extension;
+    use rda::middleware;
+
+    struct Mark(u64);
+
+    /// The middleware of a plugin runs for the whole bot, too.
+    struct Doorkeeper;
+
+    impl rda::plugin::Plugin for Doorkeeper {
+        fn name(&self) -> &'static str {
+            "doorkeeper"
+        }
+
+        fn build(self, app: &mut rda::plugin::App<'_>) -> rda::Result {
+            app.middleware(middleware::interaction(async |ctx: Ctx, next| {
+                if ctx.user_id().get() == 66 {
+                    return Err(rda::Error::user("Blocked."));
+                }
+                ctx.insert_extension(Mark(ctx.user_id().get()));
+                next.run(ctx).await
+            }));
+            Ok(())
+        }
+    }
+
+    /// Waits for anyone
+    #[rda::command]
+    async fn anyone(ctx: Ctx, State(report): State<Report>) -> rda::Result {
+        let sent = ctx.reply("Click!").await?.message().await?;
+        let wait = ctx.wait_for_component(&sent).timeout(mins(5));
+        let mut wait = Box::pin(std::future::IntoFuture::into_future(wait));
+        // Registers the wait before the report.
+        let early = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(wait.as_mut(), cx))
+        })
+        .await;
+        assert!(early.is_pending());
+        report.send("waiting");
+        let click = wait.await?.expect("a click");
+        let mark: Extension<Mark> = click.extension()?;
+        report.send(format!(
+            "clicked by {} marked {}",
+            click.user_id(),
+            mark.0.0
+        ));
+        click.update("Done").await?;
+        Ok(())
+    }
+
+    let (sender, mut received) = mpsc::unbounded_channel();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .commands(anyone)
+        .state(Report(sender))
+        .plugin(Doorkeeper)
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let mut bot = connected(&client).await;
+    bot.interaction(&slash(50, 7, "anyone")).await;
+    assert_eq!(next(&mut received).await, "waiting");
+    bot.interaction(&click(51, 66, 900, "ok")).await;
+    let callbacks = bot.callbacks(2).await;
+    assert!(callbacks[1].contains("Blocked."), "{callbacks:?}");
+    bot.interaction(&click(52, 8, 900, "ok")).await;
+    assert_eq!(next(&mut received).await, "clicked by 8 marked 8");
+    bot.stop_within(LIMIT).await;
+}

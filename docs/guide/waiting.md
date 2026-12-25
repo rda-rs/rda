@@ -100,6 +100,38 @@ event. `.await` gives the events in arrival order (possibly none):
 Call `.stream()` instead of awaiting to handle the events one at a time
 as they arrive.
 
+## Waiting for a click
+
+An event handler can wait for a click on a message it sent. Nobody "used"
+an event handler, so say with `user` who may click:
+
+```rust
+# let welcome: ChannelId = any();
+# Client::from_env()?
+.on(async move |member: GuildMemberAdd, ctx: EventCtx| {
+    let user = member.user.id;
+    let sent = welcome
+        .send(&ctx, format!("Welcome, {}!", user.mention()))
+        .component(Component::row([Button::success("I read the rules", "rules-read")]))
+        .await?;
+    let click = ctx.wait_for_component(&sent).user(user).timeout(mins(10)).await?;
+    if let Some(click) = click {
+        click.reply("Thank you!").ephemeral().await?;
+    }
+    Ok(())
+})
+```
+
+In a command, wait through the [answer's handle](replying.md) instead.
+
+- The wait is gone when the bot restarts. Buttons that must work for days
+  need a [`#[component]` handler](components-and-modals.md#handling-clicks).
+- A wait on a message ends when the message is deleted, if the bot
+  receives message events. `clicks.end_reason()` of a `collect_components`
+  stream then says `Deleted`.
+- `clicks.restart(secs(30))` on such a stream starts its time again, for a
+  game that gives each move 30 seconds.
+
 ## Event streams
 
 For a loop instead of a handler, build the client first and open a stream

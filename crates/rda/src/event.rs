@@ -986,11 +986,13 @@ impl std::future::IntoFuture for MessageReply {
             .await?;
             reply.validate_new_for(&http)?;
             let files = reply.take_files();
+            let safe_to_repeat = reply.has_nonce();
             let body = reply.into_message(Some(reference), self.ping_reply);
             Ok(http
                 .api()
                 .create_message(self.channel_id, body)
                 .files(&files)
+                .idempotent_if(safe_to_repeat)
                 .await?)
         })
     }
@@ -1723,6 +1725,104 @@ impl EventCtx {
         F: Fn(&E) -> bool + Send + 'static,
     {
         wait_for(&self.states, filter)
+    }
+
+    /// Every command and subcommand the bot has, for a help text or a
+    /// welcome message sent from an event handler:
+    /// [`Ctx::commands`](crate::interaction::ctx::Ctx::commands) without a
+    /// user, so names and descriptions are the ones without translation.
+    /// Hidden and owner-only commands are included, marked as such.
+    ///
+    /// ```no_run
+    /// use rda::event::{EventCtx, MessageCreate};
+    /// use rda::prelude::*;
+    ///
+    /// async fn list(message: MessageCreate, ctx: EventCtx) -> Result {
+    ///     if ctx.is_mentioned(&message) && !message.author.is_bot() {
+    ///         let names: Vec<String> = ctx
+    ///             .commands()
+    ///             .into_iter()
+    ///             .filter(|command| !command.hidden && !command.owners_only)
+    ///             .map(|command| command.name)
+    ///             .collect();
+    ///         message.reply(names.join(", ")).await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn commands(&self) -> Vec<crate::interaction::commands::CommandInfo> {
+        crate::interaction::commands::commands_of(&self.states, None)
+    }
+
+    /// Waits for one click (or select choice) on `source`: a message the
+    /// handler sent, a message ID or a custom ID. It is
+    /// [`Ctx::wait_for_component`](crate::interaction::ctx::Ctx::wait_for_component)
+    /// for event handlers: `.await` it for the click, `None` when nobody
+    /// clicked in time.
+    ///
+    /// Nobody invoked an event handler, so anyone's click counts until
+    /// [`user`](crate::interaction::collect::WaitForComponent::user) names
+    /// who may click; `only_invoker` is an error here.
+    ///
+    /// The wait is gone when the bot restarts, and the buttons then answer
+    /// nobody. For buttons that stay (a role menu, a ticket button), write a
+    /// `#[component]` handler instead.
+    ///
+    /// ```no_run
+    /// use rda::event::{EventCtx, GuildMemberAdd};
+    /// use rda::prelude::*;
+    ///
+    /// async fn greet(member: GuildMemberAdd, ctx: EventCtx) -> Result {
+    ///     let welcome = ChannelId::new(80351110224678912).unwrap();
+    ///     let user = member.user.id;
+    ///     let sent = welcome
+    ///         .send(&ctx, format!("Welcome, {}!", user.mention()))
+    ///         .component(Component::row([Button::success("I read the rules", "rules-read")]))
+    ///         .await?;
+    ///     let click = ctx
+    ///         .wait_for_component(&sent)
+    ///         .user(user)
+    ///         .timeout(mins(10))
+    ///         .await?;
+    ///     if let Some(click) = click {
+    ///         click.reply("Thank you!").ephemeral().await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// At the `.await`: an internal error when the bot runs without a
+    /// gateway client, and a capacity error when too many waits are open.
+    pub fn wait_for_component(
+        &self,
+        source: impl Into<crate::interaction::collect::ComponentSource>,
+    ) -> crate::interaction::collect::WaitForComponent {
+        use crate::interaction::collect;
+        collect::WaitForComponent::registered(collect::register_in_event(
+            &self.states,
+            source.into(),
+        ))
+    }
+
+    /// Collects clicks (and select choices) on `source` until a limit is
+    /// reached:
+    /// [`Ctx::collect_components`](crate::interaction::ctx::Ctx::collect_components)
+    /// for event handlers. What
+    /// [`wait_for_component`](Self::wait_for_component) says about users,
+    /// restarts and errors is true here too; the errors surface at the
+    /// `.await` or at
+    /// [`stream`](crate::interaction::collect::CollectComponents::stream).
+    pub fn collect_components(
+        &self,
+        source: impl Into<crate::interaction::collect::ComponentSource>,
+    ) -> crate::interaction::collect::CollectComponents {
+        use crate::interaction::collect;
+        collect::CollectComponents::registered(collect::register_in_event(
+            &self.states,
+            source.into(),
+        ))
     }
 
     /// Collects every event of type `E` that `filter` accepts until a limit
@@ -3398,11 +3498,33 @@ impl<E: Send + 'static> std::future::IntoFuture for WaitFor<E> {
     }
 }
 
+/// Ends the waits for clicks on the messages `payload` says are deleted.
+fn end_waits_on_deleted(
+    payload: &Payload,
+    components: &rda_gateway::waiter::Registry<crate::interaction::IncomingInteraction>,
+) {
+    use rda_gateway::waiter::{EndReason, WaitKey};
+    let end = |message| components.end_waiters(&WaitKey::Message(message), EndReason::Deleted);
+    match payload {
+        Payload::Event(DispatchEvent::MessageDelete(deleted)) => {
+            end(deleted.id);
+        }
+        Payload::Event(DispatchEvent::MessageDeleteBulk(deleted)) => {
+            for message in &deleted.ids {
+                end(*message);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The executor behind a gate that feeds the waits first.
 pub(crate) struct WaitingDispatch {
     pub(crate) waiters: State<EventWaiters>,
     /// Which messages the client leaves out.
     pub(crate) own: OwnMessages,
+    /// The waits for clicks, which end when their message is deleted.
+    pub(crate) components: rda_gateway::waiter::Registry<crate::interaction::IncomingInteraction>,
     pub(crate) http: Http,
     /// The outgoing middleware, for the helpers of the events waits take.
     pub(crate) outgoing: Chain<point::Outgoing>,
@@ -3420,6 +3542,9 @@ impl rda_gateway::dispatch::Dispatch for WaitingDispatch {
         let own = self.own.leaves_out(&envelope.payload);
         self.waiters
             .feed_once(&envelope, own, &self.http, &self.outgoing);
+        if !self.components.is_empty() {
+            end_waits_on_deleted(&envelope.payload, &self.components);
+        }
         self.executor
             .try_dispatch(envelope)
             .map_err(|rda_gateway::dispatch::Overflow(envelope)| {
@@ -3605,7 +3730,7 @@ mod tests {
             rda_base::time::Wall::from_unix_millis(0),
         ));
         let mut states = States::default();
-        states.insert(EventWaiters::new(clock));
+        states.insert(EventWaiters::new(Arc::clone(&clock)));
         let waiters: State<EventWaiters> = states.get().unwrap();
         let mut events = waiters.register_many(|_: &AnyEvent| true).unwrap();
         let dispatch = WaitingDispatch {
@@ -3614,6 +3739,7 @@ mod tests {
                 bot: Arc::default(),
             },
             waiters,
+            components: rda_gateway::waiter::Registry::new(clock),
             http: test_http(),
             outgoing: Chain::default(),
             executor: Arc::new(FullAtFirst(std::sync::atomic::AtomicUsize::new(2))),

@@ -133,3 +133,47 @@ async fn caps_timeouts_and_shutdown() {
         (None, Some(EndReason::Shutdown))
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_waiters_of_a_key_can_be_ended() {
+    let (registry, _clock) = registry();
+    let subscribe = |keys| {
+        registry
+            .subscribe(WaitOptions::new(Mode::Exclusive, keys, MINUTE))
+            .unwrap()
+    };
+    let mut gone = subscribe(vec![channel(1), channel(2)]);
+    let mut other = subscribe(vec![channel(2)]);
+    registry.feed_exclusive(&[channel(1)], 7).unwrap();
+    assert_eq!(registry.end_waiters(&channel(3), EndReason::Deleted), 0);
+    assert_eq!(registry.end_waiters(&channel(1), EndReason::Deleted), 1);
+    // What it received before is still there.
+    assert_eq!(gone.next().await, Some(7));
+    assert_eq!(gone.next().await, None);
+    assert_eq!(gone.end_reason(), Some(EndReason::Deleted));
+    // Under its other key it is gone, too.
+    registry.feed_exclusive(&[channel(2)], 8).unwrap();
+    assert_eq!(other.next().await, Some(8));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restarted_waiter_gets_its_whole_time_again() {
+    let (registry, clock) = registry();
+    let mut waiter = registry
+        .subscribe(WaitOptions::new(Mode::Shared, vec![channel(1)], MINUTE))
+        .unwrap();
+    clock.advance(MINUTE / 2).await;
+    waiter.restart(MINUTE);
+    clock.advance(MINUTE / 2).await;
+    // The first minute is over; the wait is not.
+    tokio::select! {
+        biased;
+        ended = waiter.next() => panic!("ended with {ended:?}"),
+        () = std::future::ready(()) => {}
+    }
+    registry.feed_shared(&[channel(1)], &1);
+    assert_eq!(waiter.next().await, Some(1));
+    clock.advance(MINUTE / 2).await;
+    assert_eq!(waiter.next().await, None);
+    assert_eq!(waiter.end_reason(), Some(EndReason::Timeout));
+}

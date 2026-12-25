@@ -4568,10 +4568,22 @@ impl Client {
             },
         );
         inner.metrics.set_executor(Some(events.clone()));
+        // Collectors and awaited modals need the registry. Prefix commands
+        // reach it and the View store through the router, to wait for
+        // clicks on the messages they send.
+        let components = crate::interaction::background::Components {
+            waiters: rda_gateway::waiter::Registry::new(Arc::clone(&inner.clock)),
+            views: crate::interaction::view::Views::new(
+                Arc::clone(&inner.clock),
+                tracker.clone(),
+                crate::interaction::view::DEFAULT_VIEW_TIMEOUT,
+            ),
+        };
         let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> =
             Some(Arc::new(crate::event::WaitingDispatch {
                 waiters: inner.router.states().get()?,
                 own: inner.events.own_messages().clone(),
+                components: components.waiters.clone(),
                 http: http.clone(),
                 outgoing: inner.router.middleware_chain(),
                 executor: Arc::new(events),
@@ -4668,17 +4680,6 @@ impl Client {
         );
         // Asked again for the shard count when Discord requires more shards.
         let reshard_http = http.clone();
-        // Collectors and awaited modals need the registry. Prefix commands
-        // reach it and the View store through the router, to wait for
-        // clicks on the messages they send.
-        let components = crate::interaction::background::Components {
-            waiters: rda_gateway::waiter::Registry::new(Arc::clone(&inner.clock)),
-            views: crate::interaction::view::Views::new(
-                Arc::clone(&inner.clock),
-                tracker.clone(),
-                crate::interaction::view::DEFAULT_VIEW_TIMEOUT,
-            ),
-        };
         if let Ok(background) = inner
             .router
             .states()

@@ -77,6 +77,9 @@ pub enum EndReason {
     /// never ends a waiter for this reason itself; waiters with an idle
     /// time (such as collectors) report it.
     Idle,
+    /// The message the waiter was about was deleted, so nothing can
+    /// arrive any more.
+    Deleted,
 }
 
 /// The registry is at a cap; the waiter was not registered.
@@ -363,6 +366,30 @@ impl<T: Send + 'static> Registry<T> {
         Err(item)
     }
 
+    /// Ends every waiter registered under `key` for `reason`, whatever
+    /// other keys it has, and returns how many there were. Items they
+    /// received before are still theirs.
+    ///
+    /// For a key nothing arrives under any more, such as a deleted message.
+    pub fn end_waiters(&self, key: &WaitKey, reason: EndReason) -> usize {
+        let waiters: Vec<_> = {
+            let index = lock(&self.inner.index);
+            let Some(ids) = index.by_key.get(key) else {
+                return 0;
+            };
+            ids.iter()
+                .filter_map(|id| index.waiters.get(id))
+                .cloned()
+                .collect()
+        };
+        for waiter in &waiters {
+            waiter.end(reason);
+            // Drops the registry's sender, which wakes the subscription.
+            remove(&self.inner, waiter.id);
+        }
+        waiters.len()
+    }
+
     /// Ends every waiter with [`EndReason::Shutdown`]; later waiters end at
     /// once.
     pub fn shutdown(&self) {
@@ -497,6 +524,18 @@ impl<T> Subscription<T> {
                 self.unregister();
                 self.receiver.recv().await
             }
+        }
+    }
+
+    /// Starts the timeout again: the waiter ends `timeout` from now (at most
+    /// [`MAX_TIMEOUT`]), however long it has been waiting. Does nothing once
+    /// it ended.
+    pub fn restart(&mut self, timeout: Duration) {
+        if let Some(registry) = self.registry.upgrade() {
+            self.deadline = registry
+                .clock
+                .mono()
+                .saturating_add(timeout.min(MAX_TIMEOUT));
         }
     }
 

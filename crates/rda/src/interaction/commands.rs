@@ -18,6 +18,8 @@
 //! }
 //! ```
 
+use std::sync::Arc;
+
 use rda_http::commands::GuildCommands;
 use rda_model::command::{CommandKind, CommandSpec};
 use rda_model::id::{ApplicationId, CommandId, GuildId};
@@ -26,9 +28,10 @@ use rda_model::permissions::Permissions;
 use serde_json::Value as Json;
 
 use super::IncomingInteraction;
-use super::command::Owners;
-use super::ctx::Ctx;
+use super::command::{Command, Owners};
+use super::ctx::{Ctx, States};
 use super::mention::CommandIds;
+use super::prefix::PrefixSpec;
 use super::router::{Catalog, Listed};
 use crate::error::Result;
 
@@ -67,6 +70,9 @@ pub struct CommandInfo {
     pub owners_only: bool,
     /// Whether it is used through messages only, and not known to Discord.
     pub prefix_only: bool,
+    /// Its other names in messages (the `aliases` key), for a subcommand
+    /// those of its last word. Empty for a command without a prefix form.
+    pub aliases: Vec<String>,
     /// Its ID, once the client has synced its commands; subcommands have that
     /// of their command. `None` for a command that belongs to several
     /// servers, since it has another ID in each.
@@ -194,21 +200,10 @@ impl Ctx {
     /// [other servers](CommandInfo::guilds) are in it, marked as such. To show a list to
     /// someone, use [`available_commands`](Self::available_commands).
     pub fn commands(&self) -> Vec<CommandInfo> {
-        let Ok(catalog) = self.states().get::<Catalog>() else {
-            return Vec::new();
-        };
-        let mut commands = describe(
-            &catalog.listed(),
+        commands_of(
+            self.states(),
             self.locale().map(rda_model::user::Locale::value),
-        );
-        let ids = self.states().get::<CommandIds>().ok();
-        for command in &mut commands {
-            command.plugin = command.scope.and_then(|scope| catalog.plugin(scope));
-            command.id = ids
-                .as_ref()
-                .and_then(|ids| ids.get(command.kind, command.root()));
-        }
-        commands
+        )
     }
 
     /// The commands the user can use here, for a help command of your own.
@@ -242,6 +237,36 @@ impl Ctx {
         }
         Ok(available)
     }
+}
+
+/// The commands registered in `states`, described in `locale`; none without
+/// a client.
+pub(crate) fn commands_of(states: &States, locale: Option<&str>) -> Vec<CommandInfo> {
+    let Ok(catalog) = states.get::<Catalog>() else {
+        return Vec::new();
+    };
+    let mut commands = describe(&catalog.listed(), locale);
+    let ids = states.get::<CommandIds>().ok();
+    for command in &mut commands {
+        command.plugin = command.scope.and_then(|scope| catalog.plugin(scope));
+        command.id = ids
+            .as_ref()
+            .and_then(|ids| ids.get(command.kind, command.root()));
+    }
+    commands
+}
+
+/// The prefix form of the subcommand of `command` at `path` (registered
+/// names), or of `command` itself for an empty path.
+pub(crate) fn prefix_at(command: &Arc<dyn Command>, path: &[&str]) -> Option<PrefixSpec> {
+    let mut command = Arc::clone(command);
+    for word in path {
+        command = command
+            .prefix_subcommands()
+            .into_iter()
+            .find(|sub| sub.spec().name() == *word)?;
+    }
+    command.prefix()
 }
 
 /// Whether the user is one of the bot's owners.
@@ -468,6 +493,9 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
                 owners_only: command.is_owners_only_at(&path),
                 prefix_only: command.is_prefix_only(),
                 contexts: contexts.clone(),
+                aliases: prefix_at(command, &path)
+                    .map(|prefix| prefix.aliases)
+                    .unwrap_or_default(),
                 id: None,
                 guilds: listed
                     .home

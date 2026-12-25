@@ -49,6 +49,13 @@
 //! waits of the run before, as if their time was up: that run's message now
 //! shows the new answer.
 //!
+//! A wait on a message ([`ComponentSource::Message`]) also ends when that
+//! message is deleted, alone or in a bulk delete, instead of holding the
+//! handler until its timeout. The bot learns of it with the
+//! `GUILD_MESSAGES` or `DIRECT_MESSAGES` intent only. Discord sends no
+//! such event for a dismissed ephemeral message, nor for the messages of a
+//! deleted channel, thread or server, so keep the timeout.
+//!
 //! A wait by custom ID (`ctx.wait_for_component("reset-confirm")`) is
 //! not tied to one message or one use of the command: when two users run
 //! the command at once, both messages carry the same custom ID and the
@@ -356,8 +363,8 @@ pub(crate) struct Pending {
     source: ComponentSource,
     criteria: Criteria,
     /// The user who invoked the handler, for `only_invoker` and the cap
-    /// of open waits.
-    invoker: UserId,
+    /// of open waits; `None` for a wait in an event handler.
+    invoker: Option<UserId>,
     clock: Arc<dyn Clock>,
     started: Mono,
     states: States,
@@ -367,18 +374,19 @@ pub(crate) struct Pending {
 }
 
 /// Registers a wait for clicks on `source` that `criteria` accept,
-/// counted against `invoker`'s cap.
+/// counted against `invoker`'s cap, or without one against the cap of the
+/// only user it takes clicks from.
 fn subscribe(
     waiters: &Registry<IncomingInteraction>,
     source: &ComponentSource,
-    invoker: UserId,
+    invoker: Option<UserId>,
     criteria: Criteria,
     run: Option<Run>,
 ) -> Result<Subscription<IncomingInteraction>> {
     let source = source.clone();
-    let wait = WaitOptions::new(Mode::Exclusive, vec![source.key()], MAX_TIMEOUT)
-        .user(invoker)
-        .filter(move |interaction: &IncomingInteraction| {
+    let counted = invoker.or(criteria.user);
+    let mut wait = WaitOptions::new(Mode::Exclusive, vec![source.key()], MAX_TIMEOUT).filter(
+        move |interaction: &IncomingInteraction| {
             let core = &interaction.core;
             core.kind == InteractionType::MessageComponent
                 && source.matches(core)
@@ -388,7 +396,11 @@ fn subscribe(
                     .filter
                     .as_ref()
                     .is_none_or(|filter| filter(interaction))
-        });
+        },
+    );
+    if let Some(user) = counted {
+        wait = wait.user(user);
+    }
     waiters.subscribe(wait).map_err(|_| {
         Error::capacity_exceeded(
             "too many open menus and waits; let some finish before opening another",
@@ -469,6 +481,25 @@ pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
         Some(interaction) => interaction.waiters.clone(),
         None => super::background::components_of(ctx.states()).map(|found| found.waiters),
     };
+    let mut pending = pending(waiters, source, Some(ctx.user_id()), ctx.states())?;
+    pending.run = ctx.run().cloned();
+    Ok(pending)
+}
+
+/// Starts a wait for clicks on `source` in an event handler, whose shared
+/// values are `states`: nobody invoked it.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn register_in_event(states: &States, source: ComponentSource) -> Result<Pending> {
+    let waiters = super::background::components_of(states).map(|found| found.waiters);
+    pending(waiters, source, None, states)
+}
+
+fn pending(
+    waiters: Option<Registry<IncomingInteraction>>,
+    source: ComponentSource,
+    invoker: Option<UserId>,
+    states: &States,
+) -> Result<Pending> {
     let waiters = waiters.ok_or_else(|| {
         Error::internal(
             "waiting for a component needs the gateway client's collectors; handle the click \
@@ -480,11 +511,11 @@ pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
         waiters,
         source,
         criteria: Criteria::default(),
-        invoker: ctx.user_id(),
+        invoker,
         started: clock.mono(),
         clock,
-        states: ctx.states().clone(),
-        run: ctx.run().cloned(),
+        states: states.clone(),
+        run: None,
     })
 }
 
@@ -493,11 +524,19 @@ macro_rules! component_filters {
     () => {
         /// Takes only clicks by the user who invoked the handler; others'
         /// clicks go on to the handlers as if nobody waited.
-        pub fn only_invoker(self) -> Self {
-            match &self.pending {
-                Ok(pending) => {
-                    let user = pending.invoker;
-                    self.user(user)
+        ///
+        /// Nobody invokes an event handler: a wait started from its
+        /// [`EventCtx`](crate::event::EventCtx) fails with an internal
+        /// error then. Name the user with [`user`](Self::user) there.
+        pub fn only_invoker(mut self) -> Self {
+            match self.pending.as_ref().map(|pending| pending.invoker) {
+                Ok(Some(user)) => self.user(user),
+                Ok(None) => {
+                    self.pending = Err(Error::internal(
+                        "`only_invoker` in an event handler, which nobody invoked; name the user \
+                         who may click with `.user(..)`",
+                    ));
+                    self
                 }
                 Err(_) => self,
             }
@@ -574,8 +613,8 @@ impl IntoFuture for WaitForComponent {
     type Output = Result<Option<ComponentCtx>>;
     type IntoFuture = BoxFuture<'static, Self::Output>;
 
-    /// The click, or `None` when the timeout passed first or the client
-    /// shut down (not an error).
+    /// The click, or `None` when the timeout passed first, the message was
+    /// deleted or the client shut down (not an error).
     ///
     /// # Errors
     ///
@@ -756,9 +795,43 @@ impl ComponentStream {
         self.run.as_ref().is_some_and(Run::is_over)
     }
 
-    /// Ends `timeout` from now, however long it has been waiting.
-    pub(crate) fn restart(&mut self, timeout: Duration) {
+    /// Starts the timeout again: the collection ends `timeout` from now (at
+    /// most 15 minutes), however long it has been waiting. Does nothing
+    /// once it ended.
+    ///
+    /// For a game that gives each move its own time, or a menu that stays
+    /// open while it is used. An [`idle`](CollectComponents::idle) time
+    /// needs no restart: every click starts it again. The time limit of the
+    /// handler itself still applies.
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Starts a game of three moves
+    /// #[command]
+    /// async fn play(ctx: Ctx) -> Result {
+    ///     let sent = ctx
+    ///         .reply("Your move!")
+    ///         .component(Component::row([Button::primary("Move", "play-move")]))
+    ///         .await?
+    ///         .message()
+    ///         .await?;
+    ///     let mut moves = ctx.collect_components(&sent).timeout(secs(30)).max(3).stream()?;
+    ///     while let Some(click) = moves.next().await {
+    ///         click.update("Next move!").await?;
+    ///         // The next player has 30 seconds, too.
+    ///         moves.restart(secs(30));
+    ///     }
+    ///     Ok(())
+    /// }
+    /// # let _ = play;
+    /// ```
+    pub fn restart(&mut self, timeout: Duration) {
+        let timeout = timeout.min(MAX_TIMEOUT);
         self.deadline = self.clock.mono().saturating_add(timeout);
+        if let Some(subscription) = &mut self.subscription {
+            subscription.restart(timeout);
+        }
     }
 
     /// The next click, or `None` once the collection ended (see
@@ -824,7 +897,8 @@ impl ComponentStream {
 
     /// Why the collection ended, once it has: [`EndReason::Timeout`] (also
     /// when a prefix command ran again after an edit),
-    /// [`EndReason::Idle`], [`EndReason::Max`], [`EndReason::Shutdown`]
+    /// [`EndReason::Idle`], [`EndReason::Max`], [`EndReason::Deleted`] when
+    /// the message it waited on was deleted, [`EndReason::Shutdown`]
     /// when the client stopped, or [`EndReason::Overflow`] when clicks
     /// came faster than the handler took them.
     pub fn end_reason(&self) -> Option<EndReason> {
