@@ -936,7 +936,8 @@ pub struct ModalRequest<'a, M> {
 
 #[cfg(feature = "gateway")]
 impl<M> ModalRequest<'_, M> {
-    /// How long to wait for the submission, at most 15 minutes.
+    /// How long to wait for the submission, at most 15 minutes, and not past
+    /// the handler's own time limit (14 minutes).
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout.min(MAX_MODAL_TIMEOUT);
         self

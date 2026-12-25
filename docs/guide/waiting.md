@@ -23,6 +23,11 @@ message.reply(format!("You said {}.", message.content)).await?;
 
 Reading another user's message text needs the Message Content intent.
 
+The wait does not take the message away. A user who runs the command twice
+answers both with one message, so give a command that asks in chat
+`concurrency = per_member(1)`. An answer that starts with your prefix, such
+as `!stop`, also runs that command.
+
 ## Waiting for an event
 
 `wait_for` does the same for any event and any filter, in commands and
@@ -47,7 +52,9 @@ that waits ends there. A wait for
 an event the client's intents never deliver fails at once with an error
 naming the intent to add (`listen::<E>()` on the builder adds it).
 
-A slash command can wait for up to 14 minutes. An event handler or a
+A slash command can wait for up to 14 minutes. A longer wait ends shortly
+before that, as if its own time were over, so the command can still answer.
+An event handler or a
 [prefix command](prefix-answers.md#commands-that-take-a-while) is stopped after
 60 seconds, and holds up its channel until then. Wait longer in the background:
 

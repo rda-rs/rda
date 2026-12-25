@@ -1231,6 +1231,12 @@ impl Ctx {
     ///         }
     ///         None => {
     ///             ctx.followup("Too slow!").await?;
+    /// The message is not taken away from anybody: every wait of the user in
+    /// this channel gets it, so when they use the command twice, one message
+    /// answers both. Add `concurrency = per_member(1)` to a command that asks
+    /// in chat. The bot's handlers get the message too, and an answer that
+    /// starts with the prefix (`!stop`) also runs that command.
+    ///
     ///         }
     ///     }
     ///     Ok(())

@@ -134,7 +134,8 @@ impl CollectorOptions {
         self
     }
 
-    /// Waits at most `timeout` (at most 15 minutes).
+    /// Waits at most `timeout` (at most 15 minutes), and in a handler of an
+    /// interaction not past the end of its own time.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -162,7 +163,7 @@ impl ComponentCollector {
         let mut wait = WaitOptions::new(
             Mode::Exclusive,
             vec![WaitKey::Message(message)],
-            options.timeout,
+            crate::waiting::capped(options.timeout),
         )
         .filter(move |interaction: &IncomingInteraction| {
             let core = &interaction.core;
@@ -246,7 +247,7 @@ pub(crate) fn modal_subscription(
     let wait = WaitOptions::new(
         Mode::Exclusive,
         vec![WaitKey::CustomId(custom_id.to_owned())],
-        timeout,
+        crate::waiting::capped(timeout),
     )
     .user(user)
     .max_items(1)
@@ -567,7 +568,9 @@ macro_rules! component_filters {
 
         /// How long to wait, counted from the call that started the wait;
         /// default five minutes ([`DEFAULT_COLLECTOR_TIMEOUT`]), at most 15
-        /// minutes.
+        /// minutes. In the handler of an interaction the wait ends shortly
+        /// before the handler's own time limit (14 minutes), so that it can
+        /// still answer.
         pub fn timeout(mut self, timeout: Duration) -> Self {
             self.timeout = timeout.min(MAX_TIMEOUT);
             self
@@ -775,10 +778,14 @@ impl ComponentStream {
         };
         let mut stream = Self {
             subscription,
-            deadline: started.saturating_add(timeout),
+            deadline: now.saturating_add(crate::waiting::capped(left)),
             clock,
             idle,
             left: max,
+        let now = clock.mono();
+        let left = started
+            .saturating_add(timeout)
+            .saturating_duration_since(now);
             states,
             run,
             end: None,
@@ -826,7 +833,7 @@ impl ComponentStream {
     /// # let _ = play;
     /// ```
     pub fn restart(&mut self, timeout: Duration) {
-        let timeout = timeout.min(MAX_TIMEOUT);
+        let timeout = crate::waiting::capped(timeout.min(MAX_TIMEOUT));
         self.deadline = self.clock.mono().saturating_add(timeout);
         if let Some(subscription) = &mut self.subscription {
             subscription.restart(timeout);

@@ -3308,7 +3308,10 @@ impl<E: Send + 'static> Collect<E> {
             started,
             overflowed,
         } = self.registered?;
-        let deadline = Box::pin(clock.sleep_until(started.saturating_add(self.timeout)));
+        let left = started
+            .saturating_add(self.timeout)
+            .saturating_duration_since(clock.mono());
+        let deadline = Box::pin(clock.sleep(crate::waiting::capped(left)));
         let mut stream = CollectStream {
             receiver: Some(receiver),
             clock,
@@ -3452,7 +3455,9 @@ pub struct WaitFor<E> {
 }
 
 impl<E> WaitFor<E> {
-    /// How long to wait; default [`DEFAULT_WAIT`].
+    /// How long to wait; default [`DEFAULT_WAIT`]. In the handler of an
+    /// interaction the wait ends shortly before the handler's own time limit
+    /// (14 minutes); a task started with `ctx.spawn` can wait longer.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -3487,10 +3492,11 @@ impl<E: Send + 'static> std::future::IntoFuture for WaitFor<E> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let (receiver, clock) = self.registered?;
+            let timeout = crate::waiting::capped(self.timeout);
             crate::waiting::waiting(async {
                 tokio::select! {
                     event = receiver => Ok(event.ok()),
-                    () = clock.sleep(self.timeout) => Ok(None),
+                    () = clock.sleep(timeout) => Ok(None),
                 }
             })
             .await

@@ -65,6 +65,10 @@ pub const AUTOCOMPLETE_TIMEOUT: Duration = Duration::from_millis(2500);
 /// deadline no answer can reach Discord, so the work is cancelled there.
 const ERROR_GRACE: Duration = Duration::from_secs(10);
 
+/// How long before its deadline the waits of a handler end at the latest: a
+/// tenth of its time, and at most this.
+const LAST_CALL: Duration = Duration::from_secs(15);
+
 /// The responder of an interaction received over HTTP and the channel its
 /// initial response arrives on.
 pub(crate) type HttpBodyHandle = (
@@ -100,6 +104,13 @@ pub(crate) struct HandlerDeadline {
 }
 
 impl HandlerDeadline {
+    /// When a wait of the handler has to end, so that the handler can still
+    /// answer and take the buttons off its messages.
+    pub(crate) fn last_call(&self) -> Mono {
+        let margin = LAST_CALL.min(self.limit / 10);
+        self.at.checked_sub(margin).unwrap_or(self.at)
+    }
+
     /// Records that the handler's work was cancelled at the deadline.
     pub(crate) fn expire(&self) {
         self.expired.store(true, Ordering::Relaxed);
@@ -1422,6 +1433,12 @@ impl InteractionWorker {
                 "handler",
                 kind = ?interaction.core.kind,
                 name = interaction.core.name.as_deref(),
+            let last_call = handler_deadline
+                .as_ref()
+                .map(|deadline| crate::waiting::LastCall {
+                    at: deadline.last_call(),
+                    clock: Arc::clone(&inner.clock),
+                });
                 command = interaction.command_path().as_deref(),
                 shard = interaction.shard,
                 guild = interaction.core.guild_id.map(|id| id.get()),
@@ -1452,6 +1469,7 @@ impl InteractionWorker {
                     let panicked = result.is_err();
                     if panicked {
                         inner.panics.fetch_add(1, Ordering::Relaxed);
+                last_call,
                     }
                     (panicked, false)
                 }
