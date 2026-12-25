@@ -24,7 +24,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
 
@@ -32,6 +32,7 @@ use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono, Sleep};
 use rda_http::builders::Reply;
 use rda_model::command::{CommandKind, CommandSpec};
+use rda_model::id::GuildId;
 use rda_model::interaction::{ApplicationCommandType, InteractionType};
 use rda_model::permissions::Permissions;
 
@@ -506,6 +507,26 @@ fn stderr_report(handler: &str, reference: &str, error: &Error) -> String {
 type SettingsFn = Box<dyn for<'a> SharedFn<&'a IncomingInteraction, ResponseSettings>>;
 type ScopesFn = Arc<dyn for<'a> SharedFn<&'a IncomingInteraction, Vec<Scope>>>;
 
+/// The servers some commands belong to; everywhere else they do not exist.
+#[derive(Debug)]
+pub(crate) struct Home {
+    guilds: Vec<GuildId>,
+    /// The dev guild, which gets every command in a debug build.
+    dev_guild: OnceLock<GuildId>,
+}
+
+impl Home {
+    /// Whether the commands exist in `guild`.
+    pub(crate) fn contains(&self, guild: Option<GuildId>) -> bool {
+        guild.is_some_and(|guild| self.all().any(|own| own == guild))
+    }
+
+    /// The servers, the dev guild included.
+    pub(crate) fn all(&self) -> impl Iterator<Item = GuildId> + '_ {
+        self.guilds.iter().chain(self.dev_guild.get()).copied()
+    }
+}
+
 /// A route: a handler, the scopes it belongs to and its panic breaker.
 struct Route {
     handler: Box<dyn RouteHandler>,
@@ -515,6 +536,8 @@ struct Route {
     scopes: Option<ScopesFn>,
     /// The plugin scope it was registered in.
     plugin: Option<usize>,
+    /// The servers it belongs to; `None` for one that is everywhere.
+    home: Option<Arc<Home>>,
     breakers: Breakers,
 }
 
@@ -565,6 +588,13 @@ pub(crate) struct RouteOrigin {
     pub(crate) scopes: Vec<Scope>,
     /// The plugin scope it was registered in.
     pub(crate) plugin: Option<usize>,
+}
+
+impl Route {
+    /// Whether it answers interactions from `guild`.
+    fn serves(&self, guild: Option<GuildId>) -> bool {
+        self.home.as_ref().is_none_or(|home| home.contains(guild))
+    }
 }
 
 /// A plugin scope and the one it was opened in.
@@ -665,7 +695,7 @@ struct ListedPlugin {
 
 impl fmt::Debug for Catalog {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Catalog").field(&self.specs()).finish()
+        f.debug_tuple("Catalog").field(&self.specs(None)).finish()
     }
 }
 
@@ -682,6 +712,8 @@ pub(crate) struct Listed {
     /// The subcommands added from elsewhere, with the plugin scope that
     /// added each.
     pub(crate) extensions: Vec<(String, Option<usize>)>,
+    /// The servers it belongs to; `None` for one that is everywhere.
+    pub(crate) home: Option<Arc<Home>>,
 }
 
 impl Listed {
@@ -692,6 +724,7 @@ impl Listed {
             command,
             scope,
             extensions: Vec::new(),
+            home: None,
         }
     }
 
@@ -704,12 +737,17 @@ impl Listed {
 }
 
 impl Catalog {
-    /// A copy of the definitions registered with Discord (prefix-only
-    /// commands left out).
-    pub(crate) fn specs(&self) -> Vec<CommandSpec> {
+    /// A copy of the definitions to register with Discord globally, or in
+    /// `guild` (those that belong to it included); prefix-only commands are
+    /// left out.
+    pub(crate) fn specs(&self, guild: Option<GuildId>) -> Vec<CommandSpec> {
+        let here = |listed: &Listed| match &listed.home {
+            Some(home) => home.contains(guild),
+            None => true,
+        };
         self.read()
             .iter()
-            .filter(|listed| !listed.command.is_prefix_only())
+            .filter(|listed| !listed.command.is_prefix_only() && here(listed))
             .map(|listed| listed.spec.clone())
             .collect()
     }
@@ -804,6 +842,10 @@ pub struct Router {
     help_pages: Arc<Route>,
     on_error: Option<Arc<dyn ErrorHandler>>,
     specs: Vec<CommandSpec>,
+    /// The definitions of the commands that belong to certain servers.
+    guild_specs: Vec<(Arc<Home>, CommandSpec)>,
+    /// The servers the commands registered now belong to.
+    current_home: Option<Arc<Home>>,
     /// The union of the registered commands' bot permissions.
     bot_permissions: Permissions,
     states: States,
@@ -869,10 +911,13 @@ impl Router {
                 settings: None,
                 scopes: None,
                 plugin: None,
+                home: None,
                 breakers: Breakers::default(),
             }),
             on_error: None,
             specs: Vec::new(),
+            guild_specs: Vec::new(),
+            current_home: None,
             bot_permissions: Permissions::empty(),
             notices: Arc::default(),
             middlewares: Middlewares::default(),
@@ -1005,11 +1050,15 @@ impl Router {
                 .iter()
                 .map(|added| (added.name.clone(), added.scope))
                 .collect();
+            listed.home.clone_from(&self.current_home);
             catalog.write().push(listed);
         }
         let prefix_only = command.is_prefix_only();
         if !prefix_only {
-            self.specs.push(spec);
+            match &self.current_home {
+                Some(home) => self.guild_specs.push((Arc::clone(home), spec)),
+                None => self.specs.push(spec),
+            }
         }
         if let Some(spec) = command.prefix() {
             let for_prefix = Arc::clone(&command);
@@ -1020,6 +1069,7 @@ impl Router {
                     ephemeral: command.settings().ephemeral.unwrap_or(false),
                     scope: command.scope(),
                     plugin: self.current_scope,
+                    home: self.current_home.clone(),
                     subcommands: command.prefix_subcommands(),
                     extensions: extensions
                         .into_iter()
@@ -1055,6 +1105,7 @@ impl Router {
             for_autocomplete.autocomplete(interaction)
         });
         autocomplete.scopes = Some(Arc::clone(&scopes));
+        autocomplete.home.clone_from(&self.current_home);
         // discord: interactions/application-commands.mdx, "Application
         // Command Structure": only CHAT_INPUT commands have options, so
         // only they autocomplete; the requests are keyed by name, and a
@@ -1083,6 +1134,7 @@ impl Router {
             })),
             scopes: Some(scopes),
             plugin: self.current_scope,
+            home: self.current_home.clone(),
             breakers: Breakers::default(),
         };
         self.commands.insert((Some(kind), name), Arc::new(route));
@@ -1224,6 +1276,11 @@ impl Router {
                     Some(place) => self.specs[place].clone(),
                     None => change(listed.spec.clone()),
                 };
+                for (_, spec) in &mut self.guild_specs {
+                    if spec.kind() == listed.spec.kind() && spec.name() == listed.spec.name() {
+                        *spec = listed.spec.clone();
+                    }
+                }
             }
         }
     }
@@ -1274,6 +1331,62 @@ impl Router {
             .iter()
             .map(|(prefix, _)| ("modal", prefix.as_str()));
         components.chain(modals)
+    }
+
+    /// Registers with `add` the commands that belong to `guilds` alone.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn in_guilds(
+        mut self,
+        mut guilds: Vec<GuildId>,
+        add: impl FnOnce(Self) -> Self,
+    ) -> Self {
+        guilds.sort_unstable();
+        guilds.dedup();
+        self.current_home = Some(Arc::new(Home {
+            guilds,
+            dev_guild: OnceLock::new(),
+        }));
+        let mut router = add(self);
+        router.current_home = None;
+        router
+    }
+
+    /// The definitions of the commands that belong to certain servers.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn guild_specs(&self) -> &[(Arc<Home>, CommandSpec)] {
+        &self.guild_specs
+    }
+
+    /// Makes the commands that belong to certain servers work in the dev
+    /// guild too.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn add_dev_guild(&self, guild: GuildId) {
+        let specs = self.guild_specs.iter().map(|(home, _)| home);
+        // Commands that are used through messages only have no definition.
+        let prefixed = self.prefix_routes.iter();
+        for home in specs.chain(prefixed.filter_map(|route| route.home.as_ref())) {
+            if !home.guilds.contains(&guild) {
+                let _ = home.dev_guild.set(guild);
+            }
+        }
+    }
+
+    /// Whether commands without a handler of their own are handled.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn handles_unknown_commands(&self) -> bool {
+        self.unknown_command.is_some()
     }
 
     /// The registered commands that also run from messages.
@@ -1604,6 +1717,7 @@ impl Router {
             settings: None,
             scopes: None,
             plugin: self.current_scope,
+            home: None,
             breakers: Breakers::default(),
         }
     }
@@ -1826,7 +1940,11 @@ impl Router {
                 // name, so the kind picks the route; a handler added by
                 // name alone takes what no registered command does.
                 let mut key = (Some(command_type(core)), core.name.clone()?);
-                if let Some(route) = self.commands.get(&key) {
+                // A server may have made a command of its own with the name
+                // of one that belongs to another server.
+                if let Some(route) = self.commands.get(&key)
+                    && route.serves(core.guild_id)
+                {
                     return Some(Arc::clone(route));
                 }
                 key.0 = None;
@@ -1835,6 +1953,7 @@ impl Router {
             }
             InteractionType::ApplicationCommandAutocomplete => {
                 let named = self.autocomplete.get(core.name.as_deref()?);
+                let named = named.filter(|route| route.serves(core.guild_id));
                 named.or(self.unknown_autocomplete.as_ref()).cloned()
             }
             InteractionType::MessageComponent => by_prefix(&self.components)

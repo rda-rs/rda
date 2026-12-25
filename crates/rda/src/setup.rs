@@ -6,7 +6,8 @@ use std::any::TypeId;
 use std::collections::HashMap;
 use std::fmt;
 
-use rda_model::command::CommandKind;
+use rda_model::command::{CommandKind, CommandSpec};
+use rda_model::id::GuildId;
 use rda_model::limits::{CONTEXT_MENU_COMMANDS, GLOBAL_CHAT_COMMANDS};
 use rda_model::permissions::Permissions;
 
@@ -366,8 +367,68 @@ impl Registered {
     }
 }
 
+/// Checks the commands that belong to certain servers, each with its servers:
+/// their names must differ from each other and from the global ones, since
+/// the name leads to the handler, and Discord's limits hold in every server.
+#[cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
+pub(crate) fn check_guild_commands(router: &Router, problems: &mut Vec<String>) {
+    let of_guilds = router.guild_specs();
+    let mut guilds: Vec<GuildId> = Vec::new();
+    for (index, (home, spec)) in of_guilds.iter().enumerate() {
+        if spec.kind() == CommandKind::EntryPoint {
+            // discord: interactions/application-commands.mdx, "Entry Point
+            // Commands".
+            problems.push(format!(
+                "the entry point command `{}` cannot belong to a server; Discord takes it only \
+                 as a global command",
+                spec.name()
+            ));
+        }
+        let same = |other: &CommandSpec| other.kind() == spec.kind() && other.name() == spec.name();
+        let earlier = of_guilds[..index].iter().map(|(_, other)| other);
+        if router.specs().iter().chain(earlier).any(same) {
+            problems.push(format!(
+                "`{}` is registered twice{}; a command of `guild_commands` needs a name no other \
+                 command of the bot has (for several servers, give one call all of them)",
+                spec.name(),
+                registered_by(&router.owners_of(spec.name()))
+            ));
+        }
+        for guild in home.all() {
+            if !guilds.contains(&guild) {
+                guilds.push(guild);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for guild in guilds {
+        let mut specs: Vec<CommandSpec> = Vec::new();
+        for (home, spec) in of_guilds {
+            let known =
+                |other: &CommandSpec| other.kind() == spec.kind() && other.name() == spec.name();
+            if home.contains(Some(guild)) && !specs.iter().any(known) {
+                specs.push(spec.clone());
+            }
+        }
+        check_specs(router, &specs, &mut found);
+    }
+    for problem in found {
+        // The same mistake counts once, however many servers have it.
+        if !problems.contains(&problem) {
+            problems.push(problem);
+        }
+    }
+}
+
+/// Checks the commands that are registered everywhere.
 pub(crate) fn check_commands(router: &Router, problems: &mut Vec<String>) {
-    let specs = router.specs();
+    check_specs(router, router.specs(), problems);
+}
+
+fn check_specs(router: &Router, specs: &[CommandSpec], problems: &mut Vec<String>) {
     let mut seen: HashMap<(usize, &str), usize> = HashMap::new();
     let mut counts = [0usize; 3];
     let mut entry_points = 0usize;

@@ -418,8 +418,11 @@ fn categories(commands: &[CommandInfo]) -> Vec<&str> {
 async fn help_reply(ctx: &Ctx, query: Option<&str>, mut view: HelpView) -> Reply {
     let translator = translator(ctx);
     let mut all = ctx.commands();
+    let guild = ctx.maybe_guild_id();
     // Prefix-only commands have no slash form to show here.
-    all.retain(|command| command.kind == CommandKind::Slash && !command.prefix_only);
+    all.retain(|command| {
+        command.kind == CommandKind::Slash && !command.prefix_only && command.is_in(guild)
+    });
     let any = !all.is_empty();
     let mut title = translator.show_key(HELP_TITLE, "Commands");
     if let Some(query) = query.map(|query| query.trim().trim_start_matches('/').trim()) {

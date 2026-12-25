@@ -20,7 +20,7 @@
 
 use rda_http::commands::GuildCommands;
 use rda_model::command::{CommandKind, CommandSpec};
-use rda_model::id::{ApplicationId, CommandId};
+use rda_model::id::{ApplicationId, CommandId, GuildId};
 use rda_model::interaction::InteractionContextType;
 use rda_model::permissions::Permissions;
 use serde_json::Value as Json;
@@ -68,8 +68,12 @@ pub struct CommandInfo {
     /// Whether it is used through messages only, and not known to Discord.
     pub prefix_only: bool,
     /// Its ID, once the client has synced its commands; subcommands have that
-    /// of their command.
+    /// of their command. `None` for a command that belongs to several
+    /// servers, since it has another ID in each.
     pub id: Option<CommandId>,
+    /// The servers it belongs to, for a command added with
+    /// `ClientBuilder::guild_commands`; empty for one that is everywhere.
+    pub guilds: Vec<GuildId>,
     /// The router's scope of the plugin.
     pub(crate) scope: Option<usize>,
 }
@@ -122,6 +126,11 @@ impl CommandInfo {
             // The name of a context menu command may have spaces.
             _ => &self.name,
         }
+    }
+
+    /// Whether it exists in `guild` (a DM for `None`).
+    pub(crate) fn is_in(&self, guild: Option<GuildId>) -> bool {
+        self.guilds.is_empty() || guild.is_some_and(|guild| self.guilds.contains(&guild))
     }
 
     /// Whether a member with `permissions` may use it.
@@ -180,8 +189,9 @@ impl Ctx {
     /// Every command of the bot, those of its plugins included: one entry for
     /// each subcommand, sorted by name.
     ///
-    /// It says what there is, not what the user may use: hidden commands and
-    /// those for the bot's owners are in it, marked as such. To show a list to
+    /// It says what there is, not what the user may use: hidden commands,
+    /// those for the bot's owners and those of
+    /// [other servers](CommandInfo::guilds) are in it, marked as such. To show a list to
     /// someone, use [`available_commands`](Self::available_commands).
     pub fn commands(&self) -> Vec<CommandInfo> {
         let Ok(catalog) = self.states().get::<Catalog>() else {
@@ -203,10 +213,10 @@ impl Ctx {
 
     /// The commands the user can use here, for a help command of your own.
     ///
-    /// Left out are hidden commands, those for the bot's owners (unless the
-    /// user is one), those that Discord does not offer here (their
-    /// [contexts](CommandInfo::contexts), such as `guild_only` in a DM), in a
-    /// server those of plugins that are off there
+    /// Left out are hidden commands, those that belong to other servers, those
+    /// for the bot's owners (unless the user is one), those that Discord does
+    /// not offer here (their [contexts](CommandInfo::contexts), such as
+    /// `guild_only` in a DM), in a server those of plugins that are off there
     /// (`App::toggleable`) and those whose [permissions](CommandInfo::permissions)
     /// the member lacks. A server's staff can hand out a command in Discord's
     /// integration settings to people without the permission; the bot does not
@@ -218,7 +228,10 @@ impl Ctx {
     pub async fn available_commands(&self) -> Result<Vec<CommandInfo>> {
         let mut commands = self.commands();
         let owner = is_owner(self);
-        commands.retain(|command| !command.hidden && (owner || !command.owners_only));
+        let guild = self.maybe_guild_id();
+        commands.retain(|command| {
+            !command.hidden && (owner || !command.owners_only) && command.is_in(guild)
+        });
         retain_permitted(self, &mut commands);
         let mut available = Vec::with_capacity(commands.len());
         let mut known = Vec::new();
@@ -456,6 +469,11 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
                 prefix_only: command.is_prefix_only(),
                 contexts: contexts.clone(),
                 id: None,
+                guilds: listed
+                    .home
+                    .as_ref()
+                    .map(|home| home.all().collect())
+                    .unwrap_or_default(),
                 scope: listed.scope_at(&path),
                 name,
                 localized_name: shown,

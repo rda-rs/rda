@@ -362,6 +362,47 @@ All crates in the workspace share one version and one changelog.
   by default).
 - `Charge::pressure` tells which memory budget for received events is nearly
   full.
+- `ClientBuilder::guild_commands` registers commands that belong to certain
+  servers, such as staff commands for the bot's own server. They are synced
+  there at start-up, answer only there and are left out of help elsewhere
+  (`CommandInfo::guilds` names their servers).
+- `purge` deletes chosen messages: `only` takes a filter, `before`, `after`
+  and `scan` say where to look, and `messages` returns what was deleted.
+- `bulk_delete_with_reason` for the audit log.
+- `MessageExt::create_thread` is `start_thread` with `auto_archive`,
+  `slowmode` and `reason`. `ChannelIdExt::starter_message` finds the message a
+  thread began with.
+- `create_channel` takes the settings of forum, media and voice channels
+  (`available_tags`, `require_tag`, `default_reaction`, `default_sort_order`,
+  `default_layout`, `default_auto_archive`, `thread_slowmode`,
+  `video_quality`, `rtc_region`).
+- Editing a channel can change permission overwrites (`overwrite`,
+  `clear_overwrites`) in the same request, set `require_tag`, and turn a
+  channel into a text or announcement channel.
+- `GuildIdExt::add_member` adds a user to a server after a login with the
+  `guilds.join` scope, with roles and a nickname.
+- `ChannelIdExt::fetch_invites`.
+- `create_invite` takes an `activity` or the `stream_of` a user.
+- `AttachmentExt::to_upload` downloads a file to send it on, with its name,
+  description and spoiler mark.
+- `Timestamp`, `Color`, `InviteCode` and `EmojiId` are types for command
+  options, with error texts in English and German. `Timestamp` and `Color`
+  work in prefix commands too.
+- `Mention::find_all` and `CustomEmoji::find_all` find the mentions and custom
+  emojis in a text.
+- `Color::parse` reads `#5865F2`, `#fff` and names, `Timestamp::from_markup`
+  reads `<t:..>`, and `TimestampStyle::from_letter` its style.
+- `format::scheduled_event_link`, and `format::GuildNavigation` for links such
+  as `<id:customize>`.
+- `MessageType::is_system` and `is_deletable`, `Message::is_system` and
+  `is_forwardable`.
+- `ChannelType::is_thread`, `is_voice_based`, `is_text_based` and
+  `is_sendable`.
+- `Permissions::ELEVATED`: the permissions for which Discord asks moderators
+  for two-factor authentication.
+- `GuildChannel::has_same_overwrites` and `GuildStructure::is_in_sync` tell
+  whether a channel has the permissions of its category.
+- `Preflighter::member_updates` for a `Preflighter` made by hand.
 
 ### Changed
 
@@ -549,6 +590,11 @@ All crates in the workspace share one version and one changelog.
 - The executor drops the waiting events of the key that holds the most memory
   before a shard's budget is full, limits what a guild may have waiting behind
   a guild-wide event, and warns when it drops events.
+- `add_roles` and `remove_roles` send the member's whole role list only when
+  the bot has the `GUILD_MEMBERS` intent; otherwise one request per role.
+- `escape_markdown` leaves links, mentions, custom emojis and timestamps as
+  they are, so they still work.
+- `rda_test::client::TestClient` gives registered commands an ID.
 
 ### Fixed
 
@@ -879,6 +925,16 @@ All crates in the workspace share one version and one changelog.
   slept.
 - A cron task no longer stays silent until its old next time when the system
   clock is set back by five minutes or more; the same for cluster tasks.
+- `add_roles` and `remove_roles` without the `GUILD_MEMBERS` intent gave back
+  roles a moderator had taken away, and failed for a member with a role that
+  was deleted.
+- `purge` failed when a message could not be deleted by anyone, such as the
+  first one of a thread, or when somebody deleted a message meanwhile. The
+  same goes for `bulk_delete` with a single message.
+- `content_safe` left a mention in place when a character such as `ü` followed
+  it closely.
+- `strip_markdown` kept the closing marker after a link (`||https://..||`).
+- `start_thread` checks the name before it sends anything.
 
 ## [0.1.1] - 2026-12-23
 

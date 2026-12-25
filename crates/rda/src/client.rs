@@ -31,6 +31,7 @@ mod coordinate;
 mod fatal_tool;
 mod gateway_rest;
 mod guild_requests;
+mod guild_sync;
 pub(crate) mod intent_sources;
 mod job_workers;
 mod jobs_tool;
@@ -99,7 +100,10 @@ pub use rda_gateway::shard::control::Reconnect;
 pub use rda_gateway::shard::outbound::GatewayCommandError;
 
 pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
-use crate::setup::{Prefix, Registered, What, check_commands, check_prefixes, check_view_prefixes};
+use crate::setup::{
+    Prefix, Registered, What, check_commands, check_guild_commands, check_prefixes,
+    check_view_prefixes,
+};
 
 /// Builds a [`Client`]; start with [`Client::builder`].
 #[must_use]
@@ -267,6 +271,66 @@ impl ClientBuilder {
     /// [`clear_commands_if_none`](Self::clear_commands_if_none) is set.
     pub fn commands(mut self, commands: impl IntoCommands) -> Self {
         self.add_commands(commands);
+        self
+    }
+
+    /// Registers `commands` that belong to the servers `guilds` alone, such as
+    /// staff commands for the bot's support server: nobody else sees them. In
+    /// every other way they work like those of [`commands`](Self::commands).
+    /// Call it again for other servers.
+    ///
+    /// At start-up the bot syncs them to each of the servers. Once that is
+    /// done, a server has exactly these commands of its own: ones that were
+    /// taken out of the code go, and so do ones made at run time. Only a bot
+    /// with an [`unknown_command`](Self::unknown_command) handler, which has
+    /// such commands, leaves the others alone and never removes any. As with
+    /// the global commands, removing many at once needs
+    /// [`allow_mass_delete`](Self::allow_mass_delete). A server the sync fails
+    /// for, for example because it removed the bot, is logged as a warning,
+    /// and the bot starts all the same.
+    ///
+    /// A server that is no longer in `guilds` keeps its commands; remove them
+    /// with [`Http::clear_commands`](rda_http::client::Http::clear_commands).
+    /// In a debug build with a [`dev_guild`](Self::dev_guild), the commands
+    /// go to the dev guild with all others, and nothing changes in the
+    /// servers they belong to. With no server in `guilds` they exist nowhere
+    /// else.
+    ///
+    /// The names must differ from those of the bot's other commands. In other
+    /// servers the commands do not run as prefix commands either, and the
+    /// built-in help does not list them. The command manifest and
+    /// [`Client::commands`] have only the global ones.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// /// Tells every server about an update
+    /// #[command(owners_only)]
+    /// async fn broadcast(ctx: Ctx, text: String) -> Result {
+    ///     // ...
+    ///     ctx.reply(format!("Sent: {text}")).await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// const SUPPORT: GuildId = GuildId::new(197038439483310086).unwrap();
+    ///
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .guild_commands([SUPPORT], broadcast)
+    ///     .build()
+    ///     .expect("a valid setup");
+    /// # let _ = client;
+    /// ```
+    pub fn guild_commands(
+        mut self,
+        guilds: impl IntoIterator<Item = GuildId>,
+        commands: impl IntoCommands,
+    ) -> Self {
+        let guilds = guilds.into_iter().collect();
+        self.change_router(|router| {
+            router.in_guilds(guilds, |router| commands.register_into(router))
+        });
         self
     }
 
@@ -2030,6 +2094,7 @@ impl ClientBuilder {
         problems.append(&mut self.registered.problems);
         self.bind_jobs(&mut problems);
         check_commands(&self.router, &mut problems);
+        check_guild_commands(&self.router, &mut problems);
         self.bind_tasks();
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
@@ -2153,6 +2218,9 @@ impl ClientBuilder {
                 "`{method}` was set more than once; the client has one such handler, and only the \
                  last one runs"
             );
+        }
+        if let Some(guild) = dev_guild.filter(|_| cfg!(debug_assertions)) {
+            router.add_dev_guild(guild);
         }
         let wants_messages = self
             .events
@@ -4125,8 +4193,10 @@ impl Client {
         if sync_guild(&self.inner).is_none() {
             return commands.into();
         }
+        let of_guilds = self.inner.router.guild_specs().iter();
         commands
             .iter()
+            .chain(of_guilds.map(|(_, spec)| spec))
             .filter(|spec| spec.kind() != CommandKind::EntryPoint)
             .cloned()
             .collect::<Vec<_>>()
@@ -4299,6 +4369,10 @@ impl Client {
                 }
                 return Ok(());
             }
+        }
+        let of_guilds = guild_sync::run(self, signal.as_mut(), &http, capabilities.application_id);
+        if of_guilds.await.is_none() {
+            return Ok(());
         }
         let cancel = inner.shutdown.child();
         // A worker runs no shards: the range is unused.

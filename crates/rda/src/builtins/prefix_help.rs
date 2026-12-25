@@ -133,6 +133,8 @@ async fn help_embed(ctx: &Ctx) -> Embed {
         .filter(|listed| listed.command.prefix().is_some())
         .collect();
     let mut all = describe(&listed, None);
+    let guild = ctx.maybe_guild_id();
+    all.retain(|command| command.is_in(guild));
     let (query, page) = match arguments.parse::<i64>() {
         Ok(page) => (None, page),
         Err(_) if arguments.is_empty() => (None, 1),

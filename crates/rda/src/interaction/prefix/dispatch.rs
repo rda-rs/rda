@@ -24,7 +24,7 @@ use crate::event::EventCtx;
 use crate::interaction::command::{Command, Owners, RequiredPermissions};
 use crate::interaction::ctx::{Ctx, DM_ONLY, GUILD_ONLY};
 use crate::interaction::router::{
-    ErrorHandler, ErrorSource, RouteOrigin, Router, run_error_handlers,
+    ErrorHandler, ErrorSource, Home, RouteOrigin, Router, run_error_handlers,
 };
 use crate::interaction::scope::Scope;
 use crate::middleware::{Chain, point};
@@ -46,6 +46,8 @@ pub(crate) struct PrefixRoute {
     pub(crate) scope: Scope,
     /// The plugin scope the command was registered in.
     pub(crate) plugin: Option<usize>,
+    /// The servers it belongs to; `None` for one that is everywhere.
+    pub(crate) home: Option<Arc<Home>>,
     /// The subcommands of a prefix group; empty for a command.
     pub(crate) subcommands: Vec<Arc<dyn Command>>,
     /// The scopes of the plugins that added subcommands to the group, by
@@ -477,6 +479,10 @@ impl PrefixDispatch {
         } else {
             self.routes.get(&name)
         };
+        let route = route.filter(|found| {
+            let home = found.route.home.as_ref();
+            home.is_none_or(|home| home.contains(message.guild_id))
+        });
         let Some(resolved) = route.map(Arc::clone) else {
             let Some(handler) = &self.config.on_unknown else {
                 return Box::pin(async { Ok(()) });

@@ -380,7 +380,7 @@ async fn run_register(ctx: Ctx) -> Result {
             let mut specs = ctx
                 .states()
                 .get::<Catalog>()
-                .map(|catalog| catalog.specs())
+                .map(|catalog| catalog.specs(guild))
                 .unwrap_or_default();
             let sync = match guild {
                 Some(guild) => {

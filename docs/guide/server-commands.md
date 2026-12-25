@@ -48,6 +48,29 @@ async fn main() -> Result {
   another one.
 - Discord allows 100 slash commands per server and 200 new ones per day.
 
-Do not try this in your `dev_guild`: there the bot syncs its own commands at
-every start and removes the others. Use a second test server. The owner
+## Commands for your own server
+
+Staff commands belong in your code, but only your team should see them. Give
+them to `guild_commands` with the servers they are for:
+
+```rust
+# /// Shows how the bot is doing
+# #[command]
+# async fn status(ctx: Ctx) -> Result { Ok(()) }
+# fn setup(client: rda::client::ClientBuilder) -> rda::client::ClientBuilder {
+const SUPPORT: GuildId = GuildId::new(197038439483310086).unwrap();
+
+client.guild_commands([SUPPORT], status)
+# }
+```
+
+They work like all others: with options, checks, prefixes and help. The bot
+registers them there when it starts and removes the ones you deleted from the
+code. A bot with an `unknown_command` handler removes none: they may have been
+made at run time.
+
+## In your test server
+
+Do not add commands at run time in your `dev_guild`: there the bot syncs its
+own commands at every start and removes the others. Use a second test server. The owner
 command `register guild` would remove them too, so it asks first.

@@ -36,28 +36,54 @@ use crate::error::{Error, Result};
 /// It is empty until the client has synced its commands, and holds the
 /// commands of the sync target: the development guild's commands in a
 /// debug build with a dev guild, the global commands otherwise. A mention
-/// of a dev guild command works only in that guild.
+/// of a dev guild command works only in that guild. The commands that belong
+/// to exactly one server are in it too, and work in that server.
 #[derive(Clone, Default)]
-pub struct CommandIds(Arc<RwLock<HashMap<(u64, String), CommandId>>>);
+pub struct CommandIds(Arc<RwLock<Registry>>);
+
+type Ids = HashMap<(u64, String), CommandId>;
+
+#[derive(Default)]
+struct Registry {
+    /// Those of the last sync.
+    synced: Ids,
+    /// Those of the commands that belong to one server.
+    of_guilds: Ids,
+}
+
+fn by_name(commands: &[RegisteredCommand]) -> impl Iterator<Item = ((u64, String), CommandId)> {
+    commands
+        .iter()
+        .map(|command| ((command.kind, command.name.clone()), command.id))
+}
 
 impl CommandIds {
     /// Replaces the registry with `commands`, the result of a sync.
     #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn replace(&self, commands: &[RegisteredCommand]) {
-        let ids = commands
-            .iter()
-            .map(|command| ((command.kind, command.name.clone()), command.id))
-            .collect();
-        *self.0.write().unwrap_or_else(PoisonError::into_inner) = ids;
+        let ids = by_name(commands).collect();
+        self.0
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .synced = ids;
+    }
+
+    /// Adds `commands`, which belong to one server.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn add_of_guild(&self, commands: &[RegisteredCommand]) {
+        let mut registry = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        registry.of_guilds.extend(by_name(commands));
     }
 
     /// The ID of the command of `kind` named `name`, if it is registered.
     pub fn get(&self, kind: CommandKind, name: &str) -> Option<CommandId> {
-        self.0
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&(u64::from(kind.value()), name.to_owned()))
-            .copied()
+        let registry = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let key = (u64::from(kind.value()), name.to_owned());
+        let id = registry.synced.get(&key);
+        id.or_else(|| registry.of_guilds.get(&key)).copied()
     }
 
     /// A clickable mention of the slash command defined by `spec`, with an
@@ -91,7 +117,8 @@ impl CommandIds {
 
 impl fmt::Debug for CommandIds {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let count = self.0.read().unwrap_or_else(PoisonError::into_inner).len();
+        let registry = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let count = registry.synced.len() + registry.of_guilds.len();
         f.debug_struct("CommandIds")
             .field("commands", &count)
             .finish()
