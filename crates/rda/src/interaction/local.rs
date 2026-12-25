@@ -154,6 +154,12 @@ impl LocalInteraction {
     /// An option of the command: a text, a whole number, a number or a
     /// `bool`. For users, roles, channels, files and subcommands give the
     /// whole [`data`](Self::data), since they come with more than their ID.
+    ///
+    /// # Panics
+    ///
+    /// When the interaction is not a [`command`](Self::command), or its
+    /// [`data`](Self::data) is not an object with a list of options.
+    #[track_caller]
     pub fn option(mut self, name: impl Into<String>, value: impl Into<Value>) -> Self {
         let value = value.into();
         // discord: developers/interactions/application-commands.mdx,
@@ -164,9 +170,9 @@ impl LocalInteraction {
             Value::Number(_) => 4,
             _ => 3,
         };
-        if let Some(options) = self.data["options"].as_array_mut() {
-            options.push(json!({"name": name.into(), "type": kind, "value": value}));
-        }
+        assert!(self.kind == COMMAND, "`option` is for a slash command");
+        self.list("options")
+            .push(json!({"name": name.into(), "type": kind, "value": value}));
         self
     }
 
@@ -196,15 +202,33 @@ impl LocalInteraction {
 
     /// The text typed into the modal's input `custom_id`. For menus in a modal
     /// give the whole [`data`](Self::data).
+    ///
+    /// # Panics
+    ///
+    /// When the interaction is not a [`modal`](Self::modal), or its
+    /// [`data`](Self::data) is not an object with a list of components.
+    #[track_caller]
     pub fn field(mut self, custom_id: impl Into<String>, value: impl Into<String>) -> Self {
-        if let Some(fields) = self.data["components"].as_array_mut() {
-            // discord: developers/components/reference.mdx, "Label": a label
-            // (18) holds one input, here a text input (4).
-            fields.push(json!({"type": 18, "component": {
+        assert!(
+            self.kind == MODAL,
+            "`field` is for the submission of a modal"
+        );
+        // discord: developers/components/reference.mdx, "Label": a label
+        // (18) holds one input, here a text input (4).
+        self.list("components")
+            .push(json!({"type": 18, "component": {
                 "type": 4, "custom_id": custom_id.into(), "value": value.into(),
             }}));
-        }
         self
+    }
+
+    /// The list `key` of the data, made if there is none.
+    #[track_caller]
+    fn list(&mut self, key: &str) -> &mut Vec<Value> {
+        self.data
+            .as_object_mut()
+            .and_then(|data| data.entry(key).or_insert_with(|| json!([])).as_array_mut())
+            .unwrap_or_else(|| panic!("`data` must be an object, and its `{key}` a list"))
     }
 
     /// The interaction's whole `data`, as Discord documents it, for what the
@@ -375,8 +399,9 @@ impl LocalAnswers {
 }
 
 /// Hands [`LocalInteraction`]s to a running client; see the
-/// [module docs](self).
-#[derive(Clone, Default)]
+/// [module docs](self). [`Client::interactor`](crate::client::Client::interactor)
+/// gives it.
+#[derive(Clone)]
 pub struct Interactor(Arc<Shared>);
 
 #[derive(Default)]
@@ -405,6 +430,11 @@ impl fmt::Debug for Interactor {
 }
 
 impl Interactor {
+    /// One without a client yet; see [`attach`](Self::attach).
+    pub(crate) fn new() -> Self {
+        Self(Arc::default())
+    }
+
     /// Points it at the worker of a client that starts.
     pub(crate) fn attach(
         &self,

@@ -213,6 +213,7 @@ fn detail(
                     _ => arg.name.clone(),
                 };
                 CommandOptionInfo {
+                    localized_name: name.clone(),
                     name,
                     description: arg.description.clone(),
                     required: arg.required,
@@ -283,8 +284,9 @@ fn usage_line(trigger: &str, entry: &CommandInfo, spec: Option<&PrefixSpec>) -> 
             }
         }
         None => {
-            for CommandOptionInfo { name, required, .. } in &entry.options {
-                if *required {
+            for option in &entry.options {
+                let name = &option.localized_name;
+                if option.required {
                     usage.push_str(&format!(" <{name}>"));
                 } else {
                     usage.push_str(&format!(" [{name}]"));

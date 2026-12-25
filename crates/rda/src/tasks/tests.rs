@@ -65,6 +65,37 @@ fn singleton_with_a_condition_matches_the_plain_setter() {
     assert_eq!(every().singleton().singleton_if(false), every());
 }
 
+#[test]
+fn only_tasks_without_saved_state_are_renamed_for_a_plugin() {
+    let every = || TaskOptions::every(secs(60));
+    let merged = |first: TaskOptions, second: TaskOptions| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let task = |options| Tasks::new().add("forget", options, async |_: TaskCtx| Ok(()));
+            let tasks = task(first).merge_plugin(task(second), "music");
+            tasks.names().map(str::to_owned).collect::<Vec<_>>()
+        }))
+        .map_err(|panic| *panic.downcast::<String>().unwrap())
+    };
+    assert_eq!(
+        merged(every(), every()).unwrap(),
+        ["forget", "music:forget"]
+    );
+    // Which of the two came first must not decide where one goes on.
+    let cluster = || every().scope(TaskScope::Cluster);
+    for (first, second) in [
+        (every(), cluster()),
+        (cluster(), every()),
+        (every(), every().singleton()),
+        (every().singleton(), every()),
+    ] {
+        let message = merged(first, second).unwrap_err();
+        assert!(
+            message.contains("`forget`") && message.contains("`music`"),
+            "{message}"
+        );
+    }
+}
+
 async fn runs_of(options: TaskOptions, work: Duration, for_: Duration) -> Vec<i64> {
     let clock = clock();
     let log = Log::default();

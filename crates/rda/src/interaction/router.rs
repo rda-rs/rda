@@ -758,7 +758,7 @@ impl Router {
                 states.insert(Catalog::default());
                 states.insert(super::background::Background::default());
                 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-                states.insert(super::local::Interactor::default());
+                states.insert(super::local::Interactor::new());
                 #[cfg(feature = "cache")]
                 states.insert(crate::resolve::RestMemo::default());
                 states

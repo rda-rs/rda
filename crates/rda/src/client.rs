@@ -2816,7 +2816,7 @@ impl Client {
     pub fn interactor(&self) -> crate::interaction::local::Interactor {
         let interactor = self.inner.router.states().get();
         interactor.map_or_else(
-            |_| crate::interaction::local::Interactor::default(),
+            |_| crate::interaction::local::Interactor::new(),
             |found: crate::interaction::ctx::State<crate::interaction::local::Interactor>| {
                 (*found).clone()
             },

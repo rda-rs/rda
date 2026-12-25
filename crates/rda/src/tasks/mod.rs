@@ -755,7 +755,27 @@ impl Tasks {
 
     /// Adds the tasks of the plugin `plugin`. One whose name is taken gets
     /// the plugin's name in front: `music:forget_old`.
+    ///
+    /// # Panics
+    ///
+    /// When one of the two is known by its name outside this process.
     pub(crate) fn merge_plugin(self, mut other: Tasks, plugin: &str) -> Self {
+        // The store has the progress of a cluster task and the lease of a
+        // singleton under the name. Which task gets the plain name depends on
+        // the order of the plugins, so another order would hand one task's
+        // progress to the other.
+        let shared =
+            |entry: &Entry| entry.options.scope == TaskScope::Cluster || entry.options.singleton;
+        for entry in other.entries.iter() {
+            let same = self.entries.iter().find(|known| known.name == entry.name);
+            assert!(
+                !same.is_some_and(|known| shared(known) || shared(entry)),
+                "the plugin `{plugin}` has a task named `{}`, and there is one of that name \
+                 already; a cluster task or a singleton is saved under its name, so give one of \
+                 them another name",
+                entry.name
+            );
+        }
         let taken = |name: &str| self.entries.iter().any(|entry| *entry.name == *name);
         if other.entries.iter().any(|entry| taken(&entry.name)) {
             for entry in Arc::make_mut(&mut other.entries) {

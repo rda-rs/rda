@@ -35,9 +35,12 @@ use crate::error::Result;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct CommandInfo {
-    /// What it is called: `ban`, or for a subcommand the whole path,
-    /// `tag add`.
+    /// What it is called in the code: `ban`, or for a subcommand the whole
+    /// path, `tag add`.
     pub name: String,
+    /// [`name`](Self::name) as the user sees it: in their language where it
+    /// is translated into it, else the same.
+    pub localized_name: String,
     /// Whether it is a slash command or a context menu command.
     pub kind: CommandKind,
     /// What it does, in the user's language if the command is translated
@@ -70,8 +73,11 @@ pub struct CommandInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CommandOptionInfo {
-    /// The name, in the user's language if it is translated.
+    /// What it is called in the code.
     pub name: String,
+    /// [`name`](Self::name) as the user sees it: in their language if it is
+    /// translated into it, else the same.
+    pub localized_name: String,
     /// What it is for, in the user's language if it is translated.
     pub description: String,
     /// Whether the user must fill it in.
@@ -274,12 +280,17 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
     // "Application Command Option Type": 1 is a subcommand, 2 a group.
     const SUBCOMMAND: u64 = 1;
     const GROUP: u64 = 2;
-    /// The command or subcommand `object` called `path`, or what is in it.
+    /// A command found: its path, as the user sees it too, what it does and
+    /// its options.
+    type Found = (String, String, String, Vec<CommandOptionInfo>);
+    /// The command or subcommand `object` called `path`, for the user
+    /// `shown`, or what is in it.
     fn walk(
         object: &Json,
         path: String,
+        shown: String,
         locale: Option<&str>,
-        out: &mut Vec<(String, String, Vec<CommandOptionInfo>)>,
+        out: &mut Vec<Found>,
     ) {
         let options = object
             .get("options")
@@ -293,23 +304,23 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
             .collect();
         if nested.is_empty() {
             let options = options.iter().map(|option| CommandOptionInfo {
-                name: localized(option, "name", locale),
+                name: localized(option, "name", None),
+                localized_name: localized(option, "name", locale),
                 description: localized(option, "description", locale),
                 required: option.get("required").and_then(Json::as_bool) == Some(true),
             });
             out.push((
                 path,
+                shown,
                 localized(object, "description", locale),
                 options.collect(),
             ));
             return;
         }
         for option in nested {
-            let name = option
-                .get("name")
-                .and_then(Json::as_str)
-                .unwrap_or_default();
-            walk(option, format!("{path} {name}"), locale, out);
+            let path = format!("{path} {}", localized(option, "name", None));
+            let shown = format!("{shown} {}", localized(option, "name", locale));
+            walk(option, path, shown, locale, out);
         }
     }
     let mut commands = Vec::new();
@@ -317,13 +328,16 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
         let spec = &listed.spec;
         let command = &listed.command;
         let mut found = Vec::new();
+        let definition = spec.normalized();
+        let definition = definition.as_value();
         walk(
-            spec.normalized().as_value(),
+            definition,
             spec.name().to_owned(),
+            localized(definition, "name", locale),
             locale,
             &mut found,
         );
-        for (name, description, options) in found {
+        for (name, localized_name, description, options) in found {
             let path: Vec<&str> = match spec.kind() {
                 CommandKind::Slash => name.split(' ').skip(1).collect(),
                 _ => Vec::new(),
@@ -341,6 +355,7 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
                 id: None,
                 scope: listed.scope,
                 name,
+                localized_name,
             });
         }
     }

@@ -72,11 +72,91 @@ pub struct PlaybackState {
     pub volume: u16,
 }
 
+impl PlaybackState {
+    /// A track that plays at `position` with the volume unchanged. For an
+    /// implementation of [`PlaybackControl`] of your own; change the rest with
+    /// [`paused`](Self::paused) and [`volume`](Self::volume), or in the
+    /// fields.
+    ///
+    /// # Examples
+    ///
+    /// A player for tests that remembers what it was told:
+    ///
+    /// ```
+    /// use std::convert::Infallible;
+    /// use std::sync::Mutex;
+    /// use std::time::Duration;
+    ///
+    /// use rda::playback::{PlaybackControl, PlaybackState};
+    ///
+    /// struct FakePlayer(Mutex<Option<PlaybackState>>);
+    ///
+    /// impl FakePlayer {
+    ///     fn change(&self, change: impl FnOnce(&mut PlaybackState)) -> Result<(), Infallible> {
+    ///         self.0.lock().unwrap().as_mut().map(change);
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// impl PlaybackControl for FakePlayer {
+    ///     type Error = Infallible;
+    ///
+    ///     async fn pause(&self) -> Result<(), Infallible> {
+    ///         self.change(|state| state.paused = true)
+    ///     }
+    ///     async fn resume(&self) -> Result<(), Infallible> {
+    ///         self.change(|state| state.paused = false)
+    ///     }
+    ///     async fn stop(&self) -> Result<(), Infallible> {
+    ///         *self.0.lock().unwrap() = None;
+    ///         Ok(())
+    ///     }
+    ///     async fn seek(&self, position: Duration) -> Result<(), Infallible> {
+    ///         self.change(|state| state.position = position)
+    ///     }
+    ///     async fn set_volume(&self, percent: u16) -> Result<(), Infallible> {
+    ///         self.change(|state| state.volume = percent)
+    ///     }
+    ///     fn state(&self) -> Option<PlaybackState> {
+    ///         *self.0.lock().unwrap()
+    ///     }
+    /// }
+    ///
+    /// let playing = PlaybackState::new(Duration::from_secs(5)).volume(50);
+    /// let player = FakePlayer(Mutex::new(Some(playing)));
+    /// assert_eq!(player.state().unwrap().volume, 50);
+    /// assert!(!player.state().unwrap().paused);
+    /// ```
+    #[must_use]
+    pub const fn new(position: Duration) -> Self {
+        Self {
+            paused: false,
+            position,
+            volume: 100,
+        }
+    }
+
+    /// Sets whether playback is paused.
+    #[must_use]
+    pub const fn paused(mut self, paused: bool) -> Self {
+        self.paused = paused;
+        self
+    }
+
+    /// Sets the volume in percent.
+    #[must_use]
+    pub const fn volume(mut self, percent: u16) -> Self {
+        self.volume = percent;
+        self
+    }
+}
+
 /// The playback commands RDA's two voice backends share.
 ///
 /// Implemented for [`rda_voice::TrackHandle`] (feature `voice`) and
 /// [`rda_lavalink::Player`] (feature `lavalink`); you can implement it for
-/// your own handle too, for example a fake in tests. Every command is
+/// your own handle too, for example a fake in tests (see
+/// [`PlaybackState::new`]). Every command is
 /// asynchronous because Lavalink sends a request to its node; the local
 /// track handle finishes at once and the change takes effect at the
 /// track's next 20 ms frame. The futures do nothing until awaited.

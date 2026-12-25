@@ -523,7 +523,10 @@ fn option_lines(translator: &Translator, options: &[CommandOptionInfo]) -> Strin
     let required = translator.show_key(HELP_REQUIRED, "required");
     let mut lines = format!("\n\n**{}**", translator.show_key(HELP_OPTIONS, "Options"));
     for option in options {
-        lines.push_str(&format!("\n`{}`: {}", option.name, option.description));
+        lines.push_str(&format!(
+            "\n`{}`: {}",
+            option.localized_name, option.description
+        ));
         if option.required {
             lines.push_str(&format!(" ({required})"));
         }
@@ -651,7 +654,12 @@ mod tests {
                     "Adds a tag",
                 )
                 .description_localization("de", "Fügt ein Tag hinzu")
-                .option(CommandOption::string("name", "The tag's name").required()),
+                .name_localization("de", "neu")
+                .option(
+                    CommandOption::string("text", "What it says")
+                        .name_localization("de", "inhalt")
+                        .required(),
+                ),
             )
             .option(CommandOption::new(
                 rda_model::command::OptionKind::SubCommand,
@@ -683,7 +691,15 @@ mod tests {
             ]
         );
         assert_eq!(commands[2].description, "Fügt ein Tag hinzu");
-        assert_eq!(commands[2].options[0].name, "name");
+        assert_eq!(commands[2].localized_name, "tag neu");
+        assert_eq!(commands[3].localized_name, "tag list");
+        let option = &commands[2].options[0];
+        assert_eq!(
+            (option.name.as_str(), option.localized_name.as_str()),
+            ("text", "inhalt")
+        );
+        let lines = option_lines(&Translator::default(), &commands[2].options);
+        assert!(lines.contains("`inhalt`"), "{lines}");
         assert!(commands[2].options[0].required);
         assert_eq!(commands[3].description, "Lists the tags");
         assert_eq!(commands[0].mention(), "`Show Avatar`");

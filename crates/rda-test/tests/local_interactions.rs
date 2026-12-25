@@ -100,6 +100,28 @@ async fn all(bot: &Interactor, interaction: LocalInteraction) -> Vec<LocalAnswer
         .expect("the answers end with the handler")
 }
 
+/// What `make` panics with.
+fn panic_of(make: impl FnOnce() -> LocalInteraction + std::panic::UnwindSafe) -> String {
+    let panic = std::panic::catch_unwind(make).expect_err("it panics");
+    let text = panic.downcast_ref::<&str>().map(ToString::to_string);
+    text.or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap()
+}
+
+#[test]
+fn options_and_fields_are_never_lost() {
+    let on_a_button = panic_of(|| LocalInteraction::button(staff(), "page").option("page", 2));
+    assert!(on_a_button.contains("`option` is for"), "{on_a_button}");
+    let on_a_command = panic_of(|| LocalInteraction::command(staff(), "greet").field("who", "Mia"));
+    assert!(on_a_command.contains("`field` is for"), "{on_a_command}");
+    let no_object = panic_of(|| {
+        LocalInteraction::command(staff(), "greet")
+            .data(serde_json::json!([]))
+            .option("who", "Mia")
+    });
+    assert!(no_object.contains("`data`"), "{no_object}");
+}
+
 fn seen(answers: &[LocalAnswer]) -> Vec<(LocalAnswerKind, &str)> {
     answers
         .iter()

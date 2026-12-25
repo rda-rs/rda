@@ -350,14 +350,17 @@ impl App<'_> {
     /// like [`ClientBuilder::tasks`], except when the bot or a plugin added
     /// before has a task of the same name already: then this one gets the
     /// plugin's [name](Plugin::name) in front, `music:forget_old` for the
-    /// task `forget_old` of the plugin `music`. Metrics,
-    /// [`Tasks::get`](crate::tasks::Tasks::get) and the saved progress of
-    /// persistent tasks use that name.
+    /// task `forget_old` of the plugin `music`. Metrics and
+    /// [`Tasks::get`](crate::tasks::Tasks::get) use that name.
     ///
     /// # Panics
     ///
     /// As for [`ClientBuilder::tasks`], when two tasks of this plugin have
-    /// the same name.
+    /// the same name. Also when the name is taken and one of the two tasks is
+    /// a [singleton](crate::tasks#singletons) or a
+    /// [cluster task](crate::tasks#cluster-tasks): the store knows those by
+    /// their names, and with a name that depends on the order of the plugins
+    /// one task could go on with the progress of the other.
     pub fn tasks(&mut self, tasks: impl crate::tasks::IntoTasks) -> &mut Self {
         let plugin = self.name();
         self.builder.add_tasks(tasks, Some(plugin));
