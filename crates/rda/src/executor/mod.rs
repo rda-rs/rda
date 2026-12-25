@@ -17,7 +17,11 @@
 //! Handlers are isolated: a panic or a timeout loses only that event (it is
 //! counted in [`ExecutorStats`]). A key whose queue goes over its byte cap
 //! loses its oldest events, counted as abandoned, instead of growing without
-//! bound or stopping the shard.
+//! bound or stopping the shard. The events a guild has waiting behind a
+//! barrier have the same cap. And when a shard has used three quarters of
+//! its memory for received events, the key with the most of it (at least
+//! half its cap) loses its queue, so a few stuck keys cannot take the shard
+//! offline for everyone. The log names such keys, at most once a minute.
 //!
 //! Bot code normally does not use this module directly: the client builds
 //! the executor and registers the handlers.
@@ -46,8 +50,9 @@ use std::time::Duration;
 
 use rda_base::metrics::{self, MetricsSink};
 use rda_base::rt::BoxFuture;
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Mono};
 use rda_gateway::dispatch::{Dispatch, Envelope, Overflow, Payload};
+use rda_gateway::pipeline::budget::{BudgetScope, Charge};
 use rda_model::gateway::{EventKind, Key};
 use rda_model::id::GuildId;
 use rda_rt::tokio::TaskTracker;
@@ -78,6 +83,13 @@ pub const DEFAULT_LOW_PRIORITY_CAP: usize = 1024 * 1024;
 /// How many events a drain task runs before it yields, so one hot key does
 /// not monopolize a worker thread.
 const EVENTS_PER_TURN: usize = 32;
+
+/// How long the lanes are not searched again for a key to blame after a
+/// search under memory pressure found none.
+const SEARCH_PAUSE: Duration = Duration::from_millis(100);
+
+/// The shortest time between two warnings about abandoned events.
+const ABANDON_WARNING_EVERY: Duration = Duration::from_secs(60);
 
 /// Runs the handler for one event.
 ///
@@ -180,12 +192,35 @@ struct Job {
     inner: Weak<Inner>,
 }
 
+impl Weigh for Envelope {
+    fn weight(&self) -> usize {
+        self.charge
+            .as_ref()
+            .map_or(0, |charge| charge.kib() as usize * 1024)
+    }
+}
+
 impl Weigh for Job {
     fn weight(&self) -> usize {
-        self.envelope
-            .as_ref()
-            .and_then(|envelope| envelope.charge.as_ref())
-            .map_or(0, |charge| charge.kib() as usize * 1024)
+        self.envelope.as_ref().map_or(0, Weigh::weight)
+    }
+}
+
+/// Lets something happen only once in a while, by the clock.
+#[derive(Default)]
+struct Pause {
+    /// The monotonic time in nanoseconds until which it lasts.
+    until: AtomicU64,
+}
+
+impl Pause {
+    fn is_over(&self, now: Mono) -> bool {
+        now.as_nanos() >= self.until.load(Ordering::Relaxed)
+    }
+
+    fn start(&self, now: Mono, length: Duration) {
+        let until = now.saturating_add(length).as_nanos();
+        self.until.store(until, Ordering::Relaxed);
     }
 }
 
@@ -343,6 +378,10 @@ struct Inner {
     tracker: TaskTracker,
     timeout: Duration,
     abandoned: AtomicU64,
+    /// Between two warnings about abandoned events.
+    warned: Pause,
+    /// After a search for a key to blame that found none.
+    searched: Pause,
     dropped_low_priority: AtomicU64,
     barrier_timeouts: AtomicU64,
     panics: AtomicU64,
@@ -384,6 +423,8 @@ impl Executor {
                 tracker,
                 timeout: config.handler_timeout,
                 abandoned: AtomicU64::new(0),
+                warned: Pause::default(),
+                searched: Pause::default(),
                 dropped_low_priority: AtomicU64::new(0),
                 barrier_timeouts: AtomicU64::new(0),
                 panics: AtomicU64::new(0),
@@ -423,11 +464,17 @@ impl std::fmt::Debug for Executor {
 impl Dispatch for Executor {
     fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
         let inner = &self.inner;
+        relieve(inner, &envelope);
         match route(inner, &envelope) {
             Route::Gated { guild, barrier } => {
-                let released = inner
-                    .gates
-                    .admit(guild, envelope, barrier, inner.clock.mono());
+                let mut released =
+                    inner
+                        .gates
+                        .admit(guild, envelope, barrier, inner.clock.mono(), inner.key_cap);
+                let abandoned = std::mem::take(&mut released.abandoned);
+                if !abandoned.is_empty() {
+                    note_abandoned(inner, Key::Guild(guild), abandoned.len(), "key_cap");
+                }
                 release(inner, guild, released);
             }
             Route::Key(key) => enqueue(inner, key, envelope, None),
@@ -448,6 +495,54 @@ impl Dispatch for Executor {
             );
         }
         abandoned
+    }
+}
+
+/// When the memory for received events runs out, abandons the queue that
+/// holds the most of it, if one key holds a large part: its handler is
+/// stuck or too slow, and a full budget would close the shard's connection
+/// for every guild. Many small queues are nobody's fault; then the shard
+/// pauses as usual.
+fn relieve(inner: &Inner, envelope: &Envelope) {
+    let Some(scope) = envelope.charge.as_ref().and_then(Charge::pressure) else {
+        return;
+    };
+    let now = inner.clock.mono();
+    if !inner.searched.is_over(now) {
+        return;
+    }
+    // Another shard's events do not count toward this shard's cap.
+    let counts = |job: &Job| {
+        scope != BudgetScope::Shard
+            || job
+                .envelope
+                .as_ref()
+                .is_some_and(|waiting| waiting.shard == envelope.shard)
+    };
+    match inner.lanes.abandon_heaviest_from(inner.key_cap / 2, counts) {
+        Some((key, events)) => note_abandoned(inner, key, events.len(), "budget"),
+        None => inner.searched.start(now, SEARCH_PAUSE),
+    }
+}
+
+/// Counts `events` events of `key` abandoned for `reason` (the label of
+/// the metric) and warns about them, at most once a minute.
+fn note_abandoned(inner: &Inner, key: Key, events: usize, reason: &'static str) {
+    let before = inner.abandoned.fetch_add(events as u64, Ordering::Relaxed);
+    if let Some(sink) = &inner.metrics {
+        sink.add(metrics::EVENTS_ABANDONED_TOTAL, &[reason], events as u64);
+    }
+    let now = inner.clock.mono();
+    if inner.warned.is_over(now) {
+        inner.warned.start(now, ABANDON_WARNING_EVERY);
+        tracing::warn!(
+            ?key,
+            events,
+            abandoned_so_far = before + events as u64,
+            "events were dropped without running their handlers, because too many of the same \
+             channel, server or member were waiting: a handler is stuck or too slow (move long \
+             work into a task of its own)"
+        );
     }
 }
 
@@ -560,20 +655,10 @@ fn enqueue(inner: &Arc<Inner>, key: Key, envelope: Envelope, gate: Option<(Guild
         gate,
         inner: Arc::downgrade(inner),
     };
-    let (cap, dropped, counter, reason) = if key == Key::LowPriority {
-        (
-            inner.low_priority_cap,
-            &inner.dropped_low_priority,
-            metrics::EVENTS_DROPPED_TOTAL,
-            "low_priority",
-        )
+    let cap = if key == Key::LowPriority {
+        inner.low_priority_cap
     } else {
-        (
-            inner.key_cap,
-            &inner.abandoned,
-            metrics::EVENTS_ABANDONED_TOTAL,
-            "key_cap",
-        )
+        inner.key_cap
     };
     let enqueued = inner.lanes.enqueue(key, job, cap);
     if let Some(sink) = &inner.metrics {
@@ -585,10 +670,20 @@ fn enqueue(inner: &Arc<Inner>, key: Key, envelope: Envelope, gate: Option<(Guild
         );
     }
     if !enqueued.abandoned.is_empty() {
-        let count = enqueued.abandoned.len() as u64;
-        dropped.fetch_add(count, Ordering::Relaxed);
-        if let Some(sink) = &inner.metrics {
-            sink.add(counter, &[reason], count);
+        let count = enqueued.abandoned.len();
+        if key == Key::LowPriority {
+            inner
+                .dropped_low_priority
+                .fetch_add(count as u64, Ordering::Relaxed);
+            if let Some(sink) = &inner.metrics {
+                sink.add(
+                    metrics::EVENTS_DROPPED_TOTAL,
+                    &["low_priority"],
+                    count as u64,
+                );
+            }
+        } else {
+            note_abandoned(inner, key, count, "key_cap");
         }
         // Dropping them completes their sequence numbers and gates.
         drop(enqueued.abandoned);

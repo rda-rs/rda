@@ -26,6 +26,9 @@ pub const DEFAULT_SHARD_CAP: usize = 64 * 1024 * 1024;
 /// Below this fraction of a budget, backpressure ends (in percent).
 const LOW_WATERMARK_PERCENT: u64 = 25;
 
+/// Above this fraction of a budget, it counts as nearly full (in percent).
+const PRESSURE_PERCENT: u64 = 75;
+
 /// A budget value that cannot be used.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InvalidBudget(String);
@@ -104,6 +107,11 @@ impl Counter {
 
     fn is_low(&self, used: u32) -> bool {
         u64::from(used) * 100 <= u64::from(self.limit) * LOW_WATERMARK_PERCENT
+    }
+
+    fn is_nearly_full(&self) -> bool {
+        let used = self.used.load(Ordering::Acquire);
+        u64::from(used) * 100 > u64::from(self.limit) * PRESSURE_PERCENT
     }
 
     async fn wait_low(&self) {
@@ -273,6 +281,21 @@ impl Charge {
         self.process.add(more);
         self.kib += more;
     }
+
+    /// The budget this was charged to that is now more than three quarters
+    /// full, the shard's own cap before the process-wide budget; `None`
+    /// while both have room. A dispatcher that finds its queues to blame
+    /// can drop events now, before the budget is full and the shard has to
+    /// close its connection until it has drained.
+    pub fn pressure(&self) -> Option<BudgetScope> {
+        if self.shard.is_nearly_full() {
+            Some(BudgetScope::Shard)
+        } else if self.process.is_nearly_full() {
+            Some(BudgetScope::Process)
+        } else {
+            None
+        }
+    }
 }
 
 impl Drop for Charge {
@@ -322,6 +345,20 @@ mod tests {
         drop(a);
         assert_eq!(budget.usage_kib(), (2048, 4096));
         assert!(second.try_charge(1).is_ok());
+    }
+
+    #[test]
+    fn a_charge_tells_which_budget_is_nearly_full() {
+        let budget = ByteBudget::new(4 * MIB).unwrap();
+        let first = budget.shard(2 * MIB, 1024).unwrap();
+        let second = budget.shard(4 * MIB, 1024).unwrap();
+        let a = first.try_charge(1536 * 1024).unwrap();
+        assert_eq!(a.pressure(), None, "exactly three quarters");
+        let b = first.try_charge(1).unwrap();
+        assert_eq!(a.pressure(), Some(BudgetScope::Shard));
+        drop(b);
+        let c = second.try_charge(1537 * 1024).unwrap();
+        assert_eq!(c.pressure(), Some(BudgetScope::Process));
     }
 
     #[test]

@@ -17,6 +17,8 @@ use std::time::Duration;
 
 use rda_base::time::Mono;
 
+use super::lanes::Weigh;
+
 /// How long a barrier waits for the guild's earlier events.
 pub(crate) const BARRIER_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -43,6 +45,9 @@ pub(crate) struct Released<E> {
     /// A barrier started waiting for earlier events: call
     /// [`Gates::expire`] with this generation at the deadline.
     pub(crate) waiting: Option<(u64, Mono)>,
+    /// The oldest parked events of the guild, removed because it had too
+    /// much parked. The caller records them as abandoned.
+    pub(crate) abandoned: Vec<E>,
 }
 
 impl<E> Released<E> {
@@ -50,6 +55,7 @@ impl<E> Released<E> {
         Self {
             run: Vec::new(),
             waiting: None,
+            abandoned: Vec::new(),
         }
     }
 }
@@ -71,6 +77,8 @@ struct Gate<E> {
     generation: u64,
     /// Events that arrived while a barrier was pending, in order.
     parked: VecDeque<(E, bool)>,
+    /// The total weight of `parked`.
+    parked_bytes: usize,
 }
 
 /// The barrier gates of all guilds.
@@ -78,7 +86,7 @@ pub(crate) struct Gates<G, E> {
     gates: Mutex<HashMap<G, Gate<E>>>,
 }
 
-impl<G: Hash + Eq + Clone, E> Gates<G, E> {
+impl<G: Hash + Eq + Clone, E: Weigh> Gates<G, E> {
     pub(crate) fn new() -> Self {
         Self {
             gates: Mutex::default(),
@@ -86,17 +94,30 @@ impl<G: Hash + Eq + Clone, E> Gates<G, E> {
     }
 
     /// Admits `event` of `guild`; `barrier` marks a guild-wide event.
-    pub(crate) fn admit(&self, guild: G, event: E, barrier: bool, now: Mono) -> Released<E> {
+    /// Beyond `cap` bytes parked, the guild's oldest parked events are
+    /// removed; barriers and the newest event are always kept.
+    pub(crate) fn admit(
+        &self,
+        guild: G,
+        event: E,
+        barrier: bool,
+        now: Mono,
+        cap: usize,
+    ) -> Released<E> {
         let mut gates = self.lock();
         let gate = gates.entry(guild).or_insert_with(|| Gate {
             state: State::Open,
             active: 0,
             generation: 0,
             parked: VecDeque::new(),
+            parked_bytes: 0,
         });
         if !matches!(gate.state, State::Open) || !gate.parked.is_empty() {
+            gate.parked_bytes += event.weight();
             gate.parked.push_back((event, barrier));
-            return Released::none();
+            let mut released = Released::none();
+            gate.trim(cap, &mut released.abandoned);
+            return released;
         }
         let mut released = Released::none();
         gate.start(event, barrier, now, &mut released);
@@ -172,7 +193,21 @@ impl<G: Hash + Eq + Clone, E> Gates<G, E> {
     }
 }
 
-impl<E> Gate<E> {
+impl<E: Weigh> Gate<E> {
+    /// Moves the oldest parked events to `abandoned` until at most `cap`
+    /// bytes are parked.
+    fn trim(&mut self, cap: usize, abandoned: &mut Vec<E>) {
+        let mut oldest = 0;
+        while self.parked_bytes > cap && oldest + 1 < self.parked.len() {
+            if self.parked[oldest].1 {
+                oldest += 1;
+            } else if let Some((event, _)) = self.parked.remove(oldest) {
+                self.parked_bytes -= event.weight();
+                abandoned.push(event);
+            }
+        }
+    }
+
     fn pass(&self, barrier: bool) -> Pass {
         Pass {
             generation: self.generation,
@@ -201,6 +236,7 @@ impl<E> Gate<E> {
             let Some((event, barrier)) = self.parked.pop_front() else {
                 return;
             };
+            self.parked_bytes -= event.weight();
             self.start(event, barrier, now, released);
         }
     }
@@ -216,6 +252,12 @@ mod tests {
 
     const NOW: Mono = Mono::from_nanos(0);
 
+    impl Weigh for &'static str {
+        fn weight(&self) -> usize {
+            self.len()
+        }
+    }
+
     fn names(released: &Released<&'static str>) -> Vec<&'static str> {
         released.run.iter().map(|(event, _)| *event).collect()
     }
@@ -223,17 +265,23 @@ mod tests {
     #[test]
     fn a_barrier_waits_for_earlier_events_and_holds_later_ones() {
         let gates = Gates::new();
-        let first = gates.admit(1, "message", false, NOW);
+        let first = gates.admit(1, "message", false, NOW, usize::MAX);
         assert_eq!(names(&first), ["message"]);
-        let delete = gates.admit(1, "delete", true, NOW);
+        let delete = gates.admit(1, "delete", true, NOW, usize::MAX);
         assert!(delete.run.is_empty());
         assert_eq!(
             delete.waiting,
             Some((0, NOW.saturating_add(BARRIER_TIMEOUT)))
         );
-        assert!(gates.admit(1, "later", false, NOW).run.is_empty(), "parked");
+        assert!(
+            gates
+                .admit(1, "later", false, NOW, usize::MAX)
+                .run
+                .is_empty(),
+            "parked"
+        );
         assert_eq!(
-            names(&gates.admit(2, "other guild", false, NOW)),
+            names(&gates.admit(2, "other guild", false, NOW, usize::MAX)),
             ["other guild"]
         );
 
@@ -245,13 +293,36 @@ mod tests {
     }
 
     #[test]
+    fn a_guild_parks_only_so_much() {
+        let gates = Gates::new();
+        let create = gates.admit(1, "create", true, NOW, 8);
+        let admit = |event, barrier| gates.admit(1, event, barrier, NOW, 8).abandoned;
+        assert!(admit("a...", false).is_empty());
+        assert!(admit("gone", true).is_empty());
+        assert_eq!(admit("b...", false), ["a..."]);
+        assert_eq!(admit("c...", false), ["b..."], "never the barrier");
+        assert_eq!(admit("larger than all", false), ["c..."]);
+        let next = gates.finish(&1, create.run[0].1, NOW);
+        assert_eq!(names(&next), ["gone"]);
+        let last = gates.finish(&1, next.run[0].1, NOW);
+        assert_eq!(names(&last), ["larger than all"]);
+        assert!(gates.finish(&1, last.run[0].1, NOW).run.is_empty());
+        assert_eq!(gates.len(), 0);
+    }
+
+    #[test]
     fn parked_barriers_run_one_at_a_time_and_idle_gates_go_away() {
         let gates = Gates::new();
-        let create = gates.admit(1, "create", true, NOW);
+        let create = gates.admit(1, "create", true, NOW, usize::MAX);
         assert_eq!(names(&create), ["create"], "nothing earlier: runs at once");
-        assert!(gates.admit(1, "a", false, NOW).run.is_empty());
-        assert!(gates.admit(1, "delete", true, NOW).run.is_empty());
-        assert!(gates.admit(1, "b", false, NOW).run.is_empty());
+        assert!(gates.admit(1, "a", false, NOW, usize::MAX).run.is_empty());
+        assert!(
+            gates
+                .admit(1, "delete", true, NOW, usize::MAX)
+                .run
+                .is_empty()
+        );
+        assert!(gates.admit(1, "b", false, NOW, usize::MAX).run.is_empty());
 
         let after_create = gates.finish(&1, create.run[0].1, NOW);
         assert_eq!(
@@ -271,8 +342,8 @@ mod tests {
     #[test]
     fn a_stuck_event_is_detached_when_the_barrier_times_out() {
         let gates = Gates::new();
-        let stuck = gates.admit(1, "stuck", false, NOW);
-        let delete = gates.admit(1, "delete", true, NOW);
+        let stuck = gates.admit(1, "stuck", false, NOW, usize::MAX);
+        let delete = gates.admit(1, "delete", true, NOW, usize::MAX);
         let (generation, _) = delete.waiting.unwrap();
         assert!(
             gates.expire(&1, generation + 1).run.is_empty(),

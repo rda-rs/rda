@@ -309,7 +309,9 @@ metrics! {
     EVENTS_DROPPED_TOTAL = "events_dropped_total", Counter, ["reason"];
     /// Queued events given up on because their handlers fell too far
     /// behind, by reason: `key_cap` (one key, such as a channel, had more
-    /// bytes waiting than allowed, and its oldest events were removed) or
+    /// bytes waiting than allowed, and its oldest events were removed),
+    /// `budget` (the memory for received events was nearly full, and the
+    /// key that held the most of it was emptied) or
     /// `pre_close` (the gateway pipeline had no room and the fullest key was
     /// emptied; the bot client's executor always has room, so only a
     /// dispatcher of your own around it can cause this).

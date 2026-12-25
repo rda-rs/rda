@@ -119,27 +119,37 @@ impl<K: Hash + Eq + Clone, E: Weigh> Lanes<K, E> {
     /// the backpressure ladder. The lane stays: its drain task still runs and
     /// retires it. Returns nothing when every queue is empty.
     pub(crate) fn abandon_heaviest(&self) -> Vec<E> {
+        self.abandon_heaviest_from(1, |_| true)
+            .map_or_else(Vec::new, |(_, events)| events)
+    }
+
+    /// Like [`abandon_heaviest`](Self::abandon_heaviest), among the queues
+    /// that hold at least `least` bytes and whose oldest event `counts`.
+    /// Returns the key too, and `None` when there is no such queue.
+    pub(crate) fn abandon_heaviest_from(
+        &self,
+        least: usize,
+        counts: impl Fn(&E) -> bool,
+    ) -> Option<(K, Vec<E>)> {
         let mut heaviest: Option<(usize, usize, K)> = None;
         for (index, shard) in self.shards.iter().enumerate() {
             let shard = lock(shard);
             for (key, lane) in shard.iter() {
-                if lane.bytes > heaviest.as_ref().map_or(0, |(bytes, _, _)| *bytes) {
+                if lane.bytes >= least
+                    && lane.bytes > heaviest.as_ref().map_or(0, |(bytes, _, _)| *bytes)
+                    && lane.queue.front().is_some_and(&counts)
+                {
                     heaviest = Some((lane.bytes, index, key.clone()));
                 }
             }
         }
-        let Some((_, index, key)) = heaviest else {
-            return Vec::new();
-        };
+        let (_, index, key) = heaviest?;
         let mut shard = lock(&self.shards[index]);
-        match shard.get_mut(&key) {
-            Some(lane) => {
-                lane.bytes = 0;
-                std::mem::take(&mut lane.queue).into()
-            }
-            // Retired in between: nothing left to abandon.
-            None => Vec::new(),
-        }
+        // Retired in between: nothing left to abandon.
+        let lane = shard.get_mut(&key)?;
+        lane.bytes = 0;
+        let events = std::mem::take(&mut lane.queue).into();
+        Some((key, events))
     }
 
     /// How many keys have a lane (queued or running).

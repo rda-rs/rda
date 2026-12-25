@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use bytes::Bytes;
 use rda_base::time::Mono;
-use rda_gateway::pipeline::budget::ByteBudget;
+use rda_gateway::pipeline::budget::{ByteBudget, ShardBudget};
 use rda_gateway::pipeline::process::parse;
 use rda_rt::tokio::RealClock;
 use tokio::sync::{Notify, oneshot};
@@ -72,6 +72,68 @@ async fn one_key_runs_in_order_while_other_keys_run_in_parallel() {
         "channel 10 in Discord's order"
     );
     assert_eq!(executor.stats().active_keys, 0, "idle keys retire");
+}
+
+/// Offers 100 events of one MiB, spread over `channels` channels (of guild 1,
+/// or direct messages without `guild`), charged to `budget`; `false` when the
+/// shard had no room for one.
+async fn flood(executor: &Executor, budget: &ShardBudget, guild: bool, channels: u64) -> bool {
+    for seq in 0..100 {
+        let Ok(charge) = budget.try_charge(1024 * 1024) else {
+            return false;
+        };
+        let mut event = if guild {
+            pins_in_guild(10 + seq % channels, seq)
+        } else {
+            pins(10 + seq % channels, seq)
+        };
+        event.charge = Some(charge);
+        executor.try_dispatch(event).unwrap();
+        settle().await;
+    }
+    true
+}
+
+fn default_budget() -> ShardBudget {
+    let cap = 64 * 1024 * 1024;
+    ByteBudget::new(cap).unwrap().shard(cap, 1024).unwrap()
+}
+
+fn pins_in_guild(channel: u64, seq: u64) -> Envelope {
+    let frame = format!(
+        r#"{{"op":0,"s":{seq},"t":"CHANNEL_PINS_UPDATE","d":{{"channel_id":"{channel}","guild_id":"1","last_pin_timestamp":null}}}}"#
+    );
+    Envelope::new(0, Mono::from_nanos(0), parse(Bytes::from(frame)))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_few_stuck_channels_do_not_fill_the_shard() {
+    let handler = |envelope: Envelope| async move {
+        std::future::pending::<()>().await;
+        drop(envelope);
+    };
+    let (executor, _tracker) = executor(handler, ExecutorConfig::default());
+    let budget = default_budget();
+    assert!(flood(&executor, &budget, false, 10).await);
+    let stats = executor.stats();
+    assert!(stats.abandoned > 0 && stats.queued > 0, "{stats:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn events_behind_a_stuck_barrier_do_not_fill_the_shard() {
+    let handler = |envelope: Envelope| async move {
+        std::future::pending::<()>().await;
+        drop(envelope);
+    };
+    let (executor, _tracker) = executor(handler, ExecutorConfig::default());
+    let gone = r#"{"op":0,"s":1,"t":"GUILD_DELETE","d":{"id":"1","unavailable":false}}"#;
+    let gone = parse(Bytes::from_static(gone.as_bytes()));
+    executor
+        .try_dispatch(Envelope::new(0, Mono::from_nanos(0), gone))
+        .unwrap();
+    let budget = default_budget();
+    assert!(flood(&executor, &budget, true, 100).await);
+    assert!(executor.stats().abandoned > 0);
 }
 
 #[tokio::test(start_paused = true)]
