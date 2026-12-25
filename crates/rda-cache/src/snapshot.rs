@@ -328,6 +328,7 @@ impl Cache {
 
     /// Puts the decoded guilds into the cache.
     fn load(&self, decoded: Decoded) -> RestoreReport {
+        let _added = crate::preflight::AddsChannels(self);
         let mut report = RestoreReport::default();
         if decoded.current_user != 0 {
             self.current_user

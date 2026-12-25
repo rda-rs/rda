@@ -385,3 +385,61 @@ fn permissions_in_the_whole_guild_need_no_channel() {
         Err(UnknownReason::GuildNotReady)
     );
 }
+
+thread_local! {
+    /// How often this test's cache looked through every guild for a
+    /// channel.
+    pub(super) static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+fn an_unknown_channel_is_looked_for_once_until_a_channel_is_added() {
+    let cache = cache();
+    let dm = ChannelId::new(900).unwrap();
+    SCANS.set(0);
+    for _ in 0..5 {
+        assert_eq!(cache.guild_of_channel(dm), None);
+    }
+    assert_eq!(SCANS.get(), 1, "the miss is remembered");
+
+    // Events that add no channel do not make it look again.
+    cache.apply(&event(
+        EventKind::ChannelUpdate,
+        &format!(
+            r#"{{"id":"{TEXT}","guild_id":"{GUILD}","name":"renamed","type":0,"position":0,"permission_overwrites":[]}}"#
+        ),
+    ));
+    assert_eq!(cache.guild_of_channel(dm), None);
+    assert_eq!(SCANS.get(), 1);
+
+    let created = |id: u64| {
+        format!(
+            r#"{{"id":"{id}","guild_id":"{GUILD}","name":"c","type":0,"position":0,"permission_overwrites":[]}}"#
+        )
+    };
+    cache.apply(&event(EventKind::ChannelCreate, &created(900)));
+    assert_eq!(cache.guild_of_channel(dm), Some(guild()));
+
+    // An update of a channel the cache missed adds it too.
+    let missed = ChannelId::new(901).unwrap();
+    assert_eq!(cache.guild_of_channel(missed), None);
+    cache.apply(&event(EventKind::ChannelUpdate, &created(901)));
+    assert_eq!(cache.guild_of_channel(missed), Some(guild()));
+
+    // And so does a whole guild.
+    let text = ChannelId::new(TEXT).unwrap();
+    let late = Cache::new();
+    assert_eq!(late.guild_of_channel(text), None);
+    late.apply(&event(EventKind::GuildCreate, &guild_json()));
+    assert_eq!(late.guild_of_channel(text), Some(guild()));
+}
+
+#[test]
+fn a_restored_snapshot_ends_the_remembered_misses() {
+    let bytes = cache().snapshot(0, 1).unwrap();
+    let restored = Cache::new();
+    let text = ChannelId::new(TEXT).unwrap();
+    assert_eq!(restored.guild_of_channel(text), None);
+    restored.restore(&bytes, 0, 1).unwrap();
+    assert_eq!(restored.guild_of_channel(text), Some(guild()));
+}

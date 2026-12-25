@@ -508,7 +508,9 @@ impl Cache {
     /// [`Sweeper::defaults`] plus the sweepers of the resources its
     /// [`CachePolicy`](crate::CachePolicy) turned on, as changed by
     /// [`CachePolicy::sweep`](crate::CachePolicy::sweep) (a sweeper set to
-    /// [`Sweep::off`](crate::Sweep::off) is left out). The framework runs
+    /// [`Sweep::off`](crate::Sweep::off) is left out). With a member policy
+    /// that keeps every member, [`Sweeper::Members`] is left out too: it
+    /// would look at each of them and remove none. The framework runs
     /// these on a timer.
     pub fn sweepers(&self) -> Vec<(Sweeper, Duration)> {
         let policy = &self.policy;
@@ -539,6 +541,7 @@ impl Cache {
             });
         Sweeper::defaults()
             .into_iter()
+            .filter(|(sweeper, _)| *sweeper != Sweeper::Members || !policy.members.keeps_everyone())
             .chain(optional)
             .filter_map(|(sweeper, interval)| {
                 let Some(sweep) = policy.sweep_of(sweeper.resource()) else {

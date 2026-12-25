@@ -8,7 +8,11 @@
 //! target member is not cached, a channel is obfuscated) the answer is
 //! [`Preflight::Unknown`], never [`Preflight::Denied`].
 
+use std::sync::atomic::Ordering;
+
 use rda_base::time::Wall;
+use rda_model::channel::Channel;
+use rda_model::gateway::DispatchEvent;
 use rda_model::id::{ChannelId, GuildId, RoleId};
 use rda_model::permissions::moderation::{ModerationAction, ModerationBlock, check_moderation};
 use rda_model::permissions::preflight::{
@@ -20,8 +24,37 @@ use rda_model::permissions::{MemberView, Preflight, UnknownReason};
 use crate::Cache;
 use crate::guild::GuildCache;
 
-/// How many channel-to-guild hints `guild_of_channel` keeps at most.
+/// How many channels `guild_of_channel` remembers at most.
 const CHANNEL_HINTS_MAX: usize = 65_536;
+
+/// What `guild_of_channel` remembers of a channel.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ChannelHint {
+    /// The guild it was last found in.
+    In(GuildId),
+    /// No guild had it, as of this count of [`Cache::channels_added`]
+    /// (a DM channel, or one of a guild the cache does not have).
+    Nowhere(u64),
+}
+
+/// Ends the remembered misses of `guild_of_channel` when it is dropped:
+/// held while channels or threads are added to the cache, so that a lookup
+/// that ran before they were there does not outlive the change.
+pub(crate) struct AddsChannels<'a>(pub(crate) &'a Cache);
+
+impl Drop for AddsChannels<'_> {
+    fn drop(&mut self) {
+        self.0.channels_added.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+impl GuildCache {
+    /// Whether `channel` is a channel or thread of this guild.
+    fn has_channel(&self, channel: ChannelId) -> bool {
+        self.structure().channel(channel).is_some()
+            || self.threads.read().threads.contains_key(&channel)
+    }
+}
 
 impl Cache {
     /// The guild that channel or thread `channel` belongs to, if the cache
@@ -29,38 +62,64 @@ impl Cache {
     ///
     /// The first lookup of a channel looks through every cached guild;
     /// the answer is remembered and checked on later lookups, so repeated
-    /// lookups of the same channel are cheap. A guild ID you already have
-    /// (from an event or interaction) is still the faster route.
+    /// lookups of the same channel are cheap. That a channel is in no
+    /// guild, such as a DM channel, is remembered until the cache learns of
+    /// a new channel or thread. A guild ID you already have (from an event
+    /// or interaction) is still the faster route.
     pub fn guild_of_channel(&self, channel: ChannelId) -> Option<GuildId> {
-        let has = |cache: &GuildCache| {
-            cache.structure().channel(channel).is_some()
-                || cache.threads.read().threads.contains_key(&channel)
-        };
+        let has = |cache: &GuildCache| cache.has_channel(channel);
+        // Read before looking: a channel added meanwhile ends the miss.
+        let added = self.channels_added.load(Ordering::Acquire);
         let hints = self.channel_guilds.pin();
-        if let Some(guild) = hints.get(&channel).copied() {
-            if self
-                .guilds
-                .pin()
-                .get(&guild)
-                .is_some_and(|cache| has(cache))
-            {
-                return Some(guild);
+        match hints.get(&channel).copied() {
+            Some(ChannelHint::In(guild)) => {
+                if self
+                    .guilds
+                    .pin()
+                    .get(&guild)
+                    .is_some_and(|cache| has(cache))
+                {
+                    return Some(guild);
+                }
             }
-            hints.remove(&channel);
+            Some(ChannelHint::Nowhere(then)) if then == added => return None,
+            Some(ChannelHint::Nowhere(_)) | None => {}
         }
+        #[cfg(test)]
+        tests::SCANS.set(tests::SCANS.get() + 1);
         let found = self
             .guilds
             .pin()
             .iter()
             .find(|(_, cache)| has(cache))
-            .map(|(id, _)| *id)?;
+            .map(|(id, _)| *id);
         // Hints of deleted channels are only dropped when looked up again,
         // so the table is bounded by starting over when it grows large.
         if hints.len() >= CHANNEL_HINTS_MAX {
             hints.clear();
         }
-        hints.insert(channel, found);
-        Some(found)
+        hints.insert(
+            channel,
+            found.map_or(ChannelHint::Nowhere(added), ChannelHint::In),
+        );
+        found
+    }
+
+    /// Whether `event` brings a channel or thread the cache does not have.
+    pub(crate) fn brings_channel(&self, event: &DispatchEvent) -> bool {
+        let is_new = |guild: GuildId, channel: ChannelId| {
+            self.guild(guild)
+                .is_some_and(|cache| !cache.has_channel(channel))
+        };
+        match event {
+            DispatchEvent::GuildCreate(_) | DispatchEvent::ThreadListSync(_) => true,
+            DispatchEvent::ChannelCreate(channel) | DispatchEvent::ChannelUpdate(channel) => {
+                matches!(&**channel, Channel::Guild(channel) if is_new(channel.guild_id, channel.id))
+            }
+            DispatchEvent::ThreadCreate(thread) => is_new(thread.guild_id, thread.id),
+            DispatchEvent::ThreadUpdate(thread) => is_new(thread.guild_id, thread.id),
+            _ => false,
+        }
     }
 
     /// Whether the bot may do `action` in channel or thread `channel` of

@@ -138,9 +138,11 @@ pub struct Cache {
     /// What the sweepers and the policy's limits removed, per resource.
     evictions: sweep::Evictions,
     policy: CachePolicy,
-    /// Which guild a channel was last found in by `guild_of_channel`; a
-    /// hint checked on every use, so a stale entry only costs a scan.
-    channel_guilds: papaya::HashMap<rda_model::id::ChannelId, GuildId>,
+    /// Where `guild_of_channel` last found a channel; a hint checked on
+    /// every use, so a stale entry only costs a scan.
+    channel_guilds: papaya::HashMap<rda_model::id::ChannelId, preflight::ChannelHint>,
+    /// How often channels or threads were added, counted after each change.
+    channels_added: AtomicU64,
 }
 
 impl std::fmt::Debug for Cache {

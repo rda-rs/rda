@@ -162,6 +162,20 @@ impl MemberPolicy {
         keeps(&self.0)
     }
 
+    /// Whether the policy keeps every member there is, so that no sweep
+    /// can find one to remove.
+    pub(crate) fn keeps_everyone(&self) -> bool {
+        fn keeps(rule: &Rule) -> bool {
+            match rule {
+                Rule::All => true,
+                Rule::Own | Rule::Voice | Rule::Owner | Rule::None | Rule::Filter(_) => false,
+                Rule::Or(a, b) => keeps(a) || keeps(b),
+                Rule::And(a, b) => keeps(a) && keeps(b),
+            }
+        }
+        keeps(&self.0)
+    }
+
     /// Whether deciding needs the member's data (a filter), not just its ID.
     pub(crate) fn needs_member(&self) -> bool {
         fn needs(rule: &Rule) -> bool {

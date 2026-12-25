@@ -14,6 +14,7 @@ use rda_base::time::Wall;
 
 use crate::Cache;
 use crate::guild::{CachedChannel, GuildCache};
+use crate::preflight::AddsChannels;
 use crate::sweep::Sweeper;
 
 /// How many deleted IDs each guild remembers. A tombstone only has to
@@ -361,7 +362,10 @@ pub(crate) fn execute(
     command: CacheCommand,
 ) -> Option<CommandOutcome> {
     match command {
-        CacheCommand::FillIfAbsent(entity) => fill_if_absent(cache, entity),
+        CacheCommand::FillIfAbsent(entity) => {
+            let _added = AddsChannels(owner);
+            fill_if_absent(cache, entity);
+        }
         CacheCommand::Sweep {
             sweeper, now, ids, ..
         } => {
@@ -370,6 +374,7 @@ pub(crate) fn execute(
         }
         CacheCommand::Refresh(refresh) => {
             let guild_id = refresh.guild.id;
+            let _added = AddsChannels(owner);
             if owner.refresh(cache, *refresh) {
                 return Some(CommandOutcome::GuildRefilled { guild_id });
             }

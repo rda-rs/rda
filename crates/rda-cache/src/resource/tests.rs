@@ -207,3 +207,24 @@ fn required_intents_follow_the_enabled_resources() {
         Intents::GUILDS | Intents::GUILD_PRESENCES | Intents::GUILD_MEMBERS
     );
 }
+
+#[test]
+fn a_policy_that_keeps_every_member_has_no_member_sweeper() {
+    let sweeps_members = |policy| {
+        sweepers(policy)
+            .iter()
+            .any(|(sweeper, _)| *sweeper == Sweeper::Members)
+    };
+    assert!(sweeps_members(CachePolicy::default()));
+    assert!(sweeps_members(
+        CachePolicy::default().members(MemberPolicy::voice())
+    ));
+    // Nothing for it to remove, and every member to look at.
+    for all in [
+        MemberPolicy::all(),
+        MemberPolicy::owner().or(MemberPolicy::all()),
+        MemberPolicy::all().and(MemberPolicy::all()),
+    ] {
+        assert!(!sweeps_members(CachePolicy::default().members(all)));
+    }
+}

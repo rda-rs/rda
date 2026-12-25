@@ -39,6 +39,9 @@ impl Cache {
     /// gateway event itself would describe badly (a channel becoming hidden
     /// or visible); deliver that to handlers instead of `event`.
     pub fn apply(&self, event: &DispatchEvent) -> Option<CacheEvent> {
+        let _added = self
+            .brings_channel(event)
+            .then(|| crate::preflight::AddsChannels(self));
         // Before the change, so a change that panics half-way still counts.
         if let Some(cache) =
             refreshed_guild(event, self.current_user_id()).and_then(|id| self.guild(id))

@@ -27,6 +27,8 @@ use crate::sweep::Evictions;
 use crate::user::UserEntry;
 use crate::{Cache, CacheResource};
 
+mod weight;
+
 /// Which messages the cache keeps; see [`CachePolicy::messages`].
 ///
 /// Messages are off by default. When on, the cache keeps the newest
@@ -168,9 +170,10 @@ impl MessagePolicy {
     }
 
     /// Sets the byte budget of all cached messages together. The size of a
-    /// message is an estimate of its memory: the struct, its text, and a
-    /// fixed amount per embed, component and other attached data. The
-    /// per-channel ID rings are not counted (8 bytes per ID).
+    /// message is an estimate of its memory: the struct, and the lists and
+    /// texts of its content, embeds, components, attachments, poll and
+    /// forwarded messages. The per-channel ID rings are not counted (8
+    /// bytes per ID).
     #[must_use]
     pub fn max_bytes(mut self, bytes: u64) -> Self {
         self.max_bytes = bytes.max(1);
@@ -479,9 +482,6 @@ impl CachedMessage {
         // The `Arc` header plus the store's entry and its share of the
         // ring.
         const OVERHEAD: usize = 16 + 48;
-        // The heap of an embed, component, snapshot or poll answer, which
-        // are too varied to measure cheaply.
-        const PER_ITEM: usize = 256;
         let mut bytes = size_of::<Self>()
             + OVERHEAD
             + self.content.len()
@@ -493,14 +493,20 @@ impl CachedMessage {
         if let Some(cold) = &self.cold {
             bytes += size_of::<MessageCold>()
                 + 16
-                + (cold.embeds.len() + cold.components.len() + cold.snapshots.len()) * PER_ITEM
+                + weight::embeds(&cold.embeds)
+                + weight::components(&cold.components)
+                + weight::snapshots(&cold.snapshots)
                 + cold
                     .attachments
                     .iter()
-                    .map(|attachment| size_of::<CachedAttachment>() + attachment.filename.len())
+                    .map(|attachment| {
+                        size_of::<CachedAttachment>()
+                            + attachment.filename.len()
+                            + attachment.content_type.as_deref().map_or(0, str::len)
+                    })
                     .sum::<usize>();
             if let Some(poll) = &cold.poll {
-                bytes += size_of::<CachedPoll>() + poll.poll.answers.len() * PER_ITEM;
+                bytes += weight::poll(&poll.poll) + size_of_val(&*poll.answer_counts);
             }
         }
         u32::try_from(bytes).unwrap_or(u32::MAX)

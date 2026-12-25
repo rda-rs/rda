@@ -701,3 +701,46 @@ fn a_message_keeps_the_roles_of_its_author() {
     ));
     assert_eq!(roles(&cache), [5, 6], "kept when the event leaves them out");
 }
+
+/// The weight of a message with the extra JSON fields `extra`.
+fn weight(extra: &str) -> usize {
+    let cache = messages(Lru(10));
+    let json = message_json(1, TEXT, "", "");
+    let json = extra
+        .split(';')
+        .filter(|part| !part.is_empty())
+        .fold(json, |json, part| {
+            let name = part.split(':').next().unwrap();
+            let empty = format!("{name}:[]");
+            if json.contains(&empty) {
+                json.replacen(&empty, part, 1)
+            } else {
+                json.replacen(r#""tts":false"#, &format!(r#""tts":false,{part}"#), 1)
+            }
+        });
+    cache.apply(&event(EventKind::MessageCreate, &json));
+    cache.message(id(1)).unwrap().weight as usize
+}
+
+#[test]
+fn the_weight_of_a_message_counts_the_text_of_its_parts() {
+    let long = "x".repeat(4000);
+    let plain = weight("");
+    let embed = weight(&format!(r#""embeds":[{{"description":"{long}"}}]"#));
+    assert!(embed > plain + 4000, "{embed} against {plain}");
+    let fields = weight(&format!(
+        r#""embeds":[{{"fields":[{{"name":"a","value":"{}"}},{{"name":"b","value":"{}"}}]}}]"#,
+        &long[..1000],
+        &long[..1000]
+    ));
+    assert!(fields > plain + 2000, "{fields} against {plain}");
+    // A layout with its text two levels down.
+    let container = weight(&format!(
+        r#""components":[{{"type":17,"id":1,"spoiler":false,"components":[{{"type":10,"id":2,"content":"{long}"}}]}}]"#
+    ));
+    assert!(container > plain + 4000, "{container} against {plain}");
+    let forward = weight(&format!(
+        r#""message_snapshots":[{{"message":{{"type":0,"content":"{long}","timestamp":"2017-07-11T17:27:07.299000+00:00","edited_timestamp":null,"flags":0,"mentions":[],"mention_roles":[],"attachments":[],"embeds":[],"components":[]}}}}]"#
+    ));
+    assert!(forward > plain + 4000, "{forward} against {plain}");
+}
