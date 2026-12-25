@@ -49,6 +49,27 @@ fn text_kind(ty: &Type) -> Option<bool> {
     }
 }
 
+/// Whether a field of type `ty` shows an input that has no placeholder: a
+/// checkbox or a file upload, also as an `Option` or `Vec`. A `Color` is left
+/// out: an enum of the user may well have that name, and be a menu.
+fn without_placeholder(ty: &Type) -> bool {
+    let Type::Path(path) = ty else { return false };
+    let Some(last) = path.path.segments.last() else {
+        return false;
+    };
+    if ["bool", "Attachment"].iter().any(|name| last.ident == name) {
+        return true;
+    }
+    let syn::PathArguments::AngleBracketed(args) = &last.arguments else {
+        return false;
+    };
+    ["Option", "Vec"].iter().any(|name| last.ident == name)
+        && matches!(
+            args.args.first(),
+            Some(syn::GenericArgument::Type(inner)) if without_placeholder(inner)
+        )
+}
+
 /// The value of an integer literal; `None` for any other expression.
 fn literal(expr: &Expr) -> Option<u64> {
     let Expr::Lit(syn::ExprLit {
@@ -166,6 +187,12 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                     return Err(meta.error(format!(
                         "`{key}` is for numbers and durations; a text has `{key}_length`"
                     )));
+                }
+                if key == "placeholder" && item.other.as_ref().is_some_and(without_placeholder) {
+                    return Err(meta.error(
+                        "`placeholder` is for text boxes and menus; this input shows none, so \
+                         use `description`",
+                    ));
                 }
                 match key.as_str() {
                     "min" => item.min = Some(meta.value()?.parse()?),
@@ -361,6 +388,38 @@ mod tests {
             "a text has `max_length`",
         ] {
             assert!(output.contains(message), "{output}");
+        }
+    }
+
+    #[test]
+    fn a_placeholder_needs_an_input_that_shows_one() {
+        let expanded = |ty: TokenStream| {
+            expand(quote! {
+                #[modal(title = "Form")]
+                struct Form {
+                    #[input(label = "A", placeholder = "Here")]
+                    a: #ty,
+                }
+            })
+            .to_string()
+        };
+        for ty in [
+            quote!(bool),
+            quote!(Option<bool>),
+            quote!(rda::model::message::Attachment),
+            quote!(Vec<Attachment>),
+        ] {
+            let output = expanded(ty);
+            assert!(output.contains("`placeholder` is for"), "{output}");
+        }
+        for ty in [
+            quote!(String),
+            quote!(u8),
+            quote!(Vec<UserId>),
+            quote!(Color),
+        ] {
+            let output = expanded(ty);
+            assert!(!output.contains("compile_error"), "{output}");
         }
     }
 }

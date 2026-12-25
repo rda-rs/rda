@@ -54,23 +54,44 @@ pub(crate) fn command_name(ident: &Ident, errors: &mut Errors) -> (String, Token
     (name, watched)
 }
 
+/// The parts of a dotted key or a header: `package.metadata."rda"`.
+fn parts(key: &str) -> impl Iterator<Item = &str> {
+    key.split('.')
+        .map(|part| part.trim().trim_matches(['"', '\'']))
+        .filter(|part| !part.is_empty())
+}
+
 /// The style in the text of a `Cargo.toml`. Reads only the one line it is
 /// about; everything else is cargo's to check.
 fn style(manifest: &str) -> Result<Style, String> {
-    let mut in_section = false;
+    const SETTING: [&str; 4] = ["package", "metadata", "rda", "command-names"];
+    let mut section: Vec<&str> = Vec::new();
     for line in manifest.lines().map(str::trim) {
+        let line = line.split('#').next().unwrap_or_default().trim();
         if line.starts_with('[') {
-            let header = line.split('#').next().unwrap_or_default();
-            in_section = header.split_whitespace().collect::<String>() == "[package.metadata.rda]";
+            section = parts(line.trim_matches(['[', ']'])).collect();
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        if !in_section || key.trim() != "command-names" {
+        let path: Vec<&str> = section.iter().copied().chain(parts(key)).collect();
+        let value = value.trim();
+        if path != SETTING {
+            // The setting inside braces, at `rda` or above it.
+            let around = SETTING.starts_with(&path) && value.starts_with('{');
+            if around
+                && value.contains("command-names")
+                && (path.len() == 3 || value.contains("rda"))
+            {
+                return Err(
+                    "`command-names` in Cargo.toml is read only from a section of its own:\n\
+                     [package.metadata.rda]\ncommand-names = \"kebab-case\""
+                        .to_owned(),
+                );
+            }
             continue;
         }
-        let value = value.split('#').next().unwrap_or_default().trim();
         return match value.trim_matches(['"', '\'']) {
             "kebab-case" => Ok(Style::Kebab),
             "snake_case" => Ok(Style::Snake),
@@ -99,6 +120,29 @@ mod tests {
         assert_eq!(style(closed), Ok(Style::Snake));
         let written = "[package.metadata.rda]\ncommand-names = \"snake_case\"\n";
         assert_eq!(style(written), Ok(Style::Snake));
+    }
+
+    #[test]
+    fn every_way_to_write_the_setting_counts() {
+        for manifest in [
+            "[package.metadata]\nrda.command-names = \"kebab-case\"\n",
+            "[package]\nmetadata.rda.command-names = \"kebab-case\"\n",
+            "[package.metadata.\"rda\"]\ncommand-names = \"kebab-case\"\n",
+            "[ package . metadata . rda ]\n\"command-names\" = \"kebab-case\"\n",
+        ] {
+            assert_eq!(style(manifest), Ok(Style::Kebab), "{manifest}");
+        }
+        // An inline table is not read, but not passed over either.
+        let inline = "[package.metadata]\nrda = { command-names = \"kebab-case\" }\n";
+        let problem = style(inline).unwrap_err();
+        assert!(problem.contains("[package.metadata.rda]"), "{problem}");
+        for elsewhere in [
+            "[package.metadata]\nother = { command-names = \"kebab-case\" }\n",
+            "[package.metadata]\n# rda = { command-names = \"kebab-case\" }\n",
+            "[package.metadata]\nrda = { other = 1 } # command-names\n",
+        ] {
+            assert_eq!(style(elsewhere), Ok(Style::Snake), "{elsewhere}");
+        }
     }
 
     #[test]

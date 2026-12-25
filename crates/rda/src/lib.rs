@@ -720,7 +720,9 @@ pub use rda_macros::RoleConnectionMetadata;
 /// a text input in a label: `String` is required, `Option<String>`
 /// optional (`None` when left empty). Field keys (`#[input(..)]`): `label`
 /// (required, 1-45 characters), `description` (up to 100), `placeholder`
-/// (up to 100), `paragraph` (a multi-line box), `min_length`,
+/// (up to 100, for text boxes and menus; radio buttons and color pickers
+/// show none),
+/// `paragraph` (a multi-line box), `min_length`,
 /// `max_length` (up to 4000), and `min` and `max` for a number or a
 /// `Duration` (`max = 28`, `min = mins(1)`). Other field types show inputs of
 /// their own; see [`ModalField`](crate::interaction::modal::ModalField). At

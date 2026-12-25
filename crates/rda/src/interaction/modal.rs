@@ -355,8 +355,9 @@ fn written_duration(duration: Duration) -> String {
     text
 }
 
-/// A modal field that `min` and `max` can limit. Used by the generated
-/// code of `#[derive(Modal)]`.
+/// A modal field that `min` and `max` can limit. For the generated code of
+/// `#[derive(Modal)]`; not a public API.
+#[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "`{Self}` has no `min` and `max`",
     label = "neither a number nor a duration"
