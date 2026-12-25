@@ -2,6 +2,7 @@
 //! machine's outbound HTTP proxy.
 
 use bytes::Bytes;
+use rda_base::metrics::{DNS_FAILURES_TOTAL, MetricsSink, TLS_FAILURES_TOTAL};
 use rda_rt::proxy::{NetworkProxy, ProxyServer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -66,11 +67,13 @@ pub(super) fn proxy_of(url: &str, network_proxy: &NetworkProxy) -> Option<String
 
 /// Connects to `url`, classifying failures for the governor. `wss://`
 /// addresses are reached through `network_proxy` where it applies; the
-/// socket accepts messages of up to `max_payload` bytes.
+/// socket accepts messages of up to `max_payload` bytes. Failed DNS lookups
+/// and TLS handshakes are counted in `metrics`.
 pub(super) async fn connect(
     url: &str,
     max_payload: usize,
     network_proxy: &NetworkProxy,
+    metrics: Option<&dyn MetricsSink>,
 ) -> Result<Socket, ConnectError> {
     let origin = Origin::parse(url).ok_or(Failure::Connect)?;
     let secure = origin.is_secure();
@@ -87,12 +90,15 @@ pub(super) async fn connect(
     };
     let connector = tls_connector(secure).map_err(|error| {
         tracing::warn!(%error, "cannot set up TLS for the gateway connection");
+        if let Some(metrics) = metrics {
+            metrics.increment(TLS_FAILURES_TOTAL, &["setup"]);
+        }
         Failure::Tls
     })?;
     let stream = match proxy {
-        Some(server) => tunnel(server, &connector, &origin.host, origin.port).await?,
+        Some(server) => tunnel(server, &connector, &origin.host, origin.port, metrics).await?,
         None => {
-            let stream = TcpStream::connect((origin.host.as_str(), origin.port)).await;
+            let stream = open(&origin.host, origin.port, metrics).await;
             MaybeTlsStream::Plain(stream.map_err(|_| Failure::Connect)?)
         }
     };
@@ -107,7 +113,36 @@ pub(super) async fn connect(
     };
     match connected.await {
         Ok((socket, _response)) => Ok(socket),
-        Err(error) => Err(classify(&error).into()),
+        Err(error) => {
+            tls_failed(&error, metrics);
+            Err(classify(&error).into())
+        }
+    }
+}
+
+/// Opens a TCP connection to `host:port`, to the first of its addresses
+/// that answers.
+async fn open(
+    host: &str,
+    port: u16,
+    metrics: Option<&dyn MetricsSink>,
+) -> std::io::Result<TcpStream> {
+    let addresses: Vec<_> = match tokio::net::lookup_host((host, port)).await {
+        Ok(addresses) => addresses.collect(),
+        Err(error) => {
+            if let Some(metrics) = metrics {
+                metrics.increment(DNS_FAILURES_TOTAL, &[]);
+            }
+            return Err(error);
+        }
+    };
+    TcpStream::connect(&addresses[..]).await
+}
+
+/// Counts `error` if it is a failed TLS handshake.
+fn tls_failed(error: &tokio_websockets::Error, metrics: Option<&dyn MetricsSink>) {
+    if let (Some(kind), Some(metrics)) = (rda_rt::tls::failure_kind(error), metrics) {
+        metrics.increment(TLS_FAILURES_TOTAL, &[kind]);
     }
 }
 
@@ -129,16 +164,20 @@ async fn tunnel(
     connector: &Connector,
     host: &str,
     port: u16,
+    metrics: Option<&dyn MetricsSink>,
 ) -> Result<Stream, ConnectError> {
     let failed = |problem: &dyn std::fmt::Display| ConnectError::proxy(server, problem);
-    let stream = TcpStream::connect((server.host(), server.port()))
+    let stream = open(server.host(), server.port(), metrics)
         .await
         .map_err(|error| failed(&format_args!("no connection to it could be made ({error})")))?;
     let mut stream = if server.is_tls() {
         connector
             .wrap(server.host(), stream)
             .await
-            .map_err(|error| failed(&format_args!("the TLS handshake with it failed ({error})")))?
+            .map_err(|error| {
+                tls_failed(&error, metrics);
+                failed(&format_args!("the TLS handshake with it failed ({error})"))
+            })?
     } else {
         MaybeTlsStream::Plain(stream)
     };
@@ -237,7 +276,7 @@ mod tests {
     }
 
     async fn fail(url: &str, network_proxy: &NetworkProxy) -> ConnectError {
-        connect(url, 1024, network_proxy).await.unwrap_err()
+        connect(url, 1024, network_proxy, None).await.unwrap_err()
     }
 
     #[tokio::test]

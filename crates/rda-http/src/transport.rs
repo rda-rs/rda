@@ -166,6 +166,20 @@ impl TransportError {
         self.kind
     }
 
+    /// Whether a host name could not be looked up (known for the built-in
+    /// native transport only).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn is_dns_failure(&self) -> bool {
+        let mut next = std::error::Error::source(self);
+        while let Some(error) = next {
+            if error.is::<native::LookupFailed>() {
+                return true;
+            }
+            next = error.source();
+        }
+        false
+    }
+
     /// Whether Discord may have received and applied the request, so that
     /// repeating a non-idempotent request could apply it twice.
     pub fn maybe_applied(&self) -> bool {
@@ -244,14 +258,48 @@ pub use fetch::FetchTransport;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
+    use std::fmt;
     use std::time::Duration;
 
     use bytes::{Bytes, BytesMut};
     use rda_base::rt::BoxFuture;
+    use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
     use rda_rt::proxy::NetworkProxy;
 
     use super::{RequestTimeout, Transport, TransportConfig, TransportError, TransportErrorKind};
+
+    /// The operating system's name lookup, as reqwest does by default, with
+    /// failures that can be told from other connection errors.
+    struct SystemResolver;
+
+    impl Resolve for SystemResolver {
+        fn resolve(&self, name: Name) -> Resolving {
+            Box::pin(async move {
+                let found = tokio::net::lookup_host((name.as_str(), 0))
+                    .await
+                    .map_err(LookupFailed)?;
+                let found: Vec<_> = found.collect();
+                Ok(Box::new(found.into_iter()) as Addrs)
+            })
+        }
+    }
+
+    /// A host name could not be looked up.
+    #[derive(Debug)]
+    pub(super) struct LookupFailed(std::io::Error);
+
+    impl fmt::Display for LookupFailed {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("the host name could not be looked up")
+        }
+    }
+
+    impl std::error::Error for LookupFailed {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
 
     /// The default transport: HTTP/2 over TLS (rustls with the operating
     /// system's certificate verifier and the crypto provider of the
@@ -327,6 +375,7 @@ mod native {
             }
             let client = builder
                 .tls_backend_preconfigured(tls)
+                .dns_resolver(SystemResolver)
                 .connect_timeout(config.connect_timeout)
                 .timeout(config.timeout)
                 .pool_idle_timeout(config.pool_idle_timeout)

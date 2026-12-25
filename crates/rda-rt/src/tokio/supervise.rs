@@ -6,6 +6,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rda_base::metrics::{self, MetricsSink};
 use rda_base::rt::TaskHandle;
 use rda_base::time::{Clock, Mono};
 
@@ -68,6 +69,7 @@ pub struct Supervised {
     min_backoff: Duration,
     max_backoff: Duration,
     on_panic: Option<PanicHook>,
+    metrics: Option<Arc<dyn MetricsSink>>,
 }
 
 impl Supervised {
@@ -79,6 +81,7 @@ impl Supervised {
             min_backoff: Duration::from_millis(100),
             max_backoff: Duration::from_secs(30),
             on_panic: None,
+            metrics: None,
         }
     }
 
@@ -98,6 +101,20 @@ impl Supervised {
     #[must_use]
     pub fn on_panic(mut self, hook: impl Fn(&PanicReport) + Send + Sync + 'static) -> Self {
         self.on_panic = Some(Arc::new(hook));
+        self
+    }
+
+    /// Counts every restart in `sink`, as
+    /// `rda_task_restarts_total{task}`
+    /// ([`TASK_RESTARTS_TOTAL`](rda_base::metrics::TASK_RESTARTS_TOTAL))
+    /// with the name given to [`new`](Self::new).
+    ///
+    /// A panic is counted when the task starts again, after the wait; one
+    /// that is followed by a shutdown during the wait is not, as nothing was
+    /// restarted. Without a sink (the default) nothing is counted.
+    #[must_use]
+    pub fn metrics(mut self, sink: Arc<dyn MetricsSink>) -> Self {
+        self.metrics = Some(sink);
         self
     }
 
@@ -152,6 +169,9 @@ impl Supervised {
                     .is_none()
                 {
                     return;
+                }
+                if let Some(sink) = &self.metrics {
+                    sink.increment(metrics::TASK_RESTARTS_TOTAL, &[self.name]);
                 }
                 backoff = backoff.saturating_mul(2).min(self.max_backoff);
             }

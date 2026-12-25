@@ -272,6 +272,8 @@ impl Task {
                 Ok(connector) => connector,
                 Err(error) => {
                     tracing::warn!(%error, "cannot set up TLS for the voice connection");
+                    self.metrics
+                        .increment(rda_base::metrics::TLS_FAILURES_TOTAL, &["setup"]);
                     let _ = self.events.send(Event::Closed(CloseAction::End(
                         DisconnectReason::Unreachable,
                     )));
@@ -303,6 +305,7 @@ impl Task {
                 }
                 Some(Err(error)) => {
                     tracing::debug!(%error, "could not connect to the voice server");
+                    self.metrics.connect_failed(&error);
                     Outcome::Closed(None)
                 }
                 None => Outcome::Closed(None),
@@ -839,6 +842,25 @@ mod tests {
         packet.extend_from_slice(b"x");
         session.cipher.seal(&mut packet, 12, 1).unwrap();
         assert_eq!(server.open(&mut packet, 12).unwrap(), b"x");
+    }
+
+    #[tokio::test]
+    async fn a_failed_name_lookup_is_counted() {
+        use rda_base::metrics::{DNS_FAILURES_TOTAL, Registry};
+
+        let fake = FakeVoice::start().await;
+        let registry = Arc::new(Registry::new());
+        let metrics = Arc::new(Metrics::default());
+        assert!(metrics.attach(registry.clone()));
+        let mut target = target(&fake);
+        // A label of more than 63 characters cannot be looked up, whatever
+        // the network of the machine answers.
+        target.endpoint = format!("{}.invalid:80", "a".repeat(64));
+        let _connection = start(target, Arc::new(RealClock::new()), metrics);
+        until("a counted lookup", || {
+            registry.value(DNS_FAILURES_TOTAL, &[]).is_some()
+        })
+        .await;
     }
 
     #[tokio::test]

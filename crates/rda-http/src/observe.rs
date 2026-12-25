@@ -10,6 +10,7 @@ use crate::circuit::{CircuitClass, CircuitState};
 use crate::client::Priority;
 use crate::ratelimit::TooManyKind;
 use crate::route::Route;
+use crate::transport::TransportError;
 
 /// The sink of one client, set at most once.
 #[derive(Default)]
@@ -101,6 +102,31 @@ impl RestMetrics {
     pub(crate) fn timeout(&self) {
         if let Some(sink) = self.sink() {
             sink.increment(metrics::REST_TIMEOUTS_TOTAL, &[]);
+        }
+    }
+
+    /// An exchange failed with `error`: counts a failed DNS lookup or TLS
+    /// handshake, if one is behind it.
+    pub(crate) fn exchange_failed(&self, error: &TransportError) {
+        let Some(sink) = self.sink() else { return };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if error.is_dns_failure() {
+                sink.increment(metrics::DNS_FAILURES_TOTAL, &[]);
+            }
+            if let Some(kind) = rda_rt::tls::failure_kind(error) {
+                sink.increment(metrics::TLS_FAILURES_TOTAL, &[kind]);
+            }
+        }
+        // The JavaScript runtime's `fetch` does not say why it failed.
+        #[cfg(target_arch = "wasm32")]
+        let _ = (sink, error);
+    }
+
+    /// A 401 on `route` although the bot token works.
+    pub(crate) fn auth_mismatch(&self, route: &Route) {
+        if let Some(sink) = self.sink() {
+            sink.increment(metrics::REST_AUTH_MISMATCH_TOTAL, &[route.template()]);
         }
     }
 

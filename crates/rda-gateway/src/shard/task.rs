@@ -367,10 +367,9 @@ pub async fn run(
     events: mpsc::Sender<ShardEvent>,
     cancel: Cancellation,
 ) -> ShardExit {
-    let metrics = options.metrics.map(|sink| ShardMetrics {
-        sink,
-        shard: options.session.shard.number.to_string(),
-    });
+    let metrics = options
+        .metrics
+        .map(|sink| ShardMetrics::new(sink, options.session.shard.number));
     let mut shard = Shard {
         #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
         compression: options.compression,
@@ -532,6 +531,9 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
         if let Some(metrics) = &shard.metrics {
             metrics.disconnected(failure, code, plan.action);
         }
+        if failure == Failure::Backpressure {
+            shard.backpressure_level(LEVEL_OFFLINE);
+        }
         reconnects = reconnects.saturating_add(1);
         let told = shard.events.try_send(ShardEvent::Disconnected {
             code,
@@ -588,18 +590,19 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
                     .map(drop)
             };
             tokio::pin!(caught_up);
-            loop {
+            let level = loop {
                 tokio::select! {
                     biased;
                     () = cancel.cancelled() => return ShardExit::Cancelled,
                     request = control::requested(&mut shard.control) => shard.on_request_offline(request),
                     room = &mut caught_up => match room {
-                        Ok(()) => break,
+                        Ok(()) => break LEVEL_CAUGHT_UP,
                         Err(_) => return ShardExit::EventsClosed,
                     },
-                    () = shard.clock.sleep_until(give_up_at) => break,
+                    () = shard.clock.sleep_until(give_up_at) => break LEVEL_STILL_BEHIND,
                 }
-            }
+            };
+            shard.backpressure_level(level);
         }
         let reconnect_at = shard.clock.mono().saturating_add(plan.delay);
         loop {
@@ -730,13 +733,58 @@ async fn acquire_identify(
     }
 }
 
+/// `rda_gateway_backpressure_level` of a shard that keeps up.
+const LEVEL_NORMAL: u8 = 0;
+/// The shard closed its connection and waits for the event consumer.
+const LEVEL_OFFLINE: u8 = 4;
+/// The consumer caught up; the shard resumes.
+const LEVEL_CAUGHT_UP: u8 = 5;
+/// The consumer is still behind after [`MAX_BACKPRESSURE_OFFLINE`]; the
+/// shard resumes all the same.
+const LEVEL_STILL_BEHIND: u8 = 6;
+
 /// The metrics sink of a shard and the shard's label value.
 struct ShardMetrics {
     sink: Arc<dyn MetricsSink>,
     shard: String,
+    /// The backpressure level last reported.
+    level: u8,
+}
+
+impl Drop for ShardMetrics {
+    /// A shard that ended is not behind any more.
+    fn drop(&mut self) {
+        self.backpressure_level(LEVEL_NORMAL);
+    }
 }
 
 impl ShardMetrics {
+    fn new(sink: Arc<dyn MetricsSink>, number: u32) -> Self {
+        let shard = number.to_string();
+        sink.set(
+            metrics::GATEWAY_BACKPRESSURE_LEVEL,
+            &[&shard],
+            f64::from(LEVEL_NORMAL),
+        );
+        Self {
+            sink,
+            shard,
+            level: LEVEL_NORMAL,
+        }
+    }
+
+    /// Reports the backpressure level, if it changed.
+    fn backpressure_level(&mut self, level: u8) {
+        if self.level != level {
+            self.level = level;
+            self.sink.set(
+                metrics::GATEWAY_BACKPRESSURE_LEVEL,
+                &[&self.shard],
+                f64::from(level),
+            );
+        }
+    }
+
     /// A connection ended with `failure` (and Discord's close `code`), and
     /// the shard goes on with `action`.
     fn disconnected(&self, failure: Failure, code: Option<u16>, action: CloseAction) {
@@ -826,6 +874,13 @@ fn reconnect_kind(failure: Failure, action: CloseAction) -> Option<&'static str>
 }
 
 impl Shard {
+    /// Reports the shard's step on the backpressure ladder.
+    fn backpressure_level(&mut self, level: u8) {
+        if let Some(metrics) = &mut self.metrics {
+            metrics.backpressure_level(level);
+        }
+    }
+
     /// Whether a handle asked the shard to stop.
     fn stopping(&self) -> bool {
         self.stop.as_ref().is_some_and(Cancellation::is_cancelled)
@@ -989,7 +1044,12 @@ impl Shard {
         let connecting = timeout(
             &*self.clock,
             CONNECT_TIMEOUT,
-            connect(&url, socket_limit(self.max_message), &self.network_proxy),
+            connect(
+                &url,
+                socket_limit(self.max_message),
+                &self.network_proxy,
+                self.metrics.as_ref().map(|metrics| &*metrics.sink),
+            ),
         );
         let connected = tokio::select! {
             biased;
@@ -1464,6 +1524,9 @@ impl Shard {
                 "the shard is connected"
             );
             self.governor.on_up(now);
+            if let Some(metrics) = &mut self.metrics {
+                metrics.backpressure_level(LEVEL_NORMAL);
+            }
         }
         if step == Step::Dispatch {
             if envelope.event_name(&frame) == Some(b"READY".as_slice()) {

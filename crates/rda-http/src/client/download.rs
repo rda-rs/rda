@@ -87,6 +87,9 @@ impl Http {
             .map_err(|_| refuse("the download request could not be built"))?;
         let ticket = self.0.pass(&[CircuitClass::CdnHost], || route.clone())?;
         let sent = self.0.transport.send(request).await;
+        if let Err(error) = &sent {
+            self.0.metrics.exchange_failed(error);
+        }
         // Only the CDN's own failures count: a 4xx is an answer from a
         // working CDN, and a file over the size limit says nothing about
         // its health.

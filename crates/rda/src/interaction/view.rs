@@ -339,6 +339,7 @@ impl ViewTimeout {
                         || matches!(error.kind(), ErrorKind::InteractionExpired) =>
                 {
                     tracing::debug!(%error, "the closed View's message cannot be reached");
+                    crate::observe::edit_skipped(message.http(), &error);
                     Ok(())
                 }
                 Err(error) => Err(error),

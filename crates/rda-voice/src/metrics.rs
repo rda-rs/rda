@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use rda_base::metrics::MetricsSink;
+use rda_base::metrics::{self, MetricsSink};
 
 /// Where a voice manager reports its metrics: set once, by
 /// [`VoiceBuilder::metrics`](crate::VoiceBuilder::metrics) or
@@ -27,10 +27,20 @@ impl Metrics {
     }
 
     /// Adds one to the counter `name`, if a sink is set.
-    #[cfg_attr(not(feature = "dave"), allow(dead_code))]
     pub(crate) fn increment(&self, name: &'static str, labels: &[&str]) {
         if let Some(sink) = self.0.get() {
             sink.increment(name, labels);
+        }
+    }
+
+    /// Connecting to a voice server failed with `error`: counts a failed
+    /// DNS lookup or TLS handshake.
+    pub(crate) fn connect_failed(&self, error: &tokio_websockets::Error) {
+        if matches!(error, tokio_websockets::Error::CannotResolveHost) {
+            self.increment(metrics::DNS_FAILURES_TOTAL, &[]);
+        }
+        if let Some(kind) = rda_rt::tls::failure_kind(error) {
+            self.increment(metrics::TLS_FAILURES_TOTAL, &[kind]);
         }
     }
 }

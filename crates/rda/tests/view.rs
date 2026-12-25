@@ -126,7 +126,7 @@ async fn a_view_updates_its_message_checks_its_owner_and_expires() {
 }
 
 /// A View with a timeout of its own that grays out its button.
-struct Brief(Arc<std::sync::Mutex<String>>);
+struct Brief(Arc<std::sync::Mutex<String>>, Duration);
 
 impl View for Brief {
     type Action = String;
@@ -142,7 +142,7 @@ impl View for Brief {
     }
 
     fn timeout(&self) -> Option<Duration> {
-        Some(Duration::from_secs(10))
+        Some(self.1)
     }
 
     async fn on_timeout(&mut self, ctx: ViewTimeout) -> rda::Result {
@@ -175,7 +175,9 @@ async fn a_view_with_its_own_timeout_grays_out_its_buttons() {
         config,
     );
     let seen = Arc::new(std::sync::Mutex::new(String::new()));
-    let _first = views.open(Brief(Arc::clone(&seen)), None).unwrap();
+    let _first = views
+        .open(Brief(Arc::clone(&seen), Duration::from_secs(10)), None)
+        .unwrap();
     let custom_id = seen.lock().unwrap().clone();
     worker.accept(click(&*clock, &custom_id, 42));
     RealClock::new().sleep(Duration::from_secs(9)).await;
@@ -188,6 +190,66 @@ async fn a_view_with_its_own_timeout_grays_out_its_buttons() {
     assert!(
         body.contains(r#""disabled":true"#) && body.contains("Quick!"),
         "{body}"
+    );
+}
+
+/// Opens a View that closes `timeout` after its only click and then grays
+/// its buttons out, while Discord knows no message to edit; the reason the
+/// edit was counted as left out for.
+async fn skipped_edit_after(timeout: Duration) -> Option<&'static str> {
+    const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    discord.respond_always(
+        Method::Patch,
+        ORIGINAL,
+        MockResponse::json(404, r#"{"message": "Unknown Message", "code": 10008}"#),
+    );
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let registry = Arc::new(rda_base::metrics::Registry::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .metrics(registry.clone())
+        .build(&runtime, Arc::clone(&clock))
+        .unwrap();
+    let views = Views::new(Arc::clone(&clock), tracker.clone(), Duration::from_secs(60));
+    let mut config = WorkerConfig::default();
+    config.views = Some(views.clone());
+    config.auto_defer = false;
+    let worker = InteractionWorker::new(
+        http,
+        |_: IncomingInteraction| Box::pin(async {}) as BoxFuture<'static, ()>,
+        Arc::clone(&clock),
+        tracker,
+        config,
+    );
+    let seen = Arc::new(std::sync::Mutex::new(String::new()));
+    let _first = views.open(Brief(Arc::clone(&seen), timeout), None).unwrap();
+    let custom_id = seen.lock().unwrap().clone();
+    worker.accept(click(&*clock, &custom_id, 42));
+    RealClock::new()
+        .sleep(timeout + Duration::from_secs(2))
+        .await;
+    assert!(views.is_empty());
+    ["token_expired", "message_gone", "failed"]
+        .into_iter()
+        .find(|reason| {
+            registry.value(rda_base::metrics::EDITS_SKIPPED_TOTAL, &[reason]) == Some(1.0)
+        })
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_edit_of_a_message_out_of_reach_is_counted_as_skipped() {
+    assert_eq!(
+        skipped_edit_after(Duration::from_secs(10)).await,
+        Some("message_gone")
+    );
+    // The interaction's token works for 15 minutes.
+    assert_eq!(
+        skipped_edit_after(Duration::from_secs(16 * 60)).await,
+        Some("token_expired")
     );
 }
 

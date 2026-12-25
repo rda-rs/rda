@@ -188,9 +188,10 @@ impl Client {
     /// the health server serves on `/metrics`.
     ///
     /// The gauges that describe the client's state are read first: shard
-    /// states, the degraded modes, the clock skew, the REST client's
-    /// invalid request count, the open handler circuit breakers, the
-    /// cached entities and guilds per state, and the job queue
+    /// states, the degraded modes, the clock skew, the memory pressure (on
+    /// Linux), the REST client's invalid request count, the open handler
+    /// circuit breakers, the cached entities and guilds per state, and the
+    /// job queue
     /// (which reads the store, hence `async`; a store error leaves the
     /// job gauges at their last values). Counters and histograms are
     /// recorded as things happen, except `rda_cache_evictions_total`,
@@ -228,6 +229,25 @@ pub(super) async fn collect_periodically(inner: Weak<Inner>, clock: Arc<dyn Cloc
         };
         collect(&inner).await;
     }
+}
+
+/// Starts the detector of clock jumps and runtime stalls, and reports each
+/// stall: `rda_runtime_stall_seconds` and a warning in the log.
+pub(super) fn watch_stalls(
+    clock: &rda_rt::tokio::RealClock,
+    tracker: &rda_rt::tokio::TaskTracker,
+    registry: Arc<Registry>,
+) {
+    clock.watch_with(tracker, move |late| {
+        registry.observe_duration(metrics::RUNTIME_STALL_SECONDS, &[], late);
+        tracing::warn!(
+            ?late,
+            "the async runtime was blocked, so heartbeats and answers were late; a handler \
+             probably did blocking work (files, a database, a long computation): move it into \
+             `tokio::task::spawn_blocking` (on Windows, a computer waking up from standby looks \
+             the same)"
+        );
+    });
 }
 
 /// Reads the state gauges into the registry.
@@ -276,6 +296,10 @@ async fn collect(inner: &Inner) {
     }
     if let Some(skew) = inner.clock_skew.estimate() {
         registry.set(metrics::CLOCK_SKEW_SECONDS, &[], skew.as_secs_f64());
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(level) = super::memory::pressure_level() {
+        registry.set(metrics::MEMORY_PRESSURE_LEVEL, &[], f64::from(level));
     }
     let http = inner
         .metrics
@@ -518,6 +542,27 @@ mod forward_tests {
             Some(0.0)
         );
         assert!(ClientMetrics::new(false, None).registry.forward().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_blocked_runtime_is_reported() {
+        let clock = rda_rt::tokio::RealClock::new();
+        let tracker = rda_rt::tokio::TaskTracker::new();
+        let registry = Arc::new(Registry::new());
+        watch_stalls(&clock, &tracker, Arc::clone(&registry));
+        let stalls = || registry.value(metrics::RUNTIME_STALL_SECONDS, &[]);
+        clock.sleep(Duration::from_millis(1500)).await;
+        assert_eq!(stalls(), None);
+        // The tick due at 2 s runs at 7.5 s.
+        tokio::time::advance(Duration::from_secs(6)).await;
+        clock.sleep(Duration::from_millis(100)).await;
+        assert_eq!(stalls(), Some(1.0), "one stall");
+        let text = registry.render();
+        assert!(
+            text.contains("rda_runtime_stall_seconds_sum 5.5\n"),
+            "{text}"
+        );
+        tracker.cancellation().cancel();
     }
 }
 

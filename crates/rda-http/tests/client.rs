@@ -433,20 +433,40 @@ async fn settle() {
 
 #[tokio::test(start_paused = true)]
 async fn a_401_on_one_route_with_a_working_token_fails_only_that_request() {
+    use rda_base::metrics::{self, Registry};
+
     let script = Script::new([
         response(401, &[], ""),
         response(200, &[], "{}"),
         response(200, &[], "{}"),
+        // A check without a clear answer proves no mismatch.
+        response(401, &[], ""),
+        response(503, &[], ""),
     ]);
     let (http, _clock) = client(&script);
+    let registry = Arc::new(Registry::new());
+    assert!(http.attach_metrics(registry.clone()));
+    let mismatches = || {
+        registry.value(
+            metrics::REST_AUTH_MISMATCH_TOTAL,
+            &["/channels/{channel_id}/messages"],
+        )
+    };
     let error = http
         .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
         .await
         .unwrap_err();
     assert_eq!(error.status(), Some(401));
+    assert_eq!(mismatches(), Some(1.0));
     http.request(&route(Method::Get, RouteKind::Standard), None, secs(1))
         .await
         .unwrap();
+    let error = http
+        .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), Some(401));
+    assert_eq!(mismatches(), Some(1.0));
 }
 
 #[tokio::test(start_paused = true)]

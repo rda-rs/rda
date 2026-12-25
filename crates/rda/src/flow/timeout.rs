@@ -117,6 +117,7 @@ async fn expire(store: &Store, http: &Http, id: &str, turn: u32) -> Result {
         if let Err(error) = edit {
             // An ephemeral or deleted message: nothing left to disable.
             tracing::debug!(flow = id, %error, "the timed-out prompt could not be edited");
+            crate::observe::edit_skipped(http, &error.into());
         }
     }
     Ok(())

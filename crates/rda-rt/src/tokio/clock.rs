@@ -42,14 +42,16 @@ struct StallCounter {
 }
 
 impl StallCounter {
-    /// Records a detector tick that fired `late` after its deadline.
-    fn observe(&self, late: Duration) {
+    /// Records a detector tick that fired `late` after its deadline;
+    /// whether that is a stall.
+    fn observe(&self, late: Duration) -> bool {
         if late <= STALL_THRESHOLD {
-            return;
+            return false;
         }
         self.count.fetch_add(1, Ordering::Relaxed);
         let nanos = u64::try_from(late.as_nanos()).unwrap_or(u64::MAX);
         self.longest_nanos.fetch_max(nanos, Ordering::Relaxed);
+        true
     }
 
     fn get(&self) -> Stalls {
@@ -129,15 +131,61 @@ impl RealClock {
     /// both moved, so it is not a jump.
     ///
     /// Start it once per clock; a second detector would report every jump twice.
+    /// To be told about each stall, start it with
+    /// [`watch_with`](Self::watch_with) instead.
     ///
     /// # Panics
     ///
     /// Panics when called outside a tokio runtime.
     pub fn watch(&self, tracker: &TaskTracker) {
+        self.watch_with(tracker, |_| {});
+    }
+
+    /// Like [`watch`](Self::watch), and calls `on_stall` for every runtime
+    /// stall with how late the detector's tick was, to log it or to record
+    /// it in a histogram such as `rda_runtime_stall_seconds`
+    /// ([`RUNTIME_STALL_SECONDS`](rda_base::metrics::RUNTIME_STALL_SECONDS)).
+    ///
+    /// The time given is a lower bound: a block may have begun up to one
+    /// second before the tick was due. The callback runs once the runtime is
+    /// free again, on the detector's task: keep it short, and do not panic
+    /// in it, which ends the detector.
+    ///
+    /// On Windows the monotonic clock goes on while the computer sleeps, so
+    /// waking up from standby counts as one stall as long as the sleep.
+    ///
+    /// Use it instead of [`watch`](Self::watch), not in addition: one
+    /// detector per clock.
+    ///
+    /// # Panics
+    ///
+    /// Panics when called outside a tokio runtime.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_rt::tokio::{RealClock, TaskTracker};
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() {
+    /// let clock = RealClock::new();
+    /// let tracker = TaskTracker::new();
+    /// clock.watch_with(&tracker, |late| {
+    ///     eprintln!("the runtime was blocked for at least {late:?}");
+    /// });
+    /// # }
+    /// ```
+    pub fn watch_with(
+        &self,
+        tracker: &TaskTracker,
+        on_stall: impl Fn(Duration) + Send + Sync + 'static,
+    ) {
         let clock = self.clone();
         let cancellation = tracker.cancellation().child();
         drop(tracker.spawn(async move {
-            cancellation.run_until_cancelled(clock.detect_jumps()).await;
+            cancellation
+                .run_until_cancelled(clock.detect_jumps(on_stall))
+                .await;
         }));
     }
 
@@ -146,15 +194,16 @@ impl RealClock {
         self.0.stalls.get()
     }
 
-    async fn detect_jumps(self) {
+    async fn detect_jumps(self, on_stall: impl Fn(Duration) + Send + Sync) {
         let mut sleep = self.sleep(WATCH_INTERVAL);
         let (mut mono, mut wall) = (self.mono(), self.wall());
         loop {
             (&mut sleep).await;
             let (mono_now, wall_now) = (self.mono(), self.wall());
-            self.0
-                .stalls
-                .observe(mono_now.saturating_duration_since(mono + WATCH_INTERVAL));
+            let late = mono_now.saturating_duration_since(mono + WATCH_INTERVAL);
+            if self.0.stalls.observe(late) {
+                on_stall(late);
+            }
             let mono_delta = i128::from(mono_now.as_nanos()) - i128::from(mono.as_nanos());
             let wall_delta = (i128::from(wall_now.as_unix_millis())
                 - i128::from(wall.as_unix_millis()))
@@ -339,11 +388,11 @@ mod tests {
     #[test]
     fn ticks_more_than_two_seconds_late_are_stalls() {
         let stalls = StallCounter::default();
-        stalls.observe(Duration::from_millis(1999));
-        stalls.observe(STALL_THRESHOLD);
+        assert!(!stalls.observe(Duration::from_millis(1999)));
+        assert!(!stalls.observe(STALL_THRESHOLD));
         assert_eq!(stalls.get(), Stalls::default());
-        stalls.observe(Duration::from_secs(5));
-        stalls.observe(Duration::from_secs(3));
+        assert!(stalls.observe(Duration::from_secs(5)));
+        assert!(stalls.observe(Duration::from_secs(3)));
         assert_eq!(
             stalls.get(),
             Stalls {

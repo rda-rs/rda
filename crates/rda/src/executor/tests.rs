@@ -433,7 +433,12 @@ async fn the_low_priority_lane_drops_its_oldest_events_when_full() {
         envelope
     };
     let (log, gate) = (Arc::default(), Arc::new(Notify::new()));
-    let (executor, _tracker) = executor(logging(&log, &gate, &[1], &[]), ExecutorConfig::default());
+    let registry = Arc::new(metrics::Registry::new());
+    let config = ExecutorConfig {
+        metrics: Some(Arc::clone(&registry) as _),
+        ..ExecutorConfig::default()
+    };
+    let (executor, _tracker) = executor(logging(&log, &gate, &[1], &[]), config);
     executor.try_dispatch(typing(1)).unwrap();
     settle().await;
     for seq in 2..=5 {
@@ -441,6 +446,10 @@ async fn the_low_priority_lane_drops_its_oldest_events_when_full() {
     }
     // 1 MiB holds two 400 KiB events behind the running one.
     assert_eq!(executor.stats().dropped_low_priority, 2);
+    assert_eq!(
+        registry.value(metrics::EVENTS_DROPPED_TOTAL, &["low_priority"]),
+        Some(2.0)
+    );
     gate.notify_one();
     settle().await;
     assert_eq!(*log.lock().unwrap(), [1, 4, 5]);
@@ -505,6 +514,72 @@ fn a_panic_that_ends_the_runtime_is_not_taken_for_one_of_a_lane() {
         .join();
     let panic = ended.expect_err("the panic comes through");
     assert_eq!(panic.downcast_ref::<&str>(), Some(&"something else"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restarted_lane_is_counted() {
+    use rda_base::metrics::Registry;
+
+    let ran = Arc::new(AtomicU64::new(0));
+    let count = Arc::clone(&ran);
+    let handler = move |envelope: Envelope| {
+        // Panics before there is a future to run: in the lane's own task.
+        assert_ne!(envelope.seq, Some(1), "the handler is broken");
+        count.fetch_add(1, Ordering::SeqCst);
+        std::future::ready(())
+    };
+    let registry = Arc::new(Registry::new());
+    let config = ExecutorConfig {
+        metrics: Some(Arc::clone(&registry) as _),
+        ..ExecutorConfig::default()
+    };
+    let (executor, _tracker) = executor(handler, config);
+    let restarts = || registry.value(metrics::TASK_RESTARTS_TOTAL, &["event_lane"]);
+    executor.try_dispatch(pins(20, 2)).unwrap();
+    settle().await;
+    assert_eq!(restarts(), None, "starting a lane is no restart");
+    for seq in [1, 3] {
+        executor.try_dispatch(pins(10, seq)).unwrap();
+    }
+    settle().await;
+    assert_eq!(restarts(), Some(1.0));
+    assert_eq!(ran.load(Ordering::SeqCst), 2, "the lane went on");
+}
+
+#[tokio::test(start_paused = true)]
+async fn abandoned_events_are_counted_by_reason() {
+    use rda_base::metrics::Registry;
+
+    const MIB: usize = 1024 * 1024;
+    let budget = ByteBudget::new(64 * MIB as u64).unwrap();
+    let budget = budget.shard(64 * MIB as u64, 1024).unwrap();
+    let event = |seq| {
+        let mut envelope = pins(10, seq);
+        envelope.charge = Some(budget.try_charge(MIB).unwrap());
+        envelope
+    };
+    let registry = Arc::new(Registry::new());
+    let config = ExecutorConfig {
+        metrics: Some(Arc::clone(&registry) as _),
+        key_cap: 3 * MIB,
+        ..ExecutorConfig::default()
+    };
+    let (executor, _tracker) = executor(|_: Envelope| std::future::ready(()), config);
+    let abandoned = |reason| registry.value(metrics::EVENTS_ABANDONED_TOTAL, &[reason]);
+    // The lane's task has not run yet, so all of them wait.
+    for seq in 1..=3 {
+        executor.try_dispatch(event(seq)).unwrap();
+    }
+    assert_eq!(abandoned("key_cap"), None, "at the cap");
+    for seq in 4..=5 {
+        executor.try_dispatch(event(seq)).unwrap();
+    }
+    assert_eq!(abandoned("key_cap"), Some(2.0), "events 1 and 2");
+    assert_eq!(executor.abandon_heaviest_key(), 3);
+    assert_eq!(abandoned("pre_close"), Some(3.0));
+    assert_eq!(executor.abandon_heaviest_key(), 0);
+    assert_eq!(abandoned("pre_close"), Some(3.0));
+    assert_eq!(executor.stats().abandoned, 5);
 }
 
 #[tokio::test(start_paused = true)]

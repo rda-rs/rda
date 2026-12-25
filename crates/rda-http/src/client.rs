@@ -83,7 +83,19 @@ const AUDIT_LOG_REASON: &str = "x-audit-log-reason";
 enum Auth {
     Valid,
     /// A 401 is being checked; these wait for the answer.
-    Verifying(Vec<Sender<bool>>),
+    Verifying(Vec<Sender<Verdict>>),
+    Invalid,
+}
+
+/// What a check of the bot token after a 401 found.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// Discord accepted the token elsewhere: only the one route refused it.
+    Works,
+    /// The check got no clear answer (a network error, a 5xx), so the token
+    /// is kept.
+    Unknown,
+    /// Discord refused the token again.
     Invalid,
 }
 
@@ -1797,6 +1809,7 @@ impl Http {
                     if source.kind() == TransportErrorKind::Timeout {
                         inner.metrics.timeout();
                     }
+                    inner.metrics.exchange_failed(&source);
                     // A slow upload that ran out of time says more about the
                     // bot's own connection than about Discord. The breakers
                     // of its group must not open for it.
@@ -1938,9 +1951,24 @@ impl Http {
             if status == 403 {
                 inner.record_forbidden(route);
             }
-            if status == 401 && route.kind() == RouteKind::Standard && !inner.verify().await {
-                tracing::error!("the bot token is invalid (reset or revoked); requests stop");
-                return Err(HttpError::Unauthorized);
+            if status == 401 && route.kind() == RouteKind::Standard {
+                match inner.verify().await {
+                    Verdict::Invalid => {
+                        tracing::error!(
+                            "the bot token is invalid (reset or revoked); requests stop"
+                        );
+                        return Err(HttpError::Unauthorized);
+                    }
+                    Verdict::Works => {
+                        tracing::warn!(
+                            "Discord refused the bot token for this route only; the token works, \
+                             so the route probably needs other credentials, such as a user's \
+                             OAuth2 token"
+                        );
+                        inner.metrics.auth_mismatch(route);
+                    }
+                    Verdict::Unknown => {}
+                }
             }
             if parts.status.is_success() {
                 return Ok(RawResponse {
@@ -2446,10 +2474,12 @@ impl Inner {
                 if let Poll::Ready(verdict) = Pin::new(&mut receiver).poll(cx) {
                     return Poll::Ready(verdict);
                 }
-                Pin::new(&mut hold).poll(cx).map(|()| Some(true))
+                Pin::new(&mut hold)
+                    .poll(cx)
+                    .map(|()| Some(Verdict::Unknown))
             })
             .await;
-            if verdict == Some(false) {
+            if verdict == Some(Verdict::Invalid) {
                 return Err(HttpError::Unauthorized);
             }
         }
@@ -2457,12 +2487,12 @@ impl Inner {
     }
 
     /// Checks the token after a 401 with `GET /users/@me`, once for all
-    /// concurrent callers. Returns whether the token works.
-    async fn verify(&self) -> bool {
+    /// concurrent callers.
+    async fn verify(&self) -> Verdict {
         let receiver = {
             let mut guard = self.lock();
             match &mut guard.auth {
-                Auth::Invalid => return false,
+                Auth::Invalid => return Verdict::Invalid,
                 Auth::Verifying(waiters) => {
                     let (sender, receiver) = oneshot();
                     waiters.push(sender);
@@ -2475,7 +2505,7 @@ impl Inner {
             }
         };
         if let Some(receiver) = receiver {
-            return receiver.await.unwrap_or(true);
+            return receiver.await.unwrap_or(Verdict::Unknown);
         }
         let me = Route::new(
             Method::Get,
@@ -2492,18 +2522,26 @@ impl Inner {
         };
         // Only a second 401 proves the token invalid; anything inconclusive
         // (a network error, a 5xx) keeps it.
-        let valid = self.send_once(&me).await != Some(401);
-        leader.finish(valid);
-        valid
+        let verdict = match self.send_once(&me).await {
+            Some(401) => Verdict::Invalid,
+            Some(200..=299) => Verdict::Works,
+            _ => Verdict::Unknown,
+        };
+        leader.finish(verdict);
+        verdict
     }
 
     /// Ends a 401 check: sets the token state and tells the waiters.
-    fn end_verify(&self, valid: bool) {
+    fn end_verify(&self, verdict: Verdict) {
         let waiters = {
             let mut guard = self.lock();
             let previous = std::mem::replace(
                 &mut guard.auth,
-                if valid { Auth::Valid } else { Auth::Invalid },
+                if verdict == Verdict::Invalid {
+                    Auth::Invalid
+                } else {
+                    Auth::Valid
+                },
             );
             match previous {
                 Auth::Verifying(waiters) => waiters,
@@ -2511,7 +2549,7 @@ impl Inner {
             }
         };
         for waiter in waiters {
-            let _ = waiter.send(valid);
+            let _ = waiter.send(verdict);
         }
     }
 
@@ -2533,7 +2571,13 @@ impl Inner {
                 VERIFY_HOLD,
             )
             .ok()?;
-        let response = self.transport_for(route).send(request).await.ok()?;
+        let response = match self.transport_for(route).send(request).await {
+            Ok(response) => response,
+            Err(error) => {
+                self.metrics.exchange_failed(&error);
+                return None;
+            }
+        };
         let lookup = |name: &str| {
             response
                 .headers()
@@ -2671,16 +2715,16 @@ struct VerifyLeader<'a> {
 }
 
 impl VerifyLeader<'_> {
-    fn finish(mut self, valid: bool) {
+    fn finish(mut self, verdict: Verdict) {
         self.finished = true;
-        self.inner.end_verify(valid);
+        self.inner.end_verify(verdict);
     }
 }
 
 impl Drop for VerifyLeader<'_> {
     fn drop(&mut self) {
         if !self.finished {
-            self.inner.end_verify(true);
+            self.inner.end_verify(Verdict::Unknown);
         }
     }
 }

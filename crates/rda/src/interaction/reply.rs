@@ -930,6 +930,14 @@ impl ReplyHandle {
         super::collect::register(ctx, super::collect::ComponentSource::Message(message))
     }
 
+    /// The REST client the message is edited with.
+    pub(crate) fn http(&self) -> &rda_http::client::Http {
+        match &self.inner.origin {
+            Origin::Prefix(ctx) => ctx.http(),
+            Origin::Interaction(responder) => responder.http(),
+        }
+    }
+
     fn cached(&self) -> Option<Message> {
         self.inner
             .message

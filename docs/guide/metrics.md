@@ -50,15 +50,22 @@ What the bot exports, and where each value comes from:
 | | `rda_gateway_oversized_total{event}` | per gateway message dropped for being larger than the message limit; the event is lost |
 | | `rda_gateway_identify_queue_wait_seconds` | per IDENTIFY: how long the shard waited for its turn |
 | | `rda_gateway_backpressure_resumes_total{shard}` | per connection closed because the handlers fell behind; Discord sends the missed events again |
+| | `rda_gateway_backpressure_level{shard}` | `0` while the shard keeps up, `4` while it is offline because the handlers fell behind, `5` once they caught up and it resumes, `6` when it resumes after a minute although they did not |
 | | `rda_gateway_decompress_errors_total{shard}`, `rda_gateway_seq_gaps_total{shard}`, `rda_gateway_seq_duplicates_total{shard}` | per message that could not be decompressed, and per event whose sequence number skipped ahead or came twice |
-| | `rda_events_dropped_total{reason}`, `rda_events_quarantined_total` | per event that reached no handler: `oversized`, `interactions_full`, or set aside after it made the pipeline panic twice |
+| | `rda_events_dropped_total{reason}`, `rda_events_quarantined_total` | per event that reached no handler: `oversized`, `interactions_full`, `low_priority` (too many presence and typing events waited), or set aside after it made the pipeline panic twice |
+| | `rda_events_abandoned_total{reason}` | per queued event given up on: `key_cap` when one channel, server or member had more than 8 MiB of events waiting; the oldest go first |
 | | `rda_gateway_guild_oversized_repeated_total{shard}` | once each time a guild's `GUILD_CREATE` is lost for the third time in a row; the guild is fetched over REST each time |
 | | `rda_gateway_session_starts_remaining` | from `GET /gateway/bot`, then on every IDENTIFY and refresh |
 | | `rda_gateway_shard_generation` | the shard generation the process serves, when several processes reshard together |
 | | `rda_gateway_reshards_total{outcome}` | resharding across processes: `requested` (this process asked for a new generation), `cut_over`, `aborted` (a generation it prepared was given up) |
 | Process | `rda_build_info{version,features}`, `rda_fatal_state{reason}`, `rda_degraded_mode{mode}`, `rda_clock_skew_seconds` | at start-up, on a fatal stop, on each scrape |
+| | `rda_runtime_stall_seconds` | each time the async runtime was blocked for more than two seconds, how long: a handler does blocking work, which also delays heartbeats and answers. The log has a warning. Move the work into `tokio::task::spawn_blocking`. On Windows, waking up from standby counts too |
+| | `rda_memory_pressure_level` | on each scrape, on Linux: `1` when some task of the container or service waited for memory for at least 10% of the last ten seconds, `2` when all of them did at once, else `0`. Read from the kernel's pressure stall information; without it there is no series |
+| | `rda_task_restarts_total{task}` | per task of RDA that panicked and was started again, such as `event_lane`, which runs the events of one channel. A panic in a handler is in `rda_handler_panics_total` instead |
+| | `rda_dns_failures_total`, `rda_tls_failures_total{kind}` | per failed name lookup and TLS handshake, of REST requests, the gateway and voice servers together. The kinds are `certificate` (not accepted: expired, wrong name, unknown issuer), `alert` (the server refused), `incompatible` (no common version or cipher), `protocol` (the answer was not TLS, as from a proxy in between), `setup` and `other` |
 | REST | `rda_rest_requests_total{route,method,status}`, `rda_rest_request_duration_seconds{route}`, `rda_rest_ratelimit_wait_seconds{priority}`, `rda_rest_429_total{scope}`, `rda_cloudflare_ban_total`, `rda_rest_retries_total`, `rda_rest_timeouts_total` | per request |
 | | `rda_rest_invalid_requests_window` | on each scrape |
+| | `rda_rest_auth_mismatch_total{route}` | per request that Discord answered with 401 although the bot token works: the route needs other credentials, such as a user's OAuth2 token |
 | | `rda_rest_coalesced_total{route}` | per `GET` that joined an identical one already in flight instead of being sent |
 | | `rda_rest_pagination_pages_total{route}` | per page a pager fetched |
 | | `rda_rest_circuit_state{class}` | when a [circuit breaker](outages.md#rest-outages-and-circuit-breakers) changes state |
@@ -74,7 +81,9 @@ What the bot exports, and where each value comes from:
 | | `rda_model_elements_degraded_total{type,reason}` | per list element left out because it did not parse (`dropped`), and per enum value or object shape this version does not know (`unknown_value`, `unknown_variant`). Rising counts: update RDA |
 | Interactions | `rda_interaction_ack_latency_seconds{kind}`, `rda_interactions_expired_total`, `rda_interaction_callback_failures_total`, `rda_interactions_autodeferred_total`, `rda_interaction_claims_lost_total` | per interaction |
 | | `rda_interaction_parse_partial_total` | per interaction with a part RDA could not read; its handler ran all the same |
+| | `rda_edits_skipped_total{reason}` | per message that kept its buttons because it could not be edited when its View closed, its prompt finished or its flow timed out: `token_expired` (an ephemeral answer, 15 minutes after the interaction), `message_gone` (deleted, or ephemeral), `failed` |
 | | `rda_collectors_active`, `rda_views_active`, `rda_collectors_rejected_total` | on each scrape: open waits and Views, and waits refused because too many were open |
+| Monetization | `rda_entitlement_duplicates_total`, `rda_entitlement_reconciled_total` | per entitlement change that arrived a second time, and per change no event reported that reconciliation found |
 | Jobs | `rda_jobs_enqueued_total{kind}` | per enqueue that saved a job |
 | | `rda_jobs_claimed_total{queue}`, `rda_jobs_finished_total{kind,outcome}`, `rda_job_lease_lost_total{kind}` | as workers run jobs |
 | | `rda_job_schedule_lag_seconds{queue}` | per claimed job: how long after it became due it was picked up |
@@ -94,6 +103,10 @@ prefix of a component or modal handler (never the whole custom ID), or
 the event name for event handlers. Durations are histograms with fixed
 buckets from 5 ms to 5 minutes. A metric keeps at most 1,000 series;
 past that, new label values are counted in one series labelled `other`.
+
+The runtime stalls are measured by the client's own clock. A client built
+with `ClientBuilder::clock` leaves that to you: start the clock's detector
+with `RealClock::watch_with`, which calls you for each stall.
 
 A REST client you pass to `run_with_http` reports to the bot's registry
 too, unless you built it with a sink of its own
@@ -119,6 +132,8 @@ the two scrape jobs different `job` names.
 `rda-proxy gateway` serves the shard metrics of a bot
 (`rda_gateway_reconnects_total`, `rda_gateway_latency_seconds`,
 `rda_gateway_events_total`, `rda_gateway_zombie_total`,
+`rda_gateway_backpressure_level{shard}`, `rda_dns_failures_total`,
+`rda_tls_failures_total{kind}`,
 `rda_gateway_guild_oversized_repeated_total{shard}`, counted like in a
 bot across all the proxy's shards) and its own:
 `rda_proxy_gateway_published_total`,

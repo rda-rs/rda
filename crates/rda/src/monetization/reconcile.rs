@@ -90,9 +90,9 @@ impl EntitlementEvents {
     }
 
     /// How many changes reconciliation found and delivered, by every
-    /// clone: the value of the
+    /// clone. The
     /// [`ENTITLEMENT_RECONCILED_TOTAL`](crate::metrics::ENTITLEMENT_RECONCILED_TOTAL)
-    /// metric.
+    /// metric counts the same in the sink of the stream's REST client.
     pub fn reconciled(&self) -> u64 {
         self.shared.reconciled.load(Ordering::Relaxed)
     }
@@ -254,6 +254,7 @@ impl EntitlementEvents {
             Ok(true) => {
                 report.delivered += 1;
                 self.shared.reconciled.fetch_add(1, Ordering::Relaxed);
+                crate::observe::count(http, rda_base::metrics::ENTITLEMENT_RECONCILED_TOTAL);
                 true
             }
             Ok(false) => true,

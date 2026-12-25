@@ -1022,6 +1022,7 @@ async fn not_yours(click: &ComponentCtx) {
 async fn finish(handle: &ReplyHandle, reply: Reply) {
     if let Err(error) = handle.edit(reply).await {
         log_failure(&error, "could not remove the buttons of a finished prompt");
+        crate::observe::edit_skipped(handle.http(), &error);
     }
 }
 

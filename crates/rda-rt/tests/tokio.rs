@@ -80,9 +80,32 @@ async fn the_detector_runs_until_cancelled_without_false_jumps() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn each_runtime_stall_is_reported_with_its_length() {
+    use std::sync::Mutex;
+
+    let clock = RealClock::new();
+    let tracker = TaskTracker::new();
+    let stalls = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&stalls);
+    clock.watch_with(&tracker, move |late| seen.lock().unwrap().push(late));
+    clock.sleep(Duration::from_millis(3500)).await;
+    assert!(stalls.lock().unwrap().is_empty(), "every tick was on time");
+    // Time passes without the detector getting its turn, as when a handler
+    // blocks the thread: the tick due at 4 s runs at 8.5 s.
+    tokio::time::advance(secs(5)).await;
+    clock.sleep(Duration::from_millis(100)).await;
+    assert_eq!(*stalls.lock().unwrap(), [Duration::from_millis(4500)]);
+    assert_eq!(clock.stalls().count, 1);
+    tracker.shutdown(&clock, secs(1)).await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn supervised_tasks_restart_after_panics_with_backoff() {
+    use rda_base::metrics::{self, Registry};
     use std::sync::Mutex;
     use std::sync::atomic::AtomicU32;
+
+    let registry = Arc::new(Registry::new());
 
     let tracker = TaskTracker::new();
     let clock = Arc::new(RealClock::new());
@@ -91,6 +114,7 @@ async fn supervised_tasks_restart_after_panics_with_backoff() {
     let (counter, seen) = (runs.clone(), reports.clone());
     let _handle = rda_rt::tokio::Supervised::new("worker")
         .backoff(Duration::from_millis(100), secs(1))
+        .metrics(registry.clone())
         .on_panic(move |report| {
             seen.lock()
                 .unwrap()
@@ -105,6 +129,10 @@ async fn supervised_tasks_restart_after_panics_with_backoff() {
         });
     clock.sleep(secs(1)).await;
     assert_eq!(runs.load(Ordering::SeqCst), 3);
+    assert_eq!(
+        registry.value(metrics::TASK_RESTARTS_TOTAL, &["worker"]),
+        Some(2.0)
+    );
     let reports = reports.lock().unwrap().clone();
     assert_eq!(reports.len(), 2);
     assert_eq!(

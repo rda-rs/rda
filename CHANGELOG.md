@@ -314,6 +314,19 @@ All crates in the workspace share one version and one changelog.
   that brings the rest. What the policy no longer keeps is left out. Snapshots
   of 0.1.1 load as before.
 
+- Metrics that had a name but no value now have one:
+  `rda_gateway_backpressure_level`, `rda_events_abandoned_total`,
+  `rda_task_restarts_total`, `rda_runtime_stall_seconds`,
+  `rda_memory_pressure_level` (Linux), `rda_dns_failures_total`,
+  `rda_tls_failures_total`, `rda_rest_auth_mismatch_total`,
+  `rda_edits_skipped_total`, `rda_entitlement_duplicates_total` and
+  `rda_entitlement_reconciled_total`. `rda_events_dropped_total` also counts
+  presence and typing events dropped from a full queue (`low_priority`). The
+  metrics guide says what each means.
+- The log has a warning when a handler blocks the async runtime for more than
+  two seconds. `RealClock::watch_with` reports such stalls to your own code.
+- `Supervised::metrics` counts the restarts of a supervised task.
+
 ### Changed
 
 - The built-in `/help` lists what the member can use: not the commands of

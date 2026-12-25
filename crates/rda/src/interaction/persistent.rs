@@ -995,6 +995,7 @@ impl JobHandler for PersistentViewExpiry {
                 // nothing left to remove.
                 Err(error) if matches!(error.status(), Some(403 | 404)) => {
                     tracing::debug!(%error, "an expired View's message could not be edited");
+                    crate::observe::edit_skipped(&http, &error.into());
                 }
                 // discord: developers/resources/message.mdx, "Edit Message": a
                 // message cannot be left empty, which one made of components
@@ -1004,6 +1005,7 @@ impl JobHandler for PersistentViewExpiry {
                         %error,
                         "Discord refused to remove the components of an expired View"
                     );
+                    crate::observe::edit_skipped(&http, &error.into());
                 }
                 // The job runs again, so the key must stay.
                 Err(error) => return Err(error.into()),

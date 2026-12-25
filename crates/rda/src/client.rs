@@ -35,6 +35,8 @@ pub(crate) mod intent_sources;
 mod job_workers;
 mod jobs_tool;
 mod leader;
+#[cfg(any(target_os = "linux", test))]
+mod memory;
 mod metrics;
 mod presence;
 #[cfg(feature = "cache")]
@@ -3935,7 +3937,7 @@ impl Client {
             return false;
         }
         if let Some(clock) = &self.inner.real_clock {
-            clock.watch(tracker);
+            metrics::watch_stalls(clock, tracker, Arc::clone(&self.inner.metrics.registry));
         }
         if self.inner.metrics.registry.forward().is_some() {
             let collect = metrics::collect_periodically(

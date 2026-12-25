@@ -267,10 +267,15 @@ metrics! {
     GATEWAY_IDENTIFY_QUEUE_WAIT_SECONDS = "gateway_identify_queue_wait_seconds", Histogram, [];
     /// Bytes of received events waiting for processing, for the whole
     /// process (`scope="process"`) or one shard (`scope="shard"`).
-    GATEWAY_BUFFERED_BYTES = "gateway_buffered_bytes", Gauge, ["scope"];
-    /// The rung of the backpressure ladder a shard is on, from 0 (normal)
-    /// to 7.
     /// Reserved: nothing records it yet.
+    GATEWAY_BUFFERED_BYTES = "gateway_buffered_bytes", Gauge, ["scope"];
+    /// How far a shard had to go because the bot's handlers fell behind:
+    /// `0` it keeps up, `4` it closed its connection and waits offline, `5`
+    /// the handlers caught up and it resumes, `6` they are still behind
+    /// after a minute and it resumes all the same; back to `0` once the
+    /// session goes on. The steps in between empty the queues of single
+    /// keys, which belong to no shard: `rda_events_dropped_total` and
+    /// `rda_events_abandoned_total` count those.
     GATEWAY_BACKPRESSURE_LEVEL = "gateway_backpressure_level", Gauge, ["shard"];
     /// Connections a shard closed with a resume to let processing catch up.
     GATEWAY_BACKPRESSURE_RESUMES_TOTAL = "gateway_backpressure_resumes_total", Counter, ["shard"];
@@ -289,6 +294,7 @@ metrics! {
     /// Sequence numbers received twice.
     GATEWAY_SEQ_DUPLICATES_TOTAL = "gateway_seq_duplicates_total", Counter, ["shard"];
     /// How long an outgoing gateway command waited for the send limit.
+    /// Reserved: nothing records it yet.
     GATEWAY_OUTBOUND_WAIT_SECONDS = "gateway_outbound_wait_seconds", Histogram, [];
 
     // Pipeline.
@@ -297,16 +303,23 @@ metrics! {
     /// Events of a type this version of RDA does not know.
     EVENTS_UNKNOWN_TOTAL = "events_unknown_total", Counter, [];
     /// Events dropped before reaching handlers, by reason: `oversized` (a
-    /// message larger than the limit) or `interactions_full` (too many
-    /// interactions waited for a handler).
+    /// message larger than the limit), `interactions_full` (too many
+    /// interactions waited for a handler) or `low_priority` (too many
+    /// presence and typing events waited; the oldest are dropped).
     EVENTS_DROPPED_TOTAL = "events_dropped_total", Counter, ["reason"];
-    /// Queued events given up on (for example by the backpressure ladder),
-    /// by reason.
-    /// Reserved: nothing records it yet.
+    /// Queued events given up on because their handlers fell too far
+    /// behind, by reason: `key_cap` (one key, such as a channel, had more
+    /// bytes waiting than allowed, and its oldest events were removed) or
+    /// `pre_close` (the gateway pipeline had no room and the fullest key was
+    /// emptied; the bot client's executor always has room, so only a
+    /// dispatcher of your own around it can cause this).
     EVENTS_ABANDONED_TOTAL = "events_abandoned_total", Counter, ["reason"];
     /// Events quarantined because processing them panicked twice.
     EVENTS_QUARANTINED_TOTAL = "events_quarantined_total", Counter, [];
     /// How long a large event waited for the parse pool.
+    /// Reserved: nothing records it yet; the pool's own counters
+    /// (`ParsePool::stats` in `rda-gateway`) have the number of waits, their
+    /// sum and the longest.
     LARGE_PARSE_WAIT_SECONDS = "large_parse_wait_seconds", Histogram, [];
 
     // Model.
@@ -345,15 +358,22 @@ metrics! {
     HANDLER_CIRCUIT_OPEN = "handler_circuit_open", Gauge, ["handler"];
 
     // Process.
-    /// Restarts of supervised tasks.
-    /// Reserved: nothing records it yet.
+    /// Tasks of RDA that panicked and were started again, by name:
+    /// `event_lane` (runs the queued events of one key, such as a channel;
+    /// a handler that panics while it runs does not end it), or the name
+    /// given to an `rda_rt::tokio::Supervised` that has a sink.
     TASK_RESTARTS_TOTAL = "task_restarts_total", Counter, ["task"];
     /// How long the async runtime was blocked, measured by a timer firing
-    /// late.
-    /// Reserved: nothing records it yet.
+    /// more than two seconds late; shorter blocks are not recorded. A
+    /// client with a clock of its own does not measure it. On Windows,
+    /// waking up from standby counts too.
     RUNTIME_STALL_SECONDS = "runtime_stall_seconds", Histogram, [];
-    /// The memory pressure level, `0` when there is none.
-    /// Reserved: nothing records it yet.
+    /// The memory pressure on the bot, from the Linux kernel's pressure
+    /// stall information for its control group (or, without one, the whole
+    /// machine), over the last ten seconds: `0` none, `1` some task waited
+    /// for memory at least 10% of the time, `2` every task did at once.
+    /// Not reported on other systems or when the kernel does not measure
+    /// it.
     MEMORY_PRESSURE_LEVEL = "memory_pressure_level", Gauge, [];
     /// `1` while the bot runs in a degraded mode, `0` otherwise.
     DEGRADED_MODE = "degraded_mode", Gauge, ["mode"];
@@ -427,14 +447,19 @@ metrics! {
     REST_GATEWAY_ONLY_DROPPED_TOTAL = "rest_gateway_only_dropped_total", Counter, ["reason"];
     /// Responses that looked like a Cloudflare ban.
     CLOUDFLARE_BAN_TOTAL = "cloudflare_ban_total", Counter, [];
-    /// Failed DNS lookups.
-    /// Reserved: nothing records it yet.
+    /// Failed DNS lookups, for REST requests (by the built-in transport),
+    /// the gateway and voice servers.
     DNS_FAILURES_TOTAL = "dns_failures_total", Counter, [];
-    /// Failed TLS handshakes, by kind.
-    /// Reserved: nothing records it yet.
+    /// Failed TLS handshakes with REST, gateway and voice servers, by kind:
+    /// `certificate` (the server's certificate was not accepted), `alert`
+    /// (the server refused the connection), `incompatible` (no common
+    /// protocol version or cipher), `protocol` (the answer was not valid
+    /// TLS, as from a proxy in between), `setup` (TLS could not be set up in
+    /// the bot) or `other`.
     TLS_FAILURES_TOTAL = "tls_failures_total", Counter, ["kind"];
-    /// Requests sent with the wrong kind of authorization for their route.
-    /// Reserved: nothing records it yet.
+    /// Requests with the bot token that Discord answered with 401 although
+    /// the token works (`GET /users/@me` accepted it right after), by route:
+    /// the route needs other credentials.
     REST_AUTH_MISMATCH_TOTAL = "rest_auth_mismatch_total", Counter, ["route"];
     /// Pages fetched by paginated requests, by route template.
     REST_PAGINATION_PAGES_TOTAL = "rest_pagination_pages_total", Counter, ["route"];
@@ -459,8 +484,12 @@ metrics! {
     /// Interactions with a part of their data RDA could not read; their
     /// handlers ran with that part left unparsed.
     INTERACTION_PARSE_PARTIAL_TOTAL = "interaction_parse_partial_total", Counter, [];
-    /// Message edits skipped, by reason.
-    /// Reserved: nothing records it yet.
+    /// Edits RDA left out when it wanted to remove the buttons of its own
+    /// message, of a closed View, a finished prompt or a flow that timed
+    /// out, by reason: `token_expired` (an ephemeral answer cannot be edited
+    /// 15 minutes after the interaction), `message_gone` (deleted, or
+    /// ephemeral and out of the bot token's reach) or `failed` (any other
+    /// error).
     EDITS_SKIPPED_TOTAL = "edits_skipped_total", Counter, ["reason"];
     /// Collectors waiting for events.
     COLLECTORS_ACTIVE = "collectors_active", Gauge, [];

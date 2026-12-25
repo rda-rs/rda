@@ -295,6 +295,8 @@ async fn a_full_event_channel_keeps_the_shard_offline_until_half_of_it_is_free()
     drop(server);
     let early = timeout(Duration::from_millis(300), accept(&harness.listener)).await;
     assert!(early.is_err(), "it must not resume into a full channel");
+    let level = || registry.value(rda_base::metrics::GATEWAY_BACKPRESSURE_LEVEL, &["0"]);
+    assert_eq!(level(), Some(4.0), "offline until the consumer caught up");
     // Half of the channel, and the place the waiting `Disconnected` event
     // takes as soon as there is one.
     for _ in 0..9 {
@@ -312,6 +314,16 @@ async fn a_full_event_channel_keeps_the_shard_offline_until_half_of_it_is_free()
     send(&mut server, Message::text(HELLO)).await;
     let resume = receive_skipping_heartbeats(&mut server).await;
     assert!(resume.contains(r#""op":6"#), "{resume}");
+    assert_eq!(level(), Some(5.0), "caught up and resuming");
+    let resumed = r#"{"op":0,"s":23,"t":"RESUMED","d":{}}"#;
+    send(&mut server, Message::text(resumed)).await;
+    timeout(LIMIT, async {
+        while level() != Some(0.0) {
+            RealClock::new().sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the level goes back to 0");
     harness.cancel.cancel();
 }
 
@@ -376,6 +388,63 @@ async fn a_shard_waiting_for_its_consumer_stops_when_the_consumer_is_gone() {
         timeout(LIMIT, harness.shard).await.unwrap().unwrap(),
         ShardExit::EventsClosed
     );
+}
+
+/// Runs a shard against `url`, which refuses it, until its first
+/// connection failed; the metrics it reported.
+async fn metrics_of_a_failed_connection(url: String) -> Arc<rda_base::metrics::Registry> {
+    let registry = Arc::new(rda_base::metrics::Registry::new());
+    let mut harness = start_with(|options| {
+        options.gateway_url = url;
+        options.metrics = Some(registry.clone());
+    })
+    .await;
+    let event = timeout(LIMIT, harness.events.recv()).await.unwrap();
+    assert!(
+        matches!(event, Some(ShardEvent::Disconnected { .. })),
+        "{event:?}"
+    );
+    harness.cancel.cancel();
+    timeout(LIMIT, harness.shard).await.unwrap().unwrap();
+    registry
+}
+
+#[tokio::test]
+async fn a_failed_name_lookup_is_counted() {
+    use rda_base::metrics;
+
+    // A label of more than 63 characters cannot be looked up, whatever the
+    // network of the machine answers.
+    let url = format!("ws://{}.invalid", "a".repeat(64));
+    let registry = metrics_of_a_failed_connection(url).await;
+    assert_eq!(registry.value(metrics::DNS_FAILURES_TOTAL, &[]), Some(1.0));
+}
+
+#[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
+#[tokio::test]
+async fn a_failed_tls_handshake_is_counted_by_kind() {
+    use rda_base::metrics;
+
+    // A server that answers in plain text, like some proxies do.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("wss://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        stream.readable().await.unwrap();
+        // The client's greeting is read, so closing does not reset the
+        // connection before the answer arrived.
+        let _ = stream.try_read(&mut [0; 4096]);
+        let answer = b"HTTP/1.1 400 Bad Request\r\n\r\n";
+        assert_eq!(stream.try_write(answer).unwrap(), answer.len());
+        stream
+    });
+    let registry = metrics_of_a_failed_connection(url).await;
+    assert_eq!(
+        registry.value(metrics::TLS_FAILURES_TOTAL, &["protocol"]),
+        Some(1.0)
+    );
+    assert_eq!(registry.value(metrics::DNS_FAILURES_TOTAL, &[]), None);
+    drop(server);
 }
 
 #[tokio::test]

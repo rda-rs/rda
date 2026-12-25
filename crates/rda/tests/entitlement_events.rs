@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use rda::monetization::{DELIVERY_CLAIM, EntitlementChange, EntitlementEvents, EntitlementSource};
 use rda::store::Store;
+use rda_base::metrics::{self, Registry};
 use rda_base::time::{Clock as _, Wall};
 use rda_http::client::Http;
 use rda_model::json::FromJson as _;
@@ -95,6 +96,8 @@ impl Setup {
 #[tokio::test(start_paused = true)]
 async fn a_change_from_the_gateway_and_a_webhook_is_delivered_once() {
     let setup = setup();
+    let registry = Arc::new(Registry::new());
+    assert!(setup.http.attach_metrics(registry.clone()));
     let events = setup.stream();
     assert!(
         events
@@ -123,6 +126,10 @@ async fn a_change_from_the_gateway_and_a_webhook_is_delivered_once() {
     );
     assert_eq!(setup.log(), [(Created, Gateway), (Updated, Webhook)]);
     assert_eq!(events.duplicates(), 2);
+    assert_eq!(
+        registry.value(metrics::ENTITLEMENT_DUPLICATES_TOTAL, &[]),
+        Some(2.0)
+    );
     // Another process, or this one after a restart, sharing the store.
     let restarted = setup.stream();
     assert!(
@@ -262,6 +269,8 @@ fn listing() -> String {
 #[tokio::test(start_paused = true)]
 async fn reconciliation_delivers_only_what_no_event_reported() {
     let setup = setup();
+    let registry = Arc::new(Registry::new());
+    assert!(setup.http.attach_metrics(registry.clone()));
     let events = setup.stream();
     let mut earlier = subscription("");
     earlier.id = rda_model::id::EntitlementId::new(1_019_653_849_998_299_137).unwrap();
@@ -305,6 +314,10 @@ async fn reconciliation_delivers_only_what_no_event_reported() {
     let again = events.reconcile(application()).await.unwrap();
     assert_eq!(again.delivered, 0);
     assert_eq!((events.reconciled(), events.duplicates()), (2, 0));
+    assert_eq!(
+        registry.value(metrics::ENTITLEMENT_RECONCILED_TOTAL, &[]),
+        Some(2.0)
+    );
 }
 
 #[tokio::test(start_paused = true)]

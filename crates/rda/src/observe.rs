@@ -10,7 +10,7 @@ use std::time::Duration;
 use rda_base::metrics::{self, MetricsSink};
 use rda_http::client::Http;
 
-use crate::error::Error;
+use crate::error::{Error, ErrorKind};
 use crate::interaction::InteractionKind;
 
 /// The sink of `http`, if it has one.
@@ -59,6 +59,20 @@ pub(crate) fn handler_duration(http: &Http, handler: &str, took: Duration) {
     if let Some(sink) = sink(http) {
         sink.observe_duration(metrics::HANDLER_DURATION_SECONDS, &[handler], took);
     }
+}
+
+/// An edit RDA wanted to make to a message of its own (to remove the
+/// buttons of something that ended) failed with `error` and is left out.
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+pub(crate) fn edit_skipped(http: &Http, error: &Error) {
+    let reason = if matches!(error.kind(), ErrorKind::InteractionExpired) {
+        "token_expired"
+    } else if error.is_not_found() {
+        "message_gone"
+    } else {
+        "failed"
+    };
+    count_with(http, metrics::EDITS_SKIPPED_TOTAL, &[reason]);
 }
 
 /// Increments the counter `name` without labels.

@@ -3,10 +3,18 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
+use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 use bytes::Bytes;
+use rda_base::metrics::{self, Registry};
+use rda_http::client::Http;
+use rda_http::error::HttpError;
+use rda_http::route::{Major, Method, Route, RouteKind};
 use rda_http::transport::{ReqwestTransport, Transport, TransportConfig, TransportErrorKind};
+use rda_model::secret::Token;
+use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 
 /// Serves one connection with `response` and returns the request head it read.
 fn serve_once(response: &'static str) -> (String, thread::JoinHandle<String>) {
@@ -89,6 +97,64 @@ async fn bodies_over_the_limit_fail_without_the_url_in_the_error() {
     assert_eq!(error.kind(), TransportErrorKind::BodyTooLarge);
     assert!(!error.to_string().contains("token-secret"));
     server.join().unwrap();
+}
+
+/// Sends one `POST` to the API at `base_url`, which cannot be reached; the
+/// metrics the client reported.
+async fn metrics_of_a_failed_request(base_url: &str) -> Arc<Registry> {
+    let registry = Arc::new(Registry::new());
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .base_url(base_url)
+        .metrics(registry.clone())
+        .build(&runtime, Arc::new(RealClock::new()))
+        .unwrap();
+    let route = Route::new(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        Major::Channel(1),
+        RouteKind::Standard,
+        "/channels/1/messages".to_owned(),
+    );
+    let error = http
+        .request(&route, None, Duration::from_secs(1))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::Transport { .. }), "{error}");
+    registry
+}
+
+#[tokio::test]
+async fn a_failed_name_lookup_is_counted() {
+    // A label of more than 63 characters cannot be looked up, whatever the
+    // network of the machine answers.
+    let host = format!("{}.invalid", "a".repeat(64));
+    let registry = metrics_of_a_failed_request(&format!("http://{host}/api")).await;
+    assert_eq!(registry.value(metrics::DNS_FAILURES_TOTAL, &[]), Some(1.0));
+}
+
+#[tokio::test]
+async fn a_failed_tls_handshake_is_counted_by_kind() {
+    // A server that answers in plain text, like some proxies do.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base_url = format!("https://{}/api", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        // The client's greeting is read, so closing does not reset the
+        // connection before the answer arrived.
+        let _ = stream.read(&mut [0; 4096]).unwrap();
+        stream
+            .write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+            .unwrap();
+        stream
+    });
+    let registry = metrics_of_a_failed_request(&base_url).await;
+    assert_eq!(
+        registry.value(metrics::TLS_FAILURES_TOTAL, &["protocol"]),
+        Some(1.0)
+    );
+    assert_eq!(registry.value(metrics::DNS_FAILURES_TOTAL, &[]), None);
+    drop(server.join().unwrap());
 }
 
 #[tokio::test]

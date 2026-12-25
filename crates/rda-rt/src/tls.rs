@@ -218,6 +218,53 @@ pub fn connector() -> Result<tokio_rustls::TlsConnector, TlsError> {
     )?)))
 }
 
+/// Which kind of TLS failure `error` is, or was caused by; `None` when no
+/// TLS error is behind it. The values are those of the `kind` label of
+/// `rda_tls_failures_total`
+/// ([`TLS_FAILURES_TOTAL`](rda_base::metrics::TLS_FAILURES_TOTAL)):
+/// `certificate`, `alert`, `incompatible`, `protocol` and `other`.
+///
+/// Follows the [sources](std::error::Error::source) of the error and the
+/// errors wrapped in [`std::io::Error`]s, which is how rustls's errors
+/// reach the users of a TLS stream.
+///
+/// For RDA's own crates, to count failures; not part of the stable API.
+#[doc(hidden)]
+#[must_use]
+pub fn failure_kind(error: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+    use rustls::Error as Tls;
+
+    let mut next = Some(error);
+    while let Some(error) = next {
+        if let Some(error) = error.downcast_ref::<Tls>() {
+            return Some(match error {
+                Tls::InvalidCertificate(_)
+                | Tls::InvalidCertRevocationList(_)
+                | Tls::NoCertificatesPresented
+                | Tls::UnsupportedNameType => "certificate",
+                Tls::AlertReceived(_) => "alert",
+                Tls::PeerIncompatible(_) | Tls::NoApplicationProtocol => "incompatible",
+                Tls::InappropriateMessage { .. }
+                | Tls::InappropriateHandshakeMessage { .. }
+                | Tls::InvalidMessage(_)
+                | Tls::PeerMisbehaved(_)
+                | Tls::PeerSentOversizedRecord
+                | Tls::DecryptError => "protocol",
+                _ => "other",
+            });
+        }
+        // `source` of an I/O error skips the error it wraps.
+        next = match error
+            .downcast_ref::<std::io::Error>()
+            .and_then(std::io::Error::get_ref)
+        {
+            Some(wrapped) => Some(wrapped),
+            None => error.source(),
+        };
+    }
+    None
+}
+
 /// A certificate chain and its private key, read from PEM: what one side
 /// of a connection shows the other to prove who it is.
 ///
@@ -627,6 +674,29 @@ mod tests {
             let error = client_config_with(&[], None, Some(&wrong)).unwrap_err();
             assert!(error.to_string().contains("together"), "{error}");
             assert!(acceptor(&wrong, ClientCertificates::None, &[]).is_err());
+        }
+
+        #[test]
+        fn failures_are_named_through_the_errors_that_wrap_them() {
+            use std::io;
+
+            use rustls::{AlertDescription, CertificateError, Error};
+
+            let wrapped = |error| io::Error::new(io::ErrorKind::InvalidData, error);
+            let expired = || Error::InvalidCertificate(CertificateError::Expired);
+            assert_eq!(failure_kind(&expired()), Some("certificate"));
+            assert_eq!(failure_kind(&wrapped(expired())), Some("certificate"));
+            assert_eq!(
+                failure_kind(&io::Error::other(wrapped(expired()))),
+                Some("certificate")
+            );
+            let refused = Error::AlertReceived(AlertDescription::HandshakeFailure);
+            assert_eq!(failure_kind(&wrapped(refused)), Some("alert"));
+            assert_eq!(failure_kind(&io::Error::other("no TLS")), None);
+            assert_eq!(
+                failure_kind(&io::Error::from(io::ErrorKind::ConnectionRefused)),
+                None
+            );
         }
 
         #[tokio::test]

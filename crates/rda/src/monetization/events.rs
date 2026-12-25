@@ -379,9 +379,9 @@ impl EntitlementEvents {
     }
 
     /// How many deliveries were recognized as duplicates (or stale) and
-    /// suppressed, by every clone: the value of the
+    /// suppressed, by every clone. The
     /// [`ENTITLEMENT_DUPLICATES_TOTAL`](crate::metrics::ENTITLEMENT_DUPLICATES_TOTAL)
-    /// metric.
+    /// metric counts the same in the sink of the stream's REST client.
     pub fn duplicates(&self) -> u64 {
         self.shared.duplicates.load(Ordering::Relaxed)
     }
@@ -537,6 +537,7 @@ impl EntitlementEvents {
                 return Ok(false);
             }
             self.shared.duplicates.fetch_add(1, Ordering::Relaxed);
+            crate::observe::count(&http, rda_base::metrics::ENTITLEMENT_DUPLICATES_TOTAL);
             tracing::debug!(
                 entitlement = entitlement.id.get(),
                 ?source,

@@ -117,7 +117,11 @@ pub struct ExecutorConfig {
     /// Where the executor reports `rda_executor_key_queue_depth` (on
     /// every queued event, how many events its key then has waiting) and
     /// `rda_executor_key_stuck_total` (each handler that holds its key
-    /// longer than [`SLOW_HANDLER`]). Default `None`: nothing is reported,
+    /// longer than [`SLOW_HANDLER`]), `rda_events_abandoned_total` and
+    /// `rda_events_dropped_total` with the reason `low_priority` (events
+    /// removed from a full queue), and `rda_task_restarts_total` with the
+    /// task `event_lane` (a key's task that panicked outside a handler's
+    /// future and was started again). Default `None`: nothing is reported,
     /// and [`Executor::stats`] still counts. The bot client sets its own
     /// registry.
     pub metrics: Option<Arc<dyn MetricsSink>>,
@@ -436,6 +440,13 @@ impl Dispatch for Executor {
         self.inner
             .abandoned
             .fetch_add(abandoned as u64, Ordering::Relaxed);
+        if let (Some(sink), 1..) = (&self.inner.metrics, abandoned) {
+            sink.add(
+                metrics::EVENTS_ABANDONED_TOTAL,
+                &["pre_close"],
+                abandoned as u64,
+            );
+        }
         abandoned
     }
 }
@@ -549,10 +560,20 @@ fn enqueue(inner: &Arc<Inner>, key: Key, envelope: Envelope, gate: Option<(Guild
         gate,
         inner: Arc::downgrade(inner),
     };
-    let (cap, dropped) = if key == Key::LowPriority {
-        (inner.low_priority_cap, &inner.dropped_low_priority)
+    let (cap, dropped, counter, reason) = if key == Key::LowPriority {
+        (
+            inner.low_priority_cap,
+            &inner.dropped_low_priority,
+            metrics::EVENTS_DROPPED_TOTAL,
+            "low_priority",
+        )
     } else {
-        (inner.key_cap, &inner.abandoned)
+        (
+            inner.key_cap,
+            &inner.abandoned,
+            metrics::EVENTS_ABANDONED_TOTAL,
+            "key_cap",
+        )
     };
     let enqueued = inner.lanes.enqueue(key, job, cap);
     if let Some(sink) = &inner.metrics {
@@ -564,23 +585,41 @@ fn enqueue(inner: &Arc<Inner>, key: Key, envelope: Envelope, gate: Option<(Guild
         );
     }
     if !enqueued.abandoned.is_empty() {
-        dropped.fetch_add(enqueued.abandoned.len() as u64, Ordering::Relaxed);
+        let count = enqueued.abandoned.len() as u64;
+        dropped.fetch_add(count, Ordering::Relaxed);
+        if let Some(sink) = &inner.metrics {
+            sink.add(counter, &[reason], count);
+        }
         // Dropping them completes their sequence numbers and gates.
         drop(enqueued.abandoned);
     }
     if enqueued.start {
-        start_drain(inner, key);
+        start_drain(inner, key, false);
     }
 }
 
-fn start_drain(inner: &Arc<Inner>, key: Key) {
+/// Starts the drain task of `key`; `again` when it replaces one that
+/// panicked.
+fn start_drain(inner: &Arc<Inner>, key: Key, again: bool) {
     let guard = DrainGuard {
         inner: Arc::clone(inner),
         key,
         finished: false,
         polling: false,
     };
-    drop(inner.tracker.spawn(drain(guard)));
+    let inner = Arc::clone(inner);
+    drop(inner.clone().tracker.spawn(async move {
+        // Counted here and not where the old task ends: that one is still
+        // unwinding. A sink that panics must not end this task as well, or
+        // the lane would restart without end.
+        if let (true, Some(sink)) = (again, &inner.metrics) {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                sink.increment(metrics::TASK_RESTARTS_TOTAL, &["event_lane"]);
+            }));
+        }
+        drop(inner);
+        drain(guard).await;
+    }));
 }
 
 /// The drain task of one key. Notes in `guard` whether it is being polled,
@@ -718,7 +757,7 @@ impl Drop for DrainGuard {
         }
         let own_panic = self.polling && std::thread::panicking();
         if own_panic && !self.inner.tracker.cancellation().is_cancelled() {
-            start_drain(&self.inner, self.key);
+            start_drain(&self.inner, self.key, true);
         } else {
             while self.inner.lanes.pop_or_retire(&self.key).is_some() {}
         }
