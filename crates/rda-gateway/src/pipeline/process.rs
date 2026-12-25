@@ -779,6 +779,7 @@ fn envelope(
                 #[cfg(feature = "cache")]
                 old,
                 shared: Shared::default(),
+                joined: false,
             }
         }
         ShardEvent::Disconnected {
@@ -798,7 +799,13 @@ fn envelope(
             #[cfg(feature = "cache")]
             old: None,
             shared: Shared::default(),
+            joined: false,
         },
+        ShardEvent::SessionInvalidated => Envelope::new(
+            shard,
+            clock.mono(),
+            Payload::Lifecycle(Lifecycle::SessionInvalidated),
+        ),
         ShardEvent::Oversized(dropped) => {
             let payload = Payload::Lifecycle(Lifecycle::Oversized(dropped));
             stages.track_guild_create(shard, &payload);
@@ -820,6 +827,7 @@ fn envelope(
                 #[cfg(feature = "cache")]
                 old: None,
                 shared: Shared::default(),
+                joined: false,
             }
         }
         ShardEvent::ReconnectBudgetExhausted { retry_after } => Envelope {
@@ -833,6 +841,7 @@ fn envelope(
             #[cfg(feature = "cache")]
             old: None,
             shared: Shared::default(),
+            joined: false,
         },
     }
 }

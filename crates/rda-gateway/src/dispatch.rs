@@ -82,7 +82,7 @@ pub enum Lifecycle {
     },
     /// The same failure kept repeating until the shard's reconnect budget
     /// ran out: the shard stays offline for `retry_after` (30 minutes),
-    /// then starts over with a new session. Follows the
+    /// then starts over with a new session. Comes after the
     /// [`Disconnected`](Self::Disconnected) of the connection that used the
     /// budget up. The shard does not stop; its next `READY` shows that it
     /// recovered. See [`governor`](crate::shard::governor).
@@ -111,6 +111,19 @@ pub enum Lifecycle {
     GuildRefilled {
         /// The restored guild.
         guild_id: rda_model::id::GuildId,
+    },
+    /// The shard's session ended although the shard goes on: it starts a
+    /// new one, and the events Discord did not deliver on the old one are
+    /// lost. Follows the [`Disconnected`](Self::Disconnected) of the
+    /// connection that ended it.
+    SessionInvalidated,
+    /// Every shard this process runs was ready at least once: connected,
+    /// with its guilds received. Dispatched by the `rda` client, once per
+    /// run, not by a shard; the envelope's shard is the first one of the
+    /// process.
+    AllShardsReady {
+        /// How many shards this process runs.
+        shards: u32,
     },
 }
 
@@ -215,6 +228,11 @@ pub struct Envelope {
     /// when the cache does not keep it or the event was a repeat.
     #[cfg(feature = "cache")]
     pub old: Option<rda_cache::OldValue>,
+    /// Whether the event is a `GUILD_CREATE` for a guild the bot was just
+    /// added to, rather than one it was in already. The pipeline leaves it
+    /// `false`: telling the two apart takes the guild list of the session,
+    /// which the `rda` client keeps.
+    pub joined: bool,
     /// The event as its takers share it; for the `rda` crate only.
     #[doc(hidden)]
     pub shared: Shared,
@@ -282,6 +300,7 @@ impl Envelope {
             #[cfg(feature = "cache")]
             old: None,
             shared: Shared::default(),
+            joined: false,
         }
     }
 

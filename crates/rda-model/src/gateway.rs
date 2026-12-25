@@ -8,6 +8,7 @@
 //! - [`GuildCreate`] (available or unavailable), the payload structs
 //!   (`MessageCreate`, `AvailableGuild`, ...) and the
 //!   connection information of `GET /gateway/bot` ([`GatewayBot`]).
+//! - [`DedupKey`] names one event, the same each time it is delivered.
 //! - [`voice`]: the traits that connect the main gateway to a voice backend.
 //!
 //! Most of this module is generated from Discord's OpenAPI schema and the
@@ -18,12 +19,15 @@ pub mod voice;
 
 #[path = "gateway_activity.rs"]
 mod activity;
+#[path = "gateway_dedup.rs"]
+mod dedup;
 #[path = "gateway_rate_limit.rs"]
 mod rate_limit;
 
 pub use crate::generated::gateway::*;
 pub use crate::generated::gateway_events::*;
 pub use activity::ActivityButton;
+pub use dedup::{DedupKey, SessionHash};
 pub use rate_limit::RateLimitMetadata;
 
 use crate::id::{ChannelId, GuildId, Id, UserId};

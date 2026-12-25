@@ -252,7 +252,7 @@ pub enum ShardEvent {
     /// The same failure kept repeating until the shard's reconnect budget
     /// ran out (see [`governor`](super::governor)): the shard stays offline
     /// for `retry_after` (30 minutes), then starts over with a new session.
-    /// Sent right after the [`Disconnected`](Self::Disconnected) event of
+    /// Sent after the [`Disconnected`](Self::Disconnected) event of
     /// the connection that used the budget up. The shard does not stop;
     /// the next `READY` shows that it recovered.
     ReconnectBudgetExhausted {
@@ -263,6 +263,14 @@ pub enum ShardEvent {
     /// its event is lost. Sent in place of the message, in order with the
     /// dispatches, when the channel has room (it is not waited for).
     Oversized(OversizedMessage),
+    /// The session ended although the shard goes on: Discord refused to
+    /// resume it, closed the connection in a way that ends it, or the shard
+    /// gave it up. The shard starts a new session, and the events Discord
+    /// did not deliver on the old one are lost. Sent right after the
+    /// [`Disconnected`](Self::Disconnected) event of the connection that
+    /// ended it; not sent when there was no session yet, or when the shard
+    /// stops for good.
+    SessionInvalidated,
 }
 
 /// A gateway message the shard dropped because it was larger than
@@ -399,6 +407,9 @@ pub async fn run(
         if trusted {
             shard.watermark.resume_at(stored.epoch, stored.seq);
             shard
+                .watermark
+                .name_session(&stored.session_id, stored.received_seq);
+            shard
                 .session
                 .restore(stored.session_id, stored.resume_url, stored.seq);
         } else {
@@ -454,7 +465,17 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
     // The first reconnect is logged at INFO, later ones at DEBUG, so a
     // flapping connection does not flood the log.
     let mut reconnects: u64 = 0;
+    // Whether the shard went offline with a session to resume.
+    let mut resuming = false;
     loop {
+        // A request for a new session came while the shard was offline.
+        if std::mem::take(&mut resuming) && !shard.session.can_resume() {
+            let give_up_at = shard.clock.mono().saturating_add(MAX_BACKPRESSURE_OFFLINE);
+            if let Err(exit) = tell(shard, ShardEvent::SessionInvalidated, give_up_at, cancel).await
+            {
+                return exit;
+            }
+        }
         // A new session needs a session start: while none is left, wait
         // offline instead of holding a connection open for hours.
         if !shard.session.can_resume()
@@ -472,6 +493,7 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
         // the next one; their senders decide.
         shard.outbox.fail_queued();
         let now = shard.clock.mono();
+        let had_session = shard.session.can_resume();
         let can_resume = shard.session.on_close(failure);
         let plan = shard
             .governor
@@ -499,25 +521,20 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
         if let CloseAction::Fatal(reason) = plan.action {
             return ShardExit::Fatal(reason);
         }
-        if let Err(mpsc::error::TrySendError::Full(event)) = told {
-            // The consumer is behind, which is when it matters most that it
-            // learns the shard is offline: wait for one free place.
-            let events = shard.events.clone();
-            let telling = events.send(event);
-            tokio::pin!(telling);
-            let give_up_at = now.saturating_add(MAX_BACKPRESSURE_OFFLINE);
-            loop {
-                tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => return ShardExit::Cancelled,
-                    request = control::requested(&mut shard.control) => shard.on_request_offline(request),
-                    told = &mut telling => match told {
-                        Ok(()) => break,
-                        Err(_) => return ShardExit::EventsClosed,
-                    },
-                    () = shard.clock.sleep_until(give_up_at) => break,
-                }
-            }
+        // The consumer may be behind, which is when it matters most that it
+        // learns the shard is offline: wait for a free place then.
+        let give_up_at = now.saturating_add(MAX_BACKPRESSURE_OFFLINE);
+        if let Err(mpsc::error::TrySendError::Full(event)) = told
+            && let Err(exit) = tell(shard, event, give_up_at, cancel).await
+        {
+            return exit;
+        }
+        resuming = shard.session.can_resume();
+        if had_session
+            && !resuming
+            && let Err(exit) = tell(shard, ShardEvent::SessionInvalidated, give_up_at, cancel).await
+        {
+            return exit;
         }
         if plan.budget_exhausted {
             // Counted from when the connection ended, so a slow event
@@ -570,6 +587,28 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
                 request = control::requested(&mut shard.control) => shard.on_request_offline(request),
                 () = shard.clock.sleep_until(reconnect_at) => break,
             }
+        }
+    }
+}
+
+/// Sends `event` while the shard is offline, waiting for a place in the
+/// channel until `give_up_at`; the event is dropped then.
+async fn tell(
+    shard: &mut Shard,
+    event: ShardEvent,
+    give_up_at: Mono,
+    cancel: &Cancellation,
+) -> Result<(), ShardExit> {
+    let events = shard.events.clone();
+    let telling = events.send(event);
+    tokio::pin!(telling);
+    loop {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(ShardExit::Cancelled),
+            request = control::requested(&mut shard.control) => shard.on_request_offline(request),
+            told = &mut telling => return told.map_err(|_| ShardExit::EventsClosed),
+            () = shard.clock.sleep_until(give_up_at) => return Ok(()),
         }
     }
 }
@@ -1370,6 +1409,9 @@ impl Shard {
         if step == Step::Dispatch {
             if envelope.event_name(&frame) == Some(b"READY".as_slice()) {
                 self.watermark.new_session();
+                if let Some(id) = self.session.session_id() {
+                    self.watermark.name_session(id, 0);
+                }
             }
             if let Some(tap) = &self.tap {
                 tap.dispatch(self.number, &frame);

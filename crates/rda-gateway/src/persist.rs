@@ -74,10 +74,18 @@ pub struct StoredSession {
     pub seq: u64,
     /// The session epoch the earlier process counted event positions in.
     pub epoch: u64,
+    /// The last sequence number the earlier process received: the replayed
+    /// events after [`seq`](Self::seq) up to this one may have been handled
+    /// already, so their tokens say
+    /// [`is_replay`](crate::pipeline::watermark::SeqToken::is_replay). The
+    /// same as `seq` when nothing was unfinished.
+    pub received_seq: u64,
 }
 
 impl StoredSession {
-    /// Session `session_id`, resumed from `seq` in session epoch `epoch`.
+    /// Session `session_id`, resumed from `seq` in session epoch `epoch`,
+    /// where the earlier process received nothing after `seq` (set
+    /// [`received_seq`](Self::received_seq) if it did).
     pub fn new(
         session_id: impl Into<String>,
         resume_url: Option<String>,
@@ -89,6 +97,7 @@ impl StoredSession {
             resume_url,
             seq,
             epoch,
+            received_seq: seq,
         }
     }
 }
@@ -316,12 +325,14 @@ pub fn resume_from(
         return Err(Ineligible::TooOld { age });
     }
     let resume_url = (!record.resume_url.is_empty()).then(|| record.resume_url.to_string());
-    Ok(StoredSession::new(
+    let mut stored = StoredSession::new(
         record.session_id.to_string(),
         resume_url,
         record.watermark_seq,
         record.session_epoch,
-    ))
+    );
+    stored.received_seq = record.received_seq;
+    Ok(stored)
 }
 
 /// Whether a resume URL read from a store may be connected to, given the
@@ -459,9 +470,13 @@ mod tests {
 
         let later = Wall::from_unix_millis(1_060_000);
         let max = DEFAULT_MAX_SESSION_AGE;
+        let mut stored = StoredSession::new("s", Some("wss://r".into()), 3, 1);
+        assert_eq!(stored.received_seq, 3);
+        // 4 and 5 are replayed although they were received.
+        stored.received_seq = 5;
         assert_eq!(
             resume_from(&record, shard, Intents::GUILDS, &token("a.b"), later, max),
-            Ok(StoredSession::new("s", Some("wss://r".into()), 3, 1))
+            Ok(stored)
         );
         let other = ShardId::new(1, 4).unwrap();
         let fail = |shard, intents, text: &str, now| {

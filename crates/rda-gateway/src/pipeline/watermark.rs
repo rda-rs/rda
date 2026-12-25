@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rda_base::time::Mono;
+use rda_model::gateway::SessionHash;
 
 /// How many events may be outstanding before the ring moves past the
 /// oldest; events beyond that are tracked one by one (see the module docs).
@@ -114,6 +115,24 @@ pub struct SeqToken {
     /// one; 0 (sequence numbers start at 1) once the token was left
     /// unfinished.
     value: u64,
+    /// The gateway session the event belongs to, if it is known.
+    session: Option<SessionHash>,
+    /// Whether the event may have been handled before.
+    replay: bool,
+}
+
+/// The key session IDs are hashed with: it only separates these hashes from
+/// other uses of the function. Changing it would change every key bots
+/// stored.
+const SESSION_HASH_KEY: &[u8] = b"rda gateway session hash v1";
+
+/// The hash that names the gateway session `session_id` in deduplication
+/// keys.
+pub(crate) fn session_hash(session_id: &str) -> SessionHash {
+    let tag = rda_rt::crypto::hmac_sha256(SESSION_HASH_KEY, session_id.as_bytes());
+    let mut first = [0; 8];
+    first.copy_from_slice(&tag[..8]);
+    SessionHash::new(u64::from_be_bytes(first))
 }
 
 impl SeqToken {
@@ -140,7 +159,41 @@ impl SeqToken {
                 complete: Mutex::new(Some(Box::new(complete))),
             }),
             value: 1,
+            session: None,
+            replay: false,
         }
+    }
+
+    /// Names the session an [external](Self::external) token's event
+    /// belongs to and says whether the source handed it out before.
+    #[cfg(any(test, feature = "unstable-event-source"))]
+    pub(crate) fn delivered(mut self, session: SessionHash, again: bool) -> Self {
+        self.session = Some(session);
+        self.replay = again;
+        self
+    }
+
+    /// The gateway session the event belongs to; `None` only for a token
+    /// issued outside a session.
+    ///
+    /// With the shard and [`seq`](Self::seq) it makes the event's
+    /// [`DedupKey`](rda_model::gateway::DedupKey).
+    pub fn session(&self) -> Option<SessionHash> {
+        self.session
+    }
+
+    /// Whether the event may have been handled before: it had been received
+    /// by the process that saved the session this shard resumed after a
+    /// restart, or, for an event from a broker, it was handed to a worker
+    /// before.
+    ///
+    /// `true` does not mean that a handler finished it: the events that
+    /// were still running or waiting at the shutdown are the reason for the
+    /// replay, and Discord repeats everything after the oldest of them. A
+    /// resume within one process repeats nothing, since the shard drops
+    /// numbers it already has.
+    pub fn is_replay(&self) -> bool {
+        self.replay
     }
 
     /// Gives an [external](Self::external) token the position that orders
@@ -298,6 +351,11 @@ pub struct Watermark {
     /// Events of the current epoch the ring moved past while they were
     /// unfinished; the watermark stays below the oldest.
     stuck: BTreeSet<u64>,
+    /// The current session, for the tokens.
+    session: Option<SessionHash>,
+    /// Events up to this sequence number were received by the process that
+    /// saved the session; 0 for a session of this process.
+    replayed_until: u64,
 }
 
 impl Watermark {
@@ -318,6 +376,8 @@ impl Watermark {
             gaps: std::collections::VecDeque::new(),
             abandoned: 0,
             stuck: BTreeSet::new(),
+            session: None,
+            replayed_until: 0,
         }
     }
 
@@ -329,6 +389,18 @@ impl Watermark {
         self.issued = 0;
         self.gaps.clear();
         self.stuck.clear();
+        self.session = None;
+        self.replayed_until = 0;
+    }
+
+    /// Names the current session for the tokens issued from now on, whose
+    /// events up to `received` an earlier process received already (0 for a
+    /// session that started here). Call it after
+    /// [`new_session`](Self::new_session) or [`resume_at`](Self::resume_at),
+    /// which forget both.
+    pub(crate) fn name_session(&mut self, session_id: &str, received: u64) {
+        self.session = Some(session_hash(session_id));
+        self.replayed_until = received;
     }
 
     /// Continues a session from an earlier process: the session epoch
@@ -345,6 +417,8 @@ impl Watermark {
         self.issued = self.done;
         self.gaps.clear();
         self.stuck.clear();
+        self.session = None;
+        self.replayed_until = 0;
     }
 
     /// The highest sequence number issued in the current session.
@@ -432,6 +506,8 @@ impl Watermark {
         Some(SeqToken {
             ring: Arc::clone(&self.ring),
             value: encode(self.epoch, seq),
+            session: self.session,
+            replay: seq <= self.replayed_until,
         })
     }
 
@@ -517,6 +593,47 @@ mod tests {
         drop(one);
         drop(far);
         assert_eq!(watermark.advance(at(1)), 100_000_000_000);
+    }
+
+    #[test]
+    fn a_resumed_session_marks_what_was_received_before_as_a_replay() {
+        let mut watermark = Watermark::new(64);
+        let before = {
+            watermark.new_session();
+            watermark.name_session("abc", 0);
+            watermark.issue(1, at(0)).unwrap()
+        };
+        assert!(!before.is_replay());
+
+        // Another process resumes the session after 3 and had received 5.
+        let mut watermark = Watermark::new(64);
+        watermark.resume_at(1, 3);
+        watermark.name_session("abc", 5);
+        let tokens: Vec<_> = (4..=6)
+            .map(|seq| watermark.issue(seq, at(0)).unwrap())
+            .collect();
+        let replays: Vec<_> = tokens.iter().map(SeqToken::is_replay).collect();
+        assert_eq!(replays, [true, true, false]);
+        assert!(
+            tokens
+                .iter()
+                .all(|token| token.session() == before.session())
+        );
+
+        // A new session starts over at 1, which is no replay.
+        watermark.new_session();
+        watermark.name_session("def", 0);
+        let new = watermark.issue(1, at(0)).unwrap();
+        assert!(!new.is_replay());
+        assert_ne!(new.session(), before.session());
+        assert!(new.session().is_some());
+    }
+
+    #[test]
+    fn the_session_hash_is_fixed() {
+        // Bots store keys made from it: it must be the same in every
+        // version.
+        assert_eq!(session_hash("abc").to_string(), "2e58da803e610d8e");
     }
 
     #[test]

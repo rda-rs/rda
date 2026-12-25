@@ -17,11 +17,13 @@ use std::sync::Arc;
 
 use rda_base::time::Clock;
 use rda_base::trace::TraceContext;
+use rda_model::gateway::SessionHash;
 use rda_rt::tokio::Cancellation;
 use tokio::sync::mpsc;
 
-use super::{Deliveries, Delivery, EventSource, SourceError};
+use super::{Deliveries, Delivery, EventEnvelope, EventSource, SourceError};
 use crate::pipeline::budget::{self, ShardBudget};
+use crate::pipeline::watermark::session_hash;
 use crate::shard::interaction::{InteractionFrame, InteractionSender};
 use crate::shard::task::{DEFAULT_MAX_MESSAGE, ShardEvent};
 
@@ -35,6 +37,8 @@ pub type StartShard = Box<dyn FnMut(u32) -> mpsc::Sender<ShardEvent> + Send>;
 pub struct Router {
     start: StartShard,
     shards: HashMap<u32, mpsc::Sender<ShardEvent>>,
+    /// The session each shard's last delivery belongs to, with its hash.
+    sessions: HashMap<u32, (String, SessionHash)>,
     interactions: Option<InteractionSender>,
     budget: ShardBudget,
 }
@@ -57,6 +61,7 @@ impl Router {
         Self {
             start,
             shards: HashMap::new(),
+            sessions: HashMap::new(),
             interactions: None,
             budget: budget::standalone(DEFAULT_MAX_MESSAGE),
         }
@@ -78,10 +83,25 @@ impl Router {
         self
     }
 
+    /// The hash of the session `envelope` belongs to. A shard's session
+    /// rarely changes, so the last one of each shard is kept.
+    fn session(&mut self, envelope: &EventEnvelope) -> SessionHash {
+        match self.sessions.get(&envelope.shard) {
+            Some((id, hash)) if **id == *envelope.session_id => *hash,
+            _ => {
+                let hash = session_hash(&envelope.session_id);
+                self.sessions
+                    .insert(envelope.shard, (String::from(&*envelope.session_id), hash));
+                hash
+            }
+        }
+    }
+
     /// Routes one delivery, waiting while its destination is full. A
     /// delivery whose destination has stopped is dropped unfinished.
     async fn route(&mut self, delivery: Delivery, clock: &dyn Clock) {
         let Delivery { envelope, token } = delivery;
+        let token = token.delivered(self.session(&envelope), envelope.attempt > 0);
         let received_at = clock.mono();
         // A malformed context from the publisher starts a new trace later.
         let trace = envelope
@@ -209,7 +229,6 @@ mod tests {
     use super::*;
     use crate::pipeline::watermark::SeqToken;
     use crate::shard::interaction;
-    use crate::source::EventEnvelope;
 
     /// Delivers `events` (shard, name) and then waits for cancellation.
     /// Event `n` carries a trace context with trace ID `n`, except the
@@ -314,6 +333,29 @@ mod tests {
         assert_eq!(acked.load(Ordering::Relaxed), 4, "every token was dropped");
         cancel.cancel();
         running.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_delivery_names_its_session_and_whether_it_came_before() {
+        let (sender, mut received) = mpsc::channel::<ShardEvent>(8);
+        let mut router = Router::new(Box::new(move |_| sender.clone()));
+        let clock = RealClock::new();
+        for (session, attempt) in [("s", 0), ("s", 2), ("other", 0)] {
+            let raw = Bytes::from_static(br#"{"op":0,"s":7,"t":"X","d":{}}"#);
+            let mut envelope = EventEnvelope::new(3, session, 1, 7, 0, "X", raw, Wall::UNIX_EPOCH);
+            envelope.attempt = attempt;
+            let token = SeqToken::external(1, 7, || {});
+            router.route(Delivery::new(envelope, token), &clock).await;
+        }
+        let mut tokens = Vec::new();
+        while let Ok(ShardEvent::Dispatch { seq, .. }) = received.try_recv() {
+            tokens.push(seq.unwrap());
+        }
+        let replays: Vec<_> = tokens.iter().map(SeqToken::is_replay).collect();
+        assert_eq!(replays, [false, true, false]);
+        assert_eq!(tokens[0].session(), Some(session_hash("s")));
+        assert_eq!(tokens[1].session(), tokens[0].session());
+        assert_eq!(tokens[2].session(), Some(session_hash("other")));
     }
 
     /// Delivers two events, waits a moment and then says that it runs.

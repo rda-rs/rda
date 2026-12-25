@@ -825,3 +825,95 @@ async fn a_dropped_compressed_guild_create_reports_its_guild() {
     harness.cancel.cancel();
     timeout(LIMIT, harness.shard).await.unwrap().unwrap();
 }
+
+/// The next event, which must come in time.
+async fn next(events: &mut mpsc::Receiver<ShardEvent>) -> ShardEvent {
+    timeout(LIMIT, events.recv()).await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn a_session_discord_refuses_is_announced_after_the_disconnect() {
+    let mut harness = start().await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive(&mut server).await;
+    let url = harness.listener.local_addr().unwrap();
+    let ready = format!(
+        r#"{{"op":0,"s":1,"t":"READY","d":{{"session_id":"abc","resume_gateway_url":"ws://{url}","guilds":[]}}}}"#
+    );
+    send(&mut server, Message::text(ready)).await;
+    assert!(matches!(
+        next(&mut harness.events).await,
+        ShardEvent::Dispatch { .. }
+    ));
+
+    // The first loss keeps the session, so nothing but the loss is told.
+    send(&mut server, Message::text(r#"{"op":9,"d":true}"#)).await;
+    assert!(matches!(
+        next(&mut harness.events).await,
+        ShardEvent::Disconnected { .. }
+    ));
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    let resume = receive_skipping_heartbeats(&mut server).await;
+    assert!(resume.contains(r#""op":6"#), "{resume}");
+
+    // The resume is refused.
+    send(&mut server, Message::text(r#"{"op":9,"d":false}"#)).await;
+    assert!(matches!(
+        next(&mut harness.events).await,
+        ShardEvent::Disconnected { .. }
+    ));
+    let event = next(&mut harness.events).await;
+    assert!(matches!(event, ShardEvent::SessionInvalidated), "{event:?}");
+
+    // Refused again before the new session is ready: there is none to lose.
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    let identify = receive_skipping_heartbeats(&mut server).await;
+    assert!(identify.contains(r#""op":2"#), "{identify}");
+    send(&mut server, Message::text(r#"{"op":9,"d":false}"#)).await;
+    assert!(matches!(
+        next(&mut harness.events).await,
+        ShardEvent::Disconnected { .. }
+    ));
+    let early = timeout(Duration::from_millis(200), harness.events.recv()).await;
+    assert!(early.is_err(), "{early:?}");
+    harness.cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_stored_session_marks_the_events_received_before_as_replays() {
+    let mut harness = start_with(|options| {
+        let mut stored = rda_gateway::persist::StoredSession::new("abc", None, 3, 1);
+        stored.received_seq = 4;
+        options.resume = Some(stored);
+    })
+    .await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    let resume = receive(&mut server).await;
+    assert!(
+        resume.contains(r#""op":6"#) && resume.contains(r#""seq":3"#),
+        "{resume}"
+    );
+    for seq in 4..=5 {
+        let event = format!(r#"{{"op":0,"s":{seq},"t":"X","d":{{}}}}"#);
+        send(&mut server, Message::text(event)).await;
+    }
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let ShardEvent::Dispatch { seq: Some(seq), .. } = next(&mut harness.events).await else {
+            panic!("expected a dispatch");
+        };
+        seen.push(seq);
+    }
+    assert!(seen[0].is_replay());
+    assert!(
+        !seen[1].is_replay(),
+        "5 arrived while no process was running"
+    );
+    assert!(seen[0].session().is_some());
+    assert_eq!(seen[0].session(), seen[1].session());
+    harness.cancel.cancel();
+}
