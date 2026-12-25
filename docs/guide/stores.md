@@ -13,5 +13,19 @@ the bot runs and what you already operate:
 | `Store::postgres` (feature `postgres`) | several | yes | you run PostgreSQL already, or want jobs added in the same transaction as your own data |
 
 All of them pass the same conformance tests, so a bot can move from one
-to another without code changes beyond building the store; the data is
-not migrated between them.
+to another without code changes beyond building the store.
+
+## Moving to another store
+
+There is no tool that copies the data. With an empty store the bot starts,
+but it has lost:
+
+- the settings of every server, and which plugins are on there,
+- waiting reminders and every other saved [job](jobs.md), also dead ones,
+- open [flows](flows.md), and persistent Views whose state is in the store,
+- when each [cluster task](cluster-tasks.md) last ran: it counts from now,
+- saved sessions: the first start identifies again.
+
+Data in your own database is not affected. So choose Redis or PostgreSQL
+from the start if the bot may need a second process later. If you do move,
+let the waiting jobs run out first (`rda jobs stats`).

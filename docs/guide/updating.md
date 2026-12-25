@@ -3,6 +3,9 @@
 How a bot stops cleanly, and how a restart can continue where the old
 process stopped, without losing events.
 
+What to watch for in the code you deploy is on
+[Changing a bot that is running](changing-a-running-bot.md).
+
 ## Graceful shutdown
 
 `run()` runs until Ctrl-C or, on Linux and macOS, `SIGTERM`, which is

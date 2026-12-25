@@ -117,6 +117,20 @@ fn a_restored_cache_has_the_guild_as_it_was() {
 }
 
 #[test]
+fn a_snapshot_without_member_counts_restores_the_rest() {
+    // As RDA 0.1.0 and 0.1.1 wrote them.
+    let cache = filled();
+    let id = GuildId::new(GUILD).unwrap();
+    cache.guild(id).unwrap().set_member_count(None);
+    let restored = Cache::with_policy(policy());
+    let report = restored
+        .restore(&cache.snapshot(0, 1).encode(), 0, 1)
+        .unwrap();
+    assert_eq!((report.guilds, report.members), (1, 1));
+    assert_eq!(restored.guild(id).unwrap().member_count(), None);
+}
+
+#[test]
 fn obfuscated_channels_and_other_shards_round_trip() {
     let cache = filled();
     let hidden = format!(

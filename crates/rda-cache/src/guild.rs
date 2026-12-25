@@ -889,7 +889,9 @@ impl GuildCache {
     ///
     /// Discord gives the number with the guild. Members who join and leave
     /// change it with the privileged `GUILD_MEMBERS` intent only: without it,
-    /// the number stays as it was when the bot connected.
+    /// the number stays as it was when the bot connected. It is also `None`
+    /// after a session was resumed from a snapshot that RDA 0.1.0 or 0.1.1
+    /// saved, which has no number, until the shard starts a new session.
     /// [`members`](Self::members) has only the members the policy keeps.
     pub fn member_count(&self) -> Option<u64> {
         Some(self.member_count.load(Ordering::Acquire)).filter(|count| *count != u64::MAX)

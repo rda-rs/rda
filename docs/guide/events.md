@@ -152,7 +152,8 @@ Plugins listen to them with `app.on(..)`, the same way.
 
 What handlers collected in memory is best saved when the last of them has
 ended. `on_stopped` runs then; it has the shared state, but nothing can be
-sent to Discord any more:
+sent to Discord any more. All `on_stopped` handlers together have five
+seconds:
 
 ```rust
 # struct Db;

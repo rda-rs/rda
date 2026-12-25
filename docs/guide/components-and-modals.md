@@ -92,6 +92,12 @@ Two templates where one prefix starts the other (for example `vote` and
 `vote:`) would steal each other's clicks; the client refuses to build
 then.
 
+Buttons of old messages keep the ID they were sent with. Never edit a
+template that is out: a new placeholder makes every old button answer "This
+button is no longer valid.", and a new prefix makes it answer "This isn't
+available right now.". Add a second handler with a new prefix instead
+([Changing a bot that is running](changing-a-running-bot.md)).
+
 ### Answering a click
 
 `ComponentCtx` has everything `Ctx` has, plus:

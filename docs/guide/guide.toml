@@ -154,6 +154,7 @@ pages = [
     "configuration.md",
     "command-sync.md",
     "updating.md",
+    "changing-a-running-bot.md",
     "startup-problems.md",
     "outages.md",
     "logs.md",

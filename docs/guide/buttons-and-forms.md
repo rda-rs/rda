@@ -113,6 +113,10 @@ button itself, the bot has nothing to remember, and a restart loses
 nothing. For more than a few values, keep the data in a database and put
 only its key into the ID.
 
+Old messages keep their buttons, so do not change an ID that is already out:
+rename `approve:` and the old buttons stop working. Add a new handler and keep
+the old one ([more on this](changing-a-running-bot.md)).
+
 ## Changing the message
 
 `ctx.update(..)` edits the message the button is on. Only what you set

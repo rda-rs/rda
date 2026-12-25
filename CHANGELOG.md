@@ -107,6 +107,19 @@ All crates in the workspace share one version and one changelog.
 - `typed` makes a request body whose `type` can only have one value without
   asking for it: `BlockMessageAction::typed()`,
   `ApplicationCommandStringOption::typed("Why", "reason")`.
+- `JobHandler::FORMER_NAMES` and `#[job(former_names = ["old"])]`: jobs saved
+  under a name the job had before still run.
+- `Jobs::restart_dead` and `rda jobs retry <ID> --from-start` put a dead job
+  back without its checkpoint, for a job whose new code cannot read the
+  checkpoint of an older version. Stores have
+  `QueueStore::forget_dead_checkpoint` for it (with a default that reports
+  that the store cannot do it).
+- `ConfigSection::FORMER_NAMES` and `ConfigSection::migrate`: settings saved
+  under another name, or in a form that no longer parses, can still be read.
+- The text `rda-form-outdated` (`texts::FORM_OUTDATED`).
+- Guide: "Changing a bot that is running", on names that are storage keys, old
+  buttons, rolling out and going back; how to rotate the View secret; what is
+  lost when a bot moves to another store.
 
 ### Changed
 
@@ -154,6 +167,13 @@ All crates in the workspace share one version and one changelog.
   everyone: it looked at every member and removed none.
 - A cache snapshot is kept for at least `Persistence::max_session_age`, also
   when `max_snapshot_age` is shorter.
+- When the start-up command sync would remove more than 20% of the commands,
+  the bot logs an error with both ways out, keeps the registered commands and
+  starts, instead of stopping. A rollback to an older version no longer keeps
+  the bot offline. `Http::sync_commands` still returns the error.
+- `GuildConfig::update` runs its closure on the newest stored value at once,
+  and keeps stored top-level fields that the type does not have.
+- `PluginToggles::set` logs a warning for a name no toggleable plugin has.
 
 ### Fixed
 
@@ -210,6 +230,25 @@ All crates in the workspace share one version and one changelog.
   requests still wait until it ends.
 - A rate limit bucket with a reported limit of zero opens again after its
   window.
+- Jobs in a queue that no registered job names any more (the job moved to
+  another queue or was removed), and in shard parts after `shard_affine` was
+  removed, waited for ever and were not listed. The client now runs them, with
+  a warning, and listings and `rda jobs` show them.
+- An older build's `GuildConfig::update` deleted the settings fields a newer
+  build had saved.
+- A click on a flow that a newer build started, or that this build does not
+  have, ended the flow. It is now left alone.
+- A persistent View whose state no longer parses only said "This menu
+  expired." The log now has the reason.
+- A cluster task whose schedule was changed ran at once for occurrences the
+  old schedule never had. The new schedule counts from the first start.
+- A form opened before a radio group, checkbox group or checkbox was added
+  read the new field as unanswered. The user is now asked to open the form
+  again. For other optional inputs that are missing the log has a warning.
+- An error about a checkpoint that does not parse names the job and the way
+  out.
+- `GuildCache::member_count` documents that it is `None` after a resume from a
+  snapshot of 0.1.0 or 0.1.1.
 
 ## [0.1.1] - 2026-12-23
 

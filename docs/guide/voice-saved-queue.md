@@ -40,8 +40,9 @@ fn restore(call: &Call, keys: &[String], position: Duration) {
   at every `CallEvent::SongStart` and `CallEvent::QueueEnd`
   ([events of the call](voice-queue.md#announcing-songs)).
 - When the bot stops, for the position: save every call in
-  [`ClientBuilder::on_stopped`](updating.md#graceful-shutdown), or every minute
-  if a crash should not lose more than that.
+  [`ClientBuilder::on_stopped`](events.md#lifecycle-events), or every
+  minute if a crash should not lose more than that. All `on_stopped` handlers
+  together have five seconds, so save all calls in one write.
 
 Save the server and the channel with it. At the start, join the channel again
 and call `restore`.
