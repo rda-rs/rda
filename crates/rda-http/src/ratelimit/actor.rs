@@ -312,6 +312,14 @@ impl Actor {
                     max_wait,
                     reply,
                 }) => {
+                    // The usual case: nobody else waits, so there is no order
+                    // to keep and nothing to wake up for.
+                    if self.waiting.has_nobody_before(key, now)
+                        && self.limiter.check(key, kind, now) == Decision::Go
+                    {
+                        self.grant(key, kind, reply);
+                        continue;
+                    }
                     self.next_seq += 1;
                     let waiter = Waiter {
                         kind,
@@ -440,19 +448,7 @@ impl Actor {
         match self.limiter.check(key, kind, now) {
             Decision::Go => {
                 if let Some(waiter) = self.waiting.pop(key) {
-                    let grant = Grant {
-                        key,
-                        kind,
-                        mailbox: Some(self.mailbox.clone()),
-                    };
-                    match waiter.reply.send(Reply::Granted(grant)) {
-                        Ok(()) => granted = true,
-                        Err(Reply::Granted(grant)) => {
-                            grant.accept();
-                            self.limiter.refund(key, kind);
-                        }
-                        Err(Reply::Rejected(_)) => {}
-                    }
+                    granted = self.grant(key, kind, waiter.reply);
                 }
             }
             Decision::Until(at) if at > deadline => self.reject(key, at - now),
@@ -468,6 +464,25 @@ impl Actor {
         }
         self.place(key, now);
         granted
+    }
+
+    /// Hands over a permit whose slots are taken, or gives the slots back
+    /// when the caller is gone. Returns whether it was there.
+    fn grant(&mut self, key: RouteKey, kind: RouteKind, reply: Sender<Reply>) -> bool {
+        let grant = Grant {
+            key,
+            kind,
+            mailbox: Some(self.mailbox.clone()),
+        };
+        match reply.send(Reply::Granted(grant)) {
+            Ok(()) => true,
+            Err(Reply::Granted(grant)) => {
+                grant.accept();
+                self.limiter.refund(key, kind);
+                false
+            }
+            Err(Reply::Rejected(_)) => false,
+        }
     }
 
     /// Tells the first waiter of `key` that its permit would come after

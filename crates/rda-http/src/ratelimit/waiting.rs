@@ -87,6 +87,15 @@ pub(super) struct Waiting {
 }
 
 impl Waiting {
+    /// Whether a new request on `key` has no other to let go first at `now`:
+    /// none on its own route, and on the others none that could go.
+    pub(super) fn has_nobody_before(&self, key: RouteKey, now: Mono) -> bool {
+        self.free.is_empty()
+            && self.gated.is_empty()
+            && self.next_due().is_none_or(|due| due > now)
+            && !self.lines.contains_key(&key)
+    }
+
     /// Adds a request to the end of its route's line. The caller
     /// [`take_out`](Self::take_out)s the route and finds its place next.
     pub(super) fn push(&mut self, key: RouteKey, waiter: Waiter) {
