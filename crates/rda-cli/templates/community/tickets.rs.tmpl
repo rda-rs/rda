@@ -49,8 +49,9 @@ async fn ticket_panel(
     Ok(())
 }
 
-/// A click on "Open a ticket".
-#[component("ticket-open:{staff}:{log}")]
+/// A click on "Open a ticket". One at a time for each member, so that a double
+/// click opens one ticket.
+#[component("ticket-open:{staff}:{log}", concurrency = per_member(1))]
 async fn open_ticket(ctx: ComponentCtx, staff: u64, log: u64) -> Result {
     let (member, panel) = (ctx.user_id(), ctx.channel_id());
     ctx.defer_ephemeral().await?;

@@ -68,7 +68,7 @@ and never overwrites a file.
 
 Run `rda dev` in the bot's project folder. It builds the bot, starts it,
 and whenever you save a Rust file, a manifest, `Cargo.lock`, a Fluent
-file or `.env`, it builds again and restarts the bot:
+file, `.env` or `rda.toml`, it builds again and restarts the bot:
 
 - **A failed build keeps the bot running.** Cargo's errors are shown and
   the last good build stays online, so a typo does not take the test bot

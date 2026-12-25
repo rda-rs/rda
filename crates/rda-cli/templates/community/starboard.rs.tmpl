@@ -45,7 +45,13 @@ struct Waiting(Mutex<HashSet<MessageId>>);
 pub fn plugin(app: &mut App<'_>) -> Result {
     app.requires_store();
     app.state(Waiting::default());
-    app.commands(starboard).on(star_added).on(star_removed);
+    app.commands(starboard)
+        .on(star_added)
+        .on(star_removed)
+        .on(stars_cleared)
+        .on(reactions_cleared)
+        .on(message_deleted)
+        .on(messages_deleted);
     Ok(())
 }
 
@@ -95,6 +101,54 @@ async fn star_removed(reaction: ReactionRemove, ctx: EventCtx, cache: Arc<Cache>
         }
         _ => Ok(()),
     }
+}
+
+/// A moderator removed all the stars of a message.
+async fn stars_cleared(cleared: ReactionRemoveEmoji, ctx: EventCtx, cache: Arc<Cache>) -> Result {
+    match cleared.guild_id {
+        Some(guild) if cleared.emoji == STAR => {
+            update_soon(ctx, cache, guild, cleared.channel_id, cleared.message_id)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A moderator removed all the reactions of a message.
+async fn reactions_cleared(cleared: ReactionRemoveAll, ctx: EventCtx, cache: Arc<Cache>) -> Result {
+    match cleared.guild_id {
+        Some(guild) => update_soon(ctx, cache, guild, cleared.channel_id, cleared.message_id),
+        None => Ok(()),
+    }
+}
+
+async fn message_deleted(message: MessageDelete, ctx: EventCtx) -> Result {
+    forget(&ctx, message.guild_id, &[message.id]).await
+}
+
+async fn messages_deleted(messages: MessageDeleteBulk, ctx: EventCtx) -> Result {
+    forget(&ctx, messages.guild_id, &messages.ids).await
+}
+
+/// Deletes the copies of messages that are gone.
+async fn forget(ctx: &EventCtx, guild: Option<GuildId>, gone: &[MessageId]) -> Result {
+    let Some(guild) = guild else { return Ok(()) };
+    let mut board = ctx.guild_config::<Board>(guild).await?;
+    let copies: Vec<_> = board
+        .copies
+        .iter()
+        .filter(|one| gone.contains(&one.message))
+        .filter_map(|one| one.copy)
+        .collect();
+    if copies.is_empty() {
+        return Ok(());
+    }
+    board
+        .update(|board| board.copies.retain(|one| !gone.contains(&one.message)))
+        .await?;
+    for (place, copy) in copies {
+        MessageRef::new(place, copy).delete(ctx).await?;
+    }
+    Ok(())
 }
 
 /// Updates the copy of a message in two seconds, once for all the stars it

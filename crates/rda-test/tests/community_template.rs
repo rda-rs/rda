@@ -288,6 +288,56 @@ async fn new_members_are_greeted_and_get_their_role() {
 }
 
 #[tokio::test]
+async fn a_member_gets_the_role_after_accepting_the_rules() {
+    const ROLE: &str = "/guilds/{guild_id}/members/{user_id}/roles/{role_id}";
+    let client = builder()
+        .store(
+            store_with(welcome::Settings {
+                role: RoleId::new(30),
+                ..welcome::Settings::default()
+            })
+            .await,
+        )
+        .plugin_fn(welcome::plugin)
+        .build()
+        .unwrap();
+    let mut running = support::connected_with_flags(&client, APPROVED).await;
+    let discord = running.discord.clone();
+    discord.respond_always(Method::Put, ROLE, MockResponse::no_content());
+    let member = |user: u64, pending: bool| {
+        json!({"guild_id": GUILD.to_string(), "roles": [], "deaf": false, "mute": false,
+            "flags": 0, "pending": pending, "joined_at": "2026-01-01T00:00:00Z",
+            "avatar": null, "nick": null, "premium_since": null,
+            "user": {"id": user.to_string(), "username": "sam", "discriminator": "0",
+                "avatar": null, "global_name": null}})
+        .to_string()
+    };
+    for (event, data) in [
+        ("GUILD_MEMBER_ADD", member(7, true)),
+        // Still pending, such as after a new nickname.
+        ("GUILD_MEMBER_UPDATE", member(7, true)),
+        // Who has been here for long: a moderator took the role away.
+        ("GUILD_MEMBER_UPDATE", member(8, false)),
+    ] {
+        running.connection.dispatch(event, &data).await.unwrap();
+    }
+    RealClock::new().sleep(Duration::from_millis(300)).await;
+    assert!(discord.calls_to(Method::Put, ROLE).is_empty());
+
+    for _ in 0..2 {
+        running
+            .connection
+            .dispatch("GUILD_MEMBER_UPDATE", &member(7, false))
+            .await
+            .unwrap();
+    }
+    let added = calls(&discord, Method::Put, ROLE, 1).await;
+    assert!(added[0].path_and_query.ends_with("/members/7/roles/30"));
+    running.stop_within(support::LIMIT).await;
+    assert_eq!(discord.calls_to(Method::Put, ROLE).len(), 1);
+}
+
+#[tokio::test]
 async fn a_member_can_only_choose_a_role_they_could_give_themselves() {
     const MANAGE_GUILD: u64 = 1 << 5;
     const MANAGE_ROLES: u64 = 1 << 28;
@@ -474,6 +524,70 @@ async fn popular_messages_reach_the_starboard_once_and_private_ones_never() {
             .contains("/600/messages/1400000000000000901")
     );
     assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 1);
+    running.stop_within(support::LIMIT).await;
+}
+
+#[tokio::test]
+async fn copies_leave_the_starboard_with_their_stars_or_message() {
+    let mut settings = starboard::Board::default();
+    settings.channel = Some(board());
+    settings.stars = Some(1);
+    let client = builder()
+        .store(store_with(settings).await)
+        .plugin_fn(starboard::plugin)
+        .build()
+        .unwrap();
+    let mut running = support::connected(&client).await;
+    let discord = running.discord.clone();
+    accept_messages(&discord);
+    let starred = |reactions: Value| {
+        let message = message(100, TEXT, "a joke", &json!({"reactions": reactions}));
+        MockResponse::json(200, message.to_string())
+    };
+    let star = json!([{"count": 1, "count_details": {"burst": 0, "normal": 1},
+        "burst_colors": [], "me_burst": false, "me": false,
+        "emoji": {"id": null, "name": "⭐"}}]);
+    let of_message = |extra: Value| {
+        let mut data = json!({"channel_id": TEXT.to_string(), "guild_id": GUILD.to_string(),
+            "message_id": "100", "emoji": {"id": null, "name": "⭐"}});
+        for (key, value) in extra.as_object().unwrap() {
+            data[key] = value.clone();
+        }
+        data.to_string()
+    };
+    let added = of_message(json!({"user_id": "8", "burst": false, "type": 0}));
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild_create())
+        .await
+        .unwrap();
+    for (round, (event, data)) in (1..).zip([
+        ("MESSAGE_REACTION_REMOVE_ALL", of_message(json!({}))),
+        ("MESSAGE_REACTION_REMOVE_EMOJI", of_message(json!({}))),
+        ("MESSAGE_DELETE", of_message(json!({"id": "100"}))),
+        (
+            "MESSAGE_DELETE_BULK",
+            of_message(json!({"ids": ["99", "100"]})),
+        ),
+    ]) {
+        discord.respond_always(Method::Get, MESSAGE, starred(star.clone()));
+        running
+            .connection
+            .dispatch("MESSAGE_REACTION_ADD", &added)
+            .await
+            .unwrap();
+        sent(&discord, round).await;
+        // The copy is noted after it is sent.
+        RealClock::new().sleep(Duration::from_millis(300)).await;
+        discord.respond_always(Method::Get, MESSAGE, starred(json!([])));
+        running.connection.dispatch(event, &data).await.unwrap();
+        let deleted = calls(&discord, Method::Delete, MESSAGE, round).await;
+        let path = &deleted[round - 1].path_and_query;
+        assert!(
+            path.contains("/600/messages/1400000000000000901"),
+            "{event}: {path}"
+        );
+    }
     running.stop_within(support::LIMIT).await;
 }
 
@@ -700,9 +814,16 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
         .unwrap();
     assert_eq!(open, "ticket-open:30:600");
 
-    running
-        .interaction(&click(2, 0, 1_400_000_000_000_000_901, &open))
-        .await;
+    // A double click opens one ticket.
+    for id in [2, 20] {
+        let click = click(id, 0, 1_400_000_000_000_000_901, &open);
+        running
+            .connection
+            .dispatch("INTERACTION_CREATE", &click)
+            .await
+            .unwrap();
+    }
+    running.callbacks(3).await;
     let greeting = &sent(&discord, 2).await[1];
     assert_eq!(greeting.channel_id, ChannelId::new(700));
     assert!(
@@ -718,8 +839,9 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
         opened.content.as_deref(),
         Some("Your ticket is open: <#700>")
     );
-    let made = &discord.calls_to(Method::Post, THREADS)[0];
-    assert_eq!(made.json()["type"], 12);
+    let made = discord.calls_to(Method::Post, THREADS);
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].json()["type"], 12);
     let close = greeting.button("Close").unwrap().custom_id.clone().unwrap();
 
     discord.respond_always(Method::Get, ACTIVE, threads(json!([thread])));
@@ -736,7 +858,7 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
     // Someone else without the permission to manage threads.
     let other = click(4, 0, 903, &close).replace(r#""id":"7""#, r#""id":"8""#);
     running.interaction(&other).await;
-    running.callbacks(4).await;
+    running.callbacks(5).await;
     assert!(discord.calls_to(Method::Patch, CHANNEL).is_empty());
     // The staff's role is enough.
     let staff = click(5, 0, 903, &close)

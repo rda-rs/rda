@@ -11,6 +11,12 @@ at start-up with an error that says so. The handler asks for the intent by
 itself. In the welcome channel the bot needs View Channel, Send Messages
 and Embed Links.
 
+In a server with rules to accept (Membership Screening), a new member has
+`member.pending == true` and cannot write yet. To act only when they have
+accepted, for example to give them a role, wait for the `GuildMemberUpdate`
+with `pending == Some(false)`; the `welcome` plugin of
+`rda new --template community` does that.
+
 <!-- file: examples/examples/cookbook_welcome.rs -->
 ```rust
 //! Cookbook: greets every member who joins with an embed, in the channel

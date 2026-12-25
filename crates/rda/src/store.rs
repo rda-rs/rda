@@ -17,6 +17,22 @@
 //! let store = Store::in_memory();
 //! ```
 //!
+//! For small values of your own, [`Store::kv`] reads and writes bytes under a
+//! key:
+//!
+//! ```
+//! use rda::store::{Expect, Store};
+//!
+//! # #[cfg(not(target_arch = "wasm32"))]
+//! # async fn example() -> rda::Result {
+//! let store = Store::in_memory();
+//! let kv = store.kv();
+//! kv.put("seen:12", b"yes".to_vec(), None, Expect::Any).await?;
+//! let seen = kv.get("seen:12").await?.is_some();
+//! assert!(seen);
+//! # Ok(()) }
+//! ```
+//!
 //! A test that runs the client on a test clock gives the store the same
 //! clock with `Store::memory(clock)`.
 //!
@@ -44,7 +60,9 @@ use std::time::Duration;
 use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_store::identify::IdentifyQueue;
-use rda_store::{Kv, LeaseStore, Memory, QueueStore};
+use rda_store::{LeaseStore, Memory, QueueStore};
+
+pub use rda_store::kv::{Expect, Kv, KvEntry};
 
 /// How long a value read through the store's cache is trusted before it
 /// is read again, unless [`Store::cache_for`] says otherwise.

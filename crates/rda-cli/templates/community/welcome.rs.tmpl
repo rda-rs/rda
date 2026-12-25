@@ -1,5 +1,6 @@
 //! Greets new members, gives them a role and says goodbye. Each server sets
-//! it up with `/welcome`.
+//! it up with `/welcome`. Where members must accept the rules first, they get
+//! the role when they have.
 //!
 //! Needs the Server Members intent, and Manage Roles with a role above the
 //! one it gives.
@@ -10,6 +11,7 @@ use rda::config::ConfigSection;
 use rda::interaction::resolved::TextChannel;
 use rda::model::format::{escape_markdown, escape_mentions};
 use rda::prelude::*;
+use rda::store::Expect;
 use serde::{Deserialize, Serialize};
 
 const GREETING: &str = "Welcome to {server}, {member}!";
@@ -30,7 +32,10 @@ impl ConfigSection for Settings {
 
 pub fn plugin(app: &mut App<'_>) -> Result {
     app.requires_store();
-    app.commands(welcome).on(greet).on(say_goodbye);
+    app.commands(welcome)
+        .on(greet)
+        .on(rules_accepted)
+        .on(say_goodbye);
     Ok(())
 }
 
@@ -107,16 +112,19 @@ fn may_give(ctx: &Ctx, cache: &Cache, role: &Role) -> Result {
 async fn greet(member: GuildMemberAdd, ctx: EventCtx, cache: Arc<Cache>) -> Result {
     let settings = ctx.guild_config::<Settings>(member.guild_id).await?;
     let role = async {
-        if let Some(role) = settings.role
-            && !member.user.is_bot()
-        {
-            member
-                .guild_id
-                .add_role(&ctx, member.user.id, role)
-                .reason("Role for new members")
-                .await?;
+        match settings.role {
+            Some(_) if member.user.is_bot() => Ok(()),
+            // They have not accepted the rules of the server yet.
+            Some(_) if member.pending => {
+                let State(store) = ctx.state::<Store>()?;
+                let key = waiting_key(member.guild_id, member.user.id);
+                let month = Some(days(30));
+                store.kv().put(&key, Vec::new(), month, Expect::Any).await?;
+                Ok(())
+            }
+            Some(role) => give(&ctx, member.guild_id, member.user.id, role).await,
+            None => Ok(()),
         }
-        Ok(())
     };
     let greeting = async {
         if let Some(channel) = settings.channel {
@@ -129,6 +137,36 @@ async fn greet(member: GuildMemberAdd, ctx: EventCtx, cache: Arc<Cache>) -> Resu
     // One may fail, such as for a deleted channel, without the other.
     let (role, greeting) = (role.await, greeting.await);
     role.and(greeting)
+}
+
+/// Gives the role to a new member who has accepted the rules.
+async fn rules_accepted(member: GuildMemberUpdate, ctx: EventCtx) -> Result {
+    let settings = ctx.guild_config::<Settings>(member.guild_id).await?;
+    let Some(role) = settings.role.filter(|_| member.pending == Some(false)) else {
+        return Ok(());
+    };
+    // Only who joined a moment ago waits for it: a role that a moderator took
+    // away does not come back.
+    let State(store) = ctx.state::<Store>()?;
+    let key = waiting_key(member.guild_id, member.user.id);
+    if store.kv().get(&key).await?.is_some() {
+        give(&ctx, member.guild_id, member.user.id, role).await?;
+        store.kv().delete(&key, Expect::Any).await?;
+    }
+    Ok(())
+}
+
+/// Where the store remembers that a member still gets the role.
+fn waiting_key(guild: GuildId, user: UserId) -> String {
+    format!("welcome:waiting:{guild}:{user}")
+}
+
+async fn give(ctx: &EventCtx, guild: GuildId, user: UserId, role: RoleId) -> Result {
+    guild
+        .add_role(ctx, user, role)
+        .reason("Role for new members")
+        .await?;
+    Ok(())
 }
 
 async fn say_goodbye(member: GuildMemberRemove, ctx: EventCtx, cache: Arc<Cache>) -> Result {

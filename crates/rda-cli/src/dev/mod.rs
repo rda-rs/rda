@@ -105,7 +105,7 @@ pub(crate) enum Decision {
 ///
 /// `binary_changed` is whether the built binary differs from the one the
 /// running bot was started from; `inputs_changed` whether a file changed
-/// that the bot reads only at start: `.env` or a translation.
+/// that the bot reads only at start (see [`is_input`]).
 pub(crate) fn decide(
     build_succeeded: bool,
     binary_changed: bool,
@@ -119,6 +119,16 @@ pub(crate) fn decide(
         (true, BotState::Running) if binary_changed || inputs_changed => Decision::Restart,
         (true, BotState::Running) => Decision::Keep,
     }
+}
+
+/// Whether the bot reads the file `path` of the project `root` when it
+/// starts, so that a change to it needs a restart although the binary stays
+/// the same: the settings in `.env` and `rda.toml`, and the translations that
+/// `Locales::from_dir` loads.
+fn is_input(root: &Path, path: &Path) -> bool {
+    let settings =
+        path.parent() == Some(root) && [".env", "rda.toml"].iter().any(|name| path.ends_with(name));
+    settings || path.extension().is_some_and(|extension| extension == "ftl")
 }
 
 /// The options of one `rda dev` run.
@@ -287,12 +297,7 @@ fn supervise(
                     n => format!(" and {} more", n - 1),
                 }
             );
-            // Translations loaded with `Locales::from_dir` are not part of
-            // the binary.
-            inputs_changed |= env_changed
-                || changed
-                    .iter()
-                    .any(|path| path.extension().is_some_and(|extension| extension == "ftl"));
+            inputs_changed |= changed.iter().any(|path| is_input(root, path));
             if env_changed {
                 match Settings::load(root) {
                     Ok(reloaded) => settings = reloaded,
@@ -430,6 +435,17 @@ mod tests {
             decide(true, false, false, BotState::Stopped),
             Decision::Start
         );
+    }
+
+    #[test]
+    fn a_change_to_what_the_bot_reads_at_start_restarts_it() {
+        let root = Path::new(".");
+        for name in [".env", "rda.toml", "locales/de/main.ftl"] {
+            assert!(is_input(root, &root.join(name)), "{name}");
+        }
+        for name in ["Cargo.toml", "src/main.rs", "crates/bot/rda.toml"] {
+            assert!(!is_input(root, &root.join(name)), "{name}");
+        }
     }
 
     #[test]

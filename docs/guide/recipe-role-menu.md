@@ -21,6 +21,9 @@ Server Settings › Integrations.
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_role_menu
 //! ```
 
+use std::sync::Arc;
+
+use rda::helpers::roles::check_role_choice;
 use rda::interaction::component::IdSegment;
 use rda::prelude::*;
 
@@ -53,23 +56,22 @@ impl IdSegment for MenuRoles {
 )]
 async fn role_menu(
     ctx: Ctx,
+    cache: Arc<Cache>,
     #[option(desc = "A role to offer")] first: Role,
     #[option(desc = "A role to offer")] second: Option<Role>,
     #[option(desc = "A role to offer")] third: Option<Role>,
     #[option(desc = "A role to offer")] fourth: Option<Role>,
 ) -> Result {
-    let roles: Vec<Role> = [Some(first), second, third, fourth]
-        .into_iter()
-        .flatten()
-        .collect();
-    let guild = ctx.guild_id()?;
-    for role in &roles {
-        // Roles of integrations and `@everyone` cannot be given to anyone.
-        rda::ensure!(
-            !role.managed && !role.is_everyone(guild),
-            "{} cannot be handed out.",
-            role.name
-        );
+    let mut roles: Vec<Role> = Vec::new();
+    for role in [Some(first), second, third, fourth].into_iter().flatten() {
+        // Discord refuses a menu that has the same option twice.
+        if roles.iter().any(|chosen| chosen.id == role.id) {
+            continue;
+        }
+        // Only roles that the bot can give, and that the member who posts the
+        // menu could give too: anyone may pick from it, they as well.
+        check_role_choice(&ctx, &cache, role.id)?;
+        roles.push(role);
     }
     let ids = MenuRoles(roles.iter().map(|role| role.id).collect());
     let menu = Select::string(pick_roles::id(ids))
@@ -145,8 +147,12 @@ Notes:
   (`ctx.interaction().member()`), so no request is needed to compare.
   `GuildIdExt::add_role` and `remove_role` send one change each, with the
   reason in the audit log.
-- A role at or above the bot's highest role makes Discord refuse the
-  change; the user then sees RDA's "Something went wrong" message and the
-  error is in your logs. Move the bot's role above the offered roles.
+- `check_role_choice` refuses roles that nobody can give, that are not
+  below the bot's highest role, or that the member who runs the command
+  could not give. Without it, a moderator could post a menu with a role
+  above their own and pick it.
+- If the bot's role is moved below an offered role later, Discord refuses
+  the change; the user then sees RDA's "Something went wrong" message and
+  the error is in your logs. Move the bot's role above the offered roles.
 - If a role is deleted, its option stays in old menus and the change
   fails; post a new menu.

@@ -6,6 +6,9 @@
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_role_menu
 //! ```
 
+use std::sync::Arc;
+
+use rda::helpers::roles::check_role_choice;
 use rda::interaction::component::IdSegment;
 use rda::prelude::*;
 
@@ -38,23 +41,22 @@ impl IdSegment for MenuRoles {
 )]
 async fn role_menu(
     ctx: Ctx,
+    cache: Arc<Cache>,
     #[option(desc = "A role to offer")] first: Role,
     #[option(desc = "A role to offer")] second: Option<Role>,
     #[option(desc = "A role to offer")] third: Option<Role>,
     #[option(desc = "A role to offer")] fourth: Option<Role>,
 ) -> Result {
-    let roles: Vec<Role> = [Some(first), second, third, fourth]
-        .into_iter()
-        .flatten()
-        .collect();
-    let guild = ctx.guild_id()?;
-    for role in &roles {
-        // Roles of integrations and `@everyone` cannot be given to anyone.
-        rda::ensure!(
-            !role.managed && !role.is_everyone(guild),
-            "{} cannot be handed out.",
-            role.name
-        );
+    let mut roles: Vec<Role> = Vec::new();
+    for role in [Some(first), second, third, fourth].into_iter().flatten() {
+        // Discord refuses a menu that has the same option twice.
+        if roles.iter().any(|chosen| chosen.id == role.id) {
+            continue;
+        }
+        // Only roles that the bot can give, and that the member who posts the
+        // menu could give too: anyone may pick from it, they as well.
+        check_role_choice(&ctx, &cache, role.id)?;
+        roles.push(role);
     }
     let ids = MenuRoles(roles.iter().map(|role| role.id).collect());
     let menu = Select::string(pick_roles::id(ids))
