@@ -59,6 +59,9 @@ Security rules, all on by default:
 - **Only Discord API routes.** Paths must start with `/api/v10` and match
   a route of Discord's API; anything else, including `..` segments and
   encoded slashes, is refused without reaching Discord.
+- **Refused before the body is read.** A request without the secret or a
+  known bot token is answered from its headers alone, so it cannot make
+  the proxy hold a large upload in memory.
 - **Nothing secret in logs.** Logs name requests by their route template
   and bots by a short hash of the token (`bot=1a2b3c4d`).
 

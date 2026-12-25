@@ -619,6 +619,55 @@ async fn two_clients_share_one_bucket_through_the_proxy() {
     );
 }
 
+/// The answer to the request head `head`, whose body never follows.
+async fn answer_to_head(address: &str, head: String) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    // Up to the end of the connection.
+    tokio::time::timeout(Duration::from_secs(5), stream.read_to_string(&mut answer))
+        .await
+        .expect("the proxy does not wait for the body")
+        .unwrap();
+    answer
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_is_refused_before_its_body_arrives() {
+    let discord = Discord::ok();
+    let (url, _, _tracker) = start(Arc::new(proxy(&discord, 10_000))).await;
+    let address = url
+        .trim_start_matches("http://")
+        .trim_end_matches("/api/v10");
+    let secret = format!("proxy-authorization: Bearer {SECRET}\r\n");
+    let bot = format!("authorization: Bot {TOKEN}\r\n");
+    for (path, headers, status, reason) in [
+        ("channels/1/messages", bot.clone(), "407", "auth"),
+        ("channels/1/messages", secret.clone(), "407", "auth"),
+        ("not/a/route", format!("{secret}{bot}"), "404", "route"),
+    ] {
+        let answer = answer_to_head(
+            address,
+            format!(
+                "POST /api/v10/{path} HTTP/1.1\r\nhost: proxy\r\n{headers}content-length: 1000\r\n\r\n"
+            ),
+        )
+        .await;
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {status}")),
+            "{answer}"
+        );
+        let answer = answer.to_lowercase();
+        assert!(
+            answer.contains(&format!("x-rda-proxy: {reason}")),
+            "{answer}"
+        );
+        assert!(answer.contains("connection: close"), "{answer}");
+    }
+    assert!(discord.seen().is_empty());
+}
+
 /// A plain GET with the HTTP client the proxy uses for Discord.
 async fn reqwest_get(url: &str) -> String {
     let transport = rda_http::transport::ReqwestTransport::new(&Default::default()).unwrap();

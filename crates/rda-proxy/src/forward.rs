@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
 use http::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, PROXY_AUTHORIZATION, RETRY_AFTER};
-use http::{Request, Response, StatusCode};
+use http::request::Parts;
+use http::{HeaderMap, Request, Response, StatusCode};
 use rda_base::rt::{Runtime, TaskHandle};
 use rda_base::time::{Clock, Mono};
 use rda_base::trace::{TRACEPARENT, TraceContext};
@@ -233,19 +234,21 @@ impl Proxy {
         }
     }
 
-    async fn forward(
-        self: &Arc<Self>,
-        request: Request<Bytes>,
-    ) -> Result<Response<Bytes>, Refusal> {
+    /// The refusal of a request that its head already rules out, so its body
+    /// need not be read.
+    pub(crate) fn refuse(&self, head: &Parts) -> Option<Response<Bytes>> {
+        let refusal = self.admit(head).err()?;
+        self.metrics.refusal(refusal.kind);
+        Some(refusal.into_response())
+    }
+
+    /// Checks the head of a request: the secret, the route and the bot token.
+    /// Returns the bot's index and the route.
+    fn admit(&self, head: &Parts) -> Result<(usize, Route), Refusal> {
         if !self.is_accepting() {
             return Err(Refusal::new(ProxyRefusal::Unavailable));
         }
-        let header = |name: &str| {
-            request
-                .headers()
-                .get(name)
-                .and_then(|value| value.to_str().ok())
-        };
+        let header = |name: &str| text(&head.headers, name);
         if let Some(secret) = &self.secret {
             let given = header(PROXY_AUTHORIZATION.as_str())
                 .and_then(|value| value.strip_prefix("Bearer "))
@@ -254,7 +257,7 @@ impl Proxy {
                 return Err(Refusal::new(ProxyRefusal::Auth));
             }
         }
-        let route = recognize(&request).ok_or(Refusal::new(ProxyRefusal::Route))?;
+        let route = recognize(head).ok_or(Refusal::new(ProxyRefusal::Route))?;
         // Only configured bot tokens are forwarded; every token is compared
         // (in constant time) so the answer's timing does not tell which one
         // nearly matched.
@@ -271,6 +274,17 @@ impl Proxy {
                 }
             })
             .ok_or(Refusal::new(ProxyRefusal::Auth))?;
+        Ok((index, route))
+    }
+
+    async fn forward(
+        self: &Arc<Self>,
+        request: Request<Bytes>,
+    ) -> Result<Response<Bytes>, Refusal> {
+        let (head, body) = request.into_parts();
+        let (index, route) = self.admit(&head)?;
+        let request = Request::from_parts(head, body);
+        let header = |name: &str| text(request.headers(), name);
         let interaction = route.kind() == RouteKind::Interaction;
         // Only interaction routes may jump the queue.
         let priority = match header(PRIORITY_HEADER).and_then(Priority::parse) {
@@ -558,11 +572,16 @@ impl Proxy {
     }
 }
 
+/// The header `name` as text.
+fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name)?.to_str().ok()
+}
+
 /// Maps a request to its Discord route: the method must be one Discord
 /// uses, the path must start with [`API_PREFIX`] and match a known route
 /// template, and it must not hide separators in percent-encoding.
-fn recognize(request: &Request<Bytes>) -> Option<Route> {
-    let method = match *request.method() {
+fn recognize(head: &Parts) -> Option<Route> {
+    let method = match head.method {
         http::Method::GET => Method::Get,
         http::Method::POST => Method::Post,
         http::Method::PUT => Method::Put,
@@ -570,7 +589,7 @@ fn recognize(request: &Request<Bytes>) -> Option<Route> {
         http::Method::DELETE => Method::Delete,
         _ => return None,
     };
-    let path = request.uri().path().strip_prefix(API_PREFIX)?;
+    let path = head.uri.path().strip_prefix(API_PREFIX)?;
     if hides_separator(path) {
         return None;
     }

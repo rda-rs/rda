@@ -2,10 +2,11 @@
 //! Discord, and the management port with `/healthz`, `/readyz` and
 //! `/metrics`. Nothing management-related is served on the data port.
 //!
-//! Both read whole request bodies up to a limit (`413` beyond it), give a
-//! client [`HEADER_TIMEOUT`] to send a request head, and serve at most
-//! [`MAX_CONNECTIONS`] connections at once; further ones are closed at
-//! once. On shutdown they stop accepting, let requests in flight finish
+//! The data port refuses a request without the secret or a known bot token
+//! before it reads the body. Both read whole request bodies up to a limit
+//! (`413` beyond it), give a client [`HEADER_TIMEOUT`] to send a request
+//! head, and serve at most [`MAX_CONNECTIONS`] connections at once; further
+//! ones are closed at once. On shutdown they stop accepting, let requests in flight finish
 //! and close idle keep-alive connections. With [`ServerTls`] a connection
 //! starts with a TLS handshake, which also has [`HEADER_TIMEOUT`]; a
 //! request over a connection with a verified client certificate carries
@@ -17,10 +18,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use http::header::{CONNECTION, CONTENT_TYPE};
+use http::header::{CONNECTION, CONTENT_TYPE, HeaderValue};
+use http::request::Parts;
 use http::{Request, Response, StatusCode};
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::body::Incoming;
+use hyper::body::{Body as _, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -52,11 +54,22 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
 /// Answers requests whose body has been read.
 pub(crate) trait Handler: Send + Sync + 'static {
+    /// The answer to a request that its head already rules out. It is sent
+    /// before the body is read, so a client that may not send anything
+    /// cannot make the server wait for a large body and keep it.
+    fn refuse(&self, _head: &Parts) -> Option<Response<Bytes>> {
+        None
+    }
+
     /// Answers `request`.
     fn call(self: Arc<Self>, request: Request<Bytes>) -> BoxFuture<'static, Response<Bytes>>;
 }
 
 impl Handler for Proxy {
+    fn refuse(&self, head: &Parts) -> Option<Response<Bytes>> {
+        Self::refuse(self, head)
+    }
+
     fn call(self: Arc<Self>, request: Request<Bytes>) -> BoxFuture<'static, Response<Bytes>> {
         Box::pin(async move { self.handle(request).await })
     }
@@ -208,7 +221,7 @@ async fn connection<I>(
 }
 
 /// Reads the body of `request` up to `max_body` bytes and lets `handler`
-/// answer it.
+/// answer it, unless `handler` refuses it by its head.
 async fn respond(
     handler: Arc<dyn Handler>,
     request: Request<Incoming>,
@@ -216,6 +229,14 @@ async fn respond(
     clock: &dyn Clock,
 ) -> Response<Full<Bytes>> {
     let (parts, body) = request.into_parts();
+    if let Some(mut refusal) = handler.refuse(&parts) {
+        if !body.is_end_stream() {
+            // The body is not waited for.
+            let close = HeaderValue::from_static("close");
+            refusal.headers_mut().insert(CONNECTION, close);
+        }
+        return refusal.map(Full::new);
+    }
     let read = tokio::select! {
         read = Limited::new(body, max_body).collect() => read,
         () = clock.sleep(BODY_TIMEOUT) => {
