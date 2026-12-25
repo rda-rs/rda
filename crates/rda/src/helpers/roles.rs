@@ -6,10 +6,9 @@
 //! may change its settings give themselves any role below the bot's own.
 //! [`check_role_choice`] asks both.
 
-use rda_cache::{Cache, RoleBlock};
-use rda_model::guild::MemberData;
+use rda_cache::RoleBlock;
 use rda_model::id::RoleId;
-use rda_model::permissions::{MemberView, Permissions};
+use rda_model::permissions::Permissions;
 
 use crate::context::InteractionContext;
 use crate::error::{Error, Result};
@@ -21,53 +20,49 @@ use crate::texts::{self, Value};
 /// their highest role, or because it has permissions they do not have.
 ///
 /// Check when the role is chosen. Whether the bot can still give it when
-/// the time comes is what [`Cache::role_block_for_bot`] answers.
+/// the time comes is what [`Resolver::role_block_for_bot`] answers.
 ///
-/// For answers of your own, use [`Cache::role_block_for_bot`] and
-/// [`Cache::role_block_for`], which give the reason as a [`RoleBlock`].
+/// The server's roles come from the client's cache. A bot without one, such
+/// as in HTTP mode, asks its external store or Discord instead; see
+/// [`resolve`](crate::resolve).
+///
+/// For answers of your own, use [`Resolver::role_block_for_bot`] and
+/// [`Resolver::role_block_for`], which give the reason as a [`RoleBlock`].
+///
+/// [`Resolver::role_block_for_bot`]: crate::resolve::Resolver::role_block_for_bot
+/// [`Resolver::role_block_for`]: crate::resolve::Resolver::role_block_for
 ///
 /// # Errors
 ///
 /// A [user error](Error::is_user) that names the role and says what stands
 /// in the way (the texts have the keys `rda-role-..`, see
-/// [`crate::texts`]); one asking to try again in a moment when the
-/// server is not in the cache yet; "This only works in a server." outside a
-/// guild.
+/// [`crate::texts`]); "This only works in a server." outside a guild. The
+/// REST error when the server has to be asked for and Discord does not say.
 ///
 /// # Examples
 ///
 /// ```no_run
-/// use std::sync::Arc;
-///
 /// use rda::helpers::roles::check_role_choice;
 /// use rda::prelude::*;
 ///
 /// /// Chooses the role new members get
 /// #[command(guild_only, default_permissions = MANAGE_GUILD)]
-/// async fn welcome_role(ctx: Ctx, cache: Arc<Cache>, role: RoleId) -> Result {
-///     check_role_choice(&ctx, &cache, role)?;
+/// async fn welcome_role(ctx: Ctx, role: RoleId) -> Result {
+///     check_role_choice(&ctx, role).await?;
 ///     // .. save it ..
 ///     ctx.reply(format!("New members get {}.", role.mention())).await?;
 ///     Ok(())
 /// }
 /// # let _ = welcome_role;
 /// ```
-pub fn check_role_choice(ctx: &impl InteractionContext, cache: &Cache, role: RoleId) -> Result {
+pub async fn check_role_choice(ctx: &impl InteractionContext, role: RoleId) -> Result {
     let guild = ctx.guild_id()?;
-    let now = ctx.now().to_wall();
-    if let Some(block) = cache
-        .role_block_for_bot(guild, role, now)
-        .map_err(Error::permissions_unknown)?
-    {
+    let member = ctx.member()?;
+    let resolver = ctx.resolve();
+    if let Some(block) = resolver.role_block_for_bot(guild, role).await? {
         return Err(refusal(block, role, true));
     }
-    let member = ctx.member()?;
-    let view = MemberView::new(member.id(), member.roles())
-        .timed_out_until(member.communication_disabled_until());
-    match cache
-        .role_block_for(guild, &view, role, now)
-        .map_err(Error::permissions_unknown)?
-    {
+    match resolver.role_block_for(guild, member, role).await? {
         Some(block) => Err(refusal(block, role, false)),
         None => Ok(()),
     }

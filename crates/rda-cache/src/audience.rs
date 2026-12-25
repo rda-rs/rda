@@ -98,9 +98,8 @@ impl Cache {
     ///
     /// It counts the server's `@everyone` role and the channel's overwrites,
     /// but nothing that needs a member, so a private thread is not known.
-    /// To compare who sees two channels, use
-    /// [`may_show_in`](Self::may_show_in): several roles together can do
-    /// what none of them can alone.
+    /// To compare who sees two channels, use [`said_in`](Self::said_in):
+    /// several roles together can do what none of them can alone.
     ///
     /// # Examples
     ///
@@ -133,10 +132,45 @@ impl Cache {
         cache.permissions_in(&MemberView::new(NOBODY, &roles), channel, now, None)
     }
 
-    /// Whether what was said in `from` may be shown in `to`, both channels or
-    /// threads of `guild`: whether everyone who can see `to` can see `from`
-    /// as well. Ask it before the bot copies something into another channel,
-    /// such as a starboard, a log or a quote.
+    /// What was said in the channel or thread `from` of `guild`, to ask with
+    /// [`may_show_in`](SaidIn::may_show_in) whether the bot may copy it into
+    /// another channel, such as a starboard, a log or a quote.
+    ///
+    /// Nothing is looked up before that.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::Cache;
+    /// use rda_model::id::{ChannelId, GuildId};
+    ///
+    /// fn may_quote(cache: &Cache, guild: GuildId, from: ChannelId, to: ChannelId) -> bool {
+    ///     cache.said_in(guild, from).may_show_in(to).unwrap_or(false)
+    /// }
+    /// # let _ = may_quote;
+    /// ```
+    pub const fn said_in(&self, guild: GuildId, from: ChannelId) -> SaidIn<'_> {
+        SaidIn {
+            cache: self,
+            guild,
+            from,
+        }
+    }
+}
+
+/// What was said in one channel, from [`Cache::said_in`].
+#[derive(Clone, Copy, Debug)]
+#[must_use = "ask it with `may_show_in`"]
+pub struct SaidIn<'a> {
+    cache: &'a Cache,
+    guild: GuildId,
+    from: ChannelId,
+}
+
+impl SaidIn<'_> {
+    /// Whether it may be shown in `to`, a channel or thread of the same
+    /// guild: whether everyone who can see `to` can see the channel it was
+    /// said in as well.
     ///
     /// Every combination of the server's roles counts, whether or not a
     /// member has it, as do the overwrites for single members (a member who
@@ -149,25 +183,9 @@ impl Cache {
     ///
     /// The [`UnknownReason`] when the guild or a channel is not cached or
     /// hidden from the bot. Treat it as a no.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use rda_cache::Cache;
-    /// use rda_model::id::{ChannelId, GuildId};
-    ///
-    /// fn may_quote(cache: &Cache, guild: GuildId, from: ChannelId, to: ChannelId) -> bool {
-    ///     cache.may_show_in(guild, from, to).unwrap_or(false)
-    /// }
-    /// # let _ = may_quote;
-    /// ```
-    pub fn may_show_in(
-        &self,
-        guild: GuildId,
-        from: ChannelId,
-        to: ChannelId,
-    ) -> Result<bool, UnknownReason> {
-        let cache = self.structured(guild)?;
+    pub fn may_show_in(&self, to: ChannelId) -> Result<bool, UnknownReason> {
+        let from = self.from;
+        let cache = self.cache.structured(self.guild)?;
         let structure = cache.structure();
         let (source, target) = (
             Place::find(&cache, &structure, from)?,
@@ -252,7 +270,7 @@ impl Cache {
                 .find(|(id, _)| *id == user)
                 .map(|(_, shows)| shows)
         };
-        let bot = self.current_user_id();
+        let bot = self.cache.current_user_id();
         Ok(members.into_iter().all(|user| {
             if Some(user) == bot || Some(user) == structure.owner_id() {
                 return true;

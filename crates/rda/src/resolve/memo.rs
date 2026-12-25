@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use rda_base::time::Mono;
 use rda_model::guild::Guild;
-use rda_model::id::{ChannelId, GuildId};
+use rda_model::id::{ChannelId, GuildId, UserId};
 
 use super::Place;
 
@@ -61,7 +61,8 @@ use super::Place;
 /// the router. A resolver built by hand with
 /// [`Resolver::new`](super::Resolver::new) has a default memo of its own,
 /// shared by its clones; pass one with
-/// [`Resolver::memo`](super::Resolver::memo) to share it with others.
+/// [`Resolver::memo`](super::Resolver::memo) to share it with others of the
+/// same bot (it also remembers the bot's own user ID).
 ///
 /// # Examples
 ///
@@ -112,6 +113,8 @@ struct Inner {
     unknown_until: u64,
     guilds: HashMap<GuildId, Entry<Arc<Guild>>>,
     places: HashMap<ChannelId, Entry<Place>>,
+    /// The bot's own user ID, which never changes.
+    bot: Option<UserId>,
 }
 
 impl Inner {
@@ -228,6 +231,16 @@ impl RestMemo {
     /// `now`.
     pub(super) fn place(&self, channel: ChannelId, now: Mono) -> Option<Place> {
         live(&self.lock().places, &channel, now).cloned()
+    }
+
+    /// The bot's own user ID, once it was asked for.
+    pub(super) fn bot(&self) -> Option<UserId> {
+        self.lock().bot
+    }
+
+    /// Remembers the bot's own user ID for good.
+    pub(super) fn remember_bot(&self, bot: UserId) {
+        self.lock().bot = Some(bot);
     }
 
     /// Marks the start of a REST fetch whose answer may be remembered.

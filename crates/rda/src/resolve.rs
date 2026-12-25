@@ -41,7 +41,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use rda_cache::{Cache, CacheCommand, CacheEntity, CachedMember, ExternalStore};
+use rda_cache::{Cache, CacheCommand, CacheEntity, CachedMember, ExternalStore, RoleBlock};
 use rda_http::client::Http;
 use rda_model::channel::ChannelType;
 use rda_model::channel::{Channel, Thread};
@@ -316,6 +316,11 @@ impl Resolver {
         if let Some(found) = self.memo.guild(guild, self.now()) {
             return Ok(found);
         }
+        self.fetch_guild(guild).await
+    }
+
+    /// The guild from Discord, whoever else has it, remembered in the memo.
+    async fn fetch_guild(&self, guild: GuildId) -> Result<Arc<Guild>> {
         let ticket = self.memo.start();
         let fetched = self.http.api().get_guild(guild).await?;
         // `GET /guilds/{id}` answers with the guild and optional counts; the
@@ -740,6 +745,119 @@ impl Resolver {
         let found = self.guild(guild).await?;
         guild_permissions(&RolesOnly(&found), &view, now)
             .map_err(|reason| Error::internal(format!("cannot tell the permissions: {reason:?}")))
+    }
+
+    /// Whether `member` could give `role` of `guild` to others themselves:
+    /// `None` if nothing stands in the way, otherwise the first
+    /// [`RoleBlock`]. Ask it whenever someone chooses a role that the bot will
+    /// give, as [`check_role_choice`](crate::helpers::roles::check_role_choice)
+    /// does; see there for why.
+    ///
+    /// The cache answers when it has the guild
+    /// ([`Cache::role_block_for`]), else the external store or Discord.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`guild`](Self::guild), and an internal error when Discord's
+    /// data lacks the `@everyone` role.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(ctx: EventCtx, guild: GuildId, user: UserId, role: RoleId) -> Result {
+    /// let resolver = ctx.resolve();
+    /// let member = resolver.member(guild, user).await?;
+    /// if let Some(block) = resolver.role_block_for(guild, &member, role).await? {
+    ///     println!("{} cannot give the role: {block}", user.mention());
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn role_block_for(
+        &self,
+        guild: GuildId,
+        member: &(impl MemberData + ?Sized),
+        role: RoleId,
+    ) -> Result<Option<RoleBlock>> {
+        let view = MemberView::new(member.id(), member.roles())
+            .timed_out_until(member.communication_disabled_until());
+        let now = self.http.clock().wall();
+        if let Some(cache) = &self.cache
+            && let Ok(found) = cache.role_block_for(guild, &view, role, now)
+        {
+            return Ok(found);
+        }
+        self.role_block_of(guild, |guild| {
+            RoleBlock::in_guild_for(guild, &view, role, now)
+        })
+        .await
+    }
+
+    /// Whether the bot can give `role` of `guild` to members: `None` if
+    /// nothing stands in the way, otherwise the first [`RoleBlock`].
+    ///
+    /// The cache answers when it has the guild and the bot's membership
+    /// ([`Cache::role_block_for_bot`]), else the external store or Discord.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`guild`](Self::guild) and [`member`](Self::member), and an
+    /// internal error when Discord's data lacks the `@everyone` role.
+    pub async fn role_block_for_bot(
+        &self,
+        guild: GuildId,
+        role: RoleId,
+    ) -> Result<Option<RoleBlock>> {
+        let now = self.http.clock().wall();
+        if let Some(cache) = &self.cache
+            && let Ok(found) = cache.role_block_for_bot(guild, role, now)
+        {
+            return Ok(found);
+        }
+        let bot = self.member(guild, self.bot_id().await?).await?;
+        let view = MemberView::new(bot.id(), bot.roles())
+            .timed_out_until(MemberData::communication_disabled_until(&bot));
+        self.role_block_of(guild, |guild| {
+            RoleBlock::in_guild_for_bot(guild, &view, role, now)
+        })
+        .await
+    }
+
+    /// Asks `judge` about `guild` from the store, the memo or Discord. A role
+    /// one of them does not know may be a new one, so Discord has the last
+    /// word on it.
+    async fn role_block_of(
+        &self,
+        guild: GuildId,
+        judge: impl Fn(&Guild) -> std::result::Result<Option<RoleBlock>, UnknownReason>,
+    ) -> Result<Option<RoleBlock>> {
+        let judge = |guild: &Guild| {
+            judge(guild)
+                .map_err(|reason| Error::internal(format!("cannot check the role: {reason:?}")))
+        };
+        let known = self.guild(guild).await?;
+        match judge(&known)? {
+            Some(RoleBlock::Unknown) => {
+                let fetched = self.fetch_guild(guild).await?;
+                judge(&fetched)
+            }
+            block => Ok(block),
+        }
+    }
+
+    /// The bot's own user ID: from the cache, else asked of Discord once.
+    async fn bot_id(&self) -> Result<UserId> {
+        let cached = self
+            .cache
+            .as_ref()
+            .and_then(|cache| cache.current_user_id());
+        if let Some(bot) = cached.or_else(|| self.memo.bot()) {
+            return Ok(bot);
+        }
+        let bot = self.http.api().get_my_user().await?.id;
+        self.memo.remember_bot(bot);
+        Ok(bot)
     }
 
     /// [`permissions_in`](Self::permissions_in) from the local cache alone,

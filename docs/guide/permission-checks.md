@@ -45,21 +45,19 @@ themselves any role below the bot's:
 
 ```rust
 use rda::helpers::roles::check_role_choice;
-# use std::sync::Arc;
-# use rda::cache::Cache;
 
 /// Chooses the role new members get
 #[command(guild_only, default_permissions = MANAGE_GUILD)]
-async fn welcome_role(ctx: Ctx, cache: Arc<Cache>, role: RoleId) -> Result {
-    check_role_choice(&ctx, &cache, role)?; // tells the member what is wrong
+async fn welcome_role(ctx: Ctx, role: RoleId) -> Result {
+    check_role_choice(&ctx, role).await?; // tells the member what is wrong
     // ... save it ...
     ctx.reply(format!("New members get {}.", role.mention())).await?;
     Ok(())
 }
 ```
 
-`cache.role_block_for_bot(..)` and `cache.role_block_for(..)` give the reason
-as a value instead.
+`ctx.resolve().role_block_for_bot(..)` and `role_block_for(..)` give the reason
+as a value instead; `cache` has both without `.await`.
 
 **Copying a message to another channel.** A starboard, a log or a quote must
 not show what its readers could not see where it was written:
@@ -67,7 +65,7 @@ not show what its readers could not see where it was written:
 ```rust
 # let (cache, guild): (std::sync::Arc<rda::cache::Cache>, GuildId) = any();
 # let (from, to): (ChannelId, ChannelId) = any();
-let may_show = cache.may_show_in(guild, from, to).unwrap_or(false);
+let may_show = cache.said_in(guild, from).may_show_in(to).unwrap_or(false);
 ```
 
 It is `true` when everyone who sees `to` sees `from` too, and an error when the

@@ -51,7 +51,7 @@ fn server(everyone: u64, from: &[String], to: &[String]) -> Cache {
 }
 
 fn shown(cache: &Cache) -> Result<bool, UnknownReason> {
-    cache.may_show_in(guild_id(), id(FROM), id(TO))
+    cache.said_in(guild_id(), id(FROM)).may_show_in(id(TO))
 }
 
 fn id(id: u64) -> ChannelId {
@@ -161,6 +161,6 @@ fn age_restricted_and_unknown_channels_are_not_shown() {
     assert_eq!(shown(&cache), Ok(false));
     restrict(TO);
     assert_eq!(shown(&cache), Ok(true));
-    let missing = cache.may_show_in(guild_id(), id(999), id(TO));
+    let missing = cache.said_in(guild_id(), id(999)).may_show_in(id(TO));
     assert_eq!(missing, Err(UnknownReason::ChannelMissing));
 }

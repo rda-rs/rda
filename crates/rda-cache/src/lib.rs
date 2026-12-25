@@ -89,6 +89,7 @@ use rda_model::guild::GuildRole;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
 
+pub use self::audience::SaidIn;
 pub use self::command::{
     COMMANDS_PER_RUN, CacheCommand, CacheEntity, CommandOutcome, GuildRefresh, MAILBOX_CAPACITY,
     SubmitError,

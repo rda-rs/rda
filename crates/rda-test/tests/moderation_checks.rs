@@ -246,13 +246,13 @@ async fn a_guild_not_in_the_cache_asks_the_user_to_try_again() {
 
 /// Chooses a role
 #[rda::command(guild_only, name = "choose")]
-async fn choose_role(ctx: Ctx, cache: Arc<Cache>, role: RoleId) -> rda::Result {
-    choose_for(&ctx, &cache, role).await
+async fn choose_role(ctx: Ctx, role: RoleId) -> rda::Result {
+    choose_for(&ctx, role).await
 }
 
 /// Works for commands, buttons and forms.
-async fn choose_for(ctx: &impl InteractionContext, cache: &Cache, role: RoleId) -> rda::Result {
-    rda::helpers::roles::check_role_choice(ctx, cache, role)?;
+async fn choose_for(ctx: &impl InteractionContext, role: RoleId) -> rda::Result {
+    rda::helpers::roles::check_role_choice(ctx, role).await?;
     // The context itself goes to the helpers.
     ctx.channel_id()
         .send(ctx, format!("Chosen at {}.", ctx.now().as_unix_millis()))
@@ -282,4 +282,79 @@ async fn a_chosen_role_is_checked_for_the_bot_and_the_member() {
     );
     let everyone = choose(GUILD).await;
     assert!(everyone.contains("Choose another role."), "{everyone}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chosen_role_is_checked_without_a_cache() {
+    const SERVER: &str = "/guilds/{guild_id}";
+    let bot = TestBot::new(|router| router.register(choose_role));
+    let server = |more: &str| {
+        let manage = Permissions::MANAGE_ROLES;
+        let roles = [
+            role(GUILD, 0, "@everyone", Permissions::VIEW_CHANNEL),
+            role(TARGET, 1, "Member", Permissions::empty()),
+            role(BOT_ROLE, 3, "Bot", manage),
+            role(MOD, 2, "Mod", manage),
+            role(SENIOR, 4, "Senior", Permissions::empty()),
+        ];
+        let roles = format!("\n  \"roles\": [{}{more}],", roles.join(","));
+        FIXTURE
+            .replace(
+                r#""owner_id": "80351110224678912""#,
+                &format!(r#""owner_id": "{OWNER}""#),
+            )
+            .replacen("\n  \"roles\": [],", &roles, 1)
+    };
+    let discord = bot.discord();
+    discord.respond(Method::Get, SERVER, MockResponse::json(200, server("")));
+    discord.respond_always(
+        Method::Get,
+        "/users/@me",
+        MockResponse::json(
+            200,
+            format!(
+                r#"{{"id":"{BOT}","username":"bot","discriminator":"0","global_name":null,"avatar":null,"public_flags":0,"flags":0,"mfa_enabled":true,"locale":"en-US"}}"#
+            ),
+        ),
+    );
+    discord.respond_always(
+        Method::Get,
+        "/guilds/{guild_id}/members/{user_id}",
+        MockResponse::json(
+            200,
+            format!(
+                r#"{{"user":{{"id":"{BOT}","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"nick":null,"roles":["{BOT_ROLE}"],"joined_at":"2026-01-02T03:04:05.678+00:00","deaf":false,"mute":false,"flags":0,"pending":false}}"#
+            ),
+        ),
+    );
+    let choose = async |role: u64| {
+        let outcome = bot
+            .slash("choose")
+            .guild(GUILD)
+            .user(MODERATOR)
+            .member_roles(&[MOD])
+            .option("role", role.to_string())
+            .send()
+            .await;
+        content(&outcome)
+    };
+
+    let above_bot = choose(SENIOR).await;
+    assert!(
+        above_bot.contains("not below my highest role"),
+        "{above_bot}"
+    );
+    let own = choose(MOD).await;
+    assert!(own.contains("not below your highest role"), "{own}");
+    // Both came from one request each: the guild, and who the bot is.
+    assert_eq!(discord.calls_to(Method::Get, SERVER).len(), 1);
+    assert_eq!(discord.calls_to(Method::Get, "/users/@me").len(), 1);
+
+    // A role made since then is not taken for a missing one.
+    let new = format!(",{}", role(50, 5, "New", Permissions::empty()));
+    discord.respond_always(Method::Get, SERVER, MockResponse::json(200, server(&new)));
+    let new = choose(50).await;
+    assert!(new.contains("not below my highest role"), "{new}");
+    let gone = choose(51).await;
+    assert!(gone.contains("no longer exists"), "{gone}");
 }

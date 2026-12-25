@@ -3,9 +3,10 @@
 use std::fmt;
 
 use rda_base::time::Wall;
-use rda_model::id::{GuildId, RoleId};
+use rda_model::guild::{Guild, GuildRole};
+use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 use rda_model::permissions::{
-    GuildView, MemberView, Permissions, UnknownReason, guild_permissions,
+    ChannelView, GuildView, MemberView, Permissions, UnknownReason, guild_permissions,
 };
 
 use crate::Cache;
@@ -13,7 +14,9 @@ use crate::guild::GuildStructure;
 
 /// Why the bot or a member may not give a role to someone, from
 /// [`Cache::role_block_for_bot`] and [`Cache::role_block_for`]: the first
-/// rule that stands in the way.
+/// rule that stands in the way. For a guild that is not in the cache, such
+/// as one fetched from Discord, use [`in_guild_for_bot`](Self::in_guild_for_bot)
+/// and [`in_guild_for`](Self::in_guild_for).
 ///
 /// Its `Display` output is a short English sentence that does not say who
 /// would give the role; match on the variants to word a message of your
@@ -36,6 +39,54 @@ pub enum RoleBlock {
     /// give themselves more than they were given. Discord does not hold
     /// bots to this rule.
     GrantsMore(Permissions),
+}
+
+impl RoleBlock {
+    /// Whether the bot, as the member `bot` of `guild`, can give `role` to
+    /// members: as [`Cache::role_block_for_bot`], from a guild you have.
+    ///
+    /// # Errors
+    ///
+    /// The [`UnknownReason`] when `guild` lacks its `@everyone` role.
+    pub fn in_guild_for_bot(
+        guild: &Guild,
+        bot: &MemberView<'_>,
+        role: RoleId,
+        now: Wall,
+    ) -> Result<Option<Self>, UnknownReason> {
+        role_block(&Whole(guild), bot, role, now, false)
+    }
+
+    /// Whether `member` of `guild` could give `role` to others themselves:
+    /// as [`Cache::role_block_for`], from a guild you have.
+    ///
+    /// # Errors
+    ///
+    /// The [`UnknownReason`] when `guild` lacks its `@everyone` role.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::time::Wall;
+    /// use rda_cache::RoleBlock;
+    /// use rda_model::guild::Guild;
+    /// use rda_model::id::RoleId;
+    /// use rda_model::permissions::MemberView;
+    ///
+    /// /// Whether `member` could give `role`; no while that is not known.
+    /// fn may_give(guild: &Guild, member: &MemberView<'_>, role: RoleId, now: Wall) -> bool {
+    ///     RoleBlock::in_guild_for(guild, member, role, now) == Ok(None)
+    /// }
+    /// # let _ = may_give;
+    /// ```
+    pub fn in_guild_for(
+        guild: &Guild,
+        member: &MemberView<'_>,
+        role: RoleId,
+        now: Wall,
+    ) -> Result<Option<Self>, UnknownReason> {
+        role_block(&Whole(guild), member, role, now, true)
+    }
 }
 
 impl fmt::Display for RoleBlock {
@@ -122,7 +173,7 @@ impl Cache {
         let cache = self.structured(guild)?;
         let bot = self.current_user_id().and_then(|user| cache.member(user));
         let bot = bot.ok_or(UnknownReason::MemberMissing)?;
-        role_block(&cache.structure(), &bot.view(), role, now, false)
+        role_block(&*cache.structure(), &bot.view(), role, now, false)
     }
 
     /// Whether `member` could give `role` of `guild` to others themselves:
@@ -146,7 +197,7 @@ impl Cache {
         now: Wall,
     ) -> Result<Option<RoleBlock>, UnknownReason> {
         role_block(
-            &self.structured(guild)?.structure(),
+            &*self.structured(guild)?.structure(),
             member,
             role,
             now,
@@ -155,20 +206,64 @@ impl Cache {
     }
 }
 
+/// A guild whose roles can be looked up as Discord sent them.
+trait Roles: GuildView {
+    fn find(&self, role: RoleId) -> Option<&GuildRole>;
+}
+
+impl Roles for GuildStructure {
+    fn find(&self, role: RoleId) -> Option<&GuildRole> {
+        self.role(role).map(|role| &**role)
+    }
+}
+
+/// A guild that did not come from the cache.
+struct Whole<'a>(&'a Guild);
+
+impl GuildView for Whole<'_> {
+    fn id(&self) -> GuildId {
+        self.0.id
+    }
+
+    fn owner_id(&self) -> Option<UserId> {
+        Some(self.0.owner_id)
+    }
+
+    fn role_permissions(&self, role: RoleId) -> Option<Permissions> {
+        Some(self.find(role)?.permissions)
+    }
+
+    fn channel(&self, _: ChannelId) -> Option<ChannelView<'_>> {
+        None
+    }
+}
+
+impl Roles for Whole<'_> {
+    fn find(&self, role: RoleId) -> Option<&GuildRole> {
+        self.0.roles.iter().find(|known| known.id == role)
+    }
+}
+
 // discord: developers/topics/permissions.mdx, "Permission Hierarchy" (a
 // member manages only roles below their highest one, and a person grants
 // only permissions they have); developers/topics/permissions.mdx, "Role
 // Object" (`managed`: by an integration).
 fn role_block(
-    guild: &GuildStructure,
+    guild: &impl Roles,
     member: &MemberView<'_>,
     role: RoleId,
     now: Wall,
     person: bool,
 ) -> Result<Option<RoleBlock>, UnknownReason> {
     let has = guild_permissions(guild, member, now)?;
-    let Some(found) = guild.role(role) else {
+    let Some(found) = guild.find(role) else {
         return Ok(Some(RoleBlock::Unknown));
+    };
+    // Of two roles at one position the one with the lower ID is higher.
+    let rank = |role: &GuildRole| (role.position, std::cmp::Reverse(role.id));
+    let highest = || {
+        let theirs = member.roles.iter().filter_map(|role| guild.find(*role));
+        theirs.map(rank).max()
     };
     let block = if found.managed || role == guild.id().everyone_role() {
         RoleBlock::Managed
@@ -176,7 +271,7 @@ fn role_block(
         RoleBlock::MissingPermission
     } else if guild.owner_id() == Some(member.user_id) {
         return Ok(None);
-    } else if !guild.outranks(member.roles, &[role]) {
+    } else if highest() <= Some(rank(found)) {
         RoleBlock::RoleHierarchy
     } else if person && !has.contains(found.permissions) {
         RoleBlock::GrantsMore(found.permissions - has)

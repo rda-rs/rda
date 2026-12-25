@@ -345,6 +345,23 @@ fn a_role_is_given_only_by_those_above_it() {
     assert_eq!(by(7, &[MOD], BOT_ROLE), Some(RoleBlock::MissingPermission));
     assert_eq!(by(7, &[MOD, BOT_ROLE], BOT_ROLE), None);
     assert_eq!(by(1, &[], MOD), None, "the owner gives every role");
+
+    // The same from a guild that is not in the cache.
+    let whole = cache.guild(guild()).unwrap().structure();
+    let whole = whole.to_guild().unwrap();
+    let bot = [id(BOT_ROLE)];
+    let bot = MemberView::new(UserId::new(BOT).unwrap(), &bot);
+    let nobody = MemberView::new(UserId::new(7).unwrap(), &[]);
+    for role in [GUILD, 99, BOT_ROLE, MOD].map(id) {
+        assert_eq!(
+            RoleBlock::in_guild_for_bot(&whole, &bot, role, now()).unwrap(),
+            by_bot(role.get())
+        );
+        assert_eq!(
+            RoleBlock::in_guild_for(&whole, &nobody, role, now()).unwrap(),
+            by(7, &[], role.get())
+        );
+    }
 }
 
 #[test]
