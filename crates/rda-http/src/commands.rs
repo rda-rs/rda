@@ -546,8 +546,9 @@ pub struct GuildCommands<'a> {
 }
 
 impl GuildCommands<'_> {
-    /// The commands registered in the server now, whoever made them; the
-    /// global ones are not among them.
+    /// The commands this application has registered in the server now, no
+    /// matter which process or tool registered them. Its global commands and
+    /// the commands of other bots are not among them.
     ///
     /// # Errors
     ///

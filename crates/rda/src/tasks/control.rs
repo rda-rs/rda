@@ -347,12 +347,16 @@ impl TaskControl {
 
     /// How many runs of the task started in this process so far,
     /// including [`run_now`](Self::run_now) runs and, for a cluster task,
-    /// the occurrences this process ran.
+    /// the occurrences this process ran. A run counts from the moment it is
+    /// due, also while it still waits for its
+    /// [`jitter`](super::TaskOptions::jitter).
     pub fn runs(&self) -> u64 {
         self.control().runs.load(Ordering::Acquire)
     }
 
-    /// Whether a run of the task is under way in this process now.
+    /// Whether a run of the task is under way in this process now. One that
+    /// still waits for its [`jitter`](super::TaskOptions::jitter) counts as
+    /// under way: pausing the task does not stop it.
     ///
     /// After [`run_now`](Self::run_now) it takes a moment until the run
     /// starts; [`runs`](Self::runs) tells when it has.

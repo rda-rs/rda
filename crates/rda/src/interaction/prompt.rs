@@ -62,9 +62,9 @@
 //!   handler's own time limit (14 minutes), whatever timeout is set. For a
 //!   prefix command the time they wait does not count, and later messages
 //!   in its channel do not wait for it.
-//! - A click that arrives in the moment between sending the message and
-//!   starting the wait goes to the handlers; in practice the wait starts
-//!   before anyone can click.
+//! - Each one open counts against the user's limit of open waits (16 by
+//!   default). The wait is registered before the message is sent, so no
+//!   click is too early.
 
 use std::fmt;
 use std::future::{Future, IntoFuture};
@@ -585,7 +585,7 @@ impl Paginator {
 
     /// How long to wait for the next click before ending; default five
     /// minutes ([`DEFAULT_PAGINATE_TIMEOUT`]). The time starts again with
-    /// every page change. Whatever the timeout, the pagination ends after
+    /// every click on its buttons. Whatever the timeout, the pagination ends after
     /// 15 minutes, and shortly before the handler's own time limit.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;

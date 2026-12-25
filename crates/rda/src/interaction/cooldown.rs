@@ -1,13 +1,19 @@
 //! Cooldowns: how often a command may be used.
 //!
-//! A [`Cooldown`] allows `uses` uses per `period` for each key: per user,
-//! per member (user in one server), per channel, per server or once for
-//! everyone. On a command it is set with the `cooldown` key:
+//! A [`Cooldown`] allows `uses` uses at once for each key and gives one use
+//! back every `period / uses`: per user, per member (user in one server),
+//! per channel, per server or once for everyone. On a command it is set with
+//! the `cooldown` key:
 //!
 //! ```ignore
 //! #[rda::command(cooldown = per_user(secs(10)))]          // once per 10 s
-//! #[rda::command(cooldown = per_guild(mins(1)).uses(3))]  // 3 per minute
+//! #[rda::command(cooldown = per_guild(mins(1)).uses(3))]  // 3, then one per 20 s
 //! ```
+//!
+//! So over a long time a key gets `uses` uses per `period`, but the first
+//! period can hold almost twice as many: with 3 uses per 24 hours, three at
+//! once, one more after 8 hours and another after 16. It is not a count that
+//! starts again at a fixed time, such as at midnight.
 //!
 //! The limit can depend on who uses the command
 //! ([`limit_by`](Cooldown::limit_by)), and the bot's owners can be left out
@@ -120,7 +126,8 @@ pub enum CooldownLimit {
     Exempt,
     /// Another limit than the cooldown's own.
     Rate {
-        /// The uses allowed per period; zero counts as one.
+        /// The uses allowed at once, given back one by one over the period;
+        /// zero counts as one.
         uses: u32,
         /// The period.
         period: Duration,
@@ -159,8 +166,8 @@ pub(crate) struct Held(Rate);
 
 type Choose = dyn Fn(Ctx) -> BoxFuture<'static, crate::Result<CooldownLimit>> + Send + Sync;
 
-/// A limit of `uses` uses per `period` for each key. See the
-/// [module documentation](self).
+/// A limit of `uses` uses at once for each key, of which one comes back
+/// every `period / uses`. See the [module documentation](self).
 ///
 /// # Examples
 ///
@@ -393,7 +400,8 @@ impl Cooldown {
         self.period
     }
 
-    /// The uses allowed per period.
+    /// The uses allowed at once, given back one by one over the
+    /// [`period`](Self::period).
     pub fn max_uses(&self) -> u32 {
         self.uses.get()
     }

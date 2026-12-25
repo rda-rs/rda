@@ -204,8 +204,10 @@ pub async fn wait_for_component(
 /// Waits for `user` to submit the modal with `custom_id`. `None` when
 /// `timeout` passes first (the user closed the modal, or never sent it).
 ///
-/// Register the wait before opening the modal, or open it and call this
-/// right away: the registration happens when this function is called.
+/// The wait is registered when the returned future is first polled (at the
+/// `.await`), not when this function is called. Open the modal, then
+/// `.await` this right away: a person needs longer to fill in the form. A
+/// future that is kept and awaited later misses what was submitted before.
 ///
 /// # Errors
 ///

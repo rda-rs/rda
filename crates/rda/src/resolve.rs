@@ -418,9 +418,10 @@ impl Resolver {
     /// each once; the others are left out.
     ///
     /// The members nobody has are asked for over the gateway, a hundred in
-    /// one request, so this is the way to look up a long list. Without a
-    /// gateway (in HTTP mode or a worker), or when it does not answer, they
-    /// are fetched over REST one after the other. No intent is needed.
+    /// one request, so this is the way to look up a long list. One
+    /// missing member is fetched over REST. Without a gateway (in HTTP mode
+    /// or a worker), or when it does not answer, all of them are, one after
+    /// the other. No intent is needed.
     ///
     /// # Errors
     ///

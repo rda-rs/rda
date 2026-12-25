@@ -112,9 +112,10 @@ const PAGE_CHARS: usize = 4000;
 /// descriptions, in the user's language where the commands have
 /// translations.
 ///
-/// The list is sorted by name and split into pages of at most 20 lines, with
-/// buttons to turn them and, when the commands have at least two categories, a
-/// menu to choose one; the `page` option starts at another page. Subcommands
+/// The list is sorted by name and split into pages of at most 20 lines. When
+/// it does not fit on one page it gets buttons to turn them and, if the
+/// commands have at least two categories, a menu to choose one; the `page`
+/// option starts at another page. Subcommands
 /// are listed one per line (`/tag add`). The `command` option shows one
 /// command (or a group's subcommands) with its options instead. Commands appear as clickable
 /// mentions once the client has synced them, and as `/name` before that

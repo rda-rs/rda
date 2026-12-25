@@ -141,9 +141,11 @@ macro_rules! readers {
             }
 
             /// The channel it happened in or, for a moved member, where they
-            /// were moved to: for messages that were deleted, pinned and
-            /// unpinned, voice moves, stages, voice channel statuses and
-            /// what Discord's AutoMod did. `None` for other entries.
+            /// were moved to: for messages that were deleted one by one,
+            /// pinned and unpinned, voice moves, stages, voice channel
+            /// statuses and what Discord's AutoMod did. `None` for other
+            /// entries. A bulk delete names its channel as the entry's
+            /// target instead.
             // discord: developers/resources/audit-log.mdx, "Optional Audit
             // Entry Info" (this and the options below).
             pub fn channel_id(&self) -> Option<ChannelId> {
@@ -156,11 +158,12 @@ macro_rules! readers {
                 option(self.options.as_ref(), "message_id")
             }
 
-            /// How many messages were deleted, or members moved or
-            /// disconnected. Discord counts up the last entry instead of
-            /// writing a new one when a moderator does the same again soon,
-            /// so compare it with the count seen before. `None` for other
-            /// entries.
+            /// How many messages were deleted, members moved or
+            /// disconnected, or, when channels or roles were sorted,
+            /// positions changed. Discord counts up the last entry instead
+            /// of writing a new one when a moderator does the same again
+            /// soon, so compare it with the count seen before. `None` for
+            /// other entries.
             pub fn count(&self) -> Option<u64> {
                 option(self.options.as_ref(), "count")
             }

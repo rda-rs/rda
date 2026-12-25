@@ -2,8 +2,8 @@
 //! so registering it with the [`Router`](super::router::Router) also makes
 //! it part of command sync, and [`Options`] reads its typed options.
 //!
-//! The `#[command]` macro will generate these implementations; until then
-//! (and whenever full control is wanted) they are written by hand:
+//! The [`#[command]`](macro@crate::command) macro generates these
+//! implementations. Write one by hand where you want full control:
 //!
 //! ```
 //! use rda::interaction::IncomingInteraction;
@@ -375,7 +375,10 @@ impl RequiredPermissions {
     /// A [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
     /// user error naming what is missing:
     /// [`Error::missing_user_permissions`] when the user lacks something,
-    /// otherwise [`Error::missing_bot_permissions`] when the bot does.
+    /// otherwise [`Error::missing_bot_permissions`] when the bot does. After
+    /// those, [`Error::owners_only`] for someone who is not an owner of an
+    /// owners-only command, and [`Error::missing_sku`] for the first SKU
+    /// without an active entitlement.
     pub fn check(&self, interaction: &IncomingInteraction) -> Result<()> {
         self.check_payload(&interaction.payload)?;
         if self.owners_only {
@@ -734,8 +737,9 @@ pub struct Focused {
 /// Implemented for `String`, the integer types, `f64`, `bool`, user,
 /// channel, role, mentionable and attachment IDs, the objects those IDs
 /// name (see [`resolved`](super::resolved): users, members, roles,
-/// channels and attachments), and `Option<T>` of these (an optional
-/// option).
+/// channels and attachments), types read from the text of a STRING option
+/// (`Duration`, `MessageLink`, `AnyEmoji` and others), and `Option<T>` of
+/// these (an optional option).
 ///
 /// A type made from the option's value alone implements
 /// [`from_value`](Self::from_value). A type that needs the objects
@@ -795,7 +799,8 @@ pub trait Args: Sized {
     ///
     /// # Errors
     ///
-    /// An internal [`Error`] when an option is missing or mistyped.
+    /// Those of [`Options::get`]: an internal [`Error`] when an option is
+    /// missing or mistyped, a user error when its value cannot be used.
     fn read(options: &Options<'_>) -> Result<Self>;
 
     /// Suggestions for `focused` if one of the fields completes it.

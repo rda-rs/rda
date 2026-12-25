@@ -134,6 +134,9 @@ All crates in the workspace share one version and one changelog.
 - `RecordError::CallEnded`.
 - `PlaybackState::new`, for a `PlaybackControl` of your own, such as a fake
   player in tests.
+- `WebRequest::is_for(link)` tells whether a request is for a link, however
+  the link is written: `https://example.com` and `https://EXAMPLE.com:443/`
+  are the same.
 
 ### Changed
 
@@ -197,6 +200,12 @@ All crates in the workspace share one version and one changelog.
   that the end of the call stopped.
 - `OggOpus` used as an `OpusSource` of its own ends with an error when the
   file's packets are not 20 ms long; as an `Input` it is decoded.
+- `CachePolicy::members` always keeps the bot's own member too, except with
+  `MemberPolicy::none()`. With a policy such as `MemberPolicy::voice()` the
+  cache could not tell what the bot may do.
+- `Client::set_presence` no longer fails because one of several shards does
+  not run at the moment; that shard identifies with the new presence when it
+  starts again. It still fails when none runs.
 
 ### Fixed
 
@@ -309,6 +318,23 @@ All crates in the workspace share one version and one changelog.
 - 8 (4006/4009 with Lavalink): whether the Lavalink server recovers by itself.
 - 9 (event before the answer): seen with a fake node only.
 - 13 (TrackEnd before Disconnected): a race; the order is now fixed. -->
+- A presence set while the bot runs stays when the bot reshards, and when a
+  shard starts again after its session lease was lost. Before, the new shards
+  showed the presence the client was built with. A presence of one shard
+  (`Client::set_shard_presence`) lasts until the shard count changes.
+- `set_presence` reaches the shards of a bot that runs in several processes
+  after a coordinated reshard. Before, it went to the shard numbers the
+  process had at the start, and failed or missed some of the new ones.
+- `Cache::role_block_for` no longer says that an administrator would give more
+  than they have, for a role with a permission this version does not know.
+- `MockWeb` finds the answer for a link however it is written. Before, an
+  answer for `https://example.com` was never used, as the request asks for
+  `https://example.com/`.
+- The documentation says what the code does for cooldowns with several uses
+  (all at once, then one back every `period / uses`), `wait_for_modal`,
+  `Paginator::timeout`, the menu of `/help`, `GuildCommands::list`,
+  `Cache::message`, `TaskControl::runs` and `is_running`, `count` and
+  `channel_id` of audit log entries, and `RequiredPermissions::check`.
 
 ## [0.1.1] - 2026-12-23
 
