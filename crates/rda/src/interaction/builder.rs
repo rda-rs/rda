@@ -1071,6 +1071,7 @@ impl BuiltGroup {
             .iter()
             .find(|(child, _)| *child == name)
             .map(|(_, command)| Arc::clone(command))
+            .or_else(|| super::extend::of_interaction(interaction, depth, &name))
             .ok_or_else(|| unknown_subcommand(&name))
     }
 }
@@ -1222,6 +1223,10 @@ impl Command for BuiltGroup {
         });
         self.permissions.user | below.unwrap_or_default()
     }
+
+    fn takes_extensions(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]
@@ -1304,7 +1309,11 @@ mod tests {
         let error = moderation.spec().validate().unwrap_err();
         assert_eq!(error.path, "mod ban");
         let mut problems = Vec::new();
-        crate::setup::check_commands(&[moderation.spec()], &mut problems);
+        let clock = Arc::new(rda_rt::test::TestClock::new(
+            rda_base::time::Wall::from_unix_millis(0),
+        ));
+        let router = crate::interaction::router::Router::new(clock).register(moderation);
+        crate::setup::check_commands(&router, &mut problems);
         assert_eq!(problems.len(), 1, "{problems:?}");
 
         let allowed = GroupBuilder::from_spec(

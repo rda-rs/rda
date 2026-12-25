@@ -69,11 +69,36 @@ impl States {
         Arc::make_mut(&mut self.0).insert(TypeId::of::<T>(), Arc::new(Arc::new(value)));
     }
 
+    /// Changes the value of type `T`, made with `T::default()` when there is
+    /// none; `false` when it is in use already.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn update<T: Default + Send + Sync + 'static>(
+        &mut self,
+        change: impl FnOnce(&mut T),
+    ) -> bool {
+        let value = Arc::make_mut(&mut self.0)
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Arc::new(Arc::new(T::default())));
+        let value = Arc::get_mut(value)
+            .and_then(|value| value.downcast_mut::<Arc<T>>())
+            .and_then(Arc::get_mut);
+        let Some(value) = value else { return false };
+        change(value);
+        true
+    }
+
+    /// Whether there is a value of the type `id`.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn contains(&self, id: TypeId) -> bool {
+        self.0.contains_key(&id)
+    }
+
     /// The value of type `T`.
     pub(crate) fn get<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
         let value = self.0.get(&TypeId::of::<T>()).ok_or_else(|| {
             Error::internal(format!(
-                "no state of type `{}` was provided; add it with `Router::state`",
+                "no state of type `{}` was provided; add it with `ClientBuilder::state` \
+                 (`App::state` in a plugin, `Router::state` on a router)",
                 type_name::<T>()
             ))
         })?;
@@ -352,6 +377,14 @@ impl Ctx {
         }
     }
 
+    /// The route this use went to.
+    fn route_origin(&self) -> Option<&Arc<super::router::RouteOrigin>> {
+        match &self.source {
+            Source::Interaction(interaction) => interaction.origin.as_ref(),
+            Source::Message(source) => Some(&source.origin),
+        }
+    }
+
     /// The shared values.
     pub(crate) fn states(&self) -> &States {
         match &self.source {
@@ -385,7 +418,11 @@ impl Ctx {
     fn cooldown_name(&self) -> String {
         use rda_model::interaction::ApplicationCommandType;
 
-        let name = self.command_name().unwrap_or("unnamed");
+        let name = match (self.command_name(), self.route_origin()) {
+            (Some(command), _) => command,
+            (None, Some(origin)) => &origin.label,
+            (None, None) => "unnamed",
+        };
         let kind = match &self.source {
             Source::Interaction(interaction) => interaction.core.command_type,
             Source::Message(_) => None,
@@ -1296,6 +1333,7 @@ impl Ctx {
                 super::background::components_of(&source.states).map(|found| found.views)
             }
         };
+        let views = views.map(|views| views.opened_by(self.route_origin().cloned()));
         views.ok_or_else(|| {
             Error::internal(
                 "Views need the interaction worker's View store; run the bot with `Client`",
@@ -1359,7 +1397,12 @@ impl Ctx {
     /// [name](super::cooldown::Cooldown::named), or the command's name
     /// when it has none (`user/` or `message/` before the name of a
     /// context menu command, so it does not share the count of a slash
-    /// command with the same name). A cooldown declared on a command
+    /// command with the same name). In a click or a submitted form it is
+    /// named after what was used instead: `component/` or `modal/` and the
+    /// handler's custom ID prefix, `flow/` and the flow's name, or `view/`
+    /// and the View's type. In a click a handler waited for there is
+    /// nothing to name it after (`unnamed`), so give such a cooldown a
+    /// name. A cooldown declared on a command
     /// (`#[command(cooldown = ..)]`) is also named after the command's
     /// Rust type, so a group and its subcommands are counted apart; that
     /// name changes when the command's function is renamed or moved to

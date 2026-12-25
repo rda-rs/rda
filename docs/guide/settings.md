@@ -186,17 +186,31 @@ impl Plugin for Music {
 
 /// Turns the music features on or off in this server
 #[command(guild_only, default_permissions = MANAGE_GUILD)]
-async fn music(ctx: Ctx, State(store): State<Store>, on: bool) -> Result {
-    PluginToggles::new(&store).set("music", ctx.guild_id()?, on).await?;
+async fn music(ctx: Ctx, State(toggles): State<PluginToggles>, on: bool) -> Result {
+    toggles.switch("music", ctx.guild_id()?, on).await?;
     ctx.reply(if on { "Music is on." } else { "Music is off." }).await?;
     Ok(())
 }
 ```
 
 While the plugin is off in a server, its commands and component clicks
-there answer "This feature is turned off in this server." Its event
-handlers still run (check `PluginToggles::is_enabled` in them if they
-should stop too), and its commands stay registered with Discord.
-`Toggle::Off` makes a plugin opt-in: off until a server turns it on.
-Give the plugin a fixed `name`, since the switch is stored under it.
-`set` logs a warning for a name that no toggleable plugin of the bot has.
+there answer "This feature is turned off in this server." Its commands stay
+registered with Discord. `Toggle::Off` makes a plugin opt-in: off until a
+server turns it on.
+
+- Event handlers added with `app.on_enabled(..)` skip servers where the plugin
+  is off. Those added with `app.on(..)`, tasks and jobs run everywhere; ask
+  `toggles.is_on("music", guild_id)` in them where it matters.
+- Give the plugin a fixed `name`, since the switch is stored under it. The
+  default name changes when the type is renamed or moved, and every server's
+  choice would be lost.
+- `toggles.plugins()` lists the plugins that can be switched, for a command
+  that shows them or offers them as choices. `switch` refuses a name that is
+  not among them; `set` stores it with a warning in the log.
+- `toggles.set_everywhere("music", false)` turns the plugin off for the whole
+  bot, in direct messages too, until you call it with `true`: for the day a
+  service it needs is down. The servers' own choices stay stored.
+
+Outside the bot, such as in a web dashboard on the same store, use
+`PluginToggles::new(&store)` with `set` and `is_enabled`. It does not know the
+bot's plugins.

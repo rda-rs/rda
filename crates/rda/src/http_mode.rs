@@ -171,7 +171,7 @@ pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
 
 mod replay;
 mod scheduled;
-use crate::setup::{check_commands, check_prefixes, check_view_prefixes};
+use crate::setup::{Prefix, check_commands, check_prefixes, check_view_prefixes};
 use crate::sync::{Either, SystemClock, TaskTracker, first, oneshot};
 use rda_model::interaction::InteractionType;
 pub use replay::ReplayStore;
@@ -223,10 +223,13 @@ pub struct HttpBotBuilder {
     router: Router,
     path: String,
     window: Option<Duration>,
-    components: Vec<&'static str>,
-    modals: Vec<&'static str>,
+    components: Vec<Prefix>,
+    modals: Vec<Prefix>,
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     plugins: Vec<crate::plugin::PluginRecord>,
+    /// Who registered what, for the checks of `build`.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    registered: crate::setup::Registered,
     /// What the plugins registered that never runs without a gateway.
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     idle: Vec<&'static str>,
@@ -265,7 +268,10 @@ impl HttpBotBuilder {
     /// Registers component handlers (`#[component]`), one or a tuple.
     pub fn components(mut self, components: impl IntoComponents) -> Self {
         for component in components.into_components() {
-            self.components.push(component.prefix());
+            self.components.push(Prefix {
+                text: component.prefix(),
+                owner: self.router.owner(),
+            });
             self.router = self.router.register_component(component);
         }
         self
@@ -274,7 +280,10 @@ impl HttpBotBuilder {
     /// Registers modal handlers (`#[modal]`), one or a tuple.
     pub fn modals(mut self, modals: impl IntoComponents) -> Self {
         for modal in modals.into_components() {
-            self.modals.push(modal.prefix());
+            self.modals.push(Prefix {
+                text: modal.prefix(),
+                owner: self.router.owner(),
+            });
             self.router = self.router.register_modal(modal);
         }
         self
@@ -352,6 +361,7 @@ impl HttpBotBuilder {
         let parts = crate::client::HttpParts {
             router: std::mem::replace(&mut self.router, Router::new(Arc::clone(&self.clock))),
             plugins: self.plugins,
+            registered: self.registered,
             components: self.components,
             modals: self.modals,
             idle: self.idle,
@@ -359,6 +369,7 @@ impl HttpBotBuilder {
         let parts = crate::client::ClientBuilder::plugin_for_http(parts, &self.clock, plugin);
         self.router = parts.router;
         self.plugins = parts.plugins;
+        self.registered = parts.registered;
         self.components = parts.components;
         self.modals = parts.modals;
         self.idle = parts.idle;
@@ -515,16 +526,43 @@ impl HttpBotBuilder {
     /// the in-memory [Views](crate::interaction::view)), a path that does
     /// not start with `/`, or webhook events on
     /// the interactions path.
-    pub fn build(self) -> std::result::Result<HttpBot, BuildError> {
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(unused_mut)
+    )]
+    pub fn build(mut self) -> std::result::Result<HttpBot, BuildError> {
         let mut problems = Vec::new();
-        check_commands(self.router.specs(), &mut problems);
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        {
+            self.router.apply_extensions(&mut problems);
+            #[cfg(feature = "i18n")]
+            if !self.registered.locales.is_empty() {
+                // The bot's own texts win over those of its plugins.
+                let mut sets = std::mem::take(&mut self.registered.locales);
+                if let Ok(own) = self.router.states().get::<crate::i18n::Locales>() {
+                    sets.insert(0, own.0);
+                }
+                if let Some(locales) = crate::i18n::Locales::joined(sets) {
+                    self.router.map_specs(|spec| locales.localize(spec));
+                    self.router = self.router.state(locales);
+                }
+            }
+            problems.append(&mut self.registered.problems);
+            self.registered.log_notes();
+        }
+        check_commands(&self.router, &mut problems);
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
         check_view_prefixes(&self.router, &mut problems);
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
         {
-            let store = self.router.states().get::<crate::store::Store>();
-            crate::plugin::check(&self.plugins, store.is_ok(), &mut problems);
+            let given = crate::plugin::Given {
+                states: self.router.states(),
+                #[cfg(feature = "cache")]
+                cache: None,
+            };
+            crate::plugin::check(&self.plugins, &given, &mut problems);
+            self.router = crate::plugin::provide_toggles(self.router);
             if !self.idle.is_empty() {
                 tracing::warn!(
                     "plugins of this bot have {}, which never run without a gateway",
@@ -608,7 +646,7 @@ impl HttpBotBuilder {
 pub fn export_commands(commands: impl IntoCommands) -> Result {
     let router = commands.register_into(Router::new(Arc::new(SystemClock::new())));
     let mut problems = Vec::new();
-    check_commands(router.specs(), &mut problems);
+    check_commands(&router, &mut problems);
     if !problems.is_empty() {
         return Err(BuildError::new(problems).into());
     }
@@ -659,6 +697,8 @@ impl HttpBot {
             modals: Vec::new(),
             #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
             plugins: Vec::new(),
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            registered: crate::setup::Registered::default(),
             #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
             idle: Vec::new(),
             config: WorkerConfig::default(),

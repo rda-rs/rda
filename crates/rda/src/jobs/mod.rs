@@ -1150,6 +1150,38 @@ impl Jobs {
         }
     }
 
+    /// The names of the registered jobs, sorted.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn names(&self) -> Vec<&'static str> {
+        let mut names: Vec<_> = self.registry.keys().copied().collect();
+        names.sort_unstable();
+        names
+    }
+
+    /// These jobs without the ones named in `names`.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn without(mut self, names: &[&'static str]) -> Self {
+        if !names.is_empty() {
+            Arc::make_mut(&mut self.registry).retain(|name, _| !names.contains(name));
+        }
+        self
+    }
+
+    /// The settings of this registry that apply to every job of the bot
+    /// once it is merged, as the calls that made them.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn shared_settings(&self) -> Vec<&'static str> {
+        let settings = &self.settings;
+        [
+            (settings.shard_affine, "`shard_affine`"),
+            (settings.catch_up.is_some(), "`catch_up`"),
+            (settings.configure.is_some(), "`configure_workers`"),
+        ]
+        .into_iter()
+        .filter_map(|(set, name)| set.then_some(name))
+        .collect()
+    }
+
     /// Adds every job of `other` and its settings: the queues `other`
     /// gives a [global limit](Self::global_limit) that these jobs do not,
     /// and [shard affinity](Self::shard_affine) when `other` has it. The

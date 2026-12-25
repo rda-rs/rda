@@ -247,6 +247,8 @@ pub struct IncomingInteraction {
     pub(crate) view_click: Option<Arc<super::view_click::ViewClick>>,
     /// When the handler must be done; `None` outside a worker.
     pub(crate) deadline: Option<Arc<HandlerDeadline>>,
+    /// The route it went to, once the router chose it.
+    pub(crate) origin: Option<Arc<super::router::RouteOrigin>>,
 }
 
 impl IncomingInteraction {
@@ -257,6 +259,21 @@ impl IncomingInteraction {
     /// the raw [`payload`](Self::payload) still holds them as sent.
     pub fn data(&self) -> &InteractionData {
         &self.parts.data
+    }
+
+    /// The command it uses with its subcommands, `tag add`; `None` for
+    /// what is no command.
+    pub(crate) fn command_path(&self) -> Option<std::borrow::Cow<'_, str>> {
+        let name = self.core.name.as_deref()?;
+        let path = self
+            .data()
+            .as_command()
+            .map(|data| data.subcommand_path())
+            .unwrap_or_default();
+        if path.is_empty() {
+            return Some(name.into());
+        }
+        Some(format!("{name} {}", path.join(" ")).into())
     }
 
     /// A copy of this interaction whose data reads as `data`, for reading
@@ -1194,6 +1211,7 @@ impl InteractionWorker {
                 limit: timeout,
                 expired: AtomicBool::new(false),
             })),
+            origin: None,
         };
         let fallback = fallback_settings(&inner.config);
         let settings = inner.handler.settings(&interaction).or(fallback);
@@ -1263,6 +1281,7 @@ impl InteractionWorker {
                 "handler",
                 kind = ?interaction.core.kind,
                 name = interaction.core.name.as_deref(),
+                command = interaction.command_path().as_deref(),
                 shard = interaction.shard,
                 guild = interaction.core.guild_id.map(|id| id.get()),
                 interaction = interaction.core.id.get(),

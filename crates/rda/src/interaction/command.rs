@@ -696,6 +696,14 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
         let _ = path;
         self.permissions().user
     }
+
+    /// Whether this is a group that looks for a subcommand it does not
+    /// know among those added from elsewhere (`App::extend_group`): the
+    /// groups of `#[group]` and `GroupBuilder` do.
+    #[doc(hidden)]
+    fn takes_extensions(&self) -> bool {
+        false
+    }
 }
 
 /// The subcommand name at `depth` of `interaction`'s path, for groups.

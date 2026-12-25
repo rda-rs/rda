@@ -63,7 +63,8 @@ async fn search(ctx: Ctx, query: String) -> Result {
 - On a `#[group]`, `on_error = ..` gets the errors of every subcommand,
   after the subcommand's own handler.
 - A plugin sets one with `app.on_error(..)` in its `build`; it gets the
-  errors of the commands, components and modals the plugin registered.
+  errors of the commands, components and modals the plugin registered, and of
+  the Views and flows opened from them.
 - The builders have the same: `.on_error(..)` on `CommandBuilder` and
   `GroupBuilder`.
 - A command takes one `on_error`; giving the key twice is a compile

@@ -163,11 +163,12 @@ use rda_http::builders::component::{Button, Component, Select};
 use rda_http::builders::embed::RichEmbed;
 use rda_model::id::UserId;
 
-use super::IncomingInteraction;
 use super::component::ComponentCtx;
 use super::ctx::{Ctx, State, States};
 use super::reply::ReplyHandle;
+use super::router::RouteOrigin;
 use super::view_click::{Clicked, OpenForm, ViewClick};
+use super::{IncomingInteraction, InteractionCore};
 use crate::error::{Error, ErrorKind, Result};
 use crate::sync::SharedFn;
 
@@ -797,6 +798,9 @@ impl<V: ViewActions> Ui<V> {
 
 /// An open View.
 struct Slot {
+    /// The handler that opened the View: its error handlers, outgoing
+    /// middleware and plugin apply to the clicks.
+    origin: Option<Arc<RouteOrigin>>,
     view: crate::sync::Mutex<Box<dyn ErasedView>>,
     /// The form the running action waits for.
     form: Arc<OpenForm>,
@@ -821,6 +825,8 @@ struct Slot {
 #[derive(Clone)]
 pub struct Views {
     inner: Arc<Inner>,
+    /// The handler these were handed to, for the Views it opens.
+    opener: Option<Arc<RouteOrigin>>,
 }
 
 struct Inner {
@@ -856,7 +862,20 @@ impl Views {
                 #[cfg(not(target_arch = "wasm32"))]
                 timers: std::sync::OnceLock::new(),
             }),
+            opener: None,
         }
+    }
+
+    /// These Views, for the handler of `opener` to open one in.
+    pub(crate) fn opened_by(mut self, opener: Option<Arc<RouteOrigin>>) -> Self {
+        self.opener = opener;
+        self
+    }
+
+    /// The handler that opened the View whose component `core` clicks on.
+    pub(crate) fn origin_of(&self, core: &InteractionCore) -> Option<Arc<RouteOrigin>> {
+        let (id, _) = parse_custom_id(core.custom_id.as_deref()?)?;
+        self.slots().get(&id)?.origin.clone()
     }
 
     /// How many Views are open.
@@ -907,7 +926,14 @@ impl Views {
         let reply = render(&view, id)?;
         let timeout = View::timeout(&view).unwrap_or(self.inner.timeout);
         let deadline = self.inner.clock.mono().saturating_add(timeout);
+        let origin = self.opener.as_ref().map(|opener| {
+            Arc::new(RouteOrigin {
+                label: format!("view/{}", std::any::type_name_of_val(&view)),
+                ..RouteOrigin::clone(opener)
+            })
+        });
         let slot = Arc::new(Slot {
+            origin,
             view: crate::sync::Mutex::new(Box::new(view)),
             form: Arc::default(),
             owner,

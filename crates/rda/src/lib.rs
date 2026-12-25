@@ -1532,6 +1532,60 @@ pub mod __private {
         crate::interaction::command::unknown_subcommand(name)
     }
 
+    /// Runs the subcommand `name` that a plugin added to the group
+    /// `interaction` uses.
+    ///
+    /// # Errors
+    ///
+    /// The subcommand's error, or that of a subcommand nobody added.
+    pub async fn call_added(interaction: IncomingInteraction, depth: usize, name: &str) -> Result {
+        match crate::interaction::extend::of_interaction(&interaction, depth, name) {
+            Some(command) => command.call_at(interaction, depth + 1).await,
+            None => Err(unknown_subcommand(name)),
+        }
+    }
+
+    /// Answers an autocomplete request for the subcommand `name` that a
+    /// plugin added to the group `interaction` uses.
+    ///
+    /// # Errors
+    ///
+    /// As for [`call_added`].
+    pub async fn autocomplete_added(
+        interaction: IncomingInteraction,
+        depth: usize,
+        name: &str,
+    ) -> Result {
+        match crate::interaction::extend::of_interaction(&interaction, depth, name) {
+            Some(command) => command.autocomplete_at(interaction, depth + 1).await,
+            None => Err(unknown_subcommand(name)),
+        }
+    }
+
+    /// Runs the subcommand `name` that a plugin added to the group the
+    /// message of `ctx` uses.
+    ///
+    /// # Errors
+    ///
+    /// As for [`call_added`].
+    pub async fn call_prefix_added(ctx: Ctx, depth: usize, name: &str) -> Result {
+        match crate::interaction::extend::of_message(&ctx, depth, name) {
+            Some(command) => command.call_prefix_at(ctx, depth + 1).await,
+            None => Err(unknown_subcommand(name)),
+        }
+    }
+
+    /// Whether the checks run on an autocomplete request for the subcommand
+    /// `name` that a plugin added to the group `interaction` uses.
+    pub fn autocomplete_checks_added(
+        interaction: &IncomingInteraction,
+        depth: usize,
+        name: &str,
+    ) -> bool {
+        crate::interaction::extend::of_interaction(interaction, depth, name)
+            .is_none_or(|command| command.autocomplete_checks_at(interaction, depth + 1))
+    }
+
     /// Splits a component's custom ID into its segments around `literals`.
     ///
     /// # Errors

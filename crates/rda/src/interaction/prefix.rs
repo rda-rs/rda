@@ -860,6 +860,8 @@ pub(crate) struct MessageSource {
     pub(crate) states: States,
     /// The client's outgoing middleware; `None` when there are none.
     pub(crate) outgoing: Option<Chain<point::Outgoing>>,
+    /// The command, for the Views it opens.
+    pub(crate) origin: Arc<super::router::RouteOrigin>,
     /// The command's registered name.
     pub(crate) command: String,
     /// The trigger as typed (`!`), with a space after a mention.

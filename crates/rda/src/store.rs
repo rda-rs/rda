@@ -135,6 +135,10 @@ struct Cache {
     /// Bumped by every [`Store::forget`], so a read that started before a
     /// delete cannot put the deleted value back ([`Store::remember`]).
     forgets: u64,
+    /// The settings types used with each name, to notice two that share
+    /// one ([`Store::note_section`]).
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    sections: HashMap<&'static str, Vec<(std::any::TypeId, &'static str)>>,
 }
 
 /// Taken with [`Store::ticket`] before a read from the backend, and
@@ -685,6 +689,28 @@ impl Store {
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
             .is_some_and(|known| !known.contains(plugin))
+    }
+
+    /// Notes that the settings type `T` is kept under `name`. Returns the
+    /// type that used the name first when `T` is another one, once per
+    /// type.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn note_section<T: 'static>(&self, name: &'static str) -> Option<&'static str> {
+        let mut cache = self
+            .inner
+            .cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let types = cache.sections.entry(name).or_default();
+        let id = std::any::TypeId::of::<T>();
+        if types.iter().any(|(known, _)| *known == id) {
+            return None;
+        }
+        types.push((id, std::any::type_name::<T>()));
+        types
+            .first()
+            .filter(|_| types.len() > 1)
+            .map(|(_, first)| *first)
     }
 
     /// Names the kind of backend of a store just made.

@@ -2,6 +2,7 @@
 //! bot builder: the [`IntoCommands`] and [`IntoComponents`] conversions,
 //! [`BuildError`] and the setup checks both builders run.
 
+use std::any::TypeId;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -141,7 +142,220 @@ impl fmt::Display for BuildError {
 
 impl std::error::Error for BuildError {}
 
-pub(crate) fn check_commands(specs: &[CommandSpec], problems: &mut Vec<String>) {
+/// Who registered something, for messages: a plugin by its name, or the
+/// bot's own code.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Owner {
+    pub(crate) plugin: Option<&'static str>,
+    /// The router's scope of the plugin.
+    pub(crate) scope: Option<usize>,
+}
+
+impl fmt::Display for Owner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.plugin {
+            Some(plugin) => write!(f, "the plugin `{plugin}`"),
+            None => f.write_str("the bot itself"),
+        }
+    }
+}
+
+/// ` (registered by the plugin `a` and the plugin `b`)`, or nothing when no
+/// plugin is among `owners`: then the bot's author wrote all of it.
+pub(crate) fn registered_by(owners: &[Owner]) -> String {
+    if owners.iter().all(|owner| owner.plugin.is_none()) {
+        return String::new();
+    }
+    let mut names: Vec<String> = Vec::new();
+    for owner in owners.iter().map(ToString::to_string) {
+        if !names.contains(&owner) {
+            names.push(owner);
+        }
+    }
+    let last = names.pop().unwrap_or_default();
+    if names.is_empty() {
+        return format!(" (registered by {last})");
+    }
+    format!(" (registered by {} and {last})", names.join(", "))
+}
+
+/// The static prefix of a registered component or modal, and whose it is.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Prefix {
+    pub(crate) text: &'static str,
+    pub(crate) owner: Owner,
+}
+
+/// What has a name that must be unique in the bot, next to commands and
+/// custom IDs.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum What {
+    Job,
+    #[cfg(feature = "flows")]
+    Flow,
+    View,
+}
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+impl What {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Job => "jobs",
+            #[cfg(feature = "flows")]
+            Self::Flow => "flows",
+            Self::View => "persistent Views",
+        }
+    }
+}
+
+/// Who registered what, kept while a bot is set up, so that a clash is
+/// reported with the names of the plugins.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[derive(Default)]
+pub(crate) struct Registered {
+    names: HashMap<(What, String), Owner>,
+    /// The settings types by their name in the store.
+    settings: HashMap<&'static str, (TypeId, &'static str, Owner)>,
+    values: HashMap<TypeId, Value>,
+    /// The settings of a plugin's `Jobs` registry that apply to every job.
+    job_settings: Vec<(Owner, Vec<&'static str>)>,
+    /// What makes the build fail.
+    pub(crate) problems: Vec<String>,
+    /// What is only logged.
+    notes: Vec<String>,
+    /// The translations of the plugins.
+    #[cfg(feature = "i18n")]
+    pub(crate) locales: Vec<std::sync::Arc<crate::i18n::Locales>>,
+}
+
+/// Who set a value there is one of in the bot.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+struct Value {
+    owner: Owner,
+    /// Whether plugins add to it, so that replacing it loses their parts.
+    collected: bool,
+}
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+impl Registered {
+    /// Takes `name` for `owner`. When it is taken, notes the problem and
+    /// returns `false`.
+    pub(crate) fn claim(&mut self, what: What, name: &str, owner: Owner) -> bool {
+        use std::collections::hash_map::Entry;
+        match self.names.entry((what, name.to_owned())) {
+            Entry::Vacant(free) => {
+                free.insert(owner);
+                true
+            }
+            Entry::Occupied(taken) => {
+                self.problems.push(format!(
+                    "two {} are named `{name}`{}; give one another name",
+                    what.name(),
+                    registered_by(&[*taken.get(), owner])
+                ));
+                false
+            }
+        }
+    }
+
+    /// Notes that `owner` keeps the settings type `T` under `name`.
+    pub(crate) fn claim_settings<T: 'static>(&mut self, name: &'static str, owner: Owner) {
+        let (id, type_name) = (TypeId::of::<T>(), std::any::type_name::<T>());
+        let (first, first_type, first_owner) =
+            *self.settings.entry(name).or_insert((id, type_name, owner));
+        if first != id {
+            self.problems.push(format!(
+                "the settings types `{first_type}` and `{type_name}`{} are both named `{name}`, \
+                 so each would overwrite what the other saved; give one another \
+                 `ConfigSection::NAME`",
+                registered_by(&[first_owner, owner])
+            ));
+        }
+    }
+
+    /// Notes that `owner` sets the one value of type `T`, called `what` in
+    /// messages. `encloses` says whether a scope is around another: whoever
+    /// is around a plugin may replace what it set without a note.
+    pub(crate) fn set_value<T: 'static>(
+        &mut self,
+        what: &str,
+        owner: Owner,
+        encloses: impl Fn(Option<usize>, Option<usize>) -> bool,
+    ) {
+        let value = Value {
+            owner,
+            collected: false,
+        };
+        let Some(before) = self.values.insert(TypeId::of::<T>(), value) else {
+            return;
+        };
+        if before.collected {
+            self.notes.push(format!(
+                "{owner} replaced {what}, so what plugins had added to it is lost; set it before \
+                 the plugins are added"
+            ));
+        } else if !encloses(owner.scope, before.owner.scope) {
+            self.notes.push(format!(
+                "{owner} replaced {what} that {} had set; both now use the later one. Give one \
+                 of them a type of its own",
+                before.owner
+            ));
+        }
+    }
+
+    /// Notes that `owner` adds to the value of type `T`.
+    pub(crate) fn add_to_value<T: 'static>(&mut self, owner: Owner) {
+        self.values
+            .entry(TypeId::of::<T>())
+            .or_insert(Value {
+                owner,
+                collected: true,
+            })
+            .collected = true;
+    }
+
+    /// Takes `name`, in use already, for `owner` unless it was claimed.
+    pub(crate) fn assume(&mut self, what: What, name: &str, owner: Owner) {
+        self.names.entry((what, name.to_owned())).or_insert(owner);
+    }
+
+    /// Adds a line to log when the bot is built.
+    pub(crate) fn note(&mut self, note: String) {
+        self.notes.push(note);
+    }
+
+    /// Notes that the `Jobs` registry of the plugin `owner` has `settings`.
+    pub(crate) fn job_settings(&mut self, owner: Owner, settings: Vec<&'static str>) {
+        if owner.plugin.is_some() && !settings.is_empty() {
+            self.job_settings.push((owner, settings));
+        }
+    }
+
+    /// Logs what is wrong but keeps no bot from running.
+    pub(crate) fn log_notes(&self) {
+        for note in &self.notes {
+            tracing::warn!("{note}");
+        }
+        for (owner, settings) in &self.job_settings {
+            let others = self
+                .names
+                .iter()
+                .any(|((what, _), other)| *what == What::Job && other != owner);
+            if others {
+                tracing::warn!(
+                    "{owner} gave a `Jobs` registry with {}: the bot has one `Jobs`, so this \
+                     applies to the jobs of the whole bot, or to none if another registry set it \
+                     first. A plugin should register its job functions alone",
+                    settings.join(", ")
+                );
+            }
+        }
+    }
+}
+
+pub(crate) fn check_commands(router: &Router, problems: &mut Vec<String>) {
+    let specs = router.specs();
     let mut seen: HashMap<(usize, &str), usize> = HashMap::new();
     let mut counts = [0usize; 3];
     let mut entry_points = 0usize;
@@ -174,7 +388,8 @@ pub(crate) fn check_commands(specs: &[CommandSpec], problems: &mut Vec<String>) 
     duplicates.sort();
     for ((_, name), count) in duplicates {
         problems.push(format!(
-            "`{name}` is registered {count} times; command names must be unique per kind"
+            "`{name}` is registered {count} times{}; command names must be unique per kind",
+            registered_by(&router.owners_of(name))
         ));
     }
     // discord: interactions/application-commands.mdx, "Registering a
@@ -219,14 +434,16 @@ pub(crate) fn check_view_prefixes(router: &Router, problems: &mut Vec<String>) {
     }
 }
 
-pub(crate) fn check_prefixes(what: &str, prefixes: &[&'static str], problems: &mut Vec<String>) {
+pub(crate) fn check_prefixes(what: &str, prefixes: &[Prefix], problems: &mut Vec<String>) {
     for (index, first) in prefixes.iter().enumerate() {
         for second in &prefixes[index + 1..] {
+            let owners = registered_by(&[first.owner, second.owner]);
+            let (first, second) = (first.text, second.text);
             if first.starts_with(second) || second.starts_with(first) {
                 problems.push(format!(
-                    "the {what} templates starting `{first}` and `{second}` overlap: one prefix \
-                     starts the other, so one would receive the other's custom IDs; give them \
-                     distinct prefixes"
+                    "the {what} templates starting `{first}` and `{second}` overlap{owners}: one \
+                     prefix starts the other, so one would receive the other's custom IDs; give \
+                     them distinct prefixes"
                 ));
             }
         }

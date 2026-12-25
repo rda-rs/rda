@@ -23,9 +23,12 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::event::EventCtx;
 use crate::interaction::command::{Command, Owners, RequiredPermissions};
 use crate::interaction::ctx::{Ctx, GUILD_ONLY};
-use crate::interaction::router::{ErrorHandler, ErrorSource, Router, run_error_handlers};
+use crate::interaction::router::{
+    ErrorHandler, ErrorSource, RouteOrigin, Router, run_error_handlers,
+};
 use crate::interaction::scope::Scope;
 use crate::middleware::{Chain, point};
+use crate::setup::registered_by;
 use crate::sync::SharedFn;
 use crate::texts::{self, Text, Translator, Value};
 use crate::unwind::CatchUnwind;
@@ -45,6 +48,9 @@ pub(crate) struct PrefixRoute {
     pub(crate) plugin: Option<usize>,
     /// The subcommands of a prefix group; empty for a command.
     pub(crate) subcommands: Vec<Arc<dyn Command>>,
+    /// The scopes of the plugins that added subcommands to the group, by
+    /// the subcommand's name.
+    pub(crate) extensions: HashMap<String, Vec<Scope>>,
     pub(crate) call: Call,
 }
 
@@ -82,6 +88,8 @@ struct Use {
     /// The error handlers: the command's, the groups', the plugins'
     /// (innermost first) and the global one.
     error_handlers: Vec<Arc<dyn ErrorHandler>>,
+    /// The same scopes, for the Views the command opens.
+    origin: Arc<RouteOrigin>,
 }
 
 /// Where a group's subcommands are collected, while resolving routes.
@@ -89,8 +97,12 @@ struct Walk<'a> {
     router: &'a Router,
     /// The name of the top-level command, for problems.
     root: &'a str,
+    /// The plugin scope the command was registered in.
+    plugin: Option<usize>,
     case_insensitive: bool,
     problems: &'a mut Vec<String>,
+    /// See [`PrefixRoute::extensions`].
+    extensions: &'a HashMap<String, Vec<Scope>>,
     uses: HashMap<Vec<String>, Use>,
 }
 
@@ -115,6 +127,14 @@ impl Walk<'_> {
                 middleware: self.router.chain(&scopes),
                 outgoing: (!outgoing.is_empty()).then_some(outgoing),
                 error_handlers: self.router.error_handlers(&scopes),
+                origin: Arc::new(RouteOrigin {
+                    label: std::iter::once(self.root)
+                        .chain(path.iter().map(String::as_str))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    scopes: scopes.clone(),
+                    plugin: self.plugin,
+                }),
             },
         );
         let mut node = Node::default();
@@ -133,6 +153,11 @@ impl Walk<'_> {
             let mut below = path.to_vec();
             below.push(child_spec.name.clone());
             let mut scopes = scopes.clone();
+            if path.is_empty()
+                && let Some(added) = self.extensions.get(child.spec().name())
+            {
+                scopes.extend(added.iter().cloned());
+            }
             scopes.push(child.scope());
             scopes.retain(|scope| !scope.is_empty());
             let ephemeral = child.settings().ephemeral.unwrap_or(ephemeral);
@@ -226,8 +251,10 @@ impl PrefixDispatch {
             let mut walk = Walk {
                 router,
                 root: &route.spec.name,
+                plugin: route.plugin,
                 case_insensitive: config.case_insensitive,
                 problems,
+                extensions: &route.extensions,
                 uses: HashMap::new(),
             };
             let tree = walk.visit(
@@ -250,9 +277,12 @@ impl PrefixDispatch {
                     continue;
                 };
                 if let Some(other) = table.insert(key, Arc::clone(&resolved)) {
+                    let owners = [other.route.plugin, route.plugin];
                     problems.push(format!(
-                        "prefix commands `{}` and `{}` both use the name `{name}`",
-                        other.route.spec.name, route.spec.name
+                        "prefix commands `{}` and `{}`{} both use the name `{name}`",
+                        other.route.spec.name,
+                        route.spec.name,
+                        registered_by(&owners.map(|scope| router.owner_of(scope)))
                     ));
                 }
             }
@@ -473,6 +503,7 @@ impl PrefixDispatch {
             http: event.http().clone(),
             states: event.states().clone(),
             outgoing: used.outgoing.clone(),
+            origin: Arc::clone(&used.origin),
             command: route.spec.name.clone(),
             trigger,
             path,
@@ -493,8 +524,10 @@ impl PrefixDispatch {
         let spec = used.spec.clone();
         let middleware = used.middleware.clone();
         let error_handlers = used.error_handlers.clone();
+        let origin = Arc::clone(&used.origin);
         Box::pin(async move {
-            let name = route.spec.name.clone();
+            // The whole path, `tag add` for a subcommand.
+            let name = &origin.label;
             let run = {
                 let ctx = ctx.clone();
                 async move {
@@ -527,7 +560,7 @@ impl PrefixDispatch {
                 ))),
             };
             if let Err(error) = result {
-                crate::interaction::router::log_handler_error(Some(&name), &error);
+                crate::interaction::router::log_handler_error(Some(name), &error);
                 let translator = Translator::without_locale(ctx.states());
                 let source = ErrorSource::Message(ctx.clone());
                 let unhandled =

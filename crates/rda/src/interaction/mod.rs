@@ -20,6 +20,7 @@ pub mod component;
 pub mod concurrency;
 pub mod cooldown;
 pub mod ctx;
+pub(crate) mod extend;
 pub(crate) mod guild_state;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod local;

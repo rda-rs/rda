@@ -134,7 +134,7 @@ impl JobHandler for TaskOccurrences {
             let interrupted = error.downcast_ref::<Interrupted>().is_some();
             let gave_up = error.downcast_ref::<GiveUp>().is_some();
             let last = gave_up || (ctx.is_last_attempt() && !task_ctx.is_stopping());
-            if interrupted || !last || tasks.on_error.is_none() {
+            if interrupted || !last || tasks.error_handler(&entry.name).is_none() {
                 return Err(error);
             }
             // The job settles by the error's type, so it keeps the error and

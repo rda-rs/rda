@@ -153,7 +153,7 @@ pub use self::inspect::{FlowSnapshot, FlowStatus, inspect};
 use self::record::StepKind;
 pub use self::timeout::FlowTimeouts;
 use self::turn::Turn;
-pub(crate) use self::turn::check;
+pub(crate) use self::turn::{check, route_of};
 use crate::error::{Error, Result};
 use crate::interaction::IncomingInteraction;
 use crate::interaction::ctx::State;

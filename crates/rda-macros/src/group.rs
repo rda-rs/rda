@@ -146,7 +146,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let attrs = &item.attrs;
     let vis = &item.vis;
     // Picks the child named at `depth` of the path and continues there.
-    let dispatch = |method: TokenStream, checked: Option<TokenStream>| {
+    // A name none of them has is a subcommand a plugin added to the group, or
+    // unknown.
+    let dispatch = |method: TokenStream, added: TokenStream, checked: Option<TokenStream>| {
         quote! {
             ::std::boxed::Box::pin(async move {
                 #checked
@@ -156,7 +158,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                         return #private::Command::#method(&#subcommands, interaction, depth + 1).await;
                     }
                 )*
-                ::core::result::Result::Err(#private::unknown_subcommand(&name))
+                #private::#added(interaction, depth, &name).await
             })
         }
     };
@@ -224,7 +226,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             own
         }
     };
-    let call = dispatch(quote!(call_at), checked);
+    let call = dispatch(quote!(call_at), quote!(call_added), checked);
     // The group's `check` functions run on autocomplete too, unless the
     // focused option opted out; cooldowns and concurrency limits do not.
     let autocomplete_checks = top.autocomplete_checks(&private).map(|checks| {
@@ -241,7 +243,11 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let checked = autocomplete_checks.as_ref().map(|_| {
         quote!(let __checked = #private::Command::autocomplete_checks_at(self, &interaction, depth);)
     });
-    let complete = dispatch(quote!(autocomplete_at), autocomplete_checks);
+    let complete = dispatch(
+        quote!(autocomplete_at),
+        quote!(autocomplete_added),
+        autocomplete_checks,
+    );
     let prefix_methods = prefix.then(|| {
         let rules = top.prefix_rules(&private);
         let run_checks = top.run_checks(&private);
@@ -292,7 +298,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                                 .await;
                         }
                     )*
-                    ::core::result::Result::Err(#private::unknown_subcommand(&name))
+                    #private::call_prefix_added(__ctx, depth, &name).await
                 })
             }
         }
@@ -391,6 +397,10 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                         );
                     }
                 )*
+                #private::autocomplete_checks_added(interaction, depth, &name)
+            }
+
+            fn takes_extensions(&self) -> bool {
                 true
             }
 

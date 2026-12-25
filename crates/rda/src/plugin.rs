@@ -2,8 +2,9 @@
 //! components, event handlers, middleware and state on the client.
 //!
 //! A plugin is any type that implements [`Plugin`]. Its
-//! [`build`](Plugin::build) gets an [`App`], which has the same
-//! registration methods as [`ClientBuilder`], as `&mut self` chains. Add a
+//! [`build`](Plugin::build) gets an [`App`], which has the registration
+//! methods of [`ClientBuilder`], as `&mut self` chains; what belongs to the
+//! whole bot (its token, cache policy, shards) is only on the builder. Add a
 //! plugin with [`ClientBuilder::plugin`], or a closure taking `&mut App`
 //! with [`ClientBuilder::plugin_fn`]:
 //!
@@ -47,8 +48,34 @@
 //! plugins set up in the order they are added, and what they register
 //! (middleware in particular) keeps that order. Problems are collected and
 //! reported together by [`ClientBuilder::build`]: a plugin whose `build`
-//! fails, two plugins with the same [name](Plugin::name), and a plugin that
-//! [depends on](App::depends_on) one that was never added.
+//! fails, two plugins with the same [name](Plugin::name), and one that needs
+//! what the bot does not have: another plugin
+//! ([`App::depends_on`]), a store ([`App::requires_store`]), a state
+//! ([`App::requires_state`]) or something in the cache
+#![cfg_attr(feature = "cache", doc = "([`App::requires_cache`]).")]
+#![cfg_attr(not(feature = "cache"), doc = "(`App::requires_cache`).")]
+//! When two parts of the bot register the same name (a command, custom ID
+//! prefix, job, flow or persistent View), the message names both plugins.
+//!
+//! # What belongs to the plugin
+//!
+//! | Registered with | Applies to |
+//! |---|---|
+//! | [`App::on_error`]; [`App::middleware`] of commands, components, modals, autocomplete and replies; [`App::toggleable`] | what this plugin and the plugins it adds register, and the Views and flows opened from there |
+//! | [`App::middleware`] of events | every event of the bot |
+//! | [`App::state`], [`App::jobs`] | the whole bot: one value per type, one name per job |
+//! | [`App::tasks`] | the whole bot; a taken name gets the plugin's in front, and the registry's `on_error` stays with its tasks |
+//! | [`App::on`], [`App::on_stopped`] | the whole bot, also where the plugin is off; use [`App::on_enabled`] for the first |
+//!
+//! Component middleware does not run around the clicks of in-memory Views,
+//! here as everywhere.
+//!
+//! # Working together
+//!
+//! Plugins that share something need not know each other: collect parts in
+//! one value with [`App::update_state`], add a plugin that others may have
+//! added already with [`App::ensure`], and put a subcommand into a group of
+//! the bot with [`App::extend_group`].
 //!
 //! # Lifecycle
 //!
@@ -63,9 +90,11 @@
 //! with [`PluginToggles`]. While it is off in a guild, the plugin's
 //! commands, component clicks and modal submissions there answer "This
 //! feature is turned off in this server." and do not run, and its
-//! commands get no autocomplete suggestions. Its event handlers are not gated, and
-//! its commands stay registered with Discord. Plugins cannot be unloaded
+//! commands get no autocomplete suggestions. Of its event handlers, those
+//! added with [`App::on_enabled`] do not run there; the others do, and its
+//! commands stay registered with Discord. Plugins cannot be unloaded
 //! at run time; this is how a feature is switched off without a restart.
+//! [`PluginToggles::set_everywhere`] switches one off for the whole bot.
 //!
 //! # Ready-made plugins
 //!
@@ -81,12 +110,14 @@ use rda_model::gateway::Intents;
 
 use crate::client::{ClientBuilder, IntoCommands, IntoComponents};
 use crate::error::Result;
-use crate::event::{Event, EventFn};
-use crate::interaction::router::ErrorHandler;
+use crate::event::{Event, EventCtx, EventFn};
+use crate::interaction::ctx::States;
+use crate::interaction::router::{Catalog, ErrorHandler, Router};
 use crate::middleware::{Invocation, Middleware, point};
 
 pub use reaction_roles::{ReactionRoleMode, ReactionRoles};
-pub use toggle::{PluginToggles, Toggle};
+pub(crate) use toggle::Gate;
+pub use toggle::{PluginToggles, Toggle, ToggleablePlugin};
 
 /// A feature that registers itself on a client: commands, components,
 /// modals, event handlers, middleware, shared state and intents.
@@ -106,7 +137,10 @@ pub trait Plugin: MaybeSend + 'static {
     /// path, such as `my_bot::leveling::Leveling`.
     ///
     /// Two plugins with the same name are a build error, so override it
-    /// only with a name that is unique among the bot's plugins. (Closures
+    /// only with a name that is unique among the bot's plugins. Do override
+    /// it for a [toggleable](App::toggleable) plugin: the guilds' choices
+    /// are stored under the name, and a type's path changes when it is
+    /// renamed or moved. (Closures
     /// added with [`ClientBuilder::plugin_fn`] are exempt from this check:
     /// their name is the enclosing function's, which several closures can
     /// share.)
@@ -136,20 +170,63 @@ pub(crate) struct PluginRecord {
     needs: Vec<(TypeId, &'static str)>,
     /// Whether it needs the client to have a store.
     needs_store: bool,
+    /// The types of state it needs, with their names.
+    needs_states: Vec<(TypeId, &'static str)>,
+    /// What it needs the cache to keep.
+    #[cfg(feature = "cache")]
+    needs_cache: Vec<(&'static str, KeepsFn)>,
+    /// Whether servers can switch it off.
+    toggleable: bool,
+    /// The plugin that added it with [`App::ensure`].
+    ensured_by: Option<&'static str>,
     /// The error its `build` returned.
     failure: Option<String>,
 }
 
+/// Whether a cache policy keeps what a plugin needs.
+#[cfg(feature = "cache")]
+type KeepsFn = Box<dyn Fn(&rda_cache::CachePolicy) -> bool + Send + Sync>;
+
+impl PluginRecord {
+    fn new<P: 'static>(name: &'static str, closure: bool) -> Self {
+        Self {
+            name,
+            closure,
+            type_id: TypeId::of::<P>(),
+            needs: Vec::new(),
+            needs_store: false,
+            needs_states: Vec::new(),
+            #[cfg(feature = "cache")]
+            needs_cache: Vec::new(),
+            toggleable: false,
+            ensured_by: None,
+            failure: None,
+        }
+    }
+}
+
+/// What the bot has, for the checks of its plugins.
+pub(crate) struct Given {
+    pub(crate) states: States,
+    /// The cache policy; `None` without a cache.
+    #[cfg(feature = "cache")]
+    pub(crate) cache: Option<rda_cache::CachePolicy>,
+}
+
+/// Provides the bot's [`PluginToggles`] to its handlers when it has a store.
+pub(crate) fn provide_toggles(router: Router) -> Router {
+    let states = router.states();
+    match (states.get::<crate::store::Store>(), states.get::<Catalog>()) {
+        (Ok(store), Ok(catalog)) if states.get::<PluginToggles>().is_err() => {
+            router.state(PluginToggles::of_bot(&store, catalog.0))
+        }
+        _ => router,
+    }
+}
+
 /// Adds `plugin` to `builder`: records it and runs its `build`.
 pub(crate) fn add<P: Plugin>(builder: &mut ClientBuilder, plugin: P) {
-    let record = PluginRecord {
-        name: plugin.name(),
-        closure: false,
-        type_id: TypeId::of::<P>(),
-        needs: Vec::new(),
-        needs_store: false,
-        failure: None,
-    };
+    let record = PluginRecord::new::<P>(plugin.name(), false);
     set_up(builder, record, |app| plugin.build(app));
 }
 
@@ -159,14 +236,7 @@ pub(crate) fn add_fn<F>(builder: &mut ClientBuilder, build: F)
 where
     F: FnOnce(&mut App<'_>) -> Result + 'static,
 {
-    let record = PluginRecord {
-        name: core::any::type_name::<F>(),
-        closure: true,
-        type_id: TypeId::of::<F>(),
-        needs: Vec::new(),
-        needs_store: false,
-        failure: None,
-    };
+    let record = PluginRecord::new::<F>(core::any::type_name::<F>(), true);
     set_up(builder, record, build);
 }
 
@@ -195,10 +265,10 @@ fn set_up(
     }
 }
 
-/// Adds a sentence to `problems` for each failed plugin, duplicate name,
-/// missing dependency and missing store, in the order the plugins were
-/// added.
-pub(crate) fn check(plugins: &[PluginRecord], has_store: bool, problems: &mut Vec<String>) {
+/// Adds a sentence to `problems` for each failed plugin, duplicate name
+/// and missing need, in the order the plugins were added.
+pub(crate) fn check(plugins: &[PluginRecord], given: &Given, problems: &mut Vec<String>) {
+    let has_store = given.states.contains(TypeId::of::<crate::store::Store>());
     for (index, plugin) in plugins.iter().enumerate() {
         if let Some(failure) = &plugin.failure {
             problems.push(format!(
@@ -208,13 +278,65 @@ pub(crate) fn check(plugins: &[PluginRecord], has_store: bool, problems: &mut Ve
         }
         let first = plugins
             .iter()
-            .position(|other| !other.closure && other.name == plugin.name);
-        if !plugin.closure && first.is_some_and(|first| first < index) {
+            .position(|other| !other.closure && other.name == plugin.name)
+            .filter(|first| !plugin.closure && *first < index);
+        let ensured = first
+            .map(|first| &plugins[first])
+            .filter(|first| first.type_id == plugin.type_id)
+            .and_then(|first| first.ensured_by);
+        if let Some(by) = ensured {
+            problems.push(format!(
+                "the plugin `{}` is added after the plugin `{by}` had added it with \
+                 `App::ensure`; add it before `{by}`",
+                plugin.name
+            ));
+        } else if first.is_some() {
             problems.push(format!(
                 "the plugin `{}` is added more than once; add each plugin once, and give \
                  different plugins different names (`Plugin::name`)",
                 plugin.name
             ));
+        }
+        let twin =
+            |other: &PluginRecord| other.closure && other.toggleable && other.name == plugin.name;
+        if plugin.closure && plugin.toggleable && plugins[..index].iter().any(twin) {
+            problems.push(format!(
+                "two toggleable closure plugins are both named `{}`, so a server would switch \
+                 them together; make each a type with its own `Plugin::name`",
+                plugin.name
+            ));
+        }
+        if plugin.toggleable && plugin.name.contains("::") {
+            tracing::info!(
+                "the toggleable plugin `{}` has no name of its own: what servers choose is stored \
+                 under the path of its type and lost when that changes; give it one with \
+                 `Plugin::name`",
+                plugin.name
+            );
+        }
+        for (needed, needed_name) in &plugin.needs_states {
+            if !given.states.contains(*needed) {
+                problems.push(format!(
+                    "the plugin `{}` needs the state `{needed_name}`, which nobody provides; add \
+                     it with `ClientBuilder::state`, or the plugin that does",
+                    plugin.name
+                ));
+            }
+        }
+        #[cfg(feature = "cache")]
+        for (what, keeps) in &plugin.needs_cache {
+            match &given.cache {
+                Some(policy) if keeps(policy) => {}
+                Some(_) => problems.push(format!(
+                    "the plugin `{}` needs the cache to keep {what}, which its policy does not; \
+                     change it with `ClientBuilder::cache`",
+                    plugin.name
+                )),
+                None => problems.push(format!(
+                    "the plugin `{}` needs the cache to keep {what}, but the bot has no cache",
+                    plugin.name
+                )),
+            }
         }
         if plugin.needs_store && !has_store {
             problems.push(format!(
@@ -280,7 +402,7 @@ fn dependency_cycle(plugins: &[PluginRecord]) -> Option<Vec<&'static str>> {
 /// Everything registered here goes to the same client as what is
 /// registered on the builder directly, and is checked together by
 /// [`ClientBuilder::build`]: a command name used by two plugins is a build
-/// error like any other duplicate.
+/// error like any other duplicate, and the message names both.
 ///
 /// The plugin's [error handler](Self::on_error) and its command,
 /// component and outgoing [middleware](Self::middleware) apply only to
@@ -345,6 +467,156 @@ impl App<'_> {
         self
     }
 
+    /// Adds `commands` as subcommands to the slash command group named
+    /// `group`, which the bot or another plugin registers, before or after
+    /// this one: so that a plugin can put `backup` into the bot's `/admin`.
+    /// `commands` is one `#[command]` or a tuple of them; a `#[group]` in it
+    /// becomes a subcommand group.
+    ///
+    /// The group's checks, cooldown, concurrency limit, permissions,
+    /// middleware and error handler apply to them as to its own
+    /// subcommands. So do this plugin's middleware and error handler, inside
+    /// the group's, and [`toggleable`](Self::toggleable) switches them off
+    /// with the plugin. In a group used from messages too (`prefix`), those
+    /// that have a prefix form themselves work there as well.
+    ///
+    /// [`ClientBuilder::build`] reports a group that nobody registers, a
+    /// name the group has already, and more than 25 subcommands, naming the
+    /// plugins. Only top-level groups made with `#[group]` or
+    /// [`GroupBuilder`](crate::interaction::builder::GroupBuilder) can be
+    /// extended.
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows how the bot is doing
+    /// #[command]
+    /// async fn status(ctx: Ctx) -> Result {
+    ///     ctx.reply("All fine.").await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// /// Looks after the bot
+    /// #[group(subcommands(status), default_permissions = MANAGE_GUILD)]
+    /// struct admin;
+    ///
+    /// /// Saves the server's settings
+    /// #[command]
+    /// async fn backup(ctx: Ctx) -> Result {
+    ///     ctx.reply("Saved.").await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// struct Backups;
+    ///
+    /// impl Plugin for Backups {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.extend_group("admin", backup); // `/admin backup`
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .plugin(Backups)
+    ///     .commands(admin)
+    ///     .build()
+    ///     .expect("a valid setup");
+    /// assert_eq!(client.commands().len(), 1);
+    /// ```
+    pub fn extend_group(&mut self, group: &str, commands: impl IntoCommands) -> &mut Self {
+        self.builder.add_to_group(group, commands);
+        self
+    }
+
+    /// Handles the commands that have no handler of their own, like
+    /// [`ClientBuilder::unknown_command`]. The bot has one such handler: a
+    /// later one, from any plugin or the builder, replaces it, and
+    /// [`ClientBuilder::build`] logs a warning when a plugin replaced that
+    /// of another plugin or of the bot.
+    pub fn unknown_command<F, Fut>(&mut self, handler: F) -> &mut Self
+    where
+        F: Fn(crate::interaction::ctx::Ctx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.builder.set_unknown_command(handler);
+        self
+    }
+
+    /// Registers the persistent View type `T`, like
+    /// [`ClientBuilder::view`]: clicks on its components reach it, also
+    /// after a restart. The plugin's component middleware, error handler and
+    /// [toggle](Self::toggleable) apply to them. Another type with the same
+    /// name and version is reported by [`ClientBuilder::build`].
+    pub fn view<T: crate::interaction::persistent::PersistentView>(&mut self) -> &mut Self {
+        self.builder.add_view::<T>();
+        self
+    }
+
+    /// Registers `flow`, like [`ClientBuilder::flow`]. The plugin's
+    /// component and modal middleware, error handler and
+    /// [toggle](Self::toggleable) apply to the answers to its prompts.
+    /// Another flow with the same name is reported by
+    /// [`ClientBuilder::build`].
+    ///
+    /// # Panics
+    ///
+    /// When the flow's name is invalid or its version is 0 (see
+    /// [`Router::flow`](crate::interaction::router::Router::flow)).
+    #[cfg(feature = "flows")]
+    pub fn flow(&mut self, flow: impl crate::flow::IntoFlow) -> &mut Self {
+        self.builder.add_flow(flow.into_flow());
+        self
+    }
+
+    /// Registers flows: one or a tuple of them, such as `#[flow]`
+    /// functions. See [`flow`](Self::flow).
+    ///
+    /// # Panics
+    ///
+    /// As for [`flow`](Self::flow).
+    #[cfg(feature = "flows")]
+    pub fn flows(&mut self, flows: impl crate::flow::IntoFlows) -> &mut Self {
+        for flow in flows.into_flows() {
+            self.builder.add_flow(flow);
+        }
+        self
+    }
+
+    /// Adds the plugin's translations to the bot's, for its command texts
+    /// and [`Ctx::t`](crate::interaction::ctx::Ctx::t).
+    ///
+    /// A text comes from the bot's own
+    /// [`locales`](ClientBuilder::locales) if they have its key in the
+    /// user's language, else from the plugins' in the order they were added,
+    /// so the bot can reword a plugin's texts. When none has the user's
+    /// language, the bot's fallback locale is tried, then the plugins'. Put
+    /// the plugin's name in front of its keys (`music-queue-empty`), so that
+    /// they do not meet another plugin's.
+    ///
+    /// ```
+    /// use rda::i18n::Locales;
+    /// use rda::prelude::*;
+    ///
+    /// struct Music;
+    ///
+    /// impl Plugin for Music {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.locales(
+    ///             Locales::new("en-US")
+    ///                 .and_then(|texts| texts.add("en-US", "music-empty = The queue is empty."))
+    ///                 .and_then(|texts| texts.add("de", "music-empty = Die Warteschlange ist leer."))?,
+    ///         );
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
+    #[cfg(feature = "i18n")]
+    pub fn locales(&mut self, locales: crate::i18n::Locales) -> &mut Self {
+        let locales = std::sync::Arc::new(locales);
+        self.builder.registered.locales.push(locales);
+        self
+    }
+
     /// Registers recurring tasks: one [`task`](crate::task) function, a
     /// tuple of them or a [`Tasks`](crate::tasks::Tasks) registry. Works
     /// like [`ClientBuilder::tasks`], except when the bot or a plugin added
@@ -352,6 +624,13 @@ impl App<'_> {
     /// plugin's [name](Plugin::name) in front, `music:forget_old` for the
     /// task `forget_old` of the plugin `music`. Metrics and
     /// [`Tasks::get`](crate::tasks::Tasks::get) use that name.
+    ///
+    /// The [`on_error`](crate::tasks::Tasks::on_error) of a registry given
+    /// here is told about failed runs of that registry's tasks only, instead
+    /// of the bot's. The bot has one
+    /// [`shutdown_grace`](crate::tasks::Tasks::shutdown_grace) for all tasks,
+    /// so leave it to the bot: the first one set counts, and one from a
+    /// plugin is logged as a warning.
     ///
     /// # Panics
     ///
@@ -371,7 +650,13 @@ impl App<'_> {
     /// or a [`Jobs`](crate::jobs::Jobs) registry. Works like
     /// [`ClientBuilder::jobs`]: the bot has one `Jobs`, so job names must
     /// be unique across the whole bot, plugins included, and the jobs are
-    /// saved in the bot's [store](ClientBuilder::store).
+    /// saved in the bot's [store](ClientBuilder::store). A name used twice is
+    /// reported by [`ClientBuilder::build`].
+    ///
+    /// Give the job functions alone, not a registry with settings: shard
+    /// affinity, catch-up and the workers' settings hold for all jobs of the
+    /// bot, so those of a plugin's registry would change the other jobs too.
+    /// [`ClientBuilder::build`] logs a warning when they do.
     ///
     /// # Panics
     ///
@@ -385,9 +670,55 @@ impl App<'_> {
     /// like [`ClientBuilder::state`]. There is one value per type for the
     /// whole bot: a later value of the same type, from any plugin or the
     /// builder, replaces this one. Use a type of the plugin's own (such as
-    /// the plugin itself) to avoid clashes.
+    /// the plugin itself) to avoid clashes: when a plugin replaces the value
+    /// of another plugin or of the bot, [`ClientBuilder::build`] logs a
+    /// warning. The bot, and a plugin around the one that set it, may
+    /// replace a value on purpose.
+    ///
+    /// For a value that several plugins add to, use
+    /// [`update_state`](Self::update_state).
     pub fn state<T: Send + Sync + 'static>(&mut self, value: T) -> &mut Self {
-        self.builder.add_state(value);
+        self.builder.set_state(value);
+        self
+    }
+
+    /// Changes the shared value of type `T`, which starts as `T::default()`:
+    /// for a value that several plugins add their part to, such as the pages
+    /// of a settings menu. Handlers take the result as `State<T>`.
+    ///
+    /// `change` runs at once and sees what plugins added before this one
+    /// left. A value the bot gave with [`ClientBuilder::state`] before is
+    /// changed instead of a new one; giving one after the plugins would lose
+    /// their parts and is logged as a warning.
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// /// The pages of `/settings`, one per feature.
+    /// #[derive(Default)]
+    /// pub struct SettingsPages(Vec<&'static str>);
+    ///
+    /// struct Welcome;
+    ///
+    /// impl Plugin for Welcome {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.update_state(|pages: &mut SettingsPages| pages.0.push("Welcome messages"));
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// /// Lists the settings
+    /// #[command]
+    /// async fn settings(ctx: Ctx, State(pages): State<SettingsPages>) -> Result {
+    ///     ctx.reply(pages.0.join("\n")).await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn update_state<T: Default + Send + Sync + 'static>(
+        &mut self,
+        change: impl FnOnce(&mut T),
+    ) -> &mut Self {
+        self.builder.update_state(change);
         self
     }
 
@@ -395,6 +726,56 @@ impl App<'_> {
     /// the event needs are added to the client's.
     pub fn on<E: Event, M>(&mut self, handler: impl EventFn<E, M>) -> &mut Self {
         self.builder.add_handler(handler);
+        self
+    }
+
+    /// Registers an event handler that runs only where the plugin is on: like
+    /// [`on`](Self::on), but skipped for events of servers where this plugin
+    /// or a [toggleable](Self::toggleable) one around it is off. Without a
+    /// toggleable plugin it is the same as `on`.
+    ///
+    /// The switch is read from the store (its cache first) before the
+    /// handler starts. When the store fails, the handler does not run and
+    /// the error goes where the handler's own errors go. An event without a
+    /// server, such as a direct message, runs it unless the plugin is off
+    /// [everywhere](PluginToggles::set_everywhere). Events the bot needs to
+    /// keep its data right in every server, such as one that deletes a
+    /// server's rows, belong in `on`.
+    ///
+    /// ```
+    /// use rda::plugin::Toggle;
+    /// use rda::prelude::*;
+    ///
+    /// struct Leveling;
+    ///
+    /// impl Plugin for Leveling {
+    ///     fn name(&self) -> &'static str {
+    ///         "leveling"
+    ///     }
+    ///
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.toggleable(Toggle::Off)
+    ///             .on_enabled(async |message: MessageCreate| {
+    ///                 tracing::debug!(user = %message.author.id, "earns points");
+    ///                 Ok(())
+    ///             });
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
+    pub fn on_enabled<E: Event, M>(&mut self, handler: impl EventFn<E, M>) -> &mut Self {
+        let scope = self.scope;
+        let gate: crate::event::gated::Gate = std::sync::Arc::new(move |ctx: EventCtx, guild| {
+            Box::pin(async move {
+                let plugins = ctx.state::<Catalog>()?.toggles(scope);
+                if plugins.is_empty() {
+                    return Ok(true);
+                }
+                let toggles = ctx.state::<PluginToggles>()?;
+                toggle::all_on(&toggles, &plugins, guild).await
+            })
+        });
+        self.builder.events.add_gated(handler, &gate);
         self
     }
 
@@ -441,8 +822,16 @@ impl App<'_> {
     /// submissions answer that the feature is turned off instead of
     /// running, and its autocomplete requests get no suggestions. `default` is its
     /// state in guilds that never set it. Needs a store
-    /// ([`ClientBuilder::store`]); without one, its interactions fail with
-    /// an internal error naming the missing store.
+    /// ([`ClientBuilder::store`]); without one, [`ClientBuilder::build`]
+    /// fails naming the plugin.
+    ///
+    /// Give the plugin a fixed [`name`](Plugin::name): the setting is stored
+    /// under it. A closure plugin is named after the function around it, so
+    /// two toggleable ones in one function are a build error.
+    ///
+    /// Event handlers added with [`on`](Self::on) run where the plugin is
+    /// off too; use [`on_enabled`](Self::on_enabled) for those that should
+    /// not.
     ///
     /// The gate is a command and component middleware of this plugin and
     /// runs in registration order with the others: call `toggleable`
@@ -475,6 +864,9 @@ impl App<'_> {
             plugin: self.name(),
             default,
         };
+        let record = &mut self.builder.plugins[self.index];
+        record.toggleable = true;
+        record.needs_store = true;
         let router = self.builder.router_mut();
         router.note_toggle(self.scope, default == Toggle::On);
         let scope = router.plugin_scope_mut(self.scope);
@@ -555,6 +947,112 @@ impl App<'_> {
     /// this plugin's `build`.
     pub fn plugin_fn(&mut self, build: impl FnOnce(&mut App<'_>) -> Result + 'static) -> &mut Self {
         add_fn(self.builder, build);
+        self
+    }
+
+    /// Adds `plugin` unless one of its type is there already: for a plugin
+    /// that several others need and any of them may bring along. Unlike
+    /// [`depends_on`](Self::depends_on), the bot's author need not know of
+    /// it.
+    ///
+    /// The plugin does not become a part of this one: it is set up as if the
+    /// bot had added it, so this plugin's middleware, error handler and
+    /// toggle do not apply to it. The settings of the first one count. To
+    /// set it up themselves, the bot's author adds it before the plugins
+    /// that ensure it; after them it is a build error.
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// #[derive(Default)]
+    /// struct Database;
+    ///
+    /// impl Plugin for Database {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.state(self);
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// struct Leveling;
+    ///
+    /// impl Plugin for Leveling {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.ensure(Database::default());
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
+    pub fn ensure<P: Plugin>(&mut self, plugin: P) -> &mut Self {
+        let plugins = &self.builder.plugins;
+        if plugins
+            .iter()
+            .any(|known| known.type_id == TypeId::of::<P>())
+        {
+            return self;
+        }
+        let (by, index) = (self.name(), plugins.len());
+        let scope = self.builder.router_mut().enter_scope(None);
+        add(self.builder, plugin);
+        self.builder.router_mut().enter_scope(scope);
+        self.builder.plugins[index].ensured_by = Some(by);
+        self
+    }
+
+    /// Declares that this plugin keeps per-guild settings of type `T`
+    /// ([`GuildConfig<T>`](crate::config::GuildConfig)). Needs a store, like
+    /// [`requires_store`](Self::requires_store).
+    ///
+    /// [`ClientBuilder::build`] then fails when another plugin, or the bot
+    /// with [`ClientBuilder::guild_config`], declares another type with the
+    /// same [`NAME`](crate::config::ConfigSection::NAME): the two would
+    /// overwrite each other's values.
+    pub fn guild_config<T: crate::config::ConfigSection>(&mut self) -> &mut Self {
+        self.builder.declare_guild_config::<T>();
+        self.requires_store()
+    }
+
+    /// Declares that this plugin's handlers take a `State<T>` that someone
+    /// else provides: the bot with [`ClientBuilder::state`] or another
+    /// plugin, before or after this one. When nobody does,
+    /// [`ClientBuilder::build`] fails naming this plugin and `T`, instead of
+    /// every use failing later.
+    pub fn requires_state<T: Send + Sync + 'static>(&mut self) -> &mut Self {
+        self.builder.plugins[self.index]
+            .needs_states
+            .push((TypeId::of::<T>(), core::any::type_name::<T>()));
+        self
+    }
+
+    /// Declares that this plugin reads something from the cache that the
+    /// bot's [`CachePolicy`](rda_cache::CachePolicy) may not keep, such as
+    /// voice states. [`ClientBuilder::build`] asks `keeps` about the policy
+    /// and fails naming this plugin and `what` when the answer is `false` or
+    /// the bot has no cache, instead of the plugin finding nothing at run
+    /// time. The policy itself is the bot's choice: a plugin cannot change
+    /// it.
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// struct VoiceTime;
+    ///
+    /// impl Plugin for VoiceTime {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.requires_cache("voice states", |policy| policy.voice_states);
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
+    #[cfg(feature = "cache")]
+    pub fn requires_cache(
+        &mut self,
+        what: &'static str,
+        keeps: impl Fn(&rda_cache::CachePolicy) -> bool + Send + Sync + 'static,
+    ) -> &mut Self {
+        self.builder.plugins[self.index]
+            .needs_cache
+            .push((what, Box::new(keeps)));
         self
     }
 

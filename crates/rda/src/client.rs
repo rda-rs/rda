@@ -94,7 +94,7 @@ pub use rda_gateway::shard::control::Reconnect;
 pub use rda_gateway::shard::outbound::GatewayCommandError;
 
 pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
-use crate::setup::{check_commands, check_prefixes, check_view_prefixes};
+use crate::setup::{Prefix, Registered, What, check_commands, check_prefixes, check_view_prefixes};
 
 /// Builds a [`Client`]; start with [`Client::builder`].
 #[must_use]
@@ -123,9 +123,11 @@ pub struct ClientBuilder {
     /// What a dev guild sync does with the global commands.
     dev_mode: DevMode,
     strict_accessibility: bool,
-    components: Vec<&'static str>,
-    modals: Vec<&'static str>,
-    events: Handlers,
+    components: Vec<Prefix>,
+    modals: Vec<Prefix>,
+    /// Who registered what, for the checks of `build`.
+    pub(crate) registered: Registered,
+    pub(crate) events: Handlers,
     on_event_error: Option<EventErrorHandler>,
     event_handler_timeout: Duration,
     max_concurrent_handlers: NonZeroUsize,
@@ -298,7 +300,26 @@ impl ClientBuilder {
         F: Fn(crate::interaction::ctx::Ctx) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result> + Send + 'static,
     {
-        self.change_router(|router| router.unknown_command(handler));
+        self.set_unknown_command(handler);
+        self
+    }
+
+    /// Adds `commands` as subcommands to the slash command group `group`,
+    /// also to one that a plugin registers; see
+    /// [`App::extend_group`](crate::plugin::App::extend_group).
+    pub fn extend_group(mut self, group: &str, commands: impl IntoCommands) -> Self {
+        self.add_to_group(group, commands);
+        self
+    }
+
+    /// Declares the per-guild settings type `T`
+    /// ([`GuildConfig<T>`](crate::config::GuildConfig)) of the bot's own
+    /// code, so that [`build`](Self::build) reports a plugin that declared
+    /// another type with the same name
+    /// ([`App::guild_config`](crate::plugin::App::guild_config)). Settings
+    /// work without it.
+    pub fn guild_config<T: crate::config::ConfigSection>(mut self) -> Self {
+        self.declare_guild_config::<T>();
         self
     }
 
@@ -368,7 +389,7 @@ impl ClientBuilder {
     /// [`custom_id_signer`](Self::custom_id_signer).
     #[cfg(feature = "gateway")]
     pub fn view<T: crate::interaction::persistent::PersistentView>(mut self) -> Self {
-        self.change_router(Router::view::<T>);
+        self.add_view::<T>();
         self
     }
 
@@ -437,7 +458,7 @@ impl ClientBuilder {
     /// [`custom_id_signer`](Self::custom_id_signer).
     #[cfg(feature = "flows")]
     pub fn flow(mut self, flow: impl crate::flow::IntoFlow) -> Self {
-        self.change_router(|router| router.flow(flow));
+        self.add_flow(flow.into_flow());
         self
     }
 
@@ -446,7 +467,7 @@ impl ClientBuilder {
     #[cfg(feature = "flows")]
     pub fn flows(mut self, flows: impl crate::flow::IntoFlows) -> Self {
         for flow in flows.into_flows() {
-            self.change_router(|router| router.flow(flow));
+            self.add_flow(flow);
         }
         self
     }
@@ -662,7 +683,7 @@ impl ClientBuilder {
     /// Provides a shared value to every handler (a `State<T>` parameter);
     /// see [`Router::state`].
     pub fn state<T: Send + Sync + 'static>(mut self, value: T) -> Self {
-        self.add_state(value);
+        self.set_state(value);
         self
     }
 
@@ -765,10 +786,11 @@ impl ClientBuilder {
     ///
     /// # Panics
     ///
-    /// When two jobs have the same name, a name is invalid or a payload
-    /// version is 0 (see [`Jobs::register`](crate::jobs::Jobs::register)).
-    /// A job function given without any store is reported by
-    /// [`build`](Self::build).
+    /// When two jobs of this call have the same name, a name is invalid or
+    /// a payload version is 0 (see
+    /// [`Jobs::register`](crate::jobs::Jobs::register)). A job with the
+    /// name of one given before, and a job function given without any
+    /// store, are reported by [`build`](Self::build).
     pub fn jobs(mut self, jobs: impl crate::jobs::IntoJobs) -> Self {
         self.add_jobs(jobs);
         self
@@ -1844,14 +1866,23 @@ impl ClientBuilder {
     /// plugin added twice, or a missing plugin dependency.
     #[cfg_attr(not(feature = "i18n"), allow(unused_mut))]
     pub fn build(mut self) -> Result<Client, BuildError> {
-        #[cfg(feature = "i18n")]
-        if let Some(locales) = self.locales.take() {
-            self.router.map_specs(|spec| locales.localize(spec));
-            self.router = self.router.state(locales);
-        }
         let mut problems = Vec::new();
+        self.router.apply_extensions(&mut problems);
+        #[cfg(feature = "i18n")]
+        {
+            // The bot's own texts win over those of its plugins.
+            let mut sets = std::mem::take(&mut self.registered.locales);
+            if let Some(own) = self.locales.take() {
+                sets.insert(0, Arc::new(own));
+            }
+            if let Some(locales) = crate::i18n::Locales::joined(sets) {
+                self.router.map_specs(|spec| locales.localize(spec));
+                self.router = self.router.state(locales);
+            }
+        }
+        problems.append(&mut self.registered.problems);
         self.bind_jobs(&mut problems);
-        check_commands(self.router.specs(), &mut problems);
+        check_commands(&self.router, &mut problems);
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
         check_view_prefixes(&self.router, &mut problems);
@@ -1861,8 +1892,16 @@ impl ClientBuilder {
         crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
         #[cfg(feature = "flows")]
         crate::flow::check(&self.router.states(), &self.components, &mut problems);
-        let has_store = self.router.states().get::<crate::store::Store>().is_ok();
-        crate::plugin::check(&self.plugins, has_store, &mut problems);
+        crate::plugin::check(
+            &self.plugins,
+            &crate::plugin::Given {
+                states: self.router.states(),
+                #[cfg(feature = "cache")]
+                cache: self.cache.clone(),
+            },
+            &mut problems,
+        );
+        self.registered.log_notes();
         let shards = self
             .shards
             .or_else(|| self.config.as_ref().and_then(crate::config::Config::shards));
@@ -1922,6 +1961,7 @@ impl ClientBuilder {
         if let Ok(store) = self.router.states().get::<crate::store::Store>() {
             store.note_toggleable(self.router.toggleable_plugins());
         }
+        self.router = crate::plugin::provide_toggles(self.router);
         let command_ids = CommandIds::default();
         let shard_handles = Arc::new(std::sync::Mutex::new(Vec::new()));
         let presences = presence::Presences::new(Arc::clone(&shard_handles));
@@ -2354,6 +2394,7 @@ impl ClientBuilder {
         builder.clock = Arc::clone(clock);
         builder.router = parts.router;
         builder.plugins = parts.plugins;
+        builder.registered = parts.registered;
         crate::plugin::add(&mut builder, plugin);
         let mut idle = parts.idle;
         for (found, what) in [
@@ -2369,6 +2410,7 @@ impl ClientBuilder {
         HttpParts {
             router: builder.router,
             plugins: builder.plugins,
+            registered: builder.registered,
             components: [parts.components, builder.components].concat(),
             modals: [parts.modals, builder.modals].concat(),
             idle,
@@ -2390,26 +2432,135 @@ impl ClientBuilder {
 
     pub(crate) fn add_components(&mut self, components: impl IntoComponents) {
         for component in components.into_components() {
-            self.components.push(component.prefix());
+            self.components.push(Prefix {
+                text: component.prefix(),
+                owner: self.router.owner(),
+            });
             self.change_router(|router| router.register_component(component));
         }
     }
 
     pub(crate) fn add_modals(&mut self, modals: impl IntoComponents) {
         for modal in modals.into_components() {
-            self.modals.push(modal.prefix());
+            self.modals.push(Prefix {
+                text: modal.prefix(),
+                owner: self.router.owner(),
+            });
             self.change_router(|router| router.register_modal(modal));
         }
     }
 
+    /// Adds the persistent View type `T`, unless another type has its name.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn add_view<T: crate::interaction::persistent::PersistentView>(&mut self) {
+        use crate::interaction::persistent::{ViewTags, type_tag};
+        let known = self.router.states().get::<ViewTags>().ok();
+        let known = known.and_then(|tags| tags.type_name(&type_tag::<T>()));
+        if known == Some(std::any::type_name::<T>()) {
+            // Registering a type twice changes nothing.
+            return;
+        }
+        let name = format!("{} (version {})", T::NAME, T::VERSION);
+        let owner = self.router.owner();
+        if self.registered.claim(What::View, &name, owner) {
+            self.change_router(Router::view::<T>);
+        }
+    }
+
+    /// Adds `flow`, unless another one has its name.
+    #[cfg(feature = "flows")]
+    pub(crate) fn add_flow(&mut self, flow: crate::flow::FlowDef) {
+        let owner = self.router.owner();
+        if self.registered.claim(What::Flow, flow.name(), owner) {
+            self.change_router(|router| router.flow(flow));
+        }
+    }
+
+    /// Adds subcommands to the group `group` of the bot.
+    pub(crate) fn add_to_group(&mut self, group: &str, commands: impl IntoCommands) {
+        // An empty router collects them, whatever `commands` is.
+        let collected = commands.register_into(Router::new(Arc::clone(&self.clock)));
+        for command in collected.registered_commands() {
+            self.router.extend_group(group, command);
+        }
+    }
+
+    pub(crate) fn set_unknown_command<F, Fut>(&mut self, handler: F)
+    where
+        F: Fn(crate::interaction::ctx::Ctx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        /// Stands for the handler among the values there is one of.
+        struct UnknownCommands;
+        self.note_value::<UnknownCommands>("the handler of unknown commands");
+        self.change_router(|router| router.unknown_command(handler));
+    }
+
+    /// Notes that the current plugin, or the bot, sets the one value of type
+    /// `T`, called `what`.
+    fn note_value<T: 'static>(&mut self, what: &str) {
+        let router = &self.router;
+        self.registered
+            .set_value::<T>(what, router.owner(), |outer, inner| {
+                router.encloses(outer, inner)
+            });
+    }
+
+    /// Provides a shared value the bot's author or a plugin gave.
+    pub(crate) fn set_state<T: Send + Sync + 'static>(&mut self, value: T) {
+        self.note_value::<T>(&format!(
+            "the state of type `{}`",
+            std::any::type_name::<T>()
+        ));
+        self.add_state(value);
+    }
+
+    /// Changes the shared value of type `T`, made with `T::default()` when
+    /// there is none yet.
+    pub(crate) fn update_state<T: Default + Send + Sync + 'static>(
+        &mut self,
+        change: impl FnOnce(&mut T),
+    ) {
+        let owner = self.router.owner();
+        self.registered.add_to_value::<T>(owner);
+        if !self.router.update_state(change) {
+            self.registered.problems.push(format!(
+                "{owner} cannot change the state of type `{}` with `update_state`: it is shared \
+                 already",
+                std::any::type_name::<T>()
+            ));
+        }
+    }
+
+    pub(crate) fn declare_guild_config<T: crate::config::ConfigSection>(&mut self) {
+        let owner = self.router.owner();
+        self.registered.claim_settings::<T>(T::NAME, owner);
+    }
+
     pub(crate) fn add_jobs(&mut self, jobs: impl crate::jobs::IntoJobs) {
+        use crate::setup::Owner;
+        let owner = self.router.owner();
+        let jobs = jobs.add_to(crate::jobs::Jobs::unbound(Arc::clone(&self.clock)));
+        self.registered.job_settings(owner, jobs.shared_settings());
+        if let Ok(known) = self.router.states().get::<crate::jobs::Jobs>() {
+            // Those given with `state(..)` were not claimed.
+            for name in known.names() {
+                self.registered.assume(What::Job, name, Owner::default());
+            }
+        }
+        let taken: Vec<&'static str> = jobs
+            .names()
+            .into_iter()
+            .filter(|name| !self.registered.claim(What::Job, name, owner))
+            .collect();
+        let jobs = jobs.without(&taken);
         let known = self
             .router
             .states()
             .get::<crate::jobs::Jobs>()
             .map(|known| (*known).clone())
             .unwrap_or_else(|_| crate::jobs::Jobs::unbound(Arc::clone(&self.clock)));
-        self.add_state(jobs.add_to(known));
+        self.add_state(known.merge(jobs));
     }
 
     /// Gives job functions registered without a `Jobs` registry the bot's
@@ -2449,7 +2600,16 @@ impl ClientBuilder {
             .unwrap_or_default();
         self.add_state(match plugin {
             Some(plugin) => {
-                known.merge_plugin(tasks.add_to(crate::tasks::Tasks::default()), plugin)
+                let tasks = tasks.add_to(crate::tasks::Tasks::default());
+                if let Some(grace) = tasks.grace() {
+                    self.registered.note(format!(
+                        "the plugin `{plugin}` gave a `Tasks` registry with a `shutdown_grace` of \
+                         {grace:?}: the bot has one grace for all tasks, {:?}; set it on the \
+                         bot's own `Tasks`, before the plugins are added",
+                        known.grace().unwrap_or(grace)
+                    ));
+                }
+                known.merge_plugin(tasks, plugin)
             }
             None => tasks.add_to(known),
         });
@@ -2646,8 +2806,9 @@ fn set_parse_pool(inner: &Inner, pool: Option<ParsePool>) {
 pub(crate) struct HttpParts {
     pub(crate) router: Router,
     pub(crate) plugins: Vec<crate::plugin::PluginRecord>,
-    pub(crate) components: Vec<&'static str>,
-    pub(crate) modals: Vec<&'static str>,
+    pub(crate) registered: Registered,
+    pub(crate) components: Vec<Prefix>,
+    pub(crate) modals: Vec<Prefix>,
     /// What the plugins registered that never runs without a gateway.
     pub(crate) idle: Vec<&'static str>,
 }
@@ -2727,6 +2888,7 @@ impl Client {
             strict_accessibility: false,
             components: Vec::new(),
             modals: Vec::new(),
+            registered: Registered::default(),
             events: Handlers::default(),
             on_event_error: None,
             event_handler_timeout: crate::executor::DEFAULT_HANDLER_TIMEOUT,

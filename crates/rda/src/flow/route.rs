@@ -42,7 +42,7 @@ impl Router {
     /// version is 0, or another flow has the same name.
     ///
     /// [`FlowBuilder::new`]: super::FlowBuilder::new
-    pub fn flow(self, flow: impl IntoFlow) -> Self {
+    pub fn flow(mut self, flow: impl IntoFlow) -> Self {
         let flow = flow.into_flow();
         let name = flow.name();
         assert!(
@@ -67,14 +67,18 @@ impl Router {
             previous.is_none(),
             "two flows are named `{name}`; give one another name"
         );
-        let router = self.state(registry);
+        // The flows share one route, which belongs to no plugin: `route_of`
+        // tells which flow's plugin a click is for.
+        let scope = self.enter_scope(None);
+        registry.scopes.insert(name, scope);
+        let mut router = self.state(registry);
         if first {
-            router
+            router = router
                 .register_component(FlowRoute)
-                .register_modal(FlowRoute)
-        } else {
-            router
+                .register_modal(FlowRoute);
         }
+        router.enter_scope(scope);
+        router
     }
 }
 

@@ -19,11 +19,12 @@ use super::record::{Entry, MAX_JOURNAL_BYTES, MAX_STEPS, Pending, Record, Status
 use super::{Answer, FLOW_PREFIX, FlowDef};
 use crate::base64url::encode;
 use crate::error::{Error, Result};
-use crate::interaction::IncomingInteraction;
 use crate::interaction::component::ComponentId;
 use crate::interaction::ctx::States;
 use crate::interaction::modal::Modal;
 use crate::interaction::view::Ui;
+use crate::interaction::{IncomingInteraction, InteractionCore};
+use crate::setup::Prefix;
 use crate::store::Store;
 use crate::sync::{Either, first};
 
@@ -45,12 +46,65 @@ pub(super) const MIN_IDLE: Duration = Duration::from_secs(60);
 #[derive(Clone, Default)]
 pub(crate) struct FlowRegistry {
     pub(super) flows: HashMap<&'static str, FlowDef>,
+    /// The plugin scope each flow was registered in.
+    pub(super) scopes: HashMap<&'static str, Option<usize>>,
     pub(super) locks: Arc<InstanceLocks>,
+}
+
+/// The first characters of the ID of every instance of the flow `name`: the
+/// ID tells which flow it is of before its record is read.
+fn tag(name: &str) -> String {
+    let mut tag = encode(&hash(name).to_be_bytes()[..TAG_BYTES]);
+    tag.truncate(TAG_LEN);
+    tag
+}
+
+/// How many bytes of an instance's ID are its flow's tag; the other five are
+/// random.
+const TAG_BYTES: usize = 3;
+
+/// The length of the tag in base64.
+const TAG_LEN: usize = 4;
+
+/// FNV-1a: a fixed function, so the tag is the same in every build.
+fn hash(name: &str) -> u64 {
+    name.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// A fresh ID for an instance of the flow `name`: unguessable enough, since
+/// the custom IDs that carry it are signed.
+fn new_id(name: &str) -> String {
+    let mut id = std::collections::hash_map::RandomState::new()
+        .hash_one(())
+        .to_be_bytes();
+    id[..TAG_BYTES].copy_from_slice(&hash(name).to_be_bytes()[..TAG_BYTES]);
+    encode(&id)
+}
+
+/// The flow whose prompt `core` answers and the plugin scope it was
+/// registered in, read from the custom ID. `None` when it is no flow's, was
+/// started by a version that did not mark its IDs, or two flows have the
+/// same mark.
+pub(crate) fn route_of(
+    states: &States,
+    core: &InteractionCore,
+) -> Option<(&'static str, Option<usize>)> {
+    let id = core.custom_id.as_deref()?.strip_prefix(FLOW_PREFIX)?;
+    let marked = id.get(..TAG_LEN)?;
+    let registry = states.get::<FlowRegistry>().ok()?;
+    let mut found = registry
+        .scopes
+        .iter()
+        .filter(|(name, _)| tag(name) == marked);
+    let (name, scope) = found.next()?;
+    found.next().is_none().then_some((*name, *scope))
 }
 
 /// Checks the flow setup for `ClientBuilder::build`: a signer and a store
 /// are there, and no routed component's prefix overlaps the flows'.
-pub(crate) fn check(states: &States, components: &[&'static str], problems: &mut Vec<String>) {
+pub(crate) fn check(states: &States, components: &[Prefix], problems: &mut Vec<String>) {
     if states.get::<FlowRegistry>().is_err() {
         return;
     }
@@ -69,7 +123,7 @@ pub(crate) fn check(states: &States, components: &[&'static str], problems: &mut
                 .to_owned(),
         );
     }
-    for prefix in components {
+    for Prefix { text: prefix, .. } in components {
         if prefix.starts_with(FLOW_PREFIX) || FLOW_PREFIX.starts_with(prefix) {
             problems.push(format!(
                 "the component template starting `{prefix}` overlaps the custom IDs of flows \
@@ -179,11 +233,7 @@ impl Turn {
             )));
         }
         let settings = def.settings();
-        let id = encode(
-            &std::collections::hash_map::RandomState::new()
-                .hash_one(())
-                .to_be_bytes(),
-        );
+        let id = new_id(def.name());
         let record = Record {
             name: def.name().to_owned(),
             version: def.version(),

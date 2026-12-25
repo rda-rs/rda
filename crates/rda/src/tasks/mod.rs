@@ -637,6 +637,9 @@ struct Entry {
     options: TaskOptions,
     handler: Arc<dyn Erased>,
     control: Arc<control::Control>,
+    /// The handler of the plugin's registry, told about failed runs of this
+    /// task instead of the bot's ([`Tasks::on_error`]).
+    on_error: Option<OnError>,
 }
 
 /// Recurring tasks to give the client
@@ -749,12 +752,14 @@ impl Tasks {
             options,
             handler,
             control: Arc::default(),
+            on_error: None,
         }));
         self
     }
 
     /// Adds the tasks of the plugin `plugin`. One whose name is taken gets
-    /// the plugin's name in front: `music:forget_old`.
+    /// the plugin's name in front: `music:forget_old`. The registry's
+    /// [`on_error`](Self::on_error) stays with these tasks.
     ///
     /// # Panics
     ///
@@ -777,23 +782,27 @@ impl Tasks {
             );
         }
         let taken = |name: &str| self.entries.iter().any(|entry| *entry.name == *name);
-        if other.entries.iter().any(|entry| taken(&entry.name)) {
+        let on_error = other.on_error.take();
+        if on_error.is_some() || other.entries.iter().any(|entry| taken(&entry.name)) {
             for entry in Arc::make_mut(&mut other.entries) {
                 // Without a free name, `merge` says what to do.
-                if taken(&entry.name)
-                    && let Some(name) = name_in_plugin(plugin, &entry.name)
-                    && !taken(&name)
-                {
-                    *entry = Arc::new(Entry {
-                        name: name.into(),
-                        options: entry.options.clone(),
-                        handler: Arc::clone(&entry.handler),
-                        control: Arc::default(),
-                    });
-                }
+                let renamed = name_in_plugin(plugin, &entry.name)
+                    .filter(|name| taken(&entry.name) && !taken(name));
+                *entry = Arc::new(Entry {
+                    name: renamed.map_or_else(|| Arc::clone(&entry.name), Into::into),
+                    options: entry.options.clone(),
+                    handler: Arc::clone(&entry.handler),
+                    control: Arc::clone(&entry.control),
+                    on_error: entry.on_error.clone().or_else(|| on_error.clone()),
+                });
             }
         }
         self.merge(other)
+    }
+
+    /// The shutdown grace, when one was set.
+    pub(crate) fn grace(&self) -> Option<Duration> {
+        self.grace
     }
 
     /// Adds every task of `other`, in its order.
@@ -841,7 +850,10 @@ impl Tasks {
     ///
     /// The failure is logged in any case, and so is an error of `handler`
     /// itself. A second call replaces the handler; when two sets are
-    /// [merged](Self::merge), the first set's stays.
+    /// [merged](Self::merge), the first set's stays. The handler of a
+    /// registry that a plugin adds with
+    /// [`App::tasks`](crate::plugin::App::tasks) is told about the tasks of
+    /// that registry only, and the bot's then not.
     ///
     /// # Examples
     ///
@@ -870,13 +882,20 @@ impl Tasks {
         self
     }
 
+    /// The handler for failed runs of the task `name`: that of its plugin's
+    /// registry, or the bot's.
+    fn error_handler(&self, name: &str) -> Option<OnError> {
+        let own = self.entry(name).and_then(|entry| entry.on_error.clone());
+        own.or_else(|| self.on_error.clone())
+    }
+
     /// Tells the handler of [`on_error`](Self::on_error) about a failed
     /// run.
     async fn report_error(&self, error: Error, ctx: TaskCtx) {
-        let Some(handler) = &self.on_error else {
+        let name = ctx.name().to_owned();
+        let Some(handler) = self.error_handler(&name) else {
             return;
         };
-        let name = ctx.name().to_owned();
         if let Err(error) = handler(error, ctx).await {
             tracing::error!(task = %name, %error, "the tasks' `on_error` handler failed");
         }

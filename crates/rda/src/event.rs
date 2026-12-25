@@ -53,6 +53,7 @@ pub mod audit;
 mod cached;
 mod delete;
 mod expressions;
+pub(crate) mod gated;
 mod poll;
 mod run;
 

@@ -25,11 +25,12 @@ use rda_model::interaction::InteractionContextType;
 use rda_model::permissions::Permissions;
 use serde_json::Value as Json;
 
+use super::IncomingInteraction;
 use super::command::Owners;
 use super::ctx::Ctx;
 use super::mention::CommandIds;
 use super::router::{Catalog, Listed};
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// A command of the bot, or one subcommand of a group; see
 /// [`Ctx::commands`].
@@ -263,6 +264,36 @@ pub(crate) fn retain_permitted(ctx: &Ctx, commands: &mut Vec<CommandInfo>) {
     }
 }
 
+/// Fails with the user error of a plugin that is off when `interaction`
+/// came from a place where the plugin of `scope`, or one around it, is.
+pub(crate) async fn check_on(interaction: &IncomingInteraction, scope: usize) -> Result {
+    let Ok(catalog) = interaction.states.get::<Catalog>() else {
+        return Ok(());
+    };
+    let plugins = catalog.toggles(scope);
+    if plugins.is_empty() {
+        return Ok(());
+    }
+    let ctx = Ctx::new(interaction.clone())?;
+    for (plugin, default) in plugins {
+        check_plugin(&ctx, plugin, default).await?;
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+async fn check_plugin(ctx: &Ctx, plugin: &'static str, default: bool) -> Result {
+    use crate::plugin::{Gate, Toggle};
+    let default = if default { Toggle::On } else { Toggle::Off };
+    Gate { plugin, default }.check(ctx).await
+}
+
+/// Without the plugin system nothing can be switched off.
+#[cfg(not(all(feature = "gateway", not(target_arch = "wasm32"))))]
+async fn check_plugin(_: &Ctx, _: &'static str, _: bool) -> Result {
+    Ok(())
+}
+
 /// Whether the plugin of `scope`, or one around it, is off in the server.
 /// `known` remembers the answers.
 pub(crate) async fn is_off(
@@ -290,13 +321,15 @@ pub(crate) async fn is_off(
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 async fn enabled(ctx: &Ctx, plugin: &'static str, default: bool) -> Result<bool> {
     use crate::plugin::{PluginToggles, Toggle};
-    let (Ok(guild), Ok(store)) = (ctx.guild_id(), ctx.state::<crate::store::Store>()) else {
+    let Ok(store) = ctx.state::<crate::store::Store>() else {
         return Ok(true);
     };
+    let toggles = PluginToggles::new(&store.0);
+    let Ok(guild) = ctx.guild_id() else {
+        return toggles.is_on_everywhere(plugin).await;
+    };
     let default = if default { Toggle::On } else { Toggle::Off };
-    PluginToggles::new(&store.0)
-        .is_enabled(plugin, guild, default)
-        .await
+    toggles.is_enabled(plugin, guild, default).await
 }
 
 /// Without the plugin system nothing can be switched off.
@@ -423,7 +456,7 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
                 prefix_only: command.is_prefix_only(),
                 contexts: contexts.clone(),
                 id: None,
-                scope: listed.scope,
+                scope: listed.scope_at(&path),
                 name,
                 localized_name: shown,
             });

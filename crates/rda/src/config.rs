@@ -109,6 +109,14 @@ pub trait ConfigSection:
     /// The section's name in the store, unique among the bot's sections
     /// (for example `"welcome"`). A section that gets another name lists the
     /// old one in [`FORMER_NAMES`](Self::FORMER_NAMES).
+    ///
+    /// Two types with one name overwrite each other's values. In a plugin
+    /// that others add to their bot, put the plugin's name in front
+    /// (`"mycrate:welcome"`), and declare the type with
+    /// [`App::guild_config`](crate::plugin::App::guild_config), so that a
+    /// clash is found when the bot is built. Types that are not declared
+    /// are compared when they are used: the second type of a name is
+    /// logged as an error, once, and works on the same stored values.
     const NAME: &'static str;
 
     /// Names this section had before, newest first (none by default).
@@ -193,6 +201,7 @@ impl<T: ConfigSection> GuildConfig<T> {
                 version: cached.version,
             });
         }
+        note_type::<T>(store);
         let ticket = store.ticket();
         let Stored { value, version, .. } = read::<T>(store, guild).await?;
         store.remember(
@@ -238,6 +247,7 @@ impl<T: ConfigSection> GuildConfig<T> {
     /// The store's error, an error when the value cannot be serialized,
     /// or a conflict error after repeated lost races (heavy contention).
     pub async fn update<R>(&mut self, mut change: impl FnMut(&mut T) -> R) -> Result<R> {
+        note_type::<T>(&self.store);
         let key = key::<T>(self.guild);
         for _ in 0..UPDATE_ATTEMPTS {
             // The stored value, not the one loaded before: it has the fields
@@ -310,6 +320,7 @@ impl<T: ConfigSection> GuildConfig<T> {
     /// }
     /// ```
     pub async fn delete(store: &Store, guild: GuildId) -> Result<bool> {
+        note_type::<T>(store);
         let mut deleted = false;
         // The current name last: after an error in between, the settings are
         // still there, not replaced by older ones.
@@ -434,6 +445,21 @@ fn needs_store<T>(
             std::any::type_name::<T>()
         ))
     })
+}
+
+/// Logs an error when another type is kept in `store` under the name of
+/// `T`. The use goes on: reading an old type to move its values to a new
+/// one is legitimate.
+fn note_type<T: ConfigSection>(store: &Store) {
+    if let Some(first) = store.note_section::<T>(T::NAME) {
+        tracing::error!(
+            section = T::NAME,
+            "the settings types `{first}` and `{}` are both named `{}`, so each overwrites what \
+             the other saved; give one another `ConfigSection::NAME`",
+            std::any::type_name::<T>(),
+            T::NAME
+        );
+    }
 }
 
 /// The store key of section `T` for `guild`.

@@ -132,6 +132,7 @@ use super::view_click::{Clicked, OpenForm, ViewClick};
 use crate::base64url::{decode, encode};
 use crate::error::{Error, Result};
 use crate::jobs::{JobCtx, JobHandler, JobOptions, Jobs};
+use crate::setup::Prefix;
 use crate::store::Store;
 use crate::texts::{self, Translator};
 
@@ -590,7 +591,7 @@ impl Router {
     /// When another registered type has the same type tag (the same
     /// [`NAME`](PersistentView::NAME) and version, or, very rarely, a
     /// digest collision): rename one of them.
-    pub fn view<T: PersistentView>(self) -> Self {
+    pub fn view<T: PersistentView>(mut self) -> Self {
         let tag = type_tag::<T>();
         let mut tags = self
             .states()
@@ -608,6 +609,9 @@ impl Router {
         }
         let first = tags.0.is_empty();
         tags.0.insert(tag.clone(), name);
+        // The route of clicks on types that are not registered belongs to
+        // no plugin: it answers for all of them.
+        let scope = self.enter_scope(None);
         let mut router = self.state(tags);
         if first {
             router = router.component(
@@ -618,6 +622,7 @@ impl Router {
                 },
             );
         }
+        router.enter_scope(scope);
         let locks = Arc::new(MessageLocks::default());
         router.component(
             format!("{PERSISTENT_VIEW_PREFIX}{tag}:"),
@@ -631,9 +636,16 @@ impl Router {
 #[derive(Clone, Default)]
 pub(crate) struct ViewTags(HashMap<String, &'static str>);
 
+impl ViewTags {
+    /// The name of the registered type with `tag`.
+    pub(crate) fn type_name(&self, tag: &str) -> Option<&'static str> {
+        self.0.get(tag).copied()
+    }
+}
+
 /// Checks the persistent View setup for `ClientBuilder::build`: a signer
 /// is there, and no routed component's prefix overlaps theirs.
-pub(crate) fn check(router: &Router, components: &[&'static str], problems: &mut Vec<String>) {
+pub(crate) fn check(router: &Router, components: &[Prefix], problems: &mut Vec<String>) {
     let states = router.states();
     if states.get::<ViewTags>().is_err() {
         return;
@@ -646,7 +658,7 @@ pub(crate) fn check(router: &Router, components: &[&'static str], problems: &mut
                 .to_owned(),
         );
     }
-    for prefix in components {
+    for Prefix { text: prefix, .. } in components {
         if prefix.starts_with(PERSISTENT_VIEW_PREFIX) || PERSISTENT_VIEW_PREFIX.starts_with(prefix)
         {
             problems.push(format!(

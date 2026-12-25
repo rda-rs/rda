@@ -86,6 +86,9 @@ pub struct Locales {
     default: String,
     bundles: BTreeMap<String, FluentBundle<FluentResource>>,
     isolating: bool,
+    /// Other sets to look a key up in when the bundles lack it, in order.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    more: Vec<std::sync::Arc<Locales>>,
 }
 
 impl Locales {
@@ -102,7 +105,31 @@ impl Locales {
             default: default.to_owned(),
             bundles: BTreeMap::new(),
             isolating: false,
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            more: Vec::new(),
         })
+    }
+
+    /// One set of several: a key comes from the first that has it, and the
+    /// fallback locale is that of the first. `None` for no set.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn joined(sets: Vec<std::sync::Arc<Self>>) -> Option<Self> {
+        let first = sets.first()?;
+        Some(Self {
+            default: first.default.clone(),
+            bundles: BTreeMap::new(),
+            isolating: first.isolating,
+            more: sets,
+        })
+    }
+
+    /// The sets a key is looked up in, in order.
+    fn sets(&self) -> impl Iterator<Item = &Self> {
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        let more = self.more.iter().map(|set| &**set);
+        #[cfg(not(all(feature = "gateway", not(target_arch = "wasm32"))))]
+        let more = std::iter::empty();
+        std::iter::once(self).chain(more)
     }
 
     /// Whether arguments are wrapped in Unicode isolation marks, for
@@ -195,7 +222,11 @@ impl Locales {
 
     /// The locales that have translations, in tag order.
     pub fn locales(&self) -> impl Iterator<Item = &str> {
-        self.bundles.keys().map(String::as_str)
+        let tags: std::collections::BTreeSet<&str> = self
+            .sets()
+            .flat_map(|set| set.bundles.keys().map(String::as_str))
+            .collect();
+        tags.into_iter()
     }
 
     /// The text of `key` in exactly `locale`, without arguments or
@@ -232,7 +263,7 @@ impl Locales {
         let chain = locale
             .into_iter()
             .chain(locale.and_then(related))
-            .chain([self.default.as_str()]);
+            .chain(self.sets().map(|set| set.default.as_str()));
         chain
             .into_iter()
             .find_map(|candidate| self.format(candidate, key, args))
@@ -252,6 +283,11 @@ impl Locales {
     }
 
     fn format(&self, locale: &str, key: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
+        self.sets()
+            .find_map(|set| set.format_own(locale, key, args))
+    }
+
+    fn format_own(&self, locale: &str, key: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
         let bundle = self.bundles.get(locale)?;
         let pattern = bundle.get_message(key)?.value()?;
         let mut errors = Vec::new();
@@ -266,7 +302,7 @@ impl fmt::Debug for Locales {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Locales")
             .field("default", &self.default)
-            .field("locales", &self.bundles.keys().collect::<Vec<_>>())
+            .field("locales", &self.locales().collect::<Vec<_>>())
             .field("isolating", &self.isolating)
             .finish()
     }

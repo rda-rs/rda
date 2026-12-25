@@ -45,6 +45,7 @@ use super::scope::Scope;
 use super::{IncomingInteraction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
 use crate::middleware::{Chain, Invocation, Middleware, Middlewares, point};
+use crate::setup::Owner;
 use crate::sync::SharedFn;
 use crate::unwind::CatchUnwind;
 
@@ -486,7 +487,55 @@ struct Route {
     scopes: Option<ScopesFn>,
     /// The plugin scope it was registered in.
     plugin: Option<usize>,
-    breaker: Mutex<Breaker>,
+    breakers: Breakers,
+}
+
+/// The panic breakers of a route: one for each subcommand of a group, so
+/// that one that panics does not take the others with it. Made at the first
+/// panic.
+#[derive(Default)]
+struct Breakers(Mutex<HashMap<String, Breaker>>);
+
+impl Breakers {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Breaker>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the breaker of `path` is open at `now`, and whether this
+    /// call closed the last open one of the route.
+    fn check(&self, path: &str, now: Mono) -> (bool, bool) {
+        let mut breakers = self.lock();
+        let Some(breaker) = breakers.get_mut(path) else {
+            return (false, false);
+        };
+        let closed = breaker.close_if_over(now);
+        let open = breaker.is_open(now);
+        let last = closed && !breakers.values().any(|breaker| breaker.is_open(now));
+        (open, last)
+    }
+
+    /// Records a panic at `path` of the handler labelled `label`; `true` if
+    /// it opened the breaker.
+    fn record_panic(&self, path: &str, now: Mono, label: &str) -> bool {
+        let mut breakers = self.lock();
+        breakers
+            .entry(path.to_owned())
+            .or_default()
+            .record_panic(now, label)
+    }
+}
+
+/// The route an interaction went to: what applies to it also applies to the
+/// Views its handler opens, whose clicks have no route.
+#[derive(Clone, Debug)]
+pub(crate) struct RouteOrigin {
+    /// What was used, without data of the use: `component/vote:`,
+    /// `modal/vote:`, `flow/signup`, `view/my_bot::Queue`, or the command.
+    pub(crate) label: String,
+    /// Its scopes, outermost first.
+    pub(crate) scopes: Vec<Scope>,
+    /// The plugin scope it was registered in.
+    pub(crate) plugin: Option<usize>,
 }
 
 /// A plugin scope and the one it was opened in.
@@ -569,6 +618,14 @@ pub(crate) struct Catalog {
     plugins: std::sync::RwLock<Vec<ListedPlugin>>,
     /// The definitions once the bot runs, when no more are added.
     own: std::sync::OnceLock<Vec<CommandSpec>>,
+    /// The subcommands added to groups from elsewhere.
+    extensions: std::sync::RwLock<super::extend::Extensions>,
+}
+
+impl std::fmt::Debug for Catalog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Catalog").finish_non_exhaustive()
+    }
 }
 
 /// What the catalog knows of a plugin scope.
@@ -599,6 +656,9 @@ pub(crate) struct Listed {
     pub(crate) command: Arc<dyn Command>,
     /// The plugin scope it was registered in.
     pub(crate) scope: Option<usize>,
+    /// The subcommands added from elsewhere, with the plugin scope that
+    /// added each.
+    pub(crate) extensions: Vec<(String, Option<usize>)>,
 }
 
 impl Listed {
@@ -608,7 +668,15 @@ impl Listed {
             spec: command.spec(),
             command,
             scope,
+            extensions: Vec::new(),
         }
+    }
+
+    /// The plugin scope of the subcommand at `path` below the command.
+    pub(crate) fn scope_at(&self, path: &[&str]) -> Option<usize> {
+        path.first()
+            .and_then(|name| self.extensions.iter().find(|(added, _)| added == name))
+            .map_or(self.scope, |(_, scope)| *scope)
     }
 }
 
@@ -654,6 +722,26 @@ impl Catalog {
         plugins
             .filter_map(|plugin| Some((plugin.name?, plugin.toggle?)))
             .collect()
+    }
+
+    /// Every plugin that can be switched off, each with whether it is on by
+    /// default.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn all_toggles(&self) -> Vec<(&'static str, bool)> {
+        let plugins = self.plugins.read().unwrap_or_else(PoisonError::into_inner);
+        plugins
+            .iter()
+            .filter_map(|plugin| Some((plugin.name?, plugin.toggle?)))
+            .collect()
+    }
+
+    /// The subcommand `name` added to the slash group `group` from elsewhere.
+    pub(crate) fn extension(&self, group: &str, name: &str) -> Option<Arc<dyn Command>> {
+        let extensions = self
+            .extensions
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        extensions.get(group, name)
     }
 
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -702,6 +790,8 @@ pub struct Router {
     current_scope: Option<usize>,
     /// The commands that also run from messages.
     prefix_routes: Vec<Arc<super::prefix::PrefixRoute>>,
+    /// The subcommands to add to groups once every command is registered.
+    pending_extensions: Vec<super::extend::Pending>,
     /// Every route with the settings all of its uses share, or `None`
     /// when they may differ (a group whose subcommands set their own):
     /// what a gateway proxy may defer for the workers.
@@ -754,7 +844,7 @@ impl Router {
                 settings: None,
                 scopes: None,
                 plugin: None,
-                breaker: Mutex::default(),
+                breakers: Breakers::default(),
             }),
             on_error: None,
             specs: Vec::new(),
@@ -763,6 +853,7 @@ impl Router {
             plugin_scopes: Vec::new(),
             current_scope: None,
             prefix_routes: Vec::new(),
+            pending_extensions: Vec::new(),
             defer_hints: Vec::new(),
             states: {
                 let mut states = States::default();
@@ -861,6 +952,17 @@ impl Router {
     /// and middleware, and its groups') apply to its uses; its error
     /// handlers also get the errors of its autocomplete requests.
     pub fn register(mut self, command: impl Command) -> Self {
+        // On wasm32 a command need not be `Send`: everything runs on the
+        // one JavaScript thread.
+        #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+        let command = Arc::new(command);
+        self.add_command(command, Vec::new());
+        self
+    }
+
+    /// [`register`](Self::register)s `command`, whose subcommands
+    /// `extensions` came from elsewhere.
+    fn add_command(&mut self, command: Arc<dyn Command>, extensions: Vec<super::extend::Added>) {
         let spec = command.spec();
         let name = spec.name().to_owned();
         let kind = i64::from(spec.kind().value());
@@ -869,12 +971,13 @@ impl Router {
         let target = DeferTarget::Command(Some(spec.kind().value()), name.clone());
         let slash = spec.kind() == CommandKind::Slash;
         self.bot_permissions |= command.all_bot_permissions();
-        let command = Arc::new(command);
         if let Ok(catalog) = self.states.get::<Catalog>() {
-            catalog.write().push(Listed::new(
-                Arc::clone(&command) as Arc<dyn Command>,
-                self.current_scope,
-            ));
+            let mut listed = Listed::new(Arc::clone(&command), self.current_scope);
+            listed.extensions = extensions
+                .iter()
+                .map(|added| (added.name.clone(), added.scope))
+                .collect();
+            catalog.write().push(listed);
         }
         let prefix_only = command.is_prefix_only();
         if !prefix_only {
@@ -890,12 +993,16 @@ impl Router {
                     scope: command.scope(),
                     plugin: self.current_scope,
                     subcommands: command.prefix_subcommands(),
+                    extensions: extensions
+                        .into_iter()
+                        .map(|added| (added.name, added.scopes))
+                        .collect(),
                     call: Box::new(move |ctx| for_prefix.call_prefix(ctx)),
                 }));
         }
         if prefix_only {
             // Discord never sends an interaction for it.
-            return self;
+            return;
         }
         self.defer_hints.push((target, fixed));
         let for_autocomplete = Arc::clone(&command);
@@ -941,10 +1048,98 @@ impl Router {
             })),
             scopes: Some(scopes),
             plugin: self.current_scope,
-            breaker: Mutex::default(),
+            breakers: Breakers::default(),
         };
         self.commands.insert((Some(kind), name), Arc::new(route));
-        self
+    }
+
+    /// Every registered command.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn registered_commands(&self) -> Vec<Arc<dyn Command>> {
+        let catalog = self.states.get::<Catalog>();
+        let listed = catalog.map(|catalog| catalog.listed()).unwrap_or_default();
+        listed.into_iter().map(|listed| listed.command).collect()
+    }
+
+    /// Adds `command` as a subcommand of the slash command `group` when the
+    /// bot is built; see `App::extend_group`.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn extend_group(&mut self, group: &str, command: Arc<dyn Command>) {
+        self.pending_extensions.push(super::extend::Pending {
+            group: group.to_owned(),
+            command,
+            owner: self.owner(),
+        });
+    }
+
+    /// Adds the subcommands of [`extend_group`](Self::extend_group) to their
+    /// groups, now that every command is registered.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn apply_extensions(&mut self, problems: &mut Vec<String>) {
+        let Ok(catalog) = self.states.get::<Catalog>() else {
+            return;
+        };
+        let pending = std::mem::take(&mut self.pending_extensions);
+        for (group, added) in super::extend::by_group(pending) {
+            let is_group = |spec: &CommandSpec| {
+                spec.kind() == CommandKind::Slash && spec.name() == group.as_str()
+            };
+            let listed = catalog.listed();
+            let found = listed.iter().position(|listed| is_group(&listed.spec));
+            let Some(place) = found else {
+                problems.extend(super::extend::missing(&group, &added));
+                continue;
+            };
+            let base = &listed[place];
+            let around = self.scope_path(base.scope);
+            let added: Vec<super::extend::Added> = added
+                .into_iter()
+                .map(|pending| super::extend::Added {
+                    name: pending.command.spec().name().to_owned(),
+                    // The scopes the group is in as well already apply.
+                    scopes: self
+                        .scope_path(pending.owner.scope)
+                        .into_iter()
+                        .filter(|index| !around.contains(index))
+                        .map(|index| self.plugin_scopes[index].scope.clone())
+                        .collect(),
+                    scope: pending.owner.scope,
+                    owner: pending.owner,
+                    command: pending.command,
+                })
+                .collect();
+            let owner = self.owner_of(base.scope);
+            let added = super::extend::check(&*base.command, owner, added, problems);
+            if added.is_empty() {
+                continue;
+            }
+            catalog
+                .extensions
+                .write()
+                .unwrap_or_else(PoisonError::into_inner)
+                .add(&group, &added);
+            let extended = Arc::new(super::extend::Extended::new(
+                Arc::clone(&base.command),
+                added.clone(),
+            ));
+            // Registered again in the group's place, so the order stays.
+            let spec = self.specs.iter().position(is_group);
+            let hint = self.defer_hints.iter().position(|(target, _)| {
+                matches!(target, DeferTarget::Command(Some(1), name) if *name == group)
+            });
+            let prefix = base.command.prefix().and_then(|base| {
+                self.prefix_routes
+                    .iter()
+                    .position(|route| route.spec.name == base.name)
+            });
+            let outer = self.enter_scope(base.scope);
+            self.add_command(extended, added);
+            self.enter_scope(outer);
+            replace_with_last(&mut catalog.write(), Some(place));
+            replace_with_last(&mut self.specs, spec);
+            replace_with_last(&mut self.defer_hints, hint);
+            replace_with_last(&mut self.prefix_routes, prefix);
+        }
     }
 
     /// Registers a routed `component` (from `#[rda::component]`): clicks
@@ -1216,6 +1411,66 @@ impl Router {
         router
     }
 
+    /// Makes `scope` the one new routes belong to; returns the one before.
+    pub(crate) fn enter_scope(&mut self, scope: Option<usize>) -> Option<usize> {
+        std::mem::replace(&mut self.current_scope, scope)
+    }
+
+    /// Who registers now.
+    pub(crate) fn owner(&self) -> Owner {
+        self.owner_of(self.current_scope)
+    }
+
+    /// The plugin of `scope`, or the bot itself.
+    pub(crate) fn owner_of(&self, scope: Option<usize>) -> Owner {
+        let catalog = self.states.get::<Catalog>().ok();
+        Owner {
+            plugin: scope
+                .zip(catalog)
+                .and_then(|(scope, catalog)| catalog.plugin(scope)),
+            scope,
+        }
+    }
+
+    /// Who registered the commands named `name`.
+    pub(crate) fn owners_of(&self, name: &str) -> Vec<Owner> {
+        let Ok(catalog) = self.states.get::<Catalog>() else {
+            return Vec::new();
+        };
+        let listed = catalog.listed();
+        let named = listed.iter().filter(|listed| listed.spec.name() == name);
+        named.map(|listed| self.owner_of(listed.scope)).collect()
+    }
+
+    /// `scope` and the plugin scopes around it, the outermost first.
+    fn scope_path(&self, scope: Option<usize>) -> Vec<usize> {
+        let mut path: Vec<usize> = std::iter::successors(scope, |index| {
+            self.plugin_scopes
+                .get(*index)
+                .and_then(|entry| entry.parent)
+        })
+        .collect();
+        path.reverse();
+        path
+    }
+
+    /// Whether `inner` is `outer` or inside it; the bot itself is around
+    /// every plugin.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn encloses(&self, outer: Option<usize>, inner: Option<usize>) -> bool {
+        outer.is_none_or(|outer| self.scope_path(inner).contains(&outer))
+    }
+
+    /// Changes the shared value of type `T`, made with `T::default()` when
+    /// there is none; `false` when a handler holds it already.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn update_state<T: Default + Send + Sync + 'static>(
+        &mut self,
+        change: impl FnOnce(&mut T),
+    ) -> bool {
+        self.states.update(change)
+    }
+
     /// Opens a new, empty plugin scope inside the current one and makes
     /// it current. Returns the scope that was current before, to restore
     /// with [`close_scope`](Self::close_scope), and the new scope's index.
@@ -1293,14 +1548,52 @@ impl Router {
             settings: None,
             scopes: None,
             plugin: self.current_scope,
-            breaker: Mutex::default(),
+            breakers: Breakers::default(),
+        }
+    }
+
+    /// The plugin scope `route` belongs to for `interaction`: the one it was
+    /// registered in, or for the shared route of the flows that of the
+    /// flow.
+    fn plugin_of(&self, route: &Route, interaction: &IncomingInteraction) -> Option<usize> {
+        #[cfg(feature = "flows")]
+        if let Some((_, scope)) = crate::flow::route_of(&self.states, &interaction.core) {
+            return scope;
+        }
+        let _ = interaction;
+        route.plugin
+    }
+
+    /// Where `interaction` goes, for what its handler opens.
+    fn origin(
+        &self,
+        route: &Route,
+        interaction: &IncomingInteraction,
+        label: &str,
+        scopes: Vec<Scope>,
+    ) -> RouteOrigin {
+        let core = &interaction.core;
+        let label = match core.kind {
+            #[cfg(feature = "flows")]
+            _ if crate::flow::route_of(&self.states, core).is_some() => {
+                let name = crate::flow::route_of(&self.states, core).map_or("", |(name, _)| name);
+                format!("flow/{name}")
+            }
+            InteractionType::MessageComponent => format!("component/{label}"),
+            InteractionType::ModalSubmit => format!("modal/{label}"),
+            _ => label.to_owned(),
+        };
+        RouteOrigin {
+            label,
+            scopes,
+            plugin: self.plugin_of(route, interaction),
         }
     }
 
     /// The non-empty scopes `route` belongs to for `interaction`,
     /// outermost first: its plugins', then its command's.
     fn scopes_of(&self, route: &Route, interaction: &IncomingInteraction) -> Vec<Scope> {
-        let mut scopes = self.plugin_scopes_of(route.plugin);
+        let mut scopes = self.plugin_scopes_of(self.plugin_of(route, interaction));
         if let Some(own) = &route.scopes {
             scopes.extend(own(interaction));
         }
@@ -1310,17 +1603,11 @@ impl Router {
 
     /// The scopes of plugin scope `plugin` and the ones around it,
     /// outermost first.
-    fn plugin_scopes_of(&self, mut plugin: Option<usize>) -> Vec<Scope> {
-        let mut scopes = Vec::new();
-        while let Some(index) = plugin {
-            let Some(entry) = self.plugin_scopes.get(index) else {
-                break;
-            };
-            scopes.push(entry.scope.clone());
-            plugin = entry.parent;
-        }
-        scopes.reverse();
-        scopes
+    fn plugin_scopes_of(&self, plugin: Option<usize>) -> Vec<Scope> {
+        self.scope_path(plugin)
+            .into_iter()
+            .filter_map(|index| Some(self.plugin_scopes.get(index)?.scope.clone()))
+            .collect()
     }
 
     /// The non-empty scopes of the prefix command `route`, outermost
@@ -1454,14 +1741,15 @@ impl Router {
             .chain(&self.unknown_autocomplete);
         let mut circuits: Vec<(String, bool)> = Vec::new();
         for route in routes {
-            let breaker = route.breaker.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(label) = &breaker.label else {
-                continue;
-            };
-            let open = breaker.is_open(now);
-            match circuits.iter_mut().find(|(known, _)| known == label) {
-                Some((_, known)) => *known |= open,
-                None => circuits.push((label.clone(), open)),
+            for breaker in route.breakers.lock().values() {
+                let Some(label) = &breaker.label else {
+                    continue;
+                };
+                let open = breaker.is_open(now);
+                match circuits.iter_mut().find(|(known, _)| known == label) {
+                    Some((_, known)) => *known |= open,
+                    None => circuits.push((label.clone(), open)),
+                }
             }
         }
         circuits
@@ -1512,12 +1800,15 @@ impl InteractionHandler for Router {
     fn settings(&self, interaction: &IncomingInteraction) -> ResponseSettings {
         // The worker asks for the settings of every interaction, also of
         // those a View or a waiting handler takes instead of a route, so
-        // their replies pass the outgoing middleware too.
+        // their replies pass the outgoing middleware too: a View's those of
+        // the handler that opened it.
         let route = self.find(&interaction.core);
-        let scopes = route
-            .as_ref()
-            .map(|route| self.scopes_of(route, interaction))
-            .unwrap_or_default();
+        let scopes = match &route {
+            Some(route) => self.scopes_of(route, interaction),
+            None => view_origin(interaction)
+                .map(|origin| origin.scopes.clone())
+                .unwrap_or_default(),
+        };
         self.attach_outgoing(interaction, &scopes);
         route
             .and_then(|route| {
@@ -1548,6 +1839,14 @@ impl InteractionHandler for Router {
         let clock = Arc::clone(&self.clock);
         let translator = Translator::new(&interaction.states, &interaction.payload);
         let label = self.metric_label(&interaction.core);
+        // The metric label has few values; the log names the subcommand.
+        let shown = interaction
+            .command_path()
+            .map_or_else(|| label.clone(), std::borrow::Cow::into_owned);
+        if let Some(route) = &route {
+            let origin = self.origin(route, &interaction, &label, scopes);
+            interaction.origin = Some(Arc::new(origin));
+        }
         Box::pin(async move {
             let responder = interaction.responder.clone();
             let http = responder.http().clone();
@@ -1560,13 +1859,18 @@ impl InteractionHandler for Router {
                 }
                 return;
             };
-            let breaker = || route.breaker.lock().unwrap_or_else(PoisonError::into_inner);
+            let path = if route.scopes.is_some() {
+                shown.as_str()
+            } else {
+                ""
+            };
             let autocomplete =
                 interaction.core.kind == InteractionType::ApplicationCommandAutocomplete;
-            if breaker().close_if_over(clock.mono()) {
+            let (open, closed) = route.breakers.check(path, clock.mono());
+            if closed {
                 crate::observe::handler_circuit(&http, &label, false);
             }
-            if breaker().is_open(clock.mono()) {
+            if open {
                 if autocomplete {
                     // Only choices can answer it; no suggestions it is.
                     return;
@@ -1608,7 +1912,7 @@ impl InteractionHandler for Router {
                     },
                 )),
                 Some(Err(())) => {
-                    if breaker().record_panic(clock.mono(), &label) {
+                    if route.breakers.record_panic(path, clock.mono(), &label) {
                         crate::observe::handler_circuit(&http, &label, true);
                     }
                     crate::observe::handler_panic(&http, &label);
@@ -1616,7 +1920,7 @@ impl InteractionHandler for Router {
                     // prefix), never the custom ID itself: it can carry
                     // signed state and user input.
                     Err(Error::internal(format!(
-                        "the handler for `{label}` panicked"
+                        "the handler for `{shown}` panicked"
                     )))
                 }
             };
@@ -1624,7 +1928,7 @@ impl InteractionHandler for Router {
                 Ok(()) => responder.answer_missing(&translator).await,
                 Err(error) => {
                     crate::observe::handler_error(&http, &label, &error);
-                    log_handler_error(Some(&label), &error);
+                    log_handler_error(Some(&shown), &error);
                     let source = ErrorSource::Interaction {
                         core: core.clone(),
                         responder: responder.clone(),
@@ -1650,18 +1954,40 @@ impl InteractionHandler for Router {
         views: super::view::Views,
     ) -> BoxFuture<'static, ()> {
         interaction.states = self.states.clone();
-        // A View has no route, so only the global error handler applies.
-        let error_handlers = self.error_handlers(&[]);
+        // A View has no route of its own: what applies to the handler that
+        // opened it applies to its clicks too, the global error handler
+        // last.
+        let origin = views.origin_of(&interaction.core);
+        let error_handlers =
+            self.error_handlers(origin.as_ref().map_or(&[], |origin| &origin.scopes));
+        interaction.origin.clone_from(&origin);
         let translator = Translator::new(&interaction.states, &interaction.payload);
         Box::pin(async move {
             let core = interaction.core.clone();
             let responder = interaction.responder.clone();
             let states = interaction.states.clone();
-            let Err(error) = views.dispatch(interaction).await else {
+            let label = origin.as_ref().map_or("view", |origin| &origin.label);
+            let plugin = origin.as_ref().and_then(|origin| origin.plugin);
+            let work = async move {
+                if let Some(plugin) = plugin {
+                    super::commands::check_on(&interaction, plugin).await?;
+                }
+                views.dispatch(interaction).await
+            };
+            let result = match CatchUnwind(Box::pin(work)).await {
+                Ok(result) => result,
+                Err(()) => {
+                    crate::observe::handler_panic(responder.http(), "view");
+                    Err(Error::internal(format!(
+                        "the handler for `{label}` panicked"
+                    )))
+                }
+            };
+            let Err(error) = result else {
                 return;
             };
             crate::observe::handler_error(responder.http(), "view", &error);
-            log_handler_error(Some("view"), &error);
+            log_handler_error(Some(label), &error);
             let source = ErrorSource::Interaction {
                 core,
                 responder: responder.clone(),
@@ -1673,6 +1999,19 @@ impl InteractionHandler for Router {
                 present(&responder, &error, &translator).await;
             }
         })
+    }
+}
+
+/// Where the View `interaction` clicks on was opened.
+fn view_origin(interaction: &IncomingInteraction) -> Option<Arc<RouteOrigin>> {
+    interaction.views.as_ref()?.origin_of(&interaction.core)
+}
+
+/// Moves the last of `items` to `place`, in place of what is there.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+fn replace_with_last<T>(items: &mut Vec<T>, place: Option<usize>) {
+    if let Some(place) = place.filter(|place| place + 1 < items.len()) {
+        drop(items.swap_remove(place));
     }
 }
 
@@ -2060,7 +2399,7 @@ mod tests {
         assert!(router.circuits(at(0)).is_empty());
         let route = router.commands.get(&(None, "crash".to_owned())).unwrap();
         for _ in 0..BREAKER_PANICS {
-            let _ = route.breaker.lock().unwrap().record_panic(at(1), "crash");
+            let _ = route.breakers.record_panic("", at(1), "crash");
         }
         assert_eq!(router.circuits(at(2)), [("crash".to_owned(), true)]);
         // Closed again, but still listed, so the gauge goes back to 0.
