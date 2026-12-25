@@ -954,10 +954,13 @@ pub(crate) mod param {
                 crate::interaction::prefix::read_message(ctx, text.trim(), &label)
                     .await?
                     .ok_or_else(|| {
-                        crate::Error::user(format!(
-                            "{label}: expected a message link or ID, got `{}`.",
-                            text.replace('`', "'")
-                        ))
+                        let shown = text.replace('`', "'");
+                        let mut error = super::OptionError::invalid_text(
+                            crate::texts::OPTION_NOT_A_MESSAGE,
+                            format!("is not a message link or ID: `{shown}`."),
+                        );
+                        error.name = name.to_owned();
+                        error.into_error()
                     })
             })
         }
@@ -1058,11 +1061,15 @@ impl OptionError {
 
     /// An [`Invalid`](OptionErrorKind::Invalid) error whose text is the
     /// framework text `key`, with the option's name as `$option`.
-    fn invalid_text(key: &'static str, what: &'static str) -> Self {
-        Self {
-            text: Some(key),
-            ..Self::invalid(what)
-        }
+    pub(crate) fn invalid_text(key: &'static str, what: impl Into<Cow<'static, str>>) -> Self {
+        Self::invalid(what).translated(key)
+    }
+
+    /// Gives the error the framework text `key`, with the option's name as
+    /// `$option`.
+    pub(crate) fn translated(mut self, key: &'static str) -> Self {
+        self.text = Some(key);
+        self
     }
 
     /// Whether an optional option reads as `None` instead of failing.
@@ -1078,7 +1085,7 @@ impl OptionError {
     fn into_error(self) -> Error {
         match self.kind {
             OptionErrorKind::OutsideGuild => Error::user_text(crate::texts::GUILD_ONLY, GUILD_ONLY),
-            OptionErrorKind::Invalid if self.text.is_some() => {
+            OptionErrorKind::Invalid | OptionErrorKind::Unavailable if self.text.is_some() => {
                 let english = self.to_string();
                 let key = self.text.unwrap_or_default();
                 Error::user_text_with(
@@ -1298,7 +1305,8 @@ impl SlashOption for rda_model::utils::args::MessageLink {
             .as_str()
             .ok_or_else(|| wrong("is not text"))?;
         Self::parse(text.trim()).ok_or_else(|| {
-            OptionError::invalid(
+            OptionError::invalid_text(
+                crate::texts::OPTION_NOT_A_MESSAGE,
                 "is not a message link such as \
                  `https://discord.com/channels/123/456/789`.",
             )

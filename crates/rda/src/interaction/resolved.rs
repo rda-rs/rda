@@ -536,8 +536,10 @@ impl SlashOption for Member {
         // discord: developers/interactions/receiving-and-responding.mdx,
         // "Resolved Data Structure": a member is included only for users
         // who are members of the server; its user is always included too.
-        Self::find(id, resolved)?
-            .ok_or_else(|| OptionError::unavailable("is not a member of this server."))
+        Self::find(id, resolved)?.ok_or_else(|| {
+            OptionError::unavailable("is not a member of this server.")
+                .translated(crate::texts::OPTION_NOT_A_MEMBER)
+        })
     }
 }
 
@@ -764,9 +766,14 @@ pub fn check_file_types(name: &str, attachment: &Attachment, types: &[&str]) -> 
     } else {
         format!("{} or {last}", allowed.join(", "))
     };
-    let mut error = OptionError::invalid(format!("must be {list}."));
-    error.name = name.to_owned();
-    Err(crate::Error::user(error.to_string()))
+    Err(crate::Error::user_text_with(
+        crate::texts::OPTION_FILE_TYPE,
+        &format!("`{name}` must be {list}."),
+        vec![
+            ("option", crate::texts::Value::Text(name.to_owned())),
+            ("types", crate::texts::Value::Text(types.join(", "))),
+        ],
+    ))
 }
 
 // discord: developers/reference.mdx, "File Type Filtering": extensions

@@ -93,7 +93,10 @@ impl SlashOption for CodeBlock {
         let text = String::from_value(value)?;
         let text = text.trim();
         if text.is_empty() {
-            return Err(OptionError::invalid("is empty; give some code."));
+            return Err(OptionError::invalid_text(
+                crate::texts::OPTION_NO_CODE,
+                "is empty; give some code.",
+            ));
         }
         Ok(args::CodeBlock::parse(text).map_or_else(
             || Self {
@@ -204,7 +207,8 @@ impl SlashOption for KeyValueArgs {
     fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
         let text = String::from_value(value)?;
         Self::parse(&text).map_err(|_| {
-            OptionError::invalid(
+            OptionError::invalid_text(
+                crate::texts::OPTION_NOT_PAIRS,
                 "is not a list of key=value pairs such as `color=red title=\"Release notes\"`.",
             )
         })

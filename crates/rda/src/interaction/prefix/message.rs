@@ -13,9 +13,10 @@ use rda_model::permissions::Permissions;
 use rda_model::utils::args::{Args, FromArg as _, MessageLink};
 
 use super::channel::by_id;
-use super::param::{ObjectMarker, PrefixParam, arg_error};
+use super::param::{ObjectMarker, PrefixParam, arg_error, argument_number};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::Ctx;
+use crate::texts::{self, Value};
 
 /// Where a message argument points: a message link, `channel-message`
 /// (the client's "Copy ID" on a message with Shift held) or a message ID
@@ -46,10 +47,23 @@ pub(crate) async fn read_message(ctx: &Ctx, text: &str, label: &str) -> Result<O
         return Ok(None);
     };
     let guild = ctx.guild_id().ok();
+    // The reasons name what was given (`label`: an option or argument).
+    let refused = |key, english: String| {
+        Error::user_text_with(
+            key,
+            &format!("{label}: {english}"),
+            vec![
+                ("label", Value::Text(label.to_owned())),
+                ("channel", Value::Text(format!("<#{channel}>"))),
+                ("input", Value::Text(id.to_string())),
+            ],
+        )
+    };
     let elsewhere = || {
-        Error::user(format!(
-            "{label}: that message is not in this server; link a message from here."
-        ))
+        refused(
+            texts::MESSAGE_ELSEWHERE,
+            "that message is not in this server; link a message from here.".to_owned(),
+        )
     };
     if linked_guild.is_some_and(|linked| linked != guild) {
         return Err(elsewhere());
@@ -64,15 +78,19 @@ pub(crate) async fn read_message(ctx: &Ctx, text: &str, label: &str) -> Result<O
                 return Err(elsewhere());
             };
             let granted = target.permissions.ok_or_else(|| {
-                Error::user(format!(
-                    "{label}: I can't check that you may read <#{channel}> right now; \
-                     try a message from this channel."
-                ))
+                refused(
+                    texts::MESSAGE_UNCHECKED,
+                    format!(
+                        "I can't check that you may read <#{channel}> right now; try a message \
+                         from this channel."
+                    ),
+                )
             })?;
             if !granted.contains(Permissions::ADMINISTRATOR) && !granted.contains(readable) {
-                return Err(Error::user(format!(
-                    "{label}: you can't read messages in <#{channel}>."
-                )));
+                return Err(refused(
+                    texts::MESSAGE_UNREADABLE,
+                    format!("you can't read messages in <#{channel}>."),
+                ));
             }
         }
         None if channel != here => return Err(elsewhere()),
@@ -83,14 +101,18 @@ pub(crate) async fn read_message(ctx: &Ctx, text: &str, label: &str) -> Result<O
         Err(error) => {
             let error = Error::from(error);
             if error.is_not_found() {
-                Err(Error::user(format!(
-                    "{label}: there is no message with the ID `{id}` in <#{channel}>."
-                )))
+                Err(refused(
+                    texts::MESSAGE_UNKNOWN,
+                    format!("there is no message with the ID `{id}` in <#{channel}>."),
+                ))
             } else if error.http_status() == Some(403) {
-                Err(Error::user(format!(
-                    "{label}: I can't read messages in <#{channel}>; I need the View \
-                     Channel and Read Message History permissions there."
-                )))
+                Err(refused(
+                    texts::MESSAGE_FORBIDDEN,
+                    format!(
+                        "I can't read messages in <#{channel}>; I need the View Channel and Read \
+                         Message History permissions there."
+                    ),
+                ))
             } else {
                 Err(error)
             }
@@ -112,9 +134,14 @@ async fn read_message_arg(
         if optional {
             return Ok(None);
         }
-        return Err(Error::user(format!(
-            "Argument {number}: missing {EXPECTED}."
-        )));
+        return Err(Error::user_text_with(
+            texts::ARGUMENT_MISSING,
+            &format!("Argument {number}: missing {EXPECTED}."),
+            vec![
+                ("number", argument_number(number)),
+                ("expected", Value::Text(EXPECTED.to_owned())),
+            ],
+        ));
     };
     let text = token.text().to_owned();
     match read_message(ctx, &text, &format!("Argument {number}")).await? {
@@ -123,10 +150,18 @@ async fn read_message_arg(
             *args = saved;
             Ok(None)
         }
-        None => Err(Error::user(format!(
-            "Argument {number}: expected {EXPECTED}, got `{}`.",
-            text.replace('`', "'")
-        ))),
+        None => {
+            let shown = text.replace('`', "'");
+            Err(Error::user_text_with(
+                texts::ARGUMENT_INVALID,
+                &format!("Argument {number}: expected {EXPECTED}, got `{shown}`."),
+                vec![
+                    ("number", argument_number(number)),
+                    ("expected", Value::Text(EXPECTED.to_owned())),
+                    ("input", Value::Text(shown)),
+                ],
+            ))
+        }
     }
 }
 

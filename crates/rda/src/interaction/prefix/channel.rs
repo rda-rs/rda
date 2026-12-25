@@ -11,12 +11,13 @@ use rda_model::id::{ChannelId, GuildId};
 use rda_model::permissions::{MemberView, Permissions};
 use rda_model::utils::args::{Args, FromArg as _};
 
-use super::param::{ObjectMarker, PrefixParam, arg_error};
+use super::param::{ObjectMarker, PrefixParam, arg_error, argument_number};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::{Ctx, cache_from};
 use crate::interaction::resolved::{
     ForumChannel, ResolvedChannel, TextChannel, Thread, VoiceChannel,
 };
+use crate::texts::{self, Value};
 
 /// A channel type a prefix parameter can name.
 trait ChannelKind: Sized + MaybeSend + 'static {
@@ -226,23 +227,38 @@ async fn read<T: ChannelKind>(ctx: &Ctx, args: &mut Args<'_>, optional: bool) ->
         if optional {
             return Ok(None);
         }
-        return Err(Error::user(format!(
-            "Argument {number}: missing {}.",
-            T::EXPECTED
-        )));
+        return Err(Error::user_text_with(
+            texts::ARGUMENT_MISSING,
+            &format!("Argument {number}: missing {}.", T::EXPECTED),
+            vec![
+                ("number", argument_number(number)),
+                ("expected", Value::Text(T::EXPECTED.to_owned())),
+            ],
+        ));
     };
     let text = token.text().to_owned();
     if let Ok(id) = ChannelId::from_arg(&text) {
         let Some(channel) = by_id(ctx, guild, id).await? else {
-            return Err(Error::user(format!(
-                "Argument {number}: there is no channel with the ID `{id}` here."
-            )));
+            return Err(Error::user_text_with(
+                texts::ARGUMENT_NOT_FOUND,
+                &format!("Argument {number}: there is no channel with the ID `{id}` here."),
+                vec![
+                    ("number", argument_number(number)),
+                    ("input", Value::Text(id.to_string())),
+                ],
+            ));
         };
         if !fits::<T>(&channel) {
-            return Err(Error::user(format!(
-                "Argument {number}: <#{id}> is not {}.",
-                T::EXPECTED.split(" mention").next().unwrap_or(T::EXPECTED)
-            )));
+            let expected = T::EXPECTED.split(" mention").next().unwrap_or(T::EXPECTED);
+            return Err(Error::user_text_with(
+                texts::ARGUMENT_WRONG_CHANNEL,
+                &format!("Argument {number}: <#{id}> is not {expected}."),
+                vec![
+                    ("number", argument_number(number)),
+                    ("channel", Value::Text(format!("<#{id}>"))),
+                    ("expected", Value::Text(expected.to_owned())),
+                ],
+            ));
         }
         return Ok(Some(T::wrap(channel)));
     }
@@ -258,13 +274,28 @@ async fn read<T: ChannelKind>(ctx: &Ctx, args: &mut Args<'_>, optional: bool) ->
             *args = saved;
             Ok(None)
         }
-        0 => Err(Error::user(format!(
-            "Argument {number}: expected {}, got `{shown}`, and no such channel has that name.",
-            T::EXPECTED
-        ))),
-        many => Err(Error::user(format!(
-            "Argument {number}: {many} channels are named `{shown}`; use a mention or an ID."
-        ))),
+        0 => Err(Error::user_text_with(
+            texts::ARGUMENT_NOT_FOUND,
+            &format!(
+                "Argument {number}: expected {}, got `{shown}`, and no such channel has that name.",
+                T::EXPECTED
+            ),
+            vec![
+                ("number", argument_number(number)),
+                ("input", Value::Text(shown)),
+            ],
+        )),
+        many => Err(Error::user_text_with(
+            texts::ARGUMENT_AMBIGUOUS,
+            &format!(
+                "Argument {number}: {many} channels are named `{shown}`; use a mention or an ID."
+            ),
+            vec![
+                ("number", argument_number(number)),
+                ("input", Value::Text(shown)),
+                ("count", argument_number(many)),
+            ],
+        )),
     }
 }
 
