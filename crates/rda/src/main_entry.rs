@@ -142,7 +142,9 @@ fn exit_code(error: &Error) -> u8 {
         return EX_CONFIG;
     }
     match error.retry_class() {
-        RetryClass::After(_) | RetryClass::Backoff => EX_TEMPFAIL,
+        // A bot started again repeats its start, whatever became of the
+        // request that failed.
+        RetryClass::After(_) | RetryClass::Backoff | RetryClass::OnlyIfIdempotent => EX_TEMPFAIL,
         _ => EX_SOFTWARE,
     }
 }

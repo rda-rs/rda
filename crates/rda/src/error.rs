@@ -1516,7 +1516,8 @@ mod tests {
         let error = Error::from(SyncError::Http(outage)).context("syncing the commands");
         assert_eq!(error.code(), "http");
         assert_eq!(error.http_error().and_then(HttpError::status), Some(503));
-        assert_eq!(error.retry_class(), RetryClass::Backoff);
+        // Discord may have done it; a sync can be repeated.
+        assert_eq!(error.retry_class(), RetryClass::OnlyIfIdempotent);
         let limited = HttpError::__rate_limited("PUT /x", Duration::from_secs(9));
         let error = Error::from(SyncError::Http(limited));
         assert_eq!(
