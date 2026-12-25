@@ -1305,13 +1305,20 @@ pub use rda_macros::Args;
 /// (feature `telemetry`) first in `main`, or install a `tracing`
 /// subscriber of your own.
 ///
+/// The function runs on a thread with a stack of 8 MiB, and the runtime's
+/// worker threads, which run the handlers, have 4 MiB. The main thread of a
+/// Windows process has only 1 MiB, which deeply nested futures that hold
+/// large responses can use up in a debug build.
+///
 /// The macro takes no arguments, and the function no parameters. Without
-/// it, the same `main` is written as:
+/// it, the same `main` is written as (start a thread with a larger stack in
+/// it if yours needs one, see [`std::thread::Builder::stack_size`]):
 ///
 /// ```ignore
 /// fn main() -> std::process::ExitCode {
 ///     let runtime = tokio::runtime::Builder::new_multi_thread()
 ///         .enable_all()
+///         .thread_stack_size(4 * 1024 * 1024)
 ///         .build()
 ///         .expect("the runtime starts");
 ///     match runtime.block_on(Client::builder(Token::from_env()?).run()) {
@@ -1401,7 +1408,7 @@ pub mod __private {
     pub use tokio;
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub use crate::main_entry::{MainOutput, run_main};
+    pub use crate::main_entry::{MainOutput, run_main, run_main_fn};
 
     pub use crate::error::bail::{UserError, UserErrorFromMessage, UserErrorFromText};
 

@@ -52,7 +52,7 @@ fn try_expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         #(#attributes)*
         #visibility fn #name() -> ::std::process::ExitCode {
             async fn #inner() #output #body
-            ::rda::__private::run_main(#inner())
+            ::rda::__private::run_main_fn(#inner)
         }
     })
 }

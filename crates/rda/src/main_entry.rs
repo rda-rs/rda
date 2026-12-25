@@ -46,6 +46,16 @@ impl<E: Into<Error>> MainOutput for Result<(), E> {
     }
 }
 
+/// The stack of the thread `main` runs on. A main thread has only 1 MiB on
+/// Windows, which nested futures that hold large responses can use up in a
+/// debug build; an overflow ends the process without an error. The memory is
+/// only taken when it is used.
+const MAIN_STACK: usize = 8 * 1024 * 1024;
+
+/// The stack of the runtime's worker threads, which run the handlers; tokio's
+/// default is 2 MiB.
+const WORKER_STACK: usize = 4 * 1024 * 1024;
+
 /// Runs `main` to completion on a new multi-threaded runtime with every
 /// driver enabled, and turns its result into the exit code.
 pub fn run_main<F>(main: F) -> ExitCode
@@ -55,6 +65,7 @@ where
 {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        .thread_stack_size(WORKER_STACK)
         .build()
     {
         Ok(runtime) => runtime,
@@ -66,6 +77,31 @@ where
         }
     };
     runtime.block_on(main).into_exit_code()
+}
+
+/// Runs the future that `main` makes, as [`run_main`] does, on a thread of
+/// its own with a stack of [`MAIN_STACK`]. A panic goes on in the caller.
+pub fn run_main_fn<F>(main: impl FnOnce() -> F + Send + 'static) -> ExitCode
+where
+    F: Future,
+    F::Output: MainOutput,
+{
+    // Named like the thread it stands in for, which panic messages show.
+    let thread = std::thread::Builder::new()
+        .name("main".to_owned())
+        .stack_size(MAIN_STACK)
+        .spawn(move || run_main(main()));
+    match thread {
+        Ok(thread) => thread
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        Err(error) => {
+            report(&Error::internal(format!(
+                "the thread of the main function cannot start: {error}"
+            )));
+            ExitCode::from(EX_SOFTWARE)
+        }
+    }
 }
 
 /// Writes the error that ended `main` to standard error and to the log,
@@ -164,6 +200,65 @@ mod tests {
         let stopped = Error::from(crate::client::ShardStopped(FatalReason::TokenInvalid));
         let report = stderr_report(&stopped);
         assert_eq!(report.matches(&stopped.docs_url()).count(), 1, "{report}");
+    }
+
+    /// Goes down until `bytes` of stack are used.
+    fn use_stack(bytes: usize) {
+        fn deeper(top: usize, bytes: usize) -> u8 {
+            let block = std::hint::black_box([1u8; 1024]);
+            let used = top.abs_diff(block.as_ptr() as usize);
+            if used >= bytes {
+                block[used % 1024]
+            } else {
+                deeper(top, bytes) & std::hint::black_box(&block)[used % 1024]
+            }
+        }
+        let top = 0u8;
+        assert_eq!(deeper(&raw const top as usize, bytes), 1);
+    }
+
+    #[test]
+    fn main_and_its_tasks_have_room_for_deep_futures() {
+        /// Set for the child process. An overflow aborts the process, so
+        /// the code that may overflow runs in one of its own.
+        const CHILD: &str = "RDA_TEST_MAIN_STACK_CHILD";
+
+        if std::env::var_os(CHILD).is_some() {
+            let code = run_main_fn(|| async {
+                use_stack(6 * 1024 * 1024);
+                tokio::spawn(async { use_stack(3 * 1024 * 1024) })
+                    .await
+                    .unwrap();
+            });
+            assert_eq!(code, ExitCode::SUCCESS);
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "main_entry::tests::main_and_its_tasks_have_room_for_deep_futures",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn a_panic_in_main_ends_the_process_as_a_panic() {
+        let result = std::panic::catch_unwind(|| {
+            run_main_fn(|| async {
+                if true {
+                    panic!("on purpose");
+                }
+            })
+        });
+        let panic = result.unwrap_err();
+        assert_eq!(panic.downcast_ref::<&str>(), Some(&"on purpose"));
     }
 
     #[test]
