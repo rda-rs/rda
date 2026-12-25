@@ -614,6 +614,11 @@ impl TaskOptions {
     }
 }
 
+/// From how far back the system clock has to be set for tasks to count
+/// their times anew: after a smaller step they wait for the time that was
+/// next, so ordinary corrections repeat no run.
+const CLOCK_SET_BACK: Duration = Duration::from_secs(5 * 60);
+
 /// The default [`TaskOptions::lease_ttl`]: renewed every 5 seconds.
 const LEASE_TTL: Duration = Duration::from_secs(15);
 

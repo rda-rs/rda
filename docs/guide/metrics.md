@@ -53,7 +53,7 @@ What the bot exports, and where each value comes from:
 | | `rda_gateway_backpressure_level{shard}` | `0` while the shard keeps up, `4` while it is offline because the handlers fell behind, `5` once they caught up and it resumes, `6` when it resumes after a minute although they did not |
 | | `rda_gateway_decompress_errors_total{shard}`, `rda_gateway_seq_gaps_total{shard}`, `rda_gateway_seq_duplicates_total{shard}` | per message that could not be decompressed, and per event whose sequence number skipped ahead or came twice |
 | | `rda_events_dropped_total{reason}`, `rda_events_quarantined_total` | per event that reached no handler: `oversized`, `interactions_full`, `low_priority` (too many presence and typing events waited), or set aside after it made the pipeline panic twice |
-| | `rda_events_abandoned_total{reason}` | per queued event given up on: `key_cap` when one channel, server or member had more than 8 MiB of events waiting; the oldest go first |
+| | `rda_events_abandoned_total{reason}` | per queued event given up on: `key_cap` when one channel, server or member had more than 8 MiB of events waiting (the oldest go first), `budget` when the memory for received events was nearly full and the fullest queue was emptied |
 | | `rda_gateway_guild_oversized_repeated_total{shard}` | once each time a guild's `GUILD_CREATE` is lost for the third time in a row; the guild is fetched over REST each time |
 | | `rda_gateway_session_starts_remaining` | from `GET /gateway/bot`, then on every IDENTIFY and refresh |
 | | `rda_gateway_shard_generation` | the shard generation the process serves, when several processes reshard together |

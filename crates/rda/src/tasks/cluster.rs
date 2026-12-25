@@ -12,7 +12,7 @@ use tracing::Instrument as _;
 
 use super::ctx::Run;
 use super::runner::{Common, jitter};
-use super::{Entry, TaskCtx, TaskMisfire, Tasks, Trigger};
+use super::{CLOCK_SET_BACK, Entry, TaskCtx, TaskMisfire, Tasks, Trigger};
 use crate::error::{Error, Result};
 use crate::jobs::{
     Backoff, GiveUp, Interrupted, JobCtx, JobHandler, JobOptions, Jobs, Misfire as JobMisfire,
@@ -98,6 +98,9 @@ impl JobHandler for TaskOccurrences {
                 Duration::from_secs(60),
             ))
             .timeout(TIMEOUT)
+            // An occurrence that waits for hours would run beside the next
+            // ones, and `on_error` hears of the last attempt only.
+            .outage_limit(Duration::ZERO)
             .misfire(JobMisfire::fire_now())
     }
 
@@ -448,6 +451,16 @@ async fn step(
         return Ok(Duration::ZERO);
     }
     *pending = None;
+    if last
+        .checked_duration_since(now)
+        .is_some_and(|ahead| ahead >= CLOCK_SET_BACK)
+    {
+        // Scheduled by a clock that was wrong: waiting until its time has
+        // passed again would leave the task silent.
+        tracing::warn!(task = %entry.name, "the cluster task's record is ahead of the clock, which was set back; starting from now");
+        put(kv, &key, fresh, Expect::Version(stored.version)).await?;
+        return Ok(until(now));
+    }
     let (times, count) = due(trigger, last, now);
     if count == 0 {
         return Ok(until(last.max(now)));

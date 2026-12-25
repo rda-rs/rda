@@ -777,6 +777,38 @@ async fn cron_tasks_run_at_matching_wall_times() {
 
 #[cfg(feature = "cron")]
 #[tokio::test(start_paused = true)]
+async fn a_clock_set_far_back_does_not_silence_cron_tasks() {
+    let every_minute = || TaskOptions::cron(Cron::new("0 * * * * *", "UTC").unwrap());
+    let clock = clock();
+    let log = Log::default();
+    let tasks = Tasks::new().add("cron", every_minute(), probe(&clock, &log, secs(1)));
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let occurred = Occurred::default();
+    let options = every_minute().scope(TaskScope::Cluster);
+    let a = Process::start(&clock, &store, "a", options, &occurred);
+    clock.sleep(secs(65)).await;
+    // From 1:05 to an hour earlier.
+    clock.jump_wall(rda_base::time::JumpKind::Backward, secs(3600));
+    clock.sleep(secs(125)).await;
+    assert_eq!(seconds(&log), [60, -3480, -3420]);
+    let times: Vec<i64> = occurred.lock().unwrap().iter().map(|run| run.1).collect();
+    assert_eq!(times, [60, -3480, -3420]);
+    a.stop().await;
+
+    // A small correction repeats no time.
+    let log = Log::default();
+    let clock = self::clock();
+    let tasks = Tasks::new().add("cron", every_minute(), probe(&clock, &log, secs(1)));
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
+    clock.sleep(secs(65)).await;
+    clock.jump_wall(rda_base::time::JumpKind::Backward, secs(10));
+    clock.sleep(secs(70)).await;
+    assert_eq!(seconds(&log), [60, 120]);
+}
+
+#[cfg(feature = "cron")]
+#[tokio::test(start_paused = true)]
 async fn cluster_cron_occurrences_run_once() {
     let clock = clock();
     let store = crate::store::Store::memory(Arc::new(clock.clone()));

@@ -7,14 +7,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::metrics;
-use rda_base::time::{Clock, Mono, Wall};
+use rda_base::time::{Clock, JumpKind, Mono, Wall};
 use rda_http::client::{Http, Priority};
 use rda_rt::tokio::Cancellation;
 use tokio::task::{JoinError, JoinSet};
 use tracing::Instrument as _;
 
 use super::ctx::Run;
-use super::{Entry, Overlap, TaskCtx, TaskHook, Tasks, Trigger};
+use super::{CLOCK_SET_BACK, Entry, Overlap, TaskCtx, TaskHook, Tasks, Trigger};
 use super::{TaskOccurrences, TaskScope};
 use crate::error::Error;
 use crate::interaction::ctx::States;
@@ -381,10 +381,16 @@ pub(super) async fn schedule(
                     }
                 }
             }
-            Some(_) = jumps.next(), if wall_next.is_some() => {
-                // Times the jump stepped over are missed: skipped.
+            Some(jump) = jumps.next(), if wall_next.is_some() => {
                 let now = clock.wall();
-                if wall_next.is_some_and(|at| at < now) {
+                // Set far back, the clock was wrong before: the time that
+                // was next by it would leave the task silent until then.
+                let set_back = jump.kind == JumpKind::Backward && jump.by >= CLOCK_SET_BACK;
+                if set_back {
+                    tracing::warn!(task = %entry.name, by = ?jump.by, "the system clock was set back; counting the task's times from the new time");
+                }
+                // Times the jump stepped over are missed: skipped.
+                if set_back || wall_next.is_some_and(|at| at < now) {
                     wall_next = wall_after(&trigger, now);
                 }
                 next = wall_next.map(to_mono);
