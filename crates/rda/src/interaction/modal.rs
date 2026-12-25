@@ -601,17 +601,55 @@ pub(crate) fn field<T: ModalField>(submission: &IncomingInteraction, custom_id: 
 ///
 /// # Errors
 ///
-/// As for [`field`].
+/// As for [`field`], and a user error when the form the user filled in was
+/// opened before the input was added to it.
 pub(crate) fn labelled_field<T: ModalField>(
     submission: &IncomingInteraction,
     custom_id: &str,
     label: &str,
 ) -> Result<T> {
-    let value = match submission.data().as_modal_submit() {
-        Some(data) => T::read_labelled(data, custom_id, label)?,
-        None => None,
+    let Some(data) = submission.data().as_modal_submit() else {
+        return Err(missing(custom_id));
     };
+    let value = T::read_labelled(data, custom_id, label)?;
+    if value.is_some() && data.component(custom_id).is_none() {
+        not_in_form(custom_id, &T::input(custom_id, None))?;
+    }
     value.ok_or_else(|| missing(custom_id))
+}
+
+fn warn_not_in_form(custom_id: &str) {
+    tracing::warn!(
+        field = custom_id,
+        "a submitted form does not have this input; was it opened before the input was added?"
+    );
+}
+
+/// Reports an optional input that the submitted form does not have: the user
+/// opened it before the input was added. Reading it as "no answer" could
+/// clear a setting the user never saw.
+///
+/// # Errors
+///
+/// A user error for the kinds of inputs that Discord always sends, also
+/// without an answer. For the others its documentation does not say so, and
+/// they only get a warning in the log.
+// discord: developers/components/reference.mdx, "Radio Group Interaction
+// Response Structure" (`value` is `null` without a choice), "Checkbox Group
+// Interaction Response Structure" (`values` is empty), "Checkbox Interaction
+// Response Structure" (`value` is `false`).
+fn not_in_form(custom_id: &str, input: &ModalInput) -> Result<()> {
+    warn_not_in_form(custom_id);
+    if matches!(
+        input,
+        ModalInput::RadioGroup(_) | ModalInput::CheckboxGroup(_) | ModalInput::Checkbox(_)
+    ) {
+        return Err(Error::user_text(
+            texts::FORM_OUTDATED,
+            "This form is out of date. Please open it again.",
+        ));
+    }
+    Ok(())
 }
 
 /// The error for a required field the submission does not have.
@@ -685,6 +723,9 @@ pub(crate) fn required_text(submission: &IncomingInteraction, custom_id: &str) -
 
 /// Reads an optional text field: `None` when missing or left empty.
 pub(crate) fn optional_text(submission: &IncomingInteraction, custom_id: &str) -> Option<String> {
+    if submitted(submission, custom_id).is_none() {
+        warn_not_in_form(custom_id);
+    }
     submitted_text(submission, custom_id)
         .filter(|text| !text.is_empty())
         .map(str::to_owned)

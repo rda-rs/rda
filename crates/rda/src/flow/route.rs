@@ -21,6 +21,7 @@ use crate::texts::{self, Translator};
 const EXPIRED: &str = "This menu expired.";
 const INVALID: &str = "This button is no longer valid.";
 const NOT_YOURS: &str = "This menu isn't yours.";
+const NOT_AVAILABLE: &str = "This isn't available right now.";
 
 impl Router {
     /// Registers `flow`: [`Ctx::start_flow`](crate::interaction::ctx::Ctx::start_flow)
@@ -194,9 +195,37 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         } else {
             record.expires
         };
+    if def
+        .as_ref()
+        .is_none_or(|def| def.version() < record.version)
+    {
+        // Started by a newer build, or by one that has this flow: a process
+        // of that build can still go on with it, so nothing is touched.
+        tracing::warn!(
+            flow = record.name,
+            version = record.version,
+            known_version = def.as_ref().map(|def| def.version()),
+            id,
+            "an answer to a flow that this build does not know was not taken"
+        );
+        if late {
+            expired(&interaction).await;
+        } else {
+            note(&interaction, texts::NOT_AVAILABLE, NOT_AVAILABLE).await;
+        }
+        return Ok(());
+    }
     let Some(def) = def.filter(|_| fits && !late) else {
-        // An unknown flow, an older version or a late answer: the flow
-        // ends here.
+        // An older version or a late answer: the flow ends here.
+        if !late {
+            tracing::warn!(
+                flow = record.name,
+                version = record.version,
+                steps = record.journal.len(),
+                id,
+                "a flow of an older version ends; the steps it already ran are not undone"
+            );
+        }
         if let Some(def) = registry.0.flows.get(record.name.as_str()).cloned() {
             let status = if late {
                 Status::TimedOut

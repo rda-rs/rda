@@ -116,7 +116,9 @@ three rules:
 - **Step keys are unique and keep their order.** A run that meets another
   key where the record has a different one ends the flow with an error.
   When you change the steps, raise the `version`: running flows of the
-  old version then end with an "expired" note.
+  old version then end with an "expired" note, whatever steps they already
+  ran. An older build that still runs beside the new one leaves flows of
+  the newer version alone and answers "This isn't available right now."
 
 Replay is cheap: a flow records at most 32 steps and 64 KiB of results,
 and replaying them takes microseconds.

@@ -172,6 +172,28 @@ async fn a_derived_form_reads_every_type() {
     assert_eq!(out.reply().unwrap().content(), Some("7 None 2 true 0"));
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_form_opened_before_an_input_was_added_is_not_read_as_unanswered() {
+    let bot = TestBot::new(|router| router.register_modal(typed_sent));
+    let label = |component: serde_json::Value| json!({"type": 18, "component": component});
+    let user = label(json!({"type": 5, "id": 1, "custom_id": "user", "values": ["7"]}));
+    let urgent = label(json!({"type": 23, "id": 4, "custom_id": "urgent", "value": true}));
+    // Discord sends a radio group nobody answered, with `null`; one that is
+    // not there at all was not in the form.
+    let form = json!({"custom_id": "typed", "components": [user, urgent]});
+    let out = bot.submit_data(form).send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ This form is out of date. Please open it again.")
+    );
+    // Discord does not say what an empty select or upload sends: a missing
+    // one still reads as empty.
+    let severity = json!({"type": 21, "id": 2, "custom_id": "severity", "value": null});
+    let form = json!({"custom_id": "typed", "components": [user, label(severity), urgent]});
+    let out = bot.submit_data(form).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("7 None 0 true 0"));
+}
+
 #[derive(Debug, PartialEq, rda::Modal)]
 #[modal(title = "Penalty")]
 struct Penalty {

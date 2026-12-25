@@ -36,6 +36,7 @@
 //! | `rda-permissions-unknown` | | The server is not loaded yet; try again in a moment. |
 //! | `rda-view-expired` | | This menu expired. |
 //! | `rda-component-invalid` | | This button is no longer valid. |
+//! | `rda-form-outdated` | | This form is out of date. Please open it again. |
 //! | `rda-not-yours` | | This menu isn't yours. |
 //! | `rda-confirm-yes` | | Yes |
 //! | `rda-confirm-no` | | No |
@@ -173,6 +174,9 @@ pub const NEEDS_INTERACTION: &str = "rda-needs-interaction";
 /// The key of the text for a click on a component whose signed custom ID
 /// does not verify (altered, made up, or signed with a retired key).
 pub const COMPONENT_INVALID: &str = "rda-component-invalid";
+/// The key of the text for a submitted form that was opened before one of
+/// its inputs was added.
+pub const FORM_OUTDATED: &str = "rda-form-outdated";
 /// The key of the text for an argument a prefix command needs that is not
 /// there, with the variables `$number`, `$expected`.
 pub const ARGUMENT_MISSING: &str = "rda-argument-missing";
@@ -575,6 +579,7 @@ fn german(text: &Text) -> Option<String> {
         VIEW_EXPIRED => "Dieses Menü ist abgelaufen.".to_owned(),
         NEEDS_INTERACTION => "Das funktioniert nur mit dem Slash-Befehl.".to_owned(),
         COMPONENT_INVALID => "Diese Schaltfläche ist nicht mehr gültig.".to_owned(),
+        FORM_OUTDATED => "Dieses Formular ist veraltet. Bitte öffne es noch einmal.".to_owned(),
         CONFIRM_YES => "Ja".to_owned(),
         CONFIRM_NO => "Nein".to_owned(),
         CONFIRM_TIMEOUT => "Keine rechtzeitige Antwort.".to_owned(),

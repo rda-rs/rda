@@ -691,7 +691,7 @@ async fn click<T: PersistentView>(
     let _guard = locks.lock(interaction.core.message_id).await;
     let loaded = match payload {
         Payload::Inline { owner, state } => decode(state)
-            .and_then(|mut json| rda_model::json::from_slice::<T>(&mut json).ok())
+            .and_then(|mut json| state_from::<T>(&mut json))
             .map(|view| (view, owner, None)),
         Payload::Record { id } => load_record::<T>(&views, id).await?,
     };
@@ -723,6 +723,21 @@ async fn click<T: PersistentView>(
     Ok(())
 }
 
+/// Reads a View's state; `None`, with a warning in the log, when it does
+/// not parse as `T` any more. The person who clicked only sees that the
+/// menu expired.
+fn state_from<T: PersistentView>(json: &mut [u8]) -> Option<T> {
+    rda_model::json::from_slice::<T>(json)
+        .inspect_err(|error| {
+            tracing::warn!(
+                view = T::NAME,
+                error = error.message(),
+                "a persistent View's state no longer parses; give new fields `#[serde(default)]`"
+            );
+        })
+        .ok()
+}
+
 /// Reads the state record `id` of a `T` View: the View, its owner and the
 /// record's ID and version, or `None` when it is gone or unreadable.
 async fn load_record<T: PersistentView>(
@@ -739,11 +754,16 @@ async fn load_record<T: PersistentView>(
         return Ok(None);
     };
     if entry.value.len() < 8 {
+        tracing::warn!(
+            view = T::NAME,
+            id,
+            "a persistent View's saved state is damaged"
+        );
         return Ok(None);
     }
     let (owner, json) = entry.value.split_at_mut(8);
     let owner = UserId::new(u64::from_be_bytes(owner.try_into().unwrap_or_default()));
-    let Ok(view) = rda_model::json::from_slice::<T>(json) else {
+    let Some(view) = state_from::<T>(json) else {
         return Ok(None);
     };
     Ok(Some((view, owner, Some((id.to_owned(), entry.version)))))
