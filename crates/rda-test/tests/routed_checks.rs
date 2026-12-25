@@ -194,14 +194,14 @@ async fn a_use_that_finds_no_slot_costs_no_cooldown() {
 }
 
 #[rda::component("page:{page}", cooldown = per_user(mins(1)))]
-async fn page(ctx: ComponentCtx, page: u8) -> rda::Result {
+async fn show_page(ctx: ComponentCtx, page: u8) -> rda::Result {
     ctx.reply(format!("Page {page}")).await?;
     Ok(())
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_button_of_an_old_template_says_so_and_costs_nothing() {
-    let bot = TestBot::new(|router| router.register_component(page));
+    let bot = TestBot::new(|router| router.register_component(show_page));
     let click = async |id: &str| {
         let out = bot.click(id, 900).user(7).send().await;
         out.reply().unwrap().content().unwrap().to_owned()

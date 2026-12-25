@@ -50,8 +50,8 @@ impl View for Room {
 
     async fn on_action(&mut self, ctx: ComponentCtx, action: String) -> Result {
         match action.as_str() {
-            "rename" => self.name = ctx.modal::<Rename>().await?.into_form().name,
-            "size" => self.visits = ctx.modal::<Size>().await?.into_form().size.into(),
+            "rename" => self.name = ctx.modal::<Rename>().await?.0.name,
+            "size" => self.visits = ctx.modal::<Size>().await?.0.size.into(),
             _ => self.visits += 1,
         }
         Ok(())
@@ -72,7 +72,7 @@ fn hall() -> Room {
 /// Opens a room anyone may use
 #[command]
 async fn room(ctx: Ctx) -> Result {
-    ctx.reply_view(hall()).shared().await?;
+    ctx.reply(ctx.views()?.open(hall(), None)?).await?;
     Ok(())
 }
 
@@ -292,7 +292,7 @@ async fn deny(ctx: ModalCtx, form: Rename) -> Result {
 
 #[tokio::test(start_paused = true)]
 async fn a_handler_reads_the_message_that_was_clicked() {
-    let bot = TestBot::new(|router| router.register(approve).register(deny));
+    let bot = TestBot::new(|router| router.register_component(approve).register_modal(deny));
     let approved = bot
         .click("request:approve", MESSAGE)
         .message_fields(json!({"embeds": [{"title": "A new logo"}]}))
@@ -331,7 +331,7 @@ async fn requests(ctx: Ctx) -> Result {
 
 #[tokio::test(start_paused = true)]
 async fn the_end_of_a_pagination_keeps_what_a_page_wrote() {
-    let bot = TestBot::new(|router| router.register(requests).register(approve));
+    let bot = TestBot::new(|router| router.register(requests).register_component(approve));
     // The paginator needs the ID of its message, as Discord gives it.
     let message = json!({
         "id": MESSAGE.to_string(), "channel_id": "10", "content": "Request one",
@@ -354,9 +354,9 @@ async fn the_end_of_a_pagination_keeps_what_a_page_wrote() {
         MockResponse::json(200, created.to_string()),
     );
     let opened = bot.slash("requests").answered().await;
-    let approve = button(&opened, "Approve");
+    let clicked = button(&opened, "Approve");
     let approved = bot
-        .click(&approve, MESSAGE)
+        .click(&clicked, MESSAGE)
         .message_fields(json!({"embeds": [{"title": "One"}]}))
         .answered()
         .await;

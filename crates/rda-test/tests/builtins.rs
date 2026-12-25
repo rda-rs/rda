@@ -5,7 +5,7 @@
 use rda::builtins;
 use rda::interaction::builder::{BuiltCommand, CommandBuilder, GroupBuilder};
 use rda::interaction::ctx::Ctx;
-use rda::model::command::CommandOption;
+use rda::model::command::{CommandOption, CommandSpec};
 use rda::model::permissions::Permissions;
 use rda_test::bot::TestBot;
 use serde_json::Value;

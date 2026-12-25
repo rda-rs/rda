@@ -117,14 +117,14 @@ mod other {
     }
 
     #[component("page:{page}")]
-    pub async fn page(_ctx: ComponentCtx, page: u32) -> Result {
+    pub async fn open(_ctx: ComponentCtx, page: u32) -> Result {
         let _ = page;
         Ok(())
     }
 }
 
 #[component("page:{page}")]
-async fn page(_ctx: ComponentCtx, page: u32) -> Result {
+async fn open(_ctx: ComponentCtx, page: u32) -> Result {
     let _ = page;
     Ok(())
 }
@@ -134,10 +134,10 @@ fn a_clash_names_the_plugins() {
     let found = problems(
         builder()
             .plugin(named("levels", |app| {
-                app.commands(stats).components(page);
+                app.commands(stats).components(open);
             }))
             .plugin(named("economy", |app| {
-                app.commands(other::stats).components(other::page);
+                app.commands(other::stats).components(other::open);
             }))
             .build(),
     );
@@ -157,7 +157,7 @@ fn a_clash_names_the_plugins() {
 struct Clean {}
 
 #[rda::job]
-async fn clean(_job: Clean) -> Result {
+async fn clean(_: JobCtx, Job(_): Job<Clean>) -> Result {
     Ok(())
 }
 
@@ -168,7 +168,7 @@ mod second {
     pub struct Clean {}
 
     #[rda::job]
-    pub async fn clean(_job: Clean) -> Result {
+    pub async fn clean(_: JobCtx, Job(_): Job<Clean>) -> Result {
         Ok(())
     }
 }
@@ -351,8 +351,8 @@ async fn a_broken_subcommand_does_not_close_its_group() {
     for _ in 0..25 {
         bot.subcommand("staff", &["broken"]).send().await;
     }
-    let broken = bot.subcommand("staff", &["broken"]).send().await;
-    assert!(said(&broken, "temporarily unavailable"), "{broken:?}");
+    let refused = bot.subcommand("staff", &["broken"]).send().await;
+    assert!(said(&refused, "temporarily unavailable"), "{refused:?}");
     let works = bot.subcommand("staff", &["stats"]).send().await;
     works.assert_replied_with("Statistics");
 }

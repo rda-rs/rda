@@ -265,7 +265,7 @@ async fn quiz(ctx: Ctx) -> Result {
 
 #[component("answer")]
 async fn answer(ctx: ComponentCtx) -> Result {
-    let text = format!("To {}", ctx.message().content);
+    let text = format!("To {}", ctx.message().unwrap().content);
     ctx.reply(text).await?;
     Ok(())
 }
@@ -287,10 +287,10 @@ async fn a_click_brings_the_message_it_is_on() {
 /// Manages the commands of the server
 #[command]
 async fn custom(ctx: Ctx, remove: bool) -> Result {
-    use rda::model::command::CommandSpec;
+    use rda::model::command::{CommandKind, CommandSpec};
     let commands = ctx.guild_commands().await?;
     if remove {
-        commands.remove("rules").await?;
+        commands.remove(CommandKind::ChatInput, "rules").await?;
     } else {
         commands
             .set(&CommandSpec::slash("rules", "Our rules"))
@@ -309,12 +309,12 @@ async fn custom(ctx: Ctx, remove: bool) -> Result {
 #[rda::test]
 async fn a_server_can_have_commands_of_its_own() {
     let bot = TestClient::start_in([moderated()], |client| client.commands(custom)).await;
-    let custom = |remove: bool| {
+    let run = |remove: bool| {
         bot.slash("custom")
             .guild(100)
             .option("remove", remove)
             .send()
     };
-    custom(false).await.assert_replied_with(r#"["rules"]"#);
-    custom(true).await.assert_replied_with("[]");
+    run(false).await.assert_replied_with(r#"["rules"]"#);
+    run(true).await.assert_replied_with("[]");
 }

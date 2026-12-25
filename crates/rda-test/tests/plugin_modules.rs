@@ -2,12 +2,7 @@
 //! shared values and event handlers that belong to a plugin, what a plugin
 //! needs, and switching plugins on and off.
 
-#![cfg(all(
-    feature = "gateway",
-    feature = "cache",
-    feature = "flows",
-    feature = "i18n"
-))]
+#![cfg(all(feature = "gateway", feature = "cache", feature = "flows"))]
 
 use std::sync::{Arc, Mutex};
 

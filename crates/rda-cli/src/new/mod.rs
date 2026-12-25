@@ -496,7 +496,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
             "bot"
         },
         dir.display(),
-        shell_path(dir)
+        shell_path(&dir)
     );
     EXIT_OK
 }

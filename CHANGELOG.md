@@ -352,6 +352,9 @@ All crates in the workspace share one version and one changelog.
   add a recipe to your own bot, emojis of the bot itself, waiting and heavy
   work in a handler, a list of every member with a role, unbanning, and
   whether a bot needs sharding.
+- `DiscordError::fields` lists the fields of a request that Discord refused
+  ("Invalid Form Body"), each with its path, code and reason.
+- A poll answer takes the `AnyEmoji` that a user entered.
 
 ### Changed
 
@@ -826,6 +829,26 @@ All crates in the workspace share one version and one changelog.
   to. Without it, a bot with `Store::local("data/bot.redb")` could not start.
   The container page says how to keep the bot's data when the container is
   replaced, and its token file can be read by the bot.
+- When Discord refuses a request with "Invalid Form Body", the error says
+  which fields are wrong and why (`embeds[0].title[BASE_TYPE_MAX_LENGTH]:
+  ..`). A refused command sync names the command too.
+- A limit below a bucket, such as the one on renaming a channel, no longer
+  holds every other request of the route when Discord sends the headers of the
+  bucket with it.
+- `emoji(..)` of onboarding options, welcome channels and soundboard sounds,
+  and the emoji of a poll answer, take a custom emoji written as in a message
+  (`<:name:id>`), as buttons do.
+- `Modal::validate` finds an empty title, label, description or text, a text
+  that is too long, and a custom ID of an input that is empty or too long.
+  Discord refused these modals before.
+- An empty text in a `Section` is found before the message is sent.
+- `FileDisplay::new("my file.txt")` finds the attachment, whose name is
+  changed to `my_file.txt` when it is uploaded.
+- `disable_components` and `disable_on_timeout` also gray out the items of
+  overflow menus.
+- `Fetcher::get` names the status of an error page that is larger than the
+  size limit, instead of "the file is larger ..".
+- `FetchPolicy::hosts` accepts names with letters beyond ASCII.
 
 ## [0.1.1] - 2026-12-23
 

@@ -629,7 +629,6 @@ impl<'a> Invocation<'a> {
         channel: u64,
         kind: rda_model::channel::ChannelType,
     ) -> Self {
-        use rda_model::channel::ChannelType;
         let mut object = json!({
             "id": channel.to_string(), "name": format!("channel-{channel}"),
             "type": kind.value(), "guild_id": "1", "parent_id": null, "permissions": "0",

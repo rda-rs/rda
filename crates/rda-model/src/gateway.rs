@@ -78,9 +78,6 @@ pub(crate) fn raw_id<M>(raw: &RawValue, key: &str) -> Option<Id<M>> {
         .and_then(Id::new)
 }
 
-/// The list fields of `GUILD_CREATE` whose objects Discord sends without
-/// `guild_id`; RDA fills it from the guild's `id`.
-// discord: gateway-events.mdx (Guild Create: these lack guild_id).
 /// The author of a message as a member of the server, from
 /// [`MessageCreate::author_member`].
 #[derive(Clone, Copy, Debug)]
@@ -232,6 +229,9 @@ impl From<UserWithMember> for crate::user::User {
     }
 }
 
+/// The list fields of `GUILD_CREATE` whose objects Discord sends without
+/// `guild_id`; RDA fills it from the guild's `id`.
+// discord: gateway-events.mdx (Guild Create: these lack guild_id).
 const GUILD_CREATE_FILLED: &[&str] = &["channels", "threads", "voice_states", "presences"];
 
 /// The payload of `GUILD_CREATE`: a guild that became available, or one that

@@ -219,7 +219,7 @@ async fn an_interaction_can_come_from_anywhere() {
         .send()
         .await
         .assert_replied_with(r#""Request 12" "9" - "5" - - 2 -"#);
-    bot.select("pick", &["8"])
+    bot.select("pick", 77, &["8"])
         .select_kind(MessageComponentType::UserSelect)
         .edit(|interaction| interaction["attachment_size_limit"] = 1024.into())
         .send()
