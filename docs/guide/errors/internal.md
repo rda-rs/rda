@@ -17,8 +17,9 @@ reference, the handler's name and the whole error chain.
 3. To answer differently, add an error handler; see
    [Errors](../command-errors.md).
 
-Without a `tracing` subscriber RDA prints the error to standard error, so
-it is never lost; set one up as shown in [Logs](../logs.md).
+Without a `tracing` subscriber RDA prints the errors of commands, buttons
+and forms to standard error; set one up as shown in [Logs](../logs.md) to
+see everything else as well.
 
 ## Seen as
 

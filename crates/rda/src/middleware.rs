@@ -669,11 +669,11 @@ impl Chain<point::Outgoing> {
             return Ok(reply);
         }
         let run = self.run_with(kind, reply, |reply| Box::pin(async move { Ok(reply) }));
-        match crate::unwind::CatchUnwind(run).await {
+        match crate::unwind::CatchPanic(run).await {
             Ok(result) => result,
-            Err(()) => Err(crate::error::Error::internal(
-                "an outgoing middleware panicked",
-            )),
+            Err(panic) => Err(crate::error::Error::internal(format!(
+                "an outgoing middleware panicked{panic}"
+            ))),
         }
     }
 }

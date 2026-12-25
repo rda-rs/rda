@@ -10,7 +10,7 @@ timeout. `error.culprit()` is `Culprit::User`.
 
 ## What to do
 
-Usually nothing. To tell the user, handle it in an error handler:
+Usually nothing, so RDA logs it at DEBUG only. To tell the user, handle it in an error handler:
 
 ```rust
 use rda::error::ErrorKind;

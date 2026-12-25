@@ -718,6 +718,24 @@ async fn a_panicking_job_is_retried_and_the_worker_survives() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_error_of_a_panicking_job_says_what_the_panic_said() {
+    let s = setup(Act::Panic, fast());
+    let (stop, worker) = spawn(s.jobs.worker(test_http()));
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(Duration::from_millis(500)).await;
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    s.clock.sleep(secs(10)).await;
+    let queues = Arc::clone(s.jobs.store().queues());
+    let claimed = queues.claim(QUEUE, "test", 1, secs(30)).await.unwrap();
+    let error = claimed[0].last_error.as_ref().expect("the error is kept");
+    assert!(
+        error.message.contains("panicked: probe panics"),
+        "{error:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_job_over_its_timeout_counts_as_failed() {
     let options = fast().timeout(secs(5)).max_attempts(2);
     let s = setup(Act::Work(secs(60), false), options);

@@ -18,7 +18,10 @@ let text = tags
 ```
 
 Never put internal details (paths, tokens, SQL) in a user error: it is
-shown as is.
+shown as is. To keep the cause for yourself, use
+`.user_context("The list could not be saved.")?` on a failed call: the user
+sees your sentence, and the log line has the cause under `causes`. A
+message that is longer than Discord allows is cut.
 
 To log errors or answer differently, set an error handler on the client:
 

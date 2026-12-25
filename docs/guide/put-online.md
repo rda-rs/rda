@@ -81,6 +81,7 @@ a small image of any RDA bot. Copy it into your project as `Dockerfile`;
 </details>
 
 Run the bot in one place only. Two copies with the same token both answer
-every command, so stop the one on your computer first.
+every command, so stop the one on your computer first. (If you forget, the
+log warns that someone else had already answered an interaction.)
 
 **Next:** [Where to go next](next-steps.md)

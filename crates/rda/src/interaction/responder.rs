@@ -128,6 +128,20 @@ impl ResponseState {
     }
 }
 
+/// What went wrong with the first answer to an interaction, for the notice
+/// the router logs (see [`notices`](super::notices)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Trouble {
+    /// Discord no longer accepted it.
+    Late {
+        /// How long after the interaction arrived it was given up.
+        after: Duration,
+    },
+    /// Someone else had answered: another process, or a request of the
+    /// bot's own code past the responder.
+    AnsweredElsewhere,
+}
+
 /// Why a [`Responder`] call failed.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -334,6 +348,8 @@ struct Inner {
     outgoing: std::sync::OnceLock<Chain<point::Outgoing>>,
     /// How the initial response travels.
     path: std::sync::Mutex<InitialPath>,
+    /// What went wrong with the initial response, if anything did.
+    trouble: std::sync::OnceLock<Trouble>,
     /// Set for an interaction the program made itself: its requests are
     /// answered by the program for as long as something can answer it.
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -459,6 +475,11 @@ impl Responder {
         &*self.inner.clock
     }
 
+    /// What went wrong with the first answer, if anything did.
+    pub(crate) fn trouble(&self) -> Option<Trouble> {
+        self.inner.trouble.get().copied()
+    }
+
     /// The tracker its tasks run in: the worker's.
     pub(crate) fn tracker(&self) -> &TaskTracker {
         &self.inner.tracker
@@ -485,6 +506,7 @@ impl Responder {
                 updated: std::sync::OnceLock::new(),
                 outgoing: std::sync::OnceLock::new(),
                 path: std::sync::Mutex::new(InitialPath::RestCallback),
+                trouble: std::sync::OnceLock::new(),
                 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
                 local: std::sync::OnceLock::new(),
                 #[cfg(feature = "broker")]
@@ -1055,26 +1077,32 @@ impl Responder {
             let text = translator.show_key(crate::texts::HANDLING_FAILED, FAILURE_TEXT);
             let reply = Reply::new().content(text).ephemeral();
             // Nothing more can be done if this fails too.
-            let _ = self.reply(reply).await;
+            if let Err(error) = self.reply(reply).await {
+                tracing::debug!(%error, "the note about a failed handler could not be sent");
+            }
         }
     }
 
     /// Resolves an interaction its handler returned from without
     /// answering: a short ephemeral note if nothing was sent, or the
-    /// removal of an unfilled "thinking..." placeholder.
-    pub(crate) async fn answer_missing(&self, translator: &crate::texts::Translator) {
+    /// removal of an unfilled "thinking..." placeholder. Returns whether the
+    /// answer was missing.
+    pub(crate) async fn answer_missing(&self, translator: &crate::texts::Translator) -> bool {
         if self.inner.target.kind == InteractionKind::Autocomplete {
-            return;
+            return false;
         }
         let Ok(mut state) = self.lock().await else {
-            return;
+            return false;
         };
         match *state {
             ResponseState::Pending => {
                 drop(state);
                 let text = translator.show_key(crate::texts::NOTHING_TO_SHOW, NO_RESPONSE_TEXT);
                 let reply = Reply::new().content(text).ephemeral();
-                let _ = self.reply(reply).await;
+                if let Err(error) = self.reply(reply).await {
+                    tracing::debug!(%error, "the note about a missing answer could not be sent");
+                }
+                true
             }
             ResponseState::Deferred {
                 ephemeral,
@@ -1094,8 +1122,9 @@ impl Responder {
                         };
                     }
                 }
+                true
             }
-            _ => {}
+            _ => false,
         }
     }
 
@@ -1322,6 +1351,14 @@ impl Inner {
             ),
             Err(ResponseError::Expired) => {
                 crate::observe::count(http, rda_base::metrics::INTERACTIONS_EXPIRED_TOTAL);
+                // Late suggestions are normal: the user typed on.
+                if self.target.kind != InteractionKind::Autocomplete {
+                    let after = self
+                        .clock
+                        .mono()
+                        .saturating_duration_since(self.target.received_at);
+                    let _ = self.trouble.set(Trouble::Late { after });
+                }
             }
             Err(_) => {
                 crate::observe::count(http, rda_base::metrics::INTERACTION_CALLBACK_FAILURES_TOTAL)
@@ -1375,7 +1412,14 @@ impl Inner {
                 Err(error) => error,
             };
             match error.code() {
-                Some(ALREADY_ACKNOWLEDGED) => return Ok(None),
+                Some(ALREADY_ACKNOWLEDGED) => {
+                    // After a retry it is this bot's own first attempt that
+                    // arrived; before one, someone else answered.
+                    if !retried && !self.may_be_redelivered() {
+                        let _ = self.trouble.set(Trouble::AnsweredElsewhere);
+                    }
+                    return Ok(None);
+                }
                 Some(UNKNOWN_INTERACTION) => return Err(ResponseError::Expired),
                 _ => {}
             }
@@ -1400,6 +1444,15 @@ impl Inner {
 }
 
 impl Inner {
+    /// Whether another worker may rightly have answered this interaction:
+    /// a broker can deliver one again.
+    fn may_be_redelivered(&self) -> bool {
+        #[cfg(feature = "broker")]
+        return self.claim.get().is_some();
+        #[cfg(not(feature = "broker"))]
+        false
+    }
+
     /// Hands the initial response to the HTTP endpoint when it travels in
     /// the HTTP response body and waits until the endpoint made it the
     /// body; `None` when it goes over REST. Discord does not return the

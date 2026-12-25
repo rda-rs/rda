@@ -22,7 +22,7 @@ use super::{JobCtx, Jobs, random, span, store_time};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::States;
 use crate::sync::{Either, first};
-use crate::unwind::CatchUnwind;
+use crate::unwind::CatchPanic;
 
 /// What a claim needs on top of a job's timeout, for the time between the
 /// claim and the start of the run and between its end and the result
@@ -297,12 +297,12 @@ impl Drain {
                 return settle::apply(jobs, queues, self.sink(), &claim, write).await;
             }
         };
-        let run = CatchUnwind(Box::pin(trace.scope(run).instrument(span.clone())));
+        let run = CatchPanic(Box::pin(trace.scope(run).instrument(span.clone())));
         let started = clock.mono();
         let outcome = match first(run, clock.sleep(options.timeout)).await {
             Either::Left(Ok(Ok(()))) => Outcome::Done,
             Either::Left(Ok(Err(error))) => Outcome::Failed(error),
-            Either::Left(Err(())) => Outcome::Panicked,
+            Either::Left(Err(panic)) => Outcome::Panicked(panic),
             Either::Right(()) => Outcome::TimedOut,
         };
         let finished = Finished {

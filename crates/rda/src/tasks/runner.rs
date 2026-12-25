@@ -21,7 +21,7 @@ use crate::error::Error;
 use crate::interaction::ctx::States;
 use crate::jobs::{JobHandler, Jobs};
 use crate::store::Store;
-use crate::unwind::CatchUnwind;
+use crate::unwind::CatchPanic;
 
 /// The longest time between two repetitions of a failed run.
 const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
@@ -301,10 +301,13 @@ pub(super) async fn schedule(
             // handlers under contention unless they set a priority.
             let work = async {
                 loop {
-                    let (outcome, error) = match CatchUnwind(handler.run(ctx.clone())).await {
+                    let (outcome, error) = match CatchPanic(handler.run(ctx.clone())).await {
                         Ok(Ok(())) => return "ok",
                         Ok(Err(error)) => ("error", error),
-                        Err(()) => ("panic", Error::internal("the task run panicked")),
+                        Err(panic) => (
+                            "panic",
+                            Error::internal(format!("the task run panicked{panic}")),
+                        ),
                     };
                     if retries > 0 && !ctx.is_stopping() {
                         retries -= 1;

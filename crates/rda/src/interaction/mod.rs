@@ -26,6 +26,7 @@ pub(crate) mod guild_state;
 pub mod local;
 pub mod mention;
 pub mod modal;
+pub(crate) mod notices;
 #[cfg(feature = "gateway")]
 pub mod persistent;
 pub mod prefix;

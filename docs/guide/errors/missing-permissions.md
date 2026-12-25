@@ -27,4 +27,6 @@ Someone lacks a permission for what was asked; `holder` says who.
 
 ## Seen as
 
-The handler's log line: `error_code=missing-permissions` and a `docs` link to this page.
+The handler's log line: `error_code=missing-permissions`. When Discord
+refused, it is a warning with a `docs` link to this page; when RDA found the
+missing permission first and told the user, it is an INFO line.

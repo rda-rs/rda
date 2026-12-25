@@ -31,7 +31,7 @@ use crate::middleware::{Chain, point};
 use crate::setup::registered_by;
 use crate::sync::SharedFn;
 use crate::texts::{self, Text, Translator, Value};
-use crate::unwind::CatchUnwind;
+use crate::unwind::CatchPanic;
 
 type Call = Box<dyn SharedFn<Ctx, BoxFuture<'static, Result>>>;
 
@@ -553,10 +553,10 @@ impl PrefixDispatch {
                     }
                 }
             };
-            let result = match CatchUnwind(Box::pin(run)).await {
+            let result = match CatchPanic(Box::pin(run)).await {
                 Ok(result) => result,
-                Err(()) => Err(Error::internal(format!(
-                    "the prefix command `{name}` panicked"
+                Err(panic) => Err(Error::internal(format!(
+                    "the prefix command `{name}` panicked{panic}"
                 ))),
             };
             if let Err(error) = result {
@@ -811,7 +811,8 @@ pub(crate) async fn present(ctx: &Ctx, error: &Error) {
             })
         }
     };
-    if let Err(error) = source.post(Reply::new().content(text), true).await {
-        tracing::debug!(%error, "the error of a prefix command could not be shown");
+    let reply = Reply::new().content(crate::interaction::notices::fit_message(text));
+    if let Err(failure) = source.post(reply, true).await {
+        crate::interaction::router::not_shown(error, &failure);
     }
 }

@@ -95,7 +95,7 @@ use rda_rt::tokio::{RealClock, TaskTracker};
 
 use crate::error::{Error, Result};
 use crate::server::{Endpoint, Request, Response};
-use crate::unwind::CatchUnwind;
+use crate::unwind::CatchPanic;
 
 /// The widest timestamp window accepted: five minutes, as for
 /// interactions.
@@ -898,11 +898,11 @@ impl Receiver {
             };
             let (on_error, kind) = (Arc::clone(&self.on_error), event.kind.clone());
             drop(self.tracker.spawn(async move {
-                match CatchUnwind(work).await {
+                match CatchPanic(work).await {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => on_error(&error, &kind),
-                    Err(()) => on_error(
-                        &Error::internal(format!("the handler for {kind} panicked")),
+                    Err(panic) => on_error(
+                        &Error::internal(format!("the handler for {kind} panicked{panic}")),
                         &kind,
                     ),
                 }

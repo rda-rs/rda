@@ -30,7 +30,7 @@ pub(super) const UNKNOWN_LIMIT: Duration = Duration::from_secs(24 * 3600);
 pub(super) enum Outcome {
     Done,
     Failed(Error),
-    Panicked,
+    Panicked(crate::unwind::PanicText),
     TimedOut,
 }
 
@@ -216,7 +216,7 @@ pub(super) fn finish(outcome: Outcome, run: &Finished<'_>, now: Wall) -> Write {
             return Write::Complete;
         }
         Outcome::Failed(error) => error,
-        Outcome::Panicked => Error::internal("the job panicked"),
+        Outcome::Panicked(panic) => Error::internal(format!("the job panicked{panic}")),
         Outcome::TimedOut => Error::internal(format!(
             "the job ran longer than its timeout of {:?}",
             run.options.timeout

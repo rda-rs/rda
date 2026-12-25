@@ -21,4 +21,5 @@ says what was missing.
 
 ## Seen as
 
-The handler's log line: `error_code=permissions-unknown` and a `docs` link to this page.
+The handler's log line at INFO, as for every [user error](user.md):
+`error_code=permissions-unknown`, with what is missing.

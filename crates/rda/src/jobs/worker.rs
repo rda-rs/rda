@@ -24,7 +24,7 @@ use super::{
     CatchUp, DEFAULT_QUEUE, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, span, store_time,
 };
 use crate::interaction::ctx::States;
-use crate::unwind::CatchUnwind;
+use crate::unwind::CatchPanic;
 
 /// The shortest wait between two claims when the store reports a due job
 /// it did not hand out, so a disagreement cannot spin the worker.
@@ -737,10 +737,10 @@ impl Pool<'_> {
         let mut timeout = self.clock.sleep(options.timeout);
         let abort = self.tasks.spawn(async move {
             let outcome = tokio::select! {
-                result = CatchUnwind(run) => match result {
+                result = CatchPanic(run) => match result {
                     Ok(Ok(())) => Outcome::Done,
                     Ok(Err(error)) => Outcome::Failed(error),
-                    Err(()) => Outcome::Panicked,
+                    Err(panic) => Outcome::Panicked(panic),
                 },
                 () = &mut timeout => Outcome::TimedOut,
             };

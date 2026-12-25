@@ -40,14 +40,16 @@ use super::command::{Command, ResponseSettings};
 use super::component::{Component, ComponentCtx};
 use super::ctx::{Ctx, States, take_interaction};
 use super::modal::ModalCtx;
+use super::notices::{self, Notices};
 use super::reply::{ReplyBuilder, ReplyKind};
+use super::responder::ResponseError;
 use super::scope::Scope;
 use super::{IncomingInteraction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
 use crate::middleware::{Chain, Invocation, Middleware, Middlewares, point};
 use crate::setup::Owner;
 use crate::sync::SharedFn;
-use crate::unwind::CatchUnwind;
+use crate::unwind::CatchPanic;
 
 const UNAVAILABLE: &str = "This is temporarily unavailable. Please try again later.";
 const UNKNOWN: &str = "This isn't available right now.";
@@ -381,7 +383,7 @@ pub(crate) async fn present(responder: &Responder, error: &Error, translator: &T
             })
         }
     };
-    let mut reply = Reply::new().content(text).ephemeral();
+    let mut reply = Reply::new().content(notices::fit_message(text)).ephemeral();
     if let ErrorKind::MissingSku { sku } = error.kind() {
         // discord: developers/components/reference.mdx, "Button": a
         // premium button (style 6) takes only a `sku_id`. The deprecated
@@ -390,18 +392,36 @@ pub(crate) async fn present(responder: &Responder, error: &Error, translator: &T
             rda_http::builders::component::Button::premium(*sku),
         ]));
     }
-    let _ = responder.reply(reply).await;
+    match responder.reply(reply).await {
+        Ok(_) => {}
+        // The late answer has a notice of its own.
+        Err(failure @ (ResponseError::Expired | ResponseError::Shutdown)) => {
+            tracing::debug!(%failure, "the message about a handler's error came too late");
+        }
+        Err(failure) => not_shown(error, &failure),
+    }
+}
+
+/// Logs that the answer about `error` could not be sent, so the user saw
+/// nothing of it.
+pub(crate) fn not_shown(error: &Error, failure: &dyn fmt::Display) {
+    tracing::warn!(
+        reference = %error.reference(),
+        %failure,
+        "the message about a handler's error could not be sent to the user"
+    );
 }
 
 /// Logs a handler's error at the level its kind calls for: expected
-/// conditions (cooldowns, expired interactions) at DEBUG, errors meant for
-/// the user at INFO, everything else at WARN. The reference is the one the
+/// conditions (cooldowns, expired interactions, a user who did not answer)
+/// at DEBUG, errors meant for the user at INFO with the causes they do not
+/// show, everything else at WARN. The reference is the one the
 /// user sees, so a report can be matched to the log line.
 pub(crate) fn log_handler_error(handler: Option<&str>, error: &Error) {
     let handler = handler.unwrap_or("?");
     let reference = error.reference();
     match error.kind() {
-        ErrorKind::Cooldown { .. } | ErrorKind::InteractionExpired => {
+        ErrorKind::Cooldown { .. } | ErrorKind::InteractionExpired | ErrorKind::WaitTimedOut => {
             tracing::debug!(
                 handler,
                 %reference,
@@ -411,11 +431,14 @@ pub(crate) fn log_handler_error(handler: Option<&str>, error: &Error) {
             );
         }
         _ if error.is_user() => {
+            // What `user_context` and `into_user` keep out of the message.
+            let causes: Vec<String> = error.causes().map(ToString::to_string).collect();
             tracing::info!(
                 handler,
                 %reference,
                 error_code = error.code(),
                 %error,
+                causes = (!causes.is_empty()).then(|| causes.join(": ")),
                 "the handler answered with an error"
             );
         }
@@ -438,7 +461,7 @@ pub(crate) fn log_handler_error(handler: Option<&str>, error: &Error) {
 /// Whether a `tracing` subscriber receives the log: a global one, or one
 /// set for the current thread. Without one, the log lines of a failed
 /// handler go nowhere.
-fn logging_installed() -> bool {
+pub(crate) fn logging_installed() -> bool {
     !tracing::dispatcher::get_default(|dispatch| dispatch.is::<tracing::subscriber::NoSubscriber>())
 }
 
@@ -446,15 +469,20 @@ fn logging_installed() -> bool {
 /// not installed a `tracing` subscriber: otherwise the user sees
 /// "Something went wrong (ref …)" and the developer sees nothing. The
 /// reference is the one the user was shown.
+fn report_to_stderr(handler: &str, reference: &str, error: &Error) {
+    print_to_stderr(&stderr_report(handler, reference, error));
+}
+
+/// Writes `text` to standard error, where there is one.
 #[expect(
     clippy::print_stderr,
-    reason = "the only place the error can go when no tracing subscriber is installed"
+    reason = "the only place it can go when no tracing subscriber is installed"
 )]
-fn report_to_stderr(handler: &str, reference: &str, error: &Error) {
+pub(crate) fn print_to_stderr(text: &str) {
     // wasm32-unknown-unknown has no standard error; Workers log through
     // `tracing` (rda::workers) instead.
     if cfg!(not(target_arch = "wasm32")) {
-        eprintln!("{}", stderr_report(handler, reference, error));
+        eprintln!("{text}");
     }
 }
 
@@ -514,14 +542,15 @@ impl Breakers {
         (open, last)
     }
 
-    /// Records a panic at `path` of the handler labelled `label`; `true` if
-    /// it opened the breaker.
-    fn record_panic(&self, path: &str, now: Mono, label: &str) -> bool {
+    /// Records a panic at `path` of the handler labelled `label`. When that
+    /// opened the breaker, returns until when.
+    fn record_panic(&self, path: &str, now: Mono, label: &str) -> Option<Mono> {
         let mut breakers = self.lock();
-        breakers
-            .entry(path.to_owned())
-            .or_default()
+        let breaker = breakers.entry(path.to_owned()).or_default();
+        breaker
             .record_panic(now, label)
+            .then_some(breaker.open_until)
+            .flatten()
     }
 }
 
@@ -784,6 +813,8 @@ pub struct Router {
     /// The union of the registered commands' bot permissions.
     bot_permissions: Permissions,
     states: States,
+    /// What the bot's author was told already.
+    notices: Arc<Notices>,
     middlewares: Middlewares,
     plugin_scopes: Vec<PluginScope>,
     /// The plugin scope new routes belong to.
@@ -849,6 +880,7 @@ impl Router {
             on_error: None,
             specs: Vec::new(),
             bot_permissions: Permissions::empty(),
+            notices: Arc::default(),
             middlewares: Middlewares::default(),
             plugin_scopes: Vec::new(),
             current_scope: None,
@@ -1293,8 +1325,8 @@ impl Router {
     /// a server made for itself; see
     /// `ClientBuilder::unknown_command`. A second call replaces the first.
     ///
-    /// Without it such a command is answered with "This is not available
-    /// anymore.".
+    /// Without it such a command is answered with "This isn't available
+    /// right now.", and logged as a warning the first time.
     pub fn unknown_command<F, Fut>(mut self, handler: F) -> Self
     where
         F: Fn(Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
@@ -1871,10 +1903,12 @@ impl InteractionHandler for Router {
             let origin = self.origin(route, &interaction, &label, scopes);
             interaction.origin = Some(Arc::new(origin));
         }
+        let notices = Arc::clone(&self.notices);
         Box::pin(async move {
             let responder = interaction.responder.clone();
             let http = responder.http().clone();
             let Some(route) = route else {
+                notices.no_handler(&interaction.core);
                 let unknown = Reply::new()
                     .content(translator.show_key(texts::NOT_AVAILABLE, UNKNOWN))
                     .ephemeral();
@@ -1893,6 +1927,7 @@ impl InteractionHandler for Router {
             let (open, closed) = route.breakers.check(path, clock.mono());
             if closed {
                 crate::observe::handler_circuit(&http, &label, false);
+                notices::breaker_closed(&label);
             }
             if open {
                 if autocomplete {
@@ -1913,7 +1948,7 @@ impl InteractionHandler for Router {
             let core = interaction.core.clone();
             let states = interaction.states.clone();
             let deadline = interaction.deadline.clone();
-            let call = CatchUnwind(invoke(Arc::clone(&route), interaction, &chains));
+            let call = CatchPanic(invoke(Arc::clone(&route), interaction, &chains));
             let started = clock.mono();
             let outcome = match &deadline {
                 Some(deadline) => before(call, clock.sleep_until(deadline.at)).await,
@@ -1935,21 +1970,31 @@ impl InteractionHandler for Router {
                         Error::timeout(deadline.limit)
                     },
                 )),
-                Some(Err(())) => {
-                    if route.breakers.record_panic(path, clock.mono(), &label) {
+                Some(Err(panic)) => {
+                    let now = clock.mono();
+                    if let Some(until) = route.breakers.record_panic(path, now, &label) {
                         crate::observe::handler_circuit(&http, &label, true);
+                        notices::breaker_opened(
+                            &label,
+                            BREAKER_PANICS,
+                            until.saturating_duration_since(now),
+                        );
                     }
                     crate::observe::handler_panic(&http, &label);
                     // The route label (command name or registered custom ID
                     // prefix), never the custom ID itself: it can carry
                     // signed state and user input.
                     Err(Error::internal(format!(
-                        "the handler for `{shown}` panicked"
+                        "the handler for `{shown}` panicked{panic}"
                     )))
                 }
             };
             match result {
-                Ok(()) => responder.answer_missing(&translator).await,
+                Ok(()) => {
+                    if responder.answer_missing(&translator).await {
+                        notices.no_answer(&shown);
+                    }
+                }
                 Err(error) => {
                     crate::observe::handler_error(&http, &label, &error);
                     log_handler_error(Some(&shown), &error);
@@ -1969,6 +2014,7 @@ impl InteractionHandler for Router {
                     }
                 }
             }
+            notices.first_answer(&shown, &responder);
         })
     }
 
@@ -1986,6 +2032,7 @@ impl InteractionHandler for Router {
             self.error_handlers(origin.as_ref().map_or(&[], |origin| &origin.scopes));
         interaction.origin.clone_from(&origin);
         let translator = Translator::new(&interaction.states, &interaction.payload);
+        let notices = Arc::clone(&self.notices);
         Box::pin(async move {
             let core = interaction.core.clone();
             let responder = interaction.responder.clone();
@@ -1998,15 +2045,16 @@ impl InteractionHandler for Router {
                 }
                 views.dispatch(interaction).await
             };
-            let result = match CatchUnwind(Box::pin(work)).await {
+            let result = match CatchPanic(Box::pin(work)).await {
                 Ok(result) => result,
-                Err(()) => {
+                Err(panic) => {
                     crate::observe::handler_panic(responder.http(), "view");
                     Err(Error::internal(format!(
-                        "the handler for `{label}` panicked"
+                        "the handler for `{label}` panicked{panic}"
                     )))
                 }
             };
+            notices.first_answer(label, &responder);
             let Err(error) = result else {
                 return;
             };
@@ -2063,7 +2111,7 @@ pub(crate) async fn run_error_handlers(
             source: source.clone(),
             translator: translator.clone(),
         };
-        let outcome = CatchUnwind(handler.call(ctx)).await;
+        let outcome = CatchPanic(handler.call(ctx)).await;
         // The context is gone by now (the handler's future is finished or
         // dropped), so an error it did not hand on is back in `returned`.
         let original = returned
@@ -2081,9 +2129,15 @@ pub(crate) async fn run_error_handlers(
                 );
                 original
             }
-            (Err(()), original) => {
-                tracing::error!("an error handler panicked; the error goes to the next one");
-                original.unwrap_or_else(|| Error::internal("an error handler panicked"))
+            (Err(panic), original) => {
+                tracing::error!(
+                    reference = original
+                        .as_ref()
+                        .map(|error| tracing::field::display(error.reference())),
+                    "an error handler panicked{panic}; the error goes to the next one"
+                );
+                original
+                    .unwrap_or_else(|| Error::internal(format!("an error handler panicked{panic}")))
             }
         };
     }
