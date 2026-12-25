@@ -502,6 +502,12 @@ impl Responder {
         let _ = self.inner.local.set(token);
     }
 
+    /// Whether the program made the interaction itself.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn is_local(&self) -> bool {
+        self.inner.local.get().is_some()
+    }
+
     /// Makes the initial response travel as the body of the HTTP response
     /// to the request that carried the interaction, instead of as a REST
     /// callback; the endpoint receives it from the returned channel. Every

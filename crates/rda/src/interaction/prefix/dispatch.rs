@@ -22,7 +22,7 @@ use crate::error::{Error, ErrorKind, Result};
 #[cfg(feature = "gateway")]
 use crate::event::EventCtx;
 use crate::interaction::command::{Command, Owners, RequiredPermissions};
-use crate::interaction::ctx::{Ctx, GUILD_ONLY};
+use crate::interaction::ctx::{Ctx, DM_ONLY, GUILD_ONLY};
 use crate::interaction::router::{
     ErrorHandler, ErrorSource, RouteOrigin, Router, run_error_handlers,
 };
@@ -671,9 +671,6 @@ fn resolve_path(
     }
     Ok((path, rest.to_owned()))
 }
-
-/// The text for a DM-only command used in a server.
-const DM_ONLY: &str = "This only works in DMs.";
 
 /// The text for permissions that cannot be checked right now.
 #[cfg(feature = "cache")]

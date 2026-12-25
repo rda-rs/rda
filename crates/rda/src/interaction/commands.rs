@@ -469,7 +469,7 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
 /// The permissions a member needs for Discord to show the command.
 // discord: developers/interactions/application-commands.mdx, "Permissions":
 // `default_member_permissions` "0" lets nobody but administrators use it.
-fn default_permissions(spec: &CommandSpec) -> Permissions {
+pub(super) fn default_permissions(spec: &CommandSpec) -> Permissions {
     match spec.default_permissions() {
         None => Permissions::empty(),
         Some(none) if none.is_empty() => Permissions::ADMINISTRATOR,

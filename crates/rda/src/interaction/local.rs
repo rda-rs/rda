@@ -37,6 +37,21 @@
 //! cache or Discord for every use, not from the browser. Handlers check the
 //! permissions you give.
 //!
+//! A command is refused as in Discord when its definition does not allow the
+//! use: when the member lacks its `default_permissions`, or when it is only
+//! for servers or only for DMs. What a server changed in its own settings for
+//! the command is not known here, and an age restriction (`nsfw`) is not
+//! checked, since the program does not say how old the user is.
+//!
+//! # What do they send?
+//!
+//! In Discord, people can only use the buttons, menus and forms the bot sent
+//! them. A web server gets whatever a browser sends. So choose the custom ID on
+//! the server from those you offer instead of taking it from the browser,
+//! compare the chosen values of a menu with its options, and check the length
+//! of texts: nothing here does it for you, and handlers may rely on Discord
+//! having done it.
+//!
 //! # Getting an `Interactor`
 //!
 //! [`Client::interactor`](crate::client::Client::interactor), or in any
@@ -52,6 +67,7 @@ use rda_base::time::Clock;
 use rda_http::builders::upload::Upload;
 use rda_http::local::{LocalRequest, LocalResponse};
 use rda_http::route::Method;
+use rda_model::command::CommandSpec;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId, RoleId, UserId};
 use rda_model::image_hash::ImageHash;
 use rda_model::json::FromJson as _;
@@ -60,8 +76,10 @@ use rda_model::raw::RawValue;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use super::ctx::{DM_ONLY, GUILD_ONLY};
 use super::worker::{InteractionWorker, WeakWorker};
 use crate::error::{Error, Result};
+use crate::texts;
 
 /// Who uses a [`LocalInteraction`].
 ///
@@ -185,6 +203,9 @@ impl LocalInteraction {
 
     /// The use of the slash command `name`; add options with
     /// [`option`](Self::option).
+    ///
+    /// It is refused when the command's definition does not allow it to the
+    /// user: see [Who is it?](self#who-is-it).
     pub fn command(user: LocalUser, name: impl Into<String>) -> Self {
         let data = json!({"id": "1", "name": name.into(), "type": 1, "options": []});
         Self::new(user, COMMAND, data)
@@ -215,13 +236,16 @@ impl LocalInteraction {
         self
     }
 
-    /// A click on the button with `custom_id`.
+    /// A click on the button with `custom_id`. Do not take the ID from a
+    /// browser: see [What do they send?](self#what-do-they-send).
     pub fn button(user: LocalUser, custom_id: impl Into<String>) -> Self {
         let data = json!({"custom_id": custom_id.into(), "component_type": 2});
         Self::new(user, COMPONENT, data)
     }
 
     /// A choice of `values` in the string select menu with `custom_id`.
+    /// Whether the menu offers them is not checked: see
+    /// [What do they send?](self#what-do-they-send).
     pub fn select<V: Into<String>>(
         user: LocalUser,
         custom_id: impl Into<String>,
@@ -239,8 +263,8 @@ impl LocalInteraction {
         Self::new(user, MODAL, data)
     }
 
-    /// The text typed into the modal's input `custom_id`. For menus in a modal
-    /// give the whole [`data`](Self::data).
+    /// The text typed into the modal's input `custom_id`. Its length is not
+    /// checked. For menus in a modal give the whole [`data`](Self::data).
     ///
     /// # Panics
     ///
@@ -351,6 +375,54 @@ impl LocalInteraction {
     fn source(&self, id: InteractionId) -> Option<MessageId> {
         let own = (self.kind == COMPONENT).then(|| MessageId::new(id.get()))?;
         self.message.or(own)
+    }
+}
+
+/// Whom a command's definition is for. Discord applies it before it sends an
+/// interaction; for a [`LocalInteraction`] the router does.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Audience {
+    in_guild: bool,
+    outside: bool,
+    permissions: Permissions,
+}
+
+impl Audience {
+    pub(super) fn of(spec: &CommandSpec) -> Self {
+        let definition = spec.normalized();
+        let contexts = definition.as_value().get("contexts");
+        let contexts = contexts.and_then(Value::as_array);
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Interaction Context Types": 0 is a server, the others are DMs.
+        // Without the list a command is for all of them.
+        let any = |wanted: fn(u64) -> bool| {
+            contexts.is_none_or(|contexts| contexts.iter().filter_map(Value::as_u64).any(wanted))
+        };
+        Self {
+            in_guild: any(|context| context == 0),
+            outside: any(|context| context != 0),
+            permissions: super::commands::default_permissions(spec),
+        }
+    }
+
+    pub(super) fn check(self, payload: &RawValue) -> Result {
+        let Some(member) = payload.get("member") else {
+            return match self.outside {
+                true => Ok(()),
+                false => Err(Error::user_text(texts::GUILD_ONLY, GUILD_ONLY)),
+            };
+        };
+        if !self.in_guild {
+            return Err(Error::user_text(texts::DM_ONLY, DM_ONLY));
+        }
+        let granted = member.get("permissions").and_then(RawValue::as_str);
+        let granted = granted.and_then(|bits| bits.parse().ok()).unwrap_or(0);
+        let granted = Permissions::from_bits_retain(granted);
+        let lacking = self.permissions.difference(granted);
+        if lacking.is_empty() || granted.contains(Permissions::ADMINISTRATOR) {
+            return Ok(());
+        }
+        Err(Error::missing_user_permissions(lacking))
     }
 }
 

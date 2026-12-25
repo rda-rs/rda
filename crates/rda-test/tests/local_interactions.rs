@@ -74,6 +74,34 @@ async fn note(ctx: ModalCtx, form: Note) -> Result {
     Ok(())
 }
 
+/// Clears the channel
+#[rda::command(default_permissions = MANAGE_MESSAGES)]
+async fn clear(ctx: Ctx) -> Result {
+    ctx.reply("Cleared").await?;
+    Ok(())
+}
+
+/// Stops the bot
+#[rda::command(default_permissions = admins_only)]
+async fn halt(ctx: Ctx) -> Result {
+    ctx.reply("Stopped").await?;
+    Ok(())
+}
+
+/// Says how to behave
+#[rda::command(guild_only)]
+async fn manners(ctx: Ctx) -> Result {
+    ctx.reply("Be kind").await?;
+    Ok(())
+}
+
+/// Shows your notes
+#[rda::command(contexts = [bot_dm])]
+async fn notes(ctx: Ctx) -> Result {
+    ctx.reply("No notes").await?;
+    Ok(())
+}
+
 async fn custom(ctx: Ctx) -> Result {
     let who: Option<String> = ctx.option("who")?;
     let name = ctx.command_name().unwrap_or_default().to_owned();
@@ -85,7 +113,7 @@ async fn custom(ctx: Ctx) -> Result {
 fn client() -> Client {
     Client::builder(Token::new("test.token").unwrap())
         .dev_guild(GuildId::new(1).unwrap())
-        .commands(greet)
+        .commands((greet, clear, halt, manners, notes))
         .components(settings)
         .modals(note)
         .unknown_command(custom)
@@ -207,6 +235,43 @@ async fn a_website_uses_the_handlers_and_gets_every_answer() {
     );
     running.stop_within(LIMIT).await;
     assert!(bot.interact(click("page")).is_err(), "the client stopped");
+}
+
+#[tokio::test]
+async fn a_command_is_only_for_those_its_definition_allows() {
+    let client = client();
+    let bot = client.interactor();
+    let running = connected(&client).await;
+    let member = |permissions| staff().in_guild(GuildId::new(5).unwrap(), permissions);
+    let alone = || LocalUser::new(UserId::new(42).unwrap(), "mia");
+    let clock = RealClock::new();
+    while bot
+        .interact(LocalInteraction::command(alone(), "notes"))
+        .is_err()
+    {
+        clock.sleep(Duration::from_millis(10)).await;
+    }
+    for (name, user, expected) in [
+        ("clear", member(Permissions::empty()), "Manage Messages"),
+        ("clear", member(Permissions::MANAGE_MESSAGES), "Cleared"),
+        ("clear", member(Permissions::ADMINISTRATOR), "Cleared"),
+        ("halt", member(Permissions::MANAGE_GUILD), "Administrator"),
+        ("halt", member(Permissions::ADMINISTRATOR), "Stopped"),
+        ("manners", member(Permissions::empty()), "Be kind"),
+        ("manners", alone(), "only works in a server"),
+        ("notes", alone(), "No notes"),
+        (
+            "notes",
+            member(Permissions::ADMINISTRATOR),
+            "only works in DMs",
+        ),
+    ] {
+        let answers = all(&bot, LocalInteraction::command(user, name)).await;
+        assert_eq!(answers.len(), 1, "{name}");
+        let content = answers[0].content().unwrap();
+        assert!(content.contains(expected), "{name}: {content}");
+    }
+    running.stop_within(LIMIT).await;
 }
 
 #[tokio::test]

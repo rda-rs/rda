@@ -970,6 +970,8 @@ impl Router {
         let fixed = (!spec.has_subcommands()).then(|| command.settings());
         let target = DeferTarget::Command(Some(spec.kind().value()), name.clone());
         let slash = spec.kind() == CommandKind::Slash;
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        let audience = super::local::Audience::of(&spec);
         self.bot_permissions |= command.all_bot_permissions();
         if let Ok(catalog) = self.states.get::<Catalog>() {
             let mut listed = Listed::new(Arc::clone(&command), self.current_scope);
@@ -1038,6 +1040,13 @@ impl Router {
         }
         let route = Route {
             handler: Box::new(move |interaction: IncomingInteraction| {
+                // Discord sends no use that the definition does not allow.
+                #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+                if interaction.responder.is_local()
+                    && let Err(error) = audience.check(&interaction.payload)
+                {
+                    return Box::pin(async move { Err(error) }) as BoxFuture<'static, Result>;
+                }
                 if let Err(error) = command.permissions_at(&interaction, 0).check(&interaction) {
                     return Box::pin(async move { Err(error) }) as BoxFuture<'static, Result>;
                 }

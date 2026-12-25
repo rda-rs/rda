@@ -60,6 +60,35 @@ match bot.member(guild, user).await? {
 # Ok(()) }
 ```
 
+A visitor who is a member may use the commands whose `default_permissions` they
+have, as in Discord, and `guild_only` and `contexts` count too. What a server
+changed in its own settings (**Server Settings > Integrations**) is not known
+here, and neither is the visitor's age: check that yourself before you offer an
+`nsfw` command.
+
+## Never trust the page
+
+In Discord, people can only click the buttons you sent. Your web server gets
+whatever a browser sends, also buttons that were never on the page:
+
+- Do not take a custom ID from the page. Let it send a short name, and choose
+  the custom ID on the server.
+- Compare the values of a menu with those you offered, and check the length of
+  what was typed. Discord does that in its own forms; here it is up to you.
+- Let handlers check permissions themselves (`user_permissions`), as above.
+
+```rust
+# use rda::interaction::local::{LocalInteraction, LocalUser};
+fn click(visitor: LocalUser, sent: &str) -> Option<LocalInteraction> {
+    let custom_id = match sent {
+        "welcome" => "settings:welcome",
+        "log" => "settings:log",
+        _ => return None, // not on the page
+    };
+    Some(LocalInteraction::button(visitor, custom_id))
+}
+```
+
 ## What you can send
 
 | In Discord | On your page |

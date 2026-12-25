@@ -51,6 +51,9 @@ pub use super::guild_state::GuildState;
 /// The message for a guild-only operation used outside a guild.
 pub const GUILD_ONLY: &str = "This only works in a server.";
 
+/// The message for a DM-only command used in a server.
+pub(crate) const DM_ONLY: &str = "This only works in DMs.";
+
 /// The English text of the error for a user who is not in a voice
 /// channel, from [`Ctx::voice_channel`].
 #[cfg(feature = "cache")]
