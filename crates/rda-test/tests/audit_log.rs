@@ -205,3 +205,167 @@ async fn a_bot_that_may_not_see_the_log_can_ask_to_be_told() {
     assert!(refused.contains("View Audit Log"), "{refused}");
     bot.stop_within(LIMIT).await;
 }
+
+/// The one named in the first line of the log: who did it, for each event.
+async fn blame(ctx: &EventCtx, event: &impl rda::event::audit::AuditSubject) -> String {
+    match ctx.audit_for(event).timeout(secs(2)).await {
+        Ok(Some(entry)) => format!("{:?}", entry.user_id.map(|id| id.get())),
+        Ok(None) => "nobody".to_owned(),
+        Err(error) => format!("error: {error}"),
+    }
+}
+
+/// An entry of `action` about member 41, with `changes` as JSON.
+fn member_entry(id: u64, moderator: u64, action: u8, changes: &str) -> String {
+    format!(
+        r#"{{"id": "{id}", "guild_id": "30", "target_id": "41", "user_id": "{moderator}",
+        "action_type": {action}, "changes": {changes}}}"#
+    )
+}
+
+fn member(roles: &str, nick: &str) -> String {
+    format!(
+        r#"{{"guild_id": "30", "roles": {roles}, "nick": {nick}, "avatar": null,
+        "premium_since": null, "joined_at": "2026-01-02T03:04:05+00:00", "pending": false,
+        "deaf": false, "mute": false, "flags": 0, "user": {{"id": "41", "username": "mia",
+        "discriminator": "0", "avatar": null, "global_name": null}}}}"#
+    )
+}
+
+#[cfg(feature = "cache")]
+#[tokio::test]
+async fn a_change_is_not_blamed_on_who_made_the_one_before() {
+    use rda::cache::{CachePolicy, MemberPolicy};
+    use rda::event::GuildMemberUpdate;
+
+    const MEMBERS: u64 = 1 << 15;
+    let (sender, mut received) = mpsc::unbounded_channel();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .cache(CachePolicy::default().members(MemberPolicy::all()))
+        .intents(Intents::GUILD_MODERATION)
+        .on(move |update: GuildMemberUpdate, ctx: EventCtx| {
+            let sender = sender.clone();
+            async move {
+                let _ = sender.send(blame(&ctx, &update).await);
+                Ok(())
+            }
+        })
+        .build()
+        .unwrap();
+    let mut bot = support::connected_with_flags(&client, MEMBERS).await;
+    let role = r#"[{"key": "$add", "new_value": [{"id": "201", "name": "Mod"}]}]"#;
+    let nick = r#"[{"key": "nick", "new_value": "Mia"}]"#;
+    for (name, data) in [
+        ("GUILD_MEMBER_ADD", member("[]", "null")),
+        // Moderator 7 gives a role.
+        (
+            "GUILD_AUDIT_LOG_ENTRY_CREATE",
+            member_entry(900, 7, 25, role),
+        ),
+        ("GUILD_MEMBER_UPDATE", member(r#"["201"]"#, "null")),
+        // Moderator 8 sets the nickname; the entry comes after the event.
+        ("GUILD_MEMBER_UPDATE", member(r#"["201"]"#, r#""Mia""#)),
+    ] {
+        bot.connection.dispatch(name, &data).await.unwrap();
+    }
+    assert_eq!(next(&mut received).await, "Some(7)");
+    bot.connection
+        .dispatch(
+            "GUILD_AUDIT_LOG_ENTRY_CREATE",
+            &member_entry(901, 8, 24, nick),
+        )
+        .await
+        .unwrap();
+    assert_eq!(next(&mut received).await, "Some(8)");
+    // A change that is in no entry.
+    bot.connection
+        .dispatch("GUILD_MEMBER_UPDATE", &member(r#"["201"]"#, r#""Mia""#))
+        .await
+        .unwrap();
+    assert_eq!(next(&mut received).await, "nobody");
+    bot.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn who_leaves_after_a_kick_was_not_kicked_again() {
+    use rda::event::GuildMemberRemove;
+
+    const MEMBERS: u64 = 1 << 15;
+    let (sender, mut received) = mpsc::unbounded_channel();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .intents(Intents::GUILD_MODERATION)
+        .on(move |left: GuildMemberRemove, ctx: EventCtx| {
+            let sender = sender.clone();
+            async move {
+                let _ = sender.send(blame(&ctx, &left).await);
+                Ok(())
+            }
+        })
+        .build()
+        .unwrap();
+    let mut bot = support::connected_with_flags(&client, MEMBERS).await;
+    let entry = member_entry(900, 7, 20, "[]");
+    bot.connection
+        .dispatch("GUILD_AUDIT_LOG_ENTRY_CREATE", &entry)
+        .await
+        .unwrap();
+    for expected in ["Some(7)", "nobody"] {
+        bot.connection
+            .dispatch("GUILD_MEMBER_REMOVE", &banned(41))
+            .await
+            .unwrap();
+        assert_eq!(next(&mut received).await, expected);
+    }
+    bot.stop_within(LIMIT).await;
+}
+
+/// Entries for moved members name no target, only the channel.
+#[tokio::test]
+async fn entries_without_a_target_are_found_by_their_action() {
+    use rda::event::VoiceStateUpdate;
+    use rda_model::audit_log::AuditLogActionType;
+
+    let (sender, mut received) = mpsc::unbounded_channel();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .intents(Intents::GUILD_MODERATION)
+        .on(move |voice: VoiceStateUpdate, ctx: EventCtx| {
+            let sender = sender.clone();
+            async move {
+                let entry = ctx
+                    .audit_entry(voice.guild_id.unwrap(), &[AuditLogActionType::MemberMove])
+                    .filter({
+                        let channel = voice.channel_id;
+                        move |entry| entry.channel_id() == channel
+                    })
+                    .timeout(ms(500))
+                    .await?;
+                let _ = sender.send(format!("{:?}", entry.and_then(|entry| entry.user_id)));
+                Ok(())
+            }
+        })
+        .build()
+        .unwrap();
+    let mut bot = connected(&client).await;
+    // discord: developers/resources/audit-log.mdx, "Audit Log Events"
+    // (MEMBER_MOVE = 26) and "Optional Audit Entry Info".
+    let entry = r#"{"id": "900", "guild_id": "30", "target_id": null, "user_id": "7",
+        "action_type": 26, "options": {"channel_id": "51", "count": "1"}}"#;
+    bot.connection
+        .dispatch("GUILD_AUDIT_LOG_ENTRY_CREATE", entry)
+        .await
+        .unwrap();
+    for (channel, found) in [(52, false), (51, true)] {
+        let voice = format!(
+            r#"{{"guild_id": "30", "channel_id": "{channel}", "user_id": "41",
+            "session_id": "s", "deaf": false, "mute": false, "self_deaf": false,
+            "self_mute": false, "self_video": false, "suppress": false,
+            "request_to_speak_timestamp": null}}"#
+        );
+        bot.connection
+            .dispatch("VOICE_STATE_UPDATE", &voice)
+            .await
+            .unwrap();
+        assert_eq!(next(&mut received).await != "None", found, "{channel}");
+    }
+    bot.stop_within(LIMIT).await;
+}

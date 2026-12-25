@@ -45,6 +45,9 @@
 //! The bot's own messages do not reach [`MessageCreate`] handlers unless
 //! [`include_own_messages`](crate::client::ClientBuilder::include_own_messages)
 //! is set, so a bot that answers messages cannot answer itself in a loop.
+//! Messages of webhooks do reach them, also of webhooks the bot made: their
+//! author is the webhook. A bot that posts through a webhook skips messages
+//! with a `webhook_id`.
 
 pub mod audit;
 mod cached;
@@ -1495,6 +1498,8 @@ pub struct EventCtx {
     /// Whether the event is a message of the bot itself that the client
     /// leaves out.
     own_message: bool,
+    /// The event the handler runs for.
+    event: audit::EventMark,
 }
 
 impl EventCtx {
@@ -1653,8 +1658,13 @@ impl EventCtx {
     /// yet. `None` means there is no entry: a member who left on their
     /// own, an action Discord does not log, or the bot lacks the View
     /// Audit Log permission in the guild (tell that apart with
-    /// `audit_for(..).require_permission()`). When the same target was
-    /// changed twice in the window, the newest entry is returned.
+    /// `audit_for(..).require_permission()`).
+    ///
+    /// When the same target was changed twice in a short time, the entry
+    /// must fit the event: see [`AuditSubject`](audit::AuditSubject) for how
+    /// that is told. For member updates it needs the old member, which the
+    /// cache keeps only when its member policy says so; without it, two
+    /// changes within [`AUDIT_WAIT`](audit::AUDIT_WAIT) can be mixed up.
     ///
     /// Needs the `GUILD_MODERATION` intent.
     ///
@@ -1667,7 +1677,48 @@ impl EventCtx {
     /// })
     /// ```
     pub fn audit_for<E: audit::AuditSubject>(&self, event: &E) -> audit::AuditFor {
-        audit::AuditFor::new(&self.states, event.audit_query())
+        audit::AuditFor::new(&self.states, self.event, event)
+    }
+
+    /// Looks up the newest audit log entry of one of `actions` in `guild`,
+    /// whatever it targets, like [`audit_for`](Self::audit_for): for actions
+    /// whose entries name no target, such as members moved between voice
+    /// channels or disconnected. Narrow it down with
+    /// [`filter`](audit::AuditFor::filter), for example to the entry's
+    /// `channel_id()`.
+    ///
+    /// Such an entry says who acted and how often, not on whom. Discord also
+    /// merges quick repetitions into the first entry without another event,
+    /// so `None` does not prove that nobody did it.
+    ///
+    /// Needs the `GUILD_MODERATION` intent.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::model::audit_log::AuditLogActionType;
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(voice: VoiceStateUpdate, ctx: EventCtx) -> Result {
+    /// if let (Some(guild), Some((_, to))) = (voice.guild_id, voice.moved()) {
+    ///     let entry = ctx
+    ///         .audit_entry(guild, &[AuditLogActionType::MemberMove])
+    ///         .filter(move |entry| entry.channel_id() == Some(to))
+    ///         .await?;
+    ///     if let Some(moderator) = entry.and_then(|entry| entry.user_id) {
+    ///         println!("probably moved by {}", moderator.mention());
+    ///     }
+    /// }
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/audit-log.mdx, "Audit Log Entry
+    // Merging" and "Optional Audit Entry Info".
+    pub fn audit_entry(
+        &self,
+        guild: rda_model::id::GuildId,
+        actions: &'static [rda_model::audit_log::AuditLogActionType],
+    ) -> audit::AuditFor {
+        audit::AuditFor::of_actions(&self.states, self.event, guild, actions)
     }
 
     /// The shared value of type `T`, provided with
@@ -2041,6 +2092,11 @@ impl Dispatcher {
             outgoing: self.outgoing.clone(),
             bot: self.own.bot(),
             own_message: false,
+            event: audit::EventMark {
+                shard: 0,
+                seq: None,
+                received_at: http.clock().mono(),
+            },
         };
         let work: Vec<_> = self
             .handlers
@@ -2168,6 +2224,11 @@ impl EventHandler for Dispatcher {
                 outgoing: self.outgoing.clone(),
                 bot: self.own.bot(),
                 own_message: false,
+                event: audit::EventMark {
+                    shard: envelope.shard,
+                    seq: envelope.seq,
+                    received_at: envelope.received_at,
+                },
             };
             let work: Vec<_> = self
                 .handlers
@@ -2191,6 +2252,11 @@ impl EventHandler for Dispatcher {
             outgoing: self.outgoing.clone(),
             bot: self.own.bot(),
             own_message: self.own.leaves_out(&envelope.payload),
+            event: audit::EventMark {
+                shard: envelope.shard,
+                seq: envelope.seq,
+                received_at: envelope.received_at,
+            },
         };
         self.feed_streams(&envelope, ctx.own_message, http);
         let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
@@ -3686,6 +3752,11 @@ mod tests {
             shard: 0,
             outgoing: Chain::default(),
             bot: None,
+            event: audit::EventMark {
+                shard: 0,
+                seq: None,
+                received_at: rda_base::time::Mono::ZERO,
+            },
         };
         let (guild, user) = (GuildId::new(1).unwrap(), UserId::new(5).unwrap());
         let model = ctx.member_model::<MemberId>(guild, user).unwrap();
@@ -3717,6 +3788,11 @@ mod tests {
             shard: 0,
             outgoing: Chain::default(),
             bot: None,
+            event: audit::EventMark {
+                shard: 0,
+                seq: None,
+                received_at: rda_base::time::Mono::ZERO,
+            },
         };
         let guild = rda_model::id::GuildId::new(1).unwrap();
         let error = ctx(States::default())

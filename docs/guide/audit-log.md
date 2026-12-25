@@ -32,10 +32,43 @@ the last one apart, for example before you announce that someone "left", add
 `.require_permission()`: the lookup then fails with a missing-permission
 error when the cache knows that the bot may not look.
 
+An entry does not say which event it belongs to, so `audit_for` compares the
+two: one kick explains one removal, and for an update the entry must have the
+change that the event shows. If two moderators change the same member at the
+same moment, each update gets its own entry. The member's old values, with
+`CachePolicy::members`, make this more exact.
+
 It works with member removals (kicks), bans and unbans, member updates
 (nickname, roles, timeouts), and channel and role creation, updates and
 deletion. For anything else, build an `AuditQuery` with the guild, the
 target ID and the action types, and pass that instead.
+
+Some entries name nobody: Discord says that a moderator moved or disconnected
+somebody, not whom. `audit_entry` finds these by the action alone, and
+`filter` keeps those that fit:
+
+```rust
+# let client: ClientBuilder = any();
+use rda::model::audit_log::AuditLogActionType;
+
+client.on(async |voice: VoiceStateUpdate, ctx: EventCtx| {
+    let (Some(guild), Some((_, to))) = (voice.guild_id, voice.moved()) else {
+        return Ok(());
+    };
+    let entry = ctx
+        .audit_entry(guild, &[AuditLogActionType::MemberMove])
+        .filter(move |entry| entry.channel_id() == Some(to))
+        .await?;
+    if let Some(moderator) = entry.and_then(|entry| entry.user_id) {
+        tracing::info!(%moderator, "probably moved by");
+    }
+    Ok(())
+})
+```
+
+It is a guess: members also move on their own, and when a moderator moves
+several members in a short time, Discord counts them in one entry and sends no
+new event.
 
 An entry's `changes` say what became of each field. `change(key)` finds
 one by the name Discord's documentation gives the field, `old_as` and
