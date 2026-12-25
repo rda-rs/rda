@@ -521,6 +521,39 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo +stable test -p rda-cli --test new_project -- --ignored
 
+  coverage:
+    name: Coverage
+    # Nightly and by hand only: which lines of the published crates no test
+    # runs. The numbers are in the summary of the job and the lines in its
+    # artifact; nothing fails on them.
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - run: rustup toolchain install stable --profile minimal --component llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
+      - run: cargo +stable install --locked cargo-llvm-cov
+      - run: cargo +stable llvm-cov --workspace $EXCLUDE --all-features --no-report
+      - name: Summary
+        run: |
+          mkdir -p target/coverage
+          cargo +stable llvm-cov report --lcov --output-path target/coverage/lcov.info
+          {
+            echo '```'
+            cargo +stable llvm-cov report --summary-only
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: target/coverage/lcov.info
+
   fuzz:
     name: Fuzz (${{ matrix.target }})
     # Nightly and by hand only. The tests feed the same checks with damaged
