@@ -2,7 +2,6 @@
 //! answered in time, also after a restart.
 
 use rda_base::rt::BoxFuture;
-use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_store::{Expect, StoreErrorKind};
 
@@ -19,7 +18,9 @@ use crate::store::Store;
 /// nothing happens while nobody clicks. Register it to end every flow on
 /// time, also after a restart: each prompt then enqueues one job for its
 /// deadline, which marks the flow as timed out and removes the prompt's
-/// components with the bot token (not possible for ephemeral messages).
+/// components with the bot token (not possible for ephemeral messages). A
+/// prompt made of components alone, such as a Components V2 message, keeps
+/// them grayed out instead, as Discord allows no empty message.
 ///
 /// ```no_run
 /// use rda::flow::FlowTimeouts;
@@ -110,10 +111,7 @@ async fn expire(store: &Store, http: &Http, id: &str, turn: u32) -> Result {
         Err(error) => return Err(error.into()),
     }
     if let (Some(channel), Some(message)) = (record.channel, record.message) {
-        let edit = http
-            .api()
-            .update_message(channel, message, Reply::new().clear_components().into())
-            .await;
+        let edit = crate::interaction::outdated::retire(http, channel, message).await;
         if let Err(error) = edit {
             // An ephemeral or deleted message: nothing left to disable.
             tracing::debug!(flow = id, %error, "the timed-out prompt could not be edited");

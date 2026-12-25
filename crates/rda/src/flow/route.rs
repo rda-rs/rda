@@ -111,12 +111,13 @@ async fn note(interaction: &IncomingInteraction, key: &'static str, english: &st
 }
 
 /// Answers a click on a prompt of a flow that is over: removes the
-/// prompt's components where it can and tells the user.
+/// prompt's components where it can (or grays them out if the message has
+/// nothing else) and tells the user.
 async fn expired(interaction: &IncomingInteraction) {
     if interaction.core.message_id.is_some()
         && interaction
             .responder
-            .update(Reply::new().clear_components())
+            .update(crate::interaction::outdated::retired(interaction.message()))
             .await
             .is_ok()
     {

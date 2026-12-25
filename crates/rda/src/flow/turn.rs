@@ -668,6 +668,13 @@ impl Turn {
         let updates = self.updates_message();
         self.end(Status::Finished).await?;
         if updates {
+            // The buttons and embeds of the last prompt would stay under the
+            // result otherwise.
+            let reply = if reply.is_empty() {
+                reply
+            } else {
+                reply.replace_message()
+            };
             self.interaction.responder.update(reply).await?;
         } else {
             self.interaction.responder.reply(reply).await?;

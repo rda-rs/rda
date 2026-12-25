@@ -10,6 +10,7 @@ use std::time::Duration;
 use rda::flow::{Flow, FlowBuilder, FlowDef, FlowStatus};
 use rda::interaction::ctx::Ctx;
 use rda::interaction::router::Router;
+use rda::prelude::Embed;
 use rda_base::time::mins;
 use rda_http::route::Method;
 use rda_test::flow::{FlowHarness, PROMPT_MESSAGE};
@@ -477,4 +478,35 @@ async fn a_flow_confirms_in_the_users_language() {
     // What was on the prompt before goes away.
     let message = asked.reply().unwrap().message().unwrap();
     assert_eq!(message["embeds"], serde_json::json!([]));
+}
+
+/// Asks with an embed and ends with a text.
+fn survey() -> FlowDef {
+    FlowBuilder::new("survey", 1)
+        .idle(mins(5))
+        .run(async |flow: Flow| {
+            flow.ask("sure", |ui| {
+                ui.embed(Embed::new().title("Take part?"));
+                ui.buttons([("Yes", "yes")]);
+            })
+            .await?;
+            flow.finish("Thank you.").await
+        })
+}
+
+/// Starts the survey
+#[rda::command(defer = off)]
+async fn start_survey(ctx: Ctx) -> rda::Result {
+    ctx.start_flow(&survey()).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_end_of_a_flow_leaves_nothing_of_the_last_prompt() {
+    let harness = FlowHarness::new(|router: Router| router.flow(survey()).register(start_survey));
+    let started = harness.start("start_survey").send().await;
+    let done = harness.click(&started, "yes").send().await;
+    let message = done.reply().unwrap().message().unwrap();
+    assert_eq!(message["content"], "Thank you.");
+    assert_eq!(message["embeds"], serde_json::json!([]));
+    assert_eq!(message["components"], serde_json::json!([]));
 }

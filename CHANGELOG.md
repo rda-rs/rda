@@ -475,6 +475,12 @@ All crates in the workspace share one version and one changelog.
   `GuildCache::channel_and_parents`.
 - The prelude has `ConfigSection`, `Toggle`, `MessageRef`, `AsHttp`,
   `CanUpdate`, `SelectedOne` and `UserOrMember`.
+- **Persistent Views from event handlers** `EventCtx::persistent_views(guild)`
+  gives the renderer that `ctx.persistent_views()` gives in a command, so an
+  event can send buttons that work for days. The guide shows how a job, a task
+  or an event asks people something.
+- The text `rda-view-waits` ("This menu waits for an answer first. Try again
+  in a moment."), in English and German, and its key `texts::VIEW_WAITS`.
 
 ### Changed
 
@@ -683,6 +689,13 @@ All crates in the workspace share one version and one changelog.
   the user got "Done, but there was nothing to show." and then the answer.
 - A flow started by an action of a View sends a message of its own. Before,
   its first prompt replaced the View's message.
+- A parameter of a handler may have the name of the handler: `#[command] async
+  fn color(ctx: Ctx, color: String)` and `State(pages): State<Pages>` in
+  `async fn pages` compile now, for commands, components, modals, jobs, tasks
+  and flows. A handler may also be called `result`.
+- Clicks on a View whose action waits for a click or a message (such as
+  `ctx.confirm(..)`) get a note to try again after two seconds. Before, they
+  waited for minutes and then ran on a View that had changed.
 
 ### Fixed
 
@@ -1052,6 +1065,25 @@ All crates in the workspace share one version and one changelog.
 - The buttons of `ctx.confirm` and `ctx.paginate` go away when the handler is
   stopped while it waits, for example by the `Timeout` middleware. A click on
   one left by a crash says "This menu expired."
+- **Views show their last state** The next click on a View, and its
+  `on_timeout`, wait until the message shows the render of the click before.
+  Before, a slow update could land last: the message then showed an older
+  state, or live buttons on a View that was closed.
+- A View does not time out while one of its actions runs; its time without
+  clicks starts again when the action ends.
+- Clicks that wait for their turn on a View no longer count toward the
+  handlers that run at the same time, so they cannot keep commands from
+  running.
+- `ctx.confirm(..)` and `ctx.paginate(..)` turn other people's clicks away
+  without holding up the prompt. More than 16 of them at once ended it as
+  "timed out" before the right person's click was read.
+- An expired persistent View or flow prompt made of components alone keeps
+  them, grayed out. RDA tried to remove them all, which Discord refuses, so
+  the buttons stayed usable.
+- `flow.finish(..)` removes the embeds, the text and the buttons of the last
+  prompt when the final message has none of its own.
+- The documentation of `Confirm::ephemeral` says what happens to a deferred
+  answer of the other visibility.
 
 ## [0.1.1] - 2026-12-23
 

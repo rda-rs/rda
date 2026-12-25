@@ -185,7 +185,10 @@ pub trait PersistentView: View + Serialize + DeserializeOwned + Send + Sync {
     const STATE_IN_KV: bool = false;
 
     /// Whether the components are removed from the View's message when it
-    /// expires, so nobody clicks a dead button. Needs the
+    /// expires, so nobody clicks a dead button. A message made of components
+    /// alone (Components V2, or buttons without a text) cannot lose them all:
+    /// it stays as it is with its buttons and menus grayed out, for which the
+    /// bot needs `READ_MESSAGE_HISTORY` in a server. Needs the
     /// [`PersistentViewExpiry`] job registered with the bot's
     /// [`Jobs`]; each render then keeps one small store entry and one job
     /// until it expires. Default `false`: an expired View keeps its
@@ -951,9 +954,9 @@ impl Ctx {
 
 /// The job that removes the components of persistent Views with
 /// [`REMOVE_ON_EXPIRY`](PersistentView::REMOVE_ON_EXPIRY) once they
-/// expire. Register it with the bot's [`Jobs`], on the same store, and
-/// give those to the client
-/// ([`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs)):
+/// expire, or grays them out in a message that has nothing else. Register
+/// it with the bot's [`Jobs`], on the same store, and give those to the
+/// client ([`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs)):
 ///
 /// ```no_run
 /// use rda::interaction::persistent::PersistentViewExpiry;
@@ -1002,21 +1005,15 @@ impl JobHandler for PersistentViewExpiry {
                 // Rendered again since: a later job handles it.
                 return Ok(());
             }
-            let edit = http
-                .api()
-                .update_message(channel, message, Reply::new().clear_components().into())
-                .await;
-            match edit {
-                Ok(_) => {}
+            match super::outdated::retire(&http, channel, message).await {
+                Ok(()) => {}
                 // A deleted or ephemeral message, or a channel the bot lost:
                 // nothing left to remove.
                 Err(error) if matches!(error.status(), Some(403 | 404)) => {
                     tracing::debug!(%error, "an expired View's message could not be edited");
                     crate::observe::edit_skipped(&http, &error.into());
                 }
-                // discord: developers/resources/message.mdx, "Edit Message": a
-                // message cannot be left empty, which one made of components
-                // alone would be. Trying again would not help.
+                // Trying again would not help.
                 Err(error) if error.status() == Some(400) => {
                     tracing::warn!(
                         %error,

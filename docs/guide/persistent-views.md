@@ -70,7 +70,8 @@ ID carries only the record's key.
   translatable (`rda-view-expired`, `rda-component-invalid`).
 - `ctx.reply_persistent_view` makes the View the invoking user's; others
   get "This menu isn't yours.". `ctx.persistent_views()?.render(&view,
-  None)` makes one anyone may click.
+  None)` makes one anyone may click. In an event handler,
+  `ctx.persistent_views(guild)?` does the same for a message to `guild`.
 - Changing the secret makes every open View and flow invalid at once. To
   replace it without that, [rotate it](#rotate-the-key).
 - To update a View's message without a click (from a task, say), use
@@ -87,7 +88,11 @@ ID carries only the record's key.
   `remove_on_expiry` (`REMOVE_ON_EXPIRY = true` by hand) and the bot's [jobs](jobs.md) run the
   `PersistentViewExpiry` job: `Jobs::new(store).register(PersistentViewExpiry)`.
   Each render then schedules the removal of its message's components at
-  its expiry; a later click moves it. A failed edit is tried again.
+  its expiry; a later click moves it. A failed edit is tried again. A
+  message made of components alone keeps them, grayed out.
+- An action that waits for a click or a message (`ctx.confirm(..)`) blocks
+  the message's buttons until then, as in a
+  [View in memory](views.md).
 - `ctx.modal::<M>()` works in its actions as in a View in memory;
   `ctx.close_view()` does not: render the closed state without buttons.
 - Signing proves a custom ID came from the bot, not that the clicker may

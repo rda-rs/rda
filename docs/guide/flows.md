@@ -82,7 +82,7 @@ The steps:
 | `flow.confirm(key, text)` | "Yes" and "No" | `bool` |
 | `flow.modal::<M>(key)` | the modal `M` | the submitted `M` |
 | `flow.once(key, work)` | nothing | the result of `work` |
-| `flow.finish(reply)` | the final message | ends the flow |
+| `flow.finish(reply)` | the final message, in place of the last prompt | ends the flow |
 
 A prompt replaces the message of the button that was clicked; after a
 command, or a modal opened by one, it is sent as a new message. So it is

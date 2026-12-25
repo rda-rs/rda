@@ -16,6 +16,7 @@ use rda::interaction::router::Router;
 use rda::interaction::view::{Ui, View};
 use rda::store::Store;
 use rda_base::time::{JumpKind, Wall};
+use rda_http::builders::component::Component;
 use rda_http::route::Method;
 use rda_model::id::{ChannelId, MessageId};
 use rda_model::secret::Token;
@@ -153,6 +154,42 @@ async fn bump(ctx: Ctx) -> rda::Result {
         )
         .await?;
     ctx.reply("Bumped").await?;
+    Ok(())
+}
+
+/// A panel made of components alone, whose buttons go when it expires.
+#[derive(Serialize, Deserialize)]
+struct Panel {
+    votes: u32,
+}
+
+impl View for Panel {
+    type Action = String;
+
+    fn render(&self, ui: &mut Ui<Self>) {
+        ui.component(Component::text(format!("Votes: {}", self.votes)));
+        ui.buttons([("Vote", "vote")]);
+    }
+
+    async fn on_action(&mut self, _ctx: ComponentCtx, _action: String) -> rda::Result {
+        self.votes += 1;
+        Ok(())
+    }
+}
+
+impl PersistentView for Panel {
+    const NAME: &'static str = "panel";
+    const REMOVE_ON_EXPIRY: bool = true;
+
+    fn ttl(&self) -> Duration {
+        Duration::from_secs(10 * 60)
+    }
+}
+
+/// Opens a panel
+#[rda::command]
+async fn panel(ctx: Ctx) -> rda::Result {
+    ctx.reply_persistent_view(Panel { votes: 0 }).await?;
     Ok(())
 }
 
@@ -471,4 +508,62 @@ async fn an_event_handler_sends_a_persistent_view() {
     let elsewhere = bot.click(&id, MESSAGE).guild(GUILD + 1).send().await;
     assert!(elsewhere.reply().unwrap().ephemeral());
     bot.stop().await;
+}
+
+/// Discord refuses to take the last component off a message that has nothing
+/// else.
+#[tokio::test(start_paused = true)]
+async fn an_expired_view_of_components_alone_is_grayed_out() {
+    use rda::interaction::persistent::PersistentViewExpiry;
+    use rda::jobs::Jobs;
+    use rda_base::time::Clock;
+
+    const SENT: &str = r#"{"id": "900", "channel_id": "10", "author": {"id": "3", "username": "bot",
+        "discriminator": "0"}, "content": "", "timestamp": "2026-01-01T00:00:00Z",
+        "edited_timestamp": null, "tts": false, "mention_everyone": false, "mentions": [],
+        "mention_roles": [], "attachments": [], "embeds": [], "pinned": false, "type": 0,
+        "flags": 32768, "components": [{"type": 10, "id": 1, "content": "Votes: 1"},
+        {"type": 1, "id": 2, "components": [
+            {"type": 2, "id": 3, "style": 1, "label": "Vote", "custom_id": "P:x"}]}]}"#;
+
+    let setup = Setup::new();
+    let jobs = Jobs::new(setup.store.clone()).register(PersistentViewExpiry);
+    let (signer, store, for_router) = (setup.signer('A'), setup.store.clone(), jobs.clone());
+    let bot = TestBot::new(move |router: Router| {
+        router
+            .state(signer)
+            .state(store)
+            .state(for_router)
+            .view::<Panel>()
+            .register(panel)
+    });
+    bot.discord().respond(
+        Method::Patch,
+        EDIT,
+        MockResponse::error(400, 50006, "Cannot send an empty message"),
+    );
+    bot.discord()
+        .respond_always(Method::Get, EDIT, MockResponse::json(200, SENT));
+    bot.discord()
+        .respond_always(Method::Patch, EDIT, MockResponse::json(200, SENT));
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let worker = tokio::spawn(jobs.worker(bot.http().clone()).run(async move {
+        let _ = stopped.await;
+    }));
+
+    let opened = bot.slash("panel").send().await;
+    let sent = opened.reply().and_then(|reply| reply.sent()).unwrap();
+    let id = sent.button("Vote").unwrap().custom_id.clone().unwrap();
+    bot.click(&id, MESSAGE).channel(10).send().await;
+    setup.clock.sleep(Duration::from_secs(11 * 60)).await;
+
+    let edits = bot.discord().calls_to(Method::Patch, EDIT);
+    assert_eq!(edits.len(), 2);
+    let body: serde_json::Value = serde_json::from_slice(&edits[1].body).unwrap();
+    assert_eq!(body["components"][0]["content"], "Votes: 1");
+    let button = &body["components"][1]["components"][0];
+    assert_eq!(button["label"], "Vote");
+    assert_eq!(button["disabled"], true);
+    let _ = stop.send(());
+    worker.await.unwrap();
 }

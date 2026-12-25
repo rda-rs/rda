@@ -30,6 +30,8 @@ pub mod modal;
 pub(crate) mod notices;
 pub(crate) mod one_use;
 #[cfg(feature = "gateway")]
+pub(crate) mod outdated;
+#[cfg(feature = "gateway")]
 pub mod persistent;
 pub mod prefix;
 #[cfg(feature = "gateway")]
