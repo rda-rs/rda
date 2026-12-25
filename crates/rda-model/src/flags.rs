@@ -274,8 +274,52 @@ flag_set! {
     }
 }
 
+flag_set! {
+    /// What Discord's content scanning found in a media item.
+    ///
+    /// The bits stand at other places than those of [`AttachmentFlags`] and
+    /// [`EmbedFlags`] that mean the same.
+    // discord: discord-api-docs developers/components/reference.mdx, "Content Scan Metadata Flags".
+    ContentScanFlags {
+        /// The media was flagged as explicit.
+        const IS_EXPLICIT_CONTENT = 1 << 0;
+        /// The media was flagged as gore.
+        const IS_GORE_CONTENT = 1 << 1;
+        /// The media was flagged as self-harm.
+        const IS_SELF_HARM_CONTENT = 1 << 2;
+    }
+}
+
+flag_set! {
+    /// The flags of a media item of a message component.
+    // discord: discord-api-docs developers/components/reference.mdx, "Unfurled Media Item Flags".
+    UnfurledMediaFlags {
+        /// The image is animated.
+        const IS_ANIMATED = 1 << 0;
+    }
+}
+
+flag_set! {
+    /// The flags of a member of a lobby.
+    // discord: discord-api-docs developers/resources/lobby.mdx, "Lobby Member Flags".
+    LobbyMemberFlags {
+        /// The member can link a text channel to the lobby.
+        const CAN_LINK_LOBBY = 1 << 0;
+    }
+}
+
+/// The flags of an application, from the number that stops at bit 30 and the
+/// text that has all of them. A text that is not a number adds nothing.
+// discord: discord-api-docs developers/resources/application.mdx, "Application
+// Object" (`flags_new`).
+fn application_flags(flags: i64, all: Option<&str>) -> ApplicationFlags {
+    let all = all.and_then(|text| text.parse::<u64>().ok()).unwrap_or(0);
+    ApplicationFlags::from(flags) | ApplicationFlags::from_bits_retain(all)
+}
+
 /// `flag_set()` for types with a `flags` field Discord always sends (`r`) or
-/// may leave out (`o`), for users, whose flags come in two fields (`u`), and
+/// may leave out (`o`), for users, whose flags come in two fields (`u`), for
+/// applications, which have the bits above 30 in a second field (`a`), and
 /// `system_channel_flag_set()` for guilds (`s`).
 macro_rules! accessors {
     ($($kind:ident $name:ident for $($module:ident::$type:ident),+;)+) => {
@@ -308,6 +352,16 @@ macro_rules! accessors {
             }
         }
     };
+    (@a $name:ident $module:ident::$type:ident) => {
+        impl crate::$module::$type {
+            /// The application's flags by name: [`flags`](Self::flags) and
+            /// [`flags_new`](Self::flags_new) together, as only the second
+            /// one has the bits above 30. Empty when Discord sent neither.
+            pub fn flag_set(&self) -> $name {
+                application_flags(self.flags.unwrap_or(0), self.flags_new.as_deref())
+            }
+        }
+    };
     (@s $name:ident $module:ident::$type:ident) => {
         impl crate::$module::$type {
             /// The [`system_channel_flags`](Self::system_channel_flags) by
@@ -320,19 +374,58 @@ macro_rules! accessors {
 }
 
 accessors! {
-    r ChannelFlags for channel::CreatedThread, channel::Thread, channel::PrivateChannel, channel::PrivateGroupChannel, guild::GuildChannel, gateway::ThreadCreate;
+    r ChannelFlags for channel::CreatedThread, channel::Thread, channel::PrivateChannel, channel::PrivateGroupChannel, guild::GuildChannel, gateway::ThreadCreate, interaction::ResolvedChannel;
     r MemberFlags for guild::GuildMember, guild::BasicGuildMember, guild::PrivateGuildMember, gateway::GuildMemberAdd, gateway::PartialMember;
     o MemberFlags for gateway::GuildMemberUpdate;
     o AttachmentFlags for message::Attachment, message::MessageAttachment;
     r RoleFlags for guild::GuildRole;
-    o ApplicationFlags for application::Application, application::PrivateApplication, gateway::PartialApplication;
-    r ApplicationFlags for gateway::ReadyApplication;
+    a ApplicationFlags for application::Application, application::PrivateApplication, application::BasicApplicationResponseWithBot, guild::IntegrationApplication, invite::InviteApplication;
+    o ApplicationFlags for gateway::PartialApplication;
     o EmbedFlags for message::MessageEmbed;
     o EmbedMediaFlags for message::MessageEmbedImage, message::MessageEmbedVideo;
+    r ContentScanFlags for message::ContentScanMetadata;
+    o UnfurledMediaFlags for component::UnfurledMedia;
+    o LobbyMemberFlags for lobby::LobbyMember;
     o ActivityFlags for gateway::Activity;
     o InviteFlags for invite::GuildInvite;
     s SystemChannelFlags for guild::Guild, guild::GuildWithCounts, guild::GuildTemplateSnapshot, gateway::AvailableGuild;
     u UserFlags for user::User, user::UserPii, gateway::UserWithMember;
+}
+
+impl crate::gateway::ReadyApplication {
+    /// The application's flags by name: [`flags`](Self::flags) and
+    /// [`flags_new`](Self::flags_new) together, as only the second one has the
+    /// bits above 30.
+    pub fn flag_set(&self) -> ApplicationFlags {
+        application_flags(self.flags, self.flags_new.as_deref())
+    }
+}
+
+impl crate::message::ContentScanMetadata {
+    /// Whether Discord's content scanning found something: explicit content,
+    /// gore, self-harm or a kind this version of RDA has no name for.
+    /// [`flag_set`](Self::flag_set) says what.
+    ///
+    /// An app that posts media from users should look at this in the message it
+    /// sent, and again in each later
+    /// [`MessageUpdate`](crate::gateway::MessageUpdate) of it: a scan can take
+    /// longer than sending, and its result then comes with an update.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::component::UnfurledMedia;
+    ///
+    /// fn must_go(media: &UnfurledMedia) -> bool {
+    ///     let scan = media.content_scan_metadata.as_ref();
+    ///     scan.is_some_and(|scan| scan.is_flagged())
+    /// }
+    /// ```
+    // discord: discord-api-docs developers/components/reference.mdx, "Content
+    // Scan Metadata".
+    pub fn is_flagged(&self) -> bool {
+        !self.flag_set().is_empty()
+    }
 }
 
 impl crate::message::Attachment {
@@ -373,6 +466,51 @@ mod tests {
         assert!(!flags.contains(MemberFlags::IS_GUEST));
         assert_eq!(i64::from(flags), 1 | 1 << 40);
         assert_eq!(i64::from(UserFlags::from(-1)), -1);
+    }
+
+    #[test]
+    fn application_flags_have_the_bits_above_30() {
+        let application = |flags: &str| -> crate::gateway::ReadyApplication {
+            serde_json::from_str(&format!(r#"{{"id": "1", {flags}}}"#)).unwrap()
+        };
+        let both = application(r#""flags": 8192, "flags_new": "4294975488""#).flag_set();
+        assert!(both.contains(ApplicationFlags::GATEWAY_PRESENCE_LIMITED));
+        assert_eq!(both.bits(), 1 << 32 | 1 << 13);
+        let old = application(r#""flags": 8192"#).flag_set();
+        assert_eq!(old, ApplicationFlags::GATEWAY_PRESENCE_LIMITED);
+        let bad = application(r#""flags": 8192, "flags_new": "many""#).flag_set();
+        assert_eq!(bad, old);
+
+        let partial: crate::guild::IntegrationApplication = serde_json::from_str(
+            r#"{"id": "1", "name": "a", "icon": null, "description": "",
+                "flags_new": "4294967296"}"#,
+        )
+        .unwrap();
+        assert_eq!(partial.flag_set().bits(), 1 << 32);
+    }
+
+    #[test]
+    fn scanned_media_tells_what_was_found() {
+        let media =
+            |json: &str| -> crate::component::UnfurledMedia { serde_json::from_str(json).unwrap() };
+        let found = media(
+            r#"{"id": "1", "url": "https://example.com/a.gif", "proxy_url": "https://example.com/b",
+                "flags": 1, "content_scan_metadata": {"flags": 6, "version": 1}}"#,
+        );
+        assert_eq!(found.flag_set(), UnfurledMediaFlags::IS_ANIMATED);
+        let scan = found.content_scan_metadata.unwrap();
+        assert!(scan.is_flagged());
+        assert_eq!(
+            scan.flag_set(),
+            ContentScanFlags::IS_GORE_CONTENT | ContentScanFlags::IS_SELF_HARM_CONTENT
+        );
+
+        let clean = media(
+            r#"{"id": "1", "url": "https://example.com/a.png", "proxy_url": "https://example.com/b",
+                "content_scan_metadata": {"flags": 0, "version": 1}}"#,
+        );
+        assert!(clean.flag_set().is_empty());
+        assert!(!clean.content_scan_metadata.unwrap().is_flagged());
     }
 
     #[test]

@@ -86,6 +86,10 @@ for role in entry.roles_added() {
 }
 ```
 
+Other methods read what an entry says besides the changes, such as
+`count()`, `prune_days()`, `rule_trigger_type()` and, for a permission
+overwrite, `overwrite_kind()` and `overwrite_id()`.
+
 The client must receive audit log events: add `Intents::GUILD_MODERATION`
 (a ban handler adds it already). Without it, `audit_for` fails with an
 error that says so. To read older entries, page through the audit log

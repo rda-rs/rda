@@ -5,8 +5,11 @@ use std::collections::BTreeMap;
 use serde_core::de::DeserializeOwned;
 
 use super::{AuditLogEntry, AuditLogObjectChange};
+use crate::automod::AutomodTriggerType;
+use crate::channel::PermissionOverwriteType;
 use crate::gateway::GuildAuditLogEntryCreate;
-use crate::id::{ChannelId, MessageId, RoleId};
+use crate::guild::IntegrationType;
+use crate::id::{ApplicationId, ChannelId, GenericId, MessageId, RoleId};
 use crate::raw::RawValue;
 use crate::str::Str;
 
@@ -180,6 +183,56 @@ macro_rules! readers {
                 Some(options.get("auto_moderation_rule_name")?)
             }
 
+            /// What the AutoMod rule that acted looks for, such as keywords
+            /// or spam; `None` for other entries.
+            pub fn rule_trigger_type(&self) -> Option<AutomodTriggerType> {
+                option(self.options.as_ref(), "auto_moderation_rule_trigger_type")
+                    .map(AutomodTriggerType::from_value)
+            }
+
+            /// The application whose command permissions were changed; `None`
+            /// for other entries.
+            pub fn application_id(&self) -> Option<ApplicationId> {
+                option(self.options.as_ref(), "application_id")
+            }
+
+            /// For how many days members had to be inactive for a prune to
+            /// remove them; `None` for other entries.
+            pub fn prune_days(&self) -> Option<u64> {
+                option(self.options.as_ref(), "delete_member_days")
+            }
+
+            /// Whose permission overwrite in a channel was made, changed or
+            /// deleted: a role or a member, as
+            /// [`overwrite_kind`](Self::overwrite_kind) tells. `None` for
+            /// other entries. The channel is the
+            /// [`target_id`](Self::target_id).
+            pub fn overwrite_id(&self) -> Option<GenericId> {
+                option(self.options.as_ref(), "id")
+            }
+
+            /// Whether the permission overwrite is one of a role or of a
+            /// member; `None` for entries that are not about an overwrite.
+            pub fn overwrite_kind(&self) -> Option<PermissionOverwriteType> {
+                option(self.options.as_ref(), "type").map(PermissionOverwriteType::from_value)
+            }
+
+            /// The kind of integration, such as Twitch, that kicked a member
+            /// or changed their roles; `None` when a person or a bot did it,
+            /// and for other entries.
+            pub fn integration_type(&self) -> Option<IntegrationType> {
+                let options = self.options.as_ref()?;
+                let kind = options.get("integration_type")?;
+                Some(IntegrationType::from_value(kind))
+            }
+
+            /// The new status text of a voice channel; `None` for other
+            /// entries.
+            pub fn voice_status(&self) -> Option<&str> {
+                let options = self.options.as_ref()?;
+                Some(options.get("status")?)
+            }
+
             /// The name of what was created, changed or deleted, as far as
             /// the entry tells: its new name, else the old one, an invite's
             /// code, or the role of a permission overwrite. An entry names
@@ -281,5 +334,49 @@ mod tests {
             "options": {"id": "8", "type": "0", "role_name": "Mod"}}"#,
         );
         assert_eq!(overwrite.target_name().as_deref(), Some("Mod"));
+        assert_eq!(overwrite.overwrite_id().map(|id| id.get()), Some(8));
+        assert_eq!(
+            overwrite.overwrite_kind(),
+            Some(PermissionOverwriteType::Role)
+        );
+    }
+
+    #[test]
+    fn every_documented_option_has_a_reader() {
+        let entry = |options: &str| -> AuditLogEntry {
+            let json = format!(
+                r#"{{"id": "1", "action_type": 1, "target_id": "5", "user_id": "6",
+                "options": {options}}}"#
+            );
+            serde_json::from_str(&json).unwrap()
+        };
+        let blocked = entry(
+            r#"{"auto_moderation_rule_trigger_type": "5", "auto_moderation_rule_name": "Pings"}"#,
+        );
+        assert_eq!(
+            blocked.rule_trigger_type(),
+            Some(AutomodTriggerType::MentionSpam)
+        );
+        let command = entry(r#"{"application_id": "7"}"#);
+        assert_eq!(command.application_id().map(|id| id.get()), Some(7));
+        assert_eq!(
+            entry(r#"{"delete_member_days": "30"}"#).prune_days(),
+            Some(30)
+        );
+        assert_eq!(
+            entry(r#"{"integration_type": "twitch"}"#).integration_type(),
+            Some(IntegrationType::Twitch)
+        );
+        assert_eq!(
+            entry(r#"{"status": "Movie night"}"#).voice_status(),
+            Some("Movie night")
+        );
+
+        // A value RDA does not know is kept; one that is no number is left out.
+        let odd = entry(r#"{"type": "9", "id": "x", "delete_member_days": "many"}"#);
+        assert_eq!(odd.overwrite_kind().map(|kind| kind.value()), Some(9));
+        assert_eq!((odd.overwrite_id(), odd.prune_days()), (None, None));
+        assert!(odd.rule_trigger_type().is_none() && odd.integration_type().is_none());
+        assert!(odd.application_id().is_none() && odd.voice_status().is_none());
     }
 }

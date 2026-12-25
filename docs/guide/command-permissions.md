@@ -150,6 +150,25 @@ has the entitlements typed the same way (an unreadable one is
 `Parsed::Unparsed`), and the raw `interaction.payload` keeps everything as
 sent.
 
+### Apps that only the user installed
+
+With `install = [user]`, people can use a command in servers where the bot
+is not a member. There the bot can only answer: `ctx.reply(..)` works, but
+`ctx.channel_id().send(..)` and other requests for the server fail, and
+nothing about the server is in the cache. Discord also allows only five
+followups per interaction and refuses the next one with the code
+`MAX_FOLLOWUPS`. Edit an answer instead of sending many:
+
+```rust
+# let ctx: Ctx = any();
+let alone = ctx
+    .details()
+    .is_some_and(|details| details.authorizing_integration_owners.is_user_install_only());
+if alone {
+    ctx.reply("Here are the first results.").await?;
+}
+```
+
 ## Owner-only commands
 
 `#[command(owners_only)]` (or `.owners_only()` on a builder) limits a

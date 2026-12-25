@@ -100,6 +100,24 @@ V2, and an edit that turns a classic message into V2 clears its content
 and embeds. The [`components_v2`](../../examples/examples/components_v2.rs)
 example shows a release note, a gallery and a file report.
 
+### Media that others uploaded
+
+If your bot posts media that others uploaded, check what Discord's scan
+found, and take the message down if you do not want it there:
+
+```rust
+use rda::model::component::UnfurledMedia;
+
+fn must_go(media: &UnfurledMedia) -> bool {
+    let scan = media.content_scan_metadata.as_ref();
+    scan.is_some_and(|scan| scan.is_flagged())
+}
+```
+
+Look at the message you sent, and again at each `MessageUpdate` of it: a
+scan can end after the message was sent. `scan.flag_set()` names what was
+found (`ContentScanFlags`).
+
 ## Accessibility
 
 People using a screen reader hear an image's alt text and a button's

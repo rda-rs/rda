@@ -177,6 +177,33 @@ impl AuthorizingIntegrationOwners {
         }
     }
 
+    /// Whether only the user installed the app, not the server the
+    /// interaction is from. The bot is then no member there: it can answer
+    /// the interaction, but not send to the channel by its ID, and Discord
+    /// allows it [few followups](crate::limits::USER_INSTALL_FOLLOWUPS) for
+    /// one interaction.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::interaction::InteractionDetails;
+    /// use rda_model::limits::USER_INSTALL_FOLLOWUPS;
+    ///
+    /// /// How many pages of a list to send.
+    /// fn pages(details: &InteractionDetails, wanted: usize) -> usize {
+    ///     if details.authorizing_integration_owners.is_user_install_only() {
+    ///         wanted.min(USER_INSTALL_FOLLOWUPS)
+    ///     } else {
+    ///         wanted
+    ///     }
+    /// }
+    /// ```
+    // discord: developers/interactions/receiving-and-responding.mdx, "Create
+    // Followup Message".
+    pub fn is_user_install_only(&self) -> bool {
+        self.user_install.is_some() && !self.guild_install
+    }
+
     /// Reads the map of installation types (`"0"`, `"1"`) to IDs. Keys of
     /// installation types RDA does not know are left out; entries that
     /// cannot be read are counted.
@@ -377,6 +404,7 @@ mod tests {
         assert_eq!(owners.user_install.map(UserId::get), Some(42));
         assert!(owners.includes(ApplicationIntegrationType::UserInstall));
         assert!(!owners.includes(ApplicationIntegrationType::GuildInstall));
+        assert!(owners.is_user_install_only());
         assert_eq!(details.attachment_size_limit, Some(10_485_760));
         assert_eq!(details.unparsed_fields(), 0);
     }
@@ -387,6 +415,7 @@ mod tests {
             parse(r#"{"context": 1, "authorizing_integration_owners": {"0": "0", "7": "5"}}"#);
         let owners = &details.authorizing_integration_owners;
         assert!(owners.guild_install && owners.guild_id.is_none());
+        assert!(!owners.is_user_install_only());
         // An installation type RDA does not know is not an error.
         assert_eq!(details.unparsed_fields(), 0);
         assert_eq!(details.context, Some(InteractionContextType::BotDm));
