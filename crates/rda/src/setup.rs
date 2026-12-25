@@ -79,6 +79,10 @@ impl Component for Box<dyn Component> {
     ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
         (**self).call(interaction)
     }
+
+    fn settings(&self) -> crate::interaction::command::ResponseSettings {
+        (**self).settings()
+    }
 }
 
 macro_rules! tuples {
@@ -519,6 +523,40 @@ pub(crate) fn check_prefixes(what: &str, prefixes: &[Prefix], problems: &mut Vec
                      them distinct prefixes"
                 ));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::interaction::IncomingInteraction;
+    use crate::interaction::command::{Defer, ResponseSettings};
+
+    struct Form;
+
+    impl Component for Form {
+        fn prefix(&self) -> &'static str {
+            "form"
+        }
+
+        fn call(
+            &self,
+            _: IncomingInteraction,
+        ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn settings(&self) -> ResponseSettings {
+            ResponseSettings::new().defer(Defer::Off)
+        }
+    }
+
+    #[test]
+    fn a_registered_component_keeps_its_settings() {
+        for component in (Form, Form).into_components() {
+            assert_eq!(component.prefix(), "form");
+            assert_eq!(Component::settings(&component), Form.settings());
         }
     }
 }
