@@ -31,6 +31,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use rda_base::time::Mono;
 use rda_model::id::UserId;
 use tokio::sync::{Notify, broadcast, mpsc};
 
@@ -52,8 +53,13 @@ pub struct VoiceFrame {
     /// The RTP sequence number.
     pub sequence: u16,
     /// The RTP timestamp, in 48 kHz samples; it keeps counting while the
-    /// user is silent, so gaps between frames are real time.
+    /// user is silent, so gaps between frames are real time. The sender
+    /// chooses it: compare it with [`received_at`](Self::received_at)
+    /// before you trust a long gap.
     pub timestamp: u32,
+    /// When the frame was handed out, on the call's clock: up to about
+    /// 100 ms after its packet arrived, which waits for those before it.
+    pub received_at: Mono,
     /// The decoded audio: interleaved stereo `f32` at 48 kHz, normally
     /// 1920 samples (20 ms).
     pub pcm: Vec<f32>,

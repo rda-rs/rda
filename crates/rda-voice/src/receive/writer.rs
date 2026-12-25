@@ -24,7 +24,10 @@
 //! the files of different users are therefore not aligned with each
 //! other. Pauses longer than [`MAX_FILLED_GAP`] and a change of SSRC (the
 //! user left and joined again) are not filled: the audio continues right
-//! after the previous frame.
+//! after the previous frame. The timestamps come from the member's client,
+//! so a file never gets more than a few seconds longer than the time that
+//! has passed since its first frame ([`VoiceFrame::received_at`]): of a
+//! pause that claims to be longer, only the part that fits is filled.
 //!
 //! The writers are synchronous ([`std::io::Write`]); wrap files in a
 //! [`BufWriter`](std::io::BufWriter). Writing a frame does a few small
@@ -58,7 +61,9 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{self, Seek, SeekFrom, Write};
+use std::time::Duration;
 
+use rda_base::time::Mono;
 use rda_model::id::UserId;
 
 use super::VoiceFrame;
@@ -68,6 +73,10 @@ use crate::codec::{CHANNELS, FRAME_SAMPLES, SAMPLE_RATE};
 /// fill with silence. A longer pause is treated as a break: the audio
 /// after it follows the previous frame directly.
 pub const MAX_FILLED_GAP: u32 = 10 * 60 * SAMPLE_RATE;
+
+/// How much longer than the time that passed a file may get: for frames
+/// that arrive in a burst, and clocks that do not run alike.
+const AHEAD: Duration = Duration::from_secs(5);
 
 /// An Opus frame of 20 ms of silence.
 // discord: developers/topics/voice-connections.mdx, "Voice Data
@@ -105,6 +114,10 @@ pub trait FrameWriter {
 struct Timeline {
     /// The SSRC and the timestamp right after the last frame.
     next: Option<(u32, u32)>,
+    /// When the first frame came.
+    start: Option<Mono>,
+    /// The samples written since, silence included.
+    written: u64,
 }
 
 impl Timeline {
@@ -121,6 +134,12 @@ impl Timeline {
             _ => 0,
         };
         self.next = Some((frame.ssrc, frame.timestamp.wrapping_add(samples)));
+        let start = *self.start.get_or_insert(frame.received_at);
+        let passed = frame.received_at.saturating_duration_since(start) + AHEAD;
+        let passed = passed.as_millis() * u128::from(SAMPLE_RATE / 1_000);
+        let room = passed.saturating_sub(u128::from(self.written));
+        let gap = gap.min(u32::try_from(room).unwrap_or(u32::MAX));
+        self.written += u64::from(gap) + u64::from(samples);
         gap
     }
 }
@@ -612,6 +631,7 @@ mod tests {
             ssrc,
             sequence: 0,
             timestamp,
+            received_at: Mono::from_nanos(0),
             pcm: vec![0.5; FRAME_SAMPLES * CHANNELS],
             opus: opus.map(<[u8]>::to_vec),
         }
@@ -666,6 +686,33 @@ mod tests {
                 vec![3; 600]
             ]
         );
+    }
+
+    #[test]
+    fn a_pause_is_filled_only_as_far_as_time_has_passed() {
+        let mut writer = OggOpusWriter::new(Vec::new()).unwrap();
+        let mut timestamp = 0;
+        let mut now = Mono::from_nanos(0);
+        let mut send = |pause: u32, passed: Duration| {
+            timestamp += pause * SAMPLE_RATE;
+            now = now.saturating_add(passed);
+            let mut frame = frame(1, 7, timestamp, Some(b"a"));
+            frame.received_at = now;
+            timestamp += FRAME_SAMPLES as u32;
+            writer.write_frame(&frame).unwrap();
+            writer.samples() / u64::from(SAMPLE_RATE)
+        };
+        assert_eq!(send(0, Duration::ZERO), 0);
+        // The timestamps and the clock agree.
+        assert_eq!(send(20, Duration::from_secs(20)), 20);
+        // Timestamps that run far ahead of the clock.
+        for _ in 0..5 {
+            let seconds = send(60, Duration::from_millis(20));
+            assert!((20..=26).contains(&seconds), "{seconds} s");
+        }
+        // Later pauses are filled again once the clock has caught up.
+        let seconds = send(30, Duration::from_secs(30));
+        assert!((50..=56).contains(&seconds), "{seconds} s");
     }
 
     #[test]

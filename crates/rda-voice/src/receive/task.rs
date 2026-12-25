@@ -214,6 +214,7 @@ impl Receiver {
 
     /// Decodes and publishes the frames released for `ssrc`.
     fn deliver(&mut self, ssrc: u32) {
+        let received_at = self.clock.mono();
         let Some(stream) = self.streams.get_mut(&ssrc) else {
             self.released.clear();
             return;
@@ -259,6 +260,7 @@ impl Receiver {
                 ssrc,
                 sequence,
                 timestamp,
+                received_at,
                 pcm,
                 opus,
             });
