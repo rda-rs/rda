@@ -216,6 +216,156 @@ async fn migrations_run_once_and_can_be_required() {
     drop_schema(&url, &schema).await;
 }
 
+/// The migrations of 0.1.0 and 0.1.1, with the FNV-1a hash of each file. A
+/// released migration never changes: a schema that has it does not run it
+/// again, so a change belongs in a new one.
+const RELEASED: [(u64, &str); 8] = [
+    (
+        0x64c8_43e7_23f8_981b,
+        include_str!("../migrations/0001_kv.sql"),
+    ),
+    (
+        0x4d96_92ba_3f6b_f984,
+        include_str!("../migrations/0002_leases.sql"),
+    ),
+    (
+        0x93a5_f98e_cbed_744f,
+        include_str!("../migrations/0003_queues.sql"),
+    ),
+    (
+        0x794f_1e76_f460_6202,
+        include_str!("../migrations/0004_queue_signals.sql"),
+    ),
+    (
+        0xa32a_aec6_4b82_4190,
+        include_str!("../migrations/0005_identify.sql"),
+    ),
+    (
+        0xd3af_9ca5_376c_e295,
+        include_str!("../migrations/0006_claim_order_range.sql"),
+    ),
+    (
+        0xe259_7977_38be_0661,
+        include_str!("../migrations/0007_ledger.sql"),
+    ),
+    (
+        0x180e_9027_21ab_75e0,
+        include_str!("../migrations/0008_job_trace.sql"),
+    ),
+];
+
+#[test]
+fn released_migrations_are_unchanged() {
+    for (version, (hash, sql)) in RELEASED.iter().enumerate() {
+        let now = sql.bytes().fold(0xcbf2_9ce4_8422_2325, |hash: u64, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
+        });
+        assert_eq!(now, *hash, "migration {} was changed", version + 1);
+    }
+}
+
+#[tokio::test]
+async fn a_schema_of_the_first_releases_is_brought_up_to_date() {
+    let Some(url) = url() else { return };
+    let schema = schema("released");
+    let client = client(&url).await;
+    let quoted = format!("\"{schema}\"");
+    client
+        .batch_execute(&format!(
+            "CREATE SCHEMA {quoted};
+             CREATE TABLE {quoted}.migrations (
+                 version    integer     PRIMARY KEY,
+                 applied_at timestamptz NOT NULL DEFAULT now()
+             );"
+        ))
+        .await
+        .unwrap();
+    for (version, (_, sql)) in (1..).zip(RELEASED) {
+        let sql = sql.replace("{s}", &quoted).replace("{n}", &schema);
+        client.batch_execute(&sql).await.unwrap();
+        client
+            .batch_execute(&format!(
+                "INSERT INTO {quoted}.migrations (version) VALUES ({version})"
+            ))
+            .await
+            .unwrap();
+    }
+    // Rows as those releases left them, at the time `Frozen` starts from.
+    client
+        .batch_execute(&format!(
+            r#"INSERT INTO {quoted}.kv VALUES
+                   ('guild:1', 'settings', nextval('{quoted}.kv_version'), NULL),
+                   ('cooldown', '\x00ff', nextval('{quoted}.kv_version'), 1700000060000);
+               INSERT INTO {quoted}.leases VALUES ('shard:0', 'process-a', 3, 1700000060000);
+               INSERT INTO {quoted}.jobs
+                   (id, queue, priority, payload, checkpoint, unique_key, attempt, run_at, due_at,
+                    claim, worker, locked_until, errors, trace)
+               VALUES
+                   (nextval('{quoted}.job_ids'), 'work', 1, 'reminder', NULL, 'user:7', 1,
+                    1700000090000, 1700000090000, NULL, NULL, NULL,
+                    '[{{"attempt": 1, "at": 1700000000000, "message": "timed out"}}]', NULL),
+                   (nextval('{quoted}.job_ids'), 'work', 0, 'export', 'page 3', NULL, 1,
+                    1700000000000, 1700000060000, nextval('{quoted}.claims'), 'worker-a',
+                    1700000060000, '[]',
+                    '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01');
+               INSERT INTO {quoted}.dead_jobs VALUES
+                   (nextval('{quoted}.job_ids'), 'work', 1, 'broken', NULL, NULL, 1,
+                    '[{{"attempt": 1, "at": 1700000000000, "message": "unknown kind"}}]',
+                    'no handler', 1700000000000, NULL);"#
+        ))
+        .await
+        .unwrap();
+
+    let (store, clock) = frozen_store(&url, &schema).await;
+    let settings = store.get("guild:1").await.unwrap().unwrap();
+    assert_eq!(settings.value, b"settings");
+    assert_eq!(
+        store.get("cooldown").await.unwrap().unwrap().value,
+        [0, 255]
+    );
+    let lease = LeaseStore::current(&store, "shard:0")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((&*lease.owner, lease.fence), ("process-a", 3));
+    let again = NewJob::new(b"again".to_vec()).unique("user:7");
+    let queued = store.enqueue("work", again).await.unwrap();
+    assert!(matches!(queued, Enqueued::Existing(_)), "{queued:?}");
+    assert!(
+        store
+            .claim("work", "w", 9, secs(60))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    clock.advance(secs(100));
+    assert!(store.get("cooldown").await.unwrap().is_none(), "expired");
+    let mut jobs = store.claim("work", "w", 9, secs(60)).await.unwrap();
+    jobs.sort_by_key(|job| job.id);
+    let [reminder, export] = &jobs[..] else {
+        panic!("{jobs:?}");
+    };
+    assert_eq!(
+        (&reminder.payload[..], reminder.attempt),
+        (&b"reminder"[..], 2)
+    );
+    assert_eq!(
+        reminder.last_error.as_ref().map(|error| &*error.message),
+        Some("timed out")
+    );
+    assert_eq!((&export.payload[..], export.attempt), (&b"export"[..], 2));
+    assert_eq!(export.checkpoint.as_deref(), Some(&b"page 3"[..]));
+    assert!(export.trace.is_some());
+    let dead = store.dead("work", 10).await.unwrap();
+    assert_eq!(dead.len(), 1);
+    assert_eq!(
+        (&dead[0].payload[..], &*dead[0].reason),
+        (&b"broken"[..], "no handler")
+    );
+    assert_eq!(&*dead[0].errors[0].message, "unknown kind");
+    drop_schema(&url, &schema).await;
+}
+
 #[tokio::test]
 async fn purges_expired_entries_and_rejects_nul_keys() {
     let Some(url) = url() else { return };

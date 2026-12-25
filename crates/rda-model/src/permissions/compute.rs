@@ -953,4 +953,98 @@ mod tests {
         guild.roles.insert(GUILD, everyone() | future);
         assert!(known(&guild, &MemberView::new(id(USER), &[]), TEXT_CHANNEL).contains(future));
     }
+
+    #[test]
+    fn a_member_overwrite_goes_over_every_role() {
+        use PermissionOverwriteType::{Member, Role};
+        let mut guild = guild();
+        let none = Permissions::empty();
+        let send = Permissions::SEND_MESSAGES;
+        let history = Permissions::READ_MESSAGE_HISTORY;
+        let overwrites = &mut guild.channels.get_mut(&TEXT_CHANNEL).unwrap().1;
+        // First in the list: the order of the list does not matter.
+        overwrites.insert(0, overwrite(Member, USER, send, history));
+        // An overwrite of a role is not one of the member with the same ID.
+        overwrites.insert(0, overwrite(Role, USER, none, Permissions::VIEW_CHANNEL));
+        let muted = [id(MUTED)];
+        let own = known(&guild, &MemberView::new(id(USER), &muted), TEXT_CHANNEL);
+        assert!(own.contains(send) && !own.contains(history));
+        let other = known(&guild, &MemberView::new(id(USER + 1), &muted), TEXT_CHANNEL);
+        assert!(!other.contains(send) && other.contains(history));
+    }
+
+    #[test]
+    fn without_connect_only_who_is_connected_may_set_the_status() {
+        let mut guild = guild();
+        let status = Permissions::SET_VOICE_CHANNEL_STATUS;
+        guild
+            .roles
+            .insert(GUILD, everyone() | status | Permissions::MANAGE_CHANNELS);
+        let member = MemberView::new(id(USER), &[]);
+        let outside = known(&guild, &member, VOICE_CHANNEL);
+        assert!(!outside.intersects(status | Permissions::MANAGE_CHANNELS));
+        let inside = member.in_voice(Some(id(VOICE_CHANNEL)));
+        let connected = known(&guild, &inside, VOICE_CHANNEL);
+        assert!(connected.contains(status));
+        assert!(!connected.contains(Permissions::MANAGE_CHANNELS));
+        let elsewhere = member.in_voice(Some(id(STAGE_CHANNEL)));
+        assert!(!known(&guild, &elsewhere, VOICE_CHANNEL).contains(status));
+    }
+
+    #[test]
+    fn a_timed_out_moderator_does_not_see_private_threads() {
+        let guild = guild();
+        let mods = [id(MODS)];
+        let member = MemberView::new(id(USER), &mods)
+            .timed_out_until(Timestamp::from_unix_millis(NOW.as_unix_millis() + 1));
+        assert_eq!(
+            known(&guild, &member, PRIVATE_THREAD),
+            Permissions::empty(),
+            "a timeout takes MANAGE_THREADS away"
+        );
+    }
+
+    #[test]
+    fn a_private_thread_is_unknown_without_its_member_list() {
+        struct NoMembers(Guild);
+        impl GuildView for NoMembers {
+            fn id(&self) -> GuildId {
+                self.0.id()
+            }
+            fn owner_id(&self) -> Option<UserId> {
+                None
+            }
+            fn role_permissions(&self, role: RoleId) -> Option<Permissions> {
+                self.0.role_permissions(role)
+            }
+            fn channel(&self, channel: ChannelId) -> Option<ChannelView<'_>> {
+                self.0.channel(channel)
+            }
+        }
+        let guild = NoMembers(guild());
+        let in_thread =
+            |member: &MemberView<'_>| permissions_in(&guild, member, id(PRIVATE_THREAD), NOW);
+        assert_eq!(
+            in_thread(&MemberView::new(id(USER), &[])),
+            ChannelPermissions::Unknown(UnknownReason::ThreadMembershipMissing)
+        );
+        let mods = [id(MODS)];
+        assert!(
+            in_thread(&MemberView::new(id(USER), &mods))
+                .known()
+                .is_some(),
+            "MANAGE_THREADS needs no membership"
+        );
+    }
+
+    #[test]
+    fn categories_keep_the_permissions_of_every_channel_type() {
+        let mut guild = guild();
+        guild.channels.insert(
+            TEXT_CHANNEL,
+            (ChannelType::GuildCategory, vec![], None, false),
+        );
+        let category = known(&guild, &MemberView::new(id(USER), &[]), TEXT_CHANNEL);
+        assert_eq!(category, everyone());
+    }
 }
