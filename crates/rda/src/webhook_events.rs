@@ -83,10 +83,12 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
 use rda_model::application::ApplicationIntegrationType;
-use rda_model::id::{ApplicationId, ChannelId, GuildId, LobbyId, MessageId};
+use rda_model::id::{ApplicationId, ChannelId, GuildId, LobbyId, MessageId, UserId};
 use rda_model::json::FromJson;
+use rda_model::message::MessageType;
 use rda_model::monetization::Entitlement;
 use rda_model::raw::{RawError, RawValue};
+use rda_model::timestamp::Timestamp;
 use rda_model::user::User;
 use rda_rt::crypto::{PublicKey, RequestVerifier, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 use rda_rt::tokio::{RealClock, TaskTracker};
@@ -95,11 +97,11 @@ use crate::error::{Error, Result};
 use crate::server::{Endpoint, Request, Response};
 use crate::unwind::CatchUnwind;
 
-/// How long an event is remembered to recognize Discord's retries of it:
 /// The widest timestamp window accepted: five minutes, as for
 /// interactions.
 const MAX_TIMESTAMP_WINDOW: Duration = Duration::from_secs(300);
 
+/// How long an event is remembered to recognize Discord's retries of it:
 /// longer than the 10 minutes Discord retries for.
 pub const DEDUP_WINDOW: Duration = Duration::from_secs(15 * 60);
 
@@ -119,7 +121,7 @@ pub struct WebhookEvent {
     /// The event type, such as `APPLICATION_AUTHORIZED`.
     pub kind: String,
     /// When the event happened, as Discord wrote it (ISO 8601, without a
-    /// time zone in Discord's examples).
+    /// time zone in Discord's examples). [`time`](Self::time) reads it.
     pub timestamp: String,
     /// The event's data, whose shape depends on [`kind`](Self::kind);
     /// `None` for events without data.
@@ -170,6 +172,32 @@ impl WebhookEvent {
                 .to_owned(),
             data: event.get("data").filter(|data| !data.is_null()).cloned(),
         })
+    }
+
+    /// When the event happened: [`timestamp`](Self::timestamp) as a
+    /// [`Timestamp`]. `None` when Discord sent no time, or text that is none.
+    ///
+    /// Discord writes this time without a time zone; it is read as UTC, like
+    /// all of Discord's times. The typed events have the same method.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::webhook_events::WebhookEvent;
+    /// use rda_model::json::FromJson;
+    /// use rda_model::raw::RawValue;
+    ///
+    /// let mut body = br#"{"version": 1, "application_id": "1234560123453231555", "type": 1,
+    ///     "event": {"type": "QUEST_USER_ENROLLMENT",
+    ///     "timestamp": "2024-10-18T14:42:53.064834"}}"#.to_vec();
+    /// let envelope = RawValue::from_json(&mut body).expect("JSON");
+    /// let event = WebhookEvent::from_envelope(&envelope).expect("an event");
+    /// let time = event.time().expect("a time");
+    /// assert_eq!(time.to_string(), "2024-10-18T14:42:53.064+00:00");
+    /// ```
+    #[must_use]
+    pub fn time(&self) -> Option<Timestamp> {
+        event_time(&self.timestamp)
     }
 
     /// The key that recognizes a retry of this event: its type, timestamp
@@ -388,6 +416,17 @@ pub struct GameMessage {
     pub flags: i64,
     /// The key-value pairs the game attached to a lobby message.
     pub metadata: Option<RawValue>,
+    /// The kind of message; `None` when Discord left it out, as its own
+    /// examples of direct messages do.
+    pub kind: Option<MessageType>,
+    /// The user a direct message was sent to, if Discord names them.
+    pub recipient_id: Option<UserId>,
+    /// When the message was sent, if Discord says so (direct messages); not
+    /// when the event happened, which is the event's own time.
+    pub sent_at: Option<Timestamp>,
+    /// When the message was last edited; `None` when it never was, or
+    /// Discord does not say.
+    pub edited_at: Option<Timestamp>,
 }
 
 impl GameMessage {
@@ -401,6 +440,9 @@ impl GameMessage {
         ) -> Result<T> {
             event.shaped(Some(key), event.field(key).into_typed())
         }
+        fn message_time(event: &WebhookEvent, key: &str) -> Option<Timestamp> {
+            event.data.as_ref()?.get(key)?.as_str().and_then(event_time)
+        }
         Ok(Self {
             id: field(event, "id")?,
             author: field(event, "author")?,
@@ -410,6 +452,12 @@ impl GameMessage {
             application_id: field(event, "application_id")?,
             flags: field::<Option<i64>>(event, "flags")?.unwrap_or_default(),
             metadata: Some(event.field("metadata")).filter(|value| !value.is_null()),
+            // Only extras: one in an unexpected shape does not cost the
+            // message.
+            kind: event.field("type").into_typed().ok(),
+            recipient_id: event.field("recipient_id").into_typed().ok(),
+            sent_at: message_time(event, "timestamp"),
+            edited_at: message_time(event, "edited_timestamp"),
         })
     }
 }
@@ -479,6 +527,43 @@ impl FromWebhookEvent for LobbyMessageDelete {
         })
     }
 }
+
+/// The time of an event as Discord writes it: without an offset, meaning UTC.
+// discord: developers/events/webhook-events.mdx, "Event Body Object" (the
+// examples have no offset; developers/reference.mdx, "ISO8601 Date/Time", has
+// one everywhere else).
+fn event_time(text: &str) -> Option<Timestamp> {
+    Timestamp::parse(text)
+        .or_else(|_| Timestamp::parse(&format!("{text}Z")))
+        .ok()
+}
+
+macro_rules! event_times {
+    ($($name:ident),* $(,)?) => {$(
+        impl $name {
+            /// When it happened: [`timestamp`](Self::timestamp) as a
+            /// [`Timestamp`], read like [`WebhookEvent::time`].
+            #[must_use]
+            pub fn time(&self) -> Option<Timestamp> {
+                event_time(&self.timestamp)
+            }
+        }
+    )*};
+}
+
+event_times!(
+    ApplicationAuthorized,
+    ApplicationDeauthorized,
+    EntitlementCreate,
+    EntitlementUpdate,
+    EntitlementDelete,
+    LobbyMessageCreate,
+    LobbyMessageUpdate,
+    LobbyMessageDelete,
+    GameDirectMessageCreate,
+    GameDirectMessageUpdate,
+    GameDirectMessageDelete,
+);
 
 /// A registered handler, taking every event and running only for its type.
 type Handler = Arc<dyn Fn(&WebhookEvent) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
@@ -901,6 +986,10 @@ mod tests {
             .unwrap()
             .message;
         assert_eq!(message.content, "welcome!");
+        assert_eq!(message.kind, Some(MessageType::Default));
+        assert_eq!((message.sent_at, message.edited_at), (None, None));
+        // Text that is no time.
+        assert_eq!(lobby.time(), None);
         assert_eq!(message.lobby_id.map(LobbyId::get), Some(6));
         assert_eq!(message.channel_id.map(ChannelId::get), Some(7));
         assert_eq!(message.flags, 65536);
@@ -911,7 +1000,10 @@ mod tests {
         // Discord's own example of an edit has no flags and no type.
         let edited = event(
             r#"{"application_id":"1","type":1,"event":{"type":"GAME_DIRECT_MESSAGE_UPDATE",
-            "timestamp":"t","data":{"id":"5","content":"almost ready to queue?",
+            "timestamp":"2025-08-05T20:39:19.587872",
+            "data":{"id":"5","content":"almost ready to queue?",
+            "timestamp":"2025-08-05T20:38:43.660000+00:00",
+            "edited_timestamp":"2025-08-05T20:39:19.557970+00:00",
             "channel_id":"7","recipient_id":"7",
             "author":{"id":"8","username":"Nelly","discriminator":"0"}}}}"#,
         );
@@ -919,6 +1011,22 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((edited.message.flags, edited.message.lobby_id), (0, None));
+        assert_eq!(edited.message.kind, None);
+        assert_eq!(edited.message.recipient_id.map(UserId::get), Some(7));
+        let time = |time: Option<Timestamp>| time.map(|time| time.to_string());
+        assert_eq!(
+            time(edited.message.sent_at).as_deref(),
+            Some("2025-08-05T20:38:43.660+00:00")
+        );
+        assert_eq!(
+            time(edited.message.edited_at).as_deref(),
+            Some("2025-08-05T20:39:19.557+00:00")
+        );
+        // The time of the event has no offset; it is UTC.
+        assert_eq!(
+            time(edited.time()).as_deref(),
+            Some("2025-08-05T20:39:19.587+00:00")
+        );
 
         let deleted = event(
             r#"{"application_id":"1","type":1,"event":{"type":"LOBBY_MESSAGE_DELETE",

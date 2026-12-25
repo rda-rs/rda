@@ -227,6 +227,20 @@ All crates in the workspace share one version and one changelog.
   and `Envelope::joined`.
 - `VoiceFrame::received_at` says when a received frame was handed out, to
   compare with its RTP timestamp, which the sender chooses.
+- `time()` on `WebhookEvent` and every typed webhook event reads the event's
+  time, which Discord writes without a time zone, as a UTC `Timestamp`.
+- `GameMessage` has `kind`, `sent_at`, `edited_at` and `recipient_id`.
+- `Timestamp::from_unix_secs`, and accessors that read the number fields of
+  the gateway in the right unit: `TypingStart::started_at`,
+  `Activity::created_time`, `ActivityTimestamps::start_time` and `end_time`,
+  and `voice_started_at` on `VoiceChannelStartTimeUpdate` and
+  `ChannelInfoChannel`.
+- Colors that Discord sends can be read as `Color`: `color_value()` on embeds
+  and roles, `accent_color_value()` on users and containers,
+  `burst_color_values()` on reactions and `color_values()` on a shared client
+  theme.
+- `with_sku_ids` of `get_entitlements` and `with_include_roles` of
+  `preview_prune_guild` take IDs instead of a comma-separated text.
 
 ### Changed
 
@@ -343,6 +357,9 @@ All crates in the workspace share one version and one changelog.
   links without their query.
 - The moderation template, example and recipe show members' names as plain
   text, so a name cannot look like a link or a mention.
+- An integration of Twitch or YouTube without a user, which Discord documents
+  for old ones, is an `Integration::Unknown` with the whole object in `raw`.
+  Before, the list of all integrations failed.
 
 ### Fixed
 
@@ -519,6 +536,21 @@ All crates in the workspace share one version and one changelog.
   end.
 - `NatsLog::builder` takes several URLs separated by commas, as its
   documentation says; such a list failed to connect.
+- One presence, activity, voice state, scheduled event, stage instance or
+  soundboard sound that RDA cannot read no longer costs the whole server when
+  the bot starts or a member list arrives: only that entry is left out and
+  counted as dropped. The same goes for one unreadable component of a message.
+- An activity with the application ID `0` has no application, instead of
+  failing the presence it is in.
+- Received components read without the fields Discord documents as optional:
+  `id` (0), `min_values` and `max_values` (1), `spoiler` (`false`), and
+  `divider` (`true`) and `spacing` (small) of a separator.
+- A shared client theme without a base theme no longer fails its message
+  (`Unset`), nor do missing `flags` or `components` of a forwarded message or
+  a search result.
+- Scheduled events without exceptions of their recurrence, AutoMod actions
+  without `metadata`, and a lobby, resolved member, created thread or template
+  channel without `flags`, counts or `template` no longer fail to parse.
 
 ## [0.1.1] - 2026-12-23
 
