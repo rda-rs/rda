@@ -64,7 +64,7 @@ enum TimeoutEnd {
 ///
 /// ctx.guild_id()?
 ///     .edit_member(&ctx, user)
-///     .nick("Sleepy")
+///     .nickname("Sleepy")
 ///     .mute(true)
 ///     .move_to(afk)
 ///     .reason("Away from keyboard")
@@ -112,19 +112,45 @@ impl EditMember {
     }
 
     /// Sets the member's server nickname, 1 to 32 characters; an empty
-    /// `nick` removes it, like [`clear_nick`](Self::clear_nick). For the
-    /// bot's own nickname, use
+    /// `nickname` removes it, like [`clear_nickname`](Self::clear_nickname).
+    /// For the bot's own nickname, use
     /// [`GuildIdExt::set_my_nickname`](super::GuildIdExt::set_my_nickname).
-    pub fn nick(mut self, nick: impl Into<String>) -> Self {
-        self.nick = Some(Some(nick.into()));
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, user: rda::model::id::UserId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .edit_member(&ctx, user)
+    ///     .nickname("Quiz master")
+    ///     .reason("Won the quiz")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn nickname(mut self, nickname: impl Into<String>) -> Self {
+        self.nick = Some(Some(nickname.into()));
         self
     }
 
     /// Removes the member's server nickname, so they show under their
     /// display name again.
-    pub fn clear_nick(mut self) -> Self {
+    pub fn clear_nickname(mut self) -> Self {
         self.nick = Some(None);
         self
+    }
+
+    /// The same as [`nickname`](Self::nickname), under Discord's short name
+    /// for the field.
+    pub fn nick(self, nick: impl Into<String>) -> Self {
+        self.nickname(nick)
+    }
+
+    /// The same as [`clear_nickname`](Self::clear_nickname), under Discord's
+    /// short name for the field.
+    pub fn clear_nick(self) -> Self {
+        self.clear_nickname()
     }
 
     /// Replaces all of the member's roles with `roles` (without

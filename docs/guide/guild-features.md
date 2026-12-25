@@ -132,7 +132,7 @@ timeout in one request and returns the updated member:
 # let (ctx, guild, user, afk_channel): (Ctx, GuildId, UserId, ChannelId) = any();
 guild
     .edit_member(&ctx, user)
-    .nick("Sleepy")
+    .nickname("Sleepy")
     .mute(true)
     .move_to(afk_channel)
     .timeout(mins(10))

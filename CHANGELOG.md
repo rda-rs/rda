@@ -98,6 +98,15 @@ All crates in the workspace share one version and one changelog.
   `ClientBuilder::max_concurrent_interactions`.
 - The log warns when commands and clicks wait because every place for
   interaction handlers is taken.
+- One name for the same thing in every builder. The names there were stay and
+  do the same: `EditMember::nickname` and `clear_nickname` (`nick`),
+  `EmbedImage::description` (`alt`), `ephemeral_if` on `ctx.confirm(..)` and
+  `Paginator` (`ephemeral`), and `push_strikethrough`, `push_code_block` and
+  `push_quote` on `MessageBuilder` (`push_strike`, `push_codeblock`, `quote`).
+- `attach_files` on `ctx.reply(..)` and on replies to a message, as on `Reply`.
+- `typed` makes a request body whose `type` can only have one value without
+  asking for it: `BlockMessageAction::typed()`,
+  `ApplicationCommandStringOption::typed("Why", "reason")`.
 
 ### Changed
 
@@ -148,6 +157,9 @@ All crates in the workspace share one version and one changelog.
 - 128 open prompts, forms or waits for a click stopped every command of the
   bot. A handler that waits gives its place back.
 - `PollEnded` never came for the bot's own polls.
+- A giveaway of `rda new --template community` could name its winners twice
+  when the bot stopped just after it had sent the message, or when
+  `/giveaway end` came as the time was up.
 
 ## [0.1.1] - 2026-12-23
 

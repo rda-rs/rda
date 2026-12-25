@@ -212,9 +212,21 @@ impl<'a> Confirm<'a> {
     /// default; set to `true` it follows
     /// [`PrefixConfig::ephemeral`](super::prefix::PrefixConfig::ephemeral)
     /// like any ephemeral answer.
+    ///
+    /// [`ephemeral_if`](Self::ephemeral_if) is the same under the name that
+    /// replies have.
     pub fn ephemeral(mut self, ephemeral: bool) -> Self {
         self.ephemeral = Some(ephemeral);
         self
+    }
+
+    /// Shows the question only to the invoking user if `condition` is true and
+    /// to everyone if it is false; the same as [`ephemeral`](Self::ephemeral).
+    /// This is the name it has on a reply
+    /// ([`ReplyBuilder::ephemeral_if`](super::reply::ReplyBuilder::ephemeral_if)),
+    /// whose `ephemeral()` takes no value.
+    pub fn ephemeral_if(self, condition: bool) -> Self {
+        self.ephemeral(condition)
     }
 
     /// Asks in place: the question replaces the message whose component
@@ -596,9 +608,21 @@ impl Paginator {
     }
 
     /// Whether only the invoking user sees the message; default `false`.
+    ///
+    /// [`ephemeral_if`](Self::ephemeral_if) is the same under the name that
+    /// replies have.
     pub fn ephemeral(mut self, ephemeral: bool) -> Self {
         self.ephemeral = ephemeral;
         self
+    }
+
+    /// Shows the message only to the invoking user if `condition` is true and
+    /// to everyone if it is false; the same as [`ephemeral`](Self::ephemeral).
+    /// This is the name it has on a reply
+    /// ([`ReplyBuilder::ephemeral_if`](super::reply::ReplyBuilder::ephemeral_if)),
+    /// whose `ephemeral()` takes no value.
+    pub fn ephemeral_if(self, condition: bool) -> Self {
+        self.ephemeral(condition)
     }
 
     /// How many pages there are.
@@ -994,6 +1018,17 @@ fn log_failure(error: &Error, what: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paginator_takes_the_names_of_a_reply() {
+        assert!(Paginator::new(["a"]).ephemeral_if(true).ephemeral);
+        assert!(
+            !Paginator::new(["a"])
+                .ephemeral(true)
+                .ephemeral_if(false)
+                .ephemeral
+        );
+    }
 
     #[test]
     fn moves_stay_within_the_pages() {

@@ -52,8 +52,8 @@ let text = MessageBuilder::new()
     .mention(winner)                       // an ID, user, member, role or channel
     .push(" with ")
     .push_bold(escape_markdown(&team_name))
-    .push_codeblock("txt", &scores)        // on its own lines
-    .quote("Thanks for playing!")
+    .push_code_block("txt", &scores)       // on its own lines
+    .push_quote("Thanks for playing!")
     .build();
 for part in split_message(&text, 2000) {
     channel.send(&ctx, part).await?;

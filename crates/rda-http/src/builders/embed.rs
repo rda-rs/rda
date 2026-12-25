@@ -776,9 +776,32 @@ impl EmbedImage {
     /// Sets the alt text (Discord's `description`), up to
     /// [`MAX_IMAGE_ALT_CHARS`] characters; [`Embed::validate`] and the
     /// send paths check the length.
+    ///
+    /// [`description`](Self::description) is the same under the name that
+    /// the other images and files have.
     pub fn alt(mut self, text: impl Into<Str>) -> Self {
         self.alt = Some(text.into());
         self
+    }
+
+    /// Sets the alt text, as [`alt`](Self::alt) does. This is the name it has
+    /// on an [`Upload`](super::upload::Upload::description), a
+    /// [`Thumbnail`](super::component::Thumbnail::description) and a
+    /// [`MediaItem`](super::component::MediaItem::description).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::embed::EmbedImage;
+    ///
+    /// let map = "https://example.com/map.png";
+    /// assert_eq!(
+    ///     EmbedImage::new(map).description("A map of the event area"),
+    ///     EmbedImage::new(map).alt("A map of the event area"),
+    /// );
+    /// ```
+    pub fn description(self, description: impl Into<Str>) -> Self {
+        self.alt(description)
     }
 }
 

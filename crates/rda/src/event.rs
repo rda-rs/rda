@@ -860,6 +860,15 @@ impl MessageReply {
         self.with(|reply| reply.file(file))
     }
 
+    /// Attaches every file of `files`, in order; see
+    /// [`Reply::attach_files`].
+    pub fn attach_files(
+        self,
+        files: impl IntoIterator<Item = rda_http::builders::upload::Upload>,
+    ) -> Self {
+        self.with(|reply| reply.attach_files(files))
+    }
+
     /// Attaches a poll; see [`Reply::poll`].
     pub fn poll(self, poll: rda_http::builders::poll::Poll) -> Self {
         self.with(|reply| reply.poll(poll))

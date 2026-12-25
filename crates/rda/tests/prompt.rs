@@ -307,7 +307,7 @@ async fn a_confirmation_awaited_directly_gives_a_bool() {
         move |ctx: Ctx| {
             let confirmed = Arc::clone(&confirmed);
             async move {
-                let yes = ctx.confirm("Sure?").ephemeral(false).await?;
+                let yes = ctx.confirm("Sure?").ephemeral_if(false).await?;
                 *confirmed.lock().unwrap() = Some(yes);
                 Ok(())
             }

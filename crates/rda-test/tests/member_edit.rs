@@ -153,7 +153,7 @@ async fn every_change_goes_out_in_one_request() {
 
     let member = guild()
         .edit_member(&http, target())
-        .nick("Sleepy")
+        .nickname("Sleepy")
         .roles([role_id(HELPER), role_id(MOD), role_id(HELPER)])
         .mute(true)
         .deafen(false)
@@ -205,6 +205,26 @@ async fn clearing_sends_nulls() {
     assert!(body.get("communication_disabled_until").unwrap().is_null());
     assert_eq!(body["roles"], serde_json::json!([]));
     assert!(body.get("mute").is_none(), "unset fields are left out");
+}
+
+#[tokio::test(start_paused = true)]
+async fn nick_is_short_for_nickname() {
+    let discord = MockDiscord::new();
+    let member = || MockResponse::json(200, MEMBER_JSON);
+    discord.respond_always(Method::Patch, MEMBER, member());
+    let http = http(&discord);
+    let edit = || guild().edit_member(&http, target());
+
+    edit().nickname("Sleepy").await.unwrap();
+    edit().nick("Sleepy").await.unwrap();
+    edit().clear_nickname().await.unwrap();
+    edit().clear_nick().await.unwrap();
+
+    let calls = discord.calls_to(Method::Patch, MEMBER);
+    let bodies: Vec<_> = calls.iter().map(|call| call.json().to_string()).collect();
+    let set = r#"{"nick":"Sleepy"}"#;
+    let clear = r#"{"nick":null}"#;
+    assert_eq!(bodies, [set, set, clear, clear]);
 }
 
 #[tokio::test(start_paused = true)]

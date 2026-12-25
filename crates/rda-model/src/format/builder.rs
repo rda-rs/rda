@@ -63,6 +63,12 @@ impl<T: Mentionable + ?Sized> Mentionable for &T {
 /// in as given, so it can contain formatting of its own. Text from users
 /// goes through [`push_safe`](Self::push_safe), or
 /// [`escape_markdown`] before a formatting method, so it shows as typed.
+/// Each is named `push_` and the function of [`format`](super) that it uses:
+/// `push_code_block` for [`code_block`], `push_quote` for [`quote`].
+///
+/// The methods change the builder in place, so that a loop or an `if` can
+/// add to it. To go on with it in later lines, keep it in a variable first:
+/// `let mut text = MessageBuilder::new();`, then `text.push("..");`.
 ///
 /// # Examples
 ///
@@ -127,9 +133,27 @@ impl MessageBuilder {
         self.push(underline(text.as_ref()))
     }
 
-    /// Appends `text` struck through: `~~text~~`.
-    pub fn push_strike(&mut self, text: impl AsRef<str>) -> &mut Self {
+    /// Appends `text` struck through: `~~text~~` (see [`strikethrough`]).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::format::MessageBuilder;
+    ///
+    /// let price = MessageBuilder::new()
+    ///     .push_strikethrough("10 coins")
+    ///     .push(" 7 coins")
+    ///     .build();
+    /// assert_eq!(price, "~~10 coins~~ 7 coins");
+    /// ```
+    pub fn push_strikethrough(&mut self, text: impl AsRef<str>) -> &mut Self {
         self.push(strikethrough(text.as_ref()))
+    }
+
+    /// The same as [`push_strikethrough`](Self::push_strikethrough), under a
+    /// shorter name.
+    pub fn push_strike(&mut self, text: impl AsRef<str>) -> &mut Self {
+        self.push_strikethrough(text)
     }
 
     /// Appends `text` as a spoiler, hidden until clicked: `||text||`.
@@ -143,13 +167,19 @@ impl MessageBuilder {
         self.push(code(text.as_ref()))
     }
 
+    /// The same as [`push_code_block`](Self::push_code_block), written as one
+    /// word.
+    pub fn push_codeblock(&mut self, language: &str, text: impl AsRef<str>) -> &mut Self {
+        self.push_code_block(language, text)
+    }
+
     /// Appends a code block highlighted as `language` (empty for none),
     /// on lines of its own: a line break is added first unless the text
     /// is empty or already ends with one, and the block ends with its
     /// closing fence (add [`newline`](Self::newline) to continue below
     /// it). A ``` in `text` cannot end the block early (see
     /// [`code_block`]).
-    pub fn push_codeblock(&mut self, language: &str, text: impl AsRef<str>) -> &mut Self {
+    pub fn push_code_block(&mut self, language: &str, text: impl AsRef<str>) -> &mut Self {
         self.line_start();
         self.push(code_block(language, text.as_ref()))
     }
@@ -162,10 +192,15 @@ impl MessageBuilder {
         self.push(mention.to_string())
     }
 
+    /// The same as [`push_quote`](Self::push_quote), under a shorter name.
+    pub fn quote(&mut self, text: impl AsRef<str>) -> &mut Self {
+        self.push_quote(text)
+    }
+
     /// Appends every line of `text` as a block quote (`> `), on lines of
     /// its own: a line break is added first unless the text is empty or
     /// already ends with one.
-    pub fn quote(&mut self, text: impl AsRef<str>) -> &mut Self {
+    pub fn push_quote(&mut self, text: impl AsRef<str>) -> &mut Self {
         self.line_start();
         self.push(quote(text.as_ref()))
     }
@@ -261,6 +296,22 @@ mod tests {
         assert_eq!(MessageBuilder::new().quote("q").build(), "> q");
         let text: String = MessageBuilder::new().push("a\n").quote("q").into();
         assert_eq!(text, "a\n> q");
+    }
+
+    #[test]
+    fn short_names_do_the_same_as_the_full_ones() {
+        let full = MessageBuilder::new()
+            .push_strikethrough("a")
+            .push_code_block("rs", "b")
+            .push_quote("c")
+            .build();
+        let short = MessageBuilder::new()
+            .push_strike("a")
+            .push_codeblock("rs", "b")
+            .quote("c")
+            .build();
+        assert_eq!(full, short);
+        assert_eq!(full, "~~a~~\n```rs\nb\n```\n> c");
     }
 
     #[test]

@@ -2854,7 +2854,7 @@ pub trait GuildIdExt {
     ///     .guild_id()?
     ///     .edit_member(&ctx, user)
     ///     .roles([member])
-    ///     .clear_nick()
+    ///     .clear_nickname()
     ///     .clear_timeout()
     ///     .reason("Appeal accepted")
     ///     .await?;
