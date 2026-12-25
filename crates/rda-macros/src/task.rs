@@ -139,6 +139,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     if function.sig.asyncness.is_none() {
         errors.at(function.sig.span(), "a `#[task]` must be an `async fn`");
     }
+    crate::command::check_returns_result(&function.sig, "a `#[task]`", errors);
     if !function.sig.generics.params.is_empty() {
         errors.at(
             function.sig.generics.span(),

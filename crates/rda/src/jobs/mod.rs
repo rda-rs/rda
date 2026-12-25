@@ -433,6 +433,11 @@ pub const MAX_PAYLOAD: usize = 64 * 1024;
 ///     }
 /// }
 /// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a job",
+    label = "expected a `#[job]` function",
+    note = "put `#[job]` on the function; several jobs go in as a tuple of up to 16, and tuples nest"
+)]
 pub trait JobHandler: Send + Sync + 'static {
     /// The data a job carries, saved as JSON. Keep its form backward
     /// compatible (new fields with `#[serde(default)]`): jobs enqueued by
@@ -995,6 +1000,11 @@ impl<J: JobHandler> Erased for J {
 /// [`job`](crate::job) function (any [`JobHandler`]), a tuple of up to 16
 /// (tuples nest, so `((a, b), c)` works for more), or a [`Jobs`]
 /// registry.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a job",
+    label = "expected a `#[job]` function",
+    note = "put `#[job]` on the function; several jobs go in as a tuple of up to 16, and tuples nest"
+)]
 pub trait IntoJobs {
     /// Adds the jobs to `jobs`: registers a job function, or
     /// [merges](Jobs::merge) a registry.

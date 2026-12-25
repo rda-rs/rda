@@ -131,6 +131,12 @@ pub(crate) use self::sealed::{ClientSignal, EventImpl};
 ///
 /// assert!(needs::<MessageCreate>().contains(Intents::GUILD_MESSAGES));
 /// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not an event",
+    label = "not an event type",
+    note = "an event handler takes the event first, such as `message: MessageCreate`, then up to six \
+            values such as `EventCtx` or `State<T>`; the events are in `rda::event`"
+)]
 pub trait Event: Sized + Send + 'static + EventImpl {
     /// The dispatches this event is made from; their intents are added to
     /// the client's.
@@ -1799,6 +1805,13 @@ impl fmt::Debug for EventCtx {
 /// A value an event handler can take after the event: [`EventCtx`],
 /// [`State<T>`] or [`Http`]. Implement it for your own types built from
 /// the context.
+#[diagnostic::on_unimplemented(
+    message = "an event handler can't take `{Self}`",
+    label = "not available in an event handler",
+    note = "after the event, a handler takes up to six of `EventCtx`, `State<T>`, `Http`, and with the \
+            `cache` feature `Arc<Cache>` and `Resolver`; `Ctx` is only for commands. Implement \
+            `FromEventCtx` for a type of your own"
+)]
 pub trait FromEventCtx: Sized + Send {
     /// Builds the value for one event.
     ///
@@ -1847,6 +1860,13 @@ impl FromEventCtx for Http {
 /// An async function usable as an event handler: an [`Event`] followed by
 /// up to six [`FromEventCtx`] values, returning [`Result`]. `Marker` tells
 /// the forms apart and is inferred.
+#[diagnostic::on_unimplemented(
+    message = "this is not an event handler",
+    label = "expected `async |event: SomeEvent, ..| -> Result`",
+    note = "an event handler is an async function or closure that takes the event first, such as \
+            `message: MessageCreate`, then up to six values such as `EventCtx` or `State<T>`, and \
+            returns `Result` (end it with `Ok(())`)"
+)]
 pub trait EventFn<E: Event, Marker>: Send + Sync + 'static {
     /// Builds the parameters and runs the handler.
     fn call(self: Arc<Self>, event: E, ctx: EventCtx) -> BoxFuture<'static, Result>;

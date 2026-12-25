@@ -17,6 +17,12 @@ use crate::interaction::view::VIEW_PREFIX;
 
 /// Commands to register: one command or a tuple of up to 64. Tuples nest,
 /// so `((a, b), c)` works too, for larger sets.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a command",
+    label = "expected a `#[command]` function",
+    note = "put `#[command]` on the function; several commands go in as a tuple of up to 64, `(ping, ban)`, \
+            and tuples nest. Buttons and menus belong in `.components(..)`, forms in `.modals(..)`"
+)]
 pub trait IntoCommands {
     /// Adds the commands to `router`.
     fn register_into(self, router: Router) -> Router;
@@ -44,6 +50,12 @@ impl<C: Command> IntoCommands for C {
 
 /// Component handlers (or modal handlers) to register: one `#[component]`
 /// / `#[modal]` or a tuple of up to 64.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a button, menu or form handler",
+    label = "expected a `#[component]` or `#[modal]` function",
+    note = "put `#[component(\"..\")]` or `#[modal(\"..\")]` on the function; several handlers go in as a \
+            tuple of up to 64, and tuples nest. Commands belong in `.commands(..)`"
+)]
 pub trait IntoComponents {
     /// Each handler, in order.
     fn into_components(self) -> Vec<Box<dyn Component>>;

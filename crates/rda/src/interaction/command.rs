@@ -445,6 +445,12 @@ impl RequiredPermissions {
 }
 
 /// A command: its definition and its handler.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a command",
+    label = "expected a `#[command]` function",
+    note = "put `#[command]` on the function; several commands go in as a tuple of up to 64, `(ping, ban)`, \
+            and tuples nest. Buttons and menus belong in `.components(..)`, forms in `.modals(..)`"
+)]
 pub trait Command: MaybeSend + MaybeSync + 'static {
     /// The definition registered with Discord.
     fn spec(&self) -> CommandSpec;

@@ -151,6 +151,7 @@ fn read_action(method: &mut ImplItemFn, errors: &mut Errors) -> Option<Action> {
     if !sig.generics.params.is_empty() {
         errors.at(sig.generics.span(), "an action cannot be generic");
     }
+    crate::command::check_returns_result(sig, "an action", errors);
     let mut inputs = sig.inputs.iter();
     match inputs.next() {
         Some(FnArg::Receiver(receiver))

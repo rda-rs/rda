@@ -210,6 +210,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
             format!("a {what} handler cannot be generic"),
         );
     }
+    crate::command::check_returns_result(&function.sig, &format!("a {what} handler"), &mut errors);
 
     // Parameters: the context first; then placeholders and extractors.
     let mut inputs = function.sig.inputs.iter();

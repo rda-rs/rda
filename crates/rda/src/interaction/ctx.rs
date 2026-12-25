@@ -100,8 +100,8 @@ impl States {
     pub(crate) fn get<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
         let value = self.0.get(&TypeId::of::<T>()).ok_or_else(|| {
             Error::internal(format!(
-                "no state of type `{}` was provided; add it with `ClientBuilder::state` \
-                 (`App::state` in a plugin, `Router::state` on a router)",
+                "no state of type `{}` was provided; add it with `.state(..)` on the client \
+                 builder (or the router)",
                 type_name::<T>()
             ))
         })?;
@@ -2249,8 +2249,10 @@ impl<E: HybridExtract> HybridExtract for Option<E> {}
 /// [`Extract`] types. The trait is sealed: how a context is converted is
 /// internal to RDA, so it cannot be implemented outside this crate.
 #[diagnostic::on_unimplemented(
-    message = "a command's first parameter must be `Ctx` or `IncomingInteraction`, not `{Self}`",
-    label = "not a command context"
+    message = "a handler's first parameter must be its context, not `{Self}`",
+    label = "not a handler context",
+    note = "commands take `Ctx`, buttons and menus `ComponentCtx`, forms `ModalCtx`; every \
+            handler can also take `Ctx` or `IncomingInteraction`"
 )]
 pub trait Entry: sealed::EntryImpl {}
 
@@ -2262,8 +2264,10 @@ pub(crate) mod sealed {
 
     /// Converts the context of a handler into its first parameter.
     #[diagnostic::on_unimplemented(
-        message = "a command's first parameter must be `Ctx` or `IncomingInteraction`, not `{Self}`",
-        label = "not a command context"
+        message = "a handler's first parameter must be its context, not `{Self}`",
+        label = "not a handler context",
+        note = "commands take `Ctx`, buttons and menus `ComponentCtx`, forms `ModalCtx`; every \
+                handler can also take `Ctx` or `IncomingInteraction`"
     )]
     pub trait EntryImpl: Sized {
         /// Converts the context into the parameter.

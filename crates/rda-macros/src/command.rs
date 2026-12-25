@@ -389,6 +389,27 @@ impl Errors {
     }
 }
 
+/// Refuses a handler that returns nothing: without this the generated
+/// code fails with "no method named `map_err` found for unit type `()`".
+/// `what` names the handler with its article, such as "a command".
+pub(crate) fn check_returns_result(sig: &syn::Signature, what: &str, errors: &mut Errors) {
+    let nothing = match &sig.output {
+        syn::ReturnType::Default => true,
+        syn::ReturnType::Type(_, ty) => {
+            matches!(&**ty, Type::Tuple(tuple) if tuple.elems.is_empty())
+        }
+    };
+    if nothing {
+        errors.at(
+            sig.ident.span(),
+            format!(
+                "{what} must return `Result`: write `-> Result` after the parameters and end the \
+                 function with `Ok(())`"
+            ),
+        );
+    }
+}
+
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut errors = Errors::default();
     let args = parse_args(attr, &mut errors);
@@ -523,6 +544,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     if !sig.generics.params.is_empty() {
         errors.at(sig.generics.span(), "a command cannot be generic");
     }
+    check_returns_result(sig, "a command", errors);
     let ident = sig.ident.clone();
     let krate = &args.krate;
 
@@ -1485,6 +1507,25 @@ mod tests {
             Span::call_site(),
         );
         parse_option_attr(&attr, &mut option).unwrap();
+    }
+
+    #[test]
+    fn a_handler_without_a_result_is_told_what_to_write() {
+        let refused = |output: TokenStream| {
+            let sig: syn::Signature = syn::parse_quote!(async fn ping(ctx: Ctx) #output);
+            let mut errors = Errors::default();
+            check_returns_result(&sig, "a command", &mut errors);
+            errors.0.map(|error| error.to_string())
+        };
+        for nothing in [quote!(), quote!(-> ())] {
+            let error = refused(nothing).unwrap();
+            assert!(
+                error.starts_with("a command must return `Result`"),
+                "{error}"
+            );
+        }
+        assert_eq!(refused(quote!(-> Result)), None);
+        assert_eq!(refused(quote!(-> Result<(), MyError>)), None);
     }
 
     #[test]

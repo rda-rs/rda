@@ -211,6 +211,11 @@ use crate::error::{Error, Result};
 ///     }
 /// }
 /// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a task",
+    label = "expected a `#[task(..)]` function",
+    note = "put `#[task(..)]` on the function; several tasks go in as a tuple of up to 16, and tuples nest"
+)]
 pub trait TaskHandler: Send + Sync + 'static {
     /// The task's name, unique among the bot's tasks: 1 to 64 ASCII
     /// letters, digits, `_`, `-`, `.` or `:`. It appears in logs and names
@@ -646,6 +651,11 @@ struct Entry {
 /// ([`ClientBuilder::tasks`](crate::client::ClientBuilder::tasks)): one
 /// [`task`](crate::task) function, a tuple of up to 16 (tuples nest, so
 /// `((a, b), c)` works for more), or a [`Tasks`] registry.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a task",
+    label = "expected a `#[task(..)]` function",
+    note = "put `#[task(..)]` on the function; several tasks go in as a tuple of up to 16, and tuples nest"
+)]
 pub trait IntoTasks {
     /// Adds the tasks to `tasks`.
     ///

@@ -121,7 +121,8 @@ impl fmt::Display for VoiceError {
         match self {
             Self::NotAttached => f.write_str(
                 "the voice manager is not connected to a running client; add it with \
-                 `ClientBuilder::voice_connector` and start the client first",
+                 `.voice(..)` on the client builder (or `ClientBuilder::voice_connector`) and \
+                 start the client first",
             ),
             Self::Send(error) => write!(f, "could not join voice: {error}"),
             Self::Timeout { guild } => write!(
