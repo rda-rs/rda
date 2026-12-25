@@ -678,6 +678,11 @@ All crates in the workspace share one version and one changelog.
   `Option<CurrentGuild>`) is `None` only when there is nothing: outside a
   server, for something Discord does not know, or without a store or cache.
   When the store or Discord fails, the command now stops with that error.
+- A command that returns without an answer while a task it started with
+  `ctx.spawn` still has its context now waits for that task's answer. Before,
+  the user got "Done, but there was nothing to show." and then the answer.
+- A flow started by an action of a View sends a message of its own. Before,
+  its first prompt replaced the View's message.
 
 ### Fixed
 
@@ -1028,6 +1033,25 @@ All crates in the workspace share one version and one changelog.
   file.
 - `Attachment::save` writes the file on a thread of its own, so a slow disk
   does not stop the bot's other work.
+- An error after an inline form (`ctx.modal`) is shown where the user sent the
+  form. Before, it came as a second message, and the form got a "thinking..."
+  placeholder that never went away. A form that the handler answers elsewhere,
+  or not at all, no longer leaves one either.
+- Clicks and forms that a waiting command takes are answered like the command:
+  ephemerally if it is `ephemeral`, and through the outgoing middleware of its
+  plugin. Actions of an in-memory View are ephemeral by default if the command
+  that opened it is.
+- Waits inside a slash command, click or form (`wait_for`, `collect`,
+  `wait_for_component`, `ctx.modal`) end shortly before the handler's own time
+  limit. Before, a long wait was cut off with the handler, and the code for
+  "nobody answered" never ran.
+- A group and its subcommand with a `concurrency` limit of the same name no
+  longer block each other: the use counts once.
+- A user who closed the form of a command with a `concurrency` limit can use
+  the command again at once, instead of after the form's timeout.
+- The buttons of `ctx.confirm` and `ctx.paginate` go away when the handler is
+  stopped while it waits, for example by the `Timeout` middleware. A click on
+  one left by a crash says "This menu expired."
 
 ## [0.1.1] - 2026-12-23
 

@@ -133,6 +133,18 @@ impl OpenForm {
         Clicked::Go(opened)
     }
 
+    /// Ends the wait for a form that `user` has open, because at `now` they
+    /// did something that is not possible behind it. Returns whether there
+    /// was one; the second half of a double click ends nothing.
+    pub(crate) fn give_up(&self, user: UserId, now: Mono) -> bool {
+        let waits = self
+            .lock()
+            .waiting
+            .as_ref()
+            .is_some_and(|waiting| waiting.wait.strong_count() > 0);
+        waits && matches!(self.clicked(Some(user), now), Clicked::Go(_))
+    }
+
     /// Whether `user` got a form since [`clicked`](Self::clicked) gave
     /// `opened`: a click made before that was the second half of a double
     /// click.
@@ -204,5 +216,19 @@ mod tests {
         let form = OpenForm::default();
         drop(form.open(UserId::new(1).unwrap(), at(0)));
         assert_eq!(form.clicked(UserId::new(2), at(10)), Clicked::Go(1));
+    }
+
+    #[test]
+    fn a_form_is_given_up_once_and_only_by_its_user() {
+        let (ada, bob) = (UserId::new(1).unwrap(), UserId::new(2).unwrap());
+        let form = OpenForm::default();
+        assert!(!form.give_up(ada, at(0)), "no form is open");
+        let wait = form.open(ada, at(0));
+        assert!(!form.give_up(ada, at(500)), "a double click");
+        assert!(!form.give_up(bob, at(5_000)));
+        assert!(!wait.is_given_up());
+        assert!(form.give_up(ada, at(5_000)));
+        assert!(wait.is_given_up());
+        assert!(!form.give_up(ada, at(6_000)));
     }
 }

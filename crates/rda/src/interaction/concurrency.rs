@@ -23,21 +23,49 @@
 //! #[rda::component("roles:clear", concurrency = per_member(1).queue().named("roles"))]
 //! ```
 //!
+//! A use never waits for itself: when a `#[group]` and its subcommand have
+//! limits of the same name, the use counts once.
+//!
+//! A user who closes a form that a command waits for (`ctx.modal::<..>()`)
+//! does not lock themselves out. Discord tells nobody that they closed it,
+//! but their next use of the command, not possible behind an open form,
+//! ends that wait with
+//! [`ErrorKind::WaitTimedOut`](crate::error::ErrorKind::WaitTimedOut) and
+//! takes the slot.
+//!
 //! The slot is held until the handler returns. Checks run first, and the
 //! cooldown is counted once the slot is taken: a use refused because others
 //! are running costs the user nothing.
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
-use crate::sync::{OwnedSemaphorePermit, Semaphore};
+use crate::sync::{Either, OwnedSemaphorePermit, Semaphore, first};
+use rda_base::time::Clock;
 use rda_model::id::{ChannelId, GuildId, UserId};
 
 use super::cooldown::{CooldownKey, CooldownScope};
+use super::one_use::OneUse;
 
 /// The message for a use rejected by a full [`Concurrency`] limit.
 pub const ALREADY_RUNNING: &str = "This is already running here. Try again when it finishes.";
+
+/// How long a use waits for the slot of one that stopped waiting for its
+/// form: that one only has to return. A new form has to open within 3
+/// seconds, so it is not worth waiting longer.
+const GIVEN_UP_WAIT: Duration = Duration::from_secs(1);
+
+/// The slots of each key.
+type Slots = Arc<Mutex<HashMap<CooldownKey, KeySlots>>>;
+
+/// The slots of one key.
+struct KeySlots {
+    semaphore: Arc<Semaphore>,
+    /// The slots taken; some may be free again.
+    taken: Vec<Weak<Slot>>,
+}
 
 /// A limit of `limit` uses running at once for each key. See the
 /// [module documentation](self).
@@ -46,7 +74,7 @@ pub struct Concurrency {
     limit: NonZeroU32,
     queue: bool,
     name: Option<Box<str>>,
-    slots: Arc<Mutex<HashMap<CooldownKey, Arc<Semaphore>>>>,
+    slots: Slots,
 }
 
 impl Concurrency {
@@ -145,26 +173,97 @@ impl Concurrency {
     /// [queues](Self::queue). `None` when the limit is full and does not
     /// queue. The slot is free again when the returned permit is dropped.
     pub async fn acquire(&self, key: CooldownKey) -> Option<ConcurrencyPermit> {
-        let semaphore = {
-            let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
-            let limit = usize::try_from(self.limit.get()).unwrap_or(usize::MAX);
-            Arc::clone(
-                slots
-                    .entry(key)
-                    .or_insert_with(|| Arc::new(Semaphore::new(limit))),
-            )
-        };
+        let semaphore = self.semaphore(key);
         let permit = if self.queue {
             semaphore.acquire_arc().await
         } else {
             semaphore.try_acquire_arc()?
         };
-        Some(ConcurrencyPermit {
+        Some(self.taken(key, semaphore, permit, None))
+    }
+
+    /// [`acquire`](Self::acquire) for `this` use by `user`, which is let in
+    /// again when it has a slot. When the limit is full because of a form
+    /// `user` closed, that slot comes free; `clock` tells the time, and is
+    /// `None` for a use that says nothing about forms.
+    pub(crate) async fn acquire_for(
+        &self,
+        key: CooldownKey,
+        this: &Arc<OneUse>,
+        user: UserId,
+        clock: Option<&dyn Clock>,
+    ) -> Option<ConcurrencyPermit> {
+        let taken = self.taken_slots(key);
+        if let Some(slot) = taken.iter().find(|slot| slot.is_of(this)) {
+            return Some(ConcurrencyPermit(Arc::clone(slot)));
+        }
+        let semaphore = self.semaphore(key);
+        if let Some(permit) = semaphore.try_acquire_arc() {
+            return Some(self.taken(key, semaphore, permit, Some(this)));
+        }
+        let given_up = clock.filter(|clock| {
+            let now = clock.mono();
+            taken
+                .iter()
+                .filter_map(|slot| slot.this.upgrade())
+                .any(|holder| holder.form.give_up(user, now))
+        });
+        // They keep their slots taken.
+        drop(taken);
+        let permit = if self.queue {
+            semaphore.acquire_arc().await
+        } else {
+            let wait = given_up?.sleep(GIVEN_UP_WAIT);
+            match first(semaphore.acquire_arc(), wait).await {
+                Either::Left(permit) => permit,
+                Either::Right(()) => return None,
+            }
+        };
+        Some(self.taken(key, semaphore, permit, Some(this)))
+    }
+
+    /// The semaphore of `key`.
+    fn semaphore(&self, key: CooldownKey) -> Arc<Semaphore> {
+        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        let limit = usize::try_from(self.limit.get()).unwrap_or(usize::MAX);
+        let slots = slots.entry(key).or_insert_with(|| KeySlots {
+            semaphore: Arc::new(Semaphore::new(limit)),
+            taken: Vec::new(),
+        });
+        Arc::clone(&slots.semaphore)
+    }
+
+    /// The slots of `key` that are taken. Drop them soon, and never with
+    /// the lock held: the last one to go frees its slot, which locks.
+    fn taken_slots(&self, key: CooldownKey) -> Vec<Arc<Slot>> {
+        let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        slots.get(&key).map_or_else(Vec::new, |slots| {
+            slots.taken.iter().filter_map(Weak::upgrade).collect()
+        })
+    }
+
+    /// The slot that `permit` of `semaphore` stands for, noted as taken by
+    /// `this` use.
+    fn taken(
+        &self,
+        key: CooldownKey,
+        semaphore: Arc<Semaphore>,
+        permit: OwnedSemaphorePermit,
+        this: Option<&Arc<OneUse>>,
+    ) -> ConcurrencyPermit {
+        let slot = Arc::new(Slot {
             permit: Some(permit),
             semaphore,
             key,
             slots: Arc::clone(&self.slots),
-        })
+            this: this.map_or_else(Weak::new, Arc::downgrade),
+        });
+        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(slots) = slots.get_mut(&key) {
+            slots.taken.retain(|slot| slot.strong_count() > 0);
+            slots.taken.push(Arc::downgrade(&slot));
+        }
+        ConcurrencyPermit(slot)
     }
 
     /// How many keys have uses running or waiting.
@@ -190,24 +289,36 @@ impl std::fmt::Debug for Concurrency {
 /// A running use's slot in a [`Concurrency`] limit; dropping it frees the
 /// slot.
 #[must_use = "the slot is freed as soon as the permit is dropped"]
-pub struct ConcurrencyPermit {
+pub struct ConcurrencyPermit(Arc<Slot>);
+
+/// A slot that is taken, until the last permit for it is dropped: a use has
+/// one for each of its handlers with the same limit.
+struct Slot {
     permit: Option<OwnedSemaphorePermit>,
     semaphore: Arc<Semaphore>,
     key: CooldownKey,
-    slots: Arc<Mutex<HashMap<CooldownKey, Arc<Semaphore>>>>,
+    slots: Slots,
+    /// The use that took it, when known.
+    this: Weak<OneUse>,
 }
 
-impl Drop for ConcurrencyPermit {
+impl Slot {
+    fn is_of(&self, this: &Arc<OneUse>) -> bool {
+        std::ptr::eq(self.this.as_ptr(), Arc::as_ptr(this))
+    }
+}
+
+impl Drop for Slot {
     fn drop(&mut self) {
         drop(self.permit.take());
         let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
-        // Only the map and this permit hold the semaphore: nobody runs or
+        // Only the map and this slot hold the semaphore: nobody runs or
         // waits for the key, so it can go (memory stays bounded by active
         // keys). Checked under the lock, so no new user slips in between.
         if Arc::strong_count(&self.semaphore) == 2
             && slots
                 .get(&self.key)
-                .is_some_and(|stored| Arc::ptr_eq(stored, &self.semaphore))
+                .is_some_and(|stored| Arc::ptr_eq(&stored.semaphore, &self.semaphore))
         {
             slots.remove(&self.key);
         }
@@ -217,7 +328,7 @@ impl Drop for ConcurrencyPermit {
 impl std::fmt::Debug for ConcurrencyPermit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ConcurrencyPermit")
-            .field("key", &self.key)
+            .field("key", &self.0.key)
             .finish_non_exhaustive()
     }
 }
@@ -299,6 +410,24 @@ mod tests {
         drop((first, other));
         assert_eq!(limit.active_keys(), 0, "idle keys are removed");
         assert!(limit.acquire(user(1)).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_use_that_has_a_slot_is_let_in_again() {
+        let limit = Concurrency::global(1).queue();
+        let (this, other) = (Arc::<OneUse>::default(), Arc::<OneUse>::default());
+        let ada = UserId::new(1).unwrap();
+        let key = CooldownKey::Global;
+        let outer = limit.acquire_for(key, &this, ada, None).await.unwrap();
+        let inner = limit.acquire_for(key, &this, ada, None).await.unwrap();
+        drop(outer);
+        assert_eq!(limit.active_keys(), 1, "the inner handler still runs");
+        let mut waiting = Box::pin(limit.acquire_for(key, &other, ada, None));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(waiting.as_mut().poll(&mut cx).is_pending());
+        drop(inner);
+        drop(waiting.await.expect("the slot is free"));
+        assert_eq!(limit.active_keys(), 0);
     }
 
     #[tokio::test]

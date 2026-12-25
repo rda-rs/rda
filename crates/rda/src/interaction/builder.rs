@@ -123,7 +123,7 @@ impl Guards {
     async fn run(&self, ctx: &Ctx) -> Result<Option<ConcurrencyPermit>> {
         self.run_checks(ctx).await?;
         let permit = match &self.concurrency {
-            Some(limit) => Some(ctx.acquire(limit).await?),
+            Some(limit) => Some(ctx.acquire_declared(limit).await?),
             None => None,
         };
         if let Some(cooldown) = &self.cooldown {

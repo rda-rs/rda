@@ -84,7 +84,8 @@ async fn rename(ctx: Ctx) -> Result {
 The second value is a `ModalCtx` for answering the submission. Closing the
 form sends nothing to the bot, so a user who closes it is seen only when
 the time runs out: the call then returns a timeout error, and nothing is
-shown to the user. `.prefill(value)` fills the inputs with
+shown to the user. With `concurrency = per_user(1)` they need not wait for
+that: using the command again ends the first use. `.prefill(value)` fills the inputs with
 earlier values. An inline wait does not survive a restart. A value that does
 not fit its field (`abc` for a number) is explained to the user by itself, and
 the call returns an error: `?` ends the handler without a second message.

@@ -149,7 +149,8 @@ per role or anything else with a number.
 `concurrency = per_guild(1)` limits how many uses run at the
 same time; add `.queue()` to make extra uses wait instead of being
 rejected. Each command, button and form counts for itself. When several change
-the same thing, give their limits one name, and they take turns:
+the same thing, give their limits one name, and they take turns (a group and
+its subcommand count once):
 
 ```rust
 #[component("role:{role}", concurrency = per_member(1).queue().named("roles"))]

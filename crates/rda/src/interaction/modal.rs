@@ -963,9 +963,10 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
     /// # Errors
     ///
     /// [`ErrorKind::WaitTimedOut`](crate::error::ErrorKind::WaitTimedOut) when the
-    /// user does not send the modal in time (nothing is shown to them), or,
-    /// in an action of a View, when they click on the View again: they
-    /// closed the form then;
+    /// user does not send the modal in time (nothing is shown to them), or
+    /// when they closed the form, once that shows: in an action of a View by
+    /// their next click on the View, and in a command whose `concurrency`
+    /// limit is full by their next use of it;
     /// [`ErrorKind::ModalTooLate`](crate::error::ErrorKind::ModalTooLate)
     /// when the interaction was already answered;
     /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
@@ -1009,16 +1010,22 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
                 None => M::form(id),
             };
             self.ctx.show_modal(form).await?;
-            // In an action of a View, the user's next click on the View
-            // tells that they closed the form.
-            let wait = interaction
+            // Discord does not tell when the user closes the form. In an
+            // action of a View their next click on the View does, and with
+            // a concurrency limit their next use of the command.
+            let now = waiters.clock().mono();
+            let user = self.ctx.user_id();
+            let used = self.ctx.this_use().form.open(user, now);
+            let view = interaction
                 .view_click
                 .as_ref()
-                .map(|click| click.form.open(self.ctx.user_id(), waiters.clock().mono()));
+                .map(|click| click.form.open(user, now));
             let closed = async {
-                match &wait {
-                    Some(wait) => wait.given_up().await,
-                    None => std::future::pending().await,
+                match &view {
+                    Some(view) => {
+                        first(view.given_up(), used.given_up()).await;
+                    }
+                    None => used.given_up().await,
                 }
             };
             let answer = crate::waiting::waiting(first(subscription.next(), closed));
@@ -1026,11 +1033,11 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
                 Either::Left(submitted) => submitted,
                 Either::Right(()) => {
                     return Err(Error::timed_out(
-                        "the user closed the modal and clicked something else",
+                        "the user closed the modal and did something else",
                     ));
                 }
             };
-            drop(wait);
+            drop((used, view));
             let mut submitted = submitted
                 .ok_or_else(|| Error::timed_out("the user did not send the modal in time"))?;
             super::one_use::Taker::of(self.ctx).hand_over(&mut submitted);

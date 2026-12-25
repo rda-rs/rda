@@ -16,12 +16,15 @@ use super::Responder;
 use super::ctx::Ctx;
 #[cfg(feature = "gateway")]
 use super::ctx::States;
+use super::view_click::OpenForm;
 use crate::sync::Event;
 use crate::texts::Translator;
 
 /// One use of a handler.
 #[derive(Debug, Default)]
 pub(crate) struct OneUse {
+    /// The form the handler waits for.
+    pub(crate) form: OpenForm,
     /// The submission of the form a command opened, once a wait took it. It
     /// is the only taken interaction whose missing answer the user would
     /// see: a click, and a form opened from one, are acknowledged without a

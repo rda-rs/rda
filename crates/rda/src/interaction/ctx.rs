@@ -1231,6 +1231,12 @@ impl Ctx {
     /// message, or `None` when the time runs out (set it with
     /// [`timeout`](crate::event::WaitFor::timeout)).
     ///
+    /// The message is not taken away from anybody: every wait of the user in
+    /// this channel gets it, so when they use the command twice, one message
+    /// answers both. Add `concurrency = per_member(1)` to a command that asks
+    /// in chat. The bot's handlers get the message too, and an answer that
+    /// starts with the prefix (`!stop`) also runs that command.
+    ///
     /// The wait starts at the call, so call it before you ask. The client
     /// needs the intent for messages (`GUILD_MESSAGES`, or
     /// `DIRECT_MESSAGES` in DMs), and `MESSAGE_CONTENT` to read the text in
@@ -1256,12 +1262,6 @@ impl Ctx {
     ///         }
     ///         None => {
     ///             ctx.followup("Too slow!").await?;
-    /// The message is not taken away from anybody: every wait of the user in
-    /// this channel gets it, so when they use the command twice, one message
-    /// answers both. Add `concurrency = per_member(1)` to a command that asks
-    /// in chat. The bot's handlers get the message too, and an answer that
-    /// starts with the prefix (`!stop`) also runs that command.
-    ///
     ///         }
     ///     }
     ///     Ok(())
@@ -1672,17 +1672,38 @@ impl Ctx {
         &self,
         limit: &super::concurrency::Concurrency,
     ) -> Result<super::concurrency::ConcurrencyPermit> {
-        let key = limit.key(
+        let permit = limit.acquire(self.concurrency_key(limit)).await;
+        permit.ok_or_else(already_running)
+    }
+
+    /// What this use counts against in `limit`.
+    fn concurrency_key(
+        &self,
+        limit: &super::concurrency::Concurrency,
+    ) -> super::cooldown::CooldownKey {
+        limit.key(
             self.user_id(),
             self.maybe_guild_id(),
             Some(self.channel_id()),
-        );
-        limit.acquire(key).await.ok_or_else(|| {
-            Error::user_text(
-                crate::texts::ALREADY_RUNNING,
-                super::concurrency::ALREADY_RUNNING,
-            )
-        })
+        )
+    }
+
+    /// [`acquire`](Self::acquire) for a limit declared on a handler. This
+    /// use never waits for itself there (a group and its subcommand may
+    /// share the limit), nor for a form its user closed. A handler that
+    /// takes slots itself may want several, so it gets one each time.
+    pub(crate) async fn acquire_declared(
+        &self,
+        limit: &super::concurrency::Concurrency,
+    ) -> Result<super::concurrency::ConcurrencyPermit> {
+        let clock = self
+            .interaction()
+            .map(|interaction| interaction.responder.clock());
+        let key = self.concurrency_key(limit);
+        let permit = limit
+            .acquire_for(key, self.this_use(), self.user_id(), clock)
+            .await;
+        permit.ok_or_else(already_running)
     }
 
     /// [`acquire`](Self::acquire) for the limit a command declared with
@@ -1696,7 +1717,7 @@ impl Ctx {
             .states()
             .get::<super::concurrency::CommandConcurrency>()?;
         let limit = limits.get(id, make);
-        self.acquire(&limit).await
+        self.acquire_declared(&limit).await
     }
 
     /// [`check_cooldown`](Self::check_cooldown) for the cooldown a command
@@ -1919,6 +1940,14 @@ impl Ctx {
             Source::Message(_) => self.defer().await,
         }
     }
+}
+
+/// The error of a use over a limit that does not queue.
+fn already_running() -> Error {
+    Error::user_text(
+        crate::texts::ALREADY_RUNNING,
+        super::concurrency::ALREADY_RUNNING,
+    )
 }
 
 impl fmt::Debug for Ctx {
