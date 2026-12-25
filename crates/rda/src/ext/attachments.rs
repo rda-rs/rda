@@ -255,14 +255,23 @@ impl IntoFuture for SaveAttachment {
     /// cannot be written.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let bytes = self.download.run().await?;
-            std::fs::write(&self.path, &bytes).map_err(|error| {
-                Error::internal(format!(
+            let Self { download, path } = self;
+            let bytes = download.run().await?;
+            // A slow disk must not hold up the other work of this thread.
+            let writing = tokio::task::spawn_blocking(move || {
+                let written = std::fs::write(&path, &bytes).map(|()| bytes.len());
+                written.map_err(|error| (error.to_string(), path))
+            });
+            match writing.await {
+                Ok(Ok(length)) => Ok(u64::try_from(length).unwrap_or(u64::MAX)),
+                Ok(Err((error, path))) => Err(Error::internal(format!(
                     "cannot write the attachment to {}: {error}",
-                    self.path.display()
-                ))
-            })?;
-            Ok(u64::try_from(bytes.len()).unwrap_or(u64::MAX))
+                    path.display()
+                ))),
+                Err(error) => Err(Error::internal(format!(
+                    "writing the attachment was stopped: {error}"
+                ))),
+            }
         })
     }
 }

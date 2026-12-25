@@ -122,6 +122,37 @@ async fn sizes_are_capped() {
     assert_eq!(bytes.len(), 5);
 }
 
+/// A write to a pipe waits until someone reads it, as one to a slow disk
+/// waits for the disk.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_slow_disk_does_not_stop_the_runtime() {
+    use rda_base::time::Clock as _;
+    use std::time::Duration;
+
+    let clock = rda_rt::tokio::RealClock::new();
+    let cdn = Cdn::new(200, b"hello");
+    let http = client(&cdn);
+    let path = std::env::temp_dir().join(format!("rda-pipe-{}", std::process::id()));
+    let made = std::process::Command::new("mkfifo").arg(&path).status();
+    assert!(made.unwrap().success());
+
+    let start = clock.mono();
+    let pipe = path.clone();
+    let reader = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        std::fs::read(pipe).unwrap()
+    });
+    let save = message_attachment(URL, 5).save(&http, &path);
+    let saving = tokio::spawn(async move { save.await });
+    clock.sleep(Duration::from_millis(50)).await;
+    let waited = clock.mono().saturating_duration_since(start);
+    assert!(waited < Duration::from_secs(1), "stopped for {waited:?}");
+    assert_eq!(saving.await.unwrap().unwrap(), 5);
+    assert_eq!(reader.join().unwrap(), b"hello");
+    std::fs::remove_file(&path).unwrap();
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_saved_file_holds_the_bytes() {
     let cdn = Cdn::new(200, b"hello");
