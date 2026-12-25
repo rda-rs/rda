@@ -2880,6 +2880,9 @@ impl ClientBuilder {
         let taken: Vec<&'static str> = jobs
             .names()
             .into_iter()
+            // The bot and every plugin may have cluster tasks: `merge` joins
+            // the jobs that run them.
+            .filter(|name| *name != <crate::tasks::TaskOccurrences as crate::jobs::JobHandler>::NAME)
             .filter(|name| !self.registered.claim(What::Job, name, owner))
             .collect();
         let jobs = jobs.without(&taken);

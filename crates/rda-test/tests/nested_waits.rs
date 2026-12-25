@@ -20,7 +20,7 @@ use tokio::time::sleep;
 
 const MESSAGE: u64 = 900;
 const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
-const FOLLOWUP: &str = "/webhooks/{application_id}/{interaction_token}";
+const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}";
 const ALREADY_RUNNING: &str = "❌ This is already running here. Try again when it finishes.";
 
 #[derive(rda::Modal)]

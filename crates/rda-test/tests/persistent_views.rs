@@ -554,6 +554,7 @@ async fn an_expired_view_of_components_alone_is_grayed_out() {
     let opened = bot.slash("panel").send().await;
     let sent = opened.reply().and_then(|reply| reply.sent()).unwrap();
     let id = sent.button("Vote").unwrap().custom_id.clone().unwrap();
+    setup.clock.sleep(Duration::from_secs(1)).await;
     bot.click(&id, MESSAGE).channel(10).send().await;
     setup.clock.sleep(Duration::from_secs(11 * 60)).await;
 

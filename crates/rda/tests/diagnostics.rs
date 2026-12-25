@@ -264,7 +264,9 @@ async fn an_error_message_that_comes_too_late_gives_one_warning() {
     let setup = setup(unknown, |router| router.command("refuse", refuse));
     setup.command("refuse").await;
     assert_eq!(setup.log.lines(Level::WARN, "too late").len(), 1);
-    let warnings = setup.log.lines(Level::WARN, "");
+    let mut warnings = setup.log.lines(Level::WARN, "");
+    // The interaction of the test is years old.
+    warnings.retain(|line| !line.contains("system clock is off"));
     assert_eq!(warnings.len(), 1, "{warnings:?}");
 }
 

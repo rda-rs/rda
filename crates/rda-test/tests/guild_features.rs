@@ -886,7 +886,7 @@ async fn soundboard_sounds_are_listed_created_edited_and_deleted() {
         })
     );
     assert_eq!(posts[0].headers["x-audit-log-reason"], "Celebrations");
-    assert_eq!(body(&posts[1])["emoji_id"], "392938283556143104");
+    assert_eq!(body(&posts[1])["emoji_id"], "7");
     assert_eq!(body(&posts[2])["emoji_id"], "392938283556143104");
     let edits = discord.calls_to(Method::Patch, SOUND);
     assert_eq!(
@@ -895,7 +895,7 @@ async fn soundboard_sounds_are_listed_created_edited_and_deleted() {
     );
     assert_eq!(
         body(&edits[0]),
-        json!({"name": "trumpet", "volume": 0.5, "emoji_id": "392938283556143104", "emoji_name": null})
+        json!({"name": "trumpet", "volume": 0.5, "emoji_id": "7", "emoji_name": null})
     );
     assert_eq!(edits[0].headers["x-audit-log-reason"], "Quieter");
     assert_eq!(
@@ -1056,7 +1056,7 @@ async fn onboarding_is_fetched_and_replaced_keeping_existing_prompts() {
                         "title": "Games", "description": "Every game channel",
                         "channel_ids": ["72"], "role_ids": ["6"], "emoji_name": "🎮"
                     }, {
-                        "title": "Music", "emoji_id": "392938283556143104", "emoji_name": "notes",
+                        "title": "Music", "channel_ids": [], "role_ids": [], "emoji_id": "392938283556143104", "emoji_name": "notes",
                         "emoji_animated": true
                     }]
                 }

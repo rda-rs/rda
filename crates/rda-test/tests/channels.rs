@@ -708,7 +708,8 @@ async fn a_purge_looks_at_no_more_than_it_should() {
     // More recent messages than it reads: ten pages for the first purge, two
     // for the second.
     for page in (0..10).chain(0..2) {
-        let ids: Vec<MessageId> = (1..=100).map(|age| snowflake(page * 100 + age)).collect();
+        let id = |index: u64| MessageId::new(snowflake(1).get() - page * 100 - index).unwrap();
+        let ids: Vec<MessageId> = (0..100).map(id).collect();
         discord.respond(Method::Get, MESSAGES, messages(&ids));
     }
     let http = client(&discord);

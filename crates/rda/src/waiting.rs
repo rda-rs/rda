@@ -171,8 +171,8 @@ mod tests {
         assert!(!waits.is_open());
     }
 
-    #[test]
-    fn a_wait_is_no_longer_than_the_rest_of_its_handler() {
+    #[tokio::test(start_paused = true)]
+    async fn a_wait_is_no_longer_than_the_rest_of_its_handler() {
         let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
         let start = clock.mono();
         let waits = Arc::new(Waits {

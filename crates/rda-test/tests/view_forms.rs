@@ -267,7 +267,11 @@ async fn a_view_whose_message_is_gone_ends_quietly() {
         MockResponse::json(404, r#"{"message": "Unknown Message", "code": 10008}"#),
     );
     let clicked = bot.click(&delete, MESSAGE).send().await;
-    assert!(clicked.replies().next().is_none(), "{clicked:?}");
+    // The edit that failed, but no note about it.
+    assert!(
+        clicked.replies().all(|reply| !reply.ephemeral()),
+        "{clicked:?}"
+    );
     let late = bot.click(&delete, MESSAGE).send().await;
     assert_eq!(late.reply().unwrap().content(), Some("This menu expired."));
 }

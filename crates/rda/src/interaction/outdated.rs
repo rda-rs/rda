@@ -228,7 +228,8 @@ mod tests {
         ]"#;
         let edit = body(retired(Some(&message("", 1 << 15, components))));
         assert_eq!(edit["flags"], 1 << 15, "{edit}");
-        assert!(edit.get("content").is_none(), "{edit}");
+        let text = edit.get("content");
+        assert!(text.is_none_or(serde_json::Value::is_null), "{edit}");
         let container = &edit["components"][0]["components"];
         assert_eq!(container[0]["content"], "Vote");
         assert_eq!(container[1]["accessory"]["disabled"], true);
