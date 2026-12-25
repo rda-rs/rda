@@ -1,12 +1,12 @@
-//! The member, ban, message, archived thread and scheduled event user
-//! pagers against a mock Discord.
+//! The member, ban, message, archived thread, thread member, subscription
+//! and scheduled event user pagers against a mock Discord.
 
 use std::sync::Arc;
 
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
-use rda_model::id::{ChannelId, GuildId, MessageId, ScheduledEventId};
+use rda_model::id::{ChannelId, GuildId, MessageId, ScheduledEventId, SkuId, UserId};
 use rda_model::secret::Token;
 use rda_model::timestamp::Timestamp;
 use rda_rt::test::TestClock;
@@ -19,6 +19,8 @@ const MESSAGES: &str = "/channels/{channel_id}/messages";
 const PUBLIC_ARCHIVED: &str = "/channels/{channel_id}/threads/archived/public";
 const JOINED_PRIVATE_ARCHIVED: &str = "/channels/{channel_id}/users/@me/threads/archived/private";
 const EVENT_USERS: &str = "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users";
+const THREAD_MEMBERS: &str = "/channels/{channel_id}/thread-members";
+const SUBSCRIPTIONS: &str = "/skus/{sku_id}/subscriptions";
 
 fn client(discord: &MockDiscord) -> Http {
     let runtime = TokioRuntime::new(TaskTracker::new());
@@ -389,6 +391,92 @@ async fn scheduled_event_users_are_walked_by_user_id() {
         "/api/v10/guilds/1/scheduled-events/9/users?after=5&limit=2&with_member=true"
     );
     assert_eq!(calls.len(), 3, "the empty page ends the walk");
+}
+
+fn thread_members(ids: impl IntoIterator<Item = u64>) -> MockResponse {
+    list(ids.into_iter().map(|id| {
+        format!(
+            r#"{{"id": "10", "user_id": "{id}", "join_timestamp": "2026-01-01T00:00:00Z",
+            "flags": 0, "member": {{"user": {}, "roles": [], "joined_at": "2026-01-01T00:00:00Z",
+            "deaf": false, "mute": false, "flags": 0, "pending": false}}}}"#,
+            user(id)
+        )
+    }))
+}
+
+#[tokio::test(start_paused = true)]
+async fn thread_members_are_walked_by_user_id() {
+    let discord = MockDiscord::new();
+    // Within a page Discord promises no order.
+    discord.respond(Method::Get, THREAD_MEMBERS, thread_members([3, 1]));
+    discord.respond(Method::Get, THREAD_MEMBERS, thread_members([5]));
+    let http = client(&discord);
+
+    let all = http
+        .thread_members(ChannelId::new(10).unwrap())
+        .page_size(2)
+        .collect()
+        .await
+        .unwrap();
+    let ids: Vec<u64> = all
+        .iter()
+        .map(|member| member.user_id.unwrap().get())
+        .collect();
+    assert_eq!(ids, [1, 3, 5]);
+    assert!(all.iter().all(|member| member.member.is_some()));
+
+    let calls = discord.calls_to(Method::Get, THREAD_MEMBERS);
+    let paths: Vec<&str> = calls
+        .iter()
+        .map(|call| call.path_and_query.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "/api/v10/channels/10/thread-members?with_member=true&limit=2",
+            "/api/v10/channels/10/thread-members?with_member=true&limit=2&after=3",
+        ]
+    );
+}
+
+fn subscriptions(ids: impl IntoIterator<Item = u64>) -> MockResponse {
+    list(ids.into_iter().map(|id| {
+        format!(
+            r#"{{"id": "{id}", "user_id": "4", "sku_ids": ["7"], "entitlement_ids": [],
+            "renewal_sku_ids": null, "current_period_start": "2026-01-01T00:00:00Z",
+            "current_period_end": "2026-02-01T00:00:00Z", "status": 0, "canceled_at": null}}"#
+        )
+    }))
+}
+
+#[tokio::test(start_paused = true)]
+async fn subscriptions_are_walked_for_one_user() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, SUBSCRIPTIONS, subscriptions([20, 21]));
+    discord.respond(Method::Get, SUBSCRIPTIONS, subscriptions([30]));
+    let http = client(&discord);
+
+    let all = http
+        .subscriptions(SkuId::new(7).unwrap(), UserId::new(4).unwrap())
+        .page_size(2)
+        .collect()
+        .await
+        .unwrap();
+    let ids: Vec<u64> = all.iter().map(|item| item.id.get()).collect();
+    assert_eq!(ids, [20, 21, 30]);
+
+    let calls = discord.calls_to(Method::Get, SUBSCRIPTIONS);
+    let paths: Vec<&str> = calls
+        .iter()
+        .map(|call| call.path_and_query.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "/api/v10/skus/7/subscriptions?user_id=4&after=1&limit=2",
+            "/api/v10/skus/7/subscriptions?user_id=4&after=21&limit=2",
+        ]
+    );
 }
 
 #[tokio::test(start_paused = true)]

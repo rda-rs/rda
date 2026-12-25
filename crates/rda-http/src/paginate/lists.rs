@@ -1,16 +1,19 @@
 //! Pagers over guild members, bans, channel messages, archived threads
-//! (all of a channel's, or the private ones the bot joined), an
-//! application's entitlements and the users subscribed to a scheduled
-//! event.
+//! (all of a channel's, or the private ones the bot joined), a thread's
+//! members, an application's entitlements, a user's subscriptions to a SKU
+//! and the users subscribed to a scheduled event.
 
-use rda_model::channel::Thread;
+use rda_model::channel::{Thread, ThreadMember};
 use rda_model::guild::{GuildBan, GuildMember};
-use rda_model::id::marker::{ChannelMarker, EntitlementMarker, MessageMarker, UserMarker};
+use rda_model::id::marker::{
+    ChannelMarker, EntitlementMarker, MessageMarker, SubscriptionMarker, UserMarker,
+};
 use rda_model::id::{
-    ApplicationId, ChannelId, EntitlementId, GuildId, MessageId, ScheduledEventId, SkuId, UserId,
+    ApplicationId, ChannelId, EntitlementId, GuildId, MessageId, ScheduledEventId, SkuId,
+    SubscriptionId, UserId,
 };
 use rda_model::message::Message;
-use rda_model::monetization::Entitlement;
+use rda_model::monetization::{Entitlement, Subscription};
 use rda_model::scheduled_event::ScheduledEventUser;
 use rda_model::timestamp::Timestamp;
 
@@ -46,6 +49,16 @@ pub const MAX_ENTITLEMENTS_PAGE: u16 = 100;
 // come in ascending user ID order.
 /// The most scheduled event subscribers Discord returns in one page.
 pub const MAX_EVENT_USERS_PAGE: u16 = 100;
+// discord: developers/resources/channel.mdx, "List Thread Members": `limit`
+// is 1 to 100 (default 100) and `after` a user ID, both only with
+// `with_member`.
+/// The most thread members Discord returns in one page.
+pub const MAX_THREAD_MEMBERS_PAGE: u16 = 100;
+// discord: developers/resources/subscription.mdx, "List SKU Subscriptions":
+// `limit` is 1 to 100 (default 50); `before` and `after` are subscription
+// IDs.
+/// The most subscriptions Discord returns in one page.
+pub const MAX_SUBSCRIPTIONS_PAGE: u16 = 100;
 
 /// The `limit` of a page of archived threads: Discord refuses to give a
 /// single one. The pager drops what is more than its own limit.
@@ -172,8 +185,9 @@ macro_rules! pager_methods {
 ///
 /// Implemented by [`GuildMembers`], [`GuildBans`], [`ChannelMessages`],
 /// [`ArchivedThreads`], [`JoinedPrivateArchivedThreads`],
-/// [`Entitlements`] and [`ScheduledEventUsers`]; their `next` and `collect`
-/// return `Self::Item`. The key keeps the walk going from the last item
+/// [`ThreadMembers`], [`Entitlements`], [`Subscriptions`] and
+/// [`ScheduledEventUsers`]; their `next` and `collect` return `Self::Item`.
+/// The key keeps the walk going from the last item
 /// seen, so items that arrive or go away meanwhile neither repeat nor
 /// stop it.
 pub trait Walk {
@@ -850,7 +864,211 @@ impl ScheduledEventUsers {
     }
 }
 
+/// The members of a thread, a page at a time, in ascending order of user
+/// ID. From [`Http::thread_members`].
+///
+/// Each item carries the thread member with its server member in
+/// [`member`](ThreadMember::member): Discord only gives the list in pages
+/// together with it. Needs the `GUILD_MEMBERS` privileged intent to be
+/// enabled for the application. Members who join or leave the thread during
+/// the walk may or may not show up.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http, thread: rda_model::id::ChannelId)
+/// # -> Result<(), rda_http::error::HttpError> {
+/// let mut members = http.thread_members(thread);
+/// while let Some(member) = members.next().await {
+///     if let Some(member) = member?.member {
+///         println!("{}", member.user.username);
+///     }
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a pager does nothing until `next` or `collect` is awaited"]
+#[derive(Debug)]
+pub struct ThreadMembers {
+    http: Http,
+    thread: ChannelId,
+    pages: Paginator<ThreadMember>,
+}
+
+/// The lowest ID, which every other one comes after.
+const FIRST_USER: UserId = UserId::from_nonzero(std::num::NonZeroU64::MIN);
+
+impl Walk for ThreadMembers {
+    type Item = ThreadMember;
+    fn key(member: &ThreadMember) -> Key {
+        // discord: developers/resources/channel.mdx, "Thread Member
+        // Structure": `user_id` is only left out in `GUILD_CREATE`.
+        let user = member
+            .user_id
+            .or_else(|| member.member.as_ref().map(|member| member.user.id));
+        Key::from(user.unwrap_or(FIRST_USER))
+    }
+}
+
+impl ThreadMembers {
+    /// Starts after the user `user`: only members with a higher user ID
+    /// are given.
+    pub fn after(mut self, user: UserId) -> Self {
+        self.pages.set_start(Some(user.into()));
+        self
+    }
+
+    pager_methods!("thread members", 100, KeyKind::Id);
+
+    fn route(&self) -> &'static str {
+        "/channels/{channel_id}/thread-members"
+    }
+
+    async fn fetch(
+        &self,
+        page: PageRequest,
+    ) -> Result<(Vec<ThreadMember>, Option<bool>), HttpError> {
+        // Without `with_member` Discord ignores `after` and `limit` and
+        // sends every member at once.
+        let mut request = self
+            .http
+            .api()
+            .list_thread_members(self.thread)
+            .with_member(true)
+            .limit(page.size.into());
+        if let Some(after) = page.from.and_then(Key::id::<UserMarker>) {
+            request = request.after(after);
+        }
+        if let Some(priority) = page.priority {
+            request = request.priority(priority);
+        }
+        Ok((request.await?, None))
+    }
+}
+
+/// The subscriptions of one user that contain a SKU, a page at a time,
+/// oldest first. From [`Http::subscriptions`].
+///
+/// A subscription says when the current period ends
+/// ([`current_period_end`](Subscription::current_period_end)), whether it
+/// renews then ([`status`](Subscription::status)) and when the user
+/// canceled it ([`canceled_at`](Subscription::canceled_at)). Use it to show
+/// "renews on" or "ends on". To decide whether someone has access, use the
+/// [`Entitlements`] instead: Discord says that the status must not be used
+/// for that.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http, sku: rda_model::id::SkuId,
+/// # user: rda_model::id::UserId) -> Result<(), rda_http::error::HttpError> {
+/// use rda_model::monetization::SubscriptionResponseStatusType;
+///
+/// let mut subscriptions = http.subscriptions(sku, user);
+/// while let Some(subscription) = subscriptions.next().await {
+///     let subscription = subscription?;
+///     let end = subscription.current_period_end;
+///     match subscription.status {
+///         SubscriptionResponseStatusType::Active => println!("renews on {end}"),
+///         SubscriptionResponseStatusType::Ending => println!("ends on {end}"),
+///         _ => {}
+///     }
+/// }
+/// # Ok(())
+/// # }
+/// ```
+// discord: developers/resources/subscription.mdx, "Subscription Statuses"
+#[must_use = "a pager does nothing until `next` or `collect` is awaited"]
+#[derive(Debug)]
+pub struct Subscriptions {
+    http: Http,
+    sku: SkuId,
+    user: UserId,
+    pages: Paginator<Subscription>,
+}
+
+impl Walk for Subscriptions {
+    type Item = Subscription;
+    fn key(subscription: &Subscription) -> Key {
+        Key::from(subscription.id)
+    }
+}
+
+impl Subscriptions {
+    /// Starts after the subscription `subscription`: only subscriptions
+    /// with a higher ID (started later) are given.
+    pub fn after(mut self, subscription: SubscriptionId) -> Self {
+        self.pages.set_start(Some(subscription.into()));
+        self
+    }
+
+    pager_methods!("subscriptions", 100, KeyKind::Id);
+
+    fn route(&self) -> &'static str {
+        "/skus/{sku_id}/subscriptions"
+    }
+
+    async fn fetch(
+        &self,
+        page: PageRequest,
+    ) -> Result<(Vec<Subscription>, Option<bool>), HttpError> {
+        // Always page with `after`, from the lowest possible ID on the
+        // first page: Discord does not document where a request without
+        // bounds starts.
+        let after = page
+            .from
+            .and_then(Key::id::<SubscriptionMarker>)
+            .unwrap_or(SubscriptionId::from_nonzero(std::num::NonZeroU64::MIN));
+        // discord: developers/resources/subscription.mdx, "List SKU
+        // Subscriptions": `user_id` is required "except for OAuth queries".
+        let mut request = self
+            .http
+            .api()
+            .get_sku_subscriptions(self.sku)
+            .user_id(self.user)
+            .after(after)
+            .limit(page.size.into());
+        if let Some(priority) = page.priority {
+            request = request.priority(priority);
+        }
+        Ok((request.await?, None))
+    }
+}
+
 impl Http {
+    /// The members of the thread `thread`, as a lazy [`ThreadMembers`] pager
+    /// over [`list_thread_members`](crate::client::Api::list_thread_members).
+    /// Needs the `GUILD_MEMBERS` privileged intent enabled for the
+    /// application.
+    pub fn thread_members(&self, thread: ChannelId) -> ThreadMembers {
+        ThreadMembers {
+            http: self.clone(),
+            thread,
+            pages: Paginator::new(
+                Order::Ascending,
+                MAX_THREAD_MEMBERS_PAGE,
+                <ThreadMembers as Walk>::key,
+            ),
+        }
+    }
+
+    /// The subscriptions of `user` that contain the SKU `sku`, as a lazy
+    /// [`Subscriptions`] pager over
+    /// [`get_sku_subscriptions`](crate::client::Api::get_sku_subscriptions).
+    /// Discord only answers for one user at a time.
+    pub fn subscriptions(&self, sku: SkuId, user: UserId) -> Subscriptions {
+        Subscriptions {
+            http: self.clone(),
+            sku,
+            user,
+            pages: Paginator::new(
+                Order::Ascending,
+                MAX_SUBSCRIPTIONS_PAGE,
+                <Subscriptions as Walk>::key,
+            ),
+        }
+    }
+
     /// The members of `guild`, as a lazy [`GuildMembers`] pager over
     /// [`list_guild_members`](crate::client::Api::list_guild_members).
     pub fn guild_members(&self, guild: GuildId) -> GuildMembers {

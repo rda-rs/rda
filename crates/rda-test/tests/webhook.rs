@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use rda_base::time::Wall;
+use rda_http::api::UpdateWebhookByTokenRequest;
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component};
 use rda_http::client::Http;
@@ -11,6 +12,7 @@ use rda_http::route::Method;
 use rda_http::webhook::{WebhookCredentials, WebhookHttp};
 use rda_model::id::{ChannelId, MessageId, TagId, WebhookId};
 use rda_model::secret::Token;
+use rda_model::webhook::Webhook;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
 use rda_test::mock::{MockDiscord, MockResponse};
@@ -290,7 +292,7 @@ async fn the_bots_own_webhook_token_routes_send_no_bot_token() {
 
 #[tokio::test(start_paused = true)]
 async fn a_created_webhook_can_be_used_at_once() {
-    use rda_model::webhook::{GuildIncomingWebhook, Webhook};
+    use rda_model::webhook::GuildIncomingWebhook;
 
     let discord = MockDiscord::new();
     discord.respond(Method::Post, EXECUTE, MockResponse::no_content());
@@ -318,4 +320,51 @@ async fn a_created_webhook_can_be_used_at_once() {
     let hidden: GuildIncomingWebhook = serde_json::from_str(&hidden).unwrap();
     let error = WebhookCredentials::try_from(&hidden).unwrap_err();
     assert!(error.to_string().contains("no token"), "{error}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_webhook_itself_is_read_edited_and_deleted_with_its_token() {
+    const WEBHOOK: &str = r#"{"id": "1", "type": 1, "channel_id": "9", "guild_id": "8",
+        "name": "News", "avatar": null, "application_id": null, "token": "t"}"#;
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, EXECUTE, MockResponse::json(200, WEBHOOK));
+    discord.respond(Method::Patch, EXECUTE, MockResponse::json(200, WEBHOOK));
+    discord.respond(Method::Delete, EXECUTE, MockResponse::no_content());
+    let webhook = webhook(&discord);
+
+    let Webhook::GuildIncoming(info) = webhook.fetch_webhook().await.unwrap() else {
+        panic!("not an incoming webhook");
+    };
+    assert_eq!(info.channel_id, ChannelId::new(9));
+    let change = UpdateWebhookByTokenRequest::new().name("News");
+    webhook.edit_webhook(change).await.unwrap();
+    assert!(!webhook.is_gone());
+    webhook.delete_webhook().await.unwrap();
+
+    let calls = discord.calls();
+    assert_eq!(calls.len(), 3);
+    for call in &calls {
+        assert_eq!(call.path_and_query, format!("/api/v10/webhooks/1/{TOKEN}"));
+        assert!(!call.headers.contains_key("authorization"));
+    }
+    assert_eq!(text(&calls[1].body), r#"{"name":"News"}"#);
+
+    // Nothing more is sent through a webhook that was deleted here.
+    assert!(webhook.is_gone());
+    let error = webhook.send("Hello").await.unwrap_err();
+    assert!(matches!(error, HttpError::WebhookGone { .. }), "{error}");
+    assert_eq!(discord.calls().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_delete_keeps_the_webhook_in_use() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Delete,
+        EXECUTE,
+        MockResponse::json(403, r#"{"message": "Missing Access", "code": 50001}"#),
+    );
+    let webhook = webhook(&discord);
+    webhook.delete_webhook().await.unwrap_err();
+    assert!(!webhook.is_gone());
 }

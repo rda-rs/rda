@@ -41,7 +41,8 @@ pub use engine::{Order, PageRequest, Paginator};
 pub use lists::{
     ARCHIVED_THREADS_PAGE, ArchivedThreads, ChannelMessages, Entitlements, GuildBans, GuildMembers,
     JoinedPrivateArchivedThreads, MAX_BANS_PAGE, MAX_ENTITLEMENTS_PAGE, MAX_EVENT_USERS_PAGE,
-    MAX_MEMBERS_PAGE, MAX_MESSAGES_PAGE, ScheduledEventUsers, Walk,
+    MAX_MEMBERS_PAGE, MAX_MESSAGES_PAGE, MAX_SUBSCRIPTIONS_PAGE, MAX_THREAD_MEMBERS_PAGE,
+    ScheduledEventUsers, Subscriptions, ThreadMembers, Walk,
 };
 
 // discord: developers/resources/poll.mdx, "Get Answer Voters": `limit` is

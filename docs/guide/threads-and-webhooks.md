@@ -136,6 +136,9 @@ webhook.delete(message.id).await?;
   must skip messages with a `webhook_id`, or it copies its own for ever.
 - The token is a permanent secret: anyone who has it can post in the
   channel. It never appears in `Debug` output, logs or errors.
+- The token also reaches the webhook itself: `webhook.fetch_webhook()` tells
+  where it posts, `webhook.edit_webhook(..)` changes its name or avatar and
+  `webhook.delete_webhook()` removes it.
 - Once Discord answers that the webhook was deleted or its token is
   invalid, every further request fails with `HttpError::WebhookGone`
   without being sent (`webhook.is_gone()` tells), since repeated tries

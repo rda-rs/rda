@@ -128,6 +128,25 @@ Filter by `.guild(..)`, `.skus([..])`, `.exclude_ended(true)` and
 and `checkpoint()`/`resume(..)` work like on the other pagers. Outside a
 handler the application ID comes from `client.capabilities()`.
 
+To show when a subscription renews or ends, read the user's subscriptions
+to the SKU:
+
+```rust
+# let (ctx, user, PRO): (Ctx, UserId, rda::model::id::SkuId) = any();
+use rda::model::monetization::SubscriptionResponseStatusType as Status;
+
+for subscription in ctx.http().subscriptions(PRO, user).collect().await? {
+    let end = subscription.current_period_end;
+    match subscription.status {
+        Status::Active => println!("renews on {end}"),
+        Status::Ending => println!("canceled, ends on {end}"),
+        _ => {}
+    }
+}
+```
+
+Never use that status to give access: only entitlements say who has it.
+
 `app.fetch_skus(&ctx)` lists the app's SKUs with their kind
 (`SkuKind::Durable`, `Consumable`, `Subscription`, `SubscriptionGroup`).
 Every subscription shows up twice: use the `Subscription` SKU, not the

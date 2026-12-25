@@ -1332,6 +1332,34 @@ pub trait ChannelIdExt {
         })
     }
 
+    /// The members of the thread this ID names, as a lazy
+    /// [`ThreadMembers`](rda_http::paginate::ThreadMembers) pager: read it
+    /// with `next` in a loop, or with `collect`. Each item has the server
+    /// member too.
+    ///
+    /// Needs the `GUILD_MEMBERS` privileged intent to be enabled for the
+    /// application in the Developer Portal, and access to the thread.
+    ///
+    /// Low-level equivalent: [`Api::list_thread_members`](rda_http::client::Api::list_thread_members).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, thread: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let members = thread.thread_members(&ctx).collect().await?;
+    /// ctx.reply(format!("{} people are in this thread.", members.len())).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "List Thread Members".
+    fn thread_members(self, via: &impl AsHttp) -> rda_http::paginate::ThreadMembers
+    where
+        Self: Sized + Into<ChannelId>,
+    {
+        via.as_http().thread_members(self.into())
+    }
+
     /// Creates a webhook named `name` (1 to 80 characters, without
     /// `clyde` or `discord`) in the channel. Set its default avatar and an
     /// audit log reason on the returned [`CreateWebhook`], then await it

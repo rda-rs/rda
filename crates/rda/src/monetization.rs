@@ -64,7 +64,7 @@ use crate::ext::emojis::{create_application_emoji, rename_application_emoji};
 use crate::interaction::ctx::Ctx;
 
 pub use rda_http::monetization::EntitlementOwner;
-pub use rda_http::paginate::Entitlements;
+pub use rda_http::paginate::{Entitlements, Subscriptions};
 pub use rda_model::monetization::{Entitlement, EntitlementType, Sku, SkuFlags, SkuKind};
 
 /// Whether an entitlement with these fields grants its SKU at `now`: not

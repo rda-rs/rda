@@ -1,7 +1,8 @@
 //! [`WebhookHttp`]: sending messages through a webhook, without a bot token.
 //!
 //! A webhook's URL holds its ID and its token, and the token alone is enough
-//! to send, edit, read and delete the webhook's messages. That makes
+//! to send, edit, read and delete the webhook's messages, and to read,
+//! rename and delete the webhook itself. That makes
 //! webhooks the simplest way to post from a script, a CI job or a server
 //! that has no bot: create the webhook in the channel's settings in
 //! Discord, copy its URL, and give it to [`WebhookHttp::new`].
@@ -27,7 +28,9 @@ use rda_model::secret::Secret;
 use rda_model::str::Str;
 use rda_model::webhook::{GuildIncomingWebhook, Webhook};
 
-use crate::api::{IncomingWebhookRequestPartial, IncomingWebhookUpdateRequestPartial};
+use crate::api::{
+    IncomingWebhookRequestPartial, IncomingWebhookUpdateRequestPartial, UpdateWebhookByTokenRequest,
+};
 use crate::builders::Reply;
 use crate::client::{Http, HttpBuilder, Priority};
 use crate::error::HttpError;
@@ -582,6 +585,90 @@ impl WebhookHttp {
         WebhookMessageRequest::new(self, Ok(Request::new(&self.http, route)))
     }
 
+    /// `GET /webhooks/{webhook_id}/{webhook_token}`: the webhook itself, with
+    /// its name, avatar, channel and server.
+    ///
+    /// The token is enough for it, so a script can check at the start that
+    /// its webhook still exists and where it posts. Discord leaves out who
+    /// made the webhook.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when the webhook was deleted or the token is
+    /// wrong; the client then counts as [gone](Self::is_gone).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(webhook: rda_http::webhook::WebhookHttp) -> Result<(), rda_http::error::HttpError> {
+    /// use rda_model::webhook::Webhook;
+    ///
+    /// if let Webhook::GuildIncoming(info) = webhook.fetch_webhook().await? {
+    ///     println!("posts in channel {:?} as {:?}", info.channel_id, info.name);
+    /// }
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/webhook.mdx, "Get Webhook with Token"
+    pub fn fetch_webhook(&self) -> WebhookRequest<'_, Webhook> {
+        WebhookRequest::new(self, self.own_request(Method::Get))
+    }
+
+    /// `PATCH /webhooks/{webhook_id}/{webhook_token}`: changes the name or
+    /// the avatar the webhook posts with by default, and returns the
+    /// webhook. Messages it already sent keep theirs. For one message only,
+    /// use [`username`](SendWebhookMessage::username) and
+    /// [`avatar_url`](SendWebhookMessage::avatar_url) instead.
+    ///
+    /// The channel cannot be changed with the token; a bot with the Manage
+    /// Webhooks permission can do that.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord refuses the name (1 to 80 characters,
+    /// without `clyde` or `discord`) or the avatar, and when the webhook is
+    /// [gone](Self::is_gone).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(webhook: rda_http::webhook::WebhookHttp) -> Result<(), rda_http::error::HttpError> {
+    /// use rda_http::api::UpdateWebhookByTokenRequest;
+    ///
+    /// let change = UpdateWebhookByTokenRequest::new().name("Build status");
+    /// webhook.edit_webhook(change).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/webhook.mdx, "Modify Webhook with Token"
+    pub fn edit_webhook(&self, change: UpdateWebhookByTokenRequest) -> WebhookRequest<'_, Webhook> {
+        WebhookRequest::new(self, self.own_request(Method::Patch).json(&change))
+    }
+
+    /// `DELETE /webhooks/{webhook_id}/{webhook_token}`: deletes the webhook
+    /// itself, for good. Its messages stay. To delete one of its messages,
+    /// use [`delete`](Self::delete).
+    ///
+    /// Afterwards the client and its clones count as
+    /// [gone](Self::is_gone): every further request fails with
+    /// [`HttpError::WebhookGone`] without being sent.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord refuses the request, also for a
+    /// webhook that was already deleted.
+    // discord: developers/resources/webhook.mdx, "Delete Webhook with Token"
+    pub fn delete_webhook(&self) -> WebhookRequest<'_, ()> {
+        WebhookRequest {
+            deletes: true,
+            ..WebhookRequest::new(self, self.own_request(Method::Delete))
+        }
+    }
+
+    /// A request on the webhook itself.
+    fn own_request<T>(&self, method: Method) -> Request<'_, T> {
+        let route = self.route(method, "/webhooks/{webhook_id}/{webhook_token}", "");
+        Request::new(&self.http, route)
+    }
+
     /// The route of `template`, whose real path is the webhook's path
     /// followed by `rest`.
     fn route(&self, method: Method, template: &'static str, rest: &str) -> Route {
@@ -892,6 +979,69 @@ impl<T> fmt::Debug for WebhookMessageRequest<'_, T> {
         f.debug_struct("WebhookMessageRequest")
             .field("webhook", &self.webhook.id())
             .field("route", &route)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A request on the webhook itself rather than on a message, sent when
+/// awaited; from [`WebhookHttp::fetch_webhook`],
+/// [`edit_webhook`](WebhookHttp::edit_webhook) and
+/// [`delete_webhook`](WebhookHttp::delete_webhook).
+#[must_use = "a request does nothing until it is awaited"]
+pub struct WebhookRequest<'a, T> {
+    webhook: &'a WebhookHttp,
+    request: Request<'a, T>,
+    /// Whether the webhook is gone once this succeeds.
+    deletes: bool,
+}
+
+impl<'a, T> WebhookRequest<'a, T> {
+    fn new(webhook: &'a WebhookHttp, request: Request<'a, T>) -> Self {
+        Self {
+            webhook,
+            request,
+            deletes: false,
+        }
+    }
+
+    /// How long to wait for the rate limit before failing with
+    /// [`HttpError::RateLimited`]; see
+    /// [`Request::max_wait`](crate::request::Request::max_wait).
+    pub fn max_wait(mut self, max_wait: Duration) -> Self {
+        self.request = self.request.max_wait(max_wait);
+        self
+    }
+
+    /// Sets the request's [`Priority`] ([`Priority::Realtime`] by default).
+    pub fn priority(mut self, priority: Priority) -> Self {
+        self.request = self.request.priority(priority);
+        self
+    }
+}
+
+impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for WebhookRequest<'a, T> {
+    type Output = Result<T, HttpError>;
+    type IntoFuture = BoxFuture<'a, Result<T, HttpError>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        let webhook = self.webhook;
+        let deletes = self.deletes;
+        let answer = webhook.run(Ok(self.request));
+        Box::pin(async move {
+            let answer = answer.await?;
+            if deletes {
+                webhook.gone.store(true, Ordering::Relaxed);
+            }
+            Ok(answer)
+        })
+    }
+}
+
+impl<T> fmt::Debug for WebhookRequest<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebhookRequest")
+            .field("webhook", &self.webhook.id())
+            .field("route", self.request.route())
             .finish_non_exhaustive()
     }
 }
