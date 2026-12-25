@@ -84,6 +84,11 @@ Occurrences missed while no process was running are handled by
 | `skip` | Nothing; the task waits for the next occurrence. |
 | `fire_all(10)` | One run per missed occurrence, the newest 10 at most. |
 
+When you change the schedule, the new one counts from the first start of the
+new build: times before it are not "missed". A task that was removed and
+comes back later with the same schedule does have missed occurrences. Give it
+`misfire = skip`, or a new name, when it should not catch up.
+
 A cluster task cannot use `fixed_delay`, `start_after`, `overlap` or
 `singleton`: each occurrence is a job of its own.
 

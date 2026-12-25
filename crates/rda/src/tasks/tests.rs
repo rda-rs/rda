@@ -618,6 +618,29 @@ async fn missed_cluster_occurrences_follow_the_misfire_policy() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_changed_cluster_schedule_starts_from_now() {
+    let clock = clock();
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let occurred = Occurred::default();
+    let a = Process::start(&clock, &store, "a", cluster(secs(3600)), &occurred);
+    clock.sleep(secs(600)).await;
+    a.stop().await;
+    // The new build runs the task every minute: the ten minutes before it
+    // were never planned.
+    let b = Process::start(&clock, &store, "b", cluster(secs(60)), &occurred);
+    clock.sleep(secs(5)).await;
+    assert!(occurred.lock().unwrap().is_empty());
+    clock.sleep(secs(60)).await;
+    b.stop().await;
+    // The same schedule after a gap: that occurrence was missed.
+    clock.advance(secs(120)).await;
+    let c = Process::start(&clock, &store, "c", cluster(secs(60)), &occurred);
+    clock.sleep(secs(5)).await;
+    assert_eq!(*occurred.lock().unwrap(), [("b", 660, 0), ("c", 780, 1)]);
+    c.stop().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn cluster_tasks_without_registered_jobs_do_not_run() {
     let clock = clock();
     let log = Log::default();

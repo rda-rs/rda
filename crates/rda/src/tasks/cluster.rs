@@ -253,8 +253,15 @@ pub(super) async fn run(entry: Arc<Entry>, common: Common, stop: Cancellation, j
     let mut jumps = clock.subscribe_jumps();
     let mut failures = 0u32;
     let mut pending = None;
+    let mut adopted = false;
     while !stop.is_cancelled() {
-        let wait = match step(&entry, &jobs, &mut pending).await {
+        let look = async {
+            if !adopted {
+                adopted = adopt_schedule(&entry, &jobs).await?;
+            }
+            step(&entry, &jobs, &mut pending).await
+        };
+        let wait = match look.await {
             Ok(wait) => {
                 failures = 0;
                 wait
@@ -272,6 +279,67 @@ pub(super) async fn run(entry: Arc<Entry>, common: Common, stop: Cancellation, j
             Some(_) = jumps.next() => {}
         }
     }
+}
+
+/// `trigger` as saved with the task, to notice that it changed.
+fn schedule_text(trigger: &Trigger) -> String {
+    match trigger {
+        Trigger::Every(period) => format!("every {}", period.as_millis()),
+        Trigger::FixedDelay(delay) => format!("delay {}", delay.as_millis()),
+        #[cfg(feature = "cron")]
+        Trigger::Cron(cron) => format!("cron {} {}", cron.zone(), cron.pattern()),
+    }
+}
+
+/// Starts counting from now when the task's schedule is not the one the
+/// last occurrence was planned with: times the old schedule never had were
+/// not missed. Returns whether that is settled; `false` while another
+/// process is in the middle of an occurrence.
+///
+/// The schedule is saved beside the record, under `rda:task:{name}:schedule`,
+/// so that versions which do not know it still read the record.
+async fn adopt_schedule(entry: &Entry, jobs: &Jobs) -> Result<bool, StoreError> {
+    let kv = jobs.store().kv();
+    let schedule_key = format!("rda:task:{}:schedule", entry.name);
+    let schedule = schedule_text(&entry.options.trigger);
+    let saved = kv.get(&schedule_key).await?;
+    if saved
+        .as_ref()
+        .is_some_and(|saved| saved.value == schedule.as_bytes())
+    {
+        return Ok(true);
+    }
+    // Without a saved schedule an older version ran the task, or none did:
+    // take the schedule as unchanged.
+    if saved.is_some() {
+        let key = format!("rda:task:{}:last", entry.name);
+        if let Some(stored) = kv.get(&key).await?
+            && let Some(record) = Record::decode(&stored.value)
+        {
+            if !record.enqueued {
+                return Ok(false);
+            }
+            let from_now = Record {
+                last: kv.now().await?.as_unix_millis(),
+                missed: 0,
+                enqueued: true,
+            };
+            if put(kv, &key, from_now, Expect::Version(stored.version))
+                .await?
+                .is_none()
+            {
+                return Ok(false);
+            }
+            tracing::info!(
+                task = %entry.name,
+                schedule,
+                "the cluster task's schedule changed; it counts from now"
+            );
+        }
+    }
+    kv.put(&schedule_key, schedule.into_bytes(), None, Expect::Any)
+        .await?;
+    Ok(true)
 }
 
 /// An occurrence that a scheduler claimed but whose job is not known to be
