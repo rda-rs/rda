@@ -245,4 +245,52 @@ mod tests {
             .unwrap()
             .to_string()
     }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig {
+            cases: 200,
+            failure_persistence: None,
+            ..Default::default()
+        })]
+
+        #[test]
+        fn a_daily_time_comes_once_on_every_local_day(
+            minute in 0u8..60,
+            hour in 0u8..24,
+            // Around 2020 to 2035, from any instant.
+            start in 1_577_836_800_000i64..2_051_222_400_000,
+            // Zones that change by an hour or by half of one, in both
+            // hemispheres, at night and at midnight.
+            zone in proptest::sample::select(vec![
+                "UTC",
+                "Europe/Berlin",
+                "America/New_York",
+                "Australia/Sydney",
+                "Australia/Lord_Howe",
+                "America/Santiago",
+                "Africa/Cairo",
+                "Asia/Kathmandu",
+            ]),
+        ) {
+            let cron = Cron::new(&format!("{minute} {hour} * * *"), zone).unwrap();
+            let tz = jiff::tz::TimeZone::get(zone).unwrap();
+            let day = |at: Wall| {
+                jiff::Timestamp::from_millisecond(at.as_unix_millis())
+                    .unwrap()
+                    .to_zoned_datetime(tz.clone())
+                    .date()
+            };
+            let mut last = cron.next_after(Wall::from_unix_millis(start)).unwrap();
+            proptest::prop_assert!(last.as_unix_millis() > start);
+            for _ in 0..400 {
+                let next = cron.next_after(last).unwrap();
+                proptest::prop_assert_eq!(
+                    day(next),
+                    day(last).tomorrow().unwrap(),
+                    "{} {:?} after {}", zone, rfc(next), rfc(last)
+                );
+                last = next;
+            }
+        }
+    }
 }

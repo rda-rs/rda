@@ -1049,4 +1049,115 @@ mod tests {
         let category = known(&guild, &MemberView::new(id(USER), &[]), TEXT_CHANNEL);
         assert_eq!(category, everyone());
     }
+
+    /// The algorithm of Discord's documentation, line by line.
+    // discord: developers/topics/permissions.mdx, "Permission Overwrites"
+    fn documented(guild: &Guild, member: &MemberView<'_>) -> Permissions {
+        if guild.owner_id() == Some(member.user_id) {
+            return Permissions::all();
+        }
+        let mut permissions = guild.roles[&GUILD];
+        for role in member.roles {
+            permissions |= guild.roles[&role.get()];
+        }
+        if permissions.contains(Permissions::ADMINISTRATOR) {
+            return Permissions::all();
+        }
+        let of = |target: u64| {
+            guild.channels[&TEXT_CHANNEL]
+                .1
+                .iter()
+                .find(move |o| o.id.get() == target)
+        };
+        if let Some(everyone) = of(GUILD) {
+            permissions = permissions & !everyone.deny | everyone.allow;
+        }
+        let (mut allow, mut deny) = (Permissions::empty(), Permissions::empty());
+        for role in member.roles.iter().filter_map(|role| of(role.get())) {
+            allow |= role.allow;
+            deny |= role.deny;
+        }
+        permissions = permissions & !deny | allow;
+        if let Some(own) = of(member.user_id.get()) {
+            permissions = permissions & !own.deny | own.allow;
+        }
+        // "Implicit Permissions" of the same page.
+        if !permissions.contains(Permissions::VIEW_CHANNEL) {
+            return Permissions::empty();
+        }
+        if !permissions.contains(Permissions::SEND_MESSAGES) {
+            permissions -= Permissions::MENTION_EVERYONE
+                | Permissions::SEND_TTS_MESSAGES
+                | Permissions::ATTACH_FILES
+                | Permissions::EMBED_LINKS;
+        }
+        permissions
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig {
+            cases: 4000,
+            failure_persistence: None,
+            ..Default::default()
+        })]
+
+        #[test]
+        fn permissions_are_those_of_the_documented_algorithm(
+            roles in proptest::array::uniform4(0u16..512),
+            overwrites in proptest::collection::vec((0usize..5, 0u16..512, 0u16..512), 0..6),
+            held in 0u8..8,
+            user in proptest::sample::select(vec![OWNER, 77]),
+        ) {
+            // Few permissions, so that they often meet, and rarely
+            // ADMINISTRATOR, which hides everything else.
+            const BITS: [Permissions; 8] = [
+                Permissions::VIEW_CHANNEL,
+                Permissions::SEND_MESSAGES,
+                Permissions::MENTION_EVERYONE,
+                Permissions::EMBED_LINKS,
+                Permissions::ATTACH_FILES,
+                Permissions::MANAGE_MESSAGES,
+                Permissions::BAN_MEMBERS,
+                Permissions::MANAGE_ROLES,
+            ];
+            let set = |bits: u16| {
+                let mut set = Permissions::empty();
+                for (index, permission) in BITS.into_iter().enumerate() {
+                    set.set(permission, bits & 1 << index != 0);
+                }
+                set.set(Permissions::ADMINISTRATOR, bits & 0x1f0 == 0x1f0);
+                set
+            };
+            let ids = [GUILD, 501, 502, 503];
+            let mut seen = Vec::new();
+            let mut list = Vec::new();
+            for (target, allow, deny) in overwrites {
+                // The last target is the member; Discord has one entry each.
+                if !seen.contains(&target) {
+                    seen.push(target);
+                    let (kind, target) = match ids.get(target) {
+                        Some(role) => (PermissionOverwriteType::Role, *role),
+                        None => (PermissionOverwriteType::Member, user),
+                    };
+                    // A channel cannot grant what counts for the whole guild.
+                    let whole = Permissions::ADMINISTRATOR | Permissions::BAN_MEMBERS;
+                    list.push(overwrite(kind, target, set(allow) - whole, set(deny) - whole));
+                }
+            }
+            let guild = Guild {
+                roles: ids.into_iter().zip(roles.map(set)).collect(),
+                channels: HashMap::from([(TEXT_CHANNEL, (ChannelType::GuildText, list, None, false))]),
+                thread_members: Vec::new(),
+            };
+            let member_roles: Vec<RoleId> = (1..4)
+                .filter(|index| held & 1 << (index - 1) != 0)
+                .map(|index| id(ids[index]))
+                .collect();
+            let member = MemberView::new(id(user), &member_roles);
+            proptest::prop_assert_eq!(
+                permissions_in(&guild, &member, id(TEXT_CHANNEL), Wall::from_unix_millis(0)),
+                ChannelPermissions::Known(documented(&guild, &member))
+            );
+        }
+    }
 }

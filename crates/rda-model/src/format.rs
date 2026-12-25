@@ -606,7 +606,7 @@ pub fn split_message(text: &str, limit: usize) -> Vec<String> {
             .filter_map(|separator| window.rfind(separator))
             .map(|index| index + 1)
             .find(|&cut| carries_text(&rest[..cut], open.as_deref()))
-            .unwrap_or(window_end);
+            .unwrap_or_else(|| before_fence(rest, window_end, open.is_some()));
         let piece = &rest[..cut];
         if !carries_text(piece, open.as_deref()) {
             open = fence_state(piece, open);
@@ -634,6 +634,28 @@ pub fn split_message(text: &str, limit: usize) -> Vec<String> {
         chunks.push(String::new());
     }
     chunks
+}
+
+/// `cut`, or the start of the code fence it would cut in two. The fence that
+/// opens a block (`open` says whether the first one closes one instead)
+/// goes up to the end of its language line.
+fn before_fence(text: &str, cut: usize, mut open: bool) -> usize {
+    let mut at = 0;
+    while let Some(index) = text[at..].find("```") {
+        let start = at + index;
+        if start >= cut {
+            break;
+        }
+        at = start + 3;
+        let line = text[at..].split('\n').next().unwrap_or_default();
+        let language = !open && line.len() <= MAX_REOPENED_LANGUAGE && !line.contains([' ', '`']);
+        let end = if language { at + line.len() } else { at };
+        if cut < end && start > 0 {
+            return start;
+        }
+        open = !open;
+    }
+    cut
 }
 
 /// Whether `piece` shows something: more than whitespace, code fences and

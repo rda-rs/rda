@@ -254,6 +254,7 @@ opentelemetry_sdk = { workspace = true, optional = true, features = ["trace", "m
 
 [dev-dependencies]
 anyhow = { workspace = true }
+proptest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 bytes = { workspace = true }
