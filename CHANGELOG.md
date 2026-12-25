@@ -710,6 +710,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A job is not run again when Discord did what it asked for and only the
+  answer could not be read: it sent its message once more with every
+  attempt. It moves to the dead jobs at once, with the reason
+  `DeadReason::AnswerUnreadable`.
 - The rate limiter of a dropped REST client could stay in memory: its task
   was woken just before the last handle was gone, and then slept for good.
 - `split_message` cut through the ``` of a code block when it had to cut a

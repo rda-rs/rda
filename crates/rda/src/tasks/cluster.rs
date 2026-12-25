@@ -16,7 +16,7 @@ use super::{CLOCK_SET_BACK, Entry, TaskCtx, TaskMisfire, Tasks, Trigger};
 use crate::error::{Error, Result};
 use crate::jobs::{
     Backoff, GiveUp, Interrupted, JobCtx, JobHandler, JobOptions, Jobs, Misfire as JobMisfire,
-    Unregistered,
+    Unregistered, already_done,
 };
 
 /// How late an occurrence may be found before it counts as missed and the
@@ -151,7 +151,9 @@ impl JobHandler for TaskOccurrences {
             // interrupted and continues later, or a stop cut it short.
             let interrupted = error.downcast_ref::<Interrupted>().is_some();
             let gave_up = error.downcast_ref::<GiveUp>().is_some();
-            let last = gave_up || (ctx.is_last_attempt() && !task_ctx.is_stopping());
+            let last = gave_up
+                || already_done(&error)
+                || (ctx.is_last_attempt() && !task_ctx.is_stopping());
             if interrupted || !last || tasks.error_handler(&entry.name).is_none() {
                 return Err(error);
             }

@@ -3,13 +3,14 @@
 
 #![cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rda::Result;
 use rda::ext::ChannelIdExt as _;
 use rda::jobs::{DeadReason, Job, JobCtx, JobHandler, Jobs};
 use rda::prelude::ChannelId;
 use rda::store::Store;
+use rda::tasks::{TaskCtx, TaskOccurrences, TaskOptions, TaskScope, Tasks};
 use rda_base::time::{Clock, Wall, hours, mins};
 use rda_http::client::Http;
 use rda_http::route::Method;
@@ -55,6 +56,7 @@ fn setup() -> Setup {
     let jobs = Jobs::new(Store::memory(Arc::new(clock.clone())))
         .register(remind)
         .register(clean)
+        .register(look)
         .register(notify);
     Setup {
         clock,
@@ -138,6 +140,81 @@ async fn server_errors_cost_attempts() {
             .all(|job| job.reason == DeadReason::AttemptsExhausted)
     );
     assert_eq!(s.discord.calls_to(Method::Post, MESSAGES).len(), 5);
+}
+
+/// Reads a channel.
+#[rda::job(max_attempts = 5)]
+async fn look(ctx: JobCtx, Job(channel): Job<ChannelId>) -> Result {
+    ctx.http().api().get_channel(channel).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unreadable_answer_repeats_nothing() {
+    let s = setup();
+    let odd = MockResponse::json(200, r#"{"id": "not an ID"}"#);
+    s.fail(Method::Post, MESSAGES, odd.clone());
+    s.fail(Method::Get, CHANNEL, odd);
+    s.enqueue(remind).await;
+    s.enqueue(look).await;
+    s.start();
+    s.clock.sleep(hours(1)).await;
+    assert_eq!(
+        s.discord.calls_to(Method::Post, MESSAGES).len(),
+        1,
+        "the message was sent"
+    );
+    assert_eq!(
+        s.discord.calls_to(Method::Get, CHANNEL).len(),
+        5,
+        "reading again does no harm"
+    );
+    let mut dead = s.jobs.dead(10).await.unwrap();
+    dead.sort_by_key(|job| job.attempt);
+    let ends: Vec<_> = dead
+        .iter()
+        .map(|job| (job.name.as_deref().unwrap(), job.attempt, &job.reason))
+        .collect();
+    assert_eq!(
+        ends,
+        [
+            ("remind", 1, &DeadReason::AnswerUnreadable),
+            ("look", 5, &DeadReason::AttemptsExhausted),
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unreadable_answer_is_reported_by_a_cluster_task() {
+    let s = setup();
+    let odd = MockResponse::json(200, r#"{"id": "not an ID"}"#);
+    s.fail(Method::Post, MESSAGES, odd);
+    let reported = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&reported);
+    let options = TaskOptions::every(mins(60)).scope(TaskScope::Cluster);
+    let tasks = Tasks::new()
+        .add("announce", options, |ctx: TaskCtx| async move {
+            let channel = ChannelId::new(5).unwrap();
+            channel.send(ctx.http(), "Hello!").await?;
+            Ok(())
+        })
+        .on_error(move |error, ctx: TaskCtx| {
+            let line = format!("{}: {error}", ctx.name());
+            noted.lock().unwrap().push(line);
+            async { Ok(()) }
+        });
+    let jobs = Jobs::new(Store::memory(Arc::new(s.clock.clone()))).register(tasks.occurrences());
+    jobs.enqueue_as::<TaskOccurrences>(("announce".into(), START, 0))
+        .await
+        .unwrap();
+    drop(tokio::spawn(
+        jobs.worker(s.http.clone()).run(std::future::pending()),
+    ));
+    s.clock.sleep(mins(30)).await;
+    assert_eq!(s.discord.calls_to(Method::Post, MESSAGES).len(), 1);
+    let reported = reported.lock().unwrap();
+    assert_eq!(reported.len(), 1, "{reported:?}");
+    assert!(reported[0].starts_with("announce: "), "{reported:?}");
 }
 
 #[tokio::test(start_paused = true)]

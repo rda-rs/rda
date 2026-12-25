@@ -99,7 +99,10 @@
 //!
 //! A request that ends with a `5xx` status or a timeout may have been
 //! carried out, so it does use an attempt: `max_attempts` bounds how often
-//! its effect, such as a message, can appear.
+//! its effect, such as a message, can appear. When Discord did carry it out
+//! and only the answer cannot be read, the job moves to the dead jobs at
+//! once ([`DeadReason::AnswerUnreadable`]), unless the request only read
+//! something.
 //!
 //! A job runs again from its start. One that sends a message and then waits
 //! for a long rate limit in its next step sends the message again in every
@@ -418,6 +421,8 @@ pub use self::queues::DEFAULT_QUEUE;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub(crate) use self::queues::Leftover;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub(crate) use self::settle::already_done;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub(crate) use self::worker::PURGE_INTERVAL;
 #[cfg(not(target_arch = "wasm32"))]
 pub use self::worker::Worker;
@@ -599,6 +604,13 @@ pub enum DeadReason {
     AttemptsExhausted,
     /// A run returned [`GiveUp`].
     GaveUp,
+    /// Discord carried out a request that changes something, but its
+    /// answer could not be read
+    /// ([`HttpError::Json`](rda_http::error::HttpError::Json)). Another run
+    /// would do it again, such as send the same message, so the job ends
+    /// with the first such answer. Look at what it did before you call
+    /// [`Jobs::retry_dead`].
+    AnswerUnreadable,
     /// The saved job could not be read: it is not in a known format, or
     /// its payload does not parse as the job's payload type.
     Undecodable,
@@ -616,6 +628,7 @@ impl DeadReason {
         match self {
             Self::AttemptsExhausted => "attempts_exhausted",
             Self::GaveUp => "gave_up",
+            Self::AnswerUnreadable => "answer_unreadable",
             Self::Undecodable => "undecodable",
             Self::UnknownKind => "unknown_kind",
             Self::Other(reason) => reason,
@@ -627,6 +640,7 @@ impl DeadReason {
         match text {
             "attempts_exhausted" => Self::AttemptsExhausted,
             "gave_up" => Self::GaveUp,
+            "answer_unreadable" => Self::AnswerUnreadable,
             "undecodable" => Self::Undecodable,
             "unknown_kind" => Self::UnknownKind,
             other => Self::Other(other.into()),
@@ -639,6 +653,9 @@ impl fmt::Display for DeadReason {
         f.write_str(match self {
             Self::AttemptsExhausted => "its attempts are used up",
             Self::GaveUp => "it gave up",
+            Self::AnswerUnreadable => {
+                "Discord did what it asked for, but the answer could not be read"
+            }
             Self::Undecodable => "its saved form cannot be read",
             Self::UnknownKind => "no worker knows its type",
             Self::Other(reason) => reason,

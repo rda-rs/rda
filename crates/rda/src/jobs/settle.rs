@@ -219,6 +219,14 @@ fn outage(error: &Error) -> Option<Duration> {
     }
 }
 
+/// Whether `error` says that Discord carried out a request that changes
+/// something and only its answer could not be read: a job that runs again
+/// does the same once more, and most likely gets the same answer.
+pub(crate) fn already_done(error: &Error) -> bool {
+    // The route is `METHOD /template`.
+    matches!(error.http_error(), Some(HttpError::Json { route, .. }) if !route.starts_with("GET "))
+}
+
 /// The write for a run that failed with an [`outage`] error asking for a
 /// wait of at least `wait`: put back without using an attempt, or the dead
 /// set once the outage has lasted for the job's
@@ -295,6 +303,10 @@ pub(super) fn finish(outcome: Outcome, run: &Finished<'_>, now: Wall) -> Write {
     }
     let interrupted = error.downcast_ref::<Interrupted>().is_some();
     let gave_up = error.downcast_ref::<GiveUp>().is_some();
+    if !interrupted && !gave_up && already_done(&error) {
+        tracing::error!(job = %id, name, attempt, %error, "Discord did what the job asked for, but its answer could not be read; the job moves to the dead jobs, as another run would repeat it");
+        return Write::Bury(DeadReason::AnswerUnreadable, error.to_string());
+    }
     if run.stopping && !interrupted && !gave_up {
         // The stop may have caused it, so it costs no attempt; the error is
         // kept, for a job that would have failed anyway.
