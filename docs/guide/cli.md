@@ -266,7 +266,7 @@ rda webhooks status
 rda webhooks disable
 ```
 
-Sets up the application's [webhook events](http-interactions.md#webhook-events),
+Sets up the application's [webhook events](webhook-events.md),
 which Discord otherwise configures on the app's **Webhooks** page.
 `enable` saves the endpoint URL, the event types and turns the events on
 in one request. The URL must be an `https://` URL with a host (no user

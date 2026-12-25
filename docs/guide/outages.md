@@ -16,7 +16,7 @@ Discord) it waits five minutes and logs a warning.
 
 A bot that **starts** during an outage waits too: it repeats its first
 requests for up to ten minutes
-([more](startup-problems.md#discord-cannot-be-reached)). [Jobs](jobs.md#failures-and-retries)
+([more](startup-problems.md#discord-cannot-be-reached)). [Jobs](job-failures.md)
 that cannot reach Discord run again later without using an attempt.
 
 ## A connection that keeps failing

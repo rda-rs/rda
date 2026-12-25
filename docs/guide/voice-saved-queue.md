@@ -40,7 +40,7 @@ fn restore(call: &Call, keys: &[String], position: Duration) {
   at every `CallEvent::SongStart` and `CallEvent::QueueEnd`
   ([events of the call](voice-queue.md#announcing-songs)).
 - When the bot stops, for the position: save every call in
-  [`ClientBuilder::on_stopped`](events.md#lifecycle-events), or every
+  [`ClientBuilder::on_stopped`](lifecycle-events.md), or every
   minute if a crash should not lose more than that. All `on_stopped` handlers
   together have five seconds. `voice.calls()` lists the calls:
 

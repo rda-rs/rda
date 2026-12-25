@@ -93,13 +93,13 @@ Notes:
 
 - Jobs run at least once: a bot that stops while sending can send a
   reminder twice after the restart. For reminders that is fine; see
-  [Background jobs](jobs.md#failures-and-retries) for work that must not
+  [Background jobs](job-failures.md) for work that must not
   repeat.
 - A reminder that came due while the bot was offline is sent when it
   starts again. Its payload is read back by newer builds of the bot, so
   give fields added later `#[serde(default)]`.
 - A reminder that comes due while Discord cannot be reached waits for the
-  end of the [outage](jobs.md#failures-and-retries), for up to a day.
+  end of the [outage](job-failures.md), for up to a day.
 - The reminder pings the user on purpose (`Reply::ping`); without it the
   mention would only show the name.
 - If the channel is deleted or the bot loses access, sending fails and the

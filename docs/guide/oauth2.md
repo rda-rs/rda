@@ -211,39 +211,4 @@ When a user disconnects your application on your side, revoke the token
 with `oauth.revoke_refresh_token(..)` (or `revoke_access_token`); Discord
 revokes the whole authorization.
 
-## Your own token, and command permissions
-
-`oauth.client_credentials(..)` gets a token of the application's owner
-without a browser, for scripts and tests. It needs the client secret and has
-no refresh token.
-
-With it you can set who may use a command in a server, which Discord refuses
-to a bot:
-
-```rust
-use rda::http::api::ApplicationCommandPermission;
-use rda::http::oauth::OAuthHttp;
-use rda::model::application::OAuth2Scope;
-use rda::model::interaction::ApplicationCommandPermissionType;
-# let (http, oauth): (Http, rda::http::oauth::OAuth) = any();
-# let (app, guild, command, role): (rda::model::id::ApplicationId, GuildId, rda::model::id::CommandId, RoleId) = any();
-
-let scope = OAuth2Scope::ApplicationsCommandsPermissionsUpdate;
-let grant = oauth.client_credentials([scope]).await?;
-let owner = OAuthHttp::from_grant(&http, &grant);
-let allow = ApplicationCommandPermission::new(
-    role.cast(),
-    true,
-    ApplicationCommandPermissionType::Role,
-);
-owner
-    .set_guild_application_command_permissions(app, guild, command.cast(), [allow])
-    .await?;
-```
-
-The owner needs Manage Server and Manage Roles there. An application that
-belongs to a team gets only `identify` and `applications.commands.update`
-this way: let a member authorize it with that scope instead.
-
-For any other endpoint that wants a user's token, build the request as usual
-and pass it on: `user.send(http.api().leave_lobby(lobby)).await?`.
+To choose who may use a command, get [your own token](oauth2-own-token.md).

@@ -203,7 +203,7 @@ See [Slow code and waiting](troubleshooting.md#slow-code-and-waiting).
 
 ### Show how fast the bot answers
 
-Add the ready-made `/ping`: [Ready-made commands](plugins.md#ready-made-commands).
+Add the ready-made `/ping`: [Ready-made commands](ready-made-commands.md).
 
 ### Share a database or settings with every handler
 

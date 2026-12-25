@@ -22,7 +22,7 @@ RDA finds saved data by the names in your code.
 | a cluster task's function | it counts from now again | nothing |
 | the View secret | every open menu is invalid | [rotate it](persistent-views.md#rotate-the-key) |
 
-Details: [jobs](job-operations.md#changing-a-payload),
+Details: [jobs](job-payloads.md),
 [settings](settings.md#changing-the-settings-type-later),
 [flows](flows.md), [persistent Views](persistent-views.md).
 

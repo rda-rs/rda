@@ -40,7 +40,7 @@ modules, tests and a CI workflow.
 |---|---|
 | give a command more options, or choices | [Command options](options.md) |
 | limit who may use a command, or how often | [Who can use a command](command-permissions.md), [Checks and cooldowns](checks.md) |
-| have a `/help` command | [Ready-made commands](plugins.md#ready-made-commands) |
+| have a `/help` command | [Ready-made commands](ready-made-commands.md) |
 | use commands with `!` | [Prefix commands](prefix-commands.md) |
 | send embeds and pictures | [Embeds and files](embeds-and-files.md) |
 | use more buttons and menus | [Buttons and select menus](components-and-modals.md) |

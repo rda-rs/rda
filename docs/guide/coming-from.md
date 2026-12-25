@@ -60,7 +60,7 @@ the most surprises:
 | `EmbedBuilder`, `AttachmentBuilder` | `Embed`, `Upload` ([Messages](messages.md)) |
 | `channel.send(..)`, `message.edit(..)`, `message.react(..)` | `channel.send(&ctx, ..)`, `message.edit(&ctx, ..)`, `message.react(&ctx, ..)` ([Messages](messages.md)) |
 | `client.on(Events.GuildMemberAdd, member => ..)` | `.on(async \|member: GuildMemberAdd\| ..)`: the parameter's type selects the event ([Events](events.md)) |
-| `Events.GuildCreate` for a new server; `Events.ClientReady` | `GuildJoined` (`GuildCreate` also comes for every server at each start); `AllShardsReady` ([Events](events.md#the-connection)) |
+| `Events.GuildCreate` for a new server; `Events.ClientReady` | `GuildJoined` (`GuildCreate` also comes for every server at each start); `AllShardsReady` ([Events](lifecycle-events.md#the-connection)) |
 | `client.guilds.cache`, `guild.members.cache` (a `Collection`) | The cache: an `Arc<Cache>` handler parameter ([The cache](cache.md)) |
 | `guild.members.fetch(id)`, `guild.channels.fetch(id)` (cache first, then the API) | `ctx.resolve().member(guild, id)`, `.channel(id)`: the cache first, then Discord ([Cache first, then Discord](cache.md#cache-first-then-discord)) |
 | `Partials` for uncached messages, reactions and members | Not needed: events always carry Discord's data and IDs; the cached value before a change or deletion is the `old` field, `None` when the cache did not have it ([Handlers](events.md#handlers)) |
@@ -83,7 +83,7 @@ the most surprises:
 | `ctx.send(..)` | `ctx.reply(..)` |
 | `commands.Cog`, `bot.add_cog(..)`, `load_extension(..)` | A `Plugin`: its `build` registers commands, components, handlers, tasks and state on an `App`; add it with `.plugin(..)` ([Plugins](plugins.md#plugins)) |
 | `@commands.Cog.listener()`, `@bot.event` | `.on(async \|event: MessageCreate\| ..)` on the client or a plugin's `App` ([Events](events.md)) |
-| `on_guild_join`; `on_ready`, `on_shard_connect`, `on_shard_resumed`, `on_shard_disconnect` | `GuildJoined`; `AllShardsReady` (once per start), `ShardConnected`, `ShardResumed`, `ShardDisconnected` ([Events](events.md#the-connection)) |
+| `on_guild_join`; `on_ready`, `on_shard_connect`, `on_shard_resumed`, `on_shard_disconnect` | `GuildJoined`; `AllShardsReady` (once per start), `ShardConnected`, `ShardResumed`, `ShardDisconnected` ([Events](lifecycle-events.md#the-connection)) |
 | `@commands.check(predicate)` | `#[command(check = predicate)]`, where the check is an `async fn(Ctx) -> Result` that rejects with a user error instead of returning `False` ([Checks and cooldowns](checks.md)) |
 | `@commands.has_permissions(..)`, `@commands.bot_has_permissions(..)` | `user_permissions = ..`, `bot_permissions = ..` ([Required permissions](command-permissions.md#required-permissions)) |
 | `@commands.is_owner()`, `@commands.guild_only()` | `owners_only`, `guild_only` |
@@ -91,7 +91,7 @@ the most surprises:
 | `@commands.max_concurrency(..)` | `concurrency = per_guild(1)`, with `.queue()` to wait instead of rejecting |
 | `@command.error`, `cog_command_error`, `on_command_error` | `on_error = handler` on the command, `app.on_error(..)` in a plugin, `.on_error(..)` on the client ([Errors](command-errors.md)). discord.py calls all three; RDA stops at the first handler that returns `Ok` |
 | `before_invoke`, `after_invoke`, `bot.check` | [Middleware](middleware.md) (`rda::middleware::command`) on the client, a plugin, a group or a command |
-| The built-in `!help` (`HelpCommand`) | `rda::builtins::help()`: a `/help` command that lists every command ([Ready-made commands](plugins.md#ready-made-commands)) |
+| The built-in `!help` (`HelpCommand`) | `rda::builtins::help()`: a `/help` command that lists every command ([Ready-made commands](ready-made-commands.md)) |
 | `bot.wait_for("message", check=.., timeout=..)` | `ctx.wait_for(\|message: &MessageCreate\| ..).timeout(secs(30))`; `None` when the time runs out ([Waiting for an event](waiting.md#waiting-for-an-event)) |
 | `@tasks.loop(minutes=5)` | `#[task(every = mins(5))]` added with `.tasks(..)` ([Recurring tasks](tasks.md)) |
 | `@tasks.loop(time=datetime.time(9, 0, tzinfo=..))` | `#[task(cron = "0 9 * * *", tz = "Europe/Berlin")]` (feature `cron`) |
@@ -129,7 +129,7 @@ the most surprises:
 | Serenity | RDA |
 |---|---|
 | `impl EventHandler` with `async fn message(&self, ctx, msg)` | `.on(async \|message: MessageCreate\| ..)`, one closure or function per event ([Events](events.md)) |
-| `guild_create` with `is_new`; `shards_ready`, `resume`, `shard_stage_update` | `GuildJoined`; `AllShardsReady`, `ShardResumed`, `ShardConnected` and `ShardDisconnected` ([Events](events.md#the-connection)) |
+| `guild_create` with `is_new`; `shards_ready`, `resume`, `shard_stage_update` | `GuildJoined`; `AllShardsReady`, `ShardResumed`, `ShardConnected` and `ShardDisconnected` ([Events](lifecycle-events.md#the-connection)) |
 | `GatewayIntents` passed to `Client::builder` | Worked out from your handlers; add Message Content with `.intents(..)` ([Intents](intents.md)) |
 | `Context` with `ctx.http` and `ctx.cache` | Handler parameters: `Http`, `Arc<Cache>`, `EventCtx`, `State<T>` |
 | `ctx.data` (a `TypeMap` behind a lock) | `.state(value)` on the builder and a `State<T>` parameter, with no lock or key type ([Shared state](commands.md#shared-state)) |
@@ -140,7 +140,7 @@ the most surprises:
 | `cache.guild(id)`, `to_channel(&ctx)` and `CacheHttp` | `Arc<Cache>` for cache reads; `ctx.resolve()` for the cache, then Discord |
 | `ComponentInteractionCollector`, `message.await_component_interaction(..)`, `channel.await_reply(..)` | `handle.wait_for_click()`, `handle.clicks()`, `ctx.wait_for(..)`, `ctx.collect(..)` |
 | `EditAttachments::keep(id)`, `EditMessage::remove_all_attachments()` | `Reply::keep_file(id)`, `Reply::clear_files()` ([Edit messages](reading-messages.md)) |
-| `CreateMessage::nonce(..)` with `enforce_nonce(true)` | `Reply::nonce(..)`, which sets both ([Jobs](jobs.md#failures-and-retries)) |
+| `CreateMessage::nonce(..)` with `enforce_nonce(true)` | `Reply::nonce(..)`, which sets both ([Jobs](job-failures.md)) |
 | `message.reply(..)`, `message.reply_ping(..)` | `message.reply(..)` in a handler, `message.reply_to(&ctx, ..)` on any other message; `.ping_reply()` |
 | The standard framework (`#[command]`, `#[group]`, `StandardFramework`) | `#[command(prefix)]` hybrid commands and `#[group]` ([Prefix commands](prefix-commands.md)) |
 | `ShardManager` | The client runs every shard itself; [shard ranges](sharding.md) split them across processes |
@@ -168,12 +168,12 @@ The keys mostly keep their meaning:
 | `pre_command`, `post_command` | Command [middleware](middleware.md), which runs around the handler |
 | `ctx.set_invocation_data(..)`, `ctx.invocation_data::<T>()` | `ctx.insert_extension(..)`, an `Extension<T>` parameter ([Hand a value to the command](checks.md#hand-a-value-to-the-command)) |
 | `subcommand_required` | Always so: a group itself does nothing, and `!tag` alone lists its subcommands. `default = show` on the group runs a subcommand instead ([A default subcommand](prefix-commands.md#a-default-subcommand)) |
-| `track_edits`, `EditTracker`, `invoke_on_edit` | `.edit_tracking(EditTracking::new(..))` for the whole bot. **The other way round:** commands run again on an edit unless they set `rerun_on_edit = false` ([Re-running edited commands](prefix-commands.md#re-running-edited-commands)) |
+| `track_edits`, `EditTracker`, `invoke_on_edit` | `.edit_tracking(EditTracking::new(..))` for the whole bot. **The other way round:** commands run again on an edit unless they set `rerun_on_edit = false` ([Re-running edited commands](prefix-edits.md)) |
 | `track_deletion` | `EditTracking::track_deletion()` |
 | `PrefixFrameworkOptions::ignore_bots = false` | `.allow_bots([..])` with the IDs of the bots and webhooks ([Choose the prefix](prefix-triggers.md)) |
 | `#[autocomplete = "fn"]` | `#[option(autocomplete = fn)]` |
 | `#[derive(poise::ChoiceParameter)]`, `#[derive(poise::Modal)]` | `#[derive(Choice)]`, `#[derive(Modal)]` |
-| `poise::builtins::register_globally`, `register_application_commands_buttons` | Automatic sync at start-up; `rda::builtins::register()` for an owner-only command that syncs on demand ([Ready-made commands](plugins.md#ready-made-commands)) |
+| `poise::builtins::register_globally`, `register_application_commands_buttons` | Automatic sync at start-up; `rda::builtins::register()` for an owner-only command that syncs on demand ([Ready-made commands](ready-made-commands.md)) |
 | `poise::builtins::paginate` | `ctx.paginate(..)` with a `Paginator` ([Confirmations and pages](prompts.md)) |
 | `serenity::ComponentInteractionCollector` inside a command | `handle.wait_for_click()` and `handle.clicks()` |
 
