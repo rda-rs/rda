@@ -42,8 +42,12 @@ async fn main() -> Result {
 - `remove(CommandKind::Slash, "rules")` deletes it, `list()` shows what the
   server has, and `replace(&[..])` makes the list exactly yours.
 - Options work too: add them to the `CommandSpec` and read them with
-  `ctx.option::<String>("who")?`.
+  `ctx.option::<String>("who")?`. For suggestions while the user types, add
+  `.unknown_autocomplete(..)` beside `.unknown_command(..)`.
+- `set` refuses a name your bot already uses, and the user is told to choose
+  another one.
 - Discord allows 100 slash commands per server and 200 new ones per day.
 
 Do not try this in your `dev_guild`: there the bot syncs its own commands at
-every start and removes the others. Use a second test server.
+every start and removes the others. Use a second test server. The owner
+command `register guild` would remove them too, so it asks first.

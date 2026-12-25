@@ -83,6 +83,12 @@ impl States {
             .ok_or_else(|| Error::internal("state map holds a value of the wrong type"))?;
         Ok(State(value))
     }
+
+    /// The value of type `T`, borrowed.
+    pub(crate) fn peek<T: MaybeSend + MaybeSync + 'static>(&self) -> Option<&T> {
+        let value = self.0.get(&TypeId::of::<T>())?;
+        value.downcast_ref::<Arc<T>>().map(|value| &**value)
+    }
 }
 
 impl fmt::Debug for States {

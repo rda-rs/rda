@@ -81,6 +81,13 @@ impl AutocompleteCtx {
         Arc::try_unwrap(interaction).unwrap_or_else(|shared| (*shared).clone())
     }
 
+    /// The name of the command being typed, without its subcommands. For a
+    /// completer of several commands, such as the one of
+    /// [`Router::unknown_autocomplete`](super::router::Router::unknown_autocomplete).
+    pub fn command_name(&self) -> &str {
+        self.interaction().core.name.as_deref().unwrap_or_default()
+    }
+
     /// The option being typed and its text so far (empty if Discord named
     /// none, which it always does).
     pub fn focused(&self) -> Focused {

@@ -35,6 +35,8 @@
 //! | `rda-role-grants-more` | `$role`, `$permissions` | @Mod has permissions you do not have yourself: Ban Members. |
 //! | `rda-permissions-unknown` | | The server is not loaded yet; try again in a moment. |
 //! | `rda-view-expired` | | This menu expired. |
+//! | `rda-command-reserved` | `$command` | \``ban`\` is a command of the bot; choose another name. |
+//! | `rda-view-busy` | | Someone else is filling in a form here. Try again in a moment. |
 //! | `rda-component-invalid` | | This button is no longer valid. |
 //! | `rda-form-outdated` | | This form is out of date. Please open it again. |
 //! | `rda-not-yours` | | This menu isn't yours. |
@@ -52,6 +54,17 @@
 //! | `rda-arguments-unreadable` | | The quote " is never closed; add the closing quote. |
 //! | `rda-argument-not-found` | `$number`, `$input` | Argument 1: there is no role with the ID `5` here. |
 //! | `rda-argument-ambiguous` | `$number`, `$input`, `$count` | Argument 1: 2 members are named `sam`; use a mention or an ID. |
+//! | `rda-argument-wrong-channel` | `$number`, `$channel` (a mention), `$expected` (in English) | Argument 1: #lounge is not a text channel. |
+//! | `rda-message-elsewhere` | `$label` (what was given, in English) | Option `target`: that message is not in this server; link a message from here. |
+//! | `rda-message-unchecked` | `$label`, `$channel` (a mention) | Argument 1: I can't check that you may read #staff right now; try a message from this channel. |
+//! | `rda-message-unreadable` | `$label`, `$channel` | Argument 1: you can't read messages in #staff. |
+//! | `rda-message-unknown` | `$label`, `$channel`, `$input` | Argument 1: there is no message with the ID `5` in #general. |
+//! | `rda-message-forbidden` | `$label`, `$channel` | Argument 1: I can't read messages in #staff; I need the View Channel and Read Message History permissions there. |
+//! | `rda-option-not-a-message` | `$option` | `target` is not a message link or ID: `hello`. |
+//! | `rda-option-not-a-member` | `$option` | `user` is not a member of this server. |
+//! | `rda-option-no-code` | `$option` | `source` is empty; give some code. |
+//! | `rda-option-not-pairs` | `$option` | `style` is not a list of key=value pairs such as `color=red title="Release notes"`. |
+//! | `rda-option-file-type` | `$option`, `$types` (such as `image, .zip`) | `file` must be an image or a .zip file. |
 //! | `rda-flag-repeated` | `$flag` | Use `--days` only once. |
 //! | `rda-flag-needs-value` | `$flag` | `--days` needs a value after it, such as `--days value`. |
 //! | `rda-flag-invalid` | `$flag` | `--days`: expected an integer, got `x`. |
@@ -168,6 +181,12 @@ pub const NOTHING_TO_SHOW: &str = "rda-nothing-to-show";
 pub const NOT_YOURS: &str = "rda-not-yours";
 /// The key of the text for a click on a View that no longer exists.
 pub const VIEW_EXPIRED: &str = "rda-view-expired";
+/// The key of the text for a click on a View while another user fills in a
+/// form one of its actions opened.
+pub const VIEW_BUSY: &str = "rda-view-busy";
+/// The key of the text when a server's own command would take the name of
+/// one of the bot's; `command` is the name.
+pub const COMMAND_RESERVED: &str = "rda-command-reserved";
 /// The key of the text for something only an interaction can do, asked of
 /// a prefix command.
 pub const NEEDS_INTERACTION: &str = "rda-needs-interaction";
@@ -191,13 +210,45 @@ pub const ARGUMENT_EXTRA: &str = "rda-argument-extra";
 /// arguments: an unclosed quote, or too long.
 pub const ARGUMENTS_UNREADABLE: &str = "rda-arguments-unreadable";
 /// The key of the text for an argument of a prefix command naming a user,
-/// member or role that does not exist, with the variables `$number`,
+/// member, role or channel that does not exist, with the variables `$number`,
 /// `$input`.
 pub const ARGUMENT_NOT_FOUND: &str = "rda-argument-not-found";
 /// The key of the text for an argument of a prefix command naming several
-/// users, members or roles, with the variables `$number`, `$input`,
+/// users, members, roles or channels, with the variables `$number`, `$input`,
 /// `$count`.
 pub const ARGUMENT_AMBIGUOUS: &str = "rda-argument-ambiguous";
+/// The key of the text for an argument of a prefix command that is a channel
+/// of another type, with the variables `$number`, `$channel` (a mention),
+/// `$expected`.
+pub const ARGUMENT_WRONG_CHANNEL: &str = "rda-argument-wrong-channel";
+/// The key of the text for a message of another server, with the variable `$label`.
+pub const MESSAGE_ELSEWHERE: &str = "rda-message-elsewhere";
+/// The key of the text for a message in a channel whose permissions are not
+/// known, with the variables `$label`, `$channel`.
+pub const MESSAGE_UNCHECKED: &str = "rda-message-unchecked";
+/// The key of the text for a message the user may not read, with the variables
+/// `$label`, `$channel`.
+pub const MESSAGE_UNREADABLE: &str = "rda-message-unreadable";
+/// The key of the text for a message that does not exist, with the variables
+/// `$label`, `$channel`, `$input`.
+pub const MESSAGE_UNKNOWN: &str = "rda-message-unknown";
+/// The key of the text for a message the bot may not read, with the variables
+/// `$label`, `$channel`.
+pub const MESSAGE_FORBIDDEN: &str = "rda-message-forbidden";
+/// The key of the text for an option that is no message link or ID, with the
+/// variable `$option`.
+pub const OPTION_NOT_A_MESSAGE: &str = "rda-option-not-a-message";
+/// The key of the text for an option naming a user who is not in the server,
+/// with the variable `$option`.
+pub const OPTION_NOT_A_MEMBER: &str = "rda-option-not-a-member";
+/// The key of the text for an empty code option, with the variable `$option`.
+pub const OPTION_NO_CODE: &str = "rda-option-no-code";
+/// The key of the text for an option that is no list of `key=value` pairs, with
+/// the variable `$option`.
+pub const OPTION_NOT_PAIRS: &str = "rda-option-not-pairs";
+/// The key of the text for a file of a type the option does not take, with the
+/// variables `$option`, `$types`.
+pub const OPTION_FILE_TYPE: &str = "rda-option-file-type";
 /// The key of the text for a flag given twice to a prefix command, with the
 /// variable `$flag`.
 pub const FLAG_REPEATED: &str = "rda-flag-repeated";
@@ -467,6 +518,62 @@ fn german(text: &Text) -> Option<String> {
             words(text, "input"),
             number(text, "count")
         ),
+        ARGUMENT_WRONG_CHANNEL => format!(
+            "Argument {}: {} ist nicht die richtige Art von Kanal.",
+            number(text, "number"),
+            words(text, "channel")
+        ),
+        MESSAGE_ELSEWHERE => {
+            "Diese Nachricht ist nicht auf diesem Server. Verlinke eine von hier.".to_owned()
+        }
+        MESSAGE_UNCHECKED => format!(
+            "Ich kann gerade nicht prüfen, ob du {} lesen darfst. Versuche es mit einer Nachricht \
+             aus diesem Kanal.",
+            words(text, "channel")
+        ),
+        MESSAGE_UNREADABLE => format!(
+            "Du darfst die Nachrichten in {} nicht lesen.",
+            words(text, "channel")
+        ),
+        MESSAGE_UNKNOWN => format!(
+            "In {} gibt es keine Nachricht mit der ID `{}`.",
+            words(text, "channel"),
+            words(text, "input")
+        ),
+        MESSAGE_FORBIDDEN => format!(
+            "Ich kann die Nachrichten in {0} nicht lesen. Dafür brauche ich dort die Rechte, den \
+             Kanal und seinen Nachrichtenverlauf zu sehen.",
+            words(text, "channel")
+        ),
+        OPTION_NOT_A_MESSAGE => format!(
+            "`{}` ist weder der Link noch die ID einer Nachricht.",
+            words(text, "option")
+        ),
+        OPTION_NOT_A_MEMBER => format!(
+            "`{}`: Diese Person ist nicht auf diesem Server.",
+            words(text, "option")
+        ),
+        OPTION_NO_CODE => format!("`{}` ist leer; es fehlt der Code.", words(text, "option")),
+        OPTION_NOT_PAIRS => format!(
+            "`{}` ist keine Liste von Paaren wie `farbe=rot titel=\"Neue Version\"`.",
+            words(text, "option")
+        ),
+        OPTION_FILE_TYPE => {
+            let types: Vec<&str> = words(text, "types")
+                .split(", ")
+                .map(|kind| match kind {
+                    "image" => "Bild",
+                    "video" => "Video",
+                    "audio" => "Audio",
+                    extension => extension,
+                })
+                .collect();
+            format!(
+                "`{}`: Erlaubt sind nur diese Dateien: {}.",
+                words(text, "option"),
+                types.join(", ")
+            )
+        }
         FLAG_REPEATED => format!("Benutze `--{}` nur einmal.", words(text, "flag")),
         FLAG_NEEDS_VALUE => format!("Nach `--{}` fehlt ein Wert.", words(text, "flag")),
         FLAG_INVALID => format!("Der Wert von `--{}` passt nicht.", words(text, "flag")),
@@ -577,6 +684,13 @@ fn german(text: &Text) -> Option<String> {
         NOTHING_TO_SHOW => "Erledigt, aber es gab nichts anzuzeigen.".to_owned(),
         NOT_YOURS => "Dieses Menü gehört nicht dir.".to_owned(),
         VIEW_EXPIRED => "Dieses Menü ist abgelaufen.".to_owned(),
+        COMMAND_RESERVED => format!(
+            "`{}` ist ein Befehl des Bots; wähle einen anderen Namen.",
+            words(text, "command")
+        ),
+        VIEW_BUSY => {
+            "Hier füllt gerade jemand ein Formular aus. Versuche es gleich noch einmal.".to_owned()
+        }
         NEEDS_INTERACTION => "Das funktioniert nur mit dem Slash-Befehl.".to_owned(),
         COMPONENT_INVALID => "Diese Schaltfläche ist nicht mehr gültig.".to_owned(),
         FORM_OUTDATED => "Dieses Formular ist veraltet. Bitte öffne es noch einmal.".to_owned(),
@@ -605,6 +719,10 @@ fn german(text: &Text) -> Option<String> {
         ),
         #[cfg(feature = "framework")]
         crate::builtins::HELP_ALL => "Alle Befehle".to_owned(),
+        #[cfg(feature = "framework")]
+        crate::builtins::HELP_NONE => {
+            "Hier gibt es keine Befehle, die du benutzen kannst.".to_owned()
+        }
         #[cfg(feature = "framework")]
         crate::builtins::HELP_EMPTY => "Dieser Bot hat keine Slash-Befehle.".to_owned(),
         #[cfg(feature = "framework")]
@@ -665,6 +783,13 @@ fn german(text: &Text) -> Option<String> {
                 .to_owned()
         }
         #[cfg(feature = "framework")]
+        crate::builtins::REGISTER_FOREIGN => format!(
+            "Das entfernt Befehle, die nicht zum Bot gehören: {}. Sie stammen von diesem Server \
+             oder von einer älteren Version des Bots. Benutze dafür `register {} confirm` (oder `/register target:{1} confirm:True`).",
+            words(text, "names"),
+            words(text, "target")
+        ),
+        #[cfg(feature = "framework")]
         crate::builtins::REGISTER_FAILED => {
             format!(
                 "Die Übertragung ist fehlgeschlagen: {}",
@@ -711,6 +836,20 @@ mod tests {
 
     fn text(key: &'static str, args: Vec<(&'static str, Value)>) -> Text {
         Text { key, args }
+    }
+
+    #[test]
+    fn german_names_the_kinds_of_files() {
+        let types = Value::Text("image, .zip".to_owned());
+        let option = Value::Text("file".to_owned());
+        let shown = german(&text(
+            OPTION_FILE_TYPE,
+            vec![("option", option), ("types", types)],
+        ));
+        assert_eq!(
+            shown.as_deref(),
+            Some("`file`: Erlaubt sind nur diese Dateien: Bild, .zip.")
+        );
     }
 
     #[cfg(feature = "framework")]

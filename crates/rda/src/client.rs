@@ -302,6 +302,54 @@ impl ClientBuilder {
         self
     }
 
+    /// Suggests values while a user types an option of a command that has no
+    /// handler of its own: for the commands
+    /// [`unknown_command`](Self::unknown_command) gets, whose options may have
+    /// [`autocomplete`](rda_model::command::CommandOption::autocomplete) set.
+    ///
+    /// The completer gets the text typed so far; the command's name is
+    /// [`command_name`](crate::interaction::autocomplete::AutocompleteCtx::command_name),
+    /// the option's is in
+    /// [`focused`](crate::interaction::autocomplete::AutocompleteCtx::focused).
+    /// A second call replaces the first. Without it nothing is suggested.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// async fn custom(ctx: Ctx) -> Result {
+    ///     let topic: String = ctx.option("topic")?.unwrap_or_default();
+    ///     ctx.reply(topic).await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// async fn topics(_ctx: AutocompleteCtx, typed: String) -> Vec<String> {
+    ///     // ...read the server's topics from the database...
+    ///     let topics = ["Rules".to_owned(), "Roles".to_owned()];
+    ///     topics.into_iter().filter(|topic| topic.starts_with(&typed)).collect()
+    /// }
+    ///
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .unknown_command(custom)
+    ///     .unknown_autocomplete(topics)
+    ///     .build()
+    ///     .expect("a valid setup");
+    /// # let _ = client;
+    /// ```
+    pub fn unknown_autocomplete<F, Fut>(mut self, completer: F) -> Self
+    where
+        F: Fn(crate::interaction::autocomplete::AutocompleteCtx, String) -> Fut
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future + Send + 'static,
+        Fut::Output: crate::interaction::autocomplete::IntoSuggestions,
+    {
+        self.change_router(|router| router.unknown_autocomplete(completer));
+        self
+    }
+
     /// Registers `#[component]` handlers: one or a tuple of them.
     pub fn components(mut self, components: impl IntoComponents) -> Self {
         self.add_components(components);

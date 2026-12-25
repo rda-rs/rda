@@ -37,6 +37,7 @@
 //! | `rda-help-page` | `$page`, `$pages` | Page 1 of 3 |
 //! | `rda-help-all` | | All commands |
 //! | `rda-help-empty` | | This bot has no slash commands. |
+//! | `rda-help-none` | | There are no commands you can use here. |
 //! | `rda-help-unknown` | | There is no such command. |
 //! | `rda-help-options` | | Options |
 //! | `rda-help-required` | | required |
@@ -52,6 +53,7 @@
 //! | `rda-register-cleared` | | Removed this server's commands. |
 //! | `rda-register-cleared-global` | | Removed the bot's global commands. A global sync (`register`, or a restart) registers them again. |
 //! | `rda-register-confirm` | | This removes every global command of the bot, in every server. To do it, use `register clear-global confirm` (or `/register target:clear-global confirm:True`). |
+//! | `rda-register-foreign` | `$names` (text), `$target` (text) | This removes commands that are not the bot's: \``faq`\`. This server made them, or an older version of the bot did. To do it, use … |
 //! | `rda-register-failed` | `$error` (text) | The sync failed: refusing to remove 5 of 12 registered commands; … |
 //! | `rda-register-usage` | | Use `register`, `register guild`, `register clear-guild` or `register clear-global confirm`. |
 //! | `rda-servers-count` | `$count` | I am in 1234 servers. |
@@ -95,9 +97,9 @@ mod prefix_help;
 
 pub use self::owner::{BuiltinCommand, register, servers};
 pub(crate) use self::owner::{
-    REGISTER_CLEARED, REGISTER_CLEARED_GLOBAL, REGISTER_CONFIRM, REGISTER_FAILED, REGISTER_GLOBAL,
-    REGISTER_GUILD, REGISTER_UNCHANGED, REGISTER_USAGE, SERVERS_ABOUT, SERVERS_COUNT,
-    SERVERS_FIRST, SERVERS_MEMBERS, SERVERS_MORE,
+    REGISTER_CLEARED, REGISTER_CLEARED_GLOBAL, REGISTER_CONFIRM, REGISTER_FAILED, REGISTER_FOREIGN,
+    REGISTER_GLOBAL, REGISTER_GUILD, REGISTER_UNCHANGED, REGISTER_USAGE, SERVERS_ABOUT,
+    SERVERS_COUNT, SERVERS_FIRST, SERVERS_MEMBERS, SERVERS_MORE,
 };
 pub use self::prefix_help::{PrefixHelp, prefix_help};
 
@@ -128,7 +130,9 @@ const PAGE_CHARS: usize = 4000;
 ///
 /// # What a member can use
 ///
-/// In a server the list has only what the member can use there: commands of a
+/// The list has only what Discord offers where `/help` is used: no
+/// `guild_only` commands in a DM. In a server it also has only what the member
+/// can use there: commands of a
 /// plugin that is off (`App::toggleable`) are left out, and so are commands
 /// whose default permissions or `user_permissions` the member lacks. Asked for
 /// by name they are shown, with a note that the feature is off. For a list of
@@ -233,6 +237,8 @@ pub(crate) const HELP_PAGE: &str = "rda-help-page";
 pub(crate) const HELP_ALL: &str = "rda-help-all";
 /// The key of the text for a bot without slash commands.
 pub(crate) const HELP_EMPTY: &str = "rda-help-empty";
+/// The key of the text when the user can use none of the commands here.
+pub(crate) const HELP_NONE: &str = "rda-help-none";
 /// The key of the text for a `command` that matches nothing.
 pub(crate) const HELP_UNKNOWN: &str = "rda-help-unknown";
 /// The key of the heading of a command's options.
@@ -324,29 +330,54 @@ const HELP_MENU: &str = "rda:help:menu";
 /// What stands for all categories in a custom ID or a menu.
 const EVERY_CATEGORY: &str = "-";
 
-/// The part of the list to show: a page, counted from 1, of one category (by
-/// its place among all the bot's categories) or of all.
+/// The part of the list to show: a page, counted from 1, of one category or of
+/// all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct HelpView {
     page: usize,
-    category: Option<usize>,
+    category: Option<CategoryKey>,
+}
+
+/// What stands for a category in custom IDs: a hash of its name, which means
+/// the same category after a release that adds or removes others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CategoryKey(u32);
+
+impl CategoryKey {
+    fn of(name: &str) -> Self {
+        // FNV-1a: the same in every build, unlike the standard library's hash.
+        let mix = |hash: u32, byte: u8| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+        Self(name.bytes().fold(0x811c_9dc5, mix))
+    }
+
+    /// Reads the text form; `None` for anything else, such as the places in
+    /// the list that messages of older versions have.
+    fn parse(text: &str) -> Option<Self> {
+        let hash = u32::from_str_radix(text, 16).ok()?;
+        (text.len() == 8).then_some(Self(hash))
+    }
+}
+
+impl std::fmt::Display for CategoryKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:08x}", self.0)
+    }
 }
 
 impl HelpView {
     /// The view that a click below a list asks for.
     fn clicked(custom_id: &str, chosen: Option<&str>) -> Self {
-        let category = |text: &str| text.parse().ok();
         if custom_id == HELP_MENU {
             return Self {
                 page: 1,
-                category: chosen.and_then(category),
+                category: chosen.and_then(CategoryKey::parse),
             };
         }
         let rest = custom_id.strip_prefix(HELP_PAGES).unwrap_or_default();
         let (page, chosen) = rest.split_once(':').unwrap_or((rest, EVERY_CATEGORY));
         Self {
             page: page.parse().unwrap_or(1),
-            category: category(chosen),
+            category: CategoryKey::parse(chosen),
         }
     }
 
@@ -354,7 +385,7 @@ impl HelpView {
     fn button(self, page: usize) -> String {
         let category = self
             .category
-            .map_or_else(|| EVERY_CATEGORY.to_owned(), |index| index.to_string());
+            .map_or_else(|| EVERY_CATEGORY.to_owned(), |key| key.to_string());
         format!("{HELP_PAGES}{page}:{category}")
     }
 }
@@ -384,12 +415,12 @@ fn categories(commands: &[CommandInfo]) -> Vec<&str> {
 }
 
 /// The answer of `/help`.
-async fn help_reply(ctx: &Ctx, query: Option<&str>, view: HelpView) -> Reply {
+async fn help_reply(ctx: &Ctx, query: Option<&str>, mut view: HelpView) -> Reply {
     let translator = translator(ctx);
     let mut all = ctx.commands();
     // Prefix-only commands have no slash form to show here.
     all.retain(|command| command.kind == CommandKind::Slash && !command.prefix_only);
-    let names: Vec<String> = categories(&all).into_iter().map(str::to_owned).collect();
+    let any = !all.is_empty();
     let mut title = translator.show_key(HELP_TITLE, "Commands");
     if let Some(query) = query.map(|query| query.trim().trim_start_matches('/').trim()) {
         // Hidden commands are never listed; asked for by name, the owners see
@@ -397,14 +428,14 @@ async fn help_reply(ctx: &Ctx, query: Option<&str>, view: HelpView) -> Reply {
         // Owner-only commands are shown to the owners only, listed or not.
         let owner = is_owner(ctx);
         remove_unlisted(&mut all, owner, owner);
-        all.retain(|command| is_at(&command.name, query));
+        all.retain(|command| is_at(&command.name, query) || is_at(command.shown_name(), query));
         match all.as_slice() {
             [] => {
                 return Embed::new()
                     .description(translator.show_key(HELP_UNKNOWN, "There is no such command."))
                     .into();
             }
-            [command] if command.name == query => {
+            [command] if command.name == query || command.shown_name() == query => {
                 let mut description = command.description.clone();
                 if is_off(ctx, command.scope, &mut Vec::new())
                     .await
@@ -418,7 +449,7 @@ async fn help_reply(ctx: &Ctx, query: Option<&str>, view: HelpView) -> Reply {
                 }
                 description.push_str(&option_lines(&translator, &command.options));
                 return Embed::new()
-                    .title(format!("/{}", command.name))
+                    .title(format!("/{}", command.shown_name()))
                     .description(description)
                     .into();
             }
@@ -428,14 +459,22 @@ async fn help_reply(ctx: &Ctx, query: Option<&str>, view: HelpView) -> Reply {
         all = retain_available(ctx, all).await;
     }
     if all.is_empty() {
-        return Embed::new()
-            .title(title)
-            .description(translator.show_key(HELP_EMPTY, "This bot has no slash commands."))
-            .into();
+        let nothing = if any {
+            translator.show_key(HELP_NONE, "There are no commands you can use here.")
+        } else {
+            translator.show_key(HELP_EMPTY, "This bot has no slash commands.")
+        };
+        return Embed::new().title(title).description(nothing).into();
     }
-    let menu = category_menu(&translator, &names, &all, view);
-    if let Some(name) = view.category.and_then(|index| names.get(index)) {
-        all.retain(|command| command.category.as_ref() == Some(name));
+    let in_category =
+        |command: &CommandInfo, key| command.category.as_deref().map(CategoryKey::of) == Some(key);
+    // A category that is gone, or has nothing for this member any more.
+    view.category = view
+        .category
+        .filter(|key| all.iter().any(|command| in_category(command, *key)));
+    let menu = category_menu(&translator, &all, view);
+    if let Some(key) = view.category {
+        all.retain(|command| in_category(command, key));
     }
     let pages = paginate(by_category(all, |command| {
         if command.description.is_empty() {
@@ -479,12 +518,7 @@ async fn help_reply(ctx: &Ctx, query: Option<&str>, view: HelpView) -> Reply {
 
 /// The menu to choose one of the categories in `shown`; `None` when there are
 /// fewer than two.
-fn category_menu(
-    translator: &Translator,
-    names: &[String],
-    shown: &[CommandInfo],
-    view: HelpView,
-) -> Option<Select> {
+fn category_menu(translator: &Translator, shown: &[CommandInfo], view: HelpView) -> Option<Select> {
     // discord: developers/components/reference.mdx, "String Select": at most
     // 25 options, one of which is for all.
     const MAX: usize = 24;
@@ -493,16 +527,12 @@ fn category_menu(
         return None;
     }
     let every = translator.show_key(HELP_ALL, "All commands");
-    let options = names
-        .iter()
-        .enumerate()
-        .filter(|(_, name)| shown.contains(&name.as_str()))
-        .take(MAX)
-        .map(|(index, name)| {
-            // discord: the same page: a label has at most 100 characters.
-            let label: String = name.chars().take(100).collect();
-            SelectOption::new(label, index.to_string()).selected_if(view.category == Some(index))
-        });
+    let options = shown.iter().take(MAX).map(|name| {
+        // discord: the same page: a label has at most 100 characters.
+        let label: String = name.chars().take(100).collect();
+        let key = CategoryKey::of(name);
+        SelectOption::new(label, key.to_string()).selected_if(view.category == Some(key))
+    });
     let all = SelectOption::new(every, EVERY_CATEGORY).selected_if(view.category.is_none());
     Some(Select::string(HELP_MENU).options(std::iter::once(all).chain(options)))
 }
@@ -711,11 +741,14 @@ mod tests {
     fn a_click_names_the_page_and_the_category() {
         let view = |page, category| HelpView { page, category };
         assert_eq!(HelpView::clicked("rda:help:2:-", None), view(2, None));
-        assert_eq!(HelpView::clicked("rda:help:3:1", None), view(3, Some(1)));
-        assert_eq!(HelpView::clicked(HELP_MENU, Some("4")), view(1, Some(4)));
+        assert_eq!(
+            HelpView::clicked("rda:help:3:00c0ffee", None),
+            view(3, Some(CategoryKey(0x00c0_ffee)))
+        );
+        assert_eq!(HelpView::clicked(HELP_MENU, Some("4")), view(1, None));
         assert_eq!(HelpView::clicked(HELP_MENU, Some("-")), view(1, None));
         assert_eq!(HelpView::clicked("rda:help:what", None), view(1, None));
-        for asked in [view(2, None), view(3, Some(1))] {
+        for asked in [view(2, None), view(3, Some(CategoryKey::of("Fun")))] {
             assert_eq!(HelpView::clicked(&asked.button(asked.page), None), asked);
         }
     }

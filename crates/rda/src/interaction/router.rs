@@ -354,14 +354,17 @@ pub async fn present_error(responder: &Responder, error: &Error) {
     present(responder, error, &Translator::default()).await;
 }
 
-async fn present(responder: &Responder, error: &Error, translator: &Translator) {
-    if matches!(
-        error.kind(),
-        ErrorKind::InteractionExpired | ErrorKind::WaitTimedOut
-    ) || matches!(
-        responder.state().await,
-        ResponseState::Expired | ResponseState::Autocomplete
-    ) {
+pub(crate) async fn present(responder: &Responder, error: &Error, translator: &Translator) {
+    if error.is_shown()
+        || matches!(
+            error.kind(),
+            ErrorKind::InteractionExpired | ErrorKind::WaitTimedOut
+        )
+        || matches!(
+            responder.state().await,
+            ResponseState::Expired | ResponseState::Autocomplete
+        )
+    {
         return;
     }
     let text = match error.user_message_in(translator) {
@@ -564,6 +567,8 @@ pub(crate) struct Catalog {
     listed: std::sync::RwLock<Vec<Listed>>,
     /// The plugin of each plugin scope, by the scope's index.
     plugins: std::sync::RwLock<Vec<ListedPlugin>>,
+    /// The definitions once the bot runs, when no more are added.
+    own: std::sync::OnceLock<Vec<CommandSpec>>,
 }
 
 /// What the catalog knows of a plugin scope.
@@ -616,6 +621,12 @@ impl Catalog {
             .filter(|listed| !listed.command.is_prefix_only())
             .map(|listed| listed.spec.clone())
             .collect()
+    }
+
+    /// The definitions registered with Discord, for a handler: by then all
+    /// are there.
+    pub(crate) fn own(&self) -> &[CommandSpec] {
+        self.own.get_or_init(|| self.specs())
     }
 
     /// A copy of the entries.
@@ -676,6 +687,8 @@ pub struct Router {
     modals: Vec<(String, Arc<Route>)>,
     /// Gets the commands without a handler of their own.
     unknown_command: Option<Arc<Route>>,
+    /// Gets their autocomplete requests.
+    unknown_autocomplete: Option<Arc<Route>>,
     /// Turns the pages of the built-in `/help`.
     help_pages: Arc<Route>,
     on_error: Option<Arc<dyn ErrorHandler>>,
@@ -735,6 +748,7 @@ impl Router {
             components: Vec::new(),
             modals: Vec::new(),
             unknown_command: None,
+            unknown_autocomplete: None,
             help_pages: Arc::new(Route {
                 handler: Box::new(crate::builtins::turn_help_page),
                 settings: None,
@@ -1091,6 +1105,34 @@ impl Router {
         self
     }
 
+    /// Suggests values for the options of commands that have no handler of
+    /// their own; see `ClientBuilder::unknown_autocomplete`. A second call
+    /// replaces the first.
+    ///
+    /// Without it nothing is suggested for such a command.
+    pub fn unknown_autocomplete<F, Fut>(mut self, completer: F) -> Self
+    where
+        F: Fn(AutocompleteCtx, String) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future + MaybeSend + 'static,
+        Fut::Output: super::autocomplete::IntoSuggestions,
+    {
+        let completer = Arc::new(completer);
+        let route = self.route(move |interaction: IncomingInteraction| {
+            let completer = Arc::clone(&completer);
+            async move {
+                let ctx = AutocompleteCtx::new(interaction)?;
+                let typed = ctx.focused().raw;
+                let suggestions = super::autocomplete::IntoSuggestions::into_suggestions(
+                    completer(ctx.clone(), typed).await,
+                );
+                super::autocomplete::suggest(&ctx.interaction().responder, suggestions).await?;
+                Ok(())
+            }
+        });
+        self.unknown_autocomplete = Some(Arc::new(route));
+        self
+    }
+
     /// Handles autocomplete requests of the command `name`.
     pub fn autocomplete(mut self, name: impl Into<String>, handler: impl RouteHandler) -> Self {
         let route = Arc::new(self.route(handler));
@@ -1362,7 +1404,8 @@ impl Router {
 
     /// The `handler` label of the route `core` goes to: the command's
     /// name, or the registered custom ID prefix of a component or modal
-    /// (never the whole custom ID, which may carry data), or `unknown`.
+    /// (never the whole custom ID, which may carry data), or `unknown`, also
+    /// for the commands [`unknown_command`](Self::unknown_command) gets.
     fn metric_label(&self, core: &InteractionCore) -> String {
         let by_prefix = |routes: &[(String, Arc<Route>)]| {
             let custom_id = core.custom_id.as_deref()?;
@@ -1374,8 +1417,18 @@ impl Router {
                 .cloned()
         };
         let label = match core.kind {
-            InteractionType::ApplicationCommand
-            | InteractionType::ApplicationCommandAutocomplete => core.name.clone(),
+            // A name without a handler of its own was chosen by a server, and
+            // there can be any number of those.
+            InteractionType::ApplicationCommand => core.name.clone().filter(|name| {
+                let mut key = (Some(command_type(core)), name.clone());
+                let registered = self.commands.contains_key(&key);
+                key.0 = None;
+                registered || self.commands.contains_key(&key)
+            }),
+            InteractionType::ApplicationCommandAutocomplete => core
+                .name
+                .clone()
+                .filter(|name| self.autocomplete.contains_key(name)),
             InteractionType::MessageComponent => by_prefix(&self.components)
                 .or_else(|| is_help_page(core).then(|| crate::builtins::HELP_PAGES.to_owned())),
             InteractionType::ModalSubmit => by_prefix(&self.modals),
@@ -1397,7 +1450,8 @@ impl Router {
             .chain(self.autocomplete.values())
             .chain(self.components.iter().map(|(_, route)| route))
             .chain(self.modals.iter().map(|(_, route)| route))
-            .chain(&self.unknown_command);
+            .chain(&self.unknown_command)
+            .chain(&self.unknown_autocomplete);
         let mut circuits: Vec<(String, bool)> = Vec::new();
         for route in routes {
             let breaker = route.breaker.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1436,7 +1490,8 @@ impl Router {
                 named.or(self.unknown_command.as_ref()).cloned()
             }
             InteractionType::ApplicationCommandAutocomplete => {
-                self.autocomplete.get(core.name.as_deref()?).cloned()
+                let named = self.autocomplete.get(core.name.as_deref()?);
+                named.or(self.unknown_autocomplete.as_ref()).cloned()
             }
             InteractionType::MessageComponent => by_prefix(&self.components)
                 .or_else(|| is_help_page(core).then(|| Arc::clone(&self.help_pages))),
@@ -1804,6 +1859,28 @@ mod tests {
         for listed in catalog.read().iter() {
             assert_eq!(listed.spec.name(), listed.command.spec().name());
         }
+    }
+
+    #[test]
+    fn the_names_servers_choose_are_no_metric_labels() {
+        use super::super::builder::CommandBuilder;
+        use super::super::ctx::Ctx;
+
+        let handler = async |_: Ctx| Ok(());
+        let router = Router::new(Arc::new(rda_rt::tokio::RealClock::new()))
+            .register(CommandBuilder::slash("ban", "Bans").handler(handler))
+            .unknown_command(handler);
+        let label = |name: &str| {
+            let payload = serde_json::json!({
+                "id": "1", "application_id": "2", "type": 2, "token": "t", "version": 1,
+                "data": {"id": "3", "name": name, "type": 1}
+            });
+            let raw: rda_model::raw::RawValue = serde_json::from_value(payload).unwrap();
+            let (core, _) = InteractionCore::parse(&raw).unwrap();
+            router.metric_label(&core)
+        };
+        assert_eq!(label("ban"), "ban");
+        assert_eq!(label("rules-of-server-1"), "unknown");
     }
 
     #[cfg(feature = "broker")]

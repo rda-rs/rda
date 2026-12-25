@@ -291,6 +291,21 @@ impl HttpBotBuilder {
         self
     }
 
+    /// Suggests values for the options of commands that have no handler of
+    /// their own; see [`Router::unknown_autocomplete`].
+    pub fn unknown_autocomplete<F, Fut>(mut self, completer: F) -> Self
+    where
+        F: Fn(crate::interaction::autocomplete::AutocompleteCtx, String) -> Fut
+            + MaybeSend
+            + MaybeSync
+            + 'static,
+        Fut: Future + MaybeSend + 'static,
+        Fut::Output: crate::interaction::autocomplete::IntoSuggestions,
+    {
+        self.router = self.router.unknown_autocomplete(completer);
+        self
+    }
+
     /// Adds a [`Plugin`](crate::plugin::Plugin), as
     /// [`ClientBuilder::plugin`](crate::client::ClientBuilder::plugin) does:
     /// its commands, components, modals, values, middleware and error

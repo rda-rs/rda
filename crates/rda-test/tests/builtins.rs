@@ -179,17 +179,41 @@ async fn help_turns_its_pages_and_filters_by_category() {
         ["rda:help:menu", "rda:help:2:-", "!rda:help:4:-"]
     );
 
-    // "Tools" is the third of the bot's categories: one page, but the menu
-    // stays to get back.
-    let out = click(bot.select("rda:help:menu", 900, &["2"])).await;
+    // "Tools": one page, but the menu stays to get back.
+    let value = |label: &str| {
+        let options = menu.as_array().unwrap();
+        let option = options.iter().find(|option| option["label"] == label);
+        option.unwrap()["value"].as_str().unwrap().to_owned()
+    };
+    let out = click(bot.select("rda:help:menu", 900, &[&value("Tools")])).await;
     let one = out.responses()[0].message().unwrap().clone();
     let text = one["embeds"][0]["description"].as_str().unwrap();
     assert!(text.starts_with("**Tools**\n`/tools-00`"), "{text}");
     assert!(!text.contains("fun-"), "{text}");
     assert_eq!(below(&one), ["rda:help:menu"]);
-    let out = click(bot.select("rda:help:menu", 900, &["0"])).await;
+    let out = click(bot.select("rda:help:menu", 900, &[&value("Fun")])).await;
     let fun = out.responses()[0].message().unwrap().clone();
-    assert_eq!(below(&fun)[2], "rda:help:2:0", "the next page of Fun");
+    let next = below(&fun)[2].clone();
+    assert_eq!(next, format!("rda:help:2:{}", value("Fun")));
+
+    // A release with another category that sorts first: the button still
+    // means "Fun". One that knows no "Fun" shows everything.
+    let later = TestBot::new(|router| {
+        let command = |name: &str, category: &str| {
+            CommandBuilder::slash(name, "A thing")
+                .category(category)
+                .handler(async |_: Ctx| Ok(()))
+        };
+        router
+            .register(command("audit", "Admin"))
+            .register(command("dance", "Fun"))
+    });
+    let out = click(later.click(&next, 900)).await;
+    let text = out.responses()[0].message().unwrap()["embeds"][0]["description"].clone();
+    assert_eq!(text, "**Fun**\n`/dance`: A thing");
+    let out = click(later.click("rda:help:1:2", 900)).await;
+    let text = out.responses()[0].message().unwrap()["embeds"][0]["description"].clone();
+    assert!(text.as_str().unwrap().contains("audit"), "{text}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -498,6 +522,8 @@ async fn register_clears_the_global_commands_only_when_confirmed() {
             .register(builtins::register())
     });
     bot.discord()
+        .respond_always(Method::Get, GLOBAL_COMMANDS, MockResponse::json(200, "[]"));
+    bot.discord()
         .respond_always(Method::Put, GLOBAL_COMMANDS, MockResponse::json(200, "[]"));
 
     let out = bot
@@ -550,4 +576,96 @@ async fn register_clears_the_global_commands_only_when_confirmed() {
     let calls = bot.discord().calls_to(Method::Put, GLOBAL_COMMANDS);
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].body.as_ref(), b"[]");
+}
+
+#[tokio::test(start_paused = true)]
+async fn help_in_a_dm_leaves_out_what_only_servers_have() {
+    let bot = TestBot::new(|router| {
+        router
+            .register(
+                CommandBuilder::from_spec(CommandSpec::slash("kick", "Kicks").guild_only())
+                    .handler(async |_: Ctx| Ok(())),
+            )
+            .register(
+                CommandBuilder::from_spec(
+                    CommandSpec::slash("roll", "Rolls a die")
+                        .name_localization("de", "wuerfeln")
+                        .description_localization("de", "Wirft einen Würfel"),
+                )
+                .handler(async |_: Ctx| Ok(())),
+            )
+            .register(builtins::help())
+    });
+    let list =
+        |out: rda_test::bot::TestOutcome| embed(&out)["description"].as_str().unwrap().to_owned();
+    let dm = list(bot.slash("help").send().await);
+    assert!(!dm.contains("kick") && dm.contains("roll"), "{dm}");
+    let server = list(bot.slash("help").guild(1).send().await);
+    assert!(server.contains("kick"), "{server}");
+
+    // German users know the command by its German name.
+    let german = list(bot.slash("help").locale("de").send().await);
+    assert!(german.contains("`/wuerfeln`: Wirft"), "{german}");
+    for name in ["wuerfeln", "roll"] {
+        let out = bot
+            .slash("help")
+            .option("command", name)
+            .locale("de")
+            .send()
+            .await;
+        assert_eq!(embed(&out)["title"], "/wuerfeln", "{name}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn register_asks_before_it_removes_a_servers_own_commands() {
+    use rda::interaction::command::Owners;
+    use rda_http::route::Method;
+    use rda_model::id::UserId;
+    use rda_test::mock::MockResponse;
+
+    const GUILD: &str = "/applications/{application_id}/guilds/{guild_id}/commands";
+    let bot = TestBot::new(|router| {
+        router
+            .state(Owners::new([UserId::new(42).unwrap()]))
+            .register(builtins::register())
+    });
+    bot.discord().respond_always(
+        Method::Get,
+        GUILD,
+        MockResponse::json(
+            200,
+            r#"[{"id": "5", "name": "faq", "type": 1, "description": "x"}]"#,
+        ),
+    );
+    bot.discord()
+        .respond_always(Method::Put, GUILD, MockResponse::json(200, "[]"));
+    for target in ["clear-guild", "guild"] {
+        let out = bot
+            .slash("register")
+            .option("target", target)
+            .guild(1)
+            .user(42)
+            .send()
+            .await;
+        let text = out.reply().unwrap().content().unwrap().to_owned();
+        assert!(
+            text.contains("`faq`") && text.contains(&format!("`register {target} confirm`")),
+            "{text}"
+        );
+        assert!(bot.discord().calls_to(Method::Put, GUILD).is_empty());
+    }
+    let out = bot
+        .slash("register")
+        .option("target", "clear-guild")
+        .option("confirm", true)
+        .guild(1)
+        .user(42)
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("Removed this server's commands.")
+    );
+    assert_eq!(bot.discord().calls_to(Method::Put, GUILD).len(), 1);
 }

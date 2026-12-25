@@ -221,6 +221,8 @@ struct Inner {
     /// For a framework text, its translation key and variables; the
     /// message is then the built-in English.
     text: Option<crate::texts::Text>,
+    /// The user has been told already, by whoever returned the error.
+    shown: bool,
 }
 
 impl Error {
@@ -489,6 +491,7 @@ impl Error {
                 source,
                 context: Vec::new(),
                 text: None,
+                shown: false,
             }),
         }
     }
@@ -496,6 +499,21 @@ impl Error {
     fn with_text(mut self, key: &'static str, args: Vec<(&'static str, Value)>) -> Self {
         self.inner.text = Some(crate::texts::Text { key, args });
         self
+    }
+
+    /// This error, marked as one the user has been told of: returned from a
+    /// handler it is logged and passed to the error handlers, but not shown
+    /// a second time.
+    #[cfg_attr(not(all(feature = "framework", feature = "gateway")), allow(dead_code))]
+    pub(crate) fn shown(mut self) -> Self {
+        self.inner.shown = true;
+        self
+    }
+
+    /// Whether the user has been told of the error.
+    #[cfg_attr(not(feature = "framework"), allow(dead_code))]
+    pub(crate) fn is_shown(&self) -> bool {
+        self.inner.shown
     }
 
     /// The user message as `translator` shows it: translated for a
@@ -994,6 +1012,15 @@ impl Error {
                 ErrorKind::User,
                 Some(CANNOT_FORWARD_TEXT.to_owned()),
                 Some(source),
+            );
+        }
+        // A name a user chose for their server's command.
+        #[cfg(feature = "framework")]
+        if let Some(rda_http::commands::SyncError::Reserved { name, .. }) = source.downcast_ref() {
+            return Self::user_text_with(
+                crate::texts::COMMAND_RESERVED,
+                &format!("`{name}` is a command of the bot; choose another name."),
+                vec![("command", Value::Text(name.clone()))],
             );
         }
         let kind = classify(&*source);

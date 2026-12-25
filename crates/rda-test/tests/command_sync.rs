@@ -405,3 +405,40 @@ async fn a_servers_commands_change_one_at_a_time() {
     commands.replace(&[]).await.unwrap();
     assert_eq!(discord.calls_to(Method::Put, GUILD).len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_global_clear_keeps_the_entry_point_command() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, GLOBAL, MockResponse::json(200, REMOTE));
+    discord.respond_always(Method::Put, GLOBAL, MockResponse::json(200, "[]"));
+    let http = client(&discord);
+    http.clear_commands(ApplicationId::new(1).unwrap(), None)
+        .await
+        .unwrap();
+    let body = discord.calls_to(Method::Put, GLOBAL)[0].json();
+    let kept = body.as_array().unwrap();
+    assert_eq!(kept.len(), 1, "{body}");
+    assert_eq!(
+        (&kept[0]["id"], &kept[0]["type"]),
+        (&"12".into(), &4.into())
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reserved_name_is_refused_for_its_type_only() {
+    let discord = MockDiscord::new();
+    let created = r#"{"id": "13", "application_id": "1", "version": "1", "type": 3,
+        "name": "ban", "description": ""}"#;
+    discord.respond_always(Method::Post, GUILD, MockResponse::json(201, created));
+    let http = client(&discord);
+    let own = [ban()];
+    let commands = http
+        .guild_commands(ApplicationId::new(1).unwrap(), GuildId::new(5).unwrap())
+        .refusing(&own);
+    let refused = commands.set(&ban()).await;
+    assert!(matches!(refused, Err(SyncError::Reserved { ref name, .. }) if name == "ban"));
+    let refused = commands.replace(&[ban()]).await;
+    assert!(matches!(refused, Err(SyncError::Reserved { .. })));
+    commands.set(&CommandSpec::message("ban")).await.unwrap();
+    assert!(discord.calls_to(Method::Put, GUILD).is_empty());
+}

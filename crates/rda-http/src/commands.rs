@@ -101,8 +101,7 @@ impl CommandSync {
     /// first, so commands that stay keep their IDs (and do not count
     /// against Discord's daily creation limit), and an Activity's entry
     /// point command that exists only remotely is still carried over,
-    /// because Discord rejects an overwrite without it. To remove even
-    /// that, use [`Http::clear_commands`].
+    /// because Discord rejects an overwrite without it.
     ///
     /// ```
     /// use rda_http::commands::CommandSync;
@@ -226,6 +225,13 @@ pub enum SyncError {
         /// How many would be removed.
         removing: usize,
     },
+    /// A server's own command has the type and name of one of the bot's
+    /// commands; nothing was changed. See [`GuildCommands::refusing`].
+    #[non_exhaustive]
+    Reserved {
+        /// The name.
+        name: String,
+    },
     /// A request failed.
     Http(HttpError),
     /// Discord returned a command list that could not be read.
@@ -249,6 +255,9 @@ impl fmt::Display for SyncError {
                 "refusing to remove {removing} of {registered} registered commands; \
                  allow it with CommandSync::allow_mass_delete"
             ),
+            Self::Reserved { name } => {
+                write!(f, "`{name}` is a command of the bot; choose another name")
+            }
             Self::Http(error) => write!(f, "command sync request failed: {error}"),
             Self::Malformed => f.write_str("Discord returned an unreadable command list"),
         }
@@ -395,11 +404,7 @@ impl Http {
                 registered += 1;
             } else if existing.command.kind() == ENTRY_POINT {
                 // Carried over: Discord rejects an overwrite that drops it.
-                let mut value = existing.command.as_value().clone();
-                if let Value::Object(object) = &mut value {
-                    object.insert("id".into(), existing.id.get().to_string().into());
-                }
-                body.push(value);
+                body.push(carried(existing));
             } else {
                 registered += 1;
                 report.deleted.push(existing.command.name().to_owned());
@@ -444,11 +449,16 @@ impl Http {
     /// guild after a bot moved to global commands. An ordinary sync never
     /// does this, because an empty local command list is refused as a
     /// likely misconfiguration; a [forced](CommandSync::force) sync with an
-    /// empty list does, except that it keeps an entry point command.
+    /// empty list does.
+    ///
+    /// The entry point command of an app with an Activity stays, as in every
+    /// sync, because Discord rejects an overwrite without it; a global clear
+    /// therefore reads the registered commands first. Delete that command by
+    /// its ID with `delete_application_command` of [`Http::api`].
     ///
     /// # Errors
     ///
-    /// [`HttpError`] when the request fails, for example when the bot is
+    /// [`HttpError`] when a request fails, for example when the bot is
     /// not in `guild`.
     pub async fn clear_commands(
         &self,
@@ -461,8 +471,30 @@ impl Http {
             force: true,
             dry_run: false,
         };
+        let mut kept = Vec::<Value>::new();
+        if guild.is_none() {
+            // discord: developers/interactions/application-commands.mdx,
+            // "Entry Point Commands": they are always global.
+            let route = self.commands_route(application, &sync, Method::Get);
+            let name = "GET /applications/{application_id}/commands";
+            let list = Request::<RawResponse>::new(self, route)
+                .query("with_localizations", true)
+                .await?;
+            let remote = parse(list.bytes()).map_err(|_| HttpError::InvalidBody {
+                route: name.to_owned(),
+                message: "the registered commands could not be read, so an entry point command \
+                          among them could not be kept; nothing was removed"
+                    .to_owned(),
+            })?;
+            kept.extend(
+                remote
+                    .iter()
+                    .filter(|remote| remote.command.kind() == ENTRY_POINT)
+                    .map(carried),
+            );
+        }
         Request::<RawResponse>::new(self, self.commands_route(application, &sync, Method::Put))
-            .json(&Vec::<Value>::new())
+            .json(&kept)
             .await?;
         Ok(())
     }
@@ -474,6 +506,7 @@ impl Http {
             http: self,
             application,
             guild,
+            own: &[],
         }
     }
 
@@ -543,9 +576,47 @@ pub struct GuildCommands<'a> {
     http: &'a Http,
     application: ApplicationId,
     guild: GuildId,
+    /// The bot's own commands, whose names the server cannot take.
+    own: &'a [CommandSpec],
 }
 
-impl GuildCommands<'_> {
+impl<'a> GuildCommands<'a> {
+    /// Refuses commands with the type and name of one of `own`, the bot's own
+    /// commands. Discord allows a global command and a server's command of
+    /// one name, but then a use of the server's would run the bot's handler.
+    /// `ctx.guild_commands()` of the `rda` crate sets it.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda_http::commands::SyncError;
+    /// use rda_model::command::CommandSpec;
+    /// use rda_model::id::{ApplicationId, GuildId};
+    ///
+    /// # async fn run(http: rda_http::client::Http, application: ApplicationId, guild: GuildId) {
+    /// let own = [CommandSpec::slash("ban", "Bans a member")];
+    /// let commands = http.guild_commands(application, guild).refusing(&own);
+    /// let refused = commands.set(&CommandSpec::slash("ban", "Made by a server")).await;
+    /// assert!(matches!(refused, Err(SyncError::Reserved { .. })));
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn refusing(mut self, own: &'a [CommandSpec]) -> Self {
+        self.own = own;
+        self
+    }
+
+    fn check_name(&self, command: &CommandSpec) -> Result<(), SyncError> {
+        let taken =
+            |own: &CommandSpec| own.kind() == command.kind() && own.name() == command.name();
+        if self.own.iter().any(taken) {
+            return Err(SyncError::Reserved {
+                name: command.name().to_owned(),
+            });
+        }
+        Ok(())
+    }
+
     /// The commands this application has registered in the server now, no
     /// matter which process or tool registered them. Its global commands and
     /// the commands of other bots are not among them.
@@ -568,8 +639,10 @@ impl GuildCommands<'_> {
     /// # Errors
     ///
     /// [`SyncError::Invalid`] when `command` breaks one of Discord's limits,
-    /// else as [`list`](Self::list).
+    /// [`SyncError::Reserved`] when the bot has a command of its name (see
+    /// [`refusing`](Self::refusing)), else as [`list`](Self::list).
     pub async fn set(&self, command: &CommandSpec) -> Result<RegisteredCommand, SyncError> {
+        self.check_name(command)?;
         command.validate().map_err(SyncError::Invalid)?;
         // discord: the same page, "Making a Guild Command": creating a command
         // with the name of an existing one overwrites it.
@@ -611,8 +684,12 @@ impl GuildCommands<'_> {
     ///
     /// # Errors
     ///
-    /// As [`Http::sync_commands`], without its guards against removing many.
+    /// As [`Http::sync_commands`], without its guards against removing many,
+    /// and [`SyncError::Reserved`] as for [`set`](Self::set).
     pub async fn replace(&self, commands: &[CommandSpec]) -> Result<SyncReport, SyncError> {
+        for command in commands {
+            self.check_name(command)?;
+        }
         let compared = CommandSync::guild(self.guild).allow_mass_delete();
         match self
             .http
@@ -633,6 +710,15 @@ impl GuildCommands<'_> {
         let route = self.http.commands_route(self.application, &sync, method);
         Request::new(self.http, route)
     }
+}
+
+/// The registered command `remote` for an overwrite that keeps it as it is.
+fn carried(remote: &Remote) -> Value {
+    let mut value = remote.command.as_value().clone();
+    if let Value::Object(object) = &mut value {
+        object.insert("id".into(), remote.id.get().to_string().into());
+    }
+    value
 }
 
 fn registered_command(remote: &Remote) -> RegisteredCommand {

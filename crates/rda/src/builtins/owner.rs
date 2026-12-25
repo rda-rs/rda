@@ -3,7 +3,7 @@
 use std::fmt;
 
 use rda_base::rt::BoxFuture;
-use rda_http::commands::{CommandSync, SyncReport};
+use rda_http::commands::{CommandSync, RegisteredCommand, SyncReport};
 use rda_model::command::{ChoiceValue, CommandKind, CommandOption, CommandSpec};
 use rda_model::permissions::Permissions;
 
@@ -31,6 +31,9 @@ pub(crate) const REGISTER_CLEARED: &str = "rda-register-cleared";
 pub(crate) const REGISTER_CLEARED_GLOBAL: &str = "rda-register-cleared-global";
 /// The key of the answer to `register clear-global` without `confirm`.
 pub(crate) const REGISTER_CONFIRM: &str = "rda-register-confirm";
+/// The key of the answer to `register guild` and `register clear-guild`
+/// without `confirm`, when the server has commands of its own.
+pub(crate) const REGISTER_FOREIGN: &str = "rda-register-foreign";
 /// The key of the answer when the sync failed.
 pub(crate) const REGISTER_FAILED: &str = "rda-register-failed";
 /// The key of the answer to an argument `register` does not know.
@@ -50,6 +53,8 @@ pub(crate) const SERVERS_FIRST: &str = "rda-servers-first";
 // discord: developers/resources/message.mdx, "Create Message": message
 // contents are "up to 2000 characters".
 const MESSAGE_CHARS: usize = 2000;
+/// The most commands `register` names before it removes them.
+const FOREIGN: usize = 30;
 /// The most servers `servers` lists by name.
 const LISTED: usize = 10;
 /// The most servers one page of `GET /users/@me/guilds` holds.
@@ -172,9 +177,16 @@ enum Target {
     /// Syncs the global commands.
     Global,
     /// Syncs the commands to the current server.
-    Guild,
+    Guild {
+        /// Whether `confirm` was given; without it nothing happens when the
+        /// server has commands of its own.
+        confirmed: bool,
+    },
     /// Removes the current server's commands.
-    ClearGuild,
+    ClearGuild {
+        /// As for [`Guild`](Self::Guild).
+        confirmed: bool,
+    },
     /// Removes the global commands, once `confirmed`.
     ClearGlobal {
         /// Whether `confirm` was given; without it nothing is removed.
@@ -182,19 +194,20 @@ enum Target {
     },
 }
 
-/// The word that confirms `register clear-global`.
+/// The word that confirms a removal.
 const CONFIRM: &str = "confirm";
 
 impl Target {
     /// The target named by the prefix arguments `argument` (`None` for no
-    /// argument): a target word, and `confirm` after `clear-global`.
+    /// argument): a target word, and `confirm` after one that can remove
+    /// commands.
     fn parse(argument: Option<&str>) -> Option<Self> {
         let mut words = argument.unwrap_or_default().split_whitespace();
-        let target = Self::from_name(words.next(), false)?;
-        match (target, words.next(), words.next()) {
-            (_, None, _) => Some(target),
-            (Self::ClearGlobal { .. }, Some(CONFIRM), None) => {
-                Some(Self::ClearGlobal { confirmed: true })
+        let name = words.next();
+        match (words.next(), words.next()) {
+            (None, _) => Self::from_name(name, false),
+            (Some(CONFIRM), None) => {
+                Self::from_name(name, true).filter(|target| *target != Self::Global)
             }
             _ => None,
         }
@@ -205,8 +218,8 @@ impl Target {
     fn from_name(name: Option<&str>, confirmed: bool) -> Option<Self> {
         match name.map(str::trim).unwrap_or_default() {
             "" | "global" => Some(Self::Global),
-            "guild" => Some(Self::Guild),
-            "clear-guild" => Some(Self::ClearGuild),
+            "guild" => Some(Self::Guild { confirmed }),
+            "clear-guild" => Some(Self::ClearGuild { confirmed }),
             "clear-global" => Some(Self::ClearGlobal { confirmed }),
             _ => None,
         }
@@ -223,6 +236,11 @@ impl Target {
 /// - `register clear-guild` (`/register target:clear-guild`) removes every
 ///   command registered in the current server, for example the copies a
 ///   `register guild` left behind.
+///
+///   Both ask first when the server has commands that are not the bot's, made
+///   with [`Ctx::guild_commands`](crate::interaction::ctx::Ctx::guild_commands),
+///   since they would be gone: the answer names them, and
+///   `register guild confirm` or `register clear-guild confirm` goes on.
 /// - `register clear-global confirm` (`/register target:clear-global
 ///   confirm:True`) removes every global command of the bot, in every
 ///   server and DM at once. Since that affects all users together, it
@@ -282,11 +300,11 @@ pub fn register() -> BuiltinCommand {
         .option(
             CommandOption::boolean(
                 "confirm",
-                "Confirms clear-global, which removes the global commands everywhere",
+                "Confirms a removal: of the global commands, or of a server's own",
             )
             .description_localization(
                 "de",
-                "Bestätigt clear-global, das die globalen Befehle überall entfernt",
+                "Bestätigt das Entfernen: der globalen Befehle oder der eigenen des Servers",
             ),
         );
     BuiltinCommand::owners_only(spec, |ctx| Box::pin(run_register(ctx)))
@@ -318,12 +336,26 @@ async fn run_register(ctx: Ctx) -> Result {
     }
     let guild = match target {
         Target::Global | Target::ClearGlobal { .. } => None,
-        Target::Guild | Target::ClearGuild => Some(ctx.guild_id()?),
+        Target::Guild { .. } | Target::ClearGuild { .. } => Some(ctx.guild_id()?),
     };
     let application = ctx.application().await?;
     let http = ctx.http();
+    if let (
+        Some(guild),
+        Target::Guild { confirmed: false } | Target::ClearGuild { confirmed: false },
+    ) = (guild, target)
+    {
+        let registered = match http.guild_commands(application, guild).list().await {
+            Ok(registered) => registered,
+            Err(error) => return answer(&ctx, failed(&translator, &error)).await,
+        };
+        let names = foreign(&ctx, &registered);
+        if !names.is_empty() {
+            return answer(&ctx, foreign_text(&translator, target, &names)).await;
+        }
+    }
     let message = match (target, guild) {
-        (Target::ClearGuild, Some(guild)) => {
+        (Target::ClearGuild { .. }, Some(guild)) => {
             match http.clear_commands(application, Some(guild)).await {
                 Ok(()) => translator.show_key(REGISTER_CLEARED, "Removed this server's commands."),
                 Err(error) => failed(&translator, &error),
@@ -356,7 +388,9 @@ async fn run_register(ctx: Ctx) -> Result {
                     // "Entry Point Commands": an entry point command can only
                     // be a global command.
                     specs.retain(|spec| spec.kind() != CommandKind::EntryPoint);
-                    CommandSync::guild(guild)
+                    // The owner has seen what goes.
+                    let confirmed = target == Target::Guild { confirmed: true };
+                    CommandSync::guild(guild).allow_mass_delete_if(confirmed)
                 }
                 None => CommandSync::global(),
             };
@@ -384,6 +418,50 @@ fn confirm_text(translator: &Translator) -> String {
          it, use `register clear-global confirm` (or \
          `/register target:clear-global confirm:True`).",
     )
+}
+
+/// The names of the commands in `registered` that the bot does not have.
+fn foreign(ctx: &Ctx, registered: &[RegisteredCommand]) -> Vec<String> {
+    let own = ctx
+        .states()
+        .get::<Catalog>()
+        .map(|catalog| catalog.specs())
+        .unwrap_or_default();
+    registered
+        .iter()
+        .filter(|command| {
+            !own.iter().any(|spec| {
+                u64::from(spec.kind().value()) == command.kind && spec.name() == command.name
+            })
+        })
+        .map(|command| format!("`{}`", command.name))
+        .collect()
+}
+
+/// The question before `target` removes the server's own commands `names`.
+fn foreign_text(translator: &Translator, target: Target, names: &[String]) -> String {
+    let target = match target {
+        Target::Guild { .. } => "guild",
+        _ => "clear-guild",
+    };
+    // Up to 100 names of up to 32 characters: more than a message holds.
+    let mut listed = names[..names.len().min(FOREIGN)].join(", ");
+    if names.len() > FOREIGN {
+        listed.push_str(&format!(", +{}", names.len() - FOREIGN));
+    }
+    let shown = Text {
+        key: REGISTER_FOREIGN,
+        args: vec![
+            ("names", Value::Text(listed.clone())),
+            ("target", Value::Text(target.to_owned())),
+        ],
+    };
+    translator.show(&shown, || {
+        format!(
+            "This removes commands that are not the bot's: {listed}. This server made them, or an \
+             older version of the bot did. To do it, use `register {target} confirm` (or `/register target:{target} confirm:True`)."
+        )
+    })
 }
 
 /// Answers ephemerally to an interaction, with a reply to a message.
@@ -611,10 +689,16 @@ mod tests {
         assert_eq!(Target::parse(None), Some(Target::Global));
         assert_eq!(Target::parse(Some("  ")), Some(Target::Global));
         assert_eq!(Target::parse(Some("global")), Some(Target::Global));
-        assert_eq!(Target::parse(Some(" guild ")), Some(Target::Guild));
-        assert_eq!(Target::parse(Some("clear-guild")), Some(Target::ClearGuild));
+        assert_eq!(
+            Target::parse(Some(" guild ")),
+            Some(Target::Guild { confirmed: false })
+        );
+        assert_eq!(
+            Target::parse(Some("clear-guild confirm")),
+            Some(Target::ClearGuild { confirmed: true })
+        );
         assert_eq!(Target::parse(Some("everything")), None);
-        assert_eq!(Target::parse(Some("guild confirm")), None);
+        assert_eq!(Target::parse(Some("global confirm")), None);
     }
 
     #[test]
@@ -631,7 +715,10 @@ mod tests {
         assert_eq!(Target::from_name(Some("clear-global"), true), confirmed);
         // `confirm` means nothing to the other targets.
         assert_eq!(Target::from_name(None, true), Some(Target::Global));
-        assert_eq!(Target::from_name(Some("guild"), true), Some(Target::Guild));
+        assert_eq!(
+            Target::from_name(Some("guild"), true),
+            Some(Target::Guild { confirmed: true })
+        );
 
         let text = confirm_text(&Translator::default());
         assert!(text.contains("`register clear-global confirm`"), "{text}");

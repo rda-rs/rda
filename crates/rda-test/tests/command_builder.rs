@@ -335,3 +335,134 @@ async fn guild_state_is_one_value_per_guild() {
     let out = bot.slash("maybe").send().await;
     assert_eq!(out.reply().unwrap().content(), Some("no server"));
 }
+
+#[tokio::test(start_paused = true)]
+async fn built_components_take_the_limits_of_the_macro() {
+    use rda::interaction::builder::ComponentBuilder;
+    use rda::interaction::command::Defer;
+    use rda::interaction::component::ComponentCtx;
+    use rda::model::permissions::Permissions;
+
+    let close = ComponentBuilder::new("close:")
+        .handler(async |ctx: ComponentCtx| {
+            ctx.reply("Closed").await?;
+            Ok(())
+        })
+        .defer(Defer::Off)
+        .user_permissions(Permissions::MANAGE_THREADS)
+        .check(async |ctx: Ctx| {
+            if ctx.user_id().get() == 13 {
+                rda::bail!("Not today.");
+            }
+            Ok(())
+        })
+        .cooldown(Cooldown::per_user(mins(1)));
+    let bot = TestBot::new(|router| router.register_component(close));
+    let click = async |user: u64, permissions: Permissions| {
+        let click = bot.click("close:1", 900).guild(5).user(user);
+        let out = click.member_permissions(permissions).send().await;
+        out.reply().unwrap().content().unwrap().to_owned()
+    };
+    let refused = click(7, Permissions::SEND_MESSAGES).await;
+    assert!(refused.contains("Manage Threads"), "{refused}");
+    assert!(
+        click(13, Permissions::MANAGE_THREADS)
+            .await
+            .contains("Not today.")
+    );
+    assert_eq!(click(7, Permissions::MANAGE_THREADS).await, "Closed");
+    let again = click(7, Permissions::MANAGE_THREADS).await;
+    assert!(again.contains("Slow down"), "{again}");
+}
+
+#[derive(rda::Choice, Clone, Copy, Debug)]
+#[choice(integer)]
+enum Step {
+    Down = -1,
+    Up = 1,
+}
+
+/// Moves the pointer
+#[rda::command]
+async fn step(ctx: Ctx, to: Step) -> rda::Result {
+    ctx.reply(format!("{to:?}")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_integer_choice_can_be_negative() {
+    let bot = TestBot::new(|router| router.register(step));
+    let out = bot.slash("step").option("to", -1).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Down"));
+    let choices = step.spec().normalized().as_value()["options"][0]["choices"].clone();
+    assert_eq!(choices[0]["value"], -1);
+    assert_eq!(choices[1]["value"], 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn commands_made_by_servers_get_suggestions() {
+    use rda::interaction::autocomplete::AutocompleteCtx;
+
+    let bot = TestBot::new(|router| {
+        router
+            .unknown_autocomplete(async |ctx: AutocompleteCtx, typed: String| {
+                vec![format!("{}: {typed}", ctx.command_name())]
+            })
+            .register(CommandBuilder::slash("known", "Known").handler(async |_: Ctx| Ok(())))
+    });
+    let out = bot.autocomplete("faq").focused("topic", "ru").send().await;
+    let names: Vec<String> = out
+        .suggestions()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["faq: ru"]);
+}
+
+/// Bans a member
+#[rda::command]
+async fn ban(ctx: Ctx) -> rda::Result {
+    ctx.reply("banned").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_cannot_take_the_name_of_a_command_of_the_bot() {
+    use rda::model::command::CommandSpec;
+    use rda_http::route::Method;
+    use rda_test::mock::MockResponse;
+
+    const GUILD: &str = "/applications/{application_id}/guilds/{guild_id}/commands";
+
+    /// Adds a command of the server's own
+    #[rda::command]
+    async fn add(ctx: Ctx, name: String) -> rda::Result {
+        let spec = CommandSpec::slash(name, "Made by a server");
+        ctx.guild_commands().await?.set(&spec).await?;
+        ctx.reply("added").await?;
+        Ok(())
+    }
+
+    let bot = TestBot::new(|router| router.register(ban).register(add));
+    let created = r#"{"id": "13", "application_id": "1", "version": "1", "type": 1,
+        "name": "faq", "description": "Made by a server"}"#;
+    bot.discord()
+        .respond_always(Method::Post, GUILD, MockResponse::json(201, created));
+    let out = bot.slash("add").guild(5).option("name", "faq").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("added"));
+
+    let use_ = bot.slash("add").guild(5).option("name", "ban");
+    let out = use_.send().await;
+    let text = out.reply().unwrap().content().unwrap();
+    assert!(text.contains("`ban` is a command of the bot"), "{text}");
+    let out = bot
+        .slash("add")
+        .guild(5)
+        .locale("de")
+        .option("name", "ban")
+        .send()
+        .await;
+    let text = out.reply().unwrap().content().unwrap();
+    assert!(text.contains("ist ein Befehl des Bots"), "{text}");
+    assert_eq!(bot.discord().calls_to(Method::Post, GUILD).len(), 1);
+}

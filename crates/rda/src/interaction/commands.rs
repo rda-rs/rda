@@ -21,6 +21,7 @@
 use rda_http::commands::GuildCommands;
 use rda_model::command::{CommandKind, CommandSpec};
 use rda_model::id::{ApplicationId, CommandId};
+use rda_model::interaction::InteractionContextType;
 use rda_model::permissions::Permissions;
 use serde_json::Value as Json;
 
@@ -56,6 +57,9 @@ pub struct CommandInfo {
     /// `user_permissions` together, with those of the groups above it.
     /// `ADMINISTRATOR` when Discord shows it to administrators only.
     pub permissions: Permissions,
+    /// Where it can be used: in servers, in the bot's DMs, in other DMs.
+    /// Empty when the command does not say, which means everywhere.
+    pub contexts: Vec<InteractionContextType>,
     /// Whether help listings leave it out (the `hidden` key).
     pub hidden: bool,
     /// Whether only the bot's owners may use it.
@@ -94,10 +98,20 @@ impl CommandInfo {
                 rda_model::format::command_mention(&self.name, id)
             }
             _ if self.kind == CommandKind::Slash && !self.prefix_only => {
-                format!("`/{}`", self.name)
+                format!("`/{}`", self.shown_name())
             }
             _ => format!("`{}`", self.name),
         }
+    }
+
+    /// The name the user sees in Discord's client.
+    pub(crate) fn shown_name(&self) -> &str {
+        &self.localized_name
+    }
+
+    /// Whether it can be used in `context`.
+    pub(crate) fn is_in(&self, context: InteractionContextType) -> bool {
+        self.contexts.is_empty() || self.contexts.contains(&context)
     }
 
     /// The name of the command itself: `tag` for `tag add`.
@@ -119,6 +133,10 @@ impl Ctx {
     /// The commands of this server alone, to create, list and remove while
     /// the bot runs, next to the bot's own. Their uses go to
     /// [`unknown_command`](crate::interaction::router::Router::unknown_command).
+    ///
+    /// A name one of the bot's own commands has is refused: its uses would run
+    /// the bot's handler, past the permissions Discord checks for the bot's
+    /// command. `?` in a handler shows the user that error.
     ///
     /// # Errors
     ///
@@ -143,7 +161,11 @@ impl Ctx {
     pub async fn guild_commands(&self) -> Result<GuildCommands<'_>> {
         let guild = self.guild_id()?;
         let application = self.application().await?;
-        Ok(self.http().guild_commands(application, guild))
+        let commands = self.http().guild_commands(application, guild);
+        Ok(match self.states().peek::<Catalog>() {
+            Some(catalog) => commands.refusing(catalog.own()),
+            None => commands,
+        })
     }
 
     /// The bot's application ID: the interaction's, else read from Discord.
@@ -181,7 +203,9 @@ impl Ctx {
     /// The commands the user can use here, for a help command of your own.
     ///
     /// Left out are hidden commands, those for the bot's owners (unless the
-    /// user is one), in a server those of plugins that are off there
+    /// user is one), those that Discord does not offer here (their
+    /// [contexts](CommandInfo::contexts), such as `guild_only` in a DM), in a
+    /// server those of plugins that are off there
     /// (`App::toggleable`) and those whose [permissions](CommandInfo::permissions)
     /// the member lacks. A server's staff can hand out a command in Discord's
     /// integration settings to people without the permission; the bot does not
@@ -213,9 +237,27 @@ pub(crate) fn is_owner(ctx: &Ctx) -> bool {
         .is_ok_and(|owners| owners.contains(ctx.user_id()))
 }
 
-/// Keeps the commands whose permissions the member has. In a DM, and when the
-/// permissions are not known, every command stays.
+/// Where `ctx` is, as the contexts of commands say it.
+fn context_of(ctx: &Ctx) -> InteractionContextType {
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Structure": `context` is where the interaction was
+    // triggered from.
+    let named = ctx
+        .interaction()
+        .and_then(|interaction| interaction.payload.get("context")?.as_i64());
+    match named {
+        Some(context) => InteractionContextType::from_value(context),
+        None if ctx.guild_id().is_ok() => InteractionContextType::Guild,
+        None => InteractionContextType::BotDm,
+    }
+}
+
+/// Keeps the commands that can be used where `ctx` is and whose permissions
+/// the member has. In a DM, and when the permissions are not known, those do
+/// not count.
 pub(crate) fn retain_permitted(ctx: &Ctx, commands: &mut Vec<CommandInfo>) {
+    let context = context_of(ctx);
+    commands.retain(|command| command.is_in(context));
     if let Some(permissions) = ctx.user_permissions() {
         commands.retain(|command| command.allows(permissions));
     }
@@ -273,6 +315,16 @@ fn localized(object: &Json, key: &str, locale: Option<&str>) -> String {
         .to_owned()
 }
 
+/// A command or subcommand in a definition.
+struct Found {
+    /// Its path.
+    name: String,
+    /// Its path in the user's language.
+    shown: String,
+    description: String,
+    options: Vec<CommandOptionInfo>,
+}
+
 /// Every command and subcommand of `listed`, sorted by name, without what the
 /// client knows about it (its ID and plugin name).
 pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandInfo> {
@@ -280,9 +332,6 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
     // "Application Command Option Type": 1 is a subcommand, 2 a group.
     const SUBCOMMAND: u64 = 1;
     const GROUP: u64 = 2;
-    /// A command found: its path, as the user sees it too, what it does and
-    /// its options.
-    type Found = (String, String, String, Vec<CommandOptionInfo>);
     /// The command or subcommand `object` called `path`, for the user
     /// `shown`, or what is in it.
     fn walk(
@@ -309,17 +358,21 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
                 description: localized(option, "description", locale),
                 required: option.get("required").and_then(Json::as_bool) == Some(true),
             });
-            out.push((
-                path,
+            out.push(Found {
+                name: path,
                 shown,
-                localized(object, "description", locale),
-                options.collect(),
-            ));
+                description: localized(object, "description", locale),
+                options: options.collect(),
+            });
             return;
         }
         for option in nested {
-            let path = format!("{path} {}", localized(option, "name", None));
-            let shown = format!("{shown} {}", localized(option, "name", locale));
+            let name = option
+                .get("name")
+                .and_then(Json::as_str)
+                .unwrap_or_default();
+            let local = localized(option, "name", locale);
+            let (path, shown) = (format!("{path} {name}"), format!("{shown} {local}"));
             walk(option, path, shown, locale, out);
         }
     }
@@ -328,8 +381,8 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
         let spec = &listed.spec;
         let command = &listed.command;
         let mut found = Vec::new();
-        let definition = spec.normalized();
-        let definition = definition.as_value();
+        let normalized = spec.normalized();
+        let definition = normalized.as_value();
         walk(
             definition,
             spec.name().to_owned(),
@@ -337,7 +390,23 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
             locale,
             &mut found,
         );
-        for (name, localized_name, description, options) in found {
+        // discord: developers/interactions/application-commands.mdx,
+        // "Interaction Contexts".
+        let contexts: Vec<InteractionContextType> = definition
+            .get("contexts")
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Json::as_i64)
+            .map(InteractionContextType::from_value)
+            .collect();
+        for found in found {
+            let Found {
+                name,
+                shown,
+                description,
+                options,
+            } = found;
             let path: Vec<&str> = match spec.kind() {
                 CommandKind::Slash => name.split(' ').skip(1).collect(),
                 _ => Vec::new(),
@@ -352,10 +421,11 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
                 hidden: command.is_hidden_at(&path),
                 owners_only: command.is_owners_only_at(&path),
                 prefix_only: command.is_prefix_only(),
+                contexts: contexts.clone(),
                 id: None,
                 scope: listed.scope,
                 name,
-                localized_name,
+                localized_name: shown,
             });
         }
     }

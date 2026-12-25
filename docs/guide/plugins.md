@@ -24,7 +24,8 @@ Client::from_env()?
 - `/help` lists every slash command and subcommand with its description,
   as clickable mentions, in the user's language where your commands have
   translations. It lists what the member can use here: no commands of a
-  plugin that is off in the server, and none whose permissions they lack.
+  plugin that is off in the server, none whose permissions they lack, and
+  no `guild_only` commands in a DM.
   Long lists have pages of 20 with buttons, and a menu of your categories;
   `/help command:tag add` shows one command with its options. The answer
   is ephemeral.
@@ -35,7 +36,9 @@ Client::from_env()?
   commands and, with prefixes set up, as prefix commands (`!register
   guild`). `register` syncs the commands globally, to the current server
   (`register guild`), or removes the server's commands (`register
-  clear-guild`). `register clear-global confirm` removes every global
+  clear-guild`). When the server has [commands of its own](server-commands.md),
+  both name them first and go on with `confirm` after the target
+  (`register guild confirm`). `register clear-global confirm` removes every global
   command, in every server; without `confirm` it only explains what it
   would do. `servers` shows how many servers the bot is in and the
   largest ten.
