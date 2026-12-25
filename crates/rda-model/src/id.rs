@@ -18,6 +18,8 @@ use std::str::FromStr;
 
 use rda_base::time::Wall;
 
+use crate::timestamp::Timestamp;
+
 /// The Discord epoch, 2015-01-01T00:00:00Z, in Unix milliseconds.
 // discord: developers/reference.mdx, "Snowflake ID Format Structure"
 pub const DISCORD_EPOCH_MILLIS: i64 = 1_420_070_400_000;
@@ -43,6 +45,11 @@ const NON_TIMESTAMP_MASK: u64 = (1 << TIMESTAMP_SHIFT) - 1;
 /// deserializes from a string or from a JSON number, because Discord echoes IDs
 /// back as numbers in a few cases. Zero is rejected; fields where Discord sends
 /// `"0"` to mean "none" are modelled as `Option<Id<_>>` with a dedicated adapter.
+///
+/// Reading either form needs a format that says what comes next, as JSON,
+/// MessagePack and CBOR do. Formats that do not, such as postcard and bincode,
+/// write an ID but cannot read it; in types you save with one of them, use
+/// [`as_u64`] for the field.
 ///
 /// # Examples
 ///
@@ -90,6 +97,36 @@ impl<Marker> Id<Marker> {
         self.value
     }
 
+    /// The ID as an `i64` with the same 64 bits, for a database: SQL has no
+    /// unsigned 64-bit type, so IDs are stored as `BIGINT`. Read it back with
+    /// [`from_i64`](Self::from_i64).
+    ///
+    /// Every ID Discord gives out before the year 2084 is a positive `i64`,
+    /// so the database sorts IDs as Rust does. Larger values become negative
+    /// and still read back as the same ID.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::id::UserId;
+    ///
+    /// let user = UserId::new(80351110224678912).unwrap();
+    /// assert_eq!(user.to_i64(), 80351110224678912);
+    /// assert_eq!(UserId::from_i64(user.to_i64()), Some(user));
+    /// ```
+    pub const fn to_i64(self) -> i64 {
+        self.get().cast_signed()
+    }
+
+    /// The ID whose 64 bits are `value`, as [`to_i64`](Self::to_i64) wrote
+    /// them; `None` for zero, which is no ID.
+    ///
+    /// `TryFrom<i64>` does the same with an error instead of `None`, for use
+    /// with `?`.
+    pub const fn from_i64(value: i64) -> Option<Self> {
+        Self::new(value.cast_unsigned())
+    }
+
     /// Reinterprets the ID as another kind of ID with the same value.
     ///
     /// Some Discord resources share IDs: a guild's `@everyone` role has the
@@ -99,7 +136,33 @@ impl<Marker> Id<Marker> {
         Id::from_nonzero(self.value)
     }
 
-    /// The time the resource was created, from the timestamp bits of the ID.
+    /// When the resource was created, from the timestamp bits of the ID: the
+    /// [`Timestamp`] to show in a message or to compare with a context's
+    /// `now()`, such as for the age of an account.
+    ///
+    /// The time comes from Discord's clock, so it may differ slightly from the
+    /// local clock. [`created_at`](Self::created_at) gives the same moment as
+    /// a [`Wall`] time.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::id::UserId;
+    ///
+    /// let user = UserId::new(80351110224678912).unwrap();
+    /// assert_eq!(user.created().to_string(), "2015-08-10T17:26:37.529+00:00");
+    /// assert_eq!(user.created().relative().to_string(), "<t:1439227597:R>");
+    /// ```
+    pub const fn created(self) -> Timestamp {
+        match Timestamp::from_wall(self.created_at()) {
+            Some(created) => created,
+            // Not reached: the 42 bits end in the year 2154.
+            None => Timestamp::MAX,
+        }
+    }
+
+    /// The time the resource was created, from the timestamp bits of the ID,
+    /// as a [`Wall`] time; [`created`](Self::created) gives a [`Timestamp`].
     ///
     /// The time comes from Discord's clock, so it may differ slightly from the
     /// local clock.
@@ -302,13 +365,38 @@ impl<Marker> From<Id<Marker>> for u64 {
     }
 }
 
+/// The same 64 bits, for a database; see [`Id::to_i64`].
+impl<Marker> From<Id<Marker>> for i64 {
+    fn from(id: Id<Marker>) -> Self {
+        id.to_i64()
+    }
+}
+
+/// Fails for zero, which is no ID.
+impl<Marker> TryFrom<u64> for Id<Marker> {
+    type Error = ParseIdError;
+
+    fn try_from(value: u64) -> Result<Self, ParseIdError> {
+        Self::new(value).ok_or(ParseIdError { zero: true })
+    }
+}
+
+/// Reads what [`Id::to_i64`] wrote; fails for zero, which is no ID.
+impl<Marker> TryFrom<i64> for Id<Marker> {
+    type Error = ParseIdError;
+
+    fn try_from(value: i64) -> Result<Self, ParseIdError> {
+        Self::from_i64(value).ok_or(ParseIdError { zero: true })
+    }
+}
+
 impl<Marker> From<NonZeroU64> for Id<Marker> {
     fn from(value: NonZeroU64) -> Self {
         Self::from_nonzero(value)
     }
 }
 
-/// The error returned when a string is not a valid snowflake ID.
+/// The error returned when a string or number is not a valid snowflake ID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseIdError {
     zero: bool,
@@ -381,6 +469,86 @@ impl serde_core::de::Visitor<'_> for IdVisitor {
         match u64::try_from(value) {
             Ok(value) => self.visit_u64(value),
             Err(_) => Err(E::custom(ParseIdError { zero: false })),
+        }
+    }
+}
+
+pub mod as_u64 {
+    //! Saves an [`Id`] as a plain `u64`, for `#[serde(with = "..")]`.
+    //!
+    //! An [`Id`] is written as text and read from text or a number, which
+    //! formats that do not describe their content (postcard, bincode) cannot
+    //! do. With this module the field is a number in both directions; for an
+    //! `Option<Id<_>>` use [`as_u64::option`](self::option).
+    //!
+    //! Do not use it for JSON that JavaScript reads: IDs are larger than the
+    //! numbers it holds exactly.
+    //!
+    //! ```ignore
+    //! use rda::model::id::{ChannelId, UserId};
+    //!
+    //! #[derive(serde::Serialize, serde::Deserialize)]
+    //! struct Entry {
+    //!     #[serde(with = "rda::model::id::as_u64")]
+    //!     user: UserId,
+    //!     #[serde(with = "rda::model::id::as_u64::option")]
+    //!     channel: Option<ChannelId>,
+    //! }
+    //! ```
+
+    use serde_core::{Deserialize as _, Deserializer, Serializer, de::Error as _};
+
+    use super::Id;
+
+    /// Writes `id` as a `u64`.
+    ///
+    /// # Errors
+    ///
+    /// The serializer's error.
+    pub fn serialize<M, S: Serializer>(id: &Id<M>, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u64(id.get())
+    }
+
+    /// Reads an ID from a `u64`.
+    ///
+    /// # Errors
+    ///
+    /// The deserializer's error, and an error for zero.
+    pub fn deserialize<'de, M, D: Deserializer<'de>>(deserializer: D) -> Result<Id<M>, D::Error> {
+        Id::try_from(u64::deserialize(deserializer)?).map_err(D::Error::custom)
+    }
+
+    pub mod option {
+        //! The same for an `Option<Id<_>>`.
+
+        use serde_core::{Deserialize as _, Deserializer, Serialize as _, Serializer, de::Error};
+
+        use super::Id;
+
+        /// Writes `id` as an optional `u64`.
+        ///
+        /// # Errors
+        ///
+        /// The serializer's error.
+        pub fn serialize<M, S: Serializer>(
+            id: &Option<Id<M>>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            id.map(Id::get).serialize(serializer)
+        }
+
+        /// Reads an ID from an optional `u64`.
+        ///
+        /// # Errors
+        ///
+        /// The deserializer's error, and an error for zero.
+        pub fn deserialize<'de, M, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<Id<M>>, D::Error> {
+            Option::<u64>::deserialize(deserializer)?
+                .map(Id::try_from)
+                .transpose()
+                .map_err(D::Error::custom)
         }
     }
 }
@@ -550,6 +718,40 @@ mod tests {
         assert!(serde_json::from_str::<UserId>("0").is_err());
         assert!(serde_json::from_str::<UserId>("-1").is_err());
         assert!(serde_json::from_str::<UserId>("\"abc\"").is_err());
+    }
+
+    #[test]
+    fn database_integers_keep_every_bit() {
+        for value in [1, 80_351_110_224_678_912, u64::MAX] {
+            let id = UserId::new(value).unwrap();
+            assert_eq!(UserId::from_i64(id.to_i64()), Some(id));
+            assert_eq!(UserId::try_from(i64::from(id)), Ok(id));
+            assert_eq!(UserId::try_from(value), Ok(id));
+        }
+        assert_eq!(UserId::from_i64(0), None);
+        let zero = UserId::try_from(0_i64).unwrap_err();
+        assert!(zero.to_string().contains("zero"), "{zero}");
+    }
+
+    #[test]
+    fn ids_are_saved_as_numbers_on_request() {
+        let id = UserId::new(7).unwrap();
+        let number = as_u64::serialize(&id, serde_json::value::Serializer).unwrap();
+        assert_eq!(number, serde_json::json!(7));
+        assert_eq!(as_u64::deserialize(number).unwrap(), id);
+        assert!(as_u64::deserialize::<marker::UserMarker, _>(serde_json::json!(0)).is_err());
+        for id in [Some(id), None] {
+            let saved = as_u64::option::serialize(&id, serde_json::value::Serializer).unwrap();
+            assert_eq!(as_u64::option::deserialize(saved).unwrap(), id);
+        }
+    }
+
+    #[test]
+    fn every_id_has_a_creation_timestamp() {
+        for value in [1, u64::MAX] {
+            let id = UserId::new(value).unwrap();
+            assert_eq!(id.created().to_wall(), id.created_at());
+        }
     }
 
     #[test]

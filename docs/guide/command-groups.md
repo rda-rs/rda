@@ -56,8 +56,8 @@ with the interaction, so no request is made. In a server,
 #[command(user_menu = "Account age")]
 async fn account_age(ctx: Ctx, target: Target<User>) -> Result {
     // An ID holds the time it was made.
-    let since = Timestamp::from_wall(target.id.created_at()).or_user("This ID is not valid.")?;
-    ctx.reply(format!("{} joined Discord {}.", target.username, since.relative())).await?;
+    let since = target.id.created().relative();
+    ctx.reply(format!("{} joined Discord {since}.", target.username)).await?;
     Ok(())
 }
 

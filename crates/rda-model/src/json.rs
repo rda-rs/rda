@@ -180,6 +180,10 @@ impl std::error::Error for JsonError {}
 /// bounds. Derive them with `serde`'s derive macros as usual.
 pub use serde_core::{Serialize, de::DeserializeOwned};
 
+/// What a hand-written `Serialize` or `Deserialize` impl needs besides the
+/// traits above, from the same `serde`.
+pub use serde_core::{Deserialize, Deserializer, Serializer, de, ser};
+
 /// Serializes `value` as compact JSON, for values RDA stores on your
 /// behalf (such as per-guild settings).
 ///

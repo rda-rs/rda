@@ -1,9 +1,12 @@
 //! [`FromArg`], the typed values an argument can be read as.
 
 use std::num::IntErrorKind;
+use std::str::FromStr;
 use std::time::Duration;
 
-use super::ArgErrorKind;
+use serde_core::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
+
+use super::{ArgError, ArgErrorKind};
 use crate::color::Color;
 use crate::format::Mention;
 use crate::id::{ChannelId, EmojiId, GenericId, GuildId, Id, MessageId, RoleId, UserId};
@@ -292,16 +295,34 @@ impl CustomEmoji {
     /// The name must be 1 to 32 ASCII letters, digits or underscores, and
     /// the ID 15 to 20 digits; anything else is `None`.
     pub fn parse(text: &str) -> Option<Self> {
+        let (animated, name, id) = Self::parts(text)?;
+        let valid_name = (1..=32).contains(&name.len())
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        Some(Self {
+            id: raw_id(id).filter(|_| valid_name)?,
+            name: Str::new(name),
+            animated,
+        })
+    }
+
+    /// Whether the emoji in `text` is animated, its name and its ID.
+    fn parts(text: &str) -> Option<(bool, &str, &str)> {
         let inner = text.strip_prefix('<')?.strip_suffix('>')?;
         let (animated, rest) = match inner.strip_prefix("a:") {
             Some(rest) => (true, rest),
             None => (false, inner.strip_prefix(':')?),
         };
         let (name, id) = rest.split_once(':')?;
-        let valid_name = (1..=32).contains(&name.len())
-            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        Some((animated, name, id))
+    }
+
+    /// Reads the text a saved emoji was written as: like
+    /// [`parse`](Self::parse), but with every name and ID an emoji of
+    /// Discord or a test can have.
+    fn saved(text: &str) -> Option<Self> {
+        let (animated, name, id) = Self::parts(text)?;
         Some(Self {
-            id: raw_id(id).filter(|_| valid_name)?,
+            id: id.parse().ok()?,
             name: Str::new(name),
             animated,
         })
@@ -400,6 +421,57 @@ impl std::fmt::Display for AnyEmoji {
             Self::Unicode(emoji) => f.write_str(emoji),
             Self::Custom(emoji) => emoji.fmt(f),
         }
+    }
+}
+
+/// Reads an emoji as [`AnyEmoji::parse`] does.
+impl FromStr for AnyEmoji {
+    type Err = ArgError;
+
+    fn from_str(text: &str) -> Result<Self, ArgError> {
+        Self::from_arg(text).map_err(|kind| ArgError::new(None, kind, Some(text)))
+    }
+}
+
+/// Written as in a message: `🎉` or `<:name:id>`.
+impl Serialize for AnyEmoji {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// Read from the text [`Serialize`] wrote. Text that is no custom emoji is
+/// taken as a Unicode one without a check, so a setting saved by another
+/// version always loads.
+impl<'de> Deserialize<'de> for AnyEmoji {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = Str::deserialize(deserializer)?;
+        Ok(CustomEmoji::saved(&text).map_or(Self::Unicode(text), Self::Custom))
+    }
+}
+
+/// Reads a custom emoji as [`CustomEmoji::parse`] does.
+impl FromStr for CustomEmoji {
+    type Err = ArgError;
+
+    fn from_str(text: &str) -> Result<Self, ArgError> {
+        Self::from_arg(text).map_err(|kind| ArgError::new(None, kind, Some(text)))
+    }
+}
+
+/// Written as in a message: `<:name:id>` or `<a:name:id>`.
+impl Serialize for CustomEmoji {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// Read from the text [`Serialize`] wrote.
+impl<'de> Deserialize<'de> for CustomEmoji {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = Str::deserialize(deserializer)?;
+        Self::saved(&text)
+            .ok_or_else(|| D::Error::custom(format!("expected a custom emoji, got `{text}`")))
     }
 }
 

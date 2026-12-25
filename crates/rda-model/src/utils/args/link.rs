@@ -1,10 +1,14 @@
 //! [`MessageLink`]: a link to a message, read from text.
 
 use std::fmt;
+use std::str::FromStr;
 
-use super::ArgErrorKind;
+use serde_core::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
+
 use super::value::{FromArg, raw_id};
-use crate::id::{ChannelId, GuildId, MessageId};
+use super::{ArgError, ArgErrorKind};
+use crate::id::{ChannelId, GuildId, Id, MessageId};
+use crate::str::Str;
 
 /// A link to a message, as the Discord client copies it ("Copy Message
 /// Link"): `https://discord.com/channels/{guild}/{channel}/{message}`,
@@ -14,6 +18,9 @@ use crate::id::{ChannelId, GuildId, MessageId};
 /// clients' hosts, `www.discord.com`, the old `discordapp.com` domain,
 /// `http://`, a trailing `/` and a link wrapped in `<..>` (the form that
 /// suppresses Discord's link preview). The IDs must be 15 to 20 digits.
+///
+/// It is saved (with `serde`) as the text of the link, so a settings type
+/// can hold one.
 ///
 /// The link only says where the message is; whether it exists, and
 /// whether the bot can read it, shows when the message is fetched.
@@ -65,6 +72,24 @@ const HOSTS: [&str; 7] = [
     "ptb.discordapp.com",
 ];
 
+/// Which numbers count as the IDs of a link.
+#[derive(Clone, Copy)]
+enum IdForm {
+    /// What people write: 15 to 20 digits.
+    Written,
+    /// What was saved: every ID, also the small ones of tests.
+    Saved,
+}
+
+impl IdForm {
+    fn read<M>(self, text: &str) -> Option<Id<M>> {
+        match self {
+            Self::Written => raw_id(text),
+            Self::Saved => text.parse().ok(),
+        }
+    }
+}
+
 impl MessageLink {
     /// A link to message `message` in channel `channel` of server `guild`
     /// (`None` for a DM).
@@ -79,6 +104,11 @@ impl MessageLink {
     /// Parses a message link; `None` for anything else (see the
     /// [type docs](Self) for the accepted forms).
     pub fn parse(text: &str) -> Option<Self> {
+        Self::read(text, IdForm::Written)
+    }
+
+    /// Reads a link whose IDs have the form `form`.
+    fn read(text: &str, form: IdForm) -> Option<Self> {
         let text = text
             .strip_prefix('<')
             .and_then(|inner| inner.strip_suffix('>'))
@@ -99,12 +129,12 @@ impl MessageLink {
         }
         let guild = match guild {
             "@me" => None,
-            guild => Some(raw_id(guild)?),
+            guild => Some(form.read(guild)?),
         };
         Some(Self {
             guild,
-            channel: raw_id(channel)?,
-            message: raw_id(message)?,
+            channel: form.read(channel)?,
+            message: form.read(message)?,
         })
     }
 
@@ -146,9 +176,47 @@ impl FromArg for MessageLink {
     }
 }
 
+/// Reads a link as [`MessageLink::parse`] does.
+impl FromStr for MessageLink {
+    type Err = ArgError;
+
+    fn from_str(text: &str) -> Result<Self, ArgError> {
+        Self::from_arg(text).map_err(|kind| ArgError::new(None, kind, Some(text)))
+    }
+}
+
+/// Written as the text of the link.
+impl Serialize for MessageLink {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// Read from the text of the link.
+impl<'de> Deserialize<'de> for MessageLink {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = Str::deserialize(deserializer)?;
+        Self::read(&text, IdForm::Saved)
+            .ok_or_else(|| D::Error::custom(format!("expected a message link, got `{text}`")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_link_reads_back_the_same() {
+        let id = |id| Id::<crate::id::marker::GenericMarker>::new(id).unwrap();
+        for guild in [Some(id(1).cast()), None] {
+            let link = MessageLink::new(guild, id(2).cast(), id(3).cast());
+            let json = serde_json::to_string(&link).unwrap();
+            assert_eq!(serde_json::from_str::<MessageLink>(&json).unwrap(), link);
+        }
+        assert!(serde_json::from_str::<MessageLink>("\"rda.rs\"").is_err());
+        let error = "rda.rs".parse::<MessageLink>().unwrap_err();
+        assert_eq!(error.to_string(), "expected a message link, got `rda.rs`");
+    }
 
     const IDS: &str = "81384788765712384/381880193700069377/806164913558781963";
 

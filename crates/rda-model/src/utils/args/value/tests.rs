@@ -237,6 +237,30 @@ fn typed_reads_on_args() {
 }
 
 #[test]
+fn saved_emojis_read_back_the_same() {
+    // Test IDs and unusual names are shorter or longer than what people
+    // write, so reading saved text is less strict than `parse`.
+    for text in ["🎉", "<:wave:42>", "<a:x:80351110224678912>"] {
+        let json = serde_json::to_string(text).unwrap();
+        let emoji: AnyEmoji = serde_json::from_str(&json).unwrap();
+        assert_eq!(matches!(emoji, AnyEmoji::Custom(_)), text.starts_with('<'));
+        assert_eq!(serde_json::to_string(&emoji).unwrap(), json);
+    }
+    let custom: CustomEmoji = serde_json::from_str(r#""<a:x:42>""#).unwrap();
+    assert!(custom.animated());
+    assert!(serde_json::from_str::<CustomEmoji>(r#""🎉""#).is_err());
+}
+
+#[test]
+fn emojis_and_links_parse_from_text() {
+    assert_eq!("🎉".parse(), Ok(AnyEmoji::Unicode("🎉".into())));
+    let error = "party".parse::<AnyEmoji>().unwrap_err();
+    assert_eq!(error.input(), Some("party"));
+    let text = format!("<:wave:{ID}>");
+    assert_eq!(text.parse::<CustomEmoji>().unwrap().id().get(), ID);
+}
+
+#[test]
 fn rest_as_reads_everything_left() {
     let mut args = Args::new("timeout 2h  15m ").unwrap();
     args.string().unwrap();

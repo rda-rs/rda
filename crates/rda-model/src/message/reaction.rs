@@ -188,6 +188,37 @@ impl fmt::Display for ReactionEmoji {
     }
 }
 
+/// Never fails; see [`ReactionEmoji::parse`].
+impl std::str::FromStr for ReactionEmoji {
+    type Err = std::convert::Infallible;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Ok(Self::parse(text))
+    }
+}
+
+/// Written as text: the Unicode emoji, or `name:id` for a custom one (`:id`
+/// when the name is not known).
+impl serde_core::Serialize for ReactionEmoji {
+    fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Unicode(emoji) => serializer.serialize_str(emoji),
+            Self::Custom { id, name } => {
+                let name = name.as_deref().unwrap_or_default();
+                serializer.collect_str(&format_args!("{name}:{id}"))
+            }
+        }
+    }
+}
+
+/// Read as [`ReactionEmoji::parse`] reads text, so every form it takes can
+/// stand in a settings file.
+impl<'de> serde_core::Deserialize<'de> for ReactionEmoji {
+    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Str::deserialize(deserializer).map(|text| Self::parse(&text))
+    }
+}
+
 impl From<&str> for ReactionEmoji {
     /// Parses the text; see [`ReactionEmoji::parse`].
     fn from(text: &str) -> Self {
@@ -347,6 +378,20 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn a_saved_emoji_reads_back_the_same() {
+        for emoji in [
+            ReactionEmoji::from("👍"),
+            ReactionEmoji::custom(id(42), "wave"),
+            ReactionEmoji::from(id(42)),
+        ] {
+            let json = serde_json::to_string(&emoji).unwrap();
+            assert_eq!(serde_json::from_str::<ReactionEmoji>(&json).unwrap(), emoji);
+        }
+        let known = "<:wave:42>".parse::<ReactionEmoji>().unwrap();
+        assert_eq!(serde_json::to_string(&known).unwrap(), r#""wave:42""#);
     }
 
     #[test]

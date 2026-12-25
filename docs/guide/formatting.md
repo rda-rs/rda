@@ -34,10 +34,14 @@ let text = format!(
 | `escape_markdown` | User text shown as typed, without formatting; links and emojis in it still work |
 | `escape_mentions` | Mentions broken so they can never ping, whatever the message allows |
 | `isolate` | A user name kept from reordering the text around it when it is written right to left |
+| `safe` | Both at once, for a name or a reason in your own text |
+| `truncate(text, limit)` | Text cut to a limit, with `…` at the end |
+| `duration(length)` | A length such as `1d12h`, which a `Duration` option reads |
 | `split_message(text, limit)` | Long text cut into messages, keeping code blocks intact in every part |
 
 Put user-provided text through `escape_markdown` before you format it, so
-a name like `*star*` shows as typed instead of in italics.
+a name like `*star*` shows as typed instead of in italics. Cut first and
+escape afterwards: `safe(&truncate(&reason, 200))`.
 
 For text built from many pieces, `MessageBuilder` appends them in order.
 `push_safe` escapes markdown and breaks mentions, for user text; the

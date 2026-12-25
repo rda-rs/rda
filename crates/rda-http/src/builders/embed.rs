@@ -43,6 +43,7 @@
 //! every embed of a message and their total, and RDA's send paths call
 //! it, so a message over a limit fails before it is sent.
 
+use rda_model::cdn::CdnUrl;
 use rda_model::color::Color;
 use rda_model::message::{MessageEmbed, MessageEmbedField, MessageEmbedImage};
 use rda_model::str::Str;
@@ -820,6 +821,21 @@ impl From<String> for EmbedImage {
 impl From<Str> for EmbedImage {
     fn from(url: Str) -> Self {
         Self::new(url)
+    }
+}
+
+/// The image at Discord's CDN, such as an avatar:
+/// `Embed::new().thumbnail(user.display_avatar_url())`.
+impl From<CdnUrl> for EmbedImage {
+    fn from(url: CdnUrl) -> Self {
+        Self::from(&url)
+    }
+}
+
+/// The image at Discord's CDN.
+impl From<&CdnUrl> for EmbedImage {
+    fn from(url: &CdnUrl) -> Self {
+        Self::new(url.to_string())
     }
 }
 

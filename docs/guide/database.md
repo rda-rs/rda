@@ -57,20 +57,14 @@ use rda::model::secret::Secret;
 use rda::prelude::*;
 use sqlx::PgPool;
 
-/// PostgreSQL has no unsigned 64-bit type. Discord IDs fit in an `i64`,
-/// so they are stored as `BIGINT` with the same bits.
-fn db_id(id: u64) -> i64 {
-    id.cast_signed()
-}
-
 /// Shows how many points you have
 #[command(guild_only)]
 async fn points(ctx: Ctx, State(db): State<PgPool>) -> Result {
     let guild = ctx.guild_id()?;
     let points: Option<i64> =
         sqlx::query_scalar("SELECT points FROM points WHERE guild_id = $1 AND user_id = $2")
-            .bind(db_id(guild.get()))
-            .bind(db_id(ctx.user_id().get()))
+            .bind(guild.to_i64())
+            .bind(ctx.user_id().to_i64())
             .fetch_optional(&*db)
             .await?;
     ctx.reply(format!("You have {} points.", points.unwrap_or(0)))
@@ -93,8 +87,8 @@ async fn give(
          ON CONFLICT (guild_id, user_id) DO UPDATE SET points = points.points + $3
          RETURNING points",
     )
-    .bind(db_id(guild.get()))
-    .bind(db_id(member.get()))
+    .bind(guild.to_i64())
+    .bind(member.to_i64())
     .bind(amount)
     .fetch_one(&*db)
     .await?;
@@ -125,6 +119,10 @@ async fn main() -> Result {
 
 ## Notes
 
+- SQL has no unsigned 64-bit type, so IDs are stored as `BIGINT`:
+  `id.to_i64()` writes one, and `UserId::from_i64(number)` reads it back
+  (`None` for 0, which is no ID; `UserId::try_from(number)?` gives an error
+  instead).
 - `State(db): State<PgPool>` gives an `Arc<PgPool>`; pass `&*db` where
   sqlx asks for an executor. The pool hands out connections and is safe
   to use from many handlers at once; there is one pool for the whole

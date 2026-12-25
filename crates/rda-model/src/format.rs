@@ -24,11 +24,13 @@ mod builder;
 mod clean;
 mod escape;
 mod find;
+mod text;
 
 pub use self::builder::{Mentionable, MessageBuilder};
 pub use self::clean::{ContentSafe, MentionNames, content_safe, strip_markdown};
 pub use self::escape::{escape_markdown, escape_mentions};
 pub use self::find::{FindCustomEmojis, FindMentions};
+pub use self::text::{duration, safe, truncate};
 
 use crate::id::{
     ChannelId, CommandId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId, UserId,
