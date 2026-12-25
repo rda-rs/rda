@@ -28,6 +28,9 @@ memstats = []
 # Cache snapshots (`Cache::snapshot`, `Cache::restore`), LZ4-compressed.
 snapshot = ["dep:lz4_flex"]
 
+[dev-dependencies]
+proptest = { workspace = true }
+
 [lints]
 workspace = true
 

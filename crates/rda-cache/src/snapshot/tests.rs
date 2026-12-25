@@ -541,3 +541,150 @@ fn the_frame_of_a_snapshot_stays_the_same() {
     let body = format::open(COMPRESSED, format::SCOPE_SHARD, 1, 4).unwrap();
     assert_eq!(body, b"abc".repeat(200));
 }
+
+/// Everything a snapshot keeps of the fixture guild, in a fixed order.
+fn contents(cache: &Cache) -> String {
+    let guild = cache.guild(GuildId::new(GUILD).unwrap()).unwrap();
+    let structure = guild.structure();
+    let mut lines: Vec<String> = structure
+        .roles()
+        .map(|role| format!("{role:?}"))
+        .chain(structure.channels().map(|channel| format!("{channel:?}")))
+        .chain(guild.threads().iter().map(|thread| format!("{thread:?}")))
+        .chain(guild.members().iter().map(|member| format!("{member:?}")))
+        .chain(
+            guild
+                .voice_states()
+                .iter()
+                .map(|state| format!("{state:?}")),
+        )
+        .collect();
+    lines.sort_unstable();
+    lines.push(format!(
+        "{:?} members {:?} users {} at {:?}",
+        structure.guild(),
+        guild.member_count(),
+        cache.user_count(),
+        guild.applied(),
+    ));
+    lines.join("\n")
+}
+
+/// What Discord could send after the guild itself, from random `steps`:
+/// something new is created, something known is changed or deleted.
+fn story(steps: &[(u8, u8, bool)]) -> Vec<DispatchEvent> {
+    let mut known = std::collections::HashSet::new();
+    let mut events = Vec::new();
+    for (number, &(what, which, delete)) in steps.iter().enumerate() {
+        let id = 1000 + u64::from(what) * 10 + u64::from(which);
+        let known_before = known.contains(&id);
+        let name = format!("n{number}");
+        let delete = delete && known_before;
+        if delete {
+            known.remove(&id);
+        } else {
+            known.insert(id);
+        }
+        let user = format!(
+            r#"{{"id":"{id}","username":"u{which}","discriminator":"0","global_name":null,"avatar":null}}"#
+        );
+        let pick = |create, update, remove| match (delete, known_before) {
+            (true, _) => remove,
+            (false, true) => update,
+            (false, false) => create,
+        };
+        let (kind, json) = match what {
+            0 => (
+                pick(
+                    EventKind::GuildRoleCreate,
+                    EventKind::GuildRoleUpdate,
+                    EventKind::GuildRoleDelete,
+                ),
+                if delete {
+                    format!(r#"{{"guild_id":"{GUILD}","role_id":"{id}"}}"#)
+                } else {
+                    let role = role(id).replace(&format!("r{id}"), &name);
+                    format!(r#"{{"guild_id":"{GUILD}","role":{role}}}"#)
+                },
+            ),
+            1 => (
+                pick(
+                    EventKind::ChannelCreate,
+                    EventKind::ChannelUpdate,
+                    EventKind::ChannelDelete,
+                ),
+                format!(
+                    r#"{{"id":"{id}","guild_id":"{GUILD}","name":"{name}","type":0,"position":{number},"permission_overwrites":[],"flags":0}}"#
+                ),
+            ),
+            2 => (
+                pick(
+                    EventKind::GuildMemberAdd,
+                    EventKind::GuildMemberUpdate,
+                    EventKind::GuildMemberRemove,
+                ),
+                if delete {
+                    format!(r#"{{"guild_id":"{GUILD}","user":{user}}}"#)
+                } else {
+                    format!(
+                        r#"{{"guild_id":"{GUILD}","roles":["1000"],"user":{user},"nick":"{name}","avatar":null,"premium_since":null,"joined_at":"2026-01-02T03:04:05.678+00:00","pending":false,"deaf":false,"mute":false,"flags":0}}"#
+                    )
+                },
+            ),
+            _ => (
+                pick(
+                    EventKind::ThreadCreate,
+                    EventKind::ThreadUpdate,
+                    EventKind::ThreadDelete,
+                ),
+                if delete {
+                    format!(
+                        r#"{{"id":"{id}","guild_id":"{GUILD}","parent_id":"{TEXT}","type":11}}"#
+                    )
+                } else {
+                    format!(
+                        r#"{{"id":"{id}","guild_id":"{GUILD}","parent_id":"{TEXT}","owner_id":"5","name":"{name}","type":11,"last_message_id":null,"rate_limit_per_user":0,"message_count":0,"member_count":1,"total_message_sent":0,"flags":0,"thread_metadata":{{"archived":false,"auto_archive_duration":1440,"archive_timestamp":"2026-01-02T03:04:05.678+00:00","locked":false}}}}"#
+                    )
+                },
+            ),
+        };
+        events.push(event(kind, &json));
+    }
+    events
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig {
+        cases: 300,
+        failure_persistence: None,
+        ..Default::default()
+    })]
+
+    #[test]
+    fn a_restart_at_any_event_ends_with_the_same_cache(
+        steps in proptest::collection::vec((0u8..4, 0u8..3, proptest::bool::weighted(0.3)), 1..40),
+        cut in proptest::prelude::any::<proptest::sample::Index>(),
+        again in proptest::prelude::any::<proptest::sample::Index>(),
+    ) {
+        let events = story(&steps);
+        let at = |index: usize| EventPosition::new(1, 6 + index as u64);
+        let cut = cut.index(events.len() + 1);
+        // The snapshot may be newer than the event the session resumes at.
+        let resumed = again.index(cut + 1);
+
+        let old = filled();
+        for (index, event) in events[..cut].iter().enumerate() {
+            old.apply_at(event, at(index));
+        }
+        let new = Cache::with_policy(policy());
+        new.restore(&old.snapshot(0, 1).encode(), 0, 1).unwrap();
+        proptest::prop_assert_eq!(contents(&new), contents(&old), "right after the restart");
+        for (index, event) in events.iter().enumerate().skip(resumed) {
+            new.apply_at(event, at(index));
+        }
+        for (index, event) in events.iter().enumerate().skip(cut) {
+            old.apply_at(event, at(index));
+        }
+        proptest::prop_assert_eq!(contents(&new), contents(&old));
+    }
+}

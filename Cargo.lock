@@ -3184,6 +3184,7 @@ dependencies = [
  "lz4_flex",
  "papaya",
  "parking_lot 0.13.0",
+ "proptest",
  "quick_cache",
  "rda-base",
  "rda-model",
