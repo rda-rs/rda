@@ -41,6 +41,7 @@ Client::from_env()?
   sounds, auto moderation rules, integrations and presences when the
   cache policy keeps them. `GuildMemberUpdate` compares the two with
   `added_roles()`, `removed_roles()`, `nick_changed()`,
+  `user_changed()` (a new username, global name or avatar),
   `timeout_started(now)` and `timeout_ended(now)`; `VoiceStateUpdate`
   with `joined()`, `left()` and `moved()`. A handler whose `old` the
   cache policy never keeps gets a warning when the client is built.

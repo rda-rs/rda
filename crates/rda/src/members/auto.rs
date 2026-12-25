@@ -121,7 +121,8 @@ impl Attempt {
     /// Classifies the result of [`Client::request_members`](crate::client::Client::request_members).
     pub(crate) fn of(result: crate::Result<MemberChunks>) -> Self {
         let error = match result {
-            Ok(answer) => return Self::Done(answer.len()),
+            Ok(answer) if answer.is_complete() => return Self::Done(answer.len()),
+            Ok(_) => return Self::Failed("chunks of the answer were lost".to_owned()),
             Err(error) => error,
         };
         if let Some(error) = error.downcast_ref::<ChunkError>() {
@@ -149,12 +150,17 @@ impl Attempt {
 pub(crate) type Fetch =
     Arc<dyn Fn(GuildId) -> Pin<Box<dyn Future<Output = Attempt> + Send>> + Send + Sync>;
 
+/// The guilds of a shard whose cached members are fewer than they have,
+/// asked once when the shard resumes a session of an earlier process.
+pub(crate) type Restored = Arc<dyn Fn(u32) -> Vec<GuildId> + Send + Sync>;
+
 /// Hands each notice to its shard's worker, starting the worker on the
 /// shard's first notice. Ends when every [`Observed`] is gone or `stop`
 /// completes.
 pub(crate) async fn coordinate(
     mut notices: mpsc::UnboundedReceiver<(u32, Notice)>,
     fetch: Fetch,
+    restored: Restored,
     clock: Arc<dyn Clock>,
     spawn: impl Fn(Pin<Box<dyn Future<Output = ()> + Send>>),
     stop: impl Future<Output = ()>,
@@ -175,6 +181,7 @@ pub(crate) async fn coordinate(
                 shard,
                 receiver,
                 Arc::clone(&fetch),
+                Arc::clone(&restored),
                 Arc::clone(&clock),
             )));
             sender
@@ -195,6 +202,9 @@ struct Queue {
     known: HashSet<GuildId>,
     /// Whether the shard is connected.
     connected: bool,
+    /// Whether this process saw the session start, or took over the guilds
+    /// of a session it did not see start.
+    started: bool,
 }
 
 impl Queue {
@@ -215,9 +225,23 @@ impl Queue {
                 self.delayed.clear();
                 self.known.clear();
                 self.connected = true;
+                self.started = true;
             }
             Notice::Disconnected => self.connected = false,
             Notice::Resumed => self.connected = true,
+        }
+    }
+
+    /// Applies `notice` of `shard`. The first one that says the shard
+    /// resumed a session this process did not start queues the guilds whose
+    /// members an earlier process did not finish: a resumed session sends no
+    /// `GUILD_CREATE` that would name them.
+    fn take(&mut self, notice: Notice, shard: u32, restored: &Restored) {
+        self.apply(notice);
+        if notice == Notice::Resumed && !std::mem::replace(&mut self.started, true) {
+            for guild in restored(shard) {
+                self.apply(Notice::Incomplete(guild));
+            }
         }
     }
 
@@ -240,9 +264,11 @@ pub(crate) async fn run_shard(
     shard: u32,
     mut notices: mpsc::UnboundedReceiver<Notice>,
     fetch: Fetch,
+    restored: Restored,
     clock: Arc<dyn Clock>,
 ) {
-    // Notices only start arriving with the shard's first READY.
+    // The first notice comes with the shard's READY, or with the RESUMED
+    // of a session from an earlier process.
     let mut queue = Queue::default();
     let mut next_start = clock.mono();
     loop {
@@ -270,7 +296,7 @@ pub(crate) async fn run_shard(
                         }
                         // A resumed session replays the chunks missed
                         // while disconnected, so the request goes on.
-                        Some(notice) => queue.apply(notice),
+                        Some(notice) => queue.take(notice, shard, &restored),
                     },
                 }
             };
@@ -288,7 +314,7 @@ pub(crate) async fn run_shard(
             .min();
         tokio::select! {
             notice = notices.recv() => match notice {
-                Some(notice) => queue.apply(notice),
+                Some(notice) => queue.take(notice, shard, &restored),
                 None => return,
             },
             () = sleep_until(&clock, wake) => {}
@@ -365,6 +391,17 @@ mod tests {
     fn worker(
         clock: &Arc<dyn Clock>,
     ) -> (mpsc::UnboundedSender<Notice>, mpsc::UnboundedReceiver<Call>) {
+        worker_with(clock, &[])
+    }
+
+    /// A [`worker`] whose cache was restored with the members of the guilds
+    /// `restored` missing.
+    fn worker_with(
+        clock: &Arc<dyn Clock>,
+        restored: &[u64],
+    ) -> (mpsc::UnboundedSender<Notice>, mpsc::UnboundedReceiver<Call>) {
+        let restored: Vec<GuildId> = restored.iter().map(|&id| guild(id)).collect();
+        let restored: Restored = Arc::new(move |_| restored.clone());
         let (calls, received) = mpsc::unbounded_channel();
         let fetch_clock = Arc::clone(clock);
         let fetch: Fetch = Arc::new(move |guild| {
@@ -377,7 +414,7 @@ mod tests {
             Box::pin(async move { answered.await.unwrap_or(Attempt::Skip) })
         });
         let (notices, receiver) = mpsc::unbounded_channel();
-        tokio::spawn(run_shard(0, receiver, fetch, Arc::clone(clock)));
+        tokio::spawn(run_shard(0, receiver, fetch, restored, Arc::clone(clock)));
         (notices, received)
     }
 
@@ -496,6 +533,31 @@ mod tests {
         assert!(calls.try_recv().is_err());
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_session_of_an_earlier_process_goes_on_with_the_guilds_it_left() {
+        let clock = clock();
+        let (notices, mut calls) = worker_with(&clock, &[1, 2]);
+        notices.send(Notice::Incomplete(guild(2))).unwrap();
+        notices.send(Notice::Resumed).unwrap();
+        for id in [2, 1] {
+            let call = calls.recv().await.unwrap();
+            assert_eq!(call.guild, guild(id));
+            call.answer.send(Attempt::Done(3)).unwrap();
+        }
+        // A later resume is of this process's own session.
+        notices.send(Notice::Disconnected).unwrap();
+        notices.send(Notice::Resumed).unwrap();
+        clock.sleep(Duration::from_secs(5)).await;
+        assert!(calls.try_recv().is_err());
+
+        // A new session names its guilds itself.
+        let (notices, mut calls) = worker_with(&clock, &[1]);
+        notices.send(Notice::NewSession).unwrap();
+        notices.send(Notice::Resumed).unwrap();
+        clock.sleep(Duration::from_secs(5)).await;
+        assert!(calls.try_recv().is_err());
+    }
+
     #[test]
     fn guild_creates_with_missing_members_are_incomplete() {
         let guild_create = |member_count: u32| {
@@ -542,6 +604,8 @@ mod tests {
             error(ChunkError::TimedOut { received: 0 }),
             Attempt::Failed(_)
         ));
+        let lost = Attempt::of(Ok(crate::members::tests::answer(&[0, 2], 3)));
+        assert!(matches!(lost, Attempt::Failed(_)), "asked once more");
         let inactive = Attempt::of(Err(
             rda_gateway::shard::outbound::GatewayCommandError::SessionInactive.into(),
         ));

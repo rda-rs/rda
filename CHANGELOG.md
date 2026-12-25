@@ -299,6 +299,20 @@ All crates in the workspace share one version and one changelog.
 - `AuthorizingIntegrationOwners::is_user_install_only` tells whether an
   interaction comes from an app that only the user installed.
 - `channel_types = [stage]` is accepted for `stage_voice`.
+- `GuildMemberUpdate::user_changed()`: whether the member's user has a new
+  username, global name or avatar with this update.
+- `MemberChunks::is_complete()`: whether every chunk of a member request
+  arrived.
+- `Cache::policy()` and `MemberPolicy::keeps_everyone()`.
+- `MemberPolicy::keeps_own_member()`, and a warning when the client is built
+  with a member policy that keeps others but not the bot's own membership,
+  which every permission check of the cache needs.
+- `GuildView::has_all_roles()` for custom guild views: a role such a view does
+  not have was deleted, and the role hierarchy checks skip it.
+- `SnapshotError::OtherPolicy`: `Cache::restore` refuses a snapshot whose
+  cache kept less than the policy keeps now, so the shard starts a new session
+  that brings the rest. What the policy no longer keeps is left out. Snapshots
+  of 0.1.1 load as before.
 
 ### Changed
 
@@ -436,6 +450,14 @@ All crates in the workspace share one version and one changelog.
   of plugins. Registering it, also more than once, still works.
 - A bot with singleton or cluster tasks but no store warns when it is built,
   because they never run.
+- An event that does not parse marks its guild for a refresh only if it can
+  leave the guild's structure, members or voice states wrong. A broken
+  message, presence or soundboard event no longer costs REST requests.
+- `GUILD_BAN_ADD` no longer removes the member from the cache; the
+  `GUILD_MEMBER_REMOVE` that Discord sends as well does, and has the member as
+  its `old` too.
+- A cache that keeps messages for a maximum age sweeps them as often as that
+  age needs, also when `CachePolicy::sweep` says a longer interval or off.
 
 ### Fixed
 
@@ -675,6 +697,29 @@ All crates in the workspace share one version and one changelog.
   once it had more than 4096 fresh ones.
 - `flag_set()` of an application includes the flags that Discord sends only in
   `flags_new`.
+- The `old` member of an event shows the username, global name and avatar from
+  before the event, also when a presence update told the change first. It
+  showed the new ones.
+- Permission and moderation checks work again after a role of the bot was
+  deleted; they gave no answer until the bot's next member update.
+- A shard lease whose store does not answer is given up in time, and one slow
+  lease no longer holds up the renewal of the others.
+- Presences that come with requested members reach the cache.
+- `chunk_guilds` goes on after a restart that resumes the session: guilds
+  whose members were not all loaded are requested.
+- A shard that resumes the session of an earlier process sends the configured
+  presence.
+- A second `GUILD_MEMBER_ADD` for a member the cache has does not raise the
+  member count.
+- A log broker consumer stops handing out the rest of a batch when its lease
+  on the partition is gone.
+- A presence or voice state update whose write failed goes out on the next
+  connection.
+- A voice state that arrives after its member left the guild does not bring
+  the member back into the cache.
+- A lost chunk of a member request is logged, and `chunk_guilds` asks again.
+- A former owner leaves a cache that kept them for owning the guild, and a
+  private thread the bot was removed from leaves the cache.
 
 ## [0.1.1] - 2026-12-23
 

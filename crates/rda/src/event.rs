@@ -1105,6 +1105,12 @@ events! {
     GuildCreate => GuildCreate(rda_model::gateway::GuildCreate);
     /// A user joined a guild (`GUILD_MEMBER_ADD`; privileged intent
     /// `GUILD_MEMBERS`).
+    ///
+    /// Discord may also send it for someone who is a member already. A
+    /// handler that greets or counts new members can tell by `joined_at`,
+    /// which is then in the past.
+    // discord: developers/events/gateway-events.mdx, "Guild Member Add":
+    // "may also be sent for users who are already members of the guild".
     GuildMemberAdd => GuildMemberAdd(rda_model::gateway::GuildMemberAdd);
     /// A channel was created (`CHANNEL_CREATE`).
     ChannelCreate => ChannelCreate(rda_model::channel::Channel);
@@ -1201,8 +1207,8 @@ updates! {
     /// `cache` feature and when [`CachePolicy::members`] keeps the member
     /// (by default only the bot's own membership is kept). Compare the two
     /// with [`added_roles`], [`removed_roles`], [`nick_changed`],
-    /// [`timeout_started`] and [`timeout_ended`] (all need the `cache`
-    /// feature).
+    /// [`user_changed`], [`timeout_started`] and [`timeout_ended`] (all
+    /// need the `cache` feature).
     ///
     #[cfg_attr(feature = "cache", doc = "[`CachePolicy::members`]: crate::cache::CachePolicy::members")]
     #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::members`]: crate#feature-flags")]
@@ -1212,6 +1218,8 @@ updates! {
     #[cfg_attr(not(feature = "cache"), doc = "[`removed_roles`]: crate#feature-flags")]
     #[cfg_attr(feature = "cache", doc = "[`nick_changed`]: Self::nick_changed")]
     #[cfg_attr(not(feature = "cache"), doc = "[`nick_changed`]: crate#feature-flags")]
+    #[cfg_attr(feature = "cache", doc = "[`user_changed`]: Self::user_changed")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`user_changed`]: crate#feature-flags")]
     #[cfg_attr(feature = "cache", doc = "[`timeout_started`]: Self::timeout_started")]
     #[cfg_attr(not(feature = "cache"), doc = "[`timeout_started`]: crate#feature-flags")]
     #[cfg_attr(feature = "cache", doc = "[`timeout_ended`]: Self::timeout_ended")]
@@ -1358,6 +1366,47 @@ impl GuildMemberUpdate {
         self.old
             .as_ref()
             .is_some_and(|old| old.nick.as_deref() != self.new.nick.as_deref())
+    }
+
+    /// Whether the user behind the member changed their username, global
+    /// name or avatar (the one that is not specific to the server). `false`
+    /// when there is no old member; `old.user()` has the earlier values.
+    ///
+    /// Discord sends such a change once for every server the user shares
+    /// with the bot, but the cache keeps one user for all of them: only the
+    /// first of these events says `true`. A log for each server looks up
+    /// where the user is a member, as the example does.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use rda::cache::{CachePolicy, MemberPolicy};
+    /// use rda::prelude::*;
+    ///
+    /// # fn build(builder: ClientBuilder) -> ClientBuilder {
+    /// builder
+    ///     .cache(CachePolicy::default().members(MemberPolicy::all()))
+    ///     .on(async |update: GuildMemberUpdate, cache: Arc<Cache>| {
+    ///         if let Some(old) = update.old.as_ref().filter(|_| update.user_changed()) {
+    ///             let (before, now) = (old.user(), &update.user);
+    ///             for guild in cache.mutual_guilds(now.id) {
+    ///                 println!("{guild}: {} is now {}", before.username, now.username);
+    ///             }
+    ///         }
+    ///         Ok(())
+    ///     })
+    /// # }
+    /// ```
+    pub fn user_changed(&self) -> bool {
+        self.old.as_ref().is_some_and(|old| {
+            let (old, new) = (old.user(), &self.new.user);
+            old.username != new.username
+                || old.discriminator != new.discriminator
+                || old.global_name != new.global_name
+                || old.avatar != new.avatar
+        })
     }
 
     /// When the member was timed out with this update: the end of the new

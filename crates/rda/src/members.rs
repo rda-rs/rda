@@ -69,6 +69,44 @@ impl MemberChunks {
         &self.chunks
     }
 
+    /// Whether every chunk of the answer arrived. Discord numbers them; a
+    /// chunk is missing when the client could not read it, which it logs. The
+    /// answer then lacks up to 1,000 members (or users
+    /// [not found](Self::not_found)) per missing chunk: code that acts on
+    /// who is *not* in the list should ask again instead.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::client::Client;
+    /// use rda::members::MemberRequest;
+    /// use rda::model::id::GuildId;
+    ///
+    /// # async fn example(client: &Client, guild: GuildId) -> rda::Result {
+    /// let answer = client.request_members(MemberRequest::all(guild)).await?;
+    /// if !answer.is_complete() {
+    ///     println!("got only {} members; asking again later", answer.len());
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn is_complete(&self) -> bool {
+        // discord: discord-api-docs developers/events/gateway-events.mdx,
+        // "Guild Members Chunk": `chunk_index` counts from 0 to
+        // `chunk_count` (exclusive).
+        self.missing_chunks() == 0
+    }
+
+    /// How many chunks of the answer did not arrive. A chunk a resumed
+    /// session repeated counts once.
+    fn missing_chunks(&self) -> usize {
+        let expected = self.chunks.iter().map(|chunk| chunk.chunk_count).max();
+        let expected = usize::try_from(expected.unwrap_or(0)).unwrap_or(0);
+        let arrived: std::collections::HashSet<_> =
+            self.chunks.iter().map(|chunk| chunk.chunk_index).collect();
+        expected.saturating_sub(arrived.len())
+    }
+
     /// Every member in the answer.
     pub fn members(&self) -> impl Iterator<Item = &GuildMember> {
         self.chunks.iter().flat_map(|chunk| chunk.members.iter())
@@ -299,7 +337,17 @@ pub(crate) async fn request(
                 let done = chunk.chunk_index.saturating_add(1) >= chunk.chunk_count;
                 received.push(chunk.into_payload());
                 if done {
-                    return Ok(MemberChunks { guild_id: guild, nonce, chunks: received });
+                    let answer = MemberChunks { guild_id: guild, nonce, chunks: received };
+                    let missing = answer.missing_chunks();
+                    if missing > 0 {
+                        tracing::warn!(
+                            guild = %guild,
+                            missing,
+                            received = answer.chunks.len(),
+                            "chunks of a member request were lost; the answer lacks their members"
+                        );
+                    }
+                    return Ok(answer);
                 }
             }
             limited = limited.recv() => {
@@ -379,7 +427,30 @@ mod tests {
             nonce: "n".to_owned(),
             chunks: vec![chunk(0, r#""41771983423143937""#), chunk(1, "123123")],
         };
+        assert!(answer.is_complete());
         let missing: Vec<u64> = answer.not_found().map(UserId::get).collect();
         assert_eq!(missing, [41_771_983_423_143_937, 123_123]);
+    }
+
+    /// The answer to a request, of the chunks with `indexes` of `count`.
+    pub(super) fn answer(indexes: &[u8], count: u8) -> MemberChunks {
+        let chunk = |index: &u8| {
+            let json = format!(
+                r#"{{"guild_id":"1","members":[],"chunk_index":{index},"chunk_count":{count}}}"#
+            );
+            Arc::new(serde_json::from_str::<GuildMembersChunk>(&json).unwrap())
+        };
+        MemberChunks {
+            guild_id: GuildId::new(1).unwrap(),
+            nonce: "n".to_owned(),
+            chunks: indexes.iter().map(chunk).collect(),
+        }
+    }
+
+    #[test]
+    fn an_answer_with_a_lost_chunk_is_not_complete() {
+        assert!(answer(&[0, 1, 2], 3).is_complete());
+        assert!(!answer(&[0, 2], 3).is_complete());
+        assert!(!answer(&[0, 0, 2], 3).is_complete(), "a repeated chunk");
     }
 }

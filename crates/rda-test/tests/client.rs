@@ -1926,7 +1926,7 @@ async fn member_role_and_voice_updates_get_the_old_value_from_the_cache() {
                     .as_ref()
                     .map(|old| old.nick.as_deref().map(str::to_owned));
                 let _ = seen.send(format!(
-                    "member {} {old:?} +{:?} -{:?} nick:{} timeout:{:?}/{}",
+                    "member {} {old:?} +{:?} -{:?} nick:{} user:{:?} timeout:{:?}/{}",
                     update.user.id,
                     update
                         .added_roles()
@@ -1939,6 +1939,13 @@ async fn member_role_and_voice_updates_get_the_old_value_from_the_cache() {
                         .map(|id| id.get())
                         .collect::<Vec<_>>(),
                     update.nick_changed(),
+                    update
+                        .user_changed()
+                        .then(|| update
+                            .old
+                            .as_ref()
+                            .map(|old| old.user().username.to_string()))
+                        .flatten(),
                     update.timeout_started(now).map(|until| until.to_string()),
                     update.timeout_ended(now),
                 ));
@@ -2009,6 +2016,10 @@ async fn member_role_and_voice_updates_get_the_old_value_from_the_cache() {
         ),
         ("GUILD_MEMBER_UPDATE", member(41, "null", r#""8""#, until)),
         ("GUILD_MEMBER_UPDATE", member(41, "null", r#""8""#, "null")),
+        (
+            "GUILD_MEMBER_UPDATE",
+            member(41, "null", r#""8""#, "null").replace("u41", "mia"),
+        ),
         // Never added, so not cached.
         (
             "GUILD_MEMBER_UPDATE",
@@ -2024,17 +2035,18 @@ async fn member_role_and_voice_updates_get_the_old_value_from_the_cache() {
         connection.dispatch(kind, &data).await.unwrap();
     }
     let mut seen = Vec::new();
-    for _ in 0..9 {
+    for _ in 0..10 {
         seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
     }
     seen.sort();
     assert_eq!(
         seen,
         [
-            "member 41 Some(None) +[] -[] nick:false timeout:None/true",
-            r#"member 41 Some(Some("Mia")) +[8] -[7] nick:false timeout:None/false"#,
-            r#"member 41 Some(Some("Mia")) +[] -[] nick:true timeout:Some("2026-01-02T00:00:00.000+00:00")/false"#,
-            "member 42 None +[] -[] nick:false timeout:None/false",
+            "member 41 Some(None) +[] -[] nick:false user:None timeout:None/true",
+            r#"member 41 Some(None) +[] -[] nick:false user:Some("u41") timeout:None/false"#,
+            r#"member 41 Some(Some("Mia")) +[8] -[7] nick:false user:None timeout:None/false"#,
+            r#"member 41 Some(Some("Mia")) +[] -[] nick:true user:None timeout:Some("2026-01-02T00:00:00.000+00:00")/false"#,
+            "member 42 None +[] -[] nick:false user:None timeout:None/false",
             r#"role None -> unknown"#,
             r#"role Some("first") -> second"#,
             "voice 41 joined:None left:None moved:Some((60, 61))",

@@ -1395,7 +1395,9 @@ impl ClientBuilder {
     /// The presence (status and activities) the bot shows from the moment
     /// each shard connects; it goes out with IDENTIFY, so there is no
     /// moment without it. Without one, Discord shows the bot online with no
-    /// activity. Change it later with [`Client::set_presence`].
+    /// activity. Change it later with [`Client::set_presence`]. A shard that
+    /// resumes the session of an earlier run (`persist_sessions`) sends it
+    /// right after the resume.
     ///
     /// # Examples
     ///
@@ -1443,7 +1445,9 @@ impl ClientBuilder {
     ///   times out is tried once more, then left until the next session.
     /// - While a shard is disconnected nothing is sent; a resumed session
     ///   goes on where it stopped (Discord replays the chunks that were
-    ///   missed). A new session (`READY`) cancels the shard's requests and
+    ///   missed). A session resumed after a restart (`persist_sessions`)
+    ///   goes on with the guilds whose restored members are fewer than the
+    ///   guild has. A new session (`READY`) cancels the shard's requests and
     ///   empties its queue, because each guild's `GUILD_CREATE` arrives
     ///   again. A guild the bot leaves is dropped from the queue.
     ///
@@ -2091,6 +2095,10 @@ impl ClientBuilder {
             tracing::info!("{note}");
         }
         #[cfg(feature = "cache")]
+        if let Some(warning) = own_member_warning(self.cache.as_ref()) {
+            tracing::warn!("{warning}");
+        }
+        #[cfg(feature = "cache")]
         let cache = self
             .cache
             .map(|policy| Arc::new(rda_cache::Cache::with_policy(policy)));
@@ -2238,6 +2246,13 @@ fn start_chunking(
             auto::Attempt::of(Client { inner }.request_members(request).await)
         })
     });
+    let client = Arc::downgrade(inner);
+    let restored: auto::Restored = Arc::new(move |shard| {
+        client
+            .upgrade()
+            .map(|inner| lacking_members(&inner, shard))
+            .unwrap_or_default()
+    });
     let spawner = tracker.clone();
     let stop = cancel.clone();
     let clock = Arc::clone(&inner.clock);
@@ -2246,12 +2261,55 @@ fn start_chunking(
         let spawn = move |worker: std::pin::Pin<Box<dyn Future<Output = ()> + Send>>| {
             let _ = workers.spawn(worker);
         };
-        auto::coordinate(received, fetch, clock, spawn, stop.cancelled()).await;
+        auto::coordinate(received, fetch, restored, clock, spawn, stop.cancelled()).await;
     });
     Arc::new(auto::Observed {
         notices,
         inner: inner_dispatch,
     })
+}
+
+/// The guilds of `shard` whose cached members are fewer than the guild has.
+/// Without a cache nothing is known to be missing.
+#[cfg(not(feature = "cache"))]
+fn lacking_members(_: &Inner, _: u32) -> Vec<GuildId> {
+    Vec::new()
+}
+
+/// The guilds of `shard` whose cached members are fewer than the guild has,
+/// if the cache keeps every member.
+#[cfg(feature = "cache")]
+fn lacking_members(inner: &Inner, shard: u32) -> Vec<GuildId> {
+    use rda_cache::GuildCacheState;
+
+    // Fewer members say nothing when the policy leaves some out.
+    let Some(cache) = inner
+        .cache
+        .as_ref()
+        .filter(|cache| cache.policy().members.keeps_everyone())
+    else {
+        return Vec::new();
+    };
+    let shards = inner.shards.lock().map_or_else(
+        |poisoned| poisoned.into_inner().len(),
+        |shards| shards.len(),
+    );
+    let Some(total) = u32::try_from(shards)
+        .ok()
+        .and_then(std::num::NonZeroU32::new)
+    else {
+        return Vec::new();
+    };
+    let mut guilds = cache.guilds_in_state(GuildCacheState::Ready);
+    guilds.extend(cache.guilds_in_state(GuildCacheState::Partial));
+    guilds.retain(|id| {
+        id.shard_id(total) == shard
+            && cache.guild(*id).is_some_and(|guild| {
+                let cached = u64::try_from(guild.members().len()).unwrap_or(u64::MAX);
+                guild.member_count().is_some_and(|count| cached < count)
+            })
+    });
+    guilds
 }
 
 /// The intents the cache `policy` needs that the client adds: all but the
@@ -2335,6 +2393,20 @@ fn old_value_notes(events: &Handlers, policy: Option<&rda_cache::CachePolicy>) -
         }
     }
     notes
+}
+
+/// A warning for a cache `policy` that keeps some members but not the
+/// bot's own, on which every permission check of the cache rests: an easy
+/// mistake, as `CachePolicy::members` replaces the default policy. A policy
+/// that keeps no members at all was chosen on purpose.
+#[cfg(feature = "cache")]
+fn own_member_warning(policy: Option<&rda_cache::CachePolicy>) -> Option<&'static str> {
+    let members = &policy?.members;
+    (members.keeps_other_members() && !members.keeps_own_member()).then_some(
+        "the member policy of the cache does not keep the bot's own membership, so permission \
+         checks (`bannable`, preflight checks, `current_permissions_in`) cannot answer; add it \
+         with `MemberPolicy::own().or(..)`",
+    )
 }
 
 /// What the cache misses without the privileged `intent`: which of its
@@ -5832,6 +5904,22 @@ mod tests {
         assert!(old_value_notes(&events, None).is_empty(), "cache off");
         let quiet = old_value_notes(&Handlers::default(), Some(&CachePolicy::default()));
         assert!(quiet.is_empty(), "no handlers, nothing to say");
+    }
+
+    #[cfg(feature = "cache")]
+    #[test]
+    fn a_policy_without_the_bots_own_member_is_warned_about() {
+        use rda_cache::{CachePolicy, MemberPolicy};
+
+        let warned = |members: MemberPolicy| {
+            own_member_warning(Some(&CachePolicy::default().members(members))).is_some()
+        };
+        assert!(warned(MemberPolicy::voice().or(MemberPolicy::owner())));
+        assert!(!warned(MemberPolicy::own().or(MemberPolicy::voice())));
+        assert!(!warned(MemberPolicy::own()));
+        assert!(!warned(MemberPolicy::all()));
+        assert!(!warned(MemberPolicy::none()), "asked for");
+        assert!(own_member_warning(None).is_none());
     }
 
     fn builder() -> ClientBuilder {
