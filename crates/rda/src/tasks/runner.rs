@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::metrics;
-use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono, Wall};
 use rda_http::client::{Http, Priority};
 use rda_rt::tokio::Cancellation;
@@ -15,7 +14,7 @@ use tokio::task::{JoinError, JoinSet};
 use tracing::Instrument as _;
 
 use super::ctx::Run;
-use super::{Entry, Overlap, TaskCtx, Tasks, Trigger};
+use super::{Entry, Overlap, TaskCtx, TaskHook, Tasks, Trigger};
 use super::{TaskOccurrences, TaskScope};
 use crate::error::Error;
 use crate::interaction::ctx::States;
@@ -146,9 +145,9 @@ impl Runner {
                 let Some(jobs) = jobs else {
                     tracing::error!(
                         task = %entry.name,
-                        "a cluster task runs as jobs; register `tasks.occurrences()` on the bot's \
-                         `Jobs` and give them to the client with `ClientBuilder::jobs` \
-                         (or the runner with `Runner::jobs`)"
+                        "a cluster task runs as jobs, which need a store: give the client one \
+                         with `ClientBuilder::store` (or the runner `Jobs` that have \
+                         `tasks.occurrences()` registered, with `Runner::jobs`)"
                     );
                     continue;
                 };
@@ -224,7 +223,7 @@ pub(super) async fn schedule(
     let (_active, mut signals) = control.enter();
     if let Some(before) = &entry.options.before {
         let ctx = make(Run::now(clock.wall()), stop.child());
-        match hook(entry, common, Some(stop), before.call(ctx)).await {
+        match hook(entry, common, Some(stop), before, ctx).await {
             Some(Ok(())) => {}
             // The stop (or a lost singleton lease) may have caused it: the
             // task may run here again.
@@ -301,7 +300,7 @@ pub(super) async fn schedule(
             // handlers under contention unless they set a priority.
             let work = async {
                 loop {
-                    let (outcome, error) = match CatchPanic(handler.run(ctx.clone())).await {
+                    let (outcome, error) = match CatchPanic::call(|| handler.run(ctx.clone())).await {
                         Ok(Ok(())) => return "ok",
                         Ok(Err(error)) => ("error", error),
                         Err(panic) => (
@@ -448,22 +447,29 @@ pub(super) async fn schedule(
         // Not stopping: the hook may still do its clean-up, within the
         // grace period.
         let ctx = make(Run::now(clock.wall()), Cancellation::new());
-        let outcome = hook(entry, common, None, after.call(ctx)).await;
+        let outcome = hook(entry, common, None, after, ctx).await;
         if let Some(Err(error)) = outcome {
             tracing::error!(task = %entry.name, %error, "the task's `after` hook failed");
         }
     }
 }
 
-/// Runs a hook of `entry` at background priority, until it returns or,
-/// once `stop` fires (at once without a `stop`), for the grace period;
-/// `None` when it did not finish in time.
+/// Runs `hook` of `entry` with `ctx` at background priority, until it
+/// returns or, once `stop` fires (at once without a `stop`), for the grace
+/// period; `None` when it did not finish in time. A panic is an error.
 async fn hook(
     entry: &Entry,
     common: &Common,
     stop: Option<&Cancellation>,
-    run: BoxFuture<'static, crate::error::Result>,
+    hook: &TaskHook,
+    ctx: TaskCtx,
 ) -> Option<crate::error::Result> {
+    let run = CatchPanic::call(|| hook.call(ctx));
+    let run = async {
+        run.await.unwrap_or_else(|panic| {
+            Err(Error::internal(format!("the task's hook panicked{panic}")))
+        })
+    };
     let run = Priority::Background.scope(run);
     tokio::pin!(run);
     if let Some(stop) = stop {

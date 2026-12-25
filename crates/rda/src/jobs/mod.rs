@@ -363,6 +363,7 @@ use std::fmt::{self, Write as _};
 use std::future::IntoFuture;
 use std::hash::{BuildHasher, RandomState};
 use std::marker::PhantomData;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 use std::sync::{Mutex, PoisonError};
@@ -396,6 +397,9 @@ pub(crate) use self::worker::PURGE_INTERVAL;
 pub use self::worker::Worker;
 use crate::error::{Error, Result};
 use crate::store::Store;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+use crate::tasks::TaskOccurrences;
+use crate::unwind::late_panic;
 
 /// The store queue of the [default queue](DEFAULT_QUEUE); other queues
 /// and shard queues are named after it.
@@ -963,6 +967,9 @@ trait Erased: Send + Sync {
         version: u32,
         payload: &mut [u8],
     ) -> Result<BoxFuture<'static, Result>>;
+    /// The handler as the one that runs cluster tasks, if it is that one.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    fn occurrences(&self) -> Option<&TaskOccurrences>;
 }
 
 impl<J: JobHandler> Erased for J {
@@ -984,15 +991,53 @@ impl<J: JobHandler> Erased for J {
         version: u32,
         payload: &mut [u8],
     ) -> Result<BoxFuture<'static, Result>> {
-        let payload = if version == J::VERSION {
-            rda_model::json::from_slice::<J::Payload>(payload)?
-        } else {
-            self.migrate(version, payload.to_vec())?
-        };
+        // The worker calls this outside the run it guards, so a panic here
+        // would end the worker and with it the whole queue.
+        let decode = AssertUnwindSafe(|| {
+            if version == J::VERSION {
+                Ok(rda_model::json::from_slice::<J::Payload>(payload)?)
+            } else {
+                self.migrate(version, payload.to_vec())
+            }
+        });
+        let payload = catch_unwind(decode)
+            .unwrap_or_else(|_| Err(Error::internal("reading the payload of the job panicked")))?;
+        let run = late_panic(|| self.run(ctx, payload));
         // Nobody waits on a job: its requests yield to event handlers
         // under contention unless they set a priority themselves.
-        Ok(Box::pin(Priority::Background.scope(self.run(ctx, payload))))
+        Ok(Box::pin(Priority::Background.scope(run)))
     }
+
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    fn occurrences(&self) -> Option<&TaskOccurrences> {
+        (self as &dyn std::any::Any).downcast_ref()
+    }
+}
+
+/// Adds `job` as `name`. The occurrences of cluster tasks may be registered
+/// more than once, by the bot and its plugins: they are joined.
+///
+/// # Panics
+///
+/// When the name is taken by another job.
+fn insert(
+    registry: &mut HashMap<&'static str, Arc<dyn Erased>>,
+    name: &'static str,
+    job: Arc<dyn Erased>,
+) {
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    if let Some(known) = registry.get(name).and_then(|known| known.occurrences())
+        && let Some(more) = job.occurrences()
+    {
+        let joined = known.join(more);
+        registry.insert(name, Arc::new(joined));
+        return;
+    }
+    let previous = registry.insert(name, job);
+    assert!(
+        previous.is_none(),
+        "two jobs are named `{name}`; give one another name"
+    );
 }
 
 /// Jobs to give the client
@@ -1202,6 +1247,8 @@ impl Jobs {
     ///
     /// When a job of `other` has the name, or a
     /// [former name](JobHandler::FORMER_NAMES), of one already registered.
+    /// The [occurrences](crate::tasks::Tasks::occurrences) of cluster tasks
+    /// may be in both.
     #[must_use]
     pub fn merge(self, other: Jobs) -> Self {
         // Jobs the client builder collected without a store take the
@@ -1213,11 +1260,7 @@ impl Jobs {
         };
         let registry = Arc::make_mut(&mut base.registry);
         for (name, job) in other.registry.iter() {
-            let previous = registry.insert(name, Arc::clone(job));
-            assert!(
-                previous.is_none(),
-                "two jobs are named `{name}`; give one another name"
-            );
+            insert(registry, name, Arc::clone(job));
         }
         base.check_former_names();
         let settings = Arc::make_mut(&mut base.settings);
@@ -1285,14 +1328,22 @@ impl Jobs {
              digits, `_`, `-`, `.` or `:`",
             J::NAME
         );
-        let registry = Arc::make_mut(&mut self.registry);
-        let previous = registry.insert(J::NAME, Arc::new(job));
-        assert!(
-            previous.is_none(),
-            "two jobs are named `{}`; give one another name",
-            J::NAME
-        );
+        insert(Arc::make_mut(&mut self.registry), J::NAME, Arc::new(job));
         self.check_former_names();
+        self
+    }
+
+    /// Runs the occurrences of the cluster tasks in `tasks` too, before
+    /// those of the sets registered already.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn run_tasks(mut self, tasks: &crate::tasks::Tasks) -> Self {
+        let registry = Arc::make_mut(&mut self.registry);
+        let mut occurrences = tasks.occurrences();
+        let known = registry.get(TaskOccurrences::NAME);
+        if let Some(known) = known.and_then(|known| known.occurrences()) {
+            occurrences = occurrences.join(known);
+        }
+        registry.insert(TaskOccurrences::NAME, Arc::new(occurrences));
         self
     }
 

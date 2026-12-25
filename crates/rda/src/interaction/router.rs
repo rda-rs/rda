@@ -1942,7 +1942,7 @@ impl InteractionHandler for Router {
             let core = interaction.core.clone();
             let states = interaction.states.clone();
             let deadline = interaction.deadline.clone();
-            let call = CatchPanic(invoke(Arc::clone(&route), interaction, &chains));
+            let call = CatchPanic::call(|| invoke(Arc::clone(&route), interaction, &chains));
             let started = clock.mono();
             let outcome = match &deadline {
                 Some(deadline) => before(call, clock.sleep_until(deadline.at)).await,
@@ -2105,7 +2105,7 @@ pub(crate) async fn run_error_handlers(
             source: source.clone(),
             translator: translator.clone(),
         };
-        let outcome = CatchPanic(handler.call(ctx)).await;
+        let outcome = CatchPanic::call(|| handler.call(ctx)).await;
         // The context is gone by now (the handler's future is finished or
         // dropped), so an error it did not hand on is back in `returned`.
         let original = returned

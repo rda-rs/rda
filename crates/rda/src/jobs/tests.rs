@@ -717,6 +717,36 @@ async fn a_panicking_job_is_retried_and_the_worker_survives() {
     assert!(!worker.is_finished());
 }
 
+/// A job that panics before it returns its future.
+struct Hasty;
+
+impl JobHandler for Hasty {
+    type Payload = ();
+    const NAME: &'static str = "hasty";
+
+    fn options(&self) -> JobOptions {
+        fast()
+    }
+
+    fn run(&self, _ctx: JobCtx, (): ()) -> BoxFuture<'static, Result> {
+        panic!("no such setting")
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_that_panics_when_it_is_called_does_not_end_the_worker() {
+    let Setup { clock, jobs, log } = setup(Act::Succeed, fast());
+    let jobs = jobs.register(Hasty);
+    let (_stop, worker) = spawn(jobs.worker(test_http()));
+    jobs.enqueue_as::<Hasty>(()).await.unwrap();
+    clock.sleep(secs(1)).await;
+    jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    clock.sleep(secs(10)).await;
+    assert!(!worker.is_finished());
+    assert_eq!(log.lock().unwrap().len(), 1, "other jobs still run");
+    assert!(jobs.counters().retried >= 1);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_error_of_a_panicking_job_says_what_the_panic_said() {
     let s = setup(Act::Panic, fast());

@@ -734,3 +734,59 @@ async fn a_plugin_serves_an_http_bot_too() {
         "{error}"
     );
 }
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn jobs_of_a_plugin_are_saved_in_the_store_of_the_bot() {
+    use rda::jobs::{JobCtx, JobFilter, JobHandler, Jobs};
+    use rda::plugin::{App, Plugin};
+    use rda::store::Store;
+
+    struct Remind;
+
+    impl JobHandler for Remind {
+        type Payload = String;
+        const NAME: &'static str = "remind";
+
+        fn run(&self, _: JobCtx, _: String) -> rda_base::rt::BoxFuture<'static, rda::Result> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// Reminds of something later
+    #[rda::command]
+    async fn remind(ctx: Ctx) -> rda::Result {
+        let jobs = ctx.state::<Jobs>()?;
+        jobs.enqueue_as::<Remind>("tea".to_owned()).await?;
+        ctx.reply("Saved").await?;
+        Ok(())
+    }
+
+    struct Reminders;
+
+    impl Plugin for Reminders {
+        fn build(self, app: &mut App) -> rda::Result {
+            app.jobs(Remind).commands(remind);
+            Ok(())
+        }
+    }
+
+    let store = Store::memory(Arc::new(RealClock::new()));
+    let signer = Signer::new();
+    let bot = HttpBot::builder(signer.public_key())
+        .plugin(Reminders)
+        .state(store.clone())
+        .build()
+        .unwrap();
+    let discord = MockDiscord::new();
+    let handler = bot.into_handler(http(&discord));
+    let body = command(1, "remind");
+    let response = handler.handle(handler_request(&signer, &body, 0)).await;
+    let text = String::from_utf8_lossy(response.body()).into_owned();
+    assert!(text.contains("Saved"), "{text}");
+    handler.shutdown().await;
+    // A process with a gateway finds the job there.
+    let saved = Jobs::new(store).register(Remind);
+    let waiting = saved.list(&JobFilter::new()).await.unwrap().items;
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+}

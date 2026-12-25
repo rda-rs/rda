@@ -84,11 +84,11 @@
 //!
 //! Each process watches the schedule; when an occurrence is due, the
 //! first process to record it in the store enqueues it as a job, and any
-//! [job worker](crate::jobs::Worker) runs it, so the task needs the bot's
-//! [`Jobs`](crate::jobs::Jobs) with the occurrence job registered:
+//! [job worker](crate::jobs::Worker) runs it. The client registers that
+//! job by itself, so the bot only needs a store:
 //!
 //! ```
-//! use rda::jobs::Jobs;
+//! use rda::client::Client;
 //! use rda::prelude::*;
 //! use rda::store::Store;
 //! use rda::tasks::{TaskScope, TaskCtx, TaskOptions, Tasks};
@@ -99,11 +99,15 @@
 //!     TaskOptions::every(hours(1)).scope(TaskScope::Cluster),
 //!     async |ctx: TaskCtx| Ok(()),
 //! );
-//! let jobs = Jobs::new(store).register(tasks.occurrences());
-//! // client builder: .jobs(jobs).tasks(tasks)
-//! # let _ = (jobs, tasks);
+//! let client = Client::builder(Token::new("token").unwrap())
+//!     .store(store)
+//!     .tasks(tasks);
+//! # let _ = client;
 //! # }
 //! ```
+//!
+//! With a [`Runner`] or a [`Worker`](crate::jobs::Worker) of your own,
+//! register [`Tasks::occurrences`] on their [`Jobs`](crate::jobs::Jobs).
 //!
 //! Each occurrence is scheduled exactly once and runs at least once: as a
 //! job, it is retried (three attempts) when a run fails or its process
@@ -179,6 +183,7 @@ pub use self::cron::{Cron, CronError};
 pub use self::ctx::{TaskCtx, TaskStopped};
 pub use self::runner::Runner;
 use crate::error::{Error, Result};
+use crate::unwind::CatchPanic;
 
 /// A recurring task: its name, when it runs and what it does. Usually
 /// written by the [`task`](crate::task) attribute; see the
@@ -906,16 +911,43 @@ impl Tasks {
         let Some(handler) = self.error_handler(&name) else {
             return;
         };
-        if let Err(error) = handler(error, ctx).await {
-            tracing::error!(task = %name, %error, "the tasks' `on_error` handler failed");
+        match CatchPanic::call(|| handler(error, ctx)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::error!(task = %name, %error, "the tasks' `on_error` handler failed");
+            }
+            Err(panic) => {
+                tracing::error!(task = %name, "the tasks' `on_error` handler panicked{panic}");
+            }
         }
     }
 
     /// The job that runs the occurrences of these tasks' cluster tasks.
-    /// Register it on the bot's [`Jobs`](crate::jobs::Jobs) when a task
-    /// has [`TaskScope::Cluster`]; see [cluster tasks](self#cluster-tasks).
+    /// See [cluster tasks](self#cluster-tasks).
+    ///
+    /// A client registers it by itself for the tasks it is given. Register
+    /// it on a [`Jobs`](crate::jobs::Jobs) yourself where the jobs run
+    /// without a client, or in a process that runs the occurrences of
+    /// tasks that other processes schedule.
     pub fn occurrences(&self) -> TaskOccurrences {
         TaskOccurrences::new(self.clone())
+    }
+
+    /// Whether a task has [`TaskScope::Cluster`].
+    pub(crate) fn has_cluster_tasks(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.options.scope == TaskScope::Cluster)
+    }
+
+    /// The names of the tasks that coordinate through a store, and so
+    /// never run in a bot without one.
+    pub(crate) fn needing_a_store(&self) -> Vec<&str> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.options.singleton || entry.options.scope == TaskScope::Cluster)
+            .map(|entry| &*entry.name)
+            .collect()
     }
 
     /// The task named `name`.

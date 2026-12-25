@@ -47,7 +47,6 @@ A weekly report or an hourly sync should run once per occurrence across
 all processes, in whichever of them is free. That is a **cluster task**:
 
 ```rust
-# use rda::tasks::Tasks;
 # async fn send_report<T>(at: T) -> Result { Ok(()) }
 # let store: Store = any();
 #[task(cron = "0 8 * * MON", tz = "Europe/Berlin", scope = cluster)]
@@ -55,11 +54,9 @@ async fn weekly_report(ctx: TaskCtx) -> Result {
     send_report(ctx.scheduled_for()).await
 }
 
-let tasks = Tasks::new().register(weekly_report);
 let client = Client::from_env()?
     .store(store)
-    .jobs(tasks.occurrences())
-    .tasks(tasks)
+    .tasks(weekly_report)
     .build()?;
 ```
 
@@ -67,7 +64,9 @@ The schedule of a cluster task is tied to the clock, not to when a
 process started: `every = hours(1)` runs at every full hour, so all
 processes agree on the occurrences. When one is due, the first process to
 record it in the store enqueues it as a [job](jobs.md), and any worker
-runs it. Register `tasks.occurrences()` on the bot's `Jobs` for that.
+runs it. The client sets that job up by itself, also for the cluster
+tasks of plugins; all it needs is the store. A bot without one warns at
+start-up, because its singletons and cluster tasks would never run.
 
 Each occurrence is scheduled exactly once and runs **at least once**: a
 failed run is retried (three attempts), and a run whose process dies is

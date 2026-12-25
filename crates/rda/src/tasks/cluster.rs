@@ -48,24 +48,37 @@ const TIMEOUT: Duration = Duration::from_secs(3600);
 /// register it on the bot's [`Jobs`] with
 /// [`Tasks::occurrences`](super::Tasks::occurrences).
 ///
+/// A [`Jobs`] takes several of them (the bot's and those of its plugins):
+/// they become one, and a task that more than one has runs as the one
+/// registered first has it.
+///
 /// Its saved name is `rda:task`; the payload is the task's name, the
 /// occurrence's time (Unix milliseconds) and the number of missed
 /// occurrences it stands in for.
 #[derive(Clone)]
 pub struct TaskOccurrences {
-    tasks: Tasks,
+    /// Several when occurrences of more than one set were registered; the
+    /// first that has a task runs it.
+    sets: Vec<Tasks>,
 }
 
 impl TaskOccurrences {
     pub(super) fn new(tasks: Tasks) -> Self {
-        Self { tasks }
+        Self { sets: vec![tasks] }
+    }
+
+    /// These occurrences and, for the tasks these do not have, `other`.
+    pub(crate) fn join(&self, other: &Self) -> Self {
+        Self {
+            sets: [self.sets.as_slice(), &other.sets].concat(),
+        }
     }
 }
 
 impl std::fmt::Debug for TaskOccurrences {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TaskOccurrences")
-            .field("tasks", &self.tasks)
+            .field("tasks", &self.sets)
             .finish()
     }
 }
@@ -89,10 +102,12 @@ impl JobHandler for TaskOccurrences {
     }
 
     fn run(&self, ctx: JobCtx, (name, at, missed): Self::Payload) -> BoxFuture<'static, Result> {
-        let entry = self.tasks.entry(&name);
-        let tasks = self.tasks.clone();
+        let found = self
+            .sets
+            .iter()
+            .find_map(|tasks| Some((tasks.entry(&name)?, tasks.clone())));
         Box::pin(async move {
-            let Some(entry) = entry else {
+            let Some((entry, tasks)) = found else {
                 // Another process, or a newer build of a rolling deploy,
                 // may know it: the occurrence waits for one like a job of
                 // an unregistered type.

@@ -597,6 +597,53 @@ async fn an_occurrence_whose_scheduler_died_is_not_lost() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn occurrences_registered_twice_run_the_tasks_of_both() {
+    let clock = clock();
+    let log = Occurred::default();
+    let set = |name: &'static str, tag: &'static str| {
+        let log = Arc::clone(&log);
+        let options = TaskOptions::every(secs(60)).scope(TaskScope::Cluster);
+        Tasks::new().add(name, options, move |_ctx: TaskCtx| {
+            log.lock().unwrap().push((tag, 0, 0));
+            async { Ok(()) }
+        })
+    };
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let (own, other) = (set("clean-up", "own"), set("clean-up", "other"));
+    let more = crate::jobs::Jobs::new(store.clone())
+        .register(other.occurrences())
+        .register(set("charts", "charts").occurrences());
+    let jobs = crate::jobs::Jobs::new(store)
+        .register(own.occurrences())
+        .merge(more);
+    let (_stop, stopped) = oneshot::channel::<()>();
+    let _worker = tokio::spawn(jobs.worker(test_http()).run(async move {
+        let _ = stopped.await;
+    }));
+    for name in ["clean-up", "charts"] {
+        jobs.enqueue_as::<TaskOccurrences>((name.into(), START, 0))
+            .await
+            .unwrap();
+        clock.sleep(secs(5)).await;
+    }
+    let ran: Vec<_> = log.lock().unwrap().iter().map(|run| run.0).collect();
+    assert_eq!(ran, ["own", "charts"]);
+}
+
+#[test]
+fn a_renamed_task_keeps_the_control_the_plugin_has() {
+    let options = TaskOptions::every(secs(60));
+    let run = async |_ctx: TaskCtx| Ok(());
+    let own = Tasks::new().add("clean-up", options.clone(), run);
+    let plugin = Tasks::new().add("clean-up", options, run);
+    let control = plugin.get("clean-up").unwrap();
+    let merged = own.merge_plugin(plugin, "music");
+    control.pause().unwrap();
+    assert!(merged.get("music:clean-up").unwrap().is_paused());
+    assert!(!merged.get("clean-up").unwrap().is_paused());
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_occurrence_of_a_task_unknown_here_waits_for_a_process_that_knows_it() {
     let clock = clock();
     let store = crate::store::Store::memory(Arc::new(clock.clone()));
@@ -898,6 +945,43 @@ async fn after_hooks_run_at_shutdown_and_failed_before_hooks_stop_the_task() {
     runner.await.unwrap();
     assert_eq!(*events.lock().unwrap(), ["after"]);
     assert_eq!(tasks.get("steady").unwrap().runs(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panic_of_a_hook_counts_as_its_failure() {
+    let clock = clock();
+    let log = Log::default();
+    // One panics when it is called, the other while it runs.
+    let tasks = Tasks::new()
+        .add(
+            "early",
+            TaskOptions::every(secs(10)).before(|_ctx: TaskCtx| {
+                panic!("no such setting");
+                #[allow(unreachable_code)]
+                async {
+                    Ok(())
+                }
+            }),
+            probe(&clock, &log, secs(1)),
+        )
+        .add(
+            "late",
+            TaskOptions::every(secs(10)).before(async |_ctx: TaskCtx| panic!("no such file")),
+            probe(&clock, &log, secs(1)),
+        )
+        .add(
+            "steady",
+            TaskOptions::every(secs(10)).after(async |_ctx: TaskCtx| panic!("no such table")),
+            async |_ctx: TaskCtx| Ok(()),
+        );
+    let (stop, runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
+    clock.sleep(secs(15)).await;
+    assert!(seconds(&log).is_empty(), "neither task runs");
+    assert!(tasks.get("early").unwrap().is_finished());
+    assert!(tasks.get("late").unwrap().is_finished());
+    assert!(!tasks.get("steady").unwrap().is_finished());
+    stop.send(()).unwrap();
+    runner.await.unwrap();
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use std::any::Any;
 use std::future::Future;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -10,6 +10,20 @@ use rda_base::rt::BoxFuture;
 
 /// Polls a future inside `catch_unwind`; `Err` if it panicked.
 pub(crate) struct CatchUnwind<T = ()>(pub(crate) BoxFuture<'static, T>);
+
+/// The future that `call` returns, or, when `call` panicked, one that
+/// panics once it is polled: for a caller that has to get a future, and
+/// polls it behind [`CatchUnwind`].
+pub(crate) fn late_panic<T: 'static>(
+    call: impl FnOnce() -> BoxFuture<'static, T>,
+) -> BoxFuture<'static, T> {
+    match catch_unwind(AssertUnwindSafe(call)) {
+        Ok(future) => future,
+        // The panic hook has reported it already; this does not run it
+        // again.
+        Err(panic) => Box::pin(async move { resume_unwind(panic) }),
+    }
+}
 
 impl<T> Future for CatchUnwind<T> {
     type Output = Result<T, ()>;
@@ -21,6 +35,14 @@ impl<T> Future for CatchUnwind<T> {
 
 /// [`CatchUnwind`] that keeps what the panic said, for the log.
 pub(crate) struct CatchPanic<T = ()>(pub(crate) BoxFuture<'static, T>);
+
+impl<T: 'static> CatchPanic<T> {
+    /// Polls the future that `call` returns. A panic of `call` itself, so
+    /// before there is a future, counts as one of the future.
+    pub(crate) fn call(call: impl FnOnce() -> BoxFuture<'static, T>) -> Self {
+        Self(late_panic(call))
+    }
+}
 
 impl<T> Future for CatchPanic<T> {
     type Output = Result<T, PanicText>;

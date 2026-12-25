@@ -569,6 +569,23 @@ impl HttpBotBuilder {
                     self.idle.join(", ")
                 );
             }
+            let states = self.router.states();
+            if let Ok(jobs) = states.get::<crate::jobs::Jobs>()
+                && !jobs.is_bound()
+            {
+                match &store {
+                    Ok(store) => {
+                        let bound =
+                            crate::jobs::Jobs::clone(&jobs).bind(crate::store::Store::clone(store));
+                        self.router = self.router.state(bound);
+                    }
+                    Err(_) => tracing::warn!(
+                        "plugins of this bot have jobs, but it has no store: jobs that its \
+                         commands enqueue are lost; add the store of the process that runs the \
+                         jobs with `state(store)`"
+                    ),
+                }
+            }
         }
         if !self.path.starts_with('/') {
             problems.push(format!(

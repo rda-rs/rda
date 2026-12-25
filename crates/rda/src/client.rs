@@ -1958,6 +1958,7 @@ impl ClientBuilder {
         problems.append(&mut self.registered.problems);
         self.bind_jobs(&mut problems);
         check_commands(&self.router, &mut problems);
+        self.bind_tasks();
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
         check_view_prefixes(&self.router, &mut problems);
@@ -2445,6 +2446,21 @@ fn add_prefix_dispatch(
     Ok(())
 }
 
+/// The warning about tasks that need a store in a bot without one: they
+/// would never run.
+fn task_store_warning(tasks: &crate::tasks::Tasks, has_store: bool) -> Option<String> {
+    let names = tasks.needing_a_store();
+    if has_store || names.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "the tasks `{}` run once for all processes of the bot, which needs a store to agree on; \
+         the bot has none, so they never run. Add one with `store(..)`, for example \
+         `Store::redis(..)`",
+        names.join("`, `")
+    ))
+}
+
 /// The registration steps the builder's methods and a plugin's
 /// [`App`](crate::plugin::App) share, so both register the same way.
 impl ClientBuilder {
@@ -2660,6 +2676,31 @@ impl ClientBuilder {
                  made from a store"
                     .to_owned(),
             ),
+        }
+    }
+
+    /// Lets the bot's jobs run its cluster tasks, once every plugin has
+    /// added its own, and warns about tasks that cannot run.
+    fn bind_tasks(&mut self) {
+        let states = self.router.states();
+        let Ok(tasks) = states.get::<crate::tasks::Tasks>() else {
+            return;
+        };
+        let jobs = states.get::<crate::jobs::Jobs>().ok();
+        let jobs = jobs
+            .filter(|jobs| jobs.is_bound())
+            .map(|jobs| crate::jobs::Jobs::clone(&jobs))
+            .or_else(|| {
+                let store = states.get::<crate::store::Store>().ok()?;
+                Some(crate::jobs::Jobs::new(crate::store::Store::clone(&store)))
+            });
+        if let Some(warning) = task_store_warning(&tasks, jobs.is_some()) {
+            tracing::warn!("{warning}");
+        }
+        if let Some(jobs) = jobs
+            && tasks.has_cluster_tasks()
+        {
+            self.add_state(jobs.run_tasks(&tasks));
         }
     }
 
@@ -2903,7 +2944,7 @@ async fn run_stopped(inner: &Inner) {
             states: inner.router.states(),
         };
         // A panic of one must not keep the others from saving their data.
-        let work = crate::unwind::CatchPanic(handler(stopped));
+        let work = crate::unwind::CatchPanic::call(|| handler(stopped));
         tokio::select! {
             ended = work => match ended {
                 Ok(Ok(())) => {}
