@@ -124,14 +124,31 @@ webhook.delete(message.id).await?;
   `channel.create_webhook(&ctx, "Alerts")`, changes one with
   `webhook_id.edit(&ctx).name("News").channel(other)` and removes it with
   `webhook_id.delete(&ctx)`.
-- A bot that creates webhooks itself can share its connection
-  pool and rate limiter with `WebhookHttp::with_http(&http, credentials)`,
-  where `WebhookCredentials::new(webhook.id, token)` holds the ID and the
-  token Discord returned. The bot token is still not sent with webhook
-  requests.
+- A bot can post through a webhook it made or fetched, as shown below. It
+  shares the bot's connection pool and rate limiter; the bot token is not
+  sent with webhook requests.
+- What a webhook posts arrives as a `MessageCreate` event, also at the bot
+  that posted it. A bot that copies messages from one channel to another
+  must skip messages with a `webhook_id`, or it copies its own for ever.
 - The token is a permanent secret: anyone who has it can post in the
   channel. It never appears in `Debug` output, logs or errors.
 - Once Discord answers that the webhook was deleted or its token is
   invalid, every further request fails with `HttpError::WebhookGone`
   without being sent (`webhook.is_gone()` tells), since repeated tries
   get the IP restricted.
+
+A relay that posts under the name of the author:
+
+```rust
+use rda::http::webhook::WebhookCredentials;
+
+# let (ctx, channel, text): (Ctx, ChannelId, String) = any();
+let created = channel.create_webhook(&ctx, "Relay").await?;
+// Save the credentials: a channel can have 15 webhooks, so make one once.
+let credentials = WebhookCredentials::try_from(&created)?;
+let relay = WebhookHttp::with_http(ctx.http(), credentials);
+relay.send(text).username("ada").await?;
+```
+
+The conversion fails when Discord sent no token with the webhook, as for one
+that follows an announcement channel.

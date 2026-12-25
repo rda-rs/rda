@@ -136,7 +136,6 @@ it needs there; an unknown message is "there is no message with the ID
 `..` in <#channel>". In the slash form a `Message` is a string option
 read the same way.
 
-`Attachment` and `#[derive(Args)]` groups don't compile in a `prefix`
-command. Extractors must implement `HybridExtract` (`State<T>`,
+`#[derive(Args)]` groups don't compile in a `prefix` command. Extractors must implement `HybridExtract` (`State<T>`,
 `Http`, the cache and `GuildConfig<T>` do); an interaction-only extractor such as
 `Target<User>` is a compile error, and the first parameter must be `Ctx`.

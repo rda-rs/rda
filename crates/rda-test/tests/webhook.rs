@@ -287,3 +287,35 @@ async fn the_bots_own_webhook_token_routes_send_no_bot_token() {
         "the token in the path authorizes it"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_created_webhook_can_be_used_at_once() {
+    use rda_model::webhook::{GuildIncomingWebhook, Webhook};
+
+    let discord = MockDiscord::new();
+    discord.respond(Method::Post, EXECUTE, MockResponse::no_content());
+    let created = format!(
+        r#"{{"id": "1", "type": 1, "channel_id": "9", "name": "Relay", "avatar": null,
+        "application_id": "3", "token": "{TOKEN}"}}"#
+    );
+    let parsed: GuildIncomingWebhook = serde_json::from_str(&created).unwrap();
+    let credentials = WebhookCredentials::try_from(&parsed).unwrap();
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(&runtime, clock())
+        .unwrap();
+    let relay = WebhookHttp::with_http(&http, credentials);
+    relay.send("Hello").await.unwrap();
+    assert_eq!(
+        discord.calls()[0].path_and_query,
+        format!("/api/v10/webhooks/1/{TOKEN}")
+    );
+
+    let fetched: Webhook = serde_json::from_str(&created).unwrap();
+    assert!(WebhookCredentials::try_from(&fetched).is_ok());
+    let hidden = created.replace(&format!(r#", "token": "{TOKEN}""#), "");
+    let hidden: GuildIncomingWebhook = serde_json::from_str(&hidden).unwrap();
+    let error = WebhookCredentials::try_from(&hidden).unwrap_err();
+    assert!(error.to_string().contains("no token"), "{error}");
+}

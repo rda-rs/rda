@@ -159,6 +159,22 @@ All crates in the workspace share one version and one changelog.
 - The errors about channel, message and file arguments, the texts of
   `Flow::confirm`, and a few more can be translated; German is built in. The
   new keys are in the table of `rda::texts`.
+- `ctx.audit_entry(guild, actions)` finds audit log entries that name no
+  target, such as those for members moved between voice channels, and
+  `audit_for(..).filter(..)` keeps only the entries that fit.
+- `WebhookCredentials::try_from(&webhook)` takes the ID and the token of a
+  webhook that the bot made or fetched, to post through it.
+- `rda::store` exports `Kv`, `KvEntry` and `Expect`, to keep small values of
+  your own in the bot's store.
+- `rda-test`: `Invocation::context`, `user_installed`, `message_fields`,
+  `select_kind` and `edit` test a command in a direct message or as an app
+  installed to a user, a click on a message with a content, and the other
+  select menus. `SentMessage::id` tells the ID of a sent message, and
+  `TestBot::own_message_ids` gives every followup its own.
+- `rda-test`: a member's command or message in a `TestClient` comes with the
+  roles and permissions they have in the `TestGuild`, messages have their text
+  only as the intents allow, a click brings the message it is on, and commands
+  that a server makes itself work.
 
 ### Changed
 
@@ -245,6 +261,10 @@ All crates in the workspace share one version and one changelog.
   RDA uses it for its own buttons.
 - An error in `#[command]`, `#[group]`, `#[component]`, `#[modal]` or
   `#[flow]` no longer brings a second one where the item is used.
+- The `community` template gives the role for new members once they have
+  accepted the rules of the server.
+- The role menu recipe refuses roles that the member who posts the menu could
+  not give.
 
 ### Fixed
 
@@ -397,6 +417,14 @@ All crates in the workspace share one version and one changelog.
   that adds another one, and members who can use no command are told so.
 - The names that servers give their own commands no longer become metric
   labels.
+- `ctx.audit_for` named the wrong moderator when two changes to the same
+  member, channel or role came shortly after each other, and explained a
+  member who left with the kick before. An entry must now have the change that
+  the event shows, and a kick or ban explains one event.
+- `rda dev` restarts the bot when `rda.toml` changes.
+- The `community` template opens one ticket for a double click, and removes
+  copies from the starboard when the reactions are cleared or the message is
+  deleted.
 
 ## [0.1.1] - 2026-12-23
 

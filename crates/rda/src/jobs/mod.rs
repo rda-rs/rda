@@ -1711,6 +1711,11 @@ impl<J: JobHandler> Schedule<'_, J> {
     /// completes, moves to the dead jobs or is cancelled. A job type with
     /// [`JobOptions::unique_args`] (`#[job(unique = args)]`) uses the
     /// payload's JSON as the key when none is given.
+    ///
+    /// The key is still taken while the job runs. A job that enqueues its
+    /// own next run therefore needs another key for it, such as one with the
+    /// time of the run in it; with the same key it gets itself back as
+    /// [`Enqueued::Existing`] and the next run never comes.
     pub fn unique(mut self, key: impl Into<String>) -> Self {
         self.unique = Some(key.into());
         self

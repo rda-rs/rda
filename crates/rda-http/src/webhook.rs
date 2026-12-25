@@ -25,6 +25,7 @@ use rda_model::id::{ChannelId, MessageId, TagId, WebhookId};
 use rda_model::message::{Message, MessageFlags};
 use rda_model::secret::Secret;
 use rda_model::str::Str;
+use rda_model::webhook::{GuildIncomingWebhook, Webhook};
 
 use crate::api::{IncomingWebhookRequestPartial, IncomingWebhookUpdateRequestPartial};
 use crate::builders::Reply;
@@ -169,6 +170,55 @@ impl FromStr for WebhookCredentials {
     }
 }
 
+/// The credentials of a webhook the bot has just made, or fetched.
+///
+/// # Errors
+///
+/// [`WebhookWithoutToken`] when Discord left the token out.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http, created: rda_model::webhook::GuildIncomingWebhook)
+/// # -> Result<(), Box<dyn std::error::Error>> {
+/// use rda_http::webhook::{WebhookCredentials, WebhookHttp};
+///
+/// let credentials = WebhookCredentials::try_from(&created)?;
+/// let webhook = WebhookHttp::with_http(&http, credentials);
+/// webhook.send("Hello!").await?;
+/// # Ok(()) }
+/// ```
+// discord: developers/resources/webhook.mdx, "Webhook Structure": `token` is
+// "returned for Incoming Webhooks".
+impl TryFrom<&GuildIncomingWebhook> for WebhookCredentials {
+    type Error = WebhookWithoutToken;
+
+    fn try_from(webhook: &GuildIncomingWebhook) -> Result<Self, Self::Error> {
+        match webhook.token.as_deref() {
+            Some(token) if !token.is_empty() => Ok(Self::new(webhook.id, token)),
+            _ => Err(WebhookWithoutToken(())),
+        }
+    }
+}
+
+/// The credentials of a fetched webhook of any kind. Only an incoming webhook
+/// has a token.
+///
+/// # Errors
+///
+/// [`WebhookWithoutToken`] for a webhook of another kind, or when Discord left
+/// the token out.
+impl TryFrom<&Webhook> for WebhookCredentials {
+    type Error = WebhookWithoutToken;
+
+    fn try_from(webhook: &Webhook) -> Result<Self, Self::Error> {
+        match webhook {
+            Webhook::GuildIncoming(webhook) => Self::try_from(webhook),
+            _ => Err(WebhookWithoutToken(())),
+        }
+    }
+}
+
 impl fmt::Debug for WebhookCredentials {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("WebhookCredentials")
@@ -207,6 +257,22 @@ impl fmt::Display for InvalidWebhookUrl {
 }
 
 impl std::error::Error for InvalidWebhookUrl {}
+
+/// A webhook came from Discord without its token, so nothing can be sent
+/// through it; returned when a webhook is turned into [`WebhookCredentials`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WebhookWithoutToken(());
+
+impl fmt::Display for WebhookWithoutToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(
+            "Discord sent no token with this webhook, so the bot cannot post through it; \
+             create a webhook of the bot's own in the channel (`create_webhook`) and use that",
+        )
+    }
+}
+
+impl std::error::Error for WebhookWithoutToken {}
 
 /// Builds a [`WebhookHttp`] with its own connection pool and rate limiter;
 /// from [`WebhookHttp::builder`] or [`WebhookHttp::from_url`].

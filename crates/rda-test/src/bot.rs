@@ -490,17 +490,6 @@ fn list_entitlements(granted: &[Value], call: &MockCall) -> MockResponse {
     )
 }
 
-/// A message as Discord sends it, with only a text.
-fn sample_message(id: &str, channel: &str, author: &str, name: &str, content: &str) -> Value {
-    json!({
-        "id": id, "channel_id": channel, "type": 0, "content": content,
-        "author": {"id": author, "username": name, "discriminator": "0", "avatar": null, "global_name": null},
-        "timestamp": "2026-01-01T00:00:00.000000+00:00", "edited_timestamp": null,
-        "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [],
-        "attachments": [], "embeds": [], "pinned": false, "flags": 0, "components": []
-    })
-}
-
 /// The user `id` as Discord sends it in resolved data.
 fn sample_user(id: u64) -> Value {
     json!({
@@ -837,57 +826,17 @@ impl<'a> Invocation<'a> {
     /// # }
     /// ```
     pub fn on_message(mut self, message: u64) -> Self {
-        let channel = self.payload["channel_id"].as_str().unwrap_or_default();
-        self.payload["message"] = sample_message(
-            &message.to_string(),
-            channel,
-            &APPLICATION_ID.to_string(),
-            "bot",
-            "",
-        );
-        self
-    }
-
-    /// Sets fields of the message the interaction comes from, which the
-    /// handler reads with `ctx.message()`: the keys of the object `fields`
-    /// replace those of the sample message, an empty one by the bot. Without
-    /// a message so far, it is one with ID 900 unless `fields` has an `id`.
-    ///
-    /// # Panics
-    ///
-    /// When `fields` is not a JSON object.
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// # async fn example(bot: rda_test::bot::TestBot) {
-    /// let out = bot
-    ///     .click("request:approve", 900)
-    ///     .message_fields(serde_json::json!({"content": "", "embeds": [{"title": "A new logo"}]}))
-    ///     .send()
-    ///     .await;
-    /// assert_eq!(out.reply().unwrap().content(), Some("A new logo: approved."));
-    /// # }
-    /// ```
-    pub fn message_fields(mut self, fields: Value) -> Self {
-        let Value::Object(fields) = fields else {
-            panic!("the fields of a message are a JSON object, not {fields}");
-        };
-        if self.payload.get("message").is_none() {
-            self = self.on_message(900);
-        }
-        for (name, value) in fields {
-            self.payload["message"][name] = value;
-        }
+        self.payload["message"] = json!({"id": message.to_string()});
         self
     }
 
     /// Sets fields of the message the interaction comes from, for a handler
     /// that reads it with `ctx.message()`. `fields` is an object with the
-    /// fields of Discord's message object; those left out are an ordinary, empty message of the bot in the
-    /// interaction's channel. The ID stays the one given to
-    /// [`click`](TestBot::click), [`select`](TestBot::select) or
-    /// [`on_message`](Self::on_message) unless `fields` has one.
+    /// fields of Discord's message object; those left out are an ordinary,
+    /// empty message of the bot in the interaction's channel. The ID stays
+    /// the one given to [`click`](TestBot::click),
+    /// [`select`](TestBot::select) or [`on_message`](Self::on_message)
+    /// unless `fields` has one.
     ///
     /// A message that the bot itself sent in this test needs none of this:
     /// its ID is enough.
@@ -1160,7 +1109,13 @@ macro_rules! interactions {
             /// `target` with the text `content` in channel 20.
             pub fn message_menu(&self, name: &str, target: u64, content: &str) -> Invocation<'_> {
                 let id = target.to_string();
-                let message = sample_message(&id, "20", "1", "author", content);
+                let message = json!({
+                    "id": id, "channel_id": "20", "type": 0, "content": content,
+                    "author": {"id": "1", "username": "author", "discriminator": "0", "avatar": null, "global_name": null},
+                    "timestamp": "2026-01-01T00:00:00.000000+00:00", "edited_timestamp": null,
+                    "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [],
+                    "attachments": [], "embeds": [], "pinned": false, "flags": 0, "components": []
+                });
                 Invocation::new(
                     self,
                     2,
@@ -1171,12 +1126,13 @@ macro_rules! interactions {
             /// Starts a click on the button or menu item with `custom_id` on
             /// message `message`.
             pub fn click(&self, custom_id: &str, message: u64) -> Invocation<'_> {
-                let invocation = Invocation::new(
+                let mut invocation = Invocation::new(
                     self,
                     3,
                     json!({"custom_id": custom_id, "component_type": 2}),
                 );
-                invocation.on_message(message)
+                invocation.payload["message"] = json!({"id": message.to_string()});
+                invocation
             }
 
             /// Starts a choice of `values` in the string select `custom_id` on
@@ -1184,12 +1140,13 @@ macro_rules! interactions {
             /// the values are IDs, and
             /// [`select_kind`](Invocation::select_kind) says which it is.
             pub fn select(&self, custom_id: &str, message: u64, values: &[&str]) -> Invocation<'_> {
-                let invocation = Invocation::new(
+                let mut invocation = Invocation::new(
                     self,
                     3,
                     json!({"custom_id": custom_id, "component_type": 3, "values": values}),
                 );
-                invocation.on_message(message)
+                invocation.payload["message"] = json!({"id": message.to_string()});
+                invocation
             }
 
             /// Starts the submission of the modal with `custom_id`, with text

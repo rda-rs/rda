@@ -1208,9 +1208,17 @@ pub trait ChannelIdExt {
     /// Creates a webhook named `name` (1 to 80 characters, without
     /// `clyde` or `discord`) in the channel. Set its default avatar and an
     /// audit log reason on the returned [`CreateWebhook`], then await it
-    /// for the webhook; post with its ID and token through
-    /// [`WebhookHttp`](rda_http::webhook::WebhookHttp). Needs the Manage
-    /// Webhooks permission in the channel.
+    /// for the webhook. Needs the Manage Webhooks permission in the channel.
+    ///
+    /// To post through it, turn it into
+    /// [`WebhookCredentials`](rda_http::webhook::WebhookCredentials) for a
+    /// [`WebhookHttp`](rda_http::webhook::WebhookHttp), as below. Keep the
+    /// credentials (they are a secret) and use them again: a channel can have
+    /// 15 webhooks.
+    ///
+    /// The bot receives what it posts this way as a `MessageCreate` event
+    /// whose `webhook_id` is set; skip those in a handler that answers or
+    /// copies messages.
     ///
     /// With the client's permission preflight on, a bot known to lack the
     /// permission gets a `MissingPermissions` user error and nothing is
@@ -1224,8 +1232,12 @@ pub trait ChannelIdExt {
     /// # async fn run(ctx: rda::interaction::ctx::Ctx, alerts: rda::model::id::ChannelId) -> rda::Result {
     /// use rda::prelude::*;
     ///
-    /// let webhook = alerts.create_webhook(&ctx, "Alerts").reason("Monitoring").await?;
-    /// # let _ = webhook;
+    /// use rda::http::webhook::WebhookCredentials;
+    ///
+    /// let created = alerts.create_webhook(&ctx, "Alerts").reason("Monitoring").await?;
+    /// let credentials = WebhookCredentials::try_from(&created)?;
+    /// let webhook = WebhookHttp::with_http(ctx.http(), credentials);
+    /// webhook.send("The disk is full.").username("Monitoring").await?;
     /// # Ok(()) }
     /// ```
     // discord: developers/resources/webhook.mdx, "Create Webhook".

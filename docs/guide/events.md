@@ -122,6 +122,21 @@ The bot's own messages never reach `MessageCreate` handlers, so a bot that
 answers messages cannot answer itself in a loop. Turn this off with
 `.include_own_messages()` if you need them.
 
+Messages of [webhooks](threads-and-webhooks.md#webhooks) do arrive, also of
+those the bot made: they have the webhook as their author, not the bot. A bot
+that answers or copies messages through a webhook must leave them out:
+
+```rust
+# let client: ClientBuilder = any();
+client.on(async |message: MessageCreate| {
+    if message.webhook_id.is_some() {
+        return Ok(());
+    }
+    // ..
+    Ok(())
+})
+```
+
 ## Lifecycle events
 
 Two events come from the client itself rather than from Discord, and are

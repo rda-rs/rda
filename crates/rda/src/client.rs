@@ -958,6 +958,10 @@ impl ClientBuilder {
     /// streams and waits. Off by default, so a bot that answers messages
     /// cannot answer itself, and a wait for the next message of a channel
     /// does not end with the bot's own question.
+    ///
+    /// This is about messages the bot's user wrote. Messages of webhooks
+    /// always reach the handlers, also of webhooks the bot made; tell them by
+    /// their `webhook_id`.
     pub fn include_own_messages(self) -> Self {
         self.include_own_messages_if(true)
     }
