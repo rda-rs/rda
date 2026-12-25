@@ -254,3 +254,17 @@ async fn previous_key_needs_its_own_id() {
     let result = signer(&clock).with_previous(key('A', SECRET_B), None);
     assert_eq!(result.unwrap_err(), SigningKeyError::DuplicateId('A'));
 }
+
+#[tokio::test(start_paused = true)]
+async fn ids_signed_by_the_released_version_are_accepted() {
+    // What RDA 0.1.1 signed at this time. Messages keep their buttons for
+    // years, so when the form changes, these must still be accepted.
+    const RELEASED: &str = "vote:7:yes~APTs6P87K1e0";
+    const RELEASED_EXPIRING: &str = "vote:7:yes~AQkOw55Pi81cAWElK";
+    let clock = clock();
+    let signer = signer(&clock);
+    for (ttl, released) in [(None, RELEASED), (Some(mins(10)), RELEASED_EXPIRING)] {
+        assert_eq!(signer.verify(released, CONTEXT).unwrap().body, "vote:7:yes");
+        assert_eq!(signer.sign("vote:7:yes", CONTEXT, ttl).unwrap(), released);
+    }
+}

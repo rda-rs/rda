@@ -525,4 +525,33 @@ mod tests {
         reply.send(Ok(())).unwrap();
         assert_eq!(delivering.await.unwrap(), Ok(()));
     }
+
+    /// What RDA 0.1.1 sent for [`members`], without keys and signed with
+    /// `keys(1, 7)`. Workers and gateway processes are not updated at the
+    /// same moment. When the test below fails, the format changed: give the
+    /// new one its own leading byte, and go on reading this one.
+    const RELEASED: &[u8] = b"\
+        \xc1\0\x08\
+        \0\0\0\x03\
+        \0\0\0\0\0\0\x03\xe8\
+        \0\0\0\x11\
+        \0\0\0D\
+        {\"d\":{\"guild_id\":\"41\",\"limit\":10,\"nonce\":\"n-1\",\"query\":\"ab\"},\"op\":8}";
+    const RELEASED_SIGNED: &[u8] = b"\
+        \xc1\x02\x08\
+        \0\0\0\x03\
+        \0\0\0\0\0\0\x03\xe8\
+        \0\0\0\x11\
+        \0\0\0D\
+        {\"d\":{\"guild_id\":\"41\",\"limit\":10,\"nonce\":\"n-1\",\"query\":\"ab\"},\"op\":8}\
+        \0\0\0\x01\xcc\xe5\xcd]kL\xfc\x88\x1dJxu}g)\xd2";
+
+    #[test]
+    fn commands_of_the_released_version_are_read_and_written() {
+        let keys = keys(1, 7);
+        assert_eq!(decode(RELEASED, None).unwrap(), members());
+        assert_eq!(decode(RELEASED_SIGNED, Some(&keys)).unwrap(), members());
+        assert_eq!(encode(&members(), None), RELEASED);
+        assert_eq!(encode(&members(), Some(&keys)), RELEASED_SIGNED);
+    }
 }

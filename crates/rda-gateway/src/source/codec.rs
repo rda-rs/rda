@@ -398,4 +398,45 @@ mod tests {
             "no secret in the debug output"
         );
     }
+
+    /// What RDA 0.1.1 published for [`envelope`], without keys and signed
+    /// with `keys(1, 7)`. A gateway process and its workers are not updated
+    /// at the same moment. When the test below fails, the format changed:
+    /// give the new one its own version, and go on reading this one.
+    const RELEASED: &[u8] = b"\
+        \x01\x01\
+        \0\0\0\x03\
+        \0\0\0\0\0\0\0\x02\
+        \0\0\0\0\0\0\0)\
+        \0\0\0\x11\
+        \0\0\x01\x8b\xcf\xe5h{\
+        \0\tsession-a\
+        \0\x0eMESSAGE_CREATE\
+        \x00700-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\
+        \0\0\0+\
+        {\"op\":0,\"s\":41,\"t\":\"MESSAGE_CREATE\",\"d\":{}}";
+    const RELEASED_SIGNED: &[u8] = b"\
+        \x01\x03\
+        \0\0\0\x03\
+        \0\0\0\0\0\0\0\x02\
+        \0\0\0\0\0\0\0)\
+        \0\0\0\x11\
+        \0\0\x01\x8b\xcf\xe5h{\
+        \0\tsession-a\
+        \0\x0eMESSAGE_CREATE\
+        \x00700-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\
+        \0\0\0+\
+        {\"op\":0,\"s\":41,\"t\":\"MESSAGE_CREATE\",\"d\":{}}\
+        \0\0\0\x01\
+        \x984q\x87\x15\xf8t\xae\xdd\xbe!\x1e\xb8\xec\x8e\xae";
+
+    #[test]
+    fn envelopes_of_the_released_version_are_read_and_written() {
+        let keys = keys(1, 7);
+        assert_eq!(decode(RELEASED, None), Ok(envelope()));
+        assert_eq!(decode(RELEASED_SIGNED, Some(&keys)), Ok(envelope()));
+        // Workers of that version read what is written today.
+        assert_eq!(encode(&envelope(), None), RELEASED);
+        assert_eq!(encode(&envelope(), Some(&keys)), RELEASED_SIGNED);
+    }
 }

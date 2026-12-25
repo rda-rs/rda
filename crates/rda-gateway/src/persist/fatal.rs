@@ -527,4 +527,32 @@ mod tests {
         assert!(bot.status().await.is_err());
         assert_eq!(bot.pending().await, None, "never in the way");
     }
+
+    /// The marker RDA 0.1.1 stored in the test below, and its key. When the
+    /// test fails, a bot that is updated after a fatal error starts without
+    /// the wait: go on reading this form, under this key.
+    const RELEASED: &[u8] = b"\
+        rda-fatal-1\n1\n\
+        1700000000000\n\
+        3c2a550ce5f0658c10c4bc386b7346db\n\
+        the token was rejected";
+    const RELEASED_KEY: &str = "rda:fatal:a6884030cdaca42ec7e80297723669b1";
+
+    #[tokio::test(start_paused = true)]
+    async fn a_marker_of_the_released_version_delays_the_start() {
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let kv = Arc::new(Memory::new(Arc::new(clock.clone())));
+        let bot = markers(&kv, "abc.def", Intents::GUILDS).shards(0, 4, 8);
+        bot.record("the token was rejected").await;
+        let written = kv.get(bot.key()).await.unwrap().unwrap().value;
+        assert_eq!((bot.key(), &written[..]), (RELEASED_KEY, RELEASED));
+
+        bot.clear().await;
+        kv.put(RELEASED_KEY, RELEASED.to_vec(), None, Expect::Any)
+            .await
+            .unwrap();
+        let wait = bot.pending().await.unwrap();
+        assert_eq!(wait.remaining, FIRST_DELAY);
+        assert_eq!(wait.reason, "the token was rejected");
+    }
 }

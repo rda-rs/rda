@@ -178,4 +178,22 @@ mod tests {
             ShardGuilds::from_ready(br#"{"op":0,"s":2,"t":"RESUMED","d":{}}"#, 0, 1, 4).is_none()
         );
     }
+
+    #[test]
+    fn the_frame_of_the_released_version_is_read_and_written() {
+        // What RDA 0.1.1 published, for workers that may run another
+        // version. New fields must be optional.
+        const RELEASED: &[u8] = br#"{"op":0,"s":null,"t":"rda.shard_guilds","d":{"user_id":"42","shard":[3,8],"partition":[1,4],"guilds":["1","22"]}}"#;
+        let list = ShardGuilds {
+            user_id: 42,
+            shard: 3,
+            total: 8,
+            partition: 1,
+            partitions: 4,
+            guilds: vec![1, 22],
+        };
+        assert_eq!(list.frame(), RELEASED);
+        let data = peek(RELEASED).unwrap().data(RELEASED).unwrap();
+        assert_eq!(ShardGuilds::from_data(data), Some(list));
+    }
 }

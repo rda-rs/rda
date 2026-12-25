@@ -142,4 +142,42 @@ mod tests {
         assert_eq!(decode_members(&encode_members(&members)), Some(members));
         assert_eq!(decode_members(&[1, 0]), None);
     }
+
+    /// What RDA 0.1.1 stored for the values in the test below. When the
+    /// test fails, a consumer group would lose its place at an update: give
+    /// the new format its own version, and go on reading this one.
+    const RELEASED_COMMIT: &[u8] = b"\
+        \x01\
+        \0\0\0\0\0\0\x02\xbc\
+        \0\0\0\0\0\0\x02\xc8\
+        \0\0\0\0\0\0\x02\xbc\
+        \0\0\0\x02\
+        \0\0\0\x02\
+        \0\0\0\0\0\0\x02\xbf\
+        \0\0\0\0\0\0\x02\xc7";
+    const RELEASED_MEMBERS: &[u8] = b"\
+        \x01\
+        \0\x05bot-a\
+        \0\0\x01\x9bv\xda\xa8\0\
+        \0\x08worker-b\
+        \0\0\x01\x9bv\xda\xbc\x82";
+
+    #[test]
+    fn records_of_the_released_version_are_read_and_written() {
+        let commit = Commit {
+            next: 700,
+            delivered_to: 712,
+            attempts_at: 700,
+            attempts: 2,
+            above: vec![703, 711],
+        };
+        let members = vec![
+            ("bot-a".to_owned(), 1_767_225_600_000),
+            ("worker-b".to_owned(), 1_767_225_605_250),
+        ];
+        assert_eq!(commit.encode(), RELEASED_COMMIT);
+        assert_eq!(encode_members(&members), RELEASED_MEMBERS);
+        assert_eq!(Commit::decode(RELEASED_COMMIT), Some(commit));
+        assert_eq!(decode_members(RELEASED_MEMBERS), Some(members));
+    }
 }
