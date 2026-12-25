@@ -53,7 +53,10 @@ impl Cache {
             DispatchEvent::GuildCreate(guild) => self.guild_create(guild),
             DispatchEvent::GuildUpdate(guild) => self.with_guild(guild.id, |cache| {
                 // Discord sends the full role, emoji and sticker lists here.
-                cache.update(|structure| structure.set_guild(Guild::clone(guild)));
+                cache.update(|structure| {
+                    structure.set_guild(Guild::clone(guild));
+                    self.policy.leave_out(structure);
+                });
             }),
             DispatchEvent::GuildDelete(guild) => {
                 // discord: developers/events/gateway-events.mdx, "Guild
@@ -117,6 +120,13 @@ impl Cache {
                     });
                 });
             }
+            DispatchEvent::GuildEmojisUpdate(_) if !self.policy.emojis => {}
+            DispatchEvent::GuildStickersUpdate(_) if !self.policy.stickers => {}
+            DispatchEvent::StageInstanceCreate(_) | DispatchEvent::StageInstanceUpdate(_)
+                if !self.policy.stage_instances => {}
+            DispatchEvent::GuildScheduledEventCreate(_)
+            | DispatchEvent::GuildScheduledEventUpdate(_)
+                if !self.policy.scheduled_events => {}
             DispatchEvent::GuildEmojisUpdate(event) => self.with_guild(event.guild_id, |cache| {
                 cache.update(|structure| {
                     structure.emojis = event
@@ -583,6 +593,8 @@ impl Cache {
             DispatchEvent::VoiceStateUpdate(state) => {
                 guild.voice_state(state.user_id).map(OldValue::VoiceState)
             }
+            DispatchEvent::GuildEmojisUpdate(_) if !self.policy.emojis => None,
+            DispatchEvent::GuildStickersUpdate(_) if !self.policy.stickers => None,
             // Without the guild's data (still loading, or unavailable) the
             // lists are empty rather than known, so there is no old list.
             DispatchEvent::GuildEmojisUpdate(_) => structure.guild().map(|_| {
@@ -767,6 +779,7 @@ impl Cache {
                         Some((id, Arc::new(event.clone())))
                     })
                     .collect();
+                self.policy.leave_out(&mut structure);
                 let threads = Threads {
                     members: hashbrown::HashMap::new(),
                     joined: guild
@@ -1069,6 +1082,7 @@ impl Cache {
                         .insert(channel.id, CachedChannel::from_channel(channel));
                 }
                 structure.set_guild(guild);
+                self.policy.leave_out(structure);
                 structure.roles.retain(|id, _| !cache.is_tombstoned(*id));
                 return;
             }
@@ -1080,6 +1094,7 @@ impl Cache {
             }
             if structure.guild.is_none() {
                 structure.set_guild(guild);
+                self.policy.leave_out(structure);
                 structure.roles.retain(|id, _| !cache.is_tombstoned(*id));
             } else {
                 for role in guild.roles {

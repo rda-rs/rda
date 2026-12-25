@@ -339,7 +339,9 @@ impl Cache {
             .into_iter()
             .map(|user| (user.id, user))
             .collect();
-        for guild in decoded.guilds {
+        for mut guild in decoded.guilds {
+            // The cache that took the snapshot may have kept more.
+            self.policy.leave_out(&mut guild.structure);
             report.guilds += 1;
             report.members += guild.members.len();
             report.applied = report.applied.max(guild.applied);

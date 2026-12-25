@@ -95,7 +95,8 @@ pub enum OldValue {
     /// kept, no old value means the user was not in voice.
     VoiceState(Arc<rda_model::voice::VoiceState>),
     /// The guild's custom emojis before a `GUILD_EMOJIS_UPDATE`, sorted by
-    /// ID. Emojis are always kept, so a guild whose data the cache has
+    /// ID. While emojis are [kept](crate::CachePolicy::emojis) (the
+    /// default), a guild whose data the cache has
     /// always gives one, empty if the guild had no emojis; a guild still
     /// loading or unavailable gives none. Emojis an
     /// [emoji sweep](crate::CachePolicy::sweep_emojis) removed are missing

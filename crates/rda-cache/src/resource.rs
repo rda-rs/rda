@@ -14,11 +14,9 @@ use crate::Sweeper;
 /// Some resources are always kept, because the cache cannot compute
 /// permissions or follow guilds without them: [`Guilds`](Self::Guilds),
 /// [`Channels`](Self::Channels), [`Roles`](Self::Roles),
-/// [`Threads`](Self::Threads), [`Emojis`](Self::Emojis),
-/// [`Stickers`](Self::Stickers), [`StageInstances`](Self::StageInstances),
-/// [`ScheduledEvents`](Self::ScheduledEvents) and [`Users`](Self::Users)
-/// (which follow the cached members). The others are
-/// [optional](Self::is_optional); of those, only entitlements and
+/// [`Threads`](Self::Threads) and [`Users`](Self::Users) (which follow the
+/// cached members). The others are [optional](Self::is_optional); of those,
+/// emojis, stickers, stage instances, scheduled events, entitlements and
 /// subscriptions are on by default.
 ///
 /// # Examples
@@ -56,13 +54,13 @@ pub enum CacheResource {
     /// The users of cached members, kept once for all guilds. Always kept
     /// while a member uses them.
     Users,
-    /// Custom emojis. Always kept.
+    /// Custom emojis. On by default.
     Emojis,
-    /// Stickers. Always kept.
+    /// Stickers. On by default.
     Stickers,
-    /// Stage instances. Always kept.
+    /// Stage instances. On by default.
     StageInstances,
-    /// Scheduled events. Always kept.
+    /// Scheduled events. On by default.
     ScheduledEvents,
     /// The application's entitlements. On by default; see
     /// [`CachePolicy::entitlements`](crate::CachePolicy::entitlements).
@@ -169,15 +167,7 @@ impl CacheResource {
     pub const fn is_optional(self) -> bool {
         !matches!(
             self,
-            Self::Guilds
-                | Self::Channels
-                | Self::Roles
-                | Self::Threads
-                | Self::Users
-                | Self::Emojis
-                | Self::Stickers
-                | Self::StageInstances
-                | Self::ScheduledEvents
+            Self::Guilds | Self::Channels | Self::Roles | Self::Threads | Self::Users
         )
     }
 

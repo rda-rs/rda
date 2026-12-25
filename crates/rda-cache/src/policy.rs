@@ -7,6 +7,7 @@ use rda_model::guild::{Emoji, GuildSticker};
 use rda_model::id::UserId;
 use rda_model::user::User;
 
+use crate::guild::GuildStructure;
 use crate::member::CachedMember;
 use crate::message::MessagePolicy;
 use crate::model::{CacheModel, MemberModel};
@@ -349,6 +350,17 @@ pub struct CachePolicy {
     /// with the `GUILD_EXPRESSIONS` intent; the `SOUNDBOARD_SOUNDS` reply to
     /// a soundboard request replaces a guild's list.
     pub soundboard_sounds: bool,
+    /// Whether to keep the guilds' custom emojis. On by default; a bot that
+    /// never looks one up saves their memory, which on guilds with hundreds
+    /// of emojis is much of what a guild takes. Off, an
+    /// [emoji sweep](Self::sweep_emojis) has nothing to do.
+    pub emojis: bool,
+    /// Whether to keep the guilds' stickers. On by default.
+    pub stickers: bool,
+    /// Whether to keep the guilds' running stage instances. On by default.
+    pub stage_instances: bool,
+    /// Whether to keep the guilds' scheduled events. On by default.
+    pub scheduled_events: bool,
     /// Whether to keep the guilds' auto moderation rules (see
     /// [`GuildStructure::automod_rule`](crate::GuildStructure::automod_rule)).
     /// Off by default; needs the `AUTO_MODERATION_CONFIGURATION` intent.
@@ -410,6 +422,10 @@ impl Default for CachePolicy {
             entitlements: true,
             subscriptions: true,
             soundboard_sounds: false,
+            emojis: true,
+            stickers: true,
+            stage_instances: true,
+            scheduled_events: true,
             automod_rules: false,
             integrations: false,
             presences: false,
@@ -440,6 +456,12 @@ impl CachePolicy {
     /// channel unless a message policy is already set, and off keeps none.
     /// Turning on a resource the cache always keeps does nothing.
     ///
+    /// A resource that is off is left out everywhere: lookups find nothing,
+    /// events about it carry no old value, and
+    /// [`GuildStructure::to_guild`](crate::GuildStructure::to_guild) has
+    /// empty lists for emojis and stickers. The events themselves still
+    /// reach the bot with their new data.
+    ///
     /// # Panics
     ///
     /// If `keep` is `false` for a resource the cache always keeps (see
@@ -466,6 +488,10 @@ impl CachePolicy {
             CacheResource::Entitlements => self.entitlements = keep,
             CacheResource::Subscriptions => self.subscriptions = keep,
             CacheResource::SoundboardSounds => self.soundboard_sounds = keep,
+            CacheResource::Emojis => self.emojis = keep,
+            CacheResource::Stickers => self.stickers = keep,
+            CacheResource::StageInstances => self.stage_instances = keep,
+            CacheResource::ScheduledEvents => self.scheduled_events = keep,
             CacheResource::AutoModerationRules => self.automod_rules = keep,
             CacheResource::Integrations => self.integrations = keep,
             CacheResource::Presences => self.presences = keep,
@@ -593,6 +619,37 @@ impl CachePolicy {
             .fold(Intents::GUILDS, |intents, (resource, _)| {
                 intents | resource.intents()
             })
+    }
+
+    /// Empties the lists of `structure` this policy does not keep and that
+    /// arrive as part of a guild: emojis, stickers, stage instances and
+    /// scheduled events.
+    pub(crate) fn leave_out(&self, structure: &mut GuildStructure) {
+        if !self.emojis {
+            structure.emojis = Default::default();
+        }
+        if !self.stickers {
+            structure.stickers = Default::default();
+        }
+        if !self.stage_instances {
+            structure.stage_instances = Default::default();
+        }
+        if !self.scheduled_events {
+            structure.scheduled_events = Default::default();
+        }
+    }
+
+    /// Whether a sweeper of `resource` can find anything. Only for the
+    /// resources that are on by default; the others are asked for where
+    /// their sweepers are listed.
+    pub(crate) fn fills(&self, resource: CacheResource) -> bool {
+        match resource {
+            CacheResource::Emojis => self.emojis,
+            CacheResource::Stickers => self.stickers,
+            CacheResource::StageInstances => self.stage_instances,
+            CacheResource::ScheduledEvents => self.scheduled_events,
+            _ => true,
+        }
     }
 
     /// The sweeper setting [`sweep`](Self::sweep) gave `resource`, if any.

@@ -42,10 +42,12 @@ need the Server Members intent. It is empty until the bot is ready.
 `.cache(policy)` changes what it keeps and `.without_cache()` turns it
 off.
 
-Each kind of data is a `CacheResource`. Servers, channels, roles,
-threads, emojis, stickers, stage instances and scheduled events are
-always kept; members besides the bot, presences, voice states, bans,
-invites, messages and a few others are off until you turn them on.
+Each kind of data is a `CacheResource`. Servers, channels, roles and
+threads are always kept. Emojis, stickers, stage instances and scheduled
+events are kept until you turn them off, which saves memory in a bot that
+never looks them up (`.resource(CacheResource::Emojis, false)`). Members
+besides the bot, presences, voice states, bans, invites, messages and a
+few others are off until you turn them on.
 The bot's own member stays whichever members you choose, except with
 `MemberPolicy::none()`: its permissions are read from it.
 Sweepers remove what no event ever removes (archived threads, expired

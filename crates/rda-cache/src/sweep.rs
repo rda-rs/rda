@@ -543,6 +543,7 @@ impl Cache {
             .into_iter()
             .filter(|(sweeper, _)| *sweeper != Sweeper::Members || !policy.members.keeps_everyone())
             .chain(optional)
+            .filter(|(sweeper, _)| policy.fills(sweeper.resource()))
             .filter_map(|(sweeper, interval)| {
                 let Some(sweep) = policy.sweep_of(sweeper.resource()) else {
                     return Some((sweeper, interval));

@@ -1896,6 +1896,101 @@ fn sound_cache(policy: CachePolicy) -> Cache {
 }
 
 #[test]
+fn emojis_and_the_like_can_be_left_out() {
+    let emoji = r#"{"id":"30","name":"wave","roles":[],"require_colons":true,"managed":false,"animated":false,"available":true}"#;
+    let sticker = format!(
+        r#"{{"id":"21","name":"s21","tags":"x","type":2,"format_type":1,"description":null,"available":true,"guild_id":"{GUILD}"}}"#
+    );
+    let stage = format!(
+        r#"{{"id":"40","guild_id":"{GUILD}","channel_id":"1","topic":"t","privacy_level":2,"discoverable_disabled":false,"guild_scheduled_event_id":null}}"#
+    );
+    let scheduled = format!(
+        r#"{{"id":"41","guild_id":"{GUILD}","channel_id":null,"creator_id":null,"name":"a","description":null,"scheduled_start_time":"2026-01-02T03:04:05.678+00:00","scheduled_end_time":"2026-01-02T05:04:05.678+00:00","privacy_level":2,"status":1,"entity_type":3,"entity_id":null,"entity_metadata":{{"location":"park"}},"guild_scheduled_event_exceptions":[]}}"#
+    );
+    let full = [
+        ("\"emojis\": []", format!("\"emojis\": [{emoji}]")),
+        ("\"stickers\": []", format!("\"stickers\": [{sticker}]")),
+        (
+            "\"stage_instances\": []",
+            format!("\"stage_instances\": [{stage}]"),
+        ),
+        (
+            "\"guild_scheduled_events\": []",
+            format!("\"guild_scheduled_events\": [{scheduled}]"),
+        ),
+    ]
+    .iter()
+    .fold(FIXTURE.to_owned(), |json, (empty, filled)| {
+        let next = json.replacen(empty, filled, 1);
+        assert_ne!(next, json, "the fixture's {empty} moved");
+        next
+    });
+    let events = [
+        (
+            EventKind::GuildEmojisUpdate,
+            format!(r#"{{"guild_id":"{GUILD}","emojis":[{emoji}]}}"#),
+        ),
+        (
+            EventKind::GuildStickersUpdate,
+            format!(r#"{{"guild_id":"{GUILD}","stickers":[{sticker}]}}"#),
+        ),
+        (EventKind::StageInstanceCreate, stage),
+        (EventKind::GuildScheduledEventCreate, scheduled),
+        (EventKind::GuildUpdate, full.clone()),
+    ];
+    let counts = |cache: &Cache| {
+        let stats = cache.stats();
+        [
+            stats.emojis,
+            stats.stickers,
+            stats.stage_instances,
+            stats.scheduled_events,
+        ]
+    };
+    let resources = [
+        CacheResource::Emojis,
+        CacheResource::Stickers,
+        CacheResource::StageInstances,
+        CacheResource::ScheduledEvents,
+    ];
+
+    let everything = Cache::new();
+    everything.apply(&event(EventKind::GuildCreate, &full));
+    assert_eq!(counts(&everything), [1; 4], "kept by default");
+
+    for (index, resource) in resources.into_iter().enumerate() {
+        let policy = CachePolicy::default().resource(resource, false);
+        let mut expected = [1; 4];
+        expected[index] = 0;
+        let cache = Cache::with_policy(policy.clone());
+        cache.apply(&event(EventKind::GuildCreate, &full));
+        assert_eq!(counts(&cache), expected, "{resource} in GUILD_CREATE");
+        for (kind, json) in &events {
+            let update = event(*kind, json);
+            if matches!(
+                (*kind, resource),
+                (EventKind::GuildEmojisUpdate, CacheResource::Emojis)
+                    | (EventKind::GuildStickersUpdate, CacheResource::Stickers)
+            ) {
+                assert!(
+                    cache.old_value(&update, None).is_none(),
+                    "{resource} is not known"
+                );
+            }
+            cache.apply(&update);
+            assert_eq!(counts(&cache), expected, "{resource} after {kind:?}");
+        }
+        assert!(
+            cache
+                .sweepers()
+                .iter()
+                .all(|(sweeper, _)| sweeper.resource() != resource),
+            "nothing to sweep for {resource}"
+        );
+    }
+}
+
+#[test]
 fn soundboard_sounds_are_kept_only_when_the_policy_asks() {
     use rda_model::id::SoundboardSoundId;
     let sound = |id| SoundboardSoundId::new(id).unwrap();

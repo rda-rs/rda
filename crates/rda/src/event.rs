@@ -1268,9 +1268,9 @@ updates! {
     /// changed with [`added`](Self::added), [`removed`](Self::removed) and
     /// [`changed`](Self::changed).
     ///
-    /// The cache always keeps emojis, so `old` is there whenever the cache
-    /// has the guild's data; it is `None` while the guild is still loading
-    /// or unavailable.
+    /// The cache keeps emojis unless its policy turns them off, so `old` is
+    /// there whenever the cache has the guild's data; it is `None` while
+    /// the guild is still loading or unavailable.
     // discord: developers/events/gateway-events.mdx, "Guild Emojis
     // Update" (`emojis` is the guild's emoji array, which replaces the
     // cached one).
