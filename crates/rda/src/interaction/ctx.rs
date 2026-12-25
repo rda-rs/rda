@@ -1927,6 +1927,40 @@ impl Ctx {
         }
     }
 
+    /// [`launch_activity`](Self::launch_activity), and returns the ID of the
+    /// Activity instance that the user launched or joined: the key for what
+    /// the people in it share. `None` when Discord launched it without
+    /// telling the ID, as it does for HTTP interactions; see
+    /// [`Responder::launch_activity_instance`](super::Responder::launch_activity_instance).
+    ///
+    /// # Errors
+    ///
+    /// As for [`launch_activity`](Self::launch_activity).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// /// Open the game
+    /// #[command(entry_point, name = "Launch")]
+    /// async fn launch(ctx: Ctx) -> Result {
+    ///     if let Some(instance) = ctx.launch_activity_instance().await? {
+    ///         println!("{} plays in {instance}", ctx.user_id());
+    ///     }
+    ///     Ok(())
+    /// }
+    /// # let _ = launch;
+    /// ```
+    pub async fn launch_activity_instance(&self) -> Result<Option<String>> {
+        match &self.source {
+            Source::Interaction(interaction) => {
+                Ok(interaction.responder.launch_activity_instance().await?)
+            }
+            Source::Message(_) => Err(Error::needs_interaction()),
+        }
+    }
+
     /// [`defer`](Self::defer), with an answer only the user sees: the next
     /// [`reply`](Self::reply) is private too, without being marked. For a
     /// prefix command it is the same as [`defer`](Self::defer).

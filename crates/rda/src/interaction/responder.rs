@@ -957,6 +957,43 @@ impl Responder {
     /// [`reply`](Self::reply), including when Discord refuses it because
     /// the app has no Activity.
     pub async fn launch_activity(&self) -> Result<(), ResponseError> {
+        self.launch(false).await.map(drop)
+    }
+
+    /// [`launch_activity`](Self::launch_activity), and returns the ID of the
+    /// Activity instance that the user launched or joined.
+    ///
+    /// Everyone who plays together is in the same instance, so the ID is the
+    /// key for what they share, such as the state of a game. The Activity
+    /// itself knows it as `discordSdk.instanceId`. Who is in the instance is
+    /// told by
+    /// [`Api::applications_get_activity_instance`](rda_http::client::Api::applications_get_activity_instance).
+    ///
+    /// `None` when Discord launched the Activity without telling the ID: the
+    /// answer went out in the body of an HTTP interaction (Discord answers
+    /// nothing to that), or the connection broke before Discord's answer
+    /// came.
+    ///
+    /// # Errors
+    ///
+    /// As for [`launch_activity`](Self::launch_activity).
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Callback Activity Instance Resource"; developers/
+    // resources/application.mdx, "Get Application Activity Instance"
+    pub async fn launch_activity_instance(&self) -> Result<Option<String>, ResponseError> {
+        Ok(match self.launch(true).await? {
+            Some(InteractionCallbackResource::LaunchActivity(launched)) => {
+                Some(launched.activity_instance.id.to_string())
+            }
+            _ => None,
+        })
+    }
+
+    /// Launches the Activity; Discord's answer comes back only when `wanted`.
+    async fn launch(
+        &self,
+        wanted: bool,
+    ) -> Result<Option<InteractionCallbackResource>, ResponseError> {
         if self.inner.target.kind == InteractionKind::Autocomplete {
             return Err(ResponseError::InvalidResponse(
                 "an autocomplete request cannot launch an activity",
@@ -972,15 +1009,9 @@ impl Responder {
         // Callback Type": LAUNCH_ACTIVITY (12).
         let body =
             LaunchActivityInteractionCallbackRequest::new(InteractionCallbackType::LaunchActivity);
-        self.send_initial(
-            state,
-            body.into(),
-            ResponseState::ActivityLaunched,
-            false,
-            Vec::new(),
-        )
-        .await
-        .map(drop)
+        let next = ResponseState::ActivityLaunched;
+        self.send_callback(state, body.into(), next, wanted, Vec::new())
+            .await
     }
 
     /// Answers an autocomplete request with `choices`.
@@ -1404,21 +1435,44 @@ impl Responder {
             .map(drop)
     }
 
-    /// Sends the initial response `body` with `files` in a task of its own,
-    /// holding the state lock until it completes; on success the state
-    /// becomes `next`.
+    /// [`send_callback`](Self::send_callback) for a response that may
+    /// create a message, which it returns.
     async fn send_initial(
         &self,
-        mut state: OwnedMutexGuard<ResponseState>,
+        state: OwnedMutexGuard<ResponseState>,
         body: InteractionResponse,
         next: ResponseState,
         want_message: bool,
         files: Vec<Upload>,
     ) -> Result<Option<Message>, ResponseError> {
+        let created = self
+            .send_callback(state, body, next, want_message, files)
+            .await?;
+        Ok(match created {
+            Some(InteractionCallbackResource::ChannelMessageWithSource(created)) => {
+                Some(created.message)
+            }
+            Some(InteractionCallbackResource::UpdateMessage(updated)) => Some(updated.message),
+            _ => None,
+        })
+    }
+
+    /// Sends the initial response `body` with `files` in a task of its own,
+    /// holding the state lock until it completes; on success the state
+    /// becomes `next`. Returns what the response created, if that is
+    /// `wanted` and Discord told it.
+    async fn send_callback(
+        &self,
+        mut state: OwnedMutexGuard<ResponseState>,
+        body: InteractionResponse,
+        next: ResponseState,
+        wanted: bool,
+        files: Vec<Upload>,
+    ) -> Result<Option<InteractionCallbackResource>, ResponseError> {
         let inner = Arc::clone(&self.inner);
         let (sender, receiver) = oneshot::channel();
         drop(self.inner.tracker.spawn(async move {
-            let result = inner.callback(&body, want_message, &files).await;
+            let result = inner.callback(&body, wanted, &files).await;
             inner.record(&result);
             match &result {
                 Ok(_) => *state = next,
@@ -1474,30 +1528,22 @@ impl Inner {
     async fn callback(
         &self,
         body: &InteractionResponse,
-        want_message: bool,
+        wanted: bool,
         files: &[Upload],
-    ) -> Result<Option<Message>, ResponseError> {
+    ) -> Result<Option<InteractionCallbackResource>, ResponseError> {
         if let Some(delivered) = self.deliver_in_http_body(body, files).await {
             return delivered;
         }
         let (id, token) = (self.target.id, self.target.token.as_str());
         let mut retried = false;
         loop {
-            let result = if want_message {
+            let result = if wanted {
                 self.http
                     .api()
                     .create_interaction_response_with_callback(id, token, body)
                     .callback_files(files)
                     .await
-                    .map(|callback| match callback.resource {
-                        Some(InteractionCallbackResource::ChannelMessageWithSource(created)) => {
-                            Some(created.message)
-                        }
-                        Some(InteractionCallbackResource::UpdateMessage(updated)) => {
-                            Some(updated.message)
-                        }
-                        _ => None,
-                    })
+                    .map(|callback| callback.resource)
             } else {
                 self.http
                     .api()
@@ -1507,9 +1553,9 @@ impl Inner {
                     .map(|()| None)
             };
             let error = match result {
-                Ok(message) => return Ok(message),
+                Ok(created) => return Ok(created),
                 // A success whose body did not parse: the response was
-                // accepted, only its message is unknown.
+                // accepted, only what it created is unknown.
                 Err(HttpError::Json { .. }) => return Ok(None),
                 Err(error) => error,
             };
@@ -1575,12 +1621,13 @@ impl Inner {
     /// Hands the initial response to the HTTP endpoint when it travels in
     /// the HTTP response body and waits until the endpoint made it the
     /// body; `None` when it goes over REST. Discord does not return the
-    /// message for a body response, so a delivered one gives `Ok(None)`.
+    /// message (or Activity instance) for a body response, so a delivered
+    /// one gives `Ok(None)`.
     async fn deliver_in_http_body(
         &self,
         body: &InteractionResponse,
         files: &[Upload],
-    ) -> Option<Result<Option<Message>, ResponseError>> {
+    ) -> Option<Result<Option<InteractionCallbackResource>, ResponseError>> {
         let sender = {
             let mut path = self
                 .path

@@ -91,6 +91,37 @@ async fn the_first_reply_is_the_initial_response_and_later_ones_follow_up() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn launching_an_activity_can_return_its_instance() {
+    let launched = MockResponse::json(
+        200,
+        r#"{"interaction": {"id": "7", "type": 2, "activity_instance_id": "i-1-gc-2-3",
+            "response_message_id": null, "response_message_loading": false,
+            "response_message_ephemeral": false},
+            "resource": {"type": 12, "activity_instance": {"id": "i-1-gc-2-3"}}}"#,
+    );
+    let discord = MockDiscord::new();
+    discord.respond(Method::Post, CALLBACK, launched);
+    let first = responder(&discord, InteractionKind::Command, false);
+    assert_eq!(
+        first.launch_activity_instance().await.unwrap().as_deref(),
+        Some("i-1-gc-2-3")
+    );
+    assert_eq!(first.state().await, ResponseState::ActivityLaunched);
+    let error = first.launch_activity_instance().await.unwrap_err();
+    assert!(
+        matches!(error, ResponseError::InvalidResponse(_)),
+        "{error}"
+    );
+    assert_eq!(bodies(&discord, Method::Post, CALLBACK), [r#"{"type":12}"#]);
+
+    // Launched, but Discord did not say where.
+    discord.respond(Method::Post, CALLBACK, MockResponse::no_content());
+    let second = responder(&discord, InteractionKind::Command, false);
+    assert_eq!(second.launch_activity_instance().await.unwrap(), None);
+    assert_eq!(second.state().await, ResponseState::ActivityLaunched);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_reply_after_a_defer_fills_or_replaces_the_placeholder() {
     // Same visibility: the placeholder is edited.
     let discord = MockDiscord::new();

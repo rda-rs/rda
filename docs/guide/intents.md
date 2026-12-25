@@ -22,7 +22,8 @@ Three cases need you:
 - **Privileged intents** (Server Members, Presence, Message Content) must
   also be switched on for the bot in the Developer Portal, under **Bot ›
   Privileged Gateway Intents**. Once more than 10,000 users can see the bot,
-  Discord reviews it and must agree, so ask only for what you need. If one is
+  Discord reviews it and must agree, and you apply again every year (Discord
+  tells you when), so ask only for what you need. If one is
   missing there, the bot stops at
   start-up with an error that names it. A cache policy that needs one
   (members besides the bot, other users in thread member lists,

@@ -166,28 +166,33 @@ flag_set! {
 
 flag_set! {
     /// The flags of an application.
-    // discord: discord-api-docs developers/resources/application.mdx, "Application Flags".
+    // discord: discord-api-docs developers/resources/application.mdx, "Application Flags";
+    // who needs the review: developers/events/gateway.mdx, "Privileged
+    // Intent Access Review".
     ApplicationFlags {
         /// The app uses the Auto Moderation API.
         const APPLICATION_AUTO_MODERATION_RULE_CREATE_BADGE = 1 << 6;
-        /// Approved for the presence intent in 100 or more servers.
+        /// Discord reviewed the app and approved it for the presence
+        /// intent.
         const GATEWAY_PRESENCE = 1 << 12;
-        /// The presence intent is enabled in the Developer Portal, for
-        /// fewer than 100 servers.
+        /// The presence intent is enabled in the Developer Portal, without
+        /// a review: enough while the app has few users.
         const GATEWAY_PRESENCE_LIMITED = 1 << 13;
-        /// Approved for the server members intent in 100 or more servers.
+        /// Discord reviewed the app and approved it for the server members
+        /// intent.
         const GATEWAY_GUILD_MEMBERS = 1 << 14;
         /// The server members intent is enabled in the Developer Portal,
-        /// for fewer than 100 servers.
+        /// without a review: enough while the app has few users.
         const GATEWAY_GUILD_MEMBERS_LIMITED = 1 << 15;
         /// Unusual growth of the app prevents its verification.
         const VERIFICATION_PENDING_GUILD_LIMIT = 1 << 16;
         /// The app is embedded in the Discord client.
         const EMBEDDED = 1 << 17;
-        /// Approved for the message content intent in 100 or more servers.
+        /// Discord reviewed the app and approved it for the message content
+        /// intent.
         const GATEWAY_MESSAGE_CONTENT = 1 << 18;
         /// The message content intent is enabled in the Developer Portal,
-        /// for fewer than 100 servers.
+        /// without a review: enough while the app has few users.
         const GATEWAY_MESSAGE_CONTENT_LIMITED = 1 << 19;
         /// The app has registered global commands.
         const APPLICATION_COMMAND_BADGE = 1 << 23;

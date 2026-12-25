@@ -114,6 +114,9 @@ async fn launch(ctx: Ctx) -> Result {
 }
 ```
 
+`ctx.launch_activity_instance()` does the same and returns the ID of the
+Activity instance, the key for what the people in it share.
+
 Discord accepts the entry point command only as a global command, so it is
 not synced to a development guild. If your app keeps an entry point command
 that the bot does not define, for example the one Discord creates when
