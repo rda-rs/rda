@@ -32,12 +32,17 @@
 //!     .commands(ping)
 //!     .path("/interactions")
 //!     .build()?
-//!     .serve(Token::from_env()?, ([0, 0, 0, 0], 8080), async {
-//!         let _ = tokio::signal::ctrl_c().await;
-//!     })
+//!     .serve(
+//!         Token::from_env()?,
+//!         ([0, 0, 0, 0], 8080),
+//!         rda::shutdown_signal(),
+//!     )
 //!     .await
 //! # }
 //! ```
+//!
+//! [`rda::shutdown_signal`](crate::shutdown_signal) completes on Ctrl-C and
+//! on `SIGTERM`, so the bot also stops cleanly in a container.
 //!
 //! # What happens to a request
 //!
@@ -116,6 +121,25 @@
 //! and to keep a few connections to RDA open for reuse, and do not expose
 //! RDA's port to anyone but the proxy.
 //!
+//! RDA closes a connection that answered a signed request after 130
+//! seconds without another one. Set the proxy's idle timeout for these
+//! connections lower (it is 60 to 120 seconds in common ones): a proxy that
+//! reuses a connection at the moment RDA closes it loses the request, and
+//! Discord does not send an interaction again. A connection without a
+//! signed request closes after 5 seconds.
+//!
+//! For the health check of a load balancer or a container platform, set
+//! `HttpBotBuilder::health_path`.
+//!
+//! # Dry runs
+//!
+//! With the environment variable `RDA_MODE` set to `dry-run`
+//! (`rda dev --dry-run` sets it), [`HttpBot::serve`] builds its REST client
+//! as a [dry run](rda_http::dry_run): requests that would change something
+//! on Discord are logged and fail instead. The first answer to an
+//! interaction is no REST request, so it still goes out. Without the
+//! variable the bot is live.
+//!
 //! # Limits
 //!
 //! There is no gateway: no cache, no gateway events and no collectors.
@@ -144,6 +168,8 @@ use std::time::Duration;
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_http::client::Http;
+#[cfg(not(target_arch = "wasm32"))]
+use rda_http::dry_run::DryRun;
 use rda_model::command::CommandSpec;
 use rda_model::id::InteractionId;
 use rda_model::json::FromJson;
@@ -158,7 +184,7 @@ use rda_rt::tokio::TokioRuntime;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::endpoint::Endpoint;
-use crate::endpoint::{MAX_BODY, Request, Response, SHUTDOWN_ALLOWANCE};
+use crate::endpoint::{MAX_BODY, Refusals, Request, Response, SHUTDOWN_ALLOWANCE, path_problem};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::error::{Error, Result};
 use crate::interaction::router::{ErrorHandler, Router};
@@ -235,6 +261,8 @@ pub struct HttpBotBuilder {
     idle: Vec<&'static str>,
     config: WorkerConfig,
     replay_store: Option<Arc<dyn ReplayStore>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    health_path: Option<String>,
     #[cfg(feature = "webhook-events")]
     webhook_events: Option<crate::webhook_events::WebhookEvents>,
 }
@@ -507,6 +535,36 @@ impl HttpBotBuilder {
         self
     }
 
+    /// Answers `GET` (and `HEAD`) requests to `path`, such as `/healthz`,
+    /// with `200`, for a load balancer or a container platform that asks
+    /// whether the server is there. Default: none, and every `GET` is
+    /// refused.
+    ///
+    /// The answer says that the server accepts requests, nothing about
+    /// Discord. It is given without a signature, so let only the checker
+    /// reach the path. It may be the same as the
+    /// [interactions path](Self::path), whose requests are
+    /// `POST`.
+    ///
+    /// Native targets only, and only for the built-in server
+    /// ([`HttpBot::serve`]).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # fn setup(key: rda_rt::crypto::PublicKey) {
+    /// use rda::http_mode::HttpBot;
+    ///
+    /// let bot = HttpBot::builder(key).health_path("/healthz").build();
+    /// # let _ = bot;
+    /// # }
+    /// ```
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn health_path(mut self, path: impl Into<String>) -> Self {
+        self.health_path = Some(path.into());
+        self
+    }
+
     /// Serves Discord's webhook events on the same port, at the path set
     /// with [`WebhookEvents::path`](crate::webhook_events::WebhookEvents::path).
     #[cfg(feature = "webhook-events")]
@@ -523,9 +581,9 @@ impl HttpBotBuilder {
     /// would reject, two commands of the same kind with the same name, more
     /// commands than Discord allows, overlapping component or modal
     /// templates, a component or modal prefix starting with `v:` (kept for
-    /// the in-memory [Views](crate::interaction::view)), a path that does
-    /// not start with `/`, or webhook events on
-    /// the interactions path.
+    /// the in-memory [Views](crate::interaction::view)), a path (for
+    /// interactions, webhook events or health checks) that does not start
+    /// with `/`, or webhook events on the interactions path.
     #[cfg_attr(
         not(all(feature = "gateway", not(target_arch = "wasm32"))),
         allow(unused_mut)
@@ -587,11 +645,14 @@ impl HttpBotBuilder {
                 }
             }
         }
-        if !self.path.starts_with('/') {
-            problems.push(format!(
-                "the interactions path `{}` must start with `/`",
-                self.path
-            ));
+        problems.extend(path_problem("the interactions path", &self.path));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = &self.health_path {
+            problems.extend(path_problem("the health path", path));
+        }
+        #[cfg(feature = "webhook-events")]
+        if let Some(events) = &self.webhook_events {
+            problems.extend(events.path_problems());
         }
         #[cfg(feature = "webhook-events")]
         if let Some(events) = &self.webhook_events
@@ -615,6 +676,8 @@ impl HttpBotBuilder {
             window: self.window,
             config: self.config,
             replay_store: self.replay_store,
+            #[cfg(not(target_arch = "wasm32"))]
+            health_path: self.health_path,
             #[cfg(feature = "webhook-events")]
             webhook_events: self.webhook_events,
         })
@@ -686,6 +749,8 @@ pub struct HttpBot {
     window: Option<Duration>,
     config: WorkerConfig,
     replay_store: Option<Arc<dyn ReplayStore>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    health_path: Option<String>,
     #[cfg(feature = "webhook-events")]
     webhook_events: Option<crate::webhook_events::WebhookEvents>,
 }
@@ -720,6 +785,8 @@ impl HttpBot {
             idle: Vec::new(),
             config: WorkerConfig::default(),
             replay_store: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            health_path: None,
             #[cfg(feature = "webhook-events")]
             webhook_events: None,
         }
@@ -748,7 +815,9 @@ impl HttpBot {
     ///
     /// With the environment variable `RDA_EXPORT_COMMANDS` set to a file, it
     /// writes the bot's commands there for `rda commands` and returns
-    /// without listening.
+    /// without listening. With `RDA_MODE` set to `dry-run` the REST client
+    /// is a [dry run](self#dry-runs). Under `rda dev`, which sets
+    /// `RDA_STOP_ON_STDIN_EOF`, it also stops when the tool restarts it.
     ///
     /// On shutdown the server stops accepting connections and closes the
     /// idle ones; requests already being received or answered still get
@@ -760,8 +829,9 @@ impl HttpBot {
     ///
     /// # Errors
     ///
-    /// An internal [`Error`] when `address` cannot be bound or the REST
-    /// client cannot be built.
+    /// An internal [`Error`] when `address` cannot be bound, the REST
+    /// client cannot be built, or `RDA_MODE` is neither `live` nor
+    /// `dry-run`.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn serve(
         self,
@@ -772,6 +842,7 @@ impl HttpBot {
         if let Some(result) = crate::manifest::export_if_requested(|| self.manifest()) {
             return result;
         }
+        let dry_run = crate::run_mode::dry_run_from_env().map_err(Error::internal)?;
         let address = address.into();
         let listener = std::net::TcpListener::bind(address).map_err(|error| {
             Error::internal(format!(
@@ -780,7 +851,11 @@ impl HttpBot {
             ))
         })?;
         let runtime = TokioRuntime::new(TaskTracker::new());
-        let (http, _limiter) = Http::builder(token)
+        let mut http = Http::builder(token);
+        if dry_run == Some(true) {
+            http = http.dry_run(DryRun::new());
+        }
+        let (http, _limiter) = http
             .build(&runtime, Arc::clone(&self.clock))
             .map_err(|error| Error::from(error).context("building the HTTP client"))?;
         self.serve_listener(http, listener, shutdown).await
@@ -798,7 +873,10 @@ impl HttpBot {
     ///
     /// # Errors
     ///
-    /// An internal [`Error`] when the listener cannot be used.
+    /// An internal [`Error`] when the listener cannot be used, or when
+    /// `RDA_MODE` is set and disagrees with `http`: build the client with
+    /// [`HttpBuilder::dry_run`](rda_http::client::HttpBuilder::dry_run)
+    /// exactly when it is `dry-run`.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn serve_listener(
         self,
@@ -808,6 +886,19 @@ impl HttpBot {
     ) -> Result {
         if let Some(result) = crate::manifest::export_if_requested(|| self.manifest()) {
             return result;
+        }
+        let dry_run = crate::run_mode::dry_run_from_env().map_err(Error::internal)?;
+        if dry_run.is_some_and(|dry_run| dry_run != http.dry_run().is_some()) {
+            return Err(Error::internal(
+                "the bot's REST client and `RDA_MODE` disagree on the dry run: build the client \
+                 with `HttpBuilder::dry_run` exactly when `RDA_MODE` is `dry-run`",
+            ));
+        }
+        if http.dry_run().is_some() {
+            tracing::warn!(
+                "DRY RUN: REST calls that change anything on Discord are logged and not sent; \
+                 the first answers to interactions are still sent"
+            );
         }
         let tracker = TaskTracker::new();
         #[cfg(feature = "webhook-events")]
@@ -827,16 +918,15 @@ impl HttpBot {
             .replay_store(self.replay_store),
         );
         #[cfg_attr(not(feature = "webhook-events"), allow(unused_mut))]
-        let mut routes: Routes = vec![(self.path, endpoint)];
+        let mut routes = Routes {
+            endpoints: vec![(self.path, endpoint)],
+            health: self.health_path.into_iter().collect(),
+        };
         #[cfg(feature = "webhook-events")]
         if let Some(events) = self.webhook_events {
-            let path = events.configured_path().to_owned();
-            routes.push((
-                path,
-                events
-                    .clock(Arc::clone(&self.clock))
-                    .into_endpoint(tracker.clone()),
-            ));
+            events
+                .clock(Arc::clone(&self.clock))
+                .add_to(&mut routes, tracker.clone());
         }
         crate::server::serve_until(listener, routes, self.clock, tracker, shutdown)
             .await
@@ -857,7 +947,12 @@ impl HttpBot {
     /// [path](HttpBotBuilder::path) is not checked; route only the
     /// interactions path to it. Webhook events set with
     /// [`HttpBotBuilder::webhook_events`] are served by
-    /// [`serve`](Self::serve) only, not by the handler.
+    /// [`serve`](Self::serve) only, not by the handler; in your own server,
+    /// answer them with a handler of their own
+    /// (`WebhookEvents::into_handler`).
+    ///
+    /// `RDA_MODE` is not applied: `http` is used as you built it. When the
+    /// variable asks for a dry run and `http` is none, a warning is logged.
     ///
     /// Handlers keep running in the background after their first answer;
     /// call [`InteractionHandler::shutdown`] before the process exits to
@@ -872,8 +967,14 @@ impl HttpBot {
         #[cfg(feature = "webhook-events")]
         if self.webhook_events.is_some() {
             tracing::warn!(
-                "webhook events are served by `HttpBot::serve` only; the interaction handler \
-                 ignores them"
+                "the interaction handler ignores the bot's webhook events; answer them with \
+                 `WebhookEvents::into_handler`"
+            );
+        }
+        if crate::run_mode::dry_run_from_env() == Ok(Some(true)) && http.dry_run().is_none() {
+            tracing::warn!(
+                "RDA_MODE is `dry-run`, but the bot's REST client is live; build it with \
+                 `HttpBuilder::dry_run`"
             );
         }
         let tracker = TaskTracker::new();
@@ -989,14 +1090,8 @@ impl InteractionResponse {
     /// cannot report whether it wrote it: it counts as delivered now.
     fn from_server(mut response: Response) -> Self {
         response.delivered();
-        // The status line starts with the three-digit code.
-        let status = response
-            .status
-            .get(..3)
-            .and_then(|code| code.parse().ok())
-            .unwrap_or(500);
         Self {
-            status,
+            status: response.status_code(),
             content_type: response.content_type,
             body: response.body,
         }
@@ -1144,6 +1239,7 @@ impl InteractionHandler {
 /// The endpoint that receives interactions.
 struct Interactions {
     verifier: RequestVerifier,
+    refusals: Refusals,
     worker: InteractionWorker,
     clock: Arc<dyn Clock>,
     /// Interaction IDs of the replay window.
@@ -1208,6 +1304,7 @@ impl Interactions {
         let worker = InteractionWorker::new(http, router, Arc::clone(&clock), tracker, config);
         Self {
             verifier,
+            refusals: Refusals::default(),
             worker,
             clock,
             seen: Mutex::new(Seen::new(replay_window(window))),
@@ -1237,12 +1334,14 @@ impl Interactions {
         let signature = request.header(SIGNATURE_HEADER).unwrap_or_default();
         let timestamp = request.header(TIMESTAMP_HEADER).unwrap_or_default();
         if let Err(error) = self.verifier.verify(signature, timestamp, &request.body) {
-            tracing::debug!(%error, "refused an interaction request");
+            self.refusals
+                .refused("interaction", &error, self.clock.mono());
             return ready(Response::text(
                 "401 Unauthorized",
                 "invalid request signature",
             ));
         }
+        self.refusals.verified();
         let Ok(payload) = RawValue::from_json(&mut request.body.clone()) else {
             return ready(Response::text("400 Bad Request", "the body is not JSON"));
         };

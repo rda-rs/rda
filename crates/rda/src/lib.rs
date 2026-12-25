@@ -207,6 +207,11 @@ mod race;
 pub mod record;
 #[cfg(feature = "cache")]
 pub mod resolve;
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    feature = "http-mode"
+))]
+mod run_mode;
 #[cfg(all(
     any(feature = "http-mode", feature = "webhook-events"),
     not(target_arch = "wasm32")
@@ -214,6 +219,11 @@ pub mod resolve;
 mod server;
 #[cfg(feature = "framework")]
 mod setup;
+#[cfg(all(
+    any(feature = "gateway", feature = "http-mode", feature = "webhook-events"),
+    not(target_arch = "wasm32")
+))]
+mod signals;
 #[cfg(feature = "framework")]
 pub mod skew;
 pub mod store;
@@ -243,6 +253,11 @@ pub mod webhook_events;
 pub mod workers;
 
 pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
+#[cfg(all(
+    any(feature = "gateway", feature = "http-mode", feature = "webhook-events"),
+    not(target_arch = "wasm32")
+))]
+pub use self::signals::shutdown_signal;
 
 /// The names most bots need, in one line: `use rda::prelude::*;`.
 ///

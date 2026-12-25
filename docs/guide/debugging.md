@@ -205,6 +205,10 @@ or without code changes: `mode = "dry-run"` in `rda.toml`,
 must be unambiguous: code asking for a dry run while the configuration
 says `mode = "live"` is refused at `build()`, and so is an unknown value.
 
+A bot that receives its interactions over HTTP follows `RDA_MODE` and
+`rda dev --dry-run` too; see
+[HTTP interactions](http-interactions.md#dry-runs).
+
 A dry run is hard to forget:
 
 - the client logs a warning at start-up (`DRY RUN: REST calls that change

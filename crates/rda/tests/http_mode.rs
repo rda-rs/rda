@@ -439,6 +439,23 @@ fn a_bad_setup_is_refused_at_build() {
         .unwrap_err();
     assert_eq!(error.problems().len(), 2, "{error}");
 
+    let error = HttpBot::builder(signer.public_key())
+        .health_path("healthz")
+        .build()
+        .unwrap_err();
+    assert!(error.to_string().contains("`healthz`"), "{error}");
+
+    // The path of webhook events is checked like the bot's own.
+    #[cfg(feature = "webhook-events")]
+    {
+        let events = rda::webhook_events::WebhookEvents::new(signer.public_key()).path("events");
+        let error = HttpBot::builder(signer.public_key())
+            .webhook_events(events)
+            .build()
+            .unwrap_err();
+        assert!(error.to_string().contains("`events`"), "{error}");
+    }
+
     // The in-memory Views take every custom ID starting with `v:`.
     let error = HttpBot::builder(signer.public_key())
         .router(|router| {
@@ -789,4 +806,120 @@ async fn jobs_of_a_plugin_are_saved_in_the_store_of_the_bot() {
     let saved = Jobs::new(store).register(Remind);
     let waiting = saved.list(&JobFilter::new()).await.unwrap().items;
     assert_eq!(waiting.len(), 1, "{waiting:?}");
+}
+
+/// Runs the ignored test `name` alone in a child process of this test
+/// binary with the environment variable `variable` set, which this
+/// process cannot change for one test, and standard input at its end.
+fn in_child(name: &str, variable: (&str, &str)) {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--ignored", "--nocapture"])
+        .env(variable.0, variable.1)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{stderr}"
+    );
+}
+
+/// Whether the bot's REST client is a dry run
+#[rda::command]
+async fn dry(ctx: Ctx) -> rda::Result {
+    ctx.reply(format!("dry: {}", ctx.http().dry_run().is_some()))
+        .await?;
+    Ok(())
+}
+
+#[test]
+fn rda_mode_makes_an_http_bot_a_dry_run() {
+    in_child("dry_run_child", ("RDA_MODE", "dry-run"));
+    in_child("invalid_mode_child", ("RDA_MODE", "dryrun"));
+}
+
+#[tokio::test]
+#[ignore = "run by `rda_mode_makes_an_http_bot_a_dry_run` with RDA_MODE=dry-run"]
+async fn dry_run_child() {
+    let signer = Signer::new();
+    let bot = |signer: &Signer| {
+        HttpBot::builder(signer.public_key())
+            .commands(dry)
+            .build()
+            .unwrap()
+    };
+    // The port is free again once the listener is dropped.
+    let (reserved, address) = listener();
+    drop(reserved);
+    let (stop, stopped) = oneshot::channel::<()>();
+    let token = Token::new("abc.def").unwrap();
+    let server = tokio::spawn(bot(&signer).serve(token, address, async {
+        let _ = stopped.await;
+    }));
+    while std::net::TcpStream::connect(address).is_err() {
+        RealClock::new().sleep(Duration::from_millis(20)).await;
+    }
+    let body = command(71, "dry");
+    let reply = send(
+        address,
+        post_request("/interactions", &signer.headers(&body), &body),
+    )
+    .await;
+    assert!(reply.body.contains("dry: true"), "{reply:?}");
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+
+    // A live client of one's own would send what the mode says is not
+    // sent.
+    let (listener, _) = listener();
+    let live = http(&MockDiscord::new());
+    let error = bot(&signer)
+        .serve_listener(live, listener, async {})
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("RDA_MODE"), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "run by `rda_mode_makes_an_http_bot_a_dry_run` with an invalid RDA_MODE"]
+async fn invalid_mode_child() {
+    let token = Token::new("abc.def").unwrap();
+    let error = HttpBot::builder(Signer::new().public_key())
+        .commands(ping)
+        .build()
+        .unwrap()
+        .serve(token, ([127, 0, 0, 1], 0), async {})
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("`dry-run`"), "{error}");
+}
+
+#[test]
+fn the_servers_stop_when_rda_dev_closes_their_input() {
+    in_child("closed_input_child", ("RDA_STOP_ON_STDIN_EOF", "1"));
+}
+
+#[tokio::test]
+#[ignore = "run by `the_servers_stop_when_rda_dev_closes_their_input`"]
+async fn closed_input_child() {
+    let signer = Signer::new();
+    let bot = HttpBot::builder(signer.public_key())
+        .commands(ping)
+        .build()
+        .unwrap();
+    let http = http(&MockDiscord::new());
+    let serving = bot.serve_listener(http, listener().0, std::future::pending());
+    let stopped = tokio::time::timeout(Duration::from_secs(20), serving).await;
+    stopped.expect("the bot went on without its input").unwrap();
+    #[cfg(feature = "webhook-events")]
+    {
+        let events = rda::webhook_events::WebhookEvents::new(signer.public_key());
+        let serving = events.serve_listener(listener().0, std::future::pending());
+        let stopped = tokio::time::timeout(Duration::from_secs(20), serving).await;
+        stopped.expect("the events went on").unwrap();
+    }
 }

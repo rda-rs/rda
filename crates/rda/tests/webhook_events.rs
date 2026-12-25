@@ -7,6 +7,8 @@ mod signed_http;
 use std::time::Duration;
 
 use rda::webhook_events::{EntitlementCreate, WebhookEvent, WebhookEvents};
+use rda_base::time::Clock as _;
+use rda_rt::tokio::RealClock;
 use signed_http::{Signer, listener, post_request, send};
 use tokio::sync::{mpsc, oneshot};
 
@@ -197,4 +199,71 @@ async fn entitlement_webhook_events_join_the_entitlement_stream() {
     stop.send(()).unwrap();
     server.await.unwrap().unwrap();
     assert!(received.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_path_without_a_slash_is_refused_before_serving() {
+    let (listener, _) = listener();
+    let error = WebhookEvents::new(Signer::new().public_key())
+        .path("events")
+        .health_path("healthz")
+        .serve_listener(listener, async {})
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("`events`"), "{error}");
+    assert!(error.to_string().contains("`healthz`"), "{error}");
+}
+
+#[tokio::test]
+async fn a_server_of_ones_own_answers_events_with_the_handler() {
+    let signer = Signer::new();
+    let (all, mut every) = mpsc::unbounded_channel();
+    let handler = WebhookEvents::new(signer.public_key())
+        .on(move |event: WebhookEvent| {
+            let all = all.clone();
+            async move {
+                all.send(event.kind).unwrap();
+                Ok(())
+            }
+        })
+        .into_handler();
+    let clock = RealClock::new();
+    let timestamp = (clock.wall().as_unix_millis() / 1000).to_string();
+    let handle = |body: &str| {
+        let signature = signer.sign(&timestamp, body);
+        handler.handle(&signature, &timestamp, body.as_bytes())
+    };
+    assert_eq!(handle(PING), 204);
+    assert_eq!(handle(ENTITLEMENT), 204);
+    assert_eq!(handle(ENTITLEMENT), 204, "a repeat is acknowledged");
+    assert_eq!(handle("{"), 400);
+    assert_eq!(handle(&"x".repeat(1024 * 1024 + 1)), 413);
+    let wrong = signer.sign(&timestamp, PING);
+    let forged = handler.handle(&wrong, &timestamp, ENTITLEMENT.as_bytes());
+    assert_eq!(forged, 401);
+    assert_eq!(handler.handle("", "", PING.as_bytes()), 401);
+
+    let kind = tokio::time::timeout(Duration::from_secs(5), every.recv()).await;
+    assert_eq!(kind.unwrap().as_deref(), Some("ENTITLEMENT_CREATE"));
+    handler.shutdown().await;
+    assert_eq!(handler.running(), 0);
+    assert!(every.try_recv().is_err(), "the repeat reached a handler");
+}
+
+#[tokio::test]
+async fn a_health_path_answers_without_a_signature() {
+    let signer = Signer::new();
+    let (listener, address) = listener();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let events = WebhookEvents::new(signer.public_key())
+        .path("/events")
+        .health_path("/healthz");
+    let server = tokio::spawn(events.serve_listener(listener, async {
+        let _ = stopped.await;
+    }));
+    let get = |path: &str| format!("GET {path} HTTP/1.1\r\nHost: test\r\n\r\n");
+    assert_eq!(send(address, get("/healthz")).await.status, 200);
+    assert_eq!(send(address, get("/events")).await.status, 405);
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
 }

@@ -6,7 +6,8 @@
 //! early, before a body is read:
 //!
 //! 1. The path must be a registered endpoint (`404` otherwise) and the
-//!    method `POST` (`405`).
+//!    method `POST` (`405`). A path set for health checks answers `GET` and
+//!    `HEAD` with `200`, and the connection closes.
 //! 2. The request head must arrive within [`HEADER_TIMEOUT`], be at most
 //!    [`MAX_HEAD`] bytes and have at most [`MAX_HEADERS`] header lines
 //!    (`431` otherwise).
@@ -18,9 +19,11 @@
 //! ones are closed at once. Once three quarters of them are taken, each
 //! connection closes after its response, so idle keep-alive connections
 //! cannot crowd out new ones. When the server shuts down, idle connections
-//! close at once and the requests in flight are answered first. Connections stay open between requests
-//! (HTTP/1.1 keep-alive) unless the client asks to close or a request was
-//! refused before its body was read. Nothing a client sends is echoed back.
+//! close at once and the requests in flight are answered first. Connections
+//! stay open between requests (HTTP/1.1 keep-alive), for up to
+//! [`IDLE_TIMEOUT`] once one was accepted, unless the client asks to close
+//! or a request was refused before its body was read. Nothing a client sends
+//! is echoed back.
 
 use std::io;
 use std::sync::Arc;
@@ -44,10 +47,18 @@ pub(crate) const MAX_HEAD: usize = 16 * 1024;
 /// The most header lines a request may have.
 pub(crate) const MAX_HEADERS: usize = 64;
 
-/// How long a client has to send a request head, counted from when the
-/// server starts waiting for it (so it also bounds idle keep-alive
-/// connections).
+/// How long a client has to send a request head: counted from when the
+/// server starts waiting for it, or, on a connection that served a request
+/// before, from its first byte.
 pub(crate) const HEADER_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a connection that served a request may wait idle for the next
+/// one: longer than common reverse proxies keep a connection they reuse
+/// (60 to 120 seconds). Closing it before the proxy does would cut off a
+/// request the proxy sends at that moment, and Discord does not repeat an
+/// interaction. Only a request with a valid signature earns this, so
+/// connections that send nothing, or nothing valid, still close early.
+pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(130);
 
 /// How long a client has to send the body once the head is in, and to
 /// take the response.
@@ -96,8 +107,8 @@ impl Response {
     }
 }
 
-/// Serves `routes` on `listener` until `shutdown` resolves, then shuts
-/// down in order:
+/// Serves `routes` on `listener` until `shutdown` resolves, or `rda dev`
+/// closes the standard input to restart the bot, then shuts down in order:
 ///
 /// 1. It stops accepting connections and closes the idle ones.
 /// 2. Connections that are receiving or answering a request finish it
@@ -134,6 +145,7 @@ pub(crate) async fn serve_until(
     tokio::select! {
         () = server => {}
         () = shutdown => {}
+        () = crate::signals::stdin_closed() => {}
     }
     // The listener is gone with `server`; this closes idle connections
     // and lets the others finish their request.
@@ -189,6 +201,7 @@ pub(crate) async fn run(
             let mut connection = Connection {
                 stream,
                 buffer: Vec::new(),
+                accepted: false,
                 // Given back however the task ends, a panic included.
                 slot,
             };
@@ -249,15 +262,19 @@ async fn answer(endpoint: Arc<dyn Endpoint>, request: Request) -> Response {
 enum ReadError {
     /// The connection closed, failed or timed out: close without a word.
     Gone,
-    /// The request is refused with this response; then the connection
+    /// The request gets this response without reaching an endpoint: a
+    /// refusal, or the answer to a health check. Then the connection
     /// closes.
-    Refused(Response),
+    Last(Response),
 }
 
 /// One client connection and the bytes read from it but not used yet.
 struct Connection {
     stream: TcpStream,
     buffer: Vec<u8>,
+    /// Whether an endpoint accepted a request on this connection (answered
+    /// it with a `2xx`), which it does only for signed ones.
+    accepted: bool,
     slot: Slot,
 }
 
@@ -271,12 +288,13 @@ impl Connection {
             let (request, endpoint, keep_alive) = match read {
                 Ok(read) => read,
                 Err(ReadError::Gone) => return,
-                Err(ReadError::Refused(response)) => {
+                Err(ReadError::Last(response)) => {
                     let _ = self.write(&response.encode(false), clock).await;
                     return;
                 }
             };
             let mut response = answer(endpoint, request).await;
+            self.accepted |= response.status.starts_with('2');
             let keep_alive = keep_alive && !cancel.is_cancelled() && !self.slot.crowded();
             if self
                 .write(&response.encode(keep_alive), clock)
@@ -303,16 +321,26 @@ impl Connection {
         clock: &dyn Clock,
         cancel: &Cancellation,
     ) -> Result<(Request, Arc<dyn Endpoint>, bool), ReadError> {
-        let head_deadline = clock.mono().saturating_add(HEADER_TIMEOUT);
-        let mut received_at = (!self.buffer.is_empty()).then(|| clock.mono());
+        let start = clock.mono();
+        let mut head_deadline = start.saturating_add(HEADER_TIMEOUT);
+        let mut received_at = (!self.buffer.is_empty()).then_some(start);
         let head_end = loop {
-            if let Some(end) = complete_head(&self.buffer).map_err(ReadError::Refused)? {
+            if let Some(end) = complete_head(&self.buffer).map_err(ReadError::Last)? {
                 break end;
             }
             if self.buffer.is_empty() {
+                let accepted = self.accepted;
+                let deadline = if accepted {
+                    start.saturating_add(IDLE_TIMEOUT)
+                } else {
+                    head_deadline
+                };
                 tokio::select! {
                     () = cancel.cancelled() => return Err(ReadError::Gone),
-                    filled = self.fill(head_deadline, clock) => filled?,
+                    filled = self.fill(deadline, clock) => filled?,
+                }
+                if accepted {
+                    head_deadline = clock.mono().saturating_add(HEADER_TIMEOUT);
                 }
             } else {
                 self.fill(head_deadline, clock).await?;
@@ -320,23 +348,39 @@ impl Connection {
             received_at.get_or_insert_with(|| clock.mono());
         };
         let received_at = received_at.unwrap_or_else(|| clock.mono());
-        let head = parse_head(&self.buffer[..head_end]).map_err(ReadError::Refused)?;
-        let Some(endpoint) = routes
+        let head = parse_head(&self.buffer[..head_end]).map_err(ReadError::Last)?;
+        let health = routes.health.contains(&head.path);
+        if health && matches!(head.method.as_str(), "GET" | "HEAD") {
+            return Err(ReadError::Last(if head.method == "GET" {
+                Response::text("200 OK", "ok")
+            } else {
+                Response::empty("200 OK")
+            }));
+        }
+        let endpoint = routes
+            .endpoints
             .iter()
             .find(|(path, _)| *path == head.path)
-            .map(|(_, endpoint)| Arc::clone(endpoint))
-        else {
-            return Err(ReadError::Refused(Response::text(
-                "404 Not Found",
-                "not found",
-            )));
+            .map(|(_, endpoint)| Arc::clone(endpoint));
+        let endpoint = match endpoint {
+            Some(endpoint) if head.method == "POST" => endpoint,
+            None if !health => {
+                return Err(ReadError::Last(Response::text(
+                    "404 Not Found",
+                    "not found",
+                )));
+            }
+            endpoint => {
+                let mut response = Response::text("405 Method Not Allowed", "method not allowed");
+                response.headers = match (endpoint, health) {
+                    (Some(_), true) => "Allow: GET, HEAD, POST\r\n",
+                    (Some(_), false) => "Allow: POST\r\n",
+                    (None, _) => "Allow: GET, HEAD\r\n",
+                };
+                return Err(ReadError::Last(response));
+            }
         };
-        if head.method != "POST" {
-            let mut response = Response::text("405 Method Not Allowed", "method not allowed");
-            response.headers = "Allow: POST\r\n";
-            return Err(ReadError::Refused(response));
-        }
-        let length = content_length(&head.headers).map_err(ReadError::Refused)?;
+        let length = content_length(&head.headers).map_err(ReadError::Last)?;
         if expects_continue(&head.headers) && self.buffer.len() == head_end {
             self.write(b"HTTP/1.1 100 Continue\r\n\r\n", clock)
                 .await
@@ -773,10 +817,10 @@ mod tests {
     fn routes() -> Arc<Routes> {
         let panicking: Arc<dyn Endpoint> = Arc::new(Panicking);
         let fine: Arc<dyn Endpoint> = Arc::new(Fine);
-        Arc::new(vec![
-            ("/panic".to_owned(), panicking),
-            ("/fine".to_owned(), fine),
-        ])
+        Arc::new(Routes {
+            endpoints: vec![("/panic".to_owned(), panicking), ("/fine".to_owned(), fine)],
+            health: vec!["/healthz".to_owned(), "/fine".to_owned()],
+        })
     }
 
     #[tokio::test]
@@ -805,6 +849,82 @@ mod tests {
         }
         let response = post(address, "/fine", "").await;
         assert!(response.starts_with("HTTP/1.1 200 OK"), "{response:?}");
+        cancel.cancel();
+        server.await.unwrap();
+    }
+
+    /// Sends `request` on `stream` and reads what comes back at once;
+    /// empty when the server closed the connection.
+    async fn ask(stream: &mut TcpStream, request: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let _ = stream.write_all(request.as_bytes()).await;
+        let mut response = vec![0; 4096];
+        let read = tokio::time::timeout(Duration::from_secs(10), stream.read(&mut response));
+        let read = read.await.expect("neither an answer nor the end");
+        String::from_utf8_lossy(&response[..read.unwrap_or(0)]).into_owned()
+    }
+
+    #[tokio::test]
+    async fn a_health_path_answers_get_and_head() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let tracker = TaskTracker::new();
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+        let cancel = tracker.cancellation().child();
+        let server = tokio::spawn(run(
+            listener,
+            routes(),
+            clock,
+            tracker.clone(),
+            cancel.clone(),
+        ));
+        for (request, status, contains) in [
+            ("GET /healthz", "200", "Connection: close\r\n\r\nok\n"),
+            ("GET /healthz?probe=1", "200", "ok\n"),
+            ("HEAD /healthz", "200", "Content-Length: 0\r\n"),
+            ("POST /healthz", "405", "Allow: GET, HEAD\r\n"),
+            ("GET /fine", "200", "ok\n"),
+            ("PUT /fine", "405", "Allow: GET, HEAD, POST\r\n"),
+            ("GET /panic", "405", "Allow: POST\r\n"),
+            ("GET /", "404", "not found"),
+        ] {
+            let mut stream = TcpStream::connect(address).await.unwrap();
+            let answer = ask(&mut stream, &format!("{request} HTTP/1.1\r\n\r\n")).await;
+            let start = format!("HTTP/1.1 {status} ");
+            assert!(answer.starts_with(&start), "{request}: {answer}");
+            assert!(answer.contains(contains), "{request}: {answer}");
+        }
+        cancel.cancel();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_served_a_request_waits_longer_for_the_next() {
+        const REQUEST: &str = "POST /fine HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let tracker = TaskTracker::new();
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+        let cancel = tracker.cancellation().child();
+        let server = tokio::spawn(run(
+            listener,
+            routes(),
+            Arc::clone(&clock),
+            tracker.clone(),
+            cancel.clone(),
+        ));
+        let mut proxy = TcpStream::connect(address).await.unwrap();
+        assert!(ask(&mut proxy, REQUEST).await.starts_with("HTTP/1.1 200"));
+        let mut slow = TcpStream::connect(address).await.unwrap();
+        assert!(ask(&mut slow, REQUEST).await.starts_with("HTTP/1.1 200"));
+        slow.try_write(b"POST").unwrap();
+        let mut silent = TcpStream::connect(address).await.unwrap();
+        clock
+            .sleep(HEADER_TIMEOUT + Duration::from_millis(1500))
+            .await;
+        assert_eq!(ask(&mut silent, "").await, "", "a silent connection stays");
+        assert_eq!(ask(&mut slow, "").await, "", "a slow head is waited for");
+        assert!(ask(&mut proxy, REQUEST).await.starts_with("HTTP/1.1 200"));
         cancel.cancel();
         server.await.unwrap();
     }
@@ -907,7 +1027,10 @@ mod tests {
         let tracker = TaskTracker::new();
         let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
         let cancel = tracker.cancellation().child();
-        let routes = Arc::new(vec![("/watched".to_owned(), watched)]);
+        let routes = Arc::new(Routes {
+            endpoints: vec![("/watched".to_owned(), watched)],
+            health: Vec::new(),
+        });
         let server = tokio::spawn(run(listener, routes, clock, tracker, cancel.clone()));
         (address, received, gate, written, cancel, server)
     }

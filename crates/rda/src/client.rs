@@ -3563,7 +3563,7 @@ impl Client {
             std::future::pending::<()>().await;
         };
         tokio::select! {
-            result = self.run_until(shutdown_signal()) => result,
+            result = self.run_until(crate::signals::shutdown_signal()) => result,
             () = reloads => Ok(()),
         }
     }
@@ -5593,44 +5593,13 @@ fn sync_guild(inner: &Inner) -> Option<GuildId> {
 
 /// The run mode from `RDA_MODE`, for a client without a configuration.
 fn mode_from_env() -> std::result::Result<Option<crate::config::Mode>, String> {
-    let Ok(value) = std::env::var("RDA_MODE") else {
-        return Ok(None);
-    };
-    match value.trim().to_ascii_lowercase().as_str() {
-        "live" => Ok(Some(crate::config::Mode::Live)),
-        "dry-run" => Ok(Some(crate::config::Mode::DryRun)),
-        _ => Err(format!(
-            "RDA_MODE must be `live` or `dry-run`, found {value:?}"
-        )),
-    }
-}
-
-/// Completes on Ctrl-C, or on Unix also on SIGTERM, or when standard input
-/// ends if `RDA_STOP_ON_STDIN_EOF` is set. A signal that cannot
-/// be listened for (an unsupported platform) never completes, leaving
-/// [`Client::shutdown`] as the way to stop.
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        if tokio::signal::ctrl_c().await.is_err() {
-            std::future::pending::<()>().await;
+    Ok(crate::run_mode::dry_run_from_env()?.map(|dry_run| {
+        if dry_run {
+            crate::config::Mode::DryRun
+        } else {
+            crate::config::Mode::Live
         }
-    };
-    #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
-            }
-            Err(_) => std::future::pending::<()>().await,
-        }
-    };
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-    tokio::select! {
-        () = ctrl_c => {}
-        () = terminate => {}
-        () = tooling::stdin_closed() => {}
-    }
+    }))
 }
 
 /// Removes the expired entries of `store` every hour, forever.

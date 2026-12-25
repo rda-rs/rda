@@ -32,7 +32,10 @@ So, in production:
   balancer) and forward to RDA over a private network or loopback;
 - limit connections and requests per client address, and time out
   clients that send their request slowly;
-- let the proxy keep a few connections to RDA open and reuse them;
+- let the proxy keep a few connections to RDA open and reuse them, each
+  for at most two minutes without a request: RDA closes a connection that
+  answered a signed request after 130 seconds without another one, and a
+  request sent at that moment is lost;
 - do not expose RDA's port to anyone but the proxy.
 
 ## Interactions over HTTP
@@ -71,7 +74,7 @@ routed components and `#[modal]` handlers instead.
 
 The commands, components and modals are the same ones a gateway bot uses:
 
-(Run `cargo add tokio --features macros,rt-multi-thread,signal` first.)
+(Run `cargo add tokio --features macros,rt-multi-thread` first.)
 
 ```rust
 use rda::http_mode::HttpBot;
@@ -91,12 +94,16 @@ async fn main() -> Result {
         .commands(ping)
         .path("/interactions")
         .build()?
-        .serve(Token::from_env()?, ([0, 0, 0, 0], 8080), async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+        .serve(Token::from_env()?, ([0, 0, 0, 0], 8080), rda::shutdown_signal())
         .await
 }
 ```
+
+`rda::shutdown_signal()` completes on Ctrl-C and on `SIGTERM`, which
+`docker stop`, Kubernetes and systemd send. The bot then stops taking
+requests, answers those it has and gives running handlers up to ten
+seconds. Give it more time than that before it is killed: Docker waits ten
+seconds, and `docker stop --time 20` waits longer.
 
 `DISCORD_PUBLIC_KEY` is the *Public Key* shown on the app's *General
 Information* page. Start the server, then save
@@ -112,7 +119,9 @@ What RDA does with every request:
    the raw body) is checked with the public key, and the timestamp must
    be within 15 seconds of your clock. Anything else gets `401` without
    the body being parsed. Discord sends deliberately broken signatures to
-   check this. Keep the host's clock synchronised (NTP).
+   check this. Keep the host's clock synchronised (NTP): RDA logs a warning
+   when it refuses a signed request for its time, and when no signature
+   ever fits the public key.
 3. The interaction goes through the same router as on the gateway:
    middleware, checks, cooldowns, error handlers.
 
@@ -136,6 +145,30 @@ Two things to keep in mind:
   `handle.edit(..)` and `handle.delete()` work as usual, and
   `handle.message()` fetches it with one extra request.
 
+### Health checks
+
+A load balancer or a Kubernetes probe asks a server whether it is there.
+Choose a path for that:
+
+```rust
+# use rda::http_mode::HttpBot;
+# let key: rda_rt::crypto::PublicKey = any();
+let bot = HttpBot::builder(key).health_path("/healthz").build()?;
+```
+
+`GET /healthz` then answers `200`. Without `health_path` every `GET` is
+refused, and such a check takes a working bot for a dead one.
+`WebhookEvents::health_path` does the same for a server of its own.
+
+### Dry runs
+
+`RDA_MODE=dry-run`, which `rda dev --dry-run` sets, makes an HTTP bot a
+[dry run](debugging.md#dry-runs) too: requests that change something on
+Discord are logged and fail instead of being sent. Answers to interactions
+still go out. With a REST client of your own (`serve_listener`), build it
+with `HttpBuilder::dry_run`; the bot refuses to start while the two
+disagree.
+
 ### Your own HTTP server
 
 `serve` runs RDA's small built-in server. To answer interactions from a
@@ -144,14 +177,14 @@ request handler), turn the bot into a handler instead and route the
 interactions path to it:
 
 ```rust
-# let (bot, http, clock): (rda::http_mode::HttpBot, Http, std::sync::Arc<dyn rda_base::time::Clock>) = any();
+# let (bot, http): (rda::http_mode::HttpBot, Http) = any();
 # let (method, raw_body, signature, timestamp): (&str, Vec<u8>, String, String) = any();
 use rda::http_mode::{HttpBot, InteractionHandler, InteractionRequest};
 
 let handler: InteractionHandler = bot.into_handler(http);
 
 // For every request to the interactions path:
-let request = InteractionRequest::new(method, raw_body, clock.mono())
+let request = InteractionRequest::new(method, raw_body, handler.now())
     .header("X-Signature-Ed25519", signature)
     .header("X-Signature-Timestamp", timestamp);
 let response = handler.handle(request).await;
@@ -165,8 +198,9 @@ handler.shutdown().await;
 Pass the body exactly as received: the signature covers the raw bytes.
 The handler does everything `serve` does for interactions (method and
 size checks, the signature, `PING`, replays, the answer in the body); it
-does not serve webhook events. Put the same limits in front of it as in
-front of the built-in server.
+does not serve webhook events, which have
+[a handler of their own](#webhook-events-in-your-own-server). Put the same
+limits in front of it as in front of the built-in server.
 
 ### What is not available
 
@@ -213,7 +247,6 @@ typed form:
 
 ```rust
 # let key: rda_rt::crypto::PublicKey = any();
-# let shutdown = std::future::pending::<()>();
 use rda::webhook_events::{ApplicationDeauthorized, EntitlementCreate, WebhookEvents};
 
 let events = WebhookEvents::new(key)
@@ -228,7 +261,7 @@ let events = WebhookEvents::new(key)
     });
 
 // On its own port...
-events.serve(([0, 0, 0, 0], 8081), shutdown).await?;
+events.serve(([0, 0, 0, 0], 8081), rda::shutdown_signal()).await?;
 // ...or next to interactions (with `http-mode`):
 // HttpBot::builder(key).commands(ping).webhook_events(events)
 ```
@@ -253,6 +286,27 @@ can safely run twice.
 
 `APPLICATION_DEAUTHORIZED` is the place to delete a user's data when they
 remove your app.
+
+### Webhook events in your own server
+
+`WebhookEvents::into_handler` gives you a handler to call from the server
+you have. It checks the signature, answers `PING`, skips repeats and starts
+your handlers; you send back the status code it returns, with an empty body:
+
+```rust
+# let events: rda::webhook_events::WebhookEvents = any();
+# let (raw_body, signature, timestamp): (Vec<u8>, String, String) = any();
+let handler = events.into_handler();
+
+// For every POST to the webhook events path, with the values of the headers
+// `X-Signature-Ed25519` and `X-Signature-Timestamp`:
+let status: u16 = handler.handle(&signature, &timestamp, &raw_body);
+
+// Before the process exits:
+handler.shutdown().await;
+```
+
+### Entitlements
 
 To merge entitlement webhook events with other sources and redeem
 purchases once, feed an `EntitlementEvents` stream with

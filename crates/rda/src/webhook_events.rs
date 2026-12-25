@@ -23,12 +23,13 @@
 //!         let _ = event.user.id;
 //!         Ok(())
 //!     })
-//!     .serve(([0, 0, 0, 0], 8080), async {
-//!         let _ = tokio::signal::ctrl_c().await;
-//!     })
+//!     .serve(([0, 0, 0, 0], 8080), rda::shutdown_signal())
 //!     .await
 //! # }
 //! ```
+//!
+//! To receive them in an HTTP server you have already, use
+//! [`WebhookEvents::into_handler`].
 //!
 //! # What happens to a request
 //!
@@ -69,8 +70,10 @@
 // discord: developers/events/webhook-events.mdx, "Responding to Events"
 //! Configure the proxy to limit
 //! connections and requests per client address, to time out slow clients,
-//! and to keep a few connections to RDA open for reuse, and do not expose
-//! RDA's port to anyone but the proxy.
+//! and to keep a few connections to RDA open for reuse (each for at most two
+//! minutes without a request: RDA closes one that served a signed request
+//! after 130 seconds), and do not expose RDA's port to anyone but the proxy.
+//! For its health check, set [`WebhookEvents::health_path`].
 //!
 //! [`HttpBotBuilder::webhook_events`]: crate::http_mode::HttpBotBuilder::webhook_events
 
@@ -93,8 +96,10 @@ use rda_model::user::User;
 use rda_rt::crypto::{PublicKey, RequestVerifier, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 use rda_rt::tokio::{RealClock, TaskTracker};
 
+use crate::endpoint::{
+    Endpoint, MAX_BODY, Refusals, Request, Response, Routes, SHUTDOWN_ALLOWANCE, path_problem,
+};
 use crate::error::{Error, Result};
-use crate::server::{Endpoint, Request, Response};
 use crate::unwind::CatchPanic;
 
 /// The widest timestamp window accepted: five minutes, as for
@@ -578,6 +583,7 @@ type ErrorHandler = Arc<dyn Fn(&Error, &str) + Send + Sync>;
 pub struct WebhookEvents {
     key: PublicKey,
     path: String,
+    health_path: Option<String>,
     clock: Option<Arc<dyn Clock>>,
     window: Option<Duration>,
     handlers: Vec<Handler>,
@@ -603,6 +609,7 @@ impl WebhookEvents {
         Self {
             key,
             path: "/".to_owned(),
+            health_path: None,
             clock: None,
             window: None,
             handlers: Vec::new(),
@@ -716,8 +723,40 @@ impl WebhookEvents {
     /// Sets the path [`serve`](Self::serve) answers on, such as
     /// `/discord/events`: the path of the Webhook Events URL set in the
     /// Developer Portal. Default `/`. Requests to other paths get `404`.
+    ///
+    /// It must start with `/`: serving anything else is an error.
     pub fn path(mut self, path: impl Into<String>) -> Self {
         self.path = path.into();
+        self
+    }
+
+    /// Answers `GET` (and `HEAD`) requests to `path`, such as `/healthz`,
+    /// with `200`, for a load balancer or a container platform that asks
+    /// whether the server is there. Default: none, and every `GET` is
+    /// refused.
+    ///
+    /// The answer says that the server accepts requests, nothing about
+    /// Discord. It is given without a signature, so let only the checker
+    /// reach the path. It may be the same as the
+    /// [events path](Self::path), whose requests are
+    /// `POST`.
+    ///
+    /// It must start with `/`: serving anything else is an error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # fn setup(key: rda_rt::crypto::PublicKey) {
+    /// use rda::webhook_events::WebhookEvents;
+    ///
+    /// let events = WebhookEvents::new(key)
+    ///     .path("/discord/events")
+    ///     .health_path("/healthz");
+    /// # let _ = events;
+    /// # }
+    /// ```
+    pub fn health_path(mut self, path: impl Into<String>) -> Self {
+        self.health_path = Some(path.into());
         self
     }
 
@@ -726,9 +765,15 @@ impl WebhookEvents {
     /// the idle ones, lets requests in flight get their answer (for up to
     /// five seconds) and waits up to ten seconds for running handlers.
     ///
+    /// Pass [`rda::shutdown_signal()`](crate::shutdown_signal) to stop on
+    /// Ctrl-C and `SIGTERM`. Under `rda dev`, which sets
+    /// `RDA_STOP_ON_STDIN_EOF`, it also stops when the tool restarts it.
+    ///
     /// # Errors
     ///
-    /// An internal [`Error`] when `address` cannot be bound.
+    /// An internal [`Error`] when `address` cannot be bound, or when the
+    /// [path](Self::path) or the [health path](Self::health_path) does not
+    /// start with `/`.
     pub async fn serve(
         self,
         address: impl Into<SocketAddr>,
@@ -749,19 +794,59 @@ impl WebhookEvents {
     ///
     /// # Errors
     ///
-    /// An internal [`Error`] when the listener cannot be used.
+    /// An internal [`Error`] when the listener cannot be used, or when the
+    /// [path](Self::path) or the [health path](Self::health_path) does not
+    /// start with `/`.
     pub async fn serve_listener(
         self,
         listener: std::net::TcpListener,
         shutdown: impl Future<Output = ()>,
     ) -> Result {
+        let problems = self.path_problems();
+        if !problems.is_empty() {
+            return Err(Error::internal(problems.join("; ")));
+        }
         let clock = self.clock_or_default();
         let tracker = TaskTracker::new();
-        let path = self.path.clone();
-        let routes = vec![(path, self.into_endpoint(tracker.clone()))];
+        let mut routes = Routes::default();
+        self.add_to(&mut routes, tracker.clone());
         crate::server::serve_until(listener, routes, clock, tracker, shutdown)
             .await
             .map_err(|error| Error::internal(format!("serving webhook events failed: {error}")))
+    }
+
+    /// Turns the receiver into a [`WebhookEventHandler`] that answers
+    /// requests from an HTTP server of your choice instead of the built-in
+    /// one, such as the web framework your application uses already.
+    ///
+    /// The [path](Self::path) and the [health path](Self::health_path) are
+    /// not used: route only the requests of the Webhook Events URL to it.
+    /// Call it inside the tokio runtime, where the event handlers run.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::webhook_events::{ApplicationAuthorized, WebhookEvents};
+    ///
+    /// # fn setup(key: rda_rt::crypto::PublicKey) {
+    /// let handler = WebhookEvents::new(key)
+    ///     .on(|event: ApplicationAuthorized| async move {
+    ///         tracing::info!(user = event.user.id.get(), "installed");
+    ///         Ok(())
+    ///     })
+    ///     .into_handler();
+    /// # let _ = handler;
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn into_handler(self) -> WebhookEventHandler {
+        let clock = self.clock_or_default();
+        let tracker = TaskTracker::new();
+        WebhookEventHandler {
+            receiver: Arc::new(self.into_receiver(tracker.clone())),
+            clock,
+            tracker,
+        }
     }
 
     fn clock_or_default(&self) -> Arc<dyn Clock> {
@@ -787,9 +872,30 @@ impl WebhookEvents {
         &self.path
     }
 
+    /// What is wrong with the paths, one sentence each.
+    pub(crate) fn path_problems(&self) -> Vec<String> {
+        let health = self
+            .health_path
+            .as_ref()
+            .and_then(|path| path_problem("the health path of the webhook events", path));
+        path_problem("the webhook events path", &self.path)
+            .into_iter()
+            .chain(health)
+            .collect()
+    }
+
+    /// Adds the endpoint and the health path to what the server answers;
+    /// handlers run in tasks of `tracker`.
+    pub(crate) fn add_to(mut self, routes: &mut Routes, tracker: TaskTracker) {
+        routes.health.extend(self.health_path.take());
+        let path = std::mem::take(&mut self.path);
+        let endpoint: Arc<dyn Endpoint> = Arc::new(self.into_receiver(tracker));
+        routes.endpoints.push((path, endpoint));
+    }
+
     /// The endpoint that answers webhook event requests; handlers run in
     /// tasks of `tracker`.
-    pub(crate) fn into_endpoint(self, tracker: TaskTracker) -> Arc<dyn Endpoint> {
+    fn into_receiver(self, tracker: TaskTracker) -> Receiver {
         let clock = self.clock_or_default();
         let mut verifier = RequestVerifier::new(self.key, Arc::clone(&clock));
         let mut signature_window = Duration::ZERO;
@@ -797,14 +903,111 @@ impl WebhookEvents {
             verifier = verifier.timestamp_window(window);
             signature_window = window;
         }
-        Arc::new(Receiver {
+        Receiver {
             verifier,
+            refusals: Refusals::default(),
             handlers: self.handlers.into(),
             on_error: self.on_error,
             seen: Mutex::new(Seen::new(signature_window)),
             clock,
             tracker,
-        })
+        }
+    }
+}
+
+/// [`WebhookEvents`] that answer requests handed to them by any HTTP
+/// server; made by [`WebhookEvents::into_handler`].
+///
+/// It is cheap to clone: clones share the handlers and the events
+/// remembered to recognize repeats. Keep one for the life of the process,
+/// not one per request.
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::webhook_events::WebhookEventHandler;
+///
+/// # async fn run(handler: WebhookEventHandler, body: Vec<u8>,
+/// #              signature: String, timestamp: String) {
+/// // In the HTTP server's request handler, for a `POST`: the headers
+/// // `X-Signature-Ed25519` and `X-Signature-Timestamp`, and the raw body.
+/// let status: u16 = handler.handle(&signature, &timestamp, &body);
+/// // ...answer with this status and an empty body.
+///
+/// // Before the process exits:
+/// handler.shutdown().await;
+/// # let _ = status;
+/// # }
+/// ```
+#[derive(Clone)]
+pub struct WebhookEventHandler {
+    receiver: Arc<Receiver>,
+    clock: Arc<dyn Clock>,
+    tracker: TaskTracker,
+}
+
+impl fmt::Debug for WebhookEventHandler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebhookEventHandler")
+            .field("running", &self.tracker.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl WebhookEventHandler {
+    /// Answers one `POST` request: checks it as the built-in server does,
+    /// starts the event's handlers in tasks of their own, and returns the
+    /// HTTP status to send back, with an empty body.
+    ///
+    /// `signature` and `timestamp` are the values of the headers
+    /// [`SIGNATURE_HEADER`] and [`TIMESTAMP_HEADER`]; give an empty string
+    /// for a header the request does not have. `body` is the body exactly
+    /// as received: the signature covers the raw bytes, so a body parsed
+    /// and serialized again no longer verifies.
+    ///
+    /// The status is `204` for a `PING`, an event and a repeated event,
+    /// `401` for a wrong signature or timestamp, `400` for a body that is
+    /// no webhook event, and `413` for a body over 1 MiB (set that limit in
+    /// your server too, before it reads the body). Send it as it is:
+    /// Discord checks that wrong signatures are refused, and sends an event
+    /// again that was not accepted.
+    ///
+    /// # Panics
+    ///
+    /// When an event has a handler and this is called outside a tokio
+    /// runtime.
+    #[must_use = "the status is the answer to Discord"]
+    pub fn handle(&self, signature: &str, timestamp: &str, body: &[u8]) -> u16 {
+        if body.len() > MAX_BODY {
+            return 413;
+        }
+        self.receiver
+            .receive(signature, timestamp, body)
+            .status_code()
+    }
+
+    /// The number of event handlers still running.
+    #[must_use]
+    pub fn running(&self) -> usize {
+        self.tracker.len()
+    }
+
+    /// Cancels the running event handlers and waits up to ten seconds for
+    /// them to stop, like the built-in server does when it shuts down; call
+    /// it before the process exits, once your server takes no more
+    /// requests. The handlers of events received afterwards do not run.
+    pub async fn shutdown(&self) {
+        if self
+            .tracker
+            .shutdown(&*self.clock, SHUTDOWN_ALLOWANCE)
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                "webhook event handlers were still running {SHUTDOWN_ALLOWANCE:?} after the \
+                 shutdown began"
+            );
+        }
     }
 }
 
@@ -846,6 +1049,7 @@ impl Seen {
 /// The endpoint behind [`WebhookEvents`].
 struct Receiver {
     verifier: RequestVerifier,
+    refusals: Refusals,
     handlers: Arc<[Handler]>,
     on_error: ErrorHandler,
     seen: Mutex<Seen>,
@@ -854,14 +1058,16 @@ struct Receiver {
 }
 
 impl Receiver {
-    fn receive(&self, request: &Request) -> Response {
-        let signature = request.header(SIGNATURE_HEADER).unwrap_or_default();
-        let timestamp = request.header(TIMESTAMP_HEADER).unwrap_or_default();
-        if let Err(error) = self.verifier.verify(signature, timestamp, &request.body) {
-            tracing::debug!(%error, "refused a webhook event request");
+    /// Answers the request with `body` and these values of the signature
+    /// headers.
+    fn receive(&self, signature: &str, timestamp: &str, body: &[u8]) -> Response {
+        if let Err(error) = self.verifier.verify(signature, timestamp, body) {
+            self.refusals
+                .refused("webhook event", &error, self.clock.mono());
             return Response::text("401 Unauthorized", "invalid request signature");
         }
-        let Ok(envelope) = RawValue::from_json(&mut request.body.clone()) else {
+        self.refusals.verified();
+        let Ok(envelope) = RawValue::from_json(&mut body.to_vec()) else {
             return Response::text("400 Bad Request", "the body is not JSON");
         };
         // discord: developers/events/webhook-events.mdx, "Webhook Types":
@@ -913,7 +1119,9 @@ impl Receiver {
 
 impl Endpoint for Receiver {
     fn handle(&self, request: Request) -> BoxFuture<'static, Response> {
-        let response = self.receive(&request);
+        let signature = request.header(SIGNATURE_HEADER).unwrap_or_default();
+        let timestamp = request.header(TIMESTAMP_HEADER).unwrap_or_default();
+        let response = self.receive(signature, timestamp, &request.body);
         Box::pin(std::future::ready(response))
     }
 }
