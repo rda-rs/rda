@@ -398,6 +398,31 @@ impl Ctx {
         }
     }
 
+    /// The route whose settings the Views opened here get: the one this use
+    /// went to, or for a click or form that a wait took, that of the
+    /// handler that waited.
+    pub(crate) fn opener(&self) -> Option<&Arc<super::router::RouteOrigin>> {
+        self.route_origin()
+            .or_else(|| self.interaction()?.opener.as_ref())
+    }
+
+    /// What every context of this use shares.
+    pub(crate) fn this_use(&self) -> &Arc<super::one_use::OneUse> {
+        match &self.source {
+            Source::Interaction(interaction) => &interaction.this_use,
+            Source::Message(source) => &source.this_use,
+        }
+    }
+
+    /// Whether the answers are ephemeral unless the handler says otherwise.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn answers_privately(&self) -> bool {
+        match &self.source {
+            Source::Interaction(interaction) => interaction.responder.is_ephemeral_by_default(),
+            Source::Message(source) => source.ephemeral_by_default,
+        }
+    }
+
     /// The shared values.
     pub(crate) fn states(&self) -> &States {
         match &self.source {
@@ -1393,7 +1418,7 @@ impl Ctx {
                 super::background::components_of(&source.states).map(|found| found.views)
             }
         };
-        let views = views.map(|views| views.opened_by(self.route_origin().cloned()));
+        let views = views.map(|views| views.opened_by(self.opener().cloned()));
         views.ok_or_else(|| {
             Error::internal(
                 "Views need the interaction worker's View store; run the bot with `Client`",

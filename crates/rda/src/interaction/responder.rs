@@ -344,11 +344,20 @@ struct Inner {
     /// tracker's shutdown cancels it too.
     answered: Cancellation,
     ephemeral: std::sync::atomic::AtomicBool,
+    /// Whether the automatic defer is armed.
+    armed: std::sync::atomic::AtomicBool,
+    /// Whether the placeholder of the automatic defer is ephemeral.
+    ephemeral_defer: std::sync::atomic::AtomicBool,
+    /// Whether a message was sent after the initial response.
+    followed_up: std::sync::atomic::AtomicBool,
     /// What the updates of the component's message set so far.
     updated: std::sync::OnceLock<Updated>,
     /// The outgoing middleware, set by the router; unset when there are
     /// none.
     outgoing: std::sync::OnceLock<Chain<point::Outgoing>>,
+    /// The outgoing middleware of the handler whose wait took the
+    /// interaction, in place of `outgoing`.
+    taker_outgoing: std::sync::OnceLock<Chain<point::Outgoing>>,
     /// How the initial response travels.
     path: std::sync::Mutex<InitialPath>,
     /// What went wrong with the initial response, if anything did.
@@ -506,8 +515,12 @@ impl Responder {
                 state: Arc::new(Mutex::new(ResponseState::Pending)),
                 answered,
                 ephemeral: std::sync::atomic::AtomicBool::new(false),
+                armed: std::sync::atomic::AtomicBool::new(false),
+                ephemeral_defer: std::sync::atomic::AtomicBool::new(false),
+                followed_up: std::sync::atomic::AtomicBool::new(false),
                 updated: std::sync::OnceLock::new(),
                 outgoing: std::sync::OnceLock::new(),
+                taker_outgoing: std::sync::OnceLock::new(),
                 path: std::sync::Mutex::new(InitialPath::RestCallback),
                 trouble: std::sync::OnceLock::new(),
                 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -581,14 +594,31 @@ impl Responder {
     /// The outgoing middleware its messages pass, if any; the message
     /// helpers called with an interaction context use it too.
     pub(crate) fn outgoing_chain(&self) -> Option<&Chain<point::Outgoing>> {
-        self.inner.outgoing.get()
+        self.inner
+            .taker_outgoing
+            .get()
+            .or_else(|| self.inner.outgoing.get())
+    }
+
+    /// Makes it answer like the handler whose wait took the interaction:
+    /// ephemerally by default if `ephemeral`, also in the automatic defer,
+    /// and through its outgoing middleware.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn belong_to(&self, ephemeral: bool, outgoing: Option<&Chain<point::Outgoing>>) {
+        self.set_ephemeral_by_default(ephemeral);
+        self.inner
+            .ephemeral_defer
+            .store(ephemeral, std::sync::atomic::Ordering::Relaxed);
+        if let Some(chain) = outgoing {
+            let _ = self.inner.taker_outgoing.set(chain.clone());
+        }
     }
 
     /// `reply` as the outgoing middleware leave it, for a send of `kind`.
     /// Runs before the state is locked: no lock is held while user code
     /// runs.
     async fn outgoing(&self, kind: OutgoingKind, reply: Reply) -> Result<Reply, ResponseError> {
-        let Some(chain) = self.inner.outgoing.get() else {
+        let Some(chain) = self.outgoing_chain() else {
             return Ok(reply);
         };
         chain
@@ -1032,7 +1062,19 @@ impl Responder {
         self.arm(ephemeral, true);
     }
 
+    /// Whether an automatic defer was armed, also one that is over.
+    pub(crate) fn is_armed(&self) -> bool {
+        self.inner.armed.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     fn arm(&self, ephemeral: bool, reply: bool) {
+        use std::sync::atomic::Ordering;
+        // All of them are due at the same time, so only the first counts.
+        if !self.inner.armed.swap(true, Ordering::Relaxed) {
+            self.inner
+                .ephemeral_defer
+                .store(ephemeral, Ordering::Relaxed);
+        }
         let responder = self.clone();
         let target = &self.inner.target;
         let deadline = target
@@ -1045,6 +1087,9 @@ impl Responder {
         drop(self.inner.tracker.spawn(async move {
             let sleep = responder.inner.clock.sleep_until(deadline);
             if answered.run_until_cancelled(sleep).await.is_some() {
+                // Read only now: a wait that took the interaction may have
+                // changed it.
+                let ephemeral = responder.inner.ephemeral_defer.load(Ordering::Relaxed);
                 // A failure here shows up again on the handler's next call.
                 match responder.auto_defer_as(ephemeral, reply).await {
                     Ok(true) => {
@@ -1110,27 +1155,71 @@ impl Responder {
                 }
                 true
             }
-            ResponseState::Deferred {
-                ephemeral,
-                filled: false,
-            } => {
-                if let Ok((application, token)) = self.credentials() {
-                    let http = &self.inner.http;
-                    if http
-                        .api()
-                        .delete_original_interaction_response(application, token)
-                        .await
-                        .is_ok()
-                    {
-                        *state = ResponseState::Deferred {
-                            ephemeral,
-                            filled: true,
-                        };
-                    }
-                }
+            ResponseState::Deferred { filled: false, .. } => {
+                self.remove_placeholder(&mut state).await;
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Deletes the "thinking..." placeholder, if it is still there.
+    async fn remove_placeholder(&self, state: &mut ResponseState) {
+        let ResponseState::Deferred {
+            ephemeral,
+            filled: false,
+        } = *state
+        else {
+            return;
+        };
+        let Ok((application, token)) = self.credentials() else {
+            return;
+        };
+        let deleted = self
+            .inner
+            .http
+            .api()
+            .delete_original_interaction_response(application, token)
+            .await;
+        if deleted.is_ok() {
+            *state = ResponseState::Deferred {
+                ephemeral,
+                filled: true,
+            };
+        }
+    }
+
+    /// Whether the user still waits for an answer: nothing was sent, or
+    /// only a "thinking..." placeholder.
+    pub(crate) async fn is_unanswered(&self) -> bool {
+        matches!(
+            self.state().await,
+            ResponseState::Pending | ResponseState::Deferred { filled: false, .. }
+        )
+    }
+
+    /// Whether a message was sent after the initial response.
+    pub(crate) fn has_followed_up(&self) -> bool {
+        self.inner
+            .followed_up
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Ends an unanswered interaction without telling the user anything,
+    /// for one whose answer they got elsewhere.
+    pub(crate) async fn dismiss(&self) {
+        if self.inner.target.kind == InteractionKind::Autocomplete {
+            return;
+        }
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Interaction Callback Type": without a source message only a
+        // message can answer it, so a placeholder comes and goes.
+        if let Err(error) = self.auto_defer(true).await {
+            tracing::debug!(%error, "an interaction answered elsewhere was not acknowledged");
+            return;
+        }
+        if let Ok(mut state) = self.lock().await {
+            self.remove_placeholder(&mut state).await;
         }
     }
 
@@ -1258,13 +1347,18 @@ impl Responder {
         files: &[Upload],
     ) -> Result<Message, ResponseError> {
         let (application, token) = self.credentials()?;
-        self.inner
+        let message = self
+            .inner
             .http
             .api()
             .create_followup_message(application, token, &reply.into())
             .files(files)
             .await
-            .map_err(ResponseError::Http)
+            .map_err(ResponseError::Http)?;
+        self.inner
+            .followed_up
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(message)
     }
 
     async fn send_message(

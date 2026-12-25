@@ -592,6 +592,8 @@ pub(crate) struct RouteOrigin {
     pub(crate) scopes: Vec<Scope>,
     /// The plugin scope it was registered in.
     pub(crate) plugin: Option<usize>,
+    /// Whether its answers are ephemeral by default.
+    pub(crate) ephemeral: bool,
 }
 
 impl Route {
@@ -1788,6 +1790,7 @@ impl Router {
             label,
             scopes,
             plugin: self.plugin_of(route, interaction),
+            ephemeral: interaction.responder.is_ephemeral_by_default(),
         }
     }
 
@@ -1996,9 +1999,6 @@ impl Router {
     }
 }
 
-/// Whether `core` is a click on the pages of the built-in `/help`.
-fn is_help_page(core: &InteractionCore) -> bool {
-    core.custom_id
 /// Whether `core` is a click on a confirmation or on pages. No handler has
 /// those buttons, so the prompt is over.
 fn is_prompt(core: &InteractionCore) -> bool {
@@ -2009,6 +2009,9 @@ fn is_prompt(core: &InteractionCore) -> bool {
             .is_some_and(|id| id.starts_with("rda:confirm:") || id.starts_with("rda:page:"))
 }
 
+/// Whether `core` is a click on the pages of the built-in `/help`.
+fn is_help_page(core: &InteractionCore) -> bool {
+    core.custom_id
         .as_deref()
         .is_some_and(|id| id.starts_with(crate::builtins::HELP_PAGES))
 }
@@ -2018,22 +2021,22 @@ impl InteractionHandler for Router {
         // The worker asks for the settings of every interaction, also of
         // those a View or a waiting handler takes instead of a route, so
         // their replies pass the outgoing middleware too: a View's those of
-        // the handler that opened it.
-        let route = self.find(&interaction.core);
-        let scopes = match &route {
-            Some(route) => self.scopes_of(route, interaction),
-            None => view_origin(interaction)
-                .map(|origin| origin.scopes.clone())
-                .unwrap_or_default(),
+        // the handler that opened it, and like its they are ephemeral.
+        let Some(route) = self.find(&interaction.core) else {
+            let origin = view_origin(interaction);
+            let scopes = origin.as_ref().map_or(&[][..], |origin| &origin.scopes);
+            self.attach_outgoing(interaction, scopes);
+            return if origin.is_some_and(|origin| origin.ephemeral) {
+                ResponseSettings::new().ephemeral(true)
+            } else {
+                ResponseSettings::default()
+            };
         };
-        self.attach_outgoing(interaction, &scopes);
+        self.attach_outgoing(interaction, &self.scopes_of(&route, interaction));
         route
-            .and_then(|route| {
-                route
-                    .settings
-                    .as_ref()
-                    .map(|settings| settings(interaction))
-            })
+            .settings
+            .as_ref()
+            .map(|settings| settings(interaction))
             .unwrap_or_default()
     }
 
@@ -2112,6 +2115,7 @@ impl InteractionHandler for Router {
             let core = interaction.core.clone();
             let states = interaction.states.clone();
             let deadline = interaction.deadline.clone();
+            let this_use = Arc::clone(&interaction.this_use);
             let call = CatchPanic::call(|| invoke(Arc::clone(&route), interaction, &chains));
             let started = clock.mono();
             let outcome = match &deadline {
@@ -2127,7 +2131,7 @@ impl InteractionHandler for Router {
                 Some(Ok(result)) => result,
                 // The handler's future is dropped here; the error handlers
                 // still get to answer before the worker's final cutoff.
-                None => Err(deadline.map_or_else(
+                None => Err(deadline.as_ref().map_or_else(
                     || Error::internal("the handler timed out"),
                     |deadline| {
                         deadline.expire();
@@ -2155,16 +2159,46 @@ impl InteractionHandler for Router {
             };
             match result {
                 Ok(()) => {
-                    if responder.answer_missing(&translator).await {
+                    // Only a command and a form it opened show that no
+                    // answer came; a task the handler started may still
+                    // send it.
+                    if core.message_id.is_none()
+                        && !autocomplete
+                        && this_use.may_still_answer()
+                        && (responder.is_unanswered().await
+                            || this_use.unanswered_submission().await.is_some())
+                    {
+                        if !responder.is_armed() {
+                            responder.arm_auto_defer(responder.is_ephemeral_by_default());
+                        }
+                        let tracker = responder.tracker().clone();
+                        let (responder, shown) = (responder.clone(), shown.clone());
+                        let notices = Arc::clone(&notices);
+                        drop(tracker.spawn(async move {
+                            let ended = std::pin::pin!(this_use.tasks_ended());
+                            if let Some(deadline) = &deadline {
+                                let _ = before(ended, clock.sleep_until(deadline.at)).await;
+                            } else {
+                                ended.await;
+                            }
+                            if this_use.settle(&responder, &translator).await {
+                                notices.no_answer(&shown);
+                            }
+                        }));
+                    } else if this_use.settle(&responder, &translator).await {
                         notices.no_answer(&shown);
                     }
                 }
                 Err(error) => {
                     crate::observe::handler_error(&http, &label, &error);
                     log_handler_error(Some(&shown), &error);
+                    // The user waits where they sent the form, if the
+                    // handler got that far.
+                    let submission = this_use.unanswered_submission().await;
+                    let answer = submission.as_ref().unwrap_or(&responder);
                     let source = ErrorSource::Interaction {
                         core: core.clone(),
-                        responder: responder.clone(),
+                        responder: answer.clone(),
                         states,
                     };
                     let unhandled =
@@ -2174,7 +2208,13 @@ impl InteractionHandler for Router {
                     if let Some(error) = unhandled
                         && !autocomplete
                     {
-                        present(&responder, &error, &translator).await;
+                        present(answer, &error, &translator).await;
+                    }
+                    if let Some(submission) = submission
+                        && submission.is_unanswered().await
+                    {
+                        // Nothing was to be told; the form still has to close.
+                        submission.dismiss().await;
                     }
                 }
             }

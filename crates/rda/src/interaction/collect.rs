@@ -66,7 +66,9 @@
 //!
 //! The interactions a collector returns still need an answer: use their
 //! [`responder`](super::IncomingInteraction::responder) (the automatic defer covers
-//! them like any other interaction).
+//! them like any other interaction). Those a wait of a [`Ctx`] takes are
+//! answered like its own: ephemerally by default when the command is
+//! `ephemeral`, and through the same outgoing middleware.
 //!
 //! [`Ctx::wait_for_component`]: super::ctx::Ctx::wait_for_component
 //! [`Ctx::collect_components`]: super::ctx::Ctx::collect_components
@@ -87,7 +89,8 @@ use rda_model::interaction::InteractionType;
 use rda_model::message::Message;
 
 use super::component::{ComponentCtx, ComponentId};
-use super::ctx::{Ctx, States};
+use super::ctx::Ctx;
+use super::one_use::Taker;
 use super::prefix::edits::Run;
 use super::{IncomingInteraction, InteractionCore};
 use crate::error::{Error, Result};
@@ -368,7 +371,7 @@ pub(crate) struct Pending {
     invoker: Option<UserId>,
     clock: Arc<dyn Clock>,
     started: Mono,
-    states: States,
+    taker: Taker,
     /// For a prefix command with edit tracking: the wait ends when the
     /// command runs again.
     run: Option<Run>,
@@ -482,7 +485,7 @@ pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
         Some(interaction) => interaction.waiters.clone(),
         None => super::background::components_of(ctx.states()).map(|found| found.waiters),
     };
-    let mut pending = pending(waiters, source, Some(ctx.user_id()), ctx.states())?;
+    let mut pending = pending(waiters, source, Some(ctx.user_id()), Taker::of(ctx))?;
     pending.run = ctx.run().cloned();
     Ok(pending)
 }
@@ -490,16 +493,19 @@ pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
 /// Starts a wait for clicks on `source` in an event handler, whose shared
 /// values are `states`: nobody invoked it.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn register_in_event(states: &States, source: ComponentSource) -> Result<Pending> {
+pub(crate) fn register_in_event(
+    states: &super::ctx::States,
+    source: ComponentSource,
+) -> Result<Pending> {
     let waiters = super::background::components_of(states).map(|found| found.waiters);
-    pending(waiters, source, None, states)
+    pending(waiters, source, None, Taker::event(states))
 }
 
 fn pending(
     waiters: Option<Registry<IncomingInteraction>>,
     source: ComponentSource,
     invoker: Option<UserId>,
-    states: &States,
+    taker: Taker,
 ) -> Result<Pending> {
     let waiters = waiters.ok_or_else(|| {
         Error::internal(
@@ -515,7 +521,7 @@ fn pending(
         invoker,
         started: clock.mono(),
         clock,
-        states: states.clone(),
+        taker,
         run: None,
     })
 }
@@ -742,7 +748,7 @@ pub struct ComponentStream {
     deadline: Mono,
     idle: Option<Duration>,
     left: usize,
-    states: States,
+    taker: Taker,
     run: Option<Run>,
     end: Option<EndReason>,
 }
@@ -762,7 +768,7 @@ impl ComponentStream {
             invoker,
             clock,
             started,
-            states,
+            taker,
             run,
         } = pending;
         let subscription = if max == 0 {
@@ -776,17 +782,17 @@ impl ComponentStream {
                 run.clone(),
             )?)
         };
+        let now = clock.mono();
+        let left = started
+            .saturating_add(timeout)
+            .saturating_duration_since(now);
         let mut stream = Self {
             subscription,
             deadline: now.saturating_add(crate::waiting::capped(left)),
             clock,
             idle,
             left: max,
-        let now = clock.mono();
-        let left = started
-            .saturating_add(timeout)
-            .saturating_duration_since(now);
-            states,
+            taker,
             run,
             end: None,
         };
@@ -886,9 +892,7 @@ impl ComponentStream {
                     return None;
                 }
             };
-            // The worker hands waits the interaction before the router
-            // fills in its shared values; give it the handler's.
-            interaction.states = self.states.clone();
+            self.taker.hand_over(&mut interaction);
             self.left = self.left.saturating_sub(1);
             if self.left == 0 {
                 self.finish(EndReason::Max);

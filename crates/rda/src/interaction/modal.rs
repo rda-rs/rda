@@ -907,6 +907,11 @@ impl Ctx {
     /// submission with. Waits ten minutes by default; set another time
     /// with [`timeout`](ModalRequest::timeout).
     ///
+    /// Answer the submission, with the `ModalCtx`: the user sent the form
+    /// and waits there. Its answers are ephemeral by default when the
+    /// command's are. When the handler fails before that, the error is the
+    /// answer.
+    ///
     /// The modal must be the first answer (Discord's rule): open it before
     /// anything else, within 3 seconds. Use [`show_modal`](Ctx::show_modal)
     /// with a `#[modal]` handler instead when the submission should be
@@ -1028,10 +1033,7 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
             drop(wait);
             let mut submitted = submitted
                 .ok_or_else(|| Error::timed_out("the user did not send the modal in time"))?;
-            // The worker hands waits the submission before a router fills
-            // in its shared values; give it the handler's, for `state` and
-            // translations.
-            submitted.states = interaction.states.clone();
+            super::one_use::Taker::of(self.ctx).hand_over(&mut submitted);
             let form = match M::read(&submitted) {
                 Ok(form) => form,
                 Err(error) => {

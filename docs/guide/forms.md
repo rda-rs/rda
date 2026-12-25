@@ -89,6 +89,10 @@ earlier values. An inline wait does not survive a restart. A value that does
 not fit its field (`abc` for a number) is explained to the user by itself, and
 the call returns an error: `?` ends the handler without a second message.
 
+Answer the form with that `ModalCtx`, because the user waits there. It answers
+like the command: an `ephemeral` command makes the reply to its form ephemeral
+too. An error your handler returns after the form is shown there as well.
+
 See the [`modal_feedback`](../../examples/examples/modal_feedback.rs)
 example for both styles.
 

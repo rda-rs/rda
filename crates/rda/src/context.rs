@@ -616,6 +616,9 @@ macro_rules! context {
 /// tasks go into the tracker `$tracker` computes from `$ctx`.
 macro_rules! tasks {
     ($type:ty, |$ctx:ident| $tracker:expr) => {
+        tasks!($type, |$ctx| $tracker, |task| task, "");
+    };
+    ($type:ty, |$ctx:ident| $tracker:expr, |$task:ident| $tracked:expr, $answer:literal) => {
         impl $type {
             /// Starts `task` in the background, tracked by the bot, and
             /// returns its handle; dropping the handle leaves the task
@@ -631,6 +634,8 @@ macro_rules! tasks {
             /// longer than a moment should select on `cancelled` and stop.
             /// Clone what the task needs (the context is cheap to clone)
             /// and move it in.
+            ///
+            #[doc = $answer]
             ///
             /// The task keeps the default request priority of the code
             /// that spawns it (see
@@ -651,8 +656,8 @@ macro_rules! tasks {
             where
                 F: Future<Output = ()> + MaybeSend + 'static,
             {
-                let $ctx = self;
-                background::spawn(&$tracker, task)
+                let ($ctx, $task) = (self, task);
+                background::spawn(&$tracker, $tracked)
             }
 
             /// Completes when the bot begins to shut down (the client or
@@ -669,9 +674,28 @@ macro_rules! tasks {
     };
 }
 
-tasks!(Ctx, |ctx| ctx.tracker());
-tasks!(ComponentCtx, |ctx| Ctx::tracker(ctx));
-tasks!(ModalCtx, |ctx| Ctx::tracker(ctx));
+tasks!(
+    Ctx,
+    |ctx| ctx.tracker(),
+    |task| ctx.track(task),
+    "The task may send the command's answer: when the handler returned \
+     without one while a task that was given a context runs, the answer is \
+     only missing once the task ended."
+);
+tasks!(
+    ComponentCtx,
+    |ctx| Ctx::tracker(ctx),
+    |task| Ctx::track(ctx, task),
+    ""
+);
+tasks!(
+    ModalCtx,
+    |ctx| Ctx::tracker(ctx),
+    |task| Ctx::track(ctx, task),
+    "The task may answer the form: when the handler returned without an \
+     answer while a task that was given a context runs, the answer is only \
+     missing once the task ended."
+);
 tasks!(AutocompleteCtx, |ctx| ctx.ctx().tracker());
 tasks!(ErrorCtx, |ctx| ctx.tracker());
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]

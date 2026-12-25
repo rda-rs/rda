@@ -261,6 +261,10 @@ pub struct IncomingInteraction {
     pub(crate) deadline: Option<Arc<HandlerDeadline>>,
     /// The route it went to, once the router chose it.
     pub(crate) origin: Option<Arc<super::router::RouteOrigin>>,
+    /// The route of the handler whose wait took it, for the Views it opens.
+    pub(crate) opener: Option<Arc<super::router::RouteOrigin>>,
+    /// What every context of this use shares.
+    pub(crate) this_use: Arc<super::one_use::OneUse>,
 }
 
 impl IncomingInteraction {
@@ -1307,6 +1311,8 @@ impl InteractionWorker {
                 expired: AtomicBool::new(false),
             })),
             origin: None,
+            opener: None,
+            this_use: Arc::default(),
         };
         let fallback = fallback_settings(&inner.config);
         let settings = inner.handler.settings(&interaction).or(fallback);
@@ -1427,18 +1433,18 @@ impl InteractionWorker {
                 return;
             };
             let handler_deadline = interaction.deadline.clone();
-            // The command name, never the custom ID: custom IDs can carry
-            // data the bot put there.
-            let span = tracing::info_span!(
-                "handler",
-                kind = ?interaction.core.kind,
-                name = interaction.core.name.as_deref(),
             let last_call = handler_deadline
                 .as_ref()
                 .map(|deadline| crate::waiting::LastCall {
                     at: deadline.last_call(),
                     clock: Arc::clone(&inner.clock),
                 });
+            // The command name, never the custom ID: custom IDs can carry
+            // data the bot put there.
+            let span = tracing::info_span!(
+                "handler",
+                kind = ?interaction.core.kind,
+                name = interaction.core.name.as_deref(),
                 command = interaction.command_path().as_deref(),
                 shard = interaction.shard,
                 guild = interaction.core.guild_id.map(|id| id.get()),
@@ -1463,13 +1469,13 @@ impl InteractionWorker {
                 trace.scope(work).instrument(span),
                 permit,
                 Arc::clone(&inner.permits),
+                last_call,
             )));
             let (failed, timed_out) = match first(handler, inner.clock.sleep_until(cutoff)).await {
                 Either::Left(result) => {
                     let panicked = result.is_err();
                     if panicked {
                         inner.panics.fetch_add(1, Ordering::Relaxed);
-                last_call,
                     }
                     (panicked, false)
                 }

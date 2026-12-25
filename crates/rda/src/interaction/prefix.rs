@@ -992,6 +992,8 @@ pub(crate) struct MessageSource {
     /// Views; `None` before it.
     #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) application: Option<rda_model::id::ApplicationId>,
+    /// What every context of this use shares.
+    pub(crate) this_use: Arc<super::one_use::OneUse>,
 }
 
 impl MessageSource {

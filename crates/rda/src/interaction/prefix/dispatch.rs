@@ -143,6 +143,7 @@ impl Walk<'_> {
                         .join(" "),
                     scopes: scopes.clone(),
                     plugin: self.plugin,
+                    ephemeral,
                 }),
             },
         );
@@ -560,6 +561,7 @@ impl PrefixDispatch {
             application: rda_model::id::ApplicationId::new(
                 self.application.load(Ordering::Relaxed),
             ),
+            this_use: Arc::default(),
         };
         let ctx = Ctx::from_message(source);
         let overwrites = self.overwrites.clone();
