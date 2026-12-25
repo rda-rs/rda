@@ -758,14 +758,16 @@ fn envelope(
     match event {
         ShardEvent::Dispatch {
             frame,
-            charge,
+            mut charge,
             seq,
             received_at,
             trace,
         } => {
+            let frame_size = frame.len();
             #[cfg_attr(not(feature = "cache"), allow(unused_variables))]
             let (payload, old) = process(shard, stages, frame, seq.as_ref(), parsed);
             stages.track_guild_create(shard, &payload);
+            charge.raise_to(frame_size + payload.struct_size());
             Envelope {
                 shard,
                 seq: seq.as_ref().map(|token| token.seq()),
@@ -1175,6 +1177,41 @@ mod tests {
             self.abandon_calls.fetch_add(1, Ordering::SeqCst);
             0
         }
+    }
+
+    #[test]
+    fn a_parsed_event_is_charged_with_its_struct() {
+        use rda_model::gateway::MessageCreate;
+
+        let budget = ByteBudget::new(1024 * 1024)
+            .unwrap()
+            .shard(1024 * 1024, 0)
+            .unwrap();
+        let message = include_str!("../../../rda-model/tests/fixtures/message.json");
+        let frame = format!(r#"{{"op":0,"s":1,"t":"MESSAGE_CREATE","d":{message}}}"#);
+        let size = frame.len() + size_of::<MessageCreate>();
+        let parsed = envelope(
+            0,
+            &Stages::new(),
+            &RealClock::new(),
+            ShardEvent::Dispatch {
+                charge: budget.try_charge(frame.len()).unwrap(),
+                seq: None,
+                frame: Bytes::from(frame),
+                received_at: Mono::ZERO,
+                trace: None,
+            },
+            None,
+        );
+        assert!(matches!(
+            parsed.payload,
+            Payload::Event(DispatchEvent::MessageCreate(_))
+        ));
+        let kib = u32::try_from(size.div_ceil(1024)).unwrap();
+        assert_eq!(parsed.charge.as_ref().unwrap().kib(), kib);
+        assert_eq!(budget.usage_kib().0, kib);
+        drop(parsed);
+        assert_eq!(budget.usage_kib().0, 0);
     }
 
     #[tokio::test]

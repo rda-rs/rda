@@ -49,6 +49,15 @@ use crate::shard::heartbeat::SeqCheck;
 /// a backpressure close; it resumes then even if the budget is still high.
 const MAX_BACKPRESSURE_OFFLINE: Duration = Duration::from_secs(60);
 
+/// How long the event channel may stay full before the shard gives up on its
+/// consumer and closes the connection.
+///
+/// A burst fills the channel faster than the consumer, which may run on the
+/// same thread, can empty it. The shard then only stops reading the socket;
+/// Discord's messages wait in the network buffers meanwhile. The wait is far
+/// shorter than a heartbeat interval, and heartbeats are still sent.
+const EVENT_CHANNEL_PATIENCE: Duration = Duration::from_secs(2);
+
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// How long connecting (TCP, TLS and the upgrade) may take.
@@ -922,7 +931,20 @@ impl Shard {
         let mut identify: Option<BoxFuture<'static, Result<(), IdentifyBlocked>>> = None;
         // When the outbox can send next, if something waits.
         let mut outbox_wake: Option<Mono> = None;
+        // Until when a full event channel is waited for.
+        let mut room_until: Option<Mono> = None;
         loop {
+            // A frame is only read when there is room for its event, so none
+            // has to be dropped. Interactions wait too: the frames arrive in
+            // one stream.
+            let full = self.events.capacity() == 0;
+            let give_up_at = if full {
+                *room_until
+                    .get_or_insert_with(|| self.clock.mono().saturating_add(EVENT_CHANNEL_PATIENCE))
+            } else {
+                room_until = None;
+                Mono::from_nanos(u64::MAX)
+            };
             let wake = match (self.session.next_wake(), outbox_wake) {
                 (Some(a), Some(b)) => a.min(b),
                 (a, b) => a
@@ -964,7 +986,11 @@ impl Shard {
                         }
                     }
                 }
-                message = poll_fn(|cx| Pin::new(&mut socket).poll_next(cx)) => self.on_message(message)?,
+                room = async { self.events.reserve().await.map(drop) }, if full => match room {
+                    Ok(()) => Step::None,
+                    Err(_) => return Err(ShardExit::EventsClosed),
+                },
+                message = poll_fn(|cx| Pin::new(&mut socket).poll_next(cx)), if !full => self.on_message(message)?,
                 request = control::requested(&mut self.control) => match request {
                     Request::Reconnect(how) => Step::Reconnect {
                         code: how.close_code(),
@@ -993,6 +1019,10 @@ impl Shard {
                         }
                     }
                 }
+                () = self.clock.sleep_until(give_up_at), if full => Step::Reconnect {
+                    code: 4000,
+                    failure: Failure::Backpressure,
+                },
                 () = self.clock.sleep_until(wake) => self.session.poll(self.clock.mono()),
             };
             match step {

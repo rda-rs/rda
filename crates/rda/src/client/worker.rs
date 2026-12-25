@@ -134,7 +134,7 @@ pub(crate) fn start(
     let start = {
         let (clock, tracker, cancel) = (Arc::clone(clock), tracker.clone(), cancel.clone());
         move |shard: u32| {
-            let (events, mut received) = mpsc::channel(64);
+            let (events, mut received) = mpsc::channel(super::EVENT_SLOTS);
             match &executor {
                 Some(executor) => {
                     // Tracked: shutdown waits for it.

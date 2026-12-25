@@ -45,6 +45,10 @@ mod tooling;
 #[cfg(rda_worker)]
 mod worker;
 
+/// How many events of one shard may wait to be parsed. Bursts arrive
+/// faster than one task parses them; the byte budget bounds their memory.
+const EVENT_SLOTS: usize = 1024;
+
 pub use self::guild_requests::GatewayRequestError;
 pub use self::leader::CommandSyncPolicy;
 pub use self::metrics::METRICS_COLLECT_INTERVAL;

@@ -247,7 +247,7 @@ impl Launcher {
         configure(shard, &mut options);
         let (handle, control) = control::channel();
         options.control = Some(control);
-        let (events, mut received) = mpsc::channel(64);
+        let (events, mut received) = mpsc::channel(super::EVENT_SLOTS);
         match executor {
             Some(executor) => {
                 // Stopped by the client, not the generation: after a

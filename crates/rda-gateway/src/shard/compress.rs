@@ -10,7 +10,11 @@
 //! - **zstd-stream:** every WebSocket message holds exactly one gateway
 //!   message.
 //!
-//! Output goes into one reused buffer and is handed out without copying. A
+//! Every message is handed out in memory of its own: a small one is copied
+//! out of the reused output buffer, a large one takes the buffer with it.
+//! Sharing the buffer between messages would save the copy, but a small
+//! message that waits for its handler would then keep a whole output chunk
+//! alive, many times what it is charged to the byte budget. A
 //! message that decompresses to more than the limit is still decompressed
 //! (the stream state must stay valid) but its bytes are dropped and only its
 //! size is reported. While they are dropped, a streaming scanner reads the
@@ -23,6 +27,10 @@ use super::peek::StreamPeek;
 
 /// How much output space is added per decompression step.
 const CHUNK: usize = 32 * 1024;
+
+/// The largest message copied out of the output buffer. A larger one fills
+/// at least half of the buffer, so it can as well keep it.
+const COPY_MAX: usize = CHUNK / 2;
 
 /// The zlib sync flush marker that ends every zlib-stream gateway message.
 // discord: discord-api-docs developers/events/gateway.mdx, "Transport
@@ -245,7 +253,7 @@ impl Decompressor {
 
     /// Clears the stream state for a new connection.
     pub fn reset(&mut self) {
-        self.out.clear();
+        self.out = BytesMut::new();
         match &mut self.backend {
             #[cfg(feature = "compress-zlib")]
             Backend::Zlib { stream, pending } => {
@@ -271,10 +279,16 @@ impl Decompressor {
 
     fn finish(&mut self, size: usize) -> Result<Inflated, DecompressError> {
         if size > self.limit {
-            self.out.clear();
+            // It may have grown up to the limit; few messages are that large.
+            self.out = BytesMut::new();
             return Ok(Inflated::Oversized { size });
         }
-        Ok(Inflated::Message(self.out.split().freeze()))
+        if size <= COPY_MAX {
+            let message = Bytes::copy_from_slice(&self.out);
+            self.out.clear();
+            return Ok(Inflated::Message(message));
+        }
+        Ok(Inflated::Message(std::mem::take(&mut self.out).freeze()))
     }
 }
 
@@ -461,6 +475,52 @@ mod tests {
         assert_eq!(
             decompressor.push(&parts[1]).unwrap(),
             Inflated::Message(Bytes::from_static(b"after"))
+        );
+    }
+
+    #[test]
+    fn a_kept_message_holds_no_more_memory_than_its_own() {
+        let small = br#"{"op":0,"d":{"content":"hello"}}"#;
+        let large = vec![b'x'; CHUNK * 3];
+        let mut messages: Vec<&[u8]> = vec![&small[..]; 100];
+        messages.push(&large);
+        messages.push(&small[..]);
+        let parts = zlib_stream(&messages);
+        let mut decompressor = Decompressor::new(Scheme::Zlib, 1 << 20).unwrap();
+        let kept: Vec<Bytes> = parts
+            .iter()
+            .map(|part| match decompressor.push(part).unwrap() {
+                Inflated::Message(message) => message,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        for (message, expected) in kept.into_iter().zip(messages) {
+            assert_eq!(message, expected);
+            // Fails while another message or the decompressor shares the
+            // memory.
+            let own = message.try_into_mut().expect("memory of its own");
+            assert!(
+                own.capacity() <= 2 * expected.len() + CHUNK / 2,
+                "{} bytes for a message of {}",
+                own.capacity(),
+                expected.len()
+            );
+        }
+    }
+
+    #[test]
+    fn a_dropped_message_leaves_no_large_buffer_behind() {
+        let big = vec![b'x'; 40 * CHUNK];
+        let parts = zlib_stream(&[&big, b"after"]);
+        let mut decompressor = Decompressor::new(Scheme::Zlib, 32 * CHUNK).unwrap();
+        assert!(matches!(
+            decompressor.push(&parts[0]).unwrap(),
+            Inflated::Oversized { .. }
+        ));
+        assert!(
+            decompressor.out.capacity() <= CHUNK,
+            "{} bytes kept",
+            decompressor.out.capacity()
         );
     }
 

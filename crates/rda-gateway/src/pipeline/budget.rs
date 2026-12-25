@@ -4,7 +4,10 @@
 //! budget shared by all shards, and the shard's own fairness cap, so that one
 //! shard (say, one receiving a storm of large `GUILD_CREATE`s) cannot take
 //! the whole budget. The charge is released when the frame is dropped,
-//! wherever that happens.
+//! wherever that happens. Once the frame is parsed, its charge grows by the
+//! size of the event's struct, which for a short message is many times that
+//! of its JSON, so the budget stays close to the memory that waiting events
+//! really take.
 //!
 //! Charging never waits: a full budget is reported to the caller, which then
 //! applies backpressure (closing the shard's connection with a resume and
@@ -85,6 +88,11 @@ impl Counter {
                 Err(actual) => used = actual,
             }
         }
+    }
+
+    /// Adds `kib` even past the limit.
+    fn add(&self, kib: u32) {
+        self.used.fetch_add(kib, Ordering::AcqRel);
     }
 
     fn release(&self, kib: u32) {
@@ -251,6 +259,19 @@ impl Charge {
     /// The charged size in KiB (rounded up).
     pub fn kib(&self) -> u32 {
         self.kib
+    }
+
+    /// Raises the charge to `bytes`, if it is lower.
+    ///
+    /// For data that is in memory already and turned out larger than its
+    /// frame, so it is not refused: the budgets may end up over their
+    /// limits, and refuse the next frame.
+    pub(crate) fn raise_to(&mut self, bytes: usize) {
+        let kib = u32::try_from(bytes.div_ceil(1024)).unwrap_or(u32::MAX);
+        let more = kib.saturating_sub(self.kib);
+        self.shard.add(more);
+        self.process.add(more);
+        self.kib += more;
     }
 }
 

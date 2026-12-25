@@ -131,6 +131,55 @@ pub enum Payload {
     Cache(rda_cache::CacheEvent),
 }
 
+impl Payload {
+    /// The size of the struct the event was parsed into, without the text
+    /// and lists it points to, which are about as large as they were in the
+    /// frame. 0 for what is not a typed event.
+    pub(crate) fn struct_size(&self) -> usize {
+        /// The size behind the box of each listed kind.
+        macro_rules! boxed_sizes {
+            ($event:expr, $($kind:ident)*) => {
+                match $event {
+                    $(DispatchEvent::$kind(data) => size_of_val(&**data),)*
+                    _ => 0,
+                }
+            };
+        }
+        match self {
+            Self::Event(event) => boxed_sizes!(
+                event,
+                ApplicationCommandPermissionsUpdate AutoModerationActionExecution
+                AutoModerationRuleCreate AutoModerationRuleDelete
+                AutoModerationRuleUpdate ChannelCreate ChannelDelete ChannelInfo
+                ChannelPinsUpdate ChannelUpdate EntitlementCreate EntitlementDelete
+                EntitlementUpdate GuildAuditLogEntryCreate GuildBanAdd
+                GuildBanRemove GuildCreate GuildDelete GuildEmojisUpdate
+                GuildIntegrationsUpdate GuildMembersChunk GuildMemberAdd
+                GuildMemberRemove GuildMemberUpdate GuildRoleCreate GuildRoleDelete
+                GuildRoleUpdate GuildScheduledEventCreate GuildScheduledEventDelete
+                GuildScheduledEventUpdate GuildScheduledEventUserAdd
+                GuildScheduledEventUserRemove GuildSoundboardSoundsUpdate
+                GuildSoundboardSoundCreate GuildSoundboardSoundDelete
+                GuildSoundboardSoundUpdate GuildStickersUpdate GuildUpdate
+                IntegrationCreate IntegrationDelete IntegrationUpdate
+                InteractionCreate InviteCreate InviteDelete MessageCreate
+                MessageDelete MessageDeleteBulk MessagePollVoteAdd
+                MessagePollVoteRemove MessageReactionAdd MessageReactionRemove
+                MessageReactionRemoveAll MessageReactionRemoveEmoji MessageUpdate
+                PresenceUpdate RateLimited Ready SoundboardSounds
+                StageInstanceCreate StageInstanceDelete StageInstanceUpdate
+                SubscriptionCreate SubscriptionDelete SubscriptionUpdate
+                ThreadCreate ThreadDelete ThreadListSync ThreadMembersUpdate
+                ThreadMemberUpdate ThreadUpdate TypingStart UserUpdate
+                VoiceChannelEffectSend VoiceChannelStartTimeUpdate
+                VoiceChannelStatusUpdate VoiceServerUpdate VoiceStateUpdate
+                WebhooksUpdate
+            ),
+            _ => 0,
+        }
+    }
+}
+
 /// One event on its way to the handlers.
 ///
 /// The envelope holds the event's sequence token and its share of the byte

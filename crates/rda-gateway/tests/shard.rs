@@ -315,6 +315,69 @@ async fn a_full_event_channel_keeps_the_shard_offline_until_half_of_it_is_free()
     harness.cancel.cancel();
 }
 
+/// The shard of a session that is `Connected`, and the server's side of it.
+async fn connected(harness: &mut Harness) -> Server {
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive_skipping_heartbeats(&mut server).await;
+    let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
+    send(&mut server, Message::text(ready)).await;
+    server
+}
+
+/// Sends dispatches `seqs`, all in the socket before the shard runs.
+async fn send_burst(server: &mut Server, seqs: std::ops::RangeInclusive<u64>) {
+    for seq in seqs {
+        poll_fn(|cx| Pin::new(&mut *server).poll_ready(cx))
+            .await
+            .unwrap();
+        let event = format!(r#"{{"op":0,"s":{seq},"t":"X","d":{{}}}}"#);
+        Pin::new(&mut *server)
+            .start_send(Message::text(event))
+            .unwrap();
+    }
+    poll_fn(|cx| Pin::new(&mut *server).poll_flush(cx))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_burst_larger_than_the_event_channel_waits_for_the_consumer() {
+    // One thread runs the shard and its consumer: while the shard reads
+    // what is buffered, the consumer cannot run.
+    let mut harness = start().await;
+    let mut server = connected(&mut harness).await;
+    send_burst(&mut server, 2..=1000).await;
+    let mut next = 1;
+    while next <= 1000 {
+        let event = timeout(LIMIT, harness.events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let ShardEvent::Dispatch { seq, .. } = &event else {
+            panic!("the shard gave up at event {next}: {event:?}");
+        };
+        assert_eq!(seq.as_ref().map(|token| token.seq()), Some(next));
+        next += 1;
+    }
+    harness.cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_shard_waiting_for_its_consumer_stops_when_the_consumer_is_gone() {
+    let mut harness = start().await;
+    let mut server = connected(&mut harness).await;
+    send_burst(&mut server, 2..=40).await;
+    // Let the shard fill the channel.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(harness.events.len(), 16);
+    drop(harness.events);
+    assert_eq!(
+        timeout(LIMIT, harness.shard).await.unwrap().unwrap(),
+        ShardExit::EventsClosed
+    );
+}
+
 #[tokio::test]
 async fn interactions_bypass_the_event_channel_and_are_shed_when_their_channel_is_full() {
     let (interactions, mut interaction_frames) = interaction::channel(1);
