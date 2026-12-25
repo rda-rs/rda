@@ -898,6 +898,37 @@ async fn a_remembered_sublimit_refuses_the_same_shape_without_a_request() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_sublimit_with_bucket_headers_leaves_the_bucket_open() {
+    let script = Script::new([
+        response(
+            429,
+            &[
+                ("via", "1.1 google"),
+                ("x-ratelimit-bucket", "abc"),
+                ("x-ratelimit-limit", "5"),
+                ("x-ratelimit-remaining", "3"),
+                ("x-ratelimit-reset-after", "15"),
+                ("x-ratelimit-scope", "user"),
+            ],
+            r#"{"message": "You are being rate limited.", "retry_after": 500, "global": false}"#,
+        ),
+        response(200, &[], "{}"),
+    ]);
+    let (http, clock) = client(&script);
+    let start = clock.mono();
+    let edit = |body: &'static [u8]| Some(Body::json(body));
+    let error = http
+        .request(&channel_patch(), edit(br#"{"name": "general"}"#), secs(5))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::RateLimited { .. }), "{error}");
+    http.request(&channel_patch(), edit(br#"{"position": 3}"#), secs(5))
+        .await
+        .unwrap();
+    assert_eq!(clock.mono(), start, "another shape does not wait");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_remembered_sublimit_is_waited_out_within_max_wait() {
     let script = Script::new([
         channel_sublimit(),

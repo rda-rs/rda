@@ -1,10 +1,11 @@
 //! Remembered sublimits: limits Discord enforces below a route's bucket,
 //! for some request shapes only.
 //!
-//! A sublimit 429 carries no `X-RateLimit-*` headers, so the bucket the
-//! limiter tracks says nothing about it: without memory, every following
-//! request of the same shape would be sent, answered with another 429 and
-//! counted toward the invalid request limit. [`Sublimits`] remembers when
+//! A sublimit 429 carries no `X-RateLimit-*` headers, or those of a bucket
+//! that still has requests left, so the bucket the limiter tracks says
+//! nothing about it: without memory, every following request of the same
+//! shape would be sent, answered with another 429 and counted toward the
+//! invalid request limit. [`Sublimits`] remembers when
 //! each sublimit resets, keyed by [`SublimitKey`], so later requests with
 //! the same key wait or are refused locally while other shapes on the same
 //! route still go.

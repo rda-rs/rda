@@ -101,8 +101,9 @@ pub enum TooManyKind {
     Bucket,
     /// A limit shared by all users of the resource; not an invalid request.
     Shared,
-    /// A limit without bucket headers (for example renaming a channel), keyed by
-    /// the route and the shape of the body. The client remembers when it
+    /// A limit below the bucket (for example renaming a channel): the response
+    /// has no bucket headers, or they say that the bucket has requests left.
+    /// It is keyed by the route and the shape of the body. The client remembers when it
     /// resets and holds later requests of the same shape until then; other
     /// requests on the route are not held. A 429 that says it is
     /// [`Shared`](Self::Shared) but names no bucket is held the same way.
@@ -171,6 +172,10 @@ pub fn classify_429<'a>(header: impl Fn(&str) -> Option<&'a str> + Copy, body: &
     let kind = match &headers {
         Some(headers) if headers.global || headers.scope == Scope::Global => TooManyKind::Global,
         Some(headers) if headers.scope == Scope::Shared => TooManyKind::Shared,
+        // A limit below the bucket: the bucket itself has requests left, so
+        // its headers do not describe the limit that was hit. Community
+        // knowledge (discord-api-docs issue 2190), not documented.
+        Some(headers) if headers.remaining > 0 => TooManyKind::Sublimit,
         Some(_) => TooManyKind::Bucket,
         None if header("x-ratelimit-global").is_some() || global => TooManyKind::Global,
         None if json.is_none()
@@ -293,6 +298,30 @@ mod tests {
             br#"{"retry_after": 0.5, "global": true}"#,
         );
         assert_eq!(global.kind, TooManyKind::Global);
+    }
+
+    #[test]
+    fn a_429_with_requests_left_in_the_bucket_is_a_sublimit() {
+        let mut pairs = BUCKET.to_vec();
+        pairs[2].1 = "3";
+        pairs[3].1 = "15";
+        let body = br#"{"retry_after": 500, "global": false}"#;
+        assert_eq!(
+            classify_429(lookup(&pairs), body),
+            TooMany {
+                kind: TooManyKind::Sublimit,
+                retry_after: Duration::from_secs(500)
+            }
+        );
+        // The scopes that say which limit it is still count.
+        for (scope, kind) in [
+            ("shared", TooManyKind::Shared),
+            ("global", TooManyKind::Global),
+        ] {
+            let mut pairs = pairs.clone();
+            pairs.push(("x-ratelimit-scope", scope));
+            assert_eq!(classify_429(lookup(&pairs), body).kind, kind);
+        }
     }
 
     #[test]
