@@ -255,7 +255,7 @@ mod tests {
     fn main_and_its_tasks_have_room_for_deep_futures() {
         /// Set for the child process. An overflow aborts the process, so
         /// the code that may overflow runs in one of its own.
-        const CHILD: &str = "RDA_TEST_MAIN_STACK_CHILD";
+        const CHILD: &str = "RDA_MAIN_STACK_CHILD";
 
         if std::env::var_os(CHILD).is_some() {
             let code = run_main_fn(|| async {

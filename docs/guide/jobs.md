@@ -126,8 +126,8 @@ A [task](tasks.md) runs at one schedule for the whole bot. When each server
 chooses its own time, let a job enqueue the next one before it does its work:
 
 ```rust
-# use rda::jobs::{Job, JobCtx, Jobs};
-# use rda::config::ConfigSection;
+use rda::config::ConfigSection;
+use rda::jobs::{Job, JobCtx, Jobs};
 use rda::tasks::Cron;
 
 /// What a server chose.

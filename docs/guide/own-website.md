@@ -80,7 +80,8 @@ whatever a browser sends, also buttons that were never on the page:
 - Let handlers check permissions themselves (`user_permissions`), as above.
 
 ```rust
-# use rda::interaction::local::{LocalInteraction, LocalUser};
+use rda::interaction::local::{LocalInteraction, LocalUser};
+
 fn click(visitor: LocalUser, sent: &str) -> Option<LocalInteraction> {
     let custom_id = match sent {
         "welcome" => "settings:welcome",

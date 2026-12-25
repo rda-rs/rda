@@ -226,8 +226,7 @@ use rda::http::oauth::OAuthHttp;
 use rda::model::application::OAuth2Scope;
 use rda::model::interaction::ApplicationCommandPermissionType;
 # let (http, oauth): (Http, rda::http::oauth::OAuth) = any();
-# use rda::model::id::{ApplicationId, CommandId};
-# let (app, guild, command, role): (ApplicationId, GuildId, CommandId, RoleId) = any();
+# let (app, guild, command, role): (rda::model::id::ApplicationId, GuildId, rda::model::id::CommandId, RoleId) = any();
 
 let scope = OAuth2Scope::ApplicationsCommandsPermissionsUpdate;
 let grant = oauth.client_credentials([scope]).await?;

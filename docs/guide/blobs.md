@@ -63,6 +63,8 @@ one server cannot read the tickets of another.
 Conversations are personal data: keep them only as long as you need them. A
 [task](tasks.md) deletes what is older than 30 days:
 
+(`tracing::..` writes to the log and needs `cargo add tracing`.)
+
 ```rust
 #[task(every = hours(24))]
 async fn delete_old_transcripts(ctx: TaskCtx) -> Result {

@@ -105,9 +105,9 @@ the most surprises:
 | `@app_commands.command()`, `@bot.tree.command()` | `#[command]` |
 | `@app_commands.describe(x="..")` | `#[option(desc = "..")]` on the parameter; the function's doc comment describes the command |
 | `app_commands.Range[int, 1, 10]` | `#[option(min = 1, max = 10)]` |
-| `@app_commands.choices(..)`, an `Enum` parameter | `#[derive(Choice)]` on an enum ([Choices](options.md#choices)) |
+| `@app_commands.choices(..)`, an `Enum` parameter | `#[derive(Choice)]` on an enum ([Choices](option-choices.md#choices)) |
 | `@app_commands.autocomplete(x=..)` | `#[option(autocomplete = complete_x)]` ([Autocomplete](autocomplete.md)) |
-| `app_commands.Transformer` | Implement `SlashOption` (`rda::interaction::command`) for a type of your own, or use `#[derive(Args)]` for a group of options ([Option groups](options.md#option-groups)) |
+| `app_commands.Transformer` | Implement `SlashOption` (`rda::interaction::command`) for a type of your own, or use `#[derive(Args)]` for a group of options ([Option groups](option-choices.md#option-groups)) |
 | `app_commands.Group` | `#[group(subcommands(..))]` ([Groups and subcommands](command-groups.md#groups-and-subcommands)) |
 | `@app_commands.context_menu()` | `#[command(user_menu = "..")]`, `#[command(message_menu = "..")]` ([Context menus](command-groups.md#context-menus)) |
 | `@app_commands.default_permissions(..)`, `@app_commands.guild_only()` | `default_permissions = ..`, `guild_only` |

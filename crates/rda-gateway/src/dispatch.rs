@@ -8,6 +8,7 @@
 
 use std::any::Any;
 use std::fmt;
+use std::panic::{AssertUnwindSafe, RefUnwindSafe, UnwindSafe};
 use std::sync::{Arc, OnceLock};
 
 use bytes::Bytes;
@@ -245,8 +246,9 @@ pub struct Envelope {
 #[doc(hidden)]
 #[derive(Default)]
 pub struct Shared {
-    /// The data of the event, by the type of its kind.
-    data: OnceLock<Arc<dyn Any + Send + Sync>>,
+    /// The data of the event, by the type of its kind. Nothing in here can
+    /// change, so a panic leaves nothing half done; `dyn Any` cannot say so.
+    data: OnceLock<AssertUnwindSafe<Arc<dyn Any + Send + Sync>>>,
     /// The whole dispatch.
     dispatch: OnceLock<Arc<DispatchEvent>>,
 }
@@ -256,9 +258,9 @@ impl Shared {
     pub fn data<T: Clone + Send + Sync + 'static>(&self, data: &T) -> Arc<T> {
         let shared = self
             .data
-            .get_or_init(|| Arc::new(data.clone()) as Arc<dyn Any + Send + Sync>);
+            .get_or_init(|| AssertUnwindSafe(Arc::new(data.clone())));
         // Always the same type: an envelope holds one event.
-        Arc::downcast(Arc::clone(shared)).unwrap_or_else(|_| Arc::new(data.clone()))
+        Arc::downcast(Arc::clone(&shared.0)).unwrap_or_else(|_| Arc::new(data.clone()))
     }
 
     /// `dispatch`, the event of this envelope, shared.
@@ -266,6 +268,14 @@ impl Shared {
         Arc::clone(self.dispatch.get_or_init(|| Arc::new(dispatch.clone())))
     }
 }
+
+/// What a published type can do with threads and panics is part of it, and a
+/// private field is enough to take it away.
+const _: () = {
+    const fn check<T: Send + Sync + UnwindSafe + RefUnwindSafe>() {}
+    check::<Envelope>();
+    check::<Overflow>();
+};
 
 impl fmt::Debug for Shared {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

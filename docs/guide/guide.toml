@@ -30,6 +30,7 @@ title = "Commands"
 pages = [
     "commands.md",
     "options.md",
+    "option-choices.md",
     "replying.md",
     "command-groups.md",
     "command-permissions.md",
@@ -257,8 +258,8 @@ rest-outages-and-circuit-breakers = "outages.md#rest-outages-and-circuit-breaker
 [moved."commands.md".anchors]
 options = "options.md"
 durations = "options.md#durations"
-choices = "options.md#choices"
-option-groups = "options.md#option-groups"
+choices = "option-choices.md#choices"
+option-groups = "option-choices.md#option-groups"
 answering = "replying.md"
 groups-and-subcommands = "command-groups.md#groups-and-subcommands"
 context-menus = "command-groups.md#context-menus"

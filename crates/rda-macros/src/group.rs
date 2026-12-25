@@ -137,7 +137,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 "`default` names the subcommand of a prefix use without one; add `prefix` too \
                  (a slash command always names its subcommand)",
             );
-        } else if !subcommands.contains(default) {
+        } else if !subcommands.iter().any(|path| is_same(path, default)) {
             errors.at(
                 default.span(),
                 "the `default` subcommand must be one of the group's `subcommands(..)`, \
@@ -521,6 +521,12 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             #prefix_methods
         }
     }
+}
+
+/// Whether two paths are written the same way. `syn` compares them itself
+/// only with a feature that this crate does not ask for.
+fn is_same(one: &Path, other: &Path) -> bool {
+    quote!(#one).to_string() == quote!(#other).to_string()
 }
 
 #[cfg(test)]

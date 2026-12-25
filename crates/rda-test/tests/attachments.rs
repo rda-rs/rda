@@ -139,8 +139,10 @@ async fn a_slow_disk_does_not_stop_the_runtime() {
 
     let start = clock.mono();
     let pipe = path.clone();
+    let (_open, wait) = std::sync::mpsc::channel::<()>();
     let reader = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(2));
+        // Nobody sends anything: this only waits.
+        let _ = wait.recv_timeout(Duration::from_secs(2));
         std::fs::read(pipe).unwrap()
     });
     let save = message_attachment(URL, 5).save(&http, &path);

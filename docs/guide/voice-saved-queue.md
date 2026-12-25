@@ -46,7 +46,8 @@ fn restore(call: &Call, keys: &[String], position: Duration) {
 
 ```rust
 # use rda::prelude::*;
-# use rda::voice::{Call, Voice};
+use rda::voice::{Call, Voice};
+
 # fn saved(call: &Call) -> (Vec<String>, Duration) { any() }
 # fn build() -> Result {
 let client = Client::from_env()?.voice(Voice::new()).on_stopped(async |stopped: rda::client::Stopped| {

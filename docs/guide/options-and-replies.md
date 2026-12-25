@@ -55,7 +55,8 @@ what the user can enter:
 | `Option<T>` | the same, but may leave it out |
 
 `min_length` and `max_length` are checked by Discord before your code runs.
-[Command options](options.md) has the rest: choices, durations, files.
+[Command options](options.md) has the rest, such as durations and files, and
+[Choices](option-choices.md) the lists to pick from.
 
 ## Replies
 
