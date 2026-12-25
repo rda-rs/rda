@@ -1406,6 +1406,12 @@ impl Router {
         self
     }
 
+    /// Whether a global error handler is set.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn has_error_handler(&self) -> bool {
+        self.on_error.is_some()
+    }
+
     /// Registers the routes `routes` adds inside `scope`: its error
     /// handler and middleware apply to those commands, components and
     /// modals only, inside the router's own (see [`scope`](super::scope)

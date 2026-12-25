@@ -433,7 +433,8 @@ impl HttpBotBuilder {
         self
     }
 
-    /// Sets the global error handler; see [`Router::on_error`].
+    /// Sets the global error handler, replacing an earlier one; see
+    /// [`Router::on_error`].
     pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
         self.router = self.router.on_error(handler);
         self

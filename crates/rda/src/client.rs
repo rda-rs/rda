@@ -136,6 +136,9 @@ pub struct ClientBuilder {
     event_handler_timeout: Duration,
     max_concurrent_handlers: NonZeroUsize,
     max_concurrent_interactions: NonZeroUsize,
+    /// The methods that replaced a handler set before, for the warnings of
+    /// `build`.
+    replaced: Vec<&'static str>,
     /// What runs when the last handler has ended.
     on_stopped: Vec<StoppedHandler>,
     include_own_messages: bool,
@@ -557,6 +560,9 @@ impl ClientBuilder {
     /// [`intents`](Self::intents); `build` logs a warning for each one the
     /// policy needs that is missing, saying which data stays incomplete.
     ///
+    /// A second call replaces the first policy as a whole; it does not add
+    /// to it.
+    ///
     /// # Examples
     ///
     /// ```
@@ -845,11 +851,16 @@ impl ClientBuilder {
     /// for a user at INFO, all others at WARN, or on standard error when no
     /// `tracing` subscriber is installed. With it they are not, so log them
     /// in `handler` if you want both.
+    ///
+    /// A client has one such handler: a second call replaces the first, and
+    /// [`build`](Self::build) logs a warning.
     pub fn on_event_error(
         mut self,
         handler: impl Fn(&Error, &str) + Send + Sync + 'static,
     ) -> Self {
-        self.on_event_error = Some(Arc::new(handler));
+        if self.on_event_error.replace(Arc::new(handler)).is_some() {
+            self.replaced.push("on_event_error");
+        }
         self
     }
 
@@ -1089,7 +1100,16 @@ impl ClientBuilder {
 
     /// Handles errors that handlers return, instead of the default answer;
     /// see [`Router::on_error`].
+    ///
+    /// A client has one such handler, unlike the handlers of
+    /// [`on`](Self::on), which add up: a second call replaces the first, and
+    /// [`build`](Self::build) logs a warning. To handle the errors of some
+    /// commands differently, give a command, group or plugin an error
+    /// handler of its own (see [`scope`](crate::interaction::scope)).
     pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
+        if self.router.has_error_handler() {
+            self.replaced.push("on_error");
+        }
         self.router = self.router.on_error(handler);
         self
     }
@@ -2082,6 +2102,12 @@ impl ClientBuilder {
                 .as_ref()
                 .and_then(|config| config.current().dev_guild())
         });
+        for method in &self.replaced {
+            tracing::warn!(
+                "`{method}` was set more than once; the client has one such handler, and only the \
+                 last one runs"
+            );
+        }
         let wants_messages = self
             .events
             .handles(rda_model::gateway::EventKind::MessageCreate);
@@ -2338,10 +2364,11 @@ fn cache_intents(policy: Option<&rda_cache::CachePolicy>, requested: Intents) ->
     required - Intents::PRIVILEGED
 }
 
-/// A warning for each kind of event that has a handler but whose `old`
-/// value the cache `policy` never keeps, so it is always `None`: a handler
-/// that compares old and new would silently see no change. With the cache
-/// turned off there is no warning: that choice was explicit.
+/// A note for each kind of event that has a handler but whose `old` value
+/// the cache `policy` never keeps, so it is always `None`: a handler that
+/// compares old and new would silently see no change. Logged at INFO, since
+/// most such handlers never read `old`. With the cache turned off there is
+/// no note: that choice was explicit.
 #[cfg(feature = "cache")]
 fn old_value_notes(events: &Handlers, policy: Option<&rda_cache::CachePolicy>) -> Vec<String> {
     use rda_model::gateway::EventKind;
@@ -3090,6 +3117,7 @@ impl Client {
             max_concurrent_handlers: crate::executor::DEFAULT_MAX_CONCURRENT_HANDLERS,
             max_concurrent_interactions:
                 crate::interaction::worker::DEFAULT_MAX_CONCURRENT_INTERACTIONS,
+            replaced: Vec::new(),
             on_stopped: Vec::new(),
             include_own_messages: false,
             health_address: None,

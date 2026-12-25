@@ -23,7 +23,9 @@ shown as is. To keep the cause for yourself, use
 sees your sentence, and the log line has the cause under `causes`. A
 message that is longer than Discord allows is cut.
 
-To log errors or answer differently, set an error handler on the client:
+To log errors or answer differently, set an error handler on the client.
+It has one: a second `.on_error(..)` replaces the first, so put everything
+into the same handler:
 
 ```rust
 use rda::interaction::router::ErrorCtx;
