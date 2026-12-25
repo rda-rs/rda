@@ -22,6 +22,9 @@ pub const MAX_MODAL_COMPONENTS: usize = 5;
 const MAX_LABEL_CHARS: usize = 45;
 const MAX_DESCRIPTION_CHARS: usize = 100;
 const MAX_INPUT_CHARS: usize = 4000;
+// discord: discord-api-spec openapi.json,
+// TextDisplayComponentForModalRequest: `content` has 1 to 4000 characters.
+const MAX_TEXT_CHARS: usize = 4000;
 const MAX_PLACEHOLDER_CHARS: usize = 100;
 
 /// A modal: a title and up to five fields or texts.
@@ -617,9 +620,10 @@ impl Modal {
     ///
     /// # Errors
     ///
-    /// The first rule broken: the custom ID or title length, the number of
-    /// components (1 to 5), a label, description, length or placeholder
-    /// over its limit, or a custom ID used twice.
+    /// The first rule broken: the length of a custom ID, the title, a label,
+    /// a description or a text (none of them may be empty), the number of
+    /// components (1 to 5), a length or placeholder over its limit, or a
+    /// custom ID used twice.
     pub fn validate(&self) -> Result<(), ValidationError> {
         let chars = |text: &str| text.chars().count();
         let id = chars(&self.custom_id);
@@ -631,10 +635,10 @@ impl Modal {
                 id,
             ));
         }
-        if chars(&self.title) > MAX_TITLE_CHARS {
+        if !(1..=MAX_TITLE_CHARS).contains(&chars(&self.title)) {
             return Err(ValidationError::new(
                 "title",
-                "characters",
+                "characters (1 to 45)",
                 MAX_TITLE_CHARS,
                 chars(&self.title),
             ));
@@ -650,23 +654,29 @@ impl Modal {
         }
         let mut ids: Vec<&str> = Vec::new();
         for (index, component) in self.components.iter().enumerate() {
-            let ModalComponent::Label(label) = component else {
-                continue;
-            };
             let path = format!("components[{index}]");
             let over = |what, limit, text: &str| {
                 (chars(text) > limit)
                     .then(|| ValidationError::new(path.clone(), what, limit, chars(text)))
             };
-            if let Some(error) = over("label characters", MAX_LABEL_CHARS, &label.label) {
-                return Err(error);
-            }
-            if let Some(error) = label
-                .description
-                .as_deref()
-                .and_then(|text| over("description characters", MAX_DESCRIPTION_CHARS, text))
-            {
-                return Err(error);
+            let within = |what, limit, text: &str| match chars(text) {
+                0 => Err(ValidationError::new(path.clone(), what, limit, 0)),
+                _ => over(what, limit, text).map_or(Ok(()), Err),
+            };
+            let label = match component {
+                ModalComponent::Label(label) => label,
+                ModalComponent::Text(text) => {
+                    within("text characters (1 to 4000)", MAX_TEXT_CHARS, text)?;
+                    continue;
+                }
+            };
+            within("label characters (1 to 45)", MAX_LABEL_CHARS, &label.label)?;
+            if let Some(description) = &label.description {
+                within(
+                    "description characters (1 to 100)",
+                    MAX_DESCRIPTION_CHARS,
+                    description,
+                )?;
             }
             match &label.input {
                 ModalInput::TextInput(input) => {
@@ -821,6 +831,11 @@ impl Modal {
                 ModalInput::Checkbox(_) | ModalInput::ColorPicker(_) => {}
             }
             let input_id = label.input.custom_id();
+            within(
+                "custom_id characters (1 to 100)",
+                MAX_CUSTOM_ID_CHARS,
+                input_id,
+            )?;
             if ids.contains(&input_id) {
                 return Err(ValidationError::duplicate(path, input_id));
             }
@@ -1213,5 +1228,50 @@ mod tests {
             twice.validate().unwrap_err().duplicate.as_deref(),
             Some("x")
         );
+    }
+
+    #[test]
+    fn a_modal_is_refused_for_what_discord_refuses() {
+        let long_id = || "i".repeat(101);
+        let one = |input: ModalInput| Modal::new("form", "Form").label("Label", input);
+        let options = || [ChoiceOption::new("A", "a"), ChoiceOption::new("B", "b")];
+        for (modal, path) in [
+            (Modal::new("form", "").text("Hello"), "title"),
+            (Modal::new("form", "Form").text(""), "components[0]"),
+            (
+                Modal::new("form", "Form").text("x".repeat(4001)),
+                "components[0]",
+            ),
+            (
+                Modal::new("form", "Form").label("", TextInput::short("a")),
+                "components[0]",
+            ),
+            (
+                Modal::new("form", "Form")
+                    .field(Label::new("Label", TextInput::short("a")).description("")),
+                "components[0]",
+            ),
+            (one(TextInput::short(long_id()).into()), "components[0]"),
+            (one(TextInput::short("").into()), "components[0]"),
+            (one(FileUpload::new(long_id()).into()), "components[0]"),
+            (
+                one(RadioGroup::new(long_id(), options()).into()),
+                "components[0]",
+            ),
+            (
+                one(CheckboxGroup::new(long_id(), options()).into()),
+                "components[0]",
+            ),
+            (one(Checkbox::new(long_id()).into()), "components[0]"),
+            (one(ColorPicker::new(long_id()).into()), "components[0]"),
+        ] {
+            let error = modal.validate().expect_err(path);
+            assert_eq!(error.path, path, "{error}");
+        }
+        Modal::new("form", "Form")
+            .text("x".repeat(4000))
+            .label("Label", TextInput::short("i".repeat(100)))
+            .validate()
+            .unwrap();
     }
 }

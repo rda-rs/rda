@@ -874,7 +874,7 @@ pub use rda_macros::component;
 ///
 /// Keys: `timeout = mins(2)` closes the View after two minutes without
 /// clicks instead of five, and `disable_on_timeout` then grays out its
-/// buttons and selects; for anything else at that moment, mark an
+/// buttons, selects and menu items; for anything else at that moment, mark an
 /// `async fn(&mut self, ctx: ViewTimeout) -> Result` of the block with
 /// `#[on_timeout]` (see
 /// [`View::on_timeout`](crate::interaction::view::View::on_timeout)).

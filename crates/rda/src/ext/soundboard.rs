@@ -15,6 +15,7 @@ use rda_model::id::{ChannelId, EmojiId, GuildId, SoundboardSoundId};
 use rda_model::limits;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
+use rda_model::utils::args::CustomEmoji;
 
 use super::image::sound_data_uri;
 use super::{AsHttp, Gate};
@@ -54,6 +55,17 @@ enum SoundEmoji {
     Unicode(String),
     /// A custom emoji.
     Custom(EmojiId),
+}
+
+impl SoundEmoji {
+    /// The emoji written as `text`: a custom one in its message form, else a
+    /// standard emoji, taken as it is.
+    fn written(text: String) -> Self {
+        match CustomEmoji::parse(&text) {
+            Some(emoji) => Self::Custom(emoji.id()),
+            None => Self::Unicode(text),
+        }
+    }
 }
 
 /// A new guild soundboard sound, from
@@ -97,10 +109,11 @@ impl CreateSoundboardSound {
         self
     }
 
-    /// A standard emoji (such as `"🎺"`) shown with the sound. Overrides
-    /// an earlier [`custom_emoji`](Self::custom_emoji).
+    /// A standard emoji (such as `"🎺"`) shown with the sound, or a custom one
+    /// written as in a message (`<:name:id>`, `<a:name:id>`). Overrides an
+    /// earlier [`custom_emoji`](Self::custom_emoji).
     pub fn emoji(mut self, emoji: impl Into<String>) -> Self {
-        self.emoji = Some(SoundEmoji::Unicode(emoji.into()));
+        self.emoji = Some(SoundEmoji::written(emoji.into()));
         self
     }
 
@@ -220,10 +233,11 @@ impl EditSoundboardSound {
         self
     }
 
-    /// Shows a standard emoji (such as `"🎺"`) with the sound, replacing
-    /// any emoji it had.
+    /// Shows a standard emoji (such as `"🎺"`) with the sound, or a custom one
+    /// written as in a message (`<:name:id>`, `<a:name:id>`), replacing any
+    /// emoji it had.
     pub fn emoji(mut self, emoji: impl Into<String>) -> Self {
-        self.emoji = Some(Some(SoundEmoji::Unicode(emoji.into())));
+        self.emoji = Some(Some(SoundEmoji::written(emoji.into())));
         self
     }
 

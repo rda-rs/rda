@@ -155,6 +155,19 @@ pub(super) fn length(
     }
 }
 
+impl OverflowMenu {
+    /// Greys out the items that need the bot; see
+    /// `Reply::disable_components`.
+    // discord: developers/components/reference.mdx, "Menu Action Item
+    // Structure": `disabled` is on the item; the menu has none.
+    pub(super) fn disable(&mut self) {
+        let items = self.groups.iter_mut().flat_map(|group| &mut group.items);
+        for item in items.filter(|item| item.custom_id.is_some()) {
+            item.disabled = true;
+        }
+    }
+}
+
 /// One action of an [`OverflowMenu`].
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]

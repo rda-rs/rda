@@ -154,7 +154,9 @@ impl fmt::Debug for Upload {
     }
 }
 
-fn clean_name(name: &str) -> String {
+/// `name` with everything replaced that Discord would change in the name of a
+/// file, so that `attachment://` URLs still find it.
+pub(super) fn clean_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| match c {

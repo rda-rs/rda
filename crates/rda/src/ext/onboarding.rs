@@ -18,6 +18,7 @@ use rda_model::guild::{
 use rda_model::id::{ChannelId, EmojiId, GenericId, GuildId, RoleId};
 use rda_model::limits;
 use rda_model::permissions::Permissions;
+use rda_model::utils::args::CustomEmoji;
 
 use super::Gate;
 use crate::error::{Error, Result};
@@ -61,6 +62,21 @@ enum ShownEmoji {
         name: String,
         animated: bool,
     },
+}
+
+impl ShownEmoji {
+    /// The emoji written as `text`: a custom one in its message form, else a
+    /// standard emoji, taken as it is.
+    fn written(text: String) -> Self {
+        match CustomEmoji::parse(&text) {
+            Some(emoji) => Self::Custom {
+                id: emoji.id(),
+                name: emoji.name().to_owned(),
+                animated: emoji.animated(),
+            },
+            None => Self::Unicode(text),
+        }
+    }
 }
 
 /// An answer of an onboarding prompt, for
@@ -110,10 +126,11 @@ impl PromptOptionDraft {
         self
     }
 
-    /// A standard emoji (such as `"🎮"`) shown with the option. Overrides
+    /// A standard emoji (such as `"🎮"`) shown with the option, or a custom
+    /// one written as in a message (`<:name:id>`, `<a:name:id>`). Overrides
     /// an earlier [`custom_emoji`](Self::custom_emoji).
     pub fn emoji(mut self, emoji: impl Into<String>) -> Self {
-        self.emoji = Some(ShownEmoji::Unicode(emoji.into()));
+        self.emoji = Some(ShownEmoji::written(emoji.into()));
         self
     }
 
@@ -475,10 +492,11 @@ impl WelcomeChannel {
         }
     }
 
-    /// A standard emoji (such as `"📜"`) shown with the channel. Overrides
+    /// A standard emoji (such as `"📜"`) shown with the channel, or a custom
+    /// one written as in a message (`<:name:id>`, `<a:name:id>`). Overrides
     /// an earlier [`custom_emoji`](Self::custom_emoji).
     pub fn emoji(mut self, emoji: impl Into<String>) -> Self {
-        self.emoji = Some(ShownEmoji::Unicode(emoji.into()));
+        self.emoji = Some(ShownEmoji::written(emoji.into()));
         self
     }
 

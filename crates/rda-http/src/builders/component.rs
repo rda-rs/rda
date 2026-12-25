@@ -67,8 +67,8 @@ impl Component {
         Self::TextDisplay(content.into())
     }
 
-    /// Grays out the buttons and selects in the component that need the
-    /// bot; see `Reply::disable_components`.
+    /// Grays out the buttons, selects and menu items in the component that
+    /// need the bot; see `Reply::disable_components`.
     pub(super) fn disable(&mut self) {
         match self {
             Self::Button(button) => {
@@ -77,6 +77,7 @@ impl Component {
                 }
             }
             Self::Select(select) => select.disabled = true,
+            Self::OverflowMenu(menu) => menu.disable(),
             Self::ActionRow(children) => children.iter_mut().for_each(Self::disable),
             Self::Section(section) => section.accessory.disable(),
             Self::Container(container) => container.children.iter_mut().for_each(Self::disable),
@@ -90,7 +91,6 @@ impl Component {
             | Self::Thumbnail(_)
             | Self::MediaGallery(_)
             | Self::File(_)
-            | Self::OverflowMenu(_)
             | Self::Raw(_) => {}
         }
     }
@@ -568,6 +568,9 @@ impl Check {
                         3,
                         texts.len(),
                     ));
+                }
+                if texts.iter().any(|text| text.is_empty()) {
+                    return Err(ValidationError::invalid(path, "a text display needs text"));
                 }
                 self.count += texts.len();
                 self.text_chars += texts.iter().map(|text| text.chars().count()).sum::<usize>();
@@ -1616,12 +1619,16 @@ pub struct FileDisplay {
 impl FileDisplay {
     /// The attachment `filename` of the message: `FileDisplay::new("log.txt")`
     /// and `FileDisplay::new("attachment://log.txt")` mean the same.
+    ///
+    /// A plain name is changed as [`Upload::bytes`](super::upload::Upload::bytes)
+    /// changes it (`my file.txt` is uploaded as `my_file.txt`), so give both
+    /// the same name. An `attachment://` URL is taken as it is.
     pub fn new(filename: impl Into<Str>) -> Self {
         let filename = filename.into();
         let url = if filename.starts_with("attachment://") {
             filename
         } else {
-            format!("attachment://{filename}").into()
+            format!("attachment://{}", super::upload::clean_name(&filename)).into()
         };
         Self {
             id: None,
@@ -2256,5 +2263,49 @@ mod tests {
         assert_eq!((error.limit, error.actual), (1024, 1025));
         let error = validate(&[gallery(&long)]).unwrap_err();
         assert_eq!(error.path, "components[0].items[1].description");
+    }
+
+    #[test]
+    fn a_section_needs_text_in_each_of_its_texts() {
+        let section = |texts: [&str; 2]| {
+            [Component::from(Section::new(
+                texts.map(str::to_owned),
+                Button::primary("Go", "go"),
+            ))]
+        };
+        validate(&section(["One", "Two"])).unwrap();
+        let error = validate(&section(["One", ""])).unwrap_err();
+        assert!(error.to_string().contains("needs text"), "{error}");
+    }
+
+    #[test]
+    fn a_file_is_found_under_the_name_it_is_uploaded_with() {
+        use crate::builders::upload::Upload;
+
+        let name = "monthly report (1).txt";
+        let upload = Upload::bytes(name, "data");
+        let json = serde_json::to_value(Component::from(FileDisplay::new(name))).unwrap();
+        assert_eq!(
+            json["file"]["url"],
+            format!("attachment://{}", upload.name())
+        );
+        let json = serde_json::to_value(Component::from(FileDisplay::new("attachment://a.txt")));
+        assert_eq!(json.unwrap()["file"]["url"], "attachment://a.txt");
+    }
+
+    #[test]
+    fn disabling_covers_the_items_of_an_overflow_menu() {
+        let menu = |edit: fn(MenuItem) -> MenuItem| {
+            Component::row([OverflowMenu::new([
+                edit(MenuItem::new("Edit", "edit")),
+                MenuItem::link("Rules", "https://example.com"),
+            ])])
+        };
+        assert_eq!(
+            Reply::new()
+                .component(menu(|item| item))
+                .disable_components(),
+            Reply::new().component(menu(MenuItem::disabled))
+        );
     }
 }

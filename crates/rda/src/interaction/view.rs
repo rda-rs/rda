@@ -294,7 +294,7 @@ impl ViewTimeout {
     }
 
     /// Updates the message to the current render of `view` with its
-    /// buttons and selects grayed out: call it with `self`.
+    /// buttons, selects and menu items grayed out: call it with `self`.
     ///
     /// Link buttons stay usable, as they need no bot. Nothing happens when
     /// the [message](Self::message) is unknown, was deleted, or cannot be

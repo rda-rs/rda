@@ -10,6 +10,7 @@ use std::time::Duration;
 use rda_model::id::EmojiId;
 use rda_model::limits;
 use rda_model::str::Str;
+use rda_model::utils::args::{AnyEmoji, CustomEmoji};
 
 use super::ValidationError;
 use crate::api::{
@@ -39,8 +40,10 @@ const HOUR: u64 = 3600;
 /// The emoji shown before a poll answer: a Unicode emoji or one of the
 /// guild's (or application's) custom emoji.
 ///
-/// Converts from a string (Unicode) and from an [`EmojiId`] (custom), so
-/// [`Poll::answer_with_emoji`] takes either directly.
+/// Converts from a string, from an [`EmojiId`] (custom) and from an
+/// [`AnyEmoji`] that a user entered, so [`Poll::answer_with_emoji`] takes them
+/// directly. A string is a Unicode emoji, or a custom one written as in a
+/// message (`<:name:id>`, `<a:name:id>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AnswerEmoji {
@@ -52,13 +55,31 @@ pub enum AnswerEmoji {
 
 impl From<&str> for AnswerEmoji {
     fn from(emoji: &str) -> Self {
-        Self::Unicode(emoji.into())
+        match CustomEmoji::parse(emoji) {
+            Some(emoji) => Self::Custom(emoji.id()),
+            None => Self::Unicode(emoji.into()),
+        }
     }
 }
 
 impl From<String> for AnswerEmoji {
     fn from(emoji: String) -> Self {
-        Self::Unicode(emoji.into())
+        Self::from(emoji.as_str())
+    }
+}
+
+impl From<&AnyEmoji> for AnswerEmoji {
+    fn from(emoji: &AnyEmoji) -> Self {
+        match emoji {
+            AnyEmoji::Custom(emoji) => Self::Custom(emoji.id()),
+            emoji => Self::Unicode(emoji.into()),
+        }
+    }
+}
+
+impl From<AnyEmoji> for AnswerEmoji {
+    fn from(emoji: AnyEmoji) -> Self {
+        Self::from(&emoji)
     }
 }
 
@@ -391,6 +412,32 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "poll.duration: hours (1 to 768) is 800, the limit is 768"
+        );
+    }
+
+    #[test]
+    fn an_answer_reads_a_custom_emoji_as_messages_write_it() {
+        let id = EmojiId::new(392_938_283_556_143_104).unwrap();
+        for written in [
+            "<:party:392938283556143104>",
+            "<a:a_long_name_for_an_emoji:392938283556143104>",
+        ] {
+            assert_eq!(AnswerEmoji::from(written), AnswerEmoji::Custom(id));
+            let entered = AnyEmoji::parse(written).unwrap();
+            assert_eq!(AnswerEmoji::from(&entered), AnswerEmoji::Custom(id));
+            assert_eq!(AnswerEmoji::from(entered), AnswerEmoji::Custom(id));
+            assert_eq!(
+                AnswerEmoji::from(written.to_owned()),
+                AnswerEmoji::Custom(id)
+            );
+        }
+        assert_eq!(
+            AnswerEmoji::from(AnyEmoji::parse("\u{1f355}").unwrap()),
+            AnswerEmoji::from("\u{1f355}")
+        );
+        assert_eq!(
+            AnswerEmoji::from("\u{1f355}"),
+            AnswerEmoji::Unicode("\u{1f355}".into())
         );
     }
 }

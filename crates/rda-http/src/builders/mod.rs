@@ -553,13 +553,14 @@ impl Reply {
         self
     }
 
-    /// Grays out every button and select menu of the reply, so nobody can
-    /// use them any more: for the last update of a message whose time is
-    /// over.
+    /// Grays out every button, select menu and item of an overflow menu in
+    /// the reply, so nobody can use them any more: for the last update of a
+    /// message whose time is over.
     ///
-    /// Buttons that open a link or a purchase stay usable, since they do
-    /// not need the bot. Overflow menus, which Discord cannot gray out,
-    /// and [raw](component::Component::Raw) components stay as they are.
+    /// Buttons that open a link or a purchase and menu items that open a link
+    /// stay usable, since they do not need the bot. An overflow menu still
+    /// opens, since Discord grays out only its items.
+    /// [Raw](component::Component::Raw) components stay as they are.
     ///
     /// # Examples
     ///
