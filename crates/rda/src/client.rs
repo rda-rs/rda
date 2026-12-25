@@ -74,7 +74,7 @@ use rda_http::proxy::RestProxy;
 use rda_http::transport::NetworkProxy;
 use rda_model::command::{CommandKind, CommandSpec};
 use rda_model::gateway::Intents;
-use rda_model::id::{GuildId, UserId};
+use rda_model::id::{ApplicationId, GuildId, UserId};
 use rda_model::secret::Token;
 use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
 use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
@@ -2791,8 +2791,8 @@ struct Inner {
     clock: Arc<dyn Clock>,
     /// The default clock, when the builder kept it (see `serve`).
     real_clock: Option<RealClock>,
-    /// Whether the jump detector and the cache sweepers run already: a
-    /// second run must not start them twice.
+    /// Whether a run has started the jump detector and the cache sweepers:
+    /// a second one at the same time must not start them twice.
     watching: std::sync::atomic::AtomicBool,
     commands: Vec<CommandSpec>,
     router: Arc<Router>,
@@ -3660,7 +3660,7 @@ impl Client {
             &[],
             f64::from(u8::from(self.inner.dry_run.is_some())),
         );
-        self.start_background_tasks(&tracker);
+        let watching = self.start_background_tasks(&tracker);
         // Tasks spawned from prefix commands, event handlers, tasks and
         // jobs belong to this run and stop with it.
         if let Ok(background) = self
@@ -3701,6 +3701,9 @@ impl Client {
         // here when startup fails before the shards run.
         let stop_server = tracker.cancellation().child();
         let markers = self.fatal_markers();
+        // Taken by the shards. Whoever does not start them drops it before
+        // the tasks are waited for: its own task ends only then.
+        let mut http = Some(http);
         let result = match self.start_health_server(&tracker, &stop_server).await {
             Ok(()) => {
                 let mut signal = std::pin::pin!(signal);
@@ -3711,7 +3714,8 @@ impl Client {
                     if let Some(markers) = &markers {
                         self.clear_fatal_once_ready(Arc::clone(markers), &tracker);
                     }
-                    self.serve_shards(http, tracker, signal).await
+                    let http = http.take().expect("taken once");
+                    self.serve_shards(http, tracker.clone(), signal).await
                 } else {
                     Ok(())
                 }
@@ -3735,7 +3739,37 @@ impl Client {
         }
         self.inner.metrics.set_http(None);
         self.inner.metrics.set_executor(None);
+        drop(http);
+        // Shards that ran have ended the tasks already. A run that stopped
+        // before leaves none behind either: the program may go on, and run
+        // the client again.
+        if !tracker.cancellation().is_cancelled()
+            && let Err(timeout) = tracker
+                .shutdown(&*self.inner.clock, SHUTDOWN_ALLOWANCE)
+                .await
+        {
+            tracing::warn!("{timeout}");
+        }
+        if watching {
+            let started = &self.inner.watching;
+            started.store(false, std::sync::atomic::Ordering::Release);
+        }
         result
+    }
+
+    /// The result of `work`, or `None` when `signal` or a
+    /// [`shutdown`](Self::shutdown) came first, which drops `work`.
+    async fn unless_stopped<T>(
+        &self,
+        signal: std::pin::Pin<&mut impl Future<Output = ()>>,
+        work: impl Future<Output = T>,
+    ) -> Option<T> {
+        tokio::select! {
+            biased;
+            () = signal => None,
+            () = self.inner.shutdown.cancelled() => None,
+            done = work => Some(done),
+        }
     }
 
     /// The crash-loop marker of this bot, when it has a durable
@@ -3816,14 +3850,16 @@ impl Client {
         }));
     }
 
-    /// Binds and starts the health server, if one is configured.
     /// Starts, once per client, the clock's jump detector (for the default
     /// clock; a clock passed to the builder is the caller's to watch) and
     /// the cache's default sweepers. Both stop with `tracker`.
-    fn start_background_tasks(&self, tracker: &TaskTracker) {
+    ///
+    /// Returns whether this run started them: when it ends, so do they, and
+    /// the next run has to start them again.
+    fn start_background_tasks(&self, tracker: &TaskTracker) -> bool {
         use std::sync::atomic::Ordering;
         if self.inner.watching.swap(true, Ordering::AcqRel) {
-            return;
+            return false;
         }
         if let Some(clock) = &self.inner.real_clock {
             clock.watch(tracker);
@@ -3856,6 +3892,7 @@ impl Client {
                     .await;
             }));
         }
+        true
     }
 
     /// The bot's store, unless a job worker of this client works on the
@@ -3869,6 +3906,7 @@ impl Client {
         (!worked_on).then(|| crate::store::Store::clone(&store))
     }
 
+    /// Binds and starts the health server, if one is configured.
     async fn start_health_server(&self, tracker: &TaskTracker, stop: &Cancellation) -> Result {
         let inner = &self.inner;
         let Some(address) = inner.health_address else {
@@ -3918,6 +3956,116 @@ impl Client {
         Ok(())
     }
 
+    /// The commands a sync registers. Discord accepts an entry point
+    /// command only globally, so a development guild gets the other ones.
+    fn synced_commands(&self) -> std::borrow::Cow<'_, [CommandSpec]> {
+        let commands = self.inner.commands.as_slice();
+        if sync_guild(&self.inner).is_none() {
+            return commands.into();
+        }
+        commands
+            .iter()
+            .filter(|spec| spec.kind() != CommandKind::EntryPoint)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into()
+    }
+
+    /// Registers the bot's commands, or, when `leadership` says that
+    /// another process does, reads their IDs. Dropped half-way, it leaves
+    /// the leases of `leadership` to be given up.
+    async fn sync_commands(
+        &self,
+        http: &Http,
+        application: ApplicationId,
+        leadership: Option<&leader::Leadership>,
+    ) -> Result {
+        let inner = &self.inner;
+        let commands = self.synced_commands();
+        let mut sync = match sync_guild(inner) {
+            Some(guild) => CommandSync::guild(guild),
+            None => CommandSync::global(),
+        };
+        if inner.allow_mass_delete {
+            sync = sync.allow_mass_delete();
+        }
+        if inner.dry_run.is_some() {
+            // Compares and reports, changes nothing (the change would be
+            // refused anyway).
+            sync = sync.dry_run();
+        }
+        // Without commands there is nothing to sync, and an empty list would
+        // be refused anyway: the registered commands stay, unless the owner
+        // asked to clear them.
+        let sync = match (commands.is_empty(), inner.clear_commands_if_none) {
+            (false, _) => sync,
+            (true, true) => sync.force(),
+            (true, false) => {
+                tracing::info!(
+                    "no commands are registered; the commands on Discord stay as they are"
+                );
+                return Ok(());
+            }
+        };
+        let claim = match leadership {
+            Some(leadership) => leadership.claim().await,
+            None => leader::Claim::Alone,
+        };
+        // Set when the other processes wait for the result.
+        let leading = leadership.filter(|_| matches!(claim, leader::Claim::Lead));
+        if let leader::Claim::Follow(registered) = claim {
+            // Without IDs the leader has not recorded them (yet).
+            return match registered {
+                Some(registered) => {
+                    inner.command_ids.replace(&registered);
+                    Ok(())
+                }
+                None => read_command_ids(inner, http, application, sync, &commands).await,
+            };
+        }
+        let work = http.sync_commands(application, &sync, &commands);
+        let synced = match leading {
+            Some(leadership) => leadership.hold(work).await,
+            None => work.await,
+        };
+        let report = match synced {
+            Ok(report) => report,
+            Err(error) => {
+                if let Some(leadership) = leading {
+                    leadership.give_up().await;
+                }
+                if !matches!(error, rda_http::commands::SyncError::MassDelete { .. }) {
+                    return Err(sync_failed(error, sync_guild(inner)));
+                }
+                // An older build after a rollback, or a build that lost
+                // commands by mistake: a bot that answers what it can beats
+                // one that is down.
+                tracing::error!(
+                    %error,
+                    guild = ?sync_guild(inner),
+                    "the commands were not synced; the bot starts with the registered ones. If \
+                     removing them is intended, call \
+                     `ClientBuilder::allow_command_mass_delete`, or run \
+                     `rda commands sync --apply --allow-delete`"
+                );
+                return read_command_ids(inner, http, application, sync, &commands).await;
+            }
+        };
+        inner.command_ids.replace(&report.commands);
+        if let Some(leadership) = leading {
+            leadership.publish(&report.commands).await;
+        }
+        tracing::info!(
+            commands = commands.len(),
+            guild = ?sync_guild(inner),
+            "synced the commands"
+        );
+        if sync_guild(inner).is_some() {
+            dev_guild_globals(inner, http, application).await?;
+        }
+        Ok(())
+    }
+
     /// The body of [`serve`](Self::serve): startup, the shards, shutdown.
     async fn serve_shards(
         &self,
@@ -3926,9 +4074,15 @@ impl Client {
         signal: impl Future<Output = ()>,
     ) -> Result {
         let inner = &self.inner;
-        let capabilities = crate::capabilities::capabilities(&http)
-            .await
-            .map_err(|error| Error::from(error).context("reading the application"))?;
+        let mut signal = std::pin::pin!(signal);
+        // Every request of the start can wait long (for a rate limit, for
+        // Discord to come back), so a stop ends it. Nothing runs yet.
+        let read = crate::capabilities::capabilities(&http);
+        let Some(capabilities) = self.unless_stopped(signal.as_mut(), read).await else {
+            return Ok(());
+        };
+        let capabilities =
+            capabilities.map_err(|error| Error::from(error).context("reading the application"))?;
         *inner
             .capabilities
             .lock()
@@ -3952,99 +4106,24 @@ impl Client {
         for warning in capabilities.warnings(inner.intents) {
             tracing::warn!("{warning}");
         }
-        let (mut sync, commands) = match inner.dev_guild {
-            Some(guild) if cfg!(debug_assertions) => {
-                // Discord accepts an entry point command only globally, so a
-                // development guild gets the other commands.
-                let commands = inner
-                    .commands
-                    .iter()
-                    .filter(|spec| spec.kind() != CommandKind::EntryPoint)
-                    .cloned()
-                    .collect();
-                (CommandSync::guild(guild), std::borrow::Cow::Owned(commands))
+        // A dry run registers nothing, so it must not look like the leader
+        // of its version to the other processes.
+        let leadership = leader::Leadership::new(
+            &inner.command_sync,
+            capabilities.application_id,
+            sync_guild(inner),
+            &self.synced_commands(),
+        )
+        .filter(|_| inner.dry_run.is_none());
+        let sync = self.sync_commands(&http, capabilities.application_id, leadership.as_ref());
+        match self.unless_stopped(signal.as_mut(), sync).await {
+            Some(synced) => synced?,
+            None => {
+                if let Some(leadership) = &leadership {
+                    leadership.give_up().await;
+                }
+                return Ok(());
             }
-            _ => (
-                CommandSync::global(),
-                std::borrow::Cow::Borrowed(inner.commands.as_slice()),
-            ),
-        };
-        if inner.allow_mass_delete {
-            sync = sync.allow_mass_delete();
-        }
-        if inner.dry_run.is_some() {
-            // Compares and reports, changes nothing (the change would be
-            // refused anyway).
-            sync = sync.dry_run();
-        }
-        // Without commands there is nothing to sync, and an empty list would
-        // be refused anyway: the registered commands stay, unless the owner
-        // asked to clear them.
-        let sync = match (commands.is_empty(), inner.clear_commands_if_none) {
-            (false, _) => Some(sync),
-            (true, true) => Some(sync.force()),
-            (true, false) => None,
-        };
-        if let Some(sync) = sync {
-            let application = capabilities.application_id;
-            match leader::claim(
-                &inner.command_sync,
-                application,
-                sync_guild(inner),
-                &commands,
-            )
-            .await
-            {
-                leader::Claim::Lead(held) => {
-                    let synced = http.sync_commands(application, &sync, &commands).await;
-                    match synced {
-                        Ok(report) => {
-                            inner.command_ids.replace(&report.commands);
-                            if let Some(held) = held {
-                                held.publish(&report.commands).await;
-                            }
-                            tracing::info!(
-                                commands = commands.len(),
-                                guild = ?sync_guild(inner),
-                                "synced the commands"
-                            );
-                        }
-                        Err(error) => {
-                            if let Some(held) = held {
-                                held.release().await;
-                            }
-                            if !matches!(error, rda_http::commands::SyncError::MassDelete { .. }) {
-                                return Err(sync_failed(error, sync_guild(inner)));
-                            }
-                            // An older build after a rollback, or a build that
-                            // lost commands by mistake: a bot that answers what
-                            // it can beats one that is down.
-                            tracing::error!(
-                                %error,
-                                guild = ?sync_guild(inner),
-                                "the commands were not synced; the bot starts with the registered \
-                                 ones. If removing them is intended, call \
-                                 `ClientBuilder::allow_command_mass_delete`, or run \
-                                 `rda commands sync --apply --allow-delete`"
-                            );
-                            read_command_ids(inner, &http, application, sync, &commands).await?;
-                        }
-                    }
-                    if sync_guild(inner).is_some() {
-                        dev_guild_globals(inner, &http, application).await?;
-                    }
-                }
-                leader::Claim::Follow(Some(registered)) => {
-                    inner.command_ids.replace(&registered);
-                }
-                leader::Claim::Follow(None) => {
-                    // The leader has not recorded the IDs (yet): read them
-                    // without changing anything.
-                    read_command_ids(inner, &http, application, sync, &commands).await?;
-                }
-            }
-        } else {
-            tracing::info!("no commands are registered; the commands on Discord stay as they are");
         }
         let cancel = inner.shutdown.child();
         // A worker runs no shards: the range is unused.
@@ -4057,8 +4136,11 @@ impl Client {
                 None,
             ),
             None => {
-                let (range, total, max_concurrency, gateway_url, limit) =
-                    self.shard_plan(&http).await?;
+                let plan = self.shard_plan(&http);
+                let Some(plan) = self.unless_stopped(signal.as_mut(), plan).await else {
+                    return Ok(());
+                };
+                let (range, total, max_concurrency, gateway_url, limit) = plan?;
                 let mut starts = SessionStartGate::new(&limit, Arc::clone(&inner.clock), total)
                     .rest(Arc::new(gateway_rest::ClientRest(http.clone())))
                     .metrics(inner.metrics.registry.clone());
@@ -4093,7 +4175,11 @@ impl Client {
         let mut coordinator = self.coordinator(range, source.is_none());
         let (range, first_generation) = match &mut coordinator {
             Some(coordinator) => {
-                let record = coordinator.start().await.map_err(|error| {
+                let start = coordinator.start();
+                let Some(record) = self.unless_stopped(signal.as_mut(), start).await else {
+                    return Ok(());
+                };
+                let record = record.map_err(|error| {
                     Error::internal(format!(
                         "cannot read the shard generation the bot's processes run: {error}"
                     ))
@@ -4112,7 +4198,6 @@ impl Client {
             }
             None => (range, 0),
         };
-        let mut signal = std::pin::pin!(signal);
         // Leases the persister gave up, of any shard generation.
         #[cfg(feature = "persist")]
         let (lost_leases, lost_receiver) = mpsc::unbounded_channel::<crate::persist::LostLease>();
@@ -4126,9 +4211,18 @@ impl Client {
                     lost_leases.clone(),
                     cancel.clone(),
                 );
+                let mut starting = std::pin::pin!(starting);
                 let started = tokio::select! {
-                    started = starting => started,
-                    () = &mut signal => None,
+                    started = &mut starting => started,
+                    () = &mut signal => {
+                        // It gives up the leases it has taken, so the next
+                        // process does not wait for them to expire.
+                        cancel.cancel();
+                        if let Some(started) = starting.await {
+                            persister.finish(started, false).await;
+                        }
+                        None
+                    }
                 };
                 match started {
                     Some(started) => Some((persister, started)),
@@ -5951,6 +6045,20 @@ mod tests {
         builder().components(Route("vote:")).build().unwrap();
     }
 
+    #[test]
+    fn tasks_that_need_a_store_are_warned_about() {
+        use crate::tasks::{TaskCtx, TaskOptions};
+        let options = TaskOptions::every(std::time::Duration::from_secs(60));
+        let run = async |_: TaskCtx| Ok(());
+        let tasks = cluster_tasks("report")
+            .add("plain", options.clone(), run)
+            .add("single", options.singleton(), run);
+        let warning = task_store_warning(&tasks, false).unwrap();
+        assert!(warning.contains("`report`, `single`"), "{warning}");
+        assert_eq!(task_store_warning(&tasks, true), None);
+        assert_eq!(task_store_warning(&Default::default(), false), None);
+    }
+
     /// A job that does nothing.
     struct Remind;
 
@@ -5984,6 +6092,97 @@ mod tests {
         assert!(jobs.is_bound());
         assert!(jobs.is_registered("remind"));
         assert!(Arc::ptr_eq(jobs.store().kv(), store.kv()));
+    }
+
+    /// A cluster task that does nothing.
+    fn cluster_tasks(name: &str) -> crate::tasks::Tasks {
+        use crate::tasks::{TaskCtx, TaskOptions, TaskScope, Tasks};
+        let options =
+            TaskOptions::every(std::time::Duration::from_secs(60)).scope(TaskScope::Cluster);
+        Tasks::new().add(name, options, async |_: TaskCtx| Ok(()))
+    }
+
+    #[test]
+    fn cluster_tasks_of_the_bot_and_its_plugins_run_as_jobs() {
+        use crate::jobs::Jobs;
+        use crate::plugin::App;
+
+        let store = crate::store::Store::memory(Arc::new(RealClock::new()));
+        let own = cluster_tasks("clean-up");
+        let jobs = Jobs::new(store.clone()).register(own.occurrences());
+        let plugin = |app: &mut App| {
+            let tasks = cluster_tasks("clean-up").merge(cluster_tasks("charts"));
+            app.jobs(tasks.occurrences()).tasks(tasks);
+            Ok(())
+        };
+        // Both register the job that runs their occurrences.
+        let client = builder()
+            .store(store.clone())
+            .jobs(jobs)
+            .tasks(own)
+            .plugin_fn(plugin)
+            .build()
+            .unwrap();
+        let states = client.inner.router.states();
+        let tasks = states.get::<crate::tasks::Tasks>().unwrap();
+        assert_eq!(tasks.names().count(), 3);
+        assert!(states.get::<Jobs>().unwrap().is_registered("rda:task"));
+
+        // A bot that registers none still has it, with or without jobs of
+        // its own.
+        for builder in [builder(), builder().jobs(Remind)] {
+            let client = builder
+                .store(store.clone())
+                .tasks(cluster_tasks("clean-up"))
+                .build()
+                .unwrap();
+            let states = client.inner.router.states();
+            assert!(states.get::<Jobs>().unwrap().is_registered("rda:task"));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_panic_while_an_on_stopped_handler_is_called_stays_in_it() {
+        let saved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done = Arc::clone(&saved);
+        let client = builder()
+            .on_stopped(|_: Stopped| {
+                panic!("no such state");
+                #[allow(unreachable_code)]
+                async {
+                    Ok(())
+                }
+            })
+            .on_stopped(move |_: Stopped| {
+                done.store(true, std::sync::atomic::Ordering::Relaxed);
+                async { Ok(()) }
+            })
+            .build()
+            .unwrap();
+        run_stopped(&client.inner).await;
+        assert!(saved.load(std::sync::atomic::Ordering::Relaxed));
+    }
+
+    #[tokio::test]
+    async fn each_run_starts_the_background_tasks_of_the_client() {
+        let client = builder().build().unwrap();
+        for _ in 0..2 {
+            // No route is answered: the run ends when it reads the
+            // application.
+            let discord = rda_test::mock::MockDiscord::new();
+            let tracker = TaskTracker::new();
+            let (http, _limiter) = Http::builder(Token::new("token").unwrap())
+                .transport(discord.transport())
+                .build(
+                    &TokioRuntime::new(TaskTracker::new()),
+                    Arc::new(RealClock::new()),
+                )
+                .unwrap();
+            let run = client.serve(http, tracker, std::future::pending());
+            run.await.unwrap_err();
+            let watching = &client.inner.watching;
+            assert!(!watching.load(std::sync::atomic::Ordering::Acquire));
+        }
     }
 
     #[test]

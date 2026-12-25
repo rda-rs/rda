@@ -404,6 +404,11 @@ All crates in the workspace share one version and one changelog.
 - Handlers without `-> Result`, and values that are not commands, buttons,
   forms, tasks, jobs or event handlers, give a compile error that says what to
   write.
+- Cluster tasks need no `.jobs(tasks.occurrences())` any more: the client
+  registers the job that runs them by itself, for its own tasks and for those
+  of plugins. Registering it, also more than once, still works.
+- A bot with singleton or cluster tasks but no store warns when it is built,
+  because they never run.
 
 ### Fixed
 
@@ -612,6 +617,35 @@ All crates in the workspace share one version and one changelog.
   voice manager name the methods of the client builder.
 - A task, job, webhook event handler or outgoing middleware that panics has
   the panic's message in its error.
+- With `CommandSyncPolicy::leader`, going back to the version before within
+  ten minutes left the commands of the newer version on Discord. Two versions
+  that start at the same time now sync one after the other.
+- A dry run with `CommandSyncPolicy::leader` took the lease without
+  registering anything, so the other processes skipped their sync.
+- A plugin with cluster tasks could not register them: a bot with cluster
+  tasks of its own panicked, and a task renamed because of a taken name never
+  ran. A control taken before the rename now controls the task.
+- Jobs enqueued by a plugin's commands in an `HttpBot` were lost; they are
+  saved in the bot's `Store` now.
+- A panic in a task's `before` or `after` hook or in the tasks' `on_error`
+  handler ended the task without a word. A panic while an `on_stopped` handler
+  or a hand-written `JobHandler` was called ended the shutdown or the queue's
+  worker.
+- `OAuthManager::revoke` forgot a refreshed token that was not saved yet when
+  Discord could not be reached, so trying again revoked the wrong one.
+- `KvTokenStore::previous_key` with a key that has the ID of the current one
+  could not read its tokens.
+- A stop signal or `Client::shutdown` during start-up (reading the
+  application, syncing the commands, waiting for a rate limit) was only
+  noticed once the shards ran. `rda-proxy` notices it, too.
+- A run that failed at start-up left its tasks behind, and a second run of the
+  same client had no cache sweepers and no detection of clock jumps.
+- After a reshard to fewer shards than processes, a process without shards
+  reported all of them in its health and worked on the jobs of every shard.
+- On a Redis Cluster, a conditional write whose answer was lost could report a
+  conflict with itself.
+- The settings cache of a store looked through all its entries at each read
+  once it had more than 4096 fresh ones.
 
 ## [0.1.1] - 2026-12-23
 

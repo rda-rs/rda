@@ -181,11 +181,22 @@ async fn serve(
                 .voice_states(settings.voice_states),
         )
     });
-    let broker = match broker(&config, &store, &clock).await {
+    let mut signal = std::pin::pin!(signal);
+    // Both can wait long for a server that does not answer or a rate
+    // limit; nothing runs yet, so a stop ends them.
+    let made = tokio::select! {
+        made = broker(&config, &store, &clock) => made,
+        () = &mut signal => return Stopped::Clean,
+    };
+    let broker = match made {
         Ok(broker) => broker,
         Err(stopped) => return stopped,
     };
-    let (url, shards, max_concurrency, limit) = match gateway(&config, &clock).await {
+    let found = tokio::select! {
+        found = gateway(&config, &clock) => found,
+        () = &mut signal => return Stopped::Clean,
+    };
+    let (url, shards, max_concurrency, limit) = match found {
         Ok(found) => found,
         Err(stopped) => return stopped,
     };
@@ -230,7 +241,6 @@ async fn serve(
         std::process::id(),
         clock.wall().as_unix_millis()
     );
-    let mut signal = std::pin::pin!(signal);
     let leasing = Leasing {
         sessions: sessions.clone(),
         snapshots: snapshots.clone(),

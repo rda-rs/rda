@@ -51,8 +51,9 @@ let client = Client::from_env()?
   only the process that takes the lease syncs, and the others skip the
   sync and read the command IDs the leader saved in the store. The lease
   belongs to one set of commands, so a deploy that changes them syncs at
-  once; it is held for 10 minutes (`LeaderLease::ttl`). Deploy the same
-  commands everywhere.
+  once, and so does going back to the version before; it is held for 10
+  minutes (`LeaderLease::ttl`). The version that started last wins, so
+  deploy the same commands everywhere.
 - **Session starts are counted together** when the processes share a
   Redis or Postgres store, as above. Without one, each process counts only
   its own and sees the others' when it asks Discord again, about every ten
