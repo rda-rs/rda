@@ -112,6 +112,7 @@ impl Preflighter {
 
     /// Whether the cached members are kept current; see
     /// [`member_updates`](Self::member_updates).
+    #[cfg_attr(not(feature = "framework"), allow(dead_code))]
     pub(crate) fn has_member_updates(&self) -> bool {
         self.member_updates.load(Ordering::Relaxed)
     }

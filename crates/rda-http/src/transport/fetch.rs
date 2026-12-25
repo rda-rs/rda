@@ -53,6 +53,8 @@ pub use wasm::FetchTransport;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
+    use std::time::Duration;
+
     use bytes::Bytes;
     use js_sys::{Array, Promise, Reflect, Uint8Array};
     use rda_base::rt::BoxFuture;

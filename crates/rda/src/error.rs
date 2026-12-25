@@ -906,6 +906,7 @@ impl Error {
 
     /// The HTTP status of the REST error this error came from, if any.
     #[cfg(feature = "cache")]
+    #[cfg_attr(not(feature = "framework"), allow(dead_code))]
     pub(crate) fn http_status(&self) -> Option<u16> {
         self.http_error()?.status()
     }

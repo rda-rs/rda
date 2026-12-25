@@ -3,7 +3,8 @@
 You need this when one Lavalink server is not enough, or when music must
 go on while one restarts.
 
-Add more nodes to spread the load and survive a node going down:
+Add more nodes to spread the load and survive a node going down (feature
+`lavalink`):
 
 ```rust
 use rda::lavalink::Lavalink;

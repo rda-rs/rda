@@ -14,6 +14,7 @@ pub(crate) struct CatchUnwind<T = ()>(pub(crate) BoxFuture<'static, T>);
 /// The future that `call` returns, or, when `call` panicked, one that
 /// panics once it is polled: for a caller that has to get a future, and
 /// polls it behind [`CatchUnwind`].
+#[cfg_attr(not(feature = "framework"), allow(dead_code))]
 pub(crate) fn late_panic<T: 'static>(
     call: impl FnOnce() -> BoxFuture<'static, T>,
 ) -> BoxFuture<'static, T> {
@@ -39,6 +40,7 @@ pub(crate) struct CatchPanic<T = ()>(pub(crate) BoxFuture<'static, T>);
 impl<T: 'static> CatchPanic<T> {
     /// Polls the future that `call` returns. A panic of `call` itself, so
     /// before there is a future, counts as one of the future.
+    #[cfg_attr(not(feature = "framework"), allow(dead_code))]
     pub(crate) fn call(call: impl FnOnce() -> BoxFuture<'static, T>) -> Self {
         Self(late_panic(call))
     }
