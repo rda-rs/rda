@@ -139,6 +139,9 @@ the most surprises:
 | `Command::set_global_commands`, `GuildId::set_commands` | Automatic sync at start-up |
 | `cache.guild(id)`, `to_channel(&ctx)` and `CacheHttp` | `Arc<Cache>` for cache reads; `ctx.resolve()` for the cache, then Discord |
 | `ComponentInteractionCollector`, `message.await_component_interaction(..)`, `channel.await_reply(..)` | `handle.wait_for_click()`, `handle.clicks()`, `ctx.wait_for(..)`, `ctx.collect(..)` |
+| `EditAttachments::keep(id)`, `EditMessage::remove_all_attachments()` | `Reply::keep_file(id)`, `Reply::clear_files()` ([Edit messages](reading-messages.md)) |
+| `CreateMessage::nonce(..)` with `enforce_nonce(true)` | `Reply::nonce(..)`, which sets both ([Jobs](jobs.md#failures-and-retries)) |
+| `message.reply(..)`, `message.reply_ping(..)` | `message.reply(..)` in a handler, `message.reply_to(&ctx, ..)` on any other message; `.ping_reply()` |
 | The standard framework (`#[command]`, `#[group]`, `StandardFramework`) | `#[command(prefix)]` hybrid commands and `#[group]` ([Prefix commands](prefix-commands.md)) |
 | `ShardManager` | The client runs every shard itself; [shard ranges](sharding.md) split them across processes |
 
@@ -163,6 +166,11 @@ The keys mostly keep their meaning:
 | `user_cooldown = 10`, `guild_cooldown = 60` | `cooldown = per_user(secs(10))`, `cooldown = per_guild(secs(60))` |
 | `on_error = "fn"` on a command, `FrameworkOptions::on_error` | `on_error = fn` on a command or group, `.on_error(..)` on the client. Poise calls the command's handler instead of the global one; RDA calls the command's first and hands the error on when it returns `ctx.propagate()` ([Errors](command-errors.md)) |
 | `pre_command`, `post_command` | Command [middleware](middleware.md), which runs around the handler |
+| `ctx.set_invocation_data(..)`, `ctx.invocation_data::<T>()` | `ctx.insert_extension(..)`, an `Extension<T>` parameter ([Hand a value to the command](checks.md#hand-a-value-to-the-command)) |
+| `subcommand_required` | Always so: a group itself does nothing, and `!tag` alone lists its subcommands. `default = show` on the group runs a subcommand instead ([A default subcommand](prefix-commands.md#a-default-subcommand)) |
+| `track_edits`, `EditTracker`, `invoke_on_edit` | `.edit_tracking(EditTracking::new(..))` for the whole bot. **The other way round:** commands run again on an edit unless they set `rerun_on_edit = false` ([Re-running edited commands](prefix-commands.md#re-running-edited-commands)) |
+| `track_deletion` | `EditTracking::track_deletion()` |
+| `PrefixFrameworkOptions::ignore_bots = false` | `.allow_bots([..])` with the IDs of the bots and webhooks ([Choose the prefix](prefix-triggers.md)) |
 | `#[autocomplete = "fn"]` | `#[option(autocomplete = fn)]` |
 | `#[derive(poise::ChoiceParameter)]`, `#[derive(poise::Modal)]` | `#[derive(Choice)]`, `#[derive(Modal)]` |
 | `poise::builtins::register_globally`, `register_application_commands_buttons` | Automatic sync at start-up; `rda::builtins::register()` for an owner-only command that syncs on demand ([Ready-made commands](plugins.md#ready-made-commands)) |

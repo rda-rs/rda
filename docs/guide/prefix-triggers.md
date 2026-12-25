@@ -21,6 +21,21 @@ not the intent, the client logs a warning at start-up.
 Messages from bots (your own bot included), webhooks and system messages
 never invoke a command.
 
+`.allow_bots([..])` makes an exception for bots and webhooks you run
+yourself, such as a deploy script that posts `!announce` through a
+webhook. Give it their user or webhook IDs:
+
+```rust
+use rda::model::id::WebhookId;
+
+let deploys = WebhookId::new(223704706495545344).unwrap();
+let config = PrefixConfig::new().prefix("!").allow_bots([deploys.cast()]);
+```
+
+See to it that no answer of one bot is a command of the other, or they
+answer each other for ever. A webhook has no roles, so commands that need
+permissions refuse it.
+
 ## Commands that do not exist
 
 A message that starts with a prefix but names no command is ignored.

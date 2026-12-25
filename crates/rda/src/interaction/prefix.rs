@@ -69,7 +69,8 @@
 //!   While it waits for a click, a form or an event, the limit stands
 //!   still and the channel's next messages are handled. Spawn longer work.
 //! - Messages from bots (the bot itself included), webhooks and system
-//!   messages never invoke a command.
+//!   messages never invoke a command, except from the bots and webhooks
+//!   listed in [`PrefixConfig::allow_bots`].
 //!
 //! # Groups
 //!
@@ -113,6 +114,7 @@ use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::gateway::MessageCreate;
+use rda_model::id::UserId;
 use rda_model::message::Message;
 use rda_model::permissions::Permissions;
 
@@ -246,6 +248,15 @@ pub struct PrefixSpec {
     /// when unknown: the help then shows the slash command's options,
     /// which cannot tell a flag, a `rest` or a `greedy` parameter apart.
     pub args: Option<Vec<PrefixArg>>,
+    /// Whether [edit tracking](PrefixConfig::edit_tracking) runs the
+    /// command again when the user edits the message after the command
+    /// ran. On by default; it changes nothing without edit tracking. See
+    /// [`rerun_on_edit`](Self::rerun_on_edit).
+    pub rerun_on_edit: bool,
+    /// For a group, the name of the subcommand that runs when the message
+    /// names none. `None` (the default) answers with the list of
+    /// subcommands. See [`default_subcommand`](Self::default_subcommand).
+    pub default_subcommand: Option<String>,
 }
 
 impl PrefixSpec {
@@ -259,6 +270,8 @@ impl PrefixSpec {
             nsfw: false,
             default_permissions: None,
             args: None,
+            rerun_on_edit: true,
+            default_subcommand: None,
         }
     }
 
@@ -358,6 +371,41 @@ impl PrefixSpec {
     #[must_use]
     pub fn default_permissions(mut self, permissions: Permissions) -> Self {
         self.default_permissions = Some(permissions);
+        self
+    }
+
+    /// Sets whether an edit of the message runs the command again after it
+    /// ran, for a bot with [edit tracking](PrefixConfig::edit_tracking).
+    ///
+    /// Turn it off for a command whose effect must not happen twice, such
+    /// as a payment, a ban or an entry in a list: with edit tracking, `!pay
+    /// @Sam 50` corrected to `!pay @Sam 60` would pay both amounts. The
+    /// `#[command]` key is `rerun_on_edit = false`; on a group it covers
+    /// every subcommand.
+    ///
+    /// An edit still runs the command when it did not run before: the name
+    /// had a typo, a parameter could not be read, or a check refused the
+    /// use. A command that stays on can tell the runs apart with
+    /// [`Ctx::is_rerun`].
+    #[must_use]
+    pub fn rerun_on_edit(mut self, on: bool) -> Self {
+        self.rerun_on_edit = on;
+        self
+    }
+
+    /// Sets the subcommand of a group that runs when the message names
+    /// none of the group's subcommands: with `show` as the default, `!tag`
+    /// and `!tag rules` run `!tag show` and `!tag show rules`. The
+    /// `#[group]` key is `default = show`.
+    ///
+    /// The name is the subcommand's registered name. Names win over
+    /// parameters: with a subcommand `add`, `!tag add` never shows the tag
+    /// called "add". A slash command always names its subcommand, so this
+    /// is for messages only. Building the client fails when the group has
+    /// no such subcommand.
+    #[must_use]
+    pub fn default_subcommand(mut self, name: impl Into<String>) -> Self {
+        self.default_subcommand = Some(name.into());
         self
     }
 }
@@ -475,6 +523,7 @@ pub struct PrefixConfig {
     pub(crate) command_permissions: bool,
     pub(crate) ephemeral: EphemeralFallback,
     pub(crate) edit_tracking: Option<EditTracking>,
+    pub(crate) allowed_bots: Vec<UserId>,
 }
 
 impl Default for PrefixConfig {
@@ -495,6 +544,7 @@ impl fmt::Debug for PrefixConfig {
             .field("command_permissions", &self.command_permissions)
             .field("ephemeral", &self.ephemeral)
             .field("edit_tracking", &self.edit_tracking)
+            .field("allowed_bots", &self.allowed_bots)
             .finish()
     }
 }
@@ -517,6 +567,7 @@ impl PrefixConfig {
             command_permissions: true,
             ephemeral: EphemeralFallback::Error,
             edit_tracking: None,
+            allowed_bots: Vec::new(),
         }
     }
 
@@ -816,9 +867,51 @@ impl PrefixConfig {
     ///
     /// Message edits arrive with the `GUILD_MESSAGES` and
     /// `DIRECT_MESSAGES` intents, as new messages do.
+    ///
+    /// **A command that ran runs again in full**: one that pays, bans or
+    /// adds something does it a second time. Set
+    /// `rerun_on_edit = false` on such commands
+    /// ([`PrefixSpec::rerun_on_edit`]), or let the command decide with
+    /// [`Ctx::is_rerun`].
     #[must_use]
     pub fn edit_tracking(mut self, tracking: EditTracking) -> Self {
         self.edit_tracking = Some(tracking);
+        self
+    }
+
+    /// Lets messages of the bots and webhooks `ids` invoke commands, for
+    /// example a deploy script that posts `!announce` through a webhook, or
+    /// a second bot of yours. Add a webhook by its ID:
+    /// `webhook_id.cast()`. A later call adds more.
+    ///
+    /// By default no bot can invoke a command, which keeps two bots from
+    /// answering each other for ever. Allow only bots you run, and see to
+    /// it that no answer of one is a command of the other. The bot never
+    /// reads its own messages as commands, listed or not.
+    ///
+    /// Checks and permissions apply as for members. A webhook is no member:
+    /// it has no permissions, so commands with `user_permissions` or
+    /// `default_permissions` refuse it, and nobody reads a DM to it
+    /// ([`EphemeralFallback::Dm`]).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::prefix::PrefixConfig;
+    /// use rda::model::id::{UserId, WebhookId};
+    ///
+    /// let status_bot = UserId::new(80351110224678912).unwrap();
+    /// let deploys = WebhookId::new(223704706495545344).unwrap();
+    /// let config = PrefixConfig::new()
+    ///     .prefix("!")
+    ///     .allow_bots([status_bot, deploys.cast()]);
+    /// # let _ = config;
+    /// ```
+    // discord: developers/resources/message.mdx, "Message Object": the
+    // author of a webhook's message has the webhook's ID.
+    #[must_use]
+    pub fn allow_bots(mut self, ids: impl IntoIterator<Item = UserId>) -> Self {
+        self.allowed_bots.extend(ids);
         self
     }
 }
@@ -829,6 +922,16 @@ impl PrefixConfig {
 /// implementations: read it with [`Args`](rda_model::utils::args::Args).
 pub fn prefix_arguments(ctx: &Ctx) -> Option<&str> {
     ctx.message_source().map(|source| source.arguments.as_str())
+}
+
+/// Records that the command's work starts now: its text was read and its
+/// checks passed. Called by `#[command(prefix)]`, for
+/// [`PrefixSpec::rerun_on_edit`].
+#[doc(hidden)]
+pub fn prefix_started(ctx: &Ctx) {
+    if let Some(source) = ctx.message_source() {
+        source.started();
+    }
 }
 
 /// The name of the subcommand at `depth` of the path a message invoked
@@ -881,6 +984,8 @@ pub(crate) struct MessageSource {
     pub(crate) tracked: Option<Arc<edits::Tracked>>,
     /// Which run of the remembered invocation this is.
     pub(crate) run: Option<edits::Run>,
+    /// Whether the same command ran for an earlier text of the message.
+    pub(crate) rerun: bool,
     /// Whether this run posted its first message.
     pub(crate) answered: std::sync::atomic::AtomicBool,
     /// The bot's application, learned from `READY`, for persistent
@@ -890,6 +995,13 @@ pub(crate) struct MessageSource {
 }
 
 impl MessageSource {
+    /// Remembers that the command ran for the message, with edit tracking.
+    pub(crate) fn started(&self) {
+        if let Some(tracked) = &self.tracked {
+            tracked.ran(&self.command, &self.path);
+        }
+    }
+
     /// Sends `reply` in the message's channel, as a reply to the message
     /// when `as_reply`; an ephemeral answer goes as [`EphemeralFallback`]
     /// says.
@@ -931,9 +1043,8 @@ impl MessageSource {
             // discord: developers/resources/message.mdx, "Edit Message":
             // `attachments` lists every attachment kept; an empty list
             // removes the old files, new uploads are added.
-            let body =
-                rda_http::api::MessageEditRequestPartial::from(reply.clone().replace_message())
-                    .attachments(Vec::new());
+            let edit = reply.clone().replace_message().clear_files();
+            let body = rda_http::api::MessageEditRequestPartial::from(edit);
             match self
                 .http
                 .api()
@@ -951,12 +1062,14 @@ impl MessageSource {
                 }
             }
         }
+        let safe_to_repeat = reply.has_nonce();
         let body = reply.into_message(reference, false);
         let message = self
             .http
             .api()
             .create_message(self.message.channel_id, body)
             .files(&files)
+            .idempotent_if(safe_to_repeat)
             .await?;
         if let Some(tracked) = tracked {
             tracked.set_answer(Some((message.channel_id, message.id)));

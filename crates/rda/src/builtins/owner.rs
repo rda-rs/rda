@@ -425,7 +425,7 @@ fn foreign(ctx: &Ctx, registered: &[RegisteredCommand]) -> Vec<String> {
     let own = ctx
         .states()
         .get::<Catalog>()
-        .map(|catalog| catalog.specs())
+        .map(|catalog| catalog.specs(ctx.maybe_guild_id()))
         .unwrap_or_default();
     registered
         .iter()

@@ -543,7 +543,11 @@ pub use rda_base::metrics;
 /// hand an error on), `middleware = path` (repeatable: an `async fn(Ctx,
 /// Next<point::Command>) -> rda::Result` that runs around the command's
 /// uses only, inside the global, plugin and group middleware; see
-/// [`scope`](crate::interaction::scope) for the order), `crate = path`.
+/// [`scope`](crate::interaction::scope) for the order), `rerun_on_edit =
+/// false` (with `prefix`: editing the message does not run the command a
+/// second time; for commands that pay, ban or add something, see
+/// [`PrefixSpec::rerun_on_edit`](crate::interaction::prefix::PrefixSpec::rerun_on_edit)),
+/// `crate = path`.
 /// The same keys work on `#[group]`, where checks run before every
 /// subcommand's own, `defer`/`ephemeral` are inherited by subcommands that
 /// do not set them, `on_error` gets every subcommand's errors after the
@@ -983,8 +987,11 @@ pub use rda_macros::ViewAction;
 /// levels: `/tag config reset`). Only the top group is registered; uses and
 /// autocomplete requests are routed down the subcommand path. A subcommand
 /// takes its name from its own `name` key. Keys: `subcommands(..)`,
-/// `name`, `desc` (default: the first doc paragraph), the top-level keys
-/// of [`command`], and `crate`.
+/// `name`, `desc` (default: the first doc paragraph), `default = path`
+/// (with `prefix`: the subcommand that runs when a message names none, so
+/// `!tag rules` works like `!tag show rules`; see
+/// [`PrefixSpec::default_subcommand`](crate::interaction::prefix::PrefixSpec::default_subcommand)),
+/// the top-level keys of [`command`], and `crate`.
 ///
 /// The keys that change who sees the command and where
 /// (`guild_only`, `nsfw`, `permissions`, `default_permissions`,
@@ -1473,7 +1480,7 @@ pub mod __private {
         prefix_flag_value, prefix_flags, prefix_only_option, prefix_required_flag, prefix_text,
     };
     pub use crate::interaction::prefix::{
-        PrefixArg, PrefixArgKind, PrefixSpec, prefix_subcommand_at,
+        PrefixArg, PrefixArgKind, PrefixSpec, prefix_started, prefix_subcommand_at,
     };
     pub use crate::interaction::resolved::sealed::FileTypesImpl;
     pub use crate::interaction::scope::Scope;

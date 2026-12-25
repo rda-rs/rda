@@ -8,6 +8,7 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::punctuated::Punctuated;
+use syn::spanned::Spanned as _;
 use syn::{Fields, ItemStruct, LitStr, Path, Token};
 
 use crate::command::{
@@ -27,6 +28,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut prefix_only = false;
     let mut aliases: Vec<LitStr> = Vec::new();
     let mut seen = Seen::default();
+    let mut default: Option<Path> = None;
     let parser = syn::meta::parser(|meta| {
         seen.check(&meta)?;
         let key = meta
@@ -45,6 +47,14 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
             "crate" => krate = meta.value()?.parse()?,
             "prefix" => prefix = true,
+            "default" => {
+                if default.is_some() {
+                    return Err(
+                        meta.error("`default` is given twice; a group has one default subcommand")
+                    );
+                }
+                default = Some(meta.value()?.parse()?);
+            }
             "prefix_only" => {
                 prefix = true;
                 prefix_only = true;
@@ -60,7 +70,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 if !top.parse(&key, &meta)? {
                     return Err(meta.error(format!(
                         "unknown `#[group]` key; expected name, desc, subcommands, prefix, prefix_only, \
-                         aliases, {KEYS} or crate"
+                         aliases, default, {KEYS} or crate"
                     )));
                 }
             }
@@ -116,6 +126,24 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             alias.span(),
             "`aliases` are names for prefix uses; add `prefix` too",
         );
+    }
+    if !prefix {
+        top.check_without_prefix(&mut errors);
+    }
+    if let Some(default) = &default {
+        if !prefix {
+            errors.at(
+                default.span(),
+                "`default` names the subcommand of a prefix use without one; add `prefix` too \
+                 (a slash command always names its subcommand)",
+            );
+        } else if !subcommands.contains(default) {
+            errors.at(
+                default.span(),
+                "the `default` subcommand must be one of the group's `subcommands(..)`, \
+                 written the same way",
+            );
+        }
     }
     for alias in &aliases {
         let value = alias.value();
@@ -251,6 +279,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let prefix_methods = prefix.then(|| {
         let rules = top.prefix_rules(&private);
         let run_checks = top.run_checks(&private);
+        let default = default.as_ref().map(|default| {
+            quote!(.default_subcommand(#private::Command::spec(&#default).name()))
+        });
         let only = prefix_only.then(|| {
             quote! {
                 fn is_prefix_only(&self) -> bool {
@@ -265,6 +296,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 ::core::option::Option::Some(
                     #private::PrefixSpec::new(#group_name)
                         .aliases::<&str>([#(#aliases),*])
+                        #default
                         #rules
                 )
             }
@@ -519,5 +551,40 @@ mod tests {
         )
         .to_string();
         assert!(!output.contains("compile_error"), "lists add up: {output}");
+    }
+
+    #[test]
+    fn the_default_subcommand_is_one_of_the_groups_own() {
+        let expand_with = |attr: TokenStream| {
+            let item = quote! {
+                /// Reads the tags
+                pub struct tag;
+            };
+            expand(attr, item).to_string()
+        };
+        let output = expand_with(quote!(prefix, subcommands(show, tags::add), default = show));
+        assert!(!output.contains("compile_error"), "{output}");
+        assert!(output.contains("default_subcommand"), "{output}");
+        for (attr, message) in [
+            (
+                quote!(subcommands(show), default = show),
+                "add `prefix` too",
+            ),
+            (
+                quote!(prefix, subcommands(show), default = add),
+                "must be one of",
+            ),
+            (
+                quote!(prefix, subcommands(show), default = show, default = show),
+                "given twice",
+            ),
+            (
+                quote!(subcommands(show), rerun_on_edit = false),
+                "add `prefix` too",
+            ),
+        ] {
+            let output = expand_with(attr);
+            assert!(output.contains(message), "{output}");
+        }
     }
 }

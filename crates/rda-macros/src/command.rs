@@ -950,6 +950,7 @@ fn prefix_methods(
     errors: &mut Errors,
 ) -> Option<TokenStream> {
     let Some(span) = args.prefix else {
+        args.top.check_without_prefix(errors);
         if let Some(alias) = args.aliases.first() {
             errors.at(
                 alias.span(),
@@ -1102,6 +1103,7 @@ fn prefix_methods(
         ) -> #private::BoxFuture<'static, #private::Result> {
             ::std::boxed::Box::pin(async move {
                 #prepare
+                #private::prefix_started(&__ctx);
                 #typing
                 let result = Self::#ident(__ctx, #(#bindings),*).await;
                 result.map_err(::core::convert::Into::<#private::Error>::into)
@@ -1752,6 +1754,7 @@ mod tests {
             (quote!(prefix, aliases = ["two words"]), "one word"),
             (quote!(prefix, user_menu = "Roll"), "only slash commands"),
             (quote!(typing), "add `prefix`"),
+            (quote!(rerun_on_edit = false), "add `prefix` too"),
             (quote!(desc = " "), "cannot be empty"),
             (quote!(name = "a", name = "b"), "`name` is given twice"),
             (

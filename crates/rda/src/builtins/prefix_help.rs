@@ -13,7 +13,7 @@ use super::{
 use crate::error::{Error, Result};
 use crate::interaction::IncomingInteraction;
 use crate::interaction::command::Command;
-use crate::interaction::commands::{CommandInfo, CommandOptionInfo, describe, is_owner};
+use crate::interaction::commands::{CommandInfo, CommandOptionInfo, describe, is_owner, prefix_at};
 use crate::interaction::ctx::Ctx;
 use crate::interaction::prefix::{PrefixArgKind, PrefixSpec};
 use crate::interaction::router::{Catalog, Listed};
@@ -159,6 +159,7 @@ async fn help_embed(ctx: &Ctx) -> Embed {
                     &translator,
                     &trigger,
                     entry,
+                    &typed_name(&listed, &query),
                     spec_at(&listed, &query).as_ref(),
                 );
             }
@@ -198,9 +199,10 @@ fn detail(
     translator: &crate::texts::Translator,
     trigger: &str,
     entry: &CommandInfo,
+    name: &str,
     spec: Option<&PrefixSpec>,
 ) -> Embed {
-    let usage = usage_line(trigger, entry, spec);
+    let usage = usage_line(trigger, entry, name, spec);
     let aliases = spec.map(|spec| spec.aliases.as_slice()).unwrap_or_default();
     // The parameters as typed when the command says, else the slash
     // options.
@@ -277,8 +279,8 @@ fn named(command: &dyn Command, word: &str) -> bool {
 
 /// How the command of `entry` is typed after `trigger`: from the
 /// parameters its prefix form lists, else from its slash options.
-fn usage_line(trigger: &str, entry: &CommandInfo, spec: Option<&PrefixSpec>) -> String {
-    let mut usage = format!("{trigger}{}", entry.name);
+fn usage_line(trigger: &str, entry: &CommandInfo, name: &str, spec: Option<&PrefixSpec>) -> String {
+    let mut usage = format!("{trigger}{name}");
     match spec.and_then(|spec| spec.args.as_ref()) {
         Some(args) => {
             for arg in args {
@@ -301,17 +303,31 @@ fn usage_line(trigger: &str, entry: &CommandInfo, spec: Option<&PrefixSpec>) -> 
 
 /// The prefix form of the command at `path` (registered names).
 fn spec_at(listed: &[Listed], path: &str) -> Option<PrefixSpec> {
-    let mut words = path.split(' ');
-    let first = words.next()?;
-    let mut command = listed
+    let words: Vec<&str> = path.split(' ').collect();
+    let (first, path) = words.split_first()?;
+    let command = listed
         .iter()
-        .map(|listed| Arc::clone(&listed.command))
-        .find(|command| command.spec().name() == first)?;
-    for word in words {
-        command = command
-            .prefix_subcommands()
-            .into_iter()
-            .find(|sub| sub.spec().name() == word)?;
+        .map(|listed| &listed.command)
+        .find(|command| command.spec().name() == *first)?;
+    prefix_at(command, path)
+}
+
+/// The command at `path` as a usage line shows it: a subcommand that runs
+/// by default can be left out, so it is in brackets (`tag [show]`).
+fn typed_name(listed: &[Listed], path: &str) -> String {
+    let mut above = String::new();
+    let mut shown = Vec::new();
+    for word in path.split(' ') {
+        let default = spec_at(listed, &above).and_then(|group| group.default_subcommand);
+        if default.as_deref() == Some(word) {
+            shown.push(format!("[{word}]"));
+        } else {
+            shown.push(word.to_owned());
+        }
+        if !above.is_empty() {
+            above.push(' ');
+        }
+        above.push_str(word);
     }
-    command.prefix()
+    shown.join(" ")
 }

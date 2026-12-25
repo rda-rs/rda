@@ -68,10 +68,17 @@ struct Resolved {
     uses: HashMap<Vec<String>, Use>,
 }
 
-/// The subcommands below a group, by name and alias (lowercase when
-/// matching ignores case): the registered name and what is below it.
+/// The subcommands below a group.
 #[derive(Default)]
-struct Node(HashMap<String, (String, Arc<Node>)>);
+struct Node {
+    /// By name and alias (lowercase when matching ignores case).
+    named: HashMap<String, Child>,
+    /// The one that runs when the message names none.
+    default: Option<Child>,
+}
+
+/// A subcommand: its registered name and what is below it.
+type Child = (String, Arc<Node>);
 
 /// What applies to one subcommand path.
 struct Use {
@@ -172,11 +179,14 @@ impl Walk<'_> {
                 ephemeral,
             );
             let tree = Arc::new(tree);
+            if spec.default_subcommand.as_deref() == Some(child_spec.name.as_str()) {
+                node.default = Some((child_spec.name.clone(), Arc::clone(&tree)));
+            }
             for name in std::iter::once(&child_spec.name).chain(&child_spec.aliases) {
                 let key = typed(name, self.case_insensitive, self.problems, &shown);
                 let Some(key) = key else { continue };
                 let entry = (child_spec.name.clone(), Arc::clone(&tree));
-                if node.0.insert(key, entry).is_some() {
+                if node.named.insert(key, entry).is_some() {
                     self.problems.push(format!(
                         "prefix group `{}` has two subcommands named `{name}`",
                         std::iter::once(self.root)
@@ -186,6 +196,18 @@ impl Walk<'_> {
                     ));
                 }
             }
+        }
+        if let Some(default) = &spec.default_subcommand
+            && node.default.is_none()
+        {
+            self.problems.push(format!(
+                "prefix group `{}` has no subcommand `{default}` to run by default; name one of \
+                 its subcommands",
+                std::iter::once(self.root)
+                    .chain(path.iter().map(String::as_str))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ));
         }
         node
     }
@@ -202,6 +224,7 @@ fn restricted(group: &PrefixSpec, child: &PrefixSpec) -> PrefixSpec {
         (Some(group), Some(child)) => Some(group | child),
         (group, child) => group.or(child),
     };
+    spec.rerun_on_edit &= group.rerun_on_edit;
     spec
 }
 
@@ -241,6 +264,8 @@ pub(crate) struct PrefixDispatch {
     overwrites: Option<Arc<Overwrites>>,
     /// The remembered invocations; `None` without edit tracking.
     tracker: Option<Arc<Tracker>>,
+    /// The middleware around every interaction and prefix use.
+    around: Chain<point::Interaction>,
     clock: Arc<dyn Clock>,
 }
 
@@ -294,6 +319,7 @@ impl PrefixDispatch {
             tracker: config
                 .edit_tracking
                 .map(|tracking| Arc::new(Tracker::new(tracking))),
+            around: router.middleware_chain(),
             clock: router.clock(),
             config,
             routes: table,
@@ -407,7 +433,7 @@ impl PrefixDispatch {
         tracked: Option<Arc<Tracked>>,
     ) -> BoxFuture<'static, Result> {
         let bot = UserId::new(self.bot_id.load(Ordering::Relaxed));
-        if !typed_by_user(&message, bot) {
+        if !self.may_invoke(&message, bot) {
             return Box::pin(async { Ok(()) });
         }
         let Some(lookup) = self.config.lookup.clone() else {
@@ -504,6 +530,16 @@ impl PrefixDispatch {
             return Box::pin(async { Ok(()) });
         };
         let route = Arc::clone(&resolved.route);
+        let rerun = tracked
+            .as_ref()
+            .is_some_and(|tracked| tracked.has_run(&route.spec.name, &path));
+        if rerun && !used.spec.rerun_on_edit {
+            tracing::debug!(
+                command = route.spec.name,
+                "the message of a command that runs once was edited; it does not run again"
+            );
+            return Box::pin(async { Ok(()) });
+        }
         let source = MessageSource {
             message,
             http: event.http().clone(),
@@ -519,6 +555,7 @@ impl PrefixDispatch {
             files_taken: std::sync::atomic::AtomicUsize::new(0),
             run: tracked.as_ref().map(Tracked::begin),
             tracked,
+            rerun,
             answered: std::sync::atomic::AtomicBool::new(false),
             application: rda_model::id::ApplicationId::new(
                 self.application.load(Ordering::Relaxed),
@@ -529,6 +566,7 @@ impl PrefixDispatch {
         let permissions = used.permissions;
         let spec = used.spec.clone();
         let middleware = used.middleware.clone();
+        let around = self.around.clone();
         let error_handlers = used.error_handlers.clone();
         let origin = Arc::clone(&used.origin);
         Box::pin(async move {
@@ -549,13 +587,28 @@ impl PrefixDispatch {
                             if let Some(usage) = usage {
                                 return Err(usage);
                             }
-                            (route.call)(ctx).await
+                            let result = (route.call)(ctx.clone()).await;
+                            // A hand-written command does not say when it
+                            // starts: it ran unless it refused the use.
+                            if !result.as_ref().is_err_and(Error::is_user)
+                                && let Some(source) = ctx.message_source()
+                            {
+                                source.started();
+                            }
+                            result
                         })
                     };
-                    if middleware.is_empty() {
-                        call(ctx).await
+                    let command = move |ctx: Ctx| {
+                        if middleware.is_empty() {
+                            call(ctx)
+                        } else {
+                            middleware.run(ctx, call)
+                        }
+                    };
+                    if around.is_empty() {
+                        command(ctx).await
                     } else {
-                        middleware.run(ctx, call).await
+                        around.run(ctx, command).await
                     }
                 }
             };
@@ -579,6 +632,20 @@ impl PrefixDispatch {
         })
     }
 
+    /// Whether `message` is text that may invoke a command: a user's, or
+    /// one of the [allowed bots'](PrefixConfig::allow_bots); never the bot's
+    /// own and never a system message such as a pin or a join.
+    #[cfg(feature = "gateway")]
+    fn may_invoke(&self, message: &MessageCreate, bot: Option<UserId>) -> bool {
+        // discord: developers/resources/message.mdx, "Message Types": only
+        // DEFAULT (0) and REPLY (19) are user-written text messages.
+        let typed = matches!(message.kind, MessageType::Default | MessageType::Reply);
+        let own = bot == Some(message.author.id);
+        let from_user = !message.author.is_bot() && message.webhook_id.is_none();
+        let allowed = || self.config.allowed_bots.contains(&message.author.id);
+        typed && !own && (from_user || allowed())
+    }
+
     /// The trigger as typed, the command name and the text after it.
     #[cfg(feature = "gateway")]
     fn trigger(
@@ -587,7 +654,7 @@ impl PrefixDispatch {
         bot: Option<UserId>,
         extra: Vec<String>,
     ) -> Option<(String, String, String)> {
-        if !typed_by_user(message, bot) {
+        if !self.may_invoke(message, bot) {
             return None;
         }
         let mut prefixes = self.config.prefixes.as_slice().to_vec();
@@ -605,20 +672,6 @@ impl PrefixDispatch {
         };
         Some((typed, name.to_owned(), arguments.to_owned()))
     }
-}
-
-/// Whether `message` is text a user typed: not from a bot (the bot
-/// itself included), not from a webhook, not a system message such as a
-/// pin or a join.
-#[cfg(feature = "gateway")]
-fn typed_by_user(message: &MessageCreate, bot: Option<UserId>) -> bool {
-    // discord: developers/resources/message.mdx, "Message Types": only
-    // DEFAULT (0) and REPLY (19) are user-written text messages.
-    let typed = matches!(message.kind, MessageType::Default | MessageType::Reply);
-    typed
-        && !message.author.is_bot()
-        && message.webhook_id.is_none()
-        && bot.is_none_or(|bot| message.author.id != bot)
 }
 
 /// The output of `work`, or `None` when `timeout` completes first.
@@ -653,15 +706,22 @@ fn resolve_path(
     let mut path = Vec::new();
     let mut node = tree;
     let mut rest = arguments.trim_start();
-    while !node.0.is_empty() {
+    while !node.named.is_empty() {
         let (word, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
         let key = if case_insensitive {
             word.to_lowercase()
         } else {
             word.to_owned()
         };
-        let Some((name, below)) = node.0.get(&key) else {
-            let mut names: Vec<&str> = node.0.values().map(|(name, _)| name.as_str()).collect();
+        let Some((name, below)) = node.named.get(&key) else {
+            if let Some((name, below)) = &node.default {
+                // The word is the default's: a parameter, or the name of a
+                // subcommand further down.
+                path.push(name.clone());
+                node = below;
+                continue;
+            }
+            let mut names: Vec<&str> = node.named.values().map(|(name, _)| name.as_str()).collect();
             names.sort_unstable();
             names.dedup();
             let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();

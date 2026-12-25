@@ -483,6 +483,44 @@ impl Ctx {
         }
     }
 
+    /// Whether this is a prefix command that already ran for an earlier
+    /// text of the same message and runs again because the user edited it
+    /// ([`PrefixConfig::edit_tracking`](super::prefix::PrefixConfig::edit_tracking)).
+    ///
+    /// Use it to do only what an edit should do again, for example to
+    /// change the entry the first run made instead of adding another one.
+    /// To never run twice, set `rerun_on_edit = false` on the command
+    /// ([`PrefixSpec::rerun_on_edit`](super::prefix::PrefixSpec::rerun_on_edit)).
+    ///
+    /// `false` for interactions, without edit tracking, for the first run,
+    /// and when the message ran another command before or none (a typo in
+    /// the name, a parameter that could not be read, a check that refused
+    /// the use).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # async fn add_note(_ctx: &Ctx, _text: &str) -> Result { Ok(()) }
+    /// # async fn change_note(_ctx: &Ctx, _text: &str) -> Result { Ok(()) }
+    /// /// Saves a note
+    /// #[command(prefix)]
+    /// async fn note(ctx: Ctx, #[option(rest)] text: String) -> Result {
+    ///     if ctx.is_rerun() {
+    ///         change_note(&ctx, &text).await?;
+    ///     } else {
+    ///         add_note(&ctx, &text).await?;
+    ///     }
+    ///     ctx.reply("Saved.").await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = note;
+    /// ```
+    pub fn is_rerun(&self) -> bool {
+        self.message_source().is_some_and(|source| source.rerun)
+    }
+
     /// What the user typed to invoke the command, without its options:
     /// the prefix and the command's (and subcommands') names as typed,
     /// aliases included (`"!r"`, `"!cfg put"`, `"<@80351110224678912> roll"`),

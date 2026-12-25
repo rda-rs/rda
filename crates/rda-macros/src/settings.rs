@@ -6,7 +6,9 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::meta::ParseNestedMeta;
 use syn::punctuated::Punctuated;
-use syn::{Expr, Ident, LitStr, Token};
+use syn::{Expr, Ident, LitBool, LitStr, Token};
+
+use crate::command::Errors;
 
 /// The parsed top-level keys.
 #[derive(Default)]
@@ -49,11 +51,14 @@ pub(crate) struct TopLevel {
     /// `middleware = path` (repeatable): `async fn(Ctx, Next) -> Result`s
     /// that run around the command's (or every subcommand's) uses.
     middleware: Vec<syn::Path>,
+    /// `rerun_on_edit = false`: an edit of the message does not run the
+    /// prefix command again.
+    pub(crate) rerun_on_edit: Option<LitBool>,
 }
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
 pub(crate) const KEYS: &str = "guild_only, nsfw, permissions, default_permissions, user_permissions, bot_permissions, owners_only, requires_sku, contexts, \
-     install, check, cooldown, concurrency, defer, ephemeral, hidden, category, on_error, middleware";
+     install, check, cooldown, concurrency, defer, ephemeral, hidden, category, on_error, middleware, rerun_on_edit";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
 // Context Types" (GUILD 0, BOT_DM 1, PRIVATE_CHANNEL 2) and resources/
@@ -216,6 +221,7 @@ impl TopLevel {
                 self.on_error = Some(meta.value()?.parse()?);
             }
             "middleware" => self.middleware.push(meta.value()?.parse()?),
+            "rerun_on_edit" => self.rerun_on_edit = Some(meta.value()?.parse()?),
             "cooldown" => {
                 let expr: Expr = meta.value()?.parse()?;
                 if !starts_with_call(&expr) {
@@ -548,7 +554,22 @@ impl TopLevel {
             let flags = permissions(expr, private).unwrap_or_default();
             tokens.extend(quote!(.default_permissions(#flags)));
         }
+        if let Some(on) = &self.rerun_on_edit {
+            tokens.extend(quote!(.rerun_on_edit(#on)));
+        }
         tokens
+    }
+
+    /// Reports a `rerun_on_edit` key without `prefix`: only a message can
+    /// be edited.
+    pub(crate) fn check_without_prefix(&self, errors: &mut Errors) {
+        if let Some(on) = &self.rerun_on_edit {
+            errors.at(
+                on.span(),
+                "`rerun_on_edit` is about edited messages, which only prefix uses have; \
+                 add `prefix` too",
+            );
+        }
     }
 }
 

@@ -105,15 +105,46 @@ Every subcommand needs `prefix` (or `prefix_only`) itself, or the client
 does not build; nested groups follow the same rule. Subcommand names
 and aliases are matched like command names (case-insensitively when the
 config says so). `!config` alone or with an unknown word is answered
-with the subcommands to choose from. The group's checks, permissions,
+with the subcommands to choose from, unless the group has a
+[default](#a-default-subcommand). The group's checks, permissions,
 middleware and error handler apply to every subcommand, as for slash
 uses. `prefix_only` on a group keeps the whole group off Discord.
+
+### A default subcommand
+
+`default` names the subcommand that runs when the message names none, so
+`!tag rules` works like `!tag show rules`:
+
+```rust
+/// Shows a tag
+#[command(name = "show", prefix)]
+async fn tag_show(ctx: Ctx, #[option(rest)] name: Option<String>) -> Result {
+    ctx.reply(format!("Showing {}.", name.as_deref().unwrap_or("every tag"))).await?;
+    Ok(())
+}
+#
+# /// Adds a tag
+# #[command(name = "add", prefix)]
+# async fn tag_add(ctx: Ctx, name: String) -> Result { Ok(()) }
+
+/// Reads and writes tags
+#[group(prefix, subcommands(tag_show, tag_add), default = tag_show)]
+pub struct tag;
+```
+
+The names of subcommands win: a tag called "add" is shown only by
+`!tag show add`. Slash commands always name their subcommand, so there
+`default` changes nothing.
 
 ## Re-running edited commands
 
 With edit tracking on, a user who fixes a command message gets the
 answer fixed too: the command runs again and edits the bot's earlier
 answer instead of posting a second one.
+
+> **The command runs again in full.** `!pay @Sam 50` corrected to
+> `!pay @Sam 60` pays both amounts. Put `rerun_on_edit = false` on every
+> command that must not do its work twice.
 
 ```rust
 use std::time::Duration;
@@ -124,6 +155,20 @@ let config = PrefixConfig::new()
     .edit_tracking(EditTracking::new(Duration::from_secs(5 * 60)).track_deletion());
 ```
 
+```rust
+/// Pays coins to a member
+#[command(prefix, rerun_on_edit = false)]
+async fn pay(ctx: Ctx, to: UserId, coins: u32) -> Result {
+    ctx.reply(format!("Paid {coins} coins to {}.", to.mention())).await?;
+    Ok(())
+}
+```
+
+- With `rerun_on_edit = false` an edit still runs the command if it did
+  not run before: the name had a typo, a value could not be read, or a
+  check refused it. On a group the key covers every subcommand.
+- `ctx.is_rerun()` tells a command that it ran for this message before,
+  for example to change the entry it made instead of adding another one.
 - Only edits within the window (here five minutes after sending) count,
   and only when the text changed; Discord also sends edits for link
   previews and pins, which run nothing.

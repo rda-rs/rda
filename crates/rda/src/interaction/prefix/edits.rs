@@ -104,6 +104,8 @@ pub(crate) struct Tracked {
     /// The Views opened by the runs so far, whose message the next run's
     /// answer replaces.
     views: Mutex<Vec<(Views, u64)>>,
+    /// The commands that ran for it: the name and the subcommand path.
+    ran: Mutex<Vec<(String, Vec<String>)>>,
 }
 
 /// One run of a remembered invocation. It is over when the command runs
@@ -175,6 +177,21 @@ impl Tracked {
     pub(crate) fn set_answer(&self, answer: Option<(ChannelId, MessageId)>) {
         *lock(&self.answer) = answer;
     }
+
+    /// Records that `command` (its subcommand at `path`) ran.
+    pub(crate) fn ran(&self, command: &str, path: &[String]) {
+        if !self.has_run(command, path) {
+            lock(&self.ran).push((command.to_owned(), path.to_vec()));
+        }
+    }
+
+    /// Whether `command` (its subcommand at `path`) ran for an earlier text
+    /// of the message.
+    pub(crate) fn has_run(&self, command: &str, path: &[String]) -> bool {
+        lock(&self.ran)
+            .iter()
+            .any(|(name, subcommands)| name == command && subcommands == path)
+    }
 }
 
 /// What an edit of a message means.
@@ -232,6 +249,7 @@ impl Tracker {
             runs: AtomicU32::new(0),
             began: Event::new(),
             views: Mutex::default(),
+            ran: Mutex::default(),
         });
         state.entries.insert(message, (now, Arc::clone(&tracked)));
         state.order.push_back(message);

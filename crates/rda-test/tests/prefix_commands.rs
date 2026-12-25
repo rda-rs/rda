@@ -2103,3 +2103,235 @@ async fn a_typo_in_the_arguments_costs_no_cooldown() {
     assert!(text(2).contains("Slow down"), "{}", text(2));
     running.stop_within(LIMIT).await;
 }
+
+/// Pays coins
+#[command(prefix, rerun_on_edit = false)]
+async fn pay(ctx: Ctx, coins: u32) -> Result {
+    ctx.reply(format!("paid {coins}")).await?;
+    Ok(())
+}
+
+/// Remembers a text
+#[command(prefix)]
+async fn remember(ctx: Ctx, #[option(rest)] text: String) -> Result {
+    let verb = if ctx.is_rerun() { "changed" } else { "added" };
+    ctx.reply(format!("{verb} {text}")).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn commands_can_run_once_and_tell_a_rerun_apart() {
+    use rda::interaction::prefix::EditTracking;
+
+    let tracking = EditTracking::new(std::time::Duration::from_secs(600));
+    let client = builder(PrefixConfig::new().prefix("!").edit_tracking(tracking))
+        .commands((pay, remember))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    running.discord.respond_always(
+        Method::Patch,
+        MESSAGE,
+        MockResponse::json(200, message(900, &user(1), "edited", "")),
+    );
+    let patched = |calls: &[rda_test::mock::MockCall], index: usize| {
+        let body: serde_json::Value = serde_json::from_slice(&calls[index].body).unwrap();
+        body["content"].as_str().unwrap().to_owned()
+    };
+
+    // A parameter that could not be read did not pay; the corrected text
+    // does, once.
+    send(&mut running, 100, 40, "!pay ten", "").await;
+    posted(&running, 1).await;
+    edit(&mut running, 100, "!pay 10").await;
+    let patches = calls(&running, Method::Patch, MESSAGE, 1).await;
+    assert_eq!(patched(&patches, 0), "paid 10");
+    edit(&mut running, 100, "!pay 20").await;
+
+    // Another command in the same message is a first run.
+    edit(&mut running, 100, "!remember milk").await;
+    let patches = calls(&running, Method::Patch, MESSAGE, 2).await;
+    assert_eq!(patched(&patches, 1), "added milk", "`!pay 20` did not run");
+    edit(&mut running, 100, "!remember tea").await;
+    let patches = calls(&running, Method::Patch, MESSAGE, 3).await;
+    assert_eq!(patched(&patches, 2), "changed tea");
+    running.stop_within(LIMIT).await;
+}
+
+/// Shows a page
+#[command(name = "show", prefix)]
+async fn wiki_show(ctx: Ctx, #[option(rest)] name: Option<String>) -> Result {
+    ctx.reply(format!("page {name:?} by {}", ctx.invocation()))
+        .await?;
+    Ok(())
+}
+
+/// Adds a page
+#[command(name = "add", prefix)]
+async fn wiki_add(ctx: Ctx, name: String) -> Result {
+    ctx.reply(format!("added {name}")).await?;
+    Ok(())
+}
+
+/// Reads and writes pages
+#[group(prefix, subcommands(wiki_show, wiki_add), default = wiki_show)]
+pub struct wiki;
+
+#[tokio::test]
+async fn a_group_runs_its_default_subcommand() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((wiki, rda::builtins::prefix_help()))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!wiki", "").await;
+    send(&mut running, 101, 40, "!wiki server  rules", "").await;
+    send(&mut running, 102, 40, "!wiki add rules", "").await;
+    send(&mut running, 103, 40, "!wiki show rules", "").await;
+    send(&mut running, 104, 40, "!help wiki show", "").await;
+    let bodies = posted(&running, 5).await;
+    assert_eq!(reply_to(&bodies, "100"), "page None by !wiki");
+    assert_eq!(
+        reply_to(&bodies, "101"),
+        r#"page Some("server  rules") by !wiki"#
+    );
+    assert_eq!(reply_to(&bodies, "102"), "added rules");
+    assert_eq!(
+        reply_to(&bodies, "103"),
+        r#"page Some("rules") by !wiki show"#
+    );
+    let help = bodies
+        .iter()
+        .find(|body| body["message_reference"]["message_id"] == "104")
+        .unwrap();
+    let about = help["embeds"][0]["description"].as_str().unwrap();
+    assert!(about.contains("`!wiki [show] [name...]`"), "{about}");
+    running.stop_within(LIMIT).await;
+}
+
+#[test]
+fn a_default_subcommand_the_group_does_not_have_does_not_build() {
+    struct Broken;
+    impl rda::interaction::command::Command for Broken {
+        fn spec(&self) -> rda_model::command::CommandSpec {
+            rda::interaction::command::Command::spec(&wiki)
+        }
+        fn call(
+            &self,
+            _: rda::interaction::IncomingInteraction,
+        ) -> rda_base::rt::BoxFuture<'static, Result> {
+            Box::pin(async { Ok(()) })
+        }
+        fn prefix(&self) -> Option<rda::interaction::prefix::PrefixSpec> {
+            rda::interaction::command::Command::prefix(&wiki)
+                .map(|spec| spec.default_subcommand("list"))
+        }
+        fn prefix_subcommands(&self) -> Vec<Arc<dyn rda::interaction::command::Command>> {
+            rda::interaction::command::Command::prefix_subcommands(&wiki)
+        }
+    }
+    let error = builder(PrefixConfig::new().prefix("!"))
+        .commands(Broken)
+        .build()
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("no subcommand `list`"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn listed_bots_and_webhooks_invoke_commands() {
+    let ids = [41, 43, 1].map(|id| UserId::new(id).unwrap());
+    let mut running = start(PrefixConfig::new().prefix("!").allow_bots(ids)).await;
+    let bot = |id: u64| {
+        format!(r#"{{"id": "{id}", "username": "b", "discriminator": "0", "bot": true}}"#)
+    };
+    let webhook = |id: u64| format!(r#", "webhook_id": "{id}""#);
+    for (id, author, extra) in [
+        // Not listed, and the bot itself although it is.
+        (100, bot(42), String::new()),
+        (101, bot(1), String::new()),
+        (102, bot(44), webhook(44)),
+        (103, bot(41), String::new()),
+        (104, bot(43), webhook(43)),
+    ] {
+        running
+            .connection
+            .dispatch("MESSAGE_CREATE", &message(id, &author, "!roll", &extra))
+            .await
+            .unwrap();
+    }
+    send(&mut running, 105, 40, "!roll", "").await;
+    let bodies = posted(&running, 3).await;
+    let mut answered: Vec<&str> = bodies
+        .iter()
+        .map(|body| body["message_reference"]["message_id"].as_str().unwrap())
+        .collect();
+    answered.sort_unstable();
+    assert_eq!(answered, ["103", "104", "105"]);
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn interaction_middleware_and_extensions_reach_prefix_uses() {
+    use rda::interaction::ctx::Extension;
+    use rda::middleware;
+
+    struct Seen(String);
+
+    /// Tells what the middleware stored
+    #[command(prefix)]
+    async fn seen(ctx: Ctx, stored: Extension<Seen>, #[option(rest)] text: String) -> Result {
+        ctx.reply(format!("{} {text}", stored.0.0)).await?;
+        Ok(())
+    }
+
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(seen)
+        .middleware(middleware::interaction(async |ctx: Ctx, next| {
+            if ctx.user_id().get() == 66 {
+                return Err(rda::Error::user("Blocked."));
+            }
+            ctx.insert_extension(Seen(format!("user {}", ctx.user_id())));
+            next.run(ctx).await
+        }))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!seen now", "").await;
+    send(&mut running, 101, 66, "!seen now", "").await;
+    let bodies = posted(&running, 2).await;
+    assert_eq!(reply_to(&bodies, "100"), "user 40 now");
+    assert_eq!(reply_to(&bodies, "101"), "❌ Blocked.");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn an_event_handler_lists_the_commands() {
+    use rda::event::{EventCtx, MessageCreate};
+
+    let (sender, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(settings)
+        .on(move |_: MessageCreate, ctx: EventCtx| {
+            let _ = sender.send(ctx.commands());
+            async { Ok(()) }
+        })
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "hello", "").await;
+    let commands = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    let find = |name: &str| {
+        commands
+            .iter()
+            .find(|command| command.name == name)
+            .unwrap()
+    };
+    assert_eq!(find("roll").aliases, ["r"]);
+    assert_eq!(find("config set").aliases, ["put"]);
+    assert_eq!(find("config get").aliases, [""; 0]);
+    assert_eq!(find("config set").description, "Sets a setting");
+    running.stop_within(LIMIT).await;
+}

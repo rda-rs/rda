@@ -753,10 +753,16 @@ impl Catalog {
             .collect()
     }
 
-    /// The definitions registered with Discord, for a handler: by then all
-    /// are there.
+    /// The definitions registered with Discord, those of
+    /// certain servers included, for a handler: by then all are there.
     pub(crate) fn own(&self) -> &[CommandSpec] {
-        self.own.get_or_init(|| self.specs())
+        self.own.get_or_init(|| {
+            let listed = self.read();
+            let shown = listed
+                .iter()
+                .filter(|listed| !listed.command.is_prefix_only());
+            shown.map(|listed| listed.spec.clone()).collect()
+        })
     }
 
     /// A copy of the entries.

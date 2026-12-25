@@ -403,6 +403,40 @@ All crates in the workspace share one version and one changelog.
 - `GuildChannel::has_same_overwrites` and `GuildStructure::is_in_sync` tell
   whether a channel has the permissions of its category.
 - `Preflighter::member_updates` for a `Preflighter` made by hand.
+- `rerun_on_edit = false` on a `#[command(prefix)]` or `#[group(prefix)]`:
+  with edit tracking on, editing the message does not run the command a second
+  time. For commands that pay, ban or add something. `Ctx::is_rerun` tells a
+  command that it ran for an earlier text of the message. Without either,
+  commands run again as before.
+- `default = show` on a `#[group(prefix)]` names the subcommand that runs when
+  a message names none: `!tag rules` works like `!tag show rules`.
+- `PrefixConfig::allow_bots` lets bots and webhooks you run yourself invoke
+  prefix commands. The bot's own messages never do.
+- `Reply::clear_files` and `Reply::keep_file`: an edit can remove the files of
+  a message, or keep some of them next to new ones.
+- `Reply::nonce`: Discord does not post a second message with the same nonce
+  within a few minutes. `JobCtx::idempotency_nonce` makes one that stays the
+  same in every attempt of a job, so a job that runs again does not post
+  again. Such a message is also sent again after a network or server error.
+- `Request::idempotent` and `idempotent_if` allow the REST client to repeat a
+  request that Discord carries out only once.
+- `message.reply_to(&ctx, ..)` replies to any message: one the bot sent or
+  fetched, the target of a message command, or a stored `MessageRef`.
+  `SendMessage` has `ping_reply`, `ping_reply_if` and `with`.
+- `middleware::interaction` (`point::Interaction`) runs around everything a
+  user does with the bot: commands, prefix commands, clicks, forms and
+  autocomplete requests, also those that Views and waiting handlers take. For
+  a list of blocked users or a maintenance mode.
+- `Ctx::insert_extension`, `Ctx::extension` and the `Extension<T>` parameter
+  hand a value of one use from a middleware or check to the command.
+- `EventCtx::wait_for_component` and `EventCtx::collect_components` wait for
+  clicks in event handlers.
+- `EventCtx::commands` lists the bot's commands, and `CommandInfo::aliases`
+  has their other names in messages.
+- `ComponentStream::restart` starts the time of a collection again, for games
+  that give each move its own time.
+- `Http::dm_channels`: the DM channels the client remembers.
+- `Registry::end_waiters` and `Subscription::restart` in `rda-gateway`.
 
 ### Changed
 
@@ -595,6 +629,11 @@ All crates in the workspace share one version and one changelog.
 - `escape_markdown` leaves links, mentions, custom emojis and timestamps as
   they are, so they still work.
 - `rda_test::client::TestClient` gives registered commands an ID.
+- A wait for clicks on a message ends when the message is deleted
+  (`EndReason::Deleted`) instead of holding the handler until its timeout. The
+  bot must receive message events for it.
+- `user.send` opens the DM channel once and remembers it, up to 10,000 of
+  them, instead of asking Discord for it before each message.
 
 ### Fixed
 
@@ -935,6 +974,11 @@ All crates in the workspace share one version and one changelog.
   it closely.
 - `strip_markdown` kept the closing marker after a link (`||https://..||`).
 - `start_thread` checks the name before it sends anything.
+- `Args` refused messages of more than 4000 bytes, which a normal message in
+  Chinese, Japanese or Korean can have. The longest message Discord allows now
+  fits in every script.
+- A paginator kept the image of the page before when the next page had no
+  file.
 
 ## [0.1.1] - 2026-12-23
 

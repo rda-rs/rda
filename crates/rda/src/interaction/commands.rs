@@ -120,8 +120,8 @@ impl CommandInfo {
         &self.localized_name
     }
 
-    /// Whether it can be used in `context`.
-    pub(crate) fn is_in(&self, context: InteractionContextType) -> bool {
+    /// Whether Discord offers it in `context`.
+    pub(crate) fn is_offered_in(&self, context: InteractionContextType) -> bool {
         self.contexts.is_empty() || self.contexts.contains(&context)
     }
 
@@ -296,7 +296,7 @@ fn context_of(ctx: &Ctx) -> InteractionContextType {
 /// not count.
 pub(crate) fn retain_permitted(ctx: &Ctx, commands: &mut Vec<CommandInfo>) {
     let context = context_of(ctx);
-    commands.retain(|command| command.is_in(context));
+    commands.retain(|command| command.is_offered_in(context));
     if let Some(permissions) = ctx.user_permissions() {
         commands.retain(|command| command.allows(permissions));
     }
