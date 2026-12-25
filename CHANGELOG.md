@@ -241,6 +241,26 @@ All crates in the workspace share one version and one changelog.
   theme.
 - `with_sku_ids` of `get_entitlements` and `with_include_roles` of
   `preview_prune_guild` take IDs instead of a comma-separated text.
+- An HTTP proxy between the bot and the internet: REST requests and gateway
+  connections go through the proxy of `HTTPS_PROXY` or `ALL_PROXY`, except for
+  the hosts in `NO_PROXY`. `ClientBuilder::network_proxy`,
+  `HttpBuilder::network_proxy`, `TransportConfig::network_proxy` and
+  `ShardOptions::network_proxy` set it in code (`NetworkProxy`).
+- `HttpBuilder::timeout`, `HttpBuilder::upload_timeout` and `Request::timeout`
+  say how long a request may take.
+- `Request::only_if` asks right before a request is sent, and before every
+  retry, whether it is still wanted. If not, it ends with
+  `HttpError::NotWanted`.
+- `CachePolicy::resource` can turn off emojis, stickers, stage instances and
+  scheduled events, for bots that never look them up.
+- `ShardHandle::commands_left` tells how many commands a shard may still send
+  in this minute, and `ShardHandle::send_raw` sends one that RDA has no type
+  for yet.
+- `SessionConfig::library_name` sets the name a shard gives Discord for the
+  library.
+- `rda-proxy rest` reads its tokens file again when it changes, so a bot can
+  be added or removed without a restart. The file holds up to 1000 tokens (64
+  before).
 
 ### Changed
 
@@ -360,6 +380,10 @@ All crates in the workspace share one version and one changelog.
 - An integration of Twitch or YouTube without a user, which Discord documents
   for old ones, is an `Integration::Unknown` with the whole object in `raw`.
   Before, the list of all integrations failed.
+- Requests to addresses with `http://` never go through a proxy. `HTTP_PROXY`
+  was used for them before, and showed the proxy the bot token.
+- A `HTTPS_PROXY` or `ALL_PROXY` that RDA cannot use, such as a SOCKS proxy,
+  makes connections fail with a message that says so.
 
 ### Fixed
 
@@ -551,6 +575,12 @@ All crates in the workspace share one version and one changelog.
 - Scheduled events without exceptions of their recurrence, AutoMod actions
   without `metadata`, and a lobby, resolved member, created thread or template
   channel without `flags`, counts or `template` no longer fail to parse.
+- An upload of a large file no longer fails after 15 seconds: it gets two
+  minutes. An upload that takes too long on a slow connection no longer counts
+  as an outage of Discord.
+- A request over a REST proxy waits as long for its turn as the caller allows.
+  The proxy used its own limit, and the client gave up after 15 seconds.
+- `rda-proxy rest` gives uploads two minutes to reach Discord.
 
 ## [0.1.1] - 2026-12-23
 

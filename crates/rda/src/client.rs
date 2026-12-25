@@ -71,6 +71,7 @@ use rda_http::client::Http;
 use rda_http::commands::CommandSync;
 use rda_http::dry_run::DryRun;
 use rda_http::proxy::RestProxy;
+use rda_http::transport::NetworkProxy;
 use rda_model::command::{CommandKind, CommandSpec};
 use rda_model::gateway::Intents;
 use rda_model::id::{GuildId, UserId};
@@ -193,6 +194,8 @@ pub struct ClientBuilder {
     dry_run: Option<DryRun>,
     /// The REST proxy the client's own REST client sends through.
     rest_proxy: Option<RestProxy>,
+    /// The machine's way to the internet, when set in code.
+    network_proxy: Option<NetworkProxy>,
     /// The custom ID signing key read by `views_secret_from_env`, or why
     /// it could not be read; made into a signer with the final clock.
     #[cfg(any(feature = "gateway", feature = "flows"))]
@@ -1545,6 +1548,37 @@ impl ClientBuilder {
         self
     }
 
+    /// Reaches Discord through the HTTP proxy of the machine's network,
+    /// for a network that allows no direct connections to the internet.
+    ///
+    /// Usually there is nothing to call: without this setting the client
+    /// uses the proxy of the environment, `HTTPS_PROXY` (or `ALL_PROXY`)
+    /// with the exceptions of `NO_PROXY`, like `curl` does. Use it when the
+    /// address comes from somewhere else, or with [`NetworkProxy::none`] to
+    /// connect directly whatever the environment says.
+    ///
+    /// It is for the shards and for the REST client [`run`](Client::run)
+    /// builds; with [`Client::run_with_http`] set it on that client's
+    /// [`HttpBuilder`](rda_http::client::HttpBuilder::network_proxy) too.
+    /// The proxy only sees which hosts the bot connects to, since TLS runs
+    /// through it. A [REST proxy](Self::rest_proxy), Lavalink and other
+    /// services with `http://` addresses are reached directly. Voice audio
+    /// is UDP and cannot go through an HTTP proxy.
+    ///
+    /// ```no_run
+    /// use rda::http::transport::NetworkProxy;
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run() -> rda::Result {
+    /// let proxy = NetworkProxy::new("http://proxy.example:3128").expect("a valid address");
+    /// Client::from_env()?.network_proxy(proxy).run().await
+    /// # }
+    /// ```
+    pub fn network_proxy(mut self, proxy: NetworkProxy) -> Self {
+        self.network_proxy = Some(proxy);
+        self
+    }
+
     /// Records the client's traffic with `recorder` (feature `record`):
     /// every gateway dispatch the shards receive and, when the client
     /// builds its own REST client ([`Client::run`] and
@@ -2141,6 +2175,7 @@ impl ClientBuilder {
                 recorder: self.recorder,
                 dry_run,
                 rest_proxy: self.rest_proxy,
+                network_proxy: self.network_proxy,
                 config,
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
@@ -2769,6 +2804,8 @@ struct Inner {
     dry_run: Option<DryRun>,
     /// The REST proxy of the REST client `run` builds.
     rest_proxy: Option<RestProxy>,
+    /// The network's HTTP proxy, when set in code.
+    network_proxy: Option<NetworkProxy>,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
     /// The registry the subsystems report to, and the `/metrics` settings.
@@ -2971,6 +3008,7 @@ impl Client {
             recorder: None,
             dry_run: None,
             rest_proxy: None,
+            network_proxy: None,
             #[cfg(any(feature = "gateway", feature = "flows"))]
             views_secret: None,
         }
@@ -3434,12 +3472,17 @@ impl Client {
         if let Some(proxy) = &inner.rest_proxy {
             builder = builder.rest_proxy(proxy.clone());
         }
+        if let Some(proxy) = &inner.network_proxy {
+            builder = builder.network_proxy(proxy.clone());
+        }
         #[cfg(feature = "record")]
         if let Some(recorder) = &inner.recorder {
-            let transport = rda_http::transport::ReqwestTransport::new(
-                &rda_http::transport::TransportConfig::default(),
-            )
-            .map_err(|error| Error::from(error).context("building the HTTP client"))?;
+            let mut config = rda_http::transport::TransportConfig::default();
+            if let Some(proxy) = &inner.network_proxy {
+                config.network_proxy = proxy.clone();
+            }
+            let transport = rda_http::transport::ReqwestTransport::new(&config)
+                .map_err(|error| Error::from(error).context("building the HTTP client"))?;
             builder = builder.transport(recorder.transport(Arc::new(transport)));
         }
         let (http, _http_task) = builder

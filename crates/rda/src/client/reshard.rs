@@ -259,6 +259,9 @@ impl Launcher {
         options.filter = Some(Arc::clone(filter));
         options.epoch_base = number * GENERATION_EPOCHS;
         options.session_starts = self.starts.clone();
+        if let Some(proxy) = &inner.network_proxy {
+            options.network_proxy = proxy.clone();
+        }
         #[cfg(feature = "record")]
         {
             options.tap = inner.recorder.as_ref().map(crate::record::Recorder::tap);

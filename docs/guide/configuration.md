@@ -98,6 +98,23 @@ let database: Database = config.section("database")?;
 Sections come only from the file; environment variables and arguments
 set RDA's own settings.
 
+## Behind a network proxy
+
+In a network that reaches the internet only through an HTTP proxy, set the
+usual variables; REST requests and the gateway connections go through it:
+
+```sh
+HTTPS_PROXY=http://user:password@proxy.example:3128
+NO_PROXY=internal.example,10.0.0.0/8
+```
+
+`ALL_PROXY` works too, and `ClientBuilder::network_proxy` sets the proxy in
+code. The proxy sees that the bot talks to Discord, but not the token or the
+messages. Services in your own network with an `http://` address, such as a
+[REST proxy](rest-proxy.md), are reached directly. Voice needs UDP, which such
+a proxy does not carry. SOCKS proxies are not supported: the bot says so
+instead of connecting without the proxy.
+
 ## Reloading
 
 On `SIGHUP` (Linux and macOS) or `client.reload()`, a client given a
