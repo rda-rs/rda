@@ -789,10 +789,9 @@ impl ComponentStream {
         Ok(stream)
     }
 
-    /// Whether it ended because the prefix command it belongs to ran again
-    /// after an edit, and its message now shows the new run's answer.
-    pub(crate) fn is_superseded(&self) -> bool {
-        self.run.as_ref().is_some_and(Run::is_over)
+    /// The run of the prefix command it belongs to, with edit tracking.
+    pub(crate) fn run(&self) -> Option<&Run> {
+        self.run.as_ref()
     }
 
     /// Starts the timeout again: the collection ends `timeout` from now (at

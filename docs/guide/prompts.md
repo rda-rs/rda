@@ -34,6 +34,8 @@ and `Paginator::new(pages)` with `timeout` (time without clicks),
 `ephemeral_if(..)`, the name it has on a reply. `Paginator::lazy(count, f)`
 makes each page only when it is shown. Both answer every click, turn
 away other users' clicks with "This menu isn't yours.", and disable or
-remove their buttons when they end. They work in prefix commands too; only
+remove their buttons when they end, also when a time limit stops the
+command while it waits. After a crash the buttons stay, and a click on them
+says "This menu expired." They work in prefix commands too; only
 `confirm(..).in_place()` needs a click to answer. See the
 [`prompts`](../../examples/examples/prompts.rs) example.

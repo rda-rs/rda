@@ -57,6 +57,7 @@ use crate::unwind::CatchPanic;
 
 const UNAVAILABLE: &str = "This is temporarily unavailable. Please try again later.";
 const UNKNOWN: &str = "This isn't available right now.";
+const EXPIRED: &str = "This menu expired.";
 const BREAKER_PANICS: usize = 20;
 const BREAKER_WINDOW: Duration = Duration::from_secs(60);
 const BREAKER_BASE: Duration = Duration::from_secs(30);
@@ -1998,6 +1999,16 @@ impl Router {
 /// Whether `core` is a click on the pages of the built-in `/help`.
 fn is_help_page(core: &InteractionCore) -> bool {
     core.custom_id
+/// Whether `core` is a click on a confirmation or on pages. No handler has
+/// those buttons, so the prompt is over.
+fn is_prompt(core: &InteractionCore) -> bool {
+    core.kind == InteractionType::MessageComponent
+        && core
+            .custom_id
+            .as_deref()
+            .is_some_and(|id| id.starts_with("rda:confirm:") || id.starts_with("rda:page:"))
+}
+
         .as_deref()
         .is_some_and(|id| id.starts_with(crate::builtins::HELP_PAGES))
 }
@@ -2059,9 +2070,12 @@ impl InteractionHandler for Router {
             let http = responder.http().clone();
             let Some(route) = route else {
                 notices.no_handler(&interaction.core);
-                let unknown = Reply::new()
-                    .content(translator.show_key(texts::NOT_AVAILABLE, UNKNOWN))
-                    .ephemeral();
+                let text = if is_prompt(&interaction.core) {
+                    translator.show_key(texts::VIEW_EXPIRED, EXPIRED)
+                } else {
+                    translator.show_key(texts::NOT_AVAILABLE, UNKNOWN)
+                };
+                let unknown = Reply::new().content(text).ephemeral();
                 if interaction.core.kind != InteractionType::ApplicationCommandAutocomplete {
                     let _ = responder.reply(unknown).await;
                 }

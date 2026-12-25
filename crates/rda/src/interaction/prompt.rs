@@ -47,7 +47,10 @@
 //! of the message, anyone else's with the ephemeral "This menu isn't
 //! yours." note (key `rda-not-yours`). When a prompt ends (answered,
 //! timed out, or the client shut down) its buttons are disabled or
-//! removed, so nobody clicks a button that no longer does anything.
+//! removed, so nobody clicks a button that no longer does anything. That
+//! also happens when the handler is dropped while it waits, by a
+//! [`Timeout`](crate::middleware::Timeout) or a `select!`. After a crash the
+//! buttons stay, and a click on them says "This menu expired.".
 //!
 //! The button labels are framework texts with `rda-confirm-` and
 //! `rda-page-` keys (see [`texts`]), shown in English or German, or in
@@ -77,12 +80,13 @@ use rda_http::api::RichEmbed;
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component};
 
-use super::collect::Watch;
+use super::collect::{ComponentStream, Watch};
 use super::component::ComponentCtx;
 use super::ctx::Ctx;
+use super::prefix::edits::Run;
 use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
 use crate::error::{Error, Result};
-use crate::sync::SharedFn;
+use crate::sync::{SharedFn, TaskTracker};
 use crate::texts::{self, Text, Translator, Value};
 
 /// How long [`Ctx::confirm`] waits for an answer unless set with
@@ -362,6 +366,11 @@ impl<'a> Confirm<'a> {
             ctx.reply(open).ephemeral_if(ephemeral).await?
         };
         clicks.restart(limit(ctx, self.timeout));
+        // On the clicked message the handler may write next, whatever
+        // became of the question.
+        let timed_out =
+            (!self.in_place).then(|| looks.render(ConfirmState::Answered(Answer::TimedOut)));
+        let mut open = Open::new(ctx, &handle, &clicks, timed_out);
         let invoker = ctx.user_id();
         while let Some(click) = clicks.next().await {
             if click.user_id() != invoker {
@@ -373,6 +382,7 @@ impl<'a> Confirm<'a> {
             } else {
                 Answer::No
             };
+            open.last = None;
             if let Err(error) = click
                 .update(looks.render(ConfirmState::Answered(answer)))
                 .await
@@ -381,15 +391,9 @@ impl<'a> Confirm<'a> {
             }
             return Ok(answer);
         }
-        if clicks.is_superseded() {
-            return Ok(Answer::TimedOut);
-        }
         drop(clicks);
-        finish(
-            &handle,
-            looks.render(ConfirmState::Answered(Answer::TimedOut)),
-        )
-        .await;
+        open.last = Some(looks.render(ConfirmState::Answered(Answer::TimedOut)));
+        open.finish().await;
         Ok(Answer::TimedOut)
     }
 }
@@ -789,7 +793,8 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
         .ephemeral_if(paginator.ephemeral)
         .await?;
     clicks.restart(limit(ctx, MAX_TIMEOUT));
-    let watch = handle
+    let mut open = Open::new(ctx, &handle, &clicks, Some(page.clone().replace_message()));
+    open.watch = handle
         .message_id()
         .and_then(|message| Watch::new(ctx, message));
     let invoker = ctx.user_id();
@@ -841,7 +846,8 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
             Ok(_) => {
                 index = target;
                 page = next;
-                if let Some(watch) = &watch {
+                open.last = Some(page.clone().replace_message());
+                if let Some(watch) = &open.watch {
                     watch.forget();
                 }
             }
@@ -852,24 +858,15 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
                     "could not show the next page of a paginated message",
                 );
                 if gone {
+                    open.last = None;
                     return Ok(());
                 }
                 break;
             }
         }
     }
-    if clicks.is_superseded() {
-        return Ok(());
-    }
     drop(clicks);
-    match watch.and_then(|watch| watch.updated()) {
-        None => finish(&handle, page.replace_message()).await,
-        // A handler of the page's own components wrote on the message, which
-        // now shows its result: only buttons are left to remove, unless it
-        // set its own.
-        Some(false) => finish(&handle, Reply::new().clear_components()).await,
-        Some(true) => {}
-    }
+    open.finish().await;
     failure.map_or(Ok(()), Err)
 }
 
@@ -1016,6 +1013,71 @@ async fn not_yours(click: &ComponentCtx) {
             &error,
             "could not turn away a click on someone else's prompt",
         );
+    }
+}
+
+/// A prompt on the screen. When it is dropped before it was
+/// [finished](Self::finish), because the handler is, its buttons go in a task
+/// of their own.
+struct Open {
+    handle: ReplyHandle,
+    tracker: TaskTracker,
+    run: Option<Run>,
+    /// Who else writes on the message.
+    watch: Option<Watch>,
+    /// What the message shows once the prompt is over, if anything is left to
+    /// do.
+    last: Option<Reply>,
+}
+
+impl Open {
+    fn new(ctx: &Ctx, handle: &ReplyHandle, clicks: &ComponentStream, last: Option<Reply>) -> Self {
+        Self {
+            handle: handle.clone(),
+            tracker: ctx.tracker(),
+            run: clicks.run().cloned(),
+            watch: None,
+            last,
+        }
+    }
+
+    /// The last edit to make, once.
+    fn take_last(&mut self) -> Option<Reply> {
+        let last = self.last.take()?;
+        if self.run.as_ref().is_some_and(Run::is_over) {
+            // The message shows the answer of the next run.
+            return None;
+        }
+        match self.watch.as_ref().and_then(Watch::updated) {
+            None => Some(last),
+            // A handler of the page's own components wrote on the message,
+            // which now shows its result: only buttons are left to remove,
+            // unless it set its own.
+            Some(false) => Some(Reply::new().clear_components()),
+            Some(true) => None,
+        }
+    }
+
+    /// Takes the buttons away.
+    async fn finish(mut self) {
+        if let Some(last) = self.take_last() {
+            finish(&self.handle, last).await;
+        }
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let Some(last) = self.take_last() else { return };
+        #[cfg(not(target_arch = "wasm32"))]
+        if tokio::runtime::Handle::try_current().is_err() {
+            // The whole program is ending.
+            return;
+        }
+        let handle = self.handle.clone();
+        drop(super::background::spawn(&self.tracker, async move {
+            finish(&handle, last).await;
+        }));
     }
 }
 
