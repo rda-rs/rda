@@ -4,6 +4,7 @@
 use std::ops::Deref;
 use std::sync::Arc;
 
+use rda_gateway::dispatch::Shared;
 use rda_model::gateway::{DispatchEvent, EventKind};
 
 use super::{Event, EventImpl};
@@ -57,18 +58,22 @@ macro_rules! deletes {
             const KINDS: &'static [EventKind] = &[EventKind::$variant];
 
             fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+                Self::from_shared(dispatch, &Shared::default())
+            }
+        }
+
+        impl EventImpl for $name {
+            fn from_shared(dispatch: &DispatchEvent, shared: &Shared) -> Option<Self> {
                 match dispatch {
                     DispatchEvent::$variant(payload) => Some(Self {
-                        payload: Arc::new((**payload).clone()),
+                        payload: shared.data(&**payload),
                         $(#[$old_meta])*
                         old: None,
                     }),
                     _ => None,
                 }
             }
-        }
 
-        impl EventImpl for $name {
             #[cfg(feature = "cache")]
             fn with_old(mut self, old: &rda_cache::OldValue) -> Self {
                 if let rda_cache::OldValue::$old_variant(old) = old {
@@ -256,9 +261,15 @@ impl Event for ChannelDelete {
     const KINDS: &'static [EventKind] = &[EventKind::ChannelDelete];
 
     fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+        Self::from_shared(dispatch, &Shared::default())
+    }
+}
+
+impl EventImpl for ChannelDelete {
+    fn from_shared(dispatch: &DispatchEvent, shared: &Shared) -> Option<Self> {
         match dispatch {
             DispatchEvent::ChannelDelete(payload) => Some(Self {
-                payload: Arc::new((**payload).clone()),
+                payload: shared.data(&**payload),
                 old: None,
                 #[cfg(feature = "cache")]
                 old_obfuscated: None,
@@ -266,9 +277,7 @@ impl Event for ChannelDelete {
             _ => None,
         }
     }
-}
 
-impl EventImpl for ChannelDelete {
     #[cfg(feature = "cache")]
     fn with_old(mut self, old: &rda_cache::OldValue) -> Self {
         match old {
@@ -333,18 +342,22 @@ impl Event for MessageDeleteBulk {
     const KINDS: &'static [EventKind] = &[EventKind::MessageDeleteBulk];
 
     fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+        Self::from_shared(dispatch, &Shared::default())
+    }
+}
+
+impl EventImpl for MessageDeleteBulk {
+    fn from_shared(dispatch: &DispatchEvent, shared: &Shared) -> Option<Self> {
         match dispatch {
             DispatchEvent::MessageDeleteBulk(payload) => Some(Self {
-                payload: Arc::new((**payload).clone()),
+                payload: shared.data(&**payload),
                 #[cfg(feature = "cache")]
                 old: Vec::new(),
             }),
             _ => None,
         }
     }
-}
 
-impl EventImpl for MessageDeleteBulk {
     #[cfg(feature = "cache")]
     fn with_old(mut self, old: &rda_cache::OldValue) -> Self {
         if let rda_cache::OldValue::Messages(old) = old {

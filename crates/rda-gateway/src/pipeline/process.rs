@@ -29,7 +29,7 @@ use rda_rt::tokio::Cancellation;
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, TryAcquireError, mpsc, oneshot};
 
 use crate::dispatch::{
-    Dispatch, DispatchParseError, Envelope, Lifecycle, Overflow, Payload, RawDispatch,
+    Dispatch, DispatchParseError, Envelope, Lifecycle, Overflow, Payload, RawDispatch, Shared,
 };
 use crate::pipeline::lost_guilds::{Loss, LostGuildCreates};
 use crate::pipeline::parse_pool::{LARGE_PAYLOAD_BYTES, ParsePool, Parsed};
@@ -778,6 +778,7 @@ fn envelope(
                 trace,
                 #[cfg(feature = "cache")]
                 old,
+                shared: Shared::default(),
             }
         }
         ShardEvent::Disconnected {
@@ -796,6 +797,7 @@ fn envelope(
             trace: None,
             #[cfg(feature = "cache")]
             old: None,
+            shared: Shared::default(),
         },
         ShardEvent::Oversized(dropped) => {
             let payload = Payload::Lifecycle(Lifecycle::Oversized(dropped));
@@ -817,6 +819,7 @@ fn envelope(
                 trace: None,
                 #[cfg(feature = "cache")]
                 old: None,
+                shared: Shared::default(),
             }
         }
         ShardEvent::ReconnectBudgetExhausted { retry_after } => Envelope {
@@ -829,6 +832,7 @@ fn envelope(
             trace: None,
             #[cfg(feature = "cache")]
             old: None,
+            shared: Shared::default(),
         },
     }
 }

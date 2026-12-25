@@ -140,6 +140,18 @@ All crates in the workspace share one version and one changelog.
 - When more than half of the places for event handlers are taken, one server
   gets at most a quarter of them on top, so a raid does not hold up the other
   servers.
+- `#[rda::main]` runs the function on a thread with a stack of 8 MiB, and the
+  runtime's worker threads have 4 MiB. The 1 MiB of a Windows main thread was
+  little for a debug build that fetches long lists.
+- A running bot removes the expired entries of its store every hour, also
+  without jobs. Until now only the jobs worker did, so expired views, flows
+  and shared cooldowns stayed in memory or in the store's file.
+- A waiting event is charged to the shard's byte budget with the size of its
+  parsed struct, not only of its JSON. A short message takes about twelve
+  times the memory of its JSON, so a bot that fell behind held several times
+  the limit.
+- `Cache::sweepers` leaves out the member sweeper when the member policy keeps
+  everyone: it looked at every member and removed none.
 
 ### Fixed
 
@@ -160,6 +172,28 @@ All crates in the workspace share one version and one changelog.
 - A giveaway of `rda new --template community` could name its winners twice
   when the bot stopped just after it had sent the message, or when
   `/giveaway end` came as the time was up.
+- A burst of events no longer makes a shard close its connection and resume.
+  64 waiting events were enough for that. Up to 1,024 may wait now, and a
+  shard whose channel is full waits up to 2 seconds for room.
+- The rate limiter no longer looks at every waiting route for each response.
+  With thousands of requests to different channels waiting for the global
+  limit, that kept a processor core busy.
+- The message cache counts the text of embeds, components, polls and forwarded
+  messages. It counted 256 bytes for each, so it could hold several times its
+  byte limit.
+- `Cache::guild_of_channel`, which many requests ask first, remembers that a
+  channel is in no cached guild (a DM, for example) instead of looking through
+  every guild each time.
+- A compressed gateway message that waits no longer keeps 32 KiB of memory for
+  itself, and a dropped message larger than the limit no longer leaves a
+  buffer of that size behind.
+- The memo of fetched guilds and channels keeps an answer when only other
+  guilds changed while it was on its way. In a large bot it hardly kept any.
+- Handlers, streams, waits and middleware share one copy of an event. Each of
+  them made its own, for `GUILD_CREATE` a copy of the whole guild.
+- An open `wait_for` or `collect` is only asked about events of its kind, and
+  no longer copies each of them before its filter runs. With hundreds of open
+  waits on messages that took a good part of a processor core.
 
 ## [0.1.1] - 2026-12-23
 

@@ -62,7 +62,8 @@ pub use self::delete::{
 };
 pub use self::poll::{PollEnded, PollWinner};
 pub(crate) use self::run::Limits;
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::ops::Deref;
@@ -71,7 +72,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
-use rda_gateway::dispatch::{Envelope, Lifecycle, Payload};
+use rda_gateway::dispatch::{Envelope, Lifecycle, Payload, Shared};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::gateway::{DispatchEvent, EventKind, Intents};
@@ -124,8 +125,9 @@ pub trait Event: Sized + Send + 'static + EventImpl {
 /// The internal half of [`Event`]: a public trait in a private module, so
 /// other crates can neither name nor implement it.
 pub(crate) mod sealed {
-    use rda_gateway::dispatch::Payload;
+    use rda_gateway::dispatch::{Envelope, Payload, Shared};
     use rda_http::client::Http;
+    use rda_model::gateway::DispatchEvent;
 
     use super::Event;
     use crate::middleware::{Chain, point};
@@ -154,6 +156,29 @@ pub(crate) mod sealed {
             match payload {
                 Payload::Event(dispatch) => Self::from_dispatch(dispatch),
                 _ => None,
+            }
+        }
+
+        /// The event of a parsed dispatch, with the payload that `shared`
+        /// holds for everybody who takes the dispatch. The default is
+        /// [`Event::from_dispatch`], for an event that does not hold the
+        /// payload.
+        fn from_shared(dispatch: &DispatchEvent, shared: &Shared) -> Option<Self>
+        where
+            Self: Event,
+        {
+            let _ = shared;
+            Self::from_dispatch(dispatch)
+        }
+
+        /// The event of `envelope`, sharing its payload.
+        fn from_envelope(envelope: &Envelope) -> Option<Self>
+        where
+            Self: Event,
+        {
+            match &envelope.payload {
+                Payload::Event(dispatch) => Self::from_shared(dispatch, &envelope.shared),
+                other => Self::from_payload(other),
             }
         }
 
@@ -423,14 +448,18 @@ macro_rules! events {
             const KINDS: &'static [EventKind] = &[EventKind::$variant];
 
             fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+                Self::from_shared(dispatch, &Shared::default())
+            }
+        }
+
+        impl EventImpl for $name {
+            fn from_shared(dispatch: &DispatchEvent, shared: &Shared) -> Option<Self> {
                 match dispatch {
-                    DispatchEvent::$variant(payload) => Some(Self(Arc::new((**payload).clone()))),
+                    DispatchEvent::$variant(payload) => Some(Self(shared.data(&**payload))),
                     _ => None,
                 }
             }
         }
-
-        impl EventImpl for $name {}
     )*};
 }
 
@@ -756,18 +785,22 @@ impl Event for MessageCreate {
     const KINDS: &'static [EventKind] = &[EventKind::MessageCreate];
 
     fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+        Self::from_shared(dispatch, &Shared::default())
+    }
+}
+
+impl EventImpl for MessageCreate {
+    fn from_shared(dispatch: &DispatchEvent, shared: &Shared) -> Option<Self> {
         match dispatch {
             DispatchEvent::MessageCreate(payload) => Some(Self {
-                payload: Arc::new((**payload).clone()),
+                payload: shared.data(&**payload),
                 http: None,
                 outgoing: None,
             }),
             _ => None,
         }
     }
-}
 
-impl EventImpl for MessageCreate {
     fn with_http(mut self, http: &Http, outgoing: &Chain<point::Outgoing>) -> Self {
         self.http = Some(http.downgrade());
         self.outgoing = (!outgoing.is_empty()).then(|| outgoing.clone());
@@ -1009,18 +1042,22 @@ macro_rules! updates {
             const KINDS: &'static [EventKind] = &[EventKind::$variant];
 
             fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
-                match dispatch {
-                    DispatchEvent::$variant(payload) => Some(Self {
-                        $(#[$old_meta])*
-                        old: None,
-                        new: Arc::new((**payload).clone()),
-                    }),
-                    _ => None,
-                }
+                Self::from_shared(dispatch, &Shared::default())
             }
         }
 
         impl EventImpl for $name {
+            fn from_shared(dispatch: &DispatchEvent, shared: &Shared) -> Option<Self> {
+                match dispatch {
+                    DispatchEvent::$variant(payload) => Some(Self {
+                        $(#[$old_meta])*
+                        old: None,
+                        new: shared.data(&**payload),
+                    }),
+                    _ => None,
+                }
+            }
+
             #[cfg(feature = "cache")]
             fn with_old(self, old: &rda_cache::OldValue) -> Self {
                 self.take_old(old)
@@ -1435,11 +1472,15 @@ impl Event for AnyEvent {
     const KINDS: &'static [EventKind] = &[];
 
     fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
-        Some(Self(Arc::new(dispatch.clone())))
+        Self::from_shared(dispatch, &Shared::default())
     }
 }
 
-impl EventImpl for AnyEvent {}
+impl EventImpl for AnyEvent {
+    fn from_shared(dispatch: &DispatchEvent, shared: &Shared) -> Option<Self> {
+        Some(Self(shared.dispatch(dispatch)))
+    }
+}
 
 /// What an event handler can use besides the event: the REST client and
 /// the shared state.
@@ -1796,7 +1837,8 @@ impl Handlers {
             if ctx.own_message && !E::OWN_MESSAGES {
                 return None;
             }
-            let event = E::from_dispatch(dispatch)?.with_http(&ctx.http, &ctx.outgoing);
+            let event =
+                E::from_shared(dispatch, &envelope.shared)?.with_http(&ctx.http, &ctx.outgoing);
             #[cfg(feature = "cache")]
             let event = match &envelope.old {
                 Some(old) => event.with_old(old),
@@ -1853,14 +1895,14 @@ pub(crate) struct Dispatcher {
     streams: Arc<std::sync::Mutex<Vec<Sink>>>,
     /// The kinds of events that failed to parse at least once, so each is
     /// logged at WARN only the first time.
-    parse_failure_kinds: Arc<std::sync::Mutex<std::collections::HashSet<EventKind>>>,
+    parse_failure_kinds: Arc<std::sync::Mutex<HashSet<EventKind>>>,
     /// How many known dispatches failed to parse.
     parse_failures: Arc<AtomicU64>,
 }
 
-/// Gets each payload, and whether it is a message of the bot itself that
-/// the client leaves out.
-type Sink = Box<dyn Fn(&Payload, bool, &Http, &Chain<point::Outgoing>) -> bool + Send + Sync>;
+/// Gets each event, and whether it is a message of the bot itself that the
+/// client leaves out.
+type Sink = Box<dyn Fn(&Envelope, bool, &Http, &Chain<point::Outgoing>) -> bool + Send + Sync>;
 
 /// How many events an [`EventStream`] holds before it drops new ones.
 pub const STREAM_CAPACITY: usize = 256;
@@ -1966,13 +2008,13 @@ impl Dispatcher {
         let (sender, receiver) = tokio::sync::mpsc::channel(STREAM_CAPACITY);
         let dropped = Arc::new(AtomicU64::new(0));
         let counter = Arc::clone(&dropped);
-        let sink: Sink = Box::new(move |payload, own, http, outgoing| {
+        let sink: Sink = Box::new(move |envelope, own, http, outgoing| {
             if sender.is_closed() {
                 return false;
             }
             if (!own || E::OWN_MESSAGES)
                 && let Some(event) =
-                    E::from_payload(payload).map(|event| event.with_http(http, outgoing))
+                    E::from_envelope(envelope).map(|event| event.with_http(http, outgoing))
                 && sender.try_send(event).is_err()
             {
                 // Full: the reader is behind; the event is dropped.
@@ -2040,17 +2082,17 @@ impl Dispatcher {
             .clear();
     }
 
-    /// Offers `payload` to every open stream: parsed dispatches, unknown
+    /// Offers `envelope` to every open stream: parsed dispatches, unknown
     /// dispatches, parse failures and the cache's events alike, so streams
     /// of [`UnknownEvent`], [`EventParseError`], [`OversizedEvent`],
     /// [`ChannelHidden`] and [`ChannelRevealed`] work.
-    fn feed_streams(&self, payload: &Payload, own: bool, http: &Http) {
+    fn feed_streams(&self, envelope: &Envelope, own: bool, http: &Http) {
         let mut streams = self
             .streams
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !streams.is_empty() {
-            streams.retain(|sink| sink(payload, own, http, &self.outgoing));
+            streams.retain(|sink| sink(envelope, own, http, &self.outgoing));
         }
     }
 }
@@ -2099,13 +2141,13 @@ impl EventHandler for Dispatcher {
                 _ => {}
             }
         }
-        let name = match &envelope.payload {
+        let name: Option<Cow<'static, str>> = match &envelope.payload {
             #[cfg(feature = "cache")]
-            Payload::Cache(_) => Some(EventKind::ChannelUpdate.name().to_owned()),
-            Payload::Unknown(raw) => Some(raw.t.clone()),
+            Payload::Cache(_) => Some(EventKind::ChannelUpdate.name().into()),
+            Payload::Unknown(raw) => Some(raw.t.clone().into()),
             Payload::ParseError(failed) => {
                 self.parse_failures.fetch_add(1, Ordering::Relaxed);
-                Some(failed.kind.name().to_owned())
+                Some(failed.kind.name().into())
             }
             // The other lifecycle notices are for the client itself, not
             // for handlers.
@@ -2113,12 +2155,12 @@ impl EventHandler for Dispatcher {
                 dropped
                     .event
                     .map_or("oversized message", EventKind::name)
-                    .to_owned(),
+                    .into(),
             ),
             _ => None,
         };
         if let (Some(name), Some(http)) = (name, &self.http) {
-            self.feed_streams(&envelope.payload, false, http);
+            self.feed_streams(&envelope, false, http);
             let ctx = EventCtx {
                 http: http.clone(),
                 states: self.states.clone(),
@@ -2150,7 +2192,7 @@ impl EventHandler for Dispatcher {
             bot: self.own.bot(),
             own_message: self.own.leaves_out(&envelope.payload),
         };
-        self.feed_streams(&envelope.payload, ctx.own_message, http);
+        self.feed_streams(&envelope, ctx.own_message, http);
         let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
         let work: Vec<BoxFuture<'static, Result>> = handlers
             .chain(&self.handlers.any)
@@ -2159,26 +2201,29 @@ impl EventHandler for Dispatcher {
         // The middleware run only around actual handlers, and copy the
         // event only when there are middleware.
         let input = (!work.is_empty() && !self.middleware.is_empty())
-            .then(|| AnyEvent::from_dispatch(dispatch).map(|event| (event, ctx)))
-            .flatten();
-        self.run(work, kind.name().to_owned(), envelope, input)
+            .then(|| (AnyEvent(envelope.shared.dispatch(dispatch)), ctx));
+        self.run(work, kind.name().into(), envelope, input)
     }
 }
 
 impl Dispatcher {
     /// Runs the handlers' `work` in order, inside the event middleware
-    /// when `input` is set, then releases `envelope`.
+    /// when `input` is set, then completes the event of `envelope`. Its
+    /// payload is freed at once: the handlers have their own.
     fn run(
         &self,
         work: Vec<BoxFuture<'static, Result>>,
-        name: String,
+        name: Cow<'static, str>,
         envelope: Envelope,
         input: Option<(AnyEvent, EventCtx)>,
     ) -> BoxFuture<'static, ()> {
+        let Envelope {
+            seq_token, charge, ..
+        } = envelope;
         let middleware = self.middleware.clone();
         let limits = self.limits.clone();
         let report = Report {
-            name: name.into(),
+            name,
             http: self.http.clone(),
             on_error: self.on_error.clone(),
         };
@@ -2206,9 +2251,10 @@ impl Dispatcher {
             if let Err(error) = result {
                 report.error(&error);
             }
-            // The envelope completes the event's sequence number when the
-            // handlers are done, or wait.
-            drop(envelope);
+            // This completes the event's sequence number when the handlers
+            // are done, or wait.
+            drop(seq_token);
+            drop(charge);
         })
     }
 }
@@ -2238,7 +2284,7 @@ async fn run_handler(handler: BoxFuture<'static, Result>, limits: &run::Limits, 
 #[derive(Clone)]
 struct Report {
     /// The event's name.
-    name: Arc<str>,
+    name: Cow<'static, str>,
     http: Option<Http>,
     on_error: Option<EventErrorHandler>,
 }
@@ -2326,13 +2372,114 @@ pub const DEFAULT_WAIT: Duration = Duration::from_secs(5 * 60);
 /// [`ErrorKind::CapacityExceeded`](crate::error::ErrorKind::CapacityExceeded).
 pub const MAX_WAITERS: usize = 10_000;
 
-/// Gets each payload, and whether it is a message of the bot itself that the
-/// client leaves out.
-type Waiter = Box<dyn FnMut(&Payload, bool, &Http, &Chain<point::Outgoing>) -> bool + Send>;
+/// One event on offer to the waits.
+struct Offer<'a> {
+    envelope: &'a Envelope,
+    /// Whether it is a message of the bot itself that the client leaves out.
+    own: bool,
+    http: &'a Http,
+    outgoing: &'a Chain<point::Outgoing>,
+}
+
+impl Offer<'_> {
+    /// The event as an `E`, unless it is none or `E` leaves out messages of
+    /// the bot itself.
+    fn event<E: Event>(&self) -> Option<E> {
+        if self.own && !E::OWN_MESSAGES {
+            return None;
+        }
+        E::from_envelope(self.envelope).map(|event| event.with_http(self.http, self.outgoing))
+    }
+}
+
+/// Gets each event it may take, or `None` when it is only asked whether
+/// anybody still waits. Returns whether to keep it.
+type Waiter = Box<dyn FnMut(Option<&Offer<'_>>) -> bool + Send>;
 
 /// A wait, behind a lock of its own so that its filter runs without the
 /// lock of the whole list (a filter may then start another wait).
 type SharedWaiter = Arc<std::sync::Mutex<Waiter>>;
+
+/// The open waits, by the events they can take.
+#[derive(Default)]
+struct WaitList {
+    /// Waits for parsed dispatches of one kind.
+    by_kind: HashMap<EventKind, Vec<SharedWaiter>>,
+    /// Waits for every parsed dispatch.
+    any: Vec<SharedWaiter>,
+    /// Waits for what is not a parsed dispatch.
+    other: Vec<SharedWaiter>,
+    /// Events offered since the last [`prune`](Self::prune).
+    offered: u32,
+}
+
+impl WaitList {
+    fn len(&self) -> usize {
+        self.by_kind.values().map(Vec::len).sum::<usize>() + self.any.len() + self.other.len()
+    }
+
+    /// The waits that may take `payload`.
+    fn for_payload(&self, payload: &Payload) -> Vec<SharedWaiter> {
+        let Payload::Event(dispatch) = payload else {
+            return self.other.clone();
+        };
+        let of_kind = self.by_kind.get(&dispatch.kind()).into_iter().flatten();
+        of_kind.chain(&self.any).cloned().collect()
+    }
+
+    /// Adds a wait for `E`.
+    fn push<E: Event>(&mut self, waiter: SharedWaiter) {
+        match E::KINDS {
+            _ if !E::DISPATCH => self.other.push(waiter),
+            [] => self.any.push(waiter),
+            kinds => {
+                debug_assert_eq!(kinds.len(), 1, "a wait is in one list");
+                for kind in kinds {
+                    self.by_kind
+                        .entry(*kind)
+                        .or_default()
+                        .push(Arc::clone(&waiter));
+                }
+            }
+        }
+    }
+
+    /// Keeps the waits `keep` accepts.
+    fn retain(&mut self, mut keep: impl FnMut(&SharedWaiter) -> bool) {
+        self.by_kind.retain(|_, waiters| {
+            waiters.retain(&mut keep);
+            !waiters.is_empty()
+        });
+        self.any.retain(&mut keep);
+        self.other.retain(&mut keep);
+    }
+
+    /// Removes the waits nobody waits for any more, such as those that
+    /// timed out: only an event of their own kind would remove them
+    /// otherwise. Returns them, to be dropped without the list's lock.
+    #[must_use]
+    fn prune(&mut self) -> Vec<SharedWaiter> {
+        self.offered = 0;
+        let mut gone = Vec::new();
+        self.retain(|waiter| {
+            let keep = match waiter.try_lock() {
+                Ok(mut waiter) => (*waiter)(None),
+                // Its filter runs now, maybe the very one that starts a wait.
+                Err(std::sync::TryLockError::WouldBlock) => true,
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => (*poisoned.into_inner())(None),
+            };
+            if !keep {
+                gone.push(Arc::clone(waiter));
+            }
+            keep
+        });
+        gone
+    }
+}
+
+/// How many events are offered before the waits nobody waits for any more
+/// are looked for.
+const PRUNE_EVERY: u32 = 256;
 
 /// Which envelope of a shard was offered to the waits but handed back by
 /// the executor: the pipeline offers the same envelope again, and the
@@ -2358,7 +2505,7 @@ impl HandedBack {
 /// handler waiting for the next message of its own channel does not wait
 /// for itself.
 pub(crate) struct EventWaiters {
-    waiters: std::sync::Mutex<Vec<SharedWaiter>>,
+    waiters: std::sync::Mutex<WaitList>,
     /// Per shard, the envelope the executor handed back after the waits
     /// saw it (at most one per shard: the pipeline retries it before it
     /// offers the next).
@@ -2386,11 +2533,15 @@ impl EventWaiters {
 
     /// How many waits are open, and how many were refused so far.
     pub(crate) fn counts(&self) -> (usize, u64) {
-        let open = self
-            .waiters
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len();
+        let (open, gone) = {
+            let mut waiters = self
+                .waiters
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let gone = waiters.prune();
+            (waiters.len(), gone)
+        };
+        drop(gone);
         (
             open,
             self.rejected.load(std::sync::atomic::Ordering::Relaxed),
@@ -2431,30 +2582,39 @@ impl EventWaiters {
         }
     }
 
-    /// Offers `payload` to every wait; a wait that takes it, or whose
-    /// waiter is gone, is removed. Audit log entries are also kept for a
-    /// while, for [`EventCtx::audit_for`].
+    /// Offers the event of `envelope` to every wait that can take it; a wait
+    /// that takes it, or whose waiter is gone, is removed. Audit log entries
+    /// are also kept for a while, for [`EventCtx::audit_for`].
     /// `own` marks a message of the bot itself that the client leaves out.
     pub(crate) fn feed(
         &self,
-        payload: &Payload,
+        envelope: &Envelope,
         own: bool,
         http: &Http,
         outgoing: &Chain<point::Outgoing>,
     ) {
-        if let Some(entry) = GuildAuditLogEntryCreate::from_payload(payload) {
+        if let Some(entry) = GuildAuditLogEntryCreate::from_envelope(envelope) {
             self.recent_audit.push(entry, self.clock.mono());
         }
         // Copied out, so that filters run without the list's lock.
-        let candidates: Vec<SharedWaiter> = {
-            let waiters = self
+        let mut gone = Vec::new();
+        let candidates = {
+            let mut waiters = self
                 .waiters
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if waiters.is_empty() {
-                return;
+            waiters.offered += 1;
+            if waiters.offered >= PRUNE_EVERY {
+                gone = waiters.prune();
             }
-            waiters.clone()
+            waiters.for_payload(&envelope.payload)
+        };
+        drop(gone);
+        let offer = Offer {
+            envelope,
+            own,
+            http,
+            outgoing,
         };
         let mut finished = Vec::new();
         for waiter in candidates {
@@ -2464,9 +2624,7 @@ impl EventWaiters {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 // A panicking filter must not end the shard's processing
                 // task, which feeds every wait and handler.
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    (*waiter)(payload, own, http, outgoing)
-                }))
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (*waiter)(Some(&offer))))
             };
             match keep {
                 Ok(true) => {}
@@ -2478,10 +2636,11 @@ impl EventWaiters {
             }
         }
         if !finished.is_empty() {
+            let finished: HashSet<_> = finished.iter().map(Arc::as_ptr).collect();
             self.waiters
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .retain(|waiter| !finished.iter().any(|done| Arc::ptr_eq(waiter, done)));
+                .retain(|waiter| !finished.contains(&Arc::as_ptr(waiter)));
         }
     }
 
@@ -2507,7 +2666,7 @@ impl EventWaiters {
             }
         };
         if !seen {
-            self.feed(&envelope.payload, own, http, outgoing);
+            self.feed(envelope, own, http, outgoing);
         }
     }
 
@@ -2530,15 +2689,12 @@ impl EventWaiters {
     {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let mut sender = Some(sender);
-        let waiter: Waiter = Box::new(move |payload, own, http, outgoing| {
+        let waiter: Waiter = Box::new(move |offer: Option<&Offer<'_>>| {
             let Some(open) = &sender else { return false };
             if open.is_closed() {
                 return false;
             }
-            if own && !E::OWN_MESSAGES {
-                return true;
-            }
-            match E::from_payload(payload).map(|event| event.with_http(http, outgoing)) {
+            match offer.and_then(Offer::event::<E>) {
                 Some(event) if filter(&event) => {
                     if let Some(sender) = sender.take() {
                         let _ = sender.send(event);
@@ -2548,7 +2704,7 @@ impl EventWaiters {
                 _ => true,
             }
         });
-        self.push(waiter)?;
+        self.push::<E>(waiter)?;
         Ok(receiver)
     }
 
@@ -2563,20 +2719,18 @@ impl EventWaiters {
         F: Fn(&E) -> bool + Send + 'static,
     {
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-        let waiter: Waiter = Box::new(move |payload, own, http, outgoing| {
+        let waiter: Waiter = Box::new(move |offer: Option<&Offer<'_>>| {
             if sender.is_closed() {
                 return false;
             }
-            if (!own || E::OWN_MESSAGES)
-                && let Some(event) =
-                    E::from_payload(payload).map(|event| event.with_http(http, outgoing))
+            if let Some(event) = offer.and_then(Offer::event::<E>)
                 && filter(&event)
             {
                 let _ = sender.send(event);
             }
             true
         });
-        self.push(waiter)?;
+        self.push::<E>(waiter)?;
         Ok(receiver)
     }
 
@@ -2595,15 +2749,11 @@ impl EventWaiters {
         F: Fn(&E) -> bool + Send + 'static,
     {
         let (sender, receiver) = tokio::sync::mpsc::channel(COLLECT_CAPACITY);
-        let waiter: Waiter = Box::new(move |payload, own, http, outgoing| {
+        let waiter: Waiter = Box::new(move |offer: Option<&Offer<'_>>| {
             if sender.is_closed() {
                 return false;
             }
-            if own && !E::OWN_MESSAGES {
-                return true;
-            }
-            let Some(event) = E::from_payload(payload).map(|event| event.with_http(http, outgoing))
-            else {
+            let Some(event) = offer.and_then(Offer::event::<E>) else {
                 return true;
             };
             if !filter(&event) {
@@ -2618,24 +2768,35 @@ impl EventWaiters {
                 Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => false,
             }
         });
-        self.push(waiter)?;
+        self.push::<E>(waiter)?;
         Ok(receiver)
     }
 
-    fn push(&self, waiter: Waiter) -> Result<()> {
-        let mut waiters = self
-            .waiters
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if waiters.len() >= MAX_WAITERS {
-            self.rejected
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            return Err(Error::capacity_exceeded(format!(
-                "{MAX_WAITERS} waits for events are open already; give waits a timeout"
-            )));
+    fn push<E: Event>(&self, waiter: Waiter) -> Result<()> {
+        let mut gone = Vec::new();
+        let added = {
+            let mut waiters = self
+                .waiters
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if waiters.len() >= MAX_WAITERS {
+                gone = waiters.prune();
+            }
+            let room = waiters.len() < MAX_WAITERS;
+            if room {
+                waiters.push::<E>(Arc::new(std::sync::Mutex::new(waiter)));
+            }
+            room
+        };
+        drop(gone);
+        if added {
+            return Ok(());
         }
-        waiters.push(Arc::new(std::sync::Mutex::new(waiter)));
-        Ok(())
+        self.rejected
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Err(Error::capacity_exceeded(format!(
+            "{MAX_WAITERS} waits for events are open already; give waits a timeout"
+        )))
     }
 }
 
@@ -3180,8 +3341,8 @@ mod tests {
             .unwrap();
         let mut events = waiters.register_many(|_: &AnyEvent| true).unwrap();
 
-        waiters.feed(&guild_delete(0, 1).payload, false, &http, &outgoing);
-        waiters.feed(&guild_delete(0, 2).payload, false, &http, &outgoing);
+        waiters.feed(&guild_delete(0, 1), false, &http, &outgoing);
+        waiters.feed(&guild_delete(0, 2), false, &http, &outgoing);
         assert_eq!(received(&mut events), 2, "later events still arrive");
         assert_eq!(received(&mut broken), 0);
         assert!(
@@ -3192,6 +3353,180 @@ mod tests {
             "the panicking wait was removed"
         );
         assert_eq!(waiters.waiters.lock().unwrap().len(), 1);
+    }
+
+    /// Where the payload of an event is in memory.
+    fn address<T>(payload: &T) -> usize {
+        std::ptr::from_ref(payload).addr()
+    }
+
+    #[tokio::test]
+    async fn everybody_who_takes_an_event_shares_one_copy() {
+        let (states, _clock) = waiting_states();
+        let waiters = states.get::<EventWaiters>().unwrap();
+        let mut wait = waiters.register_many(|_: &GuildDelete| true).unwrap();
+        let mut whole = waiters.register_many(|_: &AnyEvent| true).unwrap();
+        // The events are kept until the end: a copy that is freed could
+        // leave its address to the next one.
+        let seen: Arc<std::sync::Mutex<(Vec<GuildDelete>, Vec<AnyEvent>)>> = Arc::default();
+        let mut handlers = Handlers::default();
+        for _ in 0..2 {
+            let seen = Arc::clone(&seen);
+            handlers.add(move |event: GuildDelete| {
+                let seen = Arc::clone(&seen);
+                async move {
+                    seen.lock().unwrap().0.push(event);
+                    Ok(())
+                }
+            });
+        }
+        let any = Arc::clone(&seen);
+        handlers.add(move |event: AnyEvent| {
+            let any = Arc::clone(&any);
+            async move {
+                any.lock().unwrap().1.push(event);
+                Ok(())
+            }
+        });
+        let (http, outgoing) = (test_http(), Chain::default());
+        let dispatcher = Dispatcher::new(
+            handlers,
+            states.clone(),
+            None,
+            false,
+            Chain::default(),
+            Chain::default(),
+        )
+        .with_http(http.clone());
+        let mut stream = dispatcher.subscribe::<GuildDelete>();
+
+        let envelope = guild_delete(0, 1);
+        waiters.feed(&envelope, false, &http, &outgoing);
+        dispatcher.handle(envelope).await;
+
+        let (mut events, mut dispatches) = std::mem::take(&mut *seen.lock().unwrap());
+        assert_eq!((events.len(), dispatches.len()), (2, 1));
+        events.push(wait.try_recv().unwrap());
+        events.push(stream.next().await.unwrap());
+        dispatches.push(whole.try_recv().unwrap());
+        let first = address(events[0].payload());
+        assert!(events.iter().all(|event| address(event.payload()) == first));
+        assert_eq!(address(&*dispatches[0]), address(&*dispatches[1]));
+        // Nothing but the events holds it, so the last one can take it out.
+        let last = events.pop().unwrap();
+        drop(events);
+        assert!(Arc::try_unwrap(last.into_payload()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_event_is_offered_only_to_waits_that_can_take_it() {
+        let (states, _clock) = waiting_states();
+        let waiters = states.get::<EventWaiters>().unwrap();
+        let _own = waiters.register_many(|_: &GuildDelete| true).unwrap();
+        let _any = waiters.register_many(|_: &AnyEvent| true).unwrap();
+        let _message = waiters.register_many(|_: &MessageCreate| true).unwrap();
+        let _unknown = waiters.register_many(|_: &UnknownEvent| true).unwrap();
+        let _hidden = waiters.register_many(|_: &ChannelHidden| true).unwrap();
+        let list = waiters.waiters.lock().unwrap();
+        assert_eq!(list.for_payload(&guild_delete(0, 1).payload).len(), 2);
+        let unknown = rda_gateway::pipeline::process::parse(bytes::Bytes::from_static(
+            br#"{"op":0,"s":1,"t":"SOMETHING_NEW","d":{}}"#,
+        ));
+        assert_eq!(list.for_payload(&unknown).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn waits_nobody_waits_for_go_without_an_event_of_their_kind() {
+        let (states, _clock) = waiting_states();
+        let waiters = states.get::<EventWaiters>().unwrap();
+        let (http, outgoing) = (test_http(), Chain::default());
+        let kept = waiters.register_many(|_: &MessageCreate| true).unwrap();
+        for _ in 1..MAX_WAITERS {
+            drop(waiters.register_many(|_: &MessageCreate| true).unwrap());
+        }
+        assert_eq!(open_waits(&states), MAX_WAITERS);
+        let another = waiters.register_many(|_: &MessageCreate| true);
+        assert!(another.is_ok(), "the list is full of waits that ended");
+        assert_eq!(open_waits(&states), 2);
+        drop(another);
+        for seq in 0..u64::from(PRUNE_EVERY) {
+            waiters.feed(&guild_delete(0, seq), false, &http, &outgoing);
+        }
+        assert_eq!(open_waits(&states), 1);
+        drop(kept);
+        assert_eq!(waiters.counts(), (0, 0));
+    }
+
+    /// Counts the timers it makes.
+    struct CountingClock {
+        clock: rda_rt::test::TestClock,
+        timers: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Clock for CountingClock {
+        fn mono(&self) -> rda_base::time::Mono {
+            self.clock.mono()
+        }
+        fn wall(&self) -> rda_base::time::Wall {
+            self.clock.wall()
+        }
+        fn boot(&self) -> rda_base::time::Boot {
+            self.clock.boot()
+        }
+        fn sleep_until(&self, deadline: rda_base::time::Mono) -> rda_base::time::Sleep {
+            self.timers.fetch_add(1, Ordering::Relaxed);
+            self.clock.sleep_until(deadline)
+        }
+        fn epoch(&self) -> rda_base::time::ClockEpoch {
+            self.clock.epoch()
+        }
+        fn subscribe_jumps(&self) -> rda_base::time::ClockJumps {
+            self.clock.subscribe_jumps()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_handler_that_ends_at_once_needs_no_timer() {
+        use rda_gateway::dispatch::Dispatch as _;
+
+        let clock = Arc::new(CountingClock {
+            clock: rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0)),
+            timers: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let ran = Arc::new(tokio::sync::Semaphore::new(0));
+        let mut handlers = Handlers::default();
+        let counter = Arc::clone(&ran);
+        handlers.add(move |_: GuildDelete| {
+            let counter = Arc::clone(&counter);
+            async move {
+                counter.add_permits(1);
+                Ok(())
+            }
+        });
+        let tracker = rda_rt::tokio::TaskTracker::new();
+        let dispatcher = Dispatcher::new(
+            handlers,
+            waiting_states().0,
+            None,
+            false,
+            Chain::default(),
+            Chain::default(),
+        )
+        .with_http(test_http())
+        .with_limits(Limits {
+            clock: Arc::clone(&clock) as Arc<dyn Clock>,
+            tracker: tracker.clone(),
+            limit: rda_base::time::secs(60),
+        });
+        let executor = crate::executor::Executor::new(
+            dispatcher,
+            Arc::clone(&clock) as Arc<dyn Clock>,
+            tracker,
+            crate::executor::ExecutorConfig::default(),
+        );
+        assert!(executor.try_dispatch(guild_delete(0, 1)).is_ok());
+        ran.acquire().await.unwrap().forget();
+        assert_eq!(clock.timers.load(Ordering::Relaxed), 0);
     }
 
     /// Shared values with the waits of a test clock.
@@ -3271,12 +3606,12 @@ mod tests {
             .max(1)
             .stream()
             .unwrap();
-        waiters.feed(&guild_delete(0, 1).payload, false, &http, &outgoing);
+        waiters.feed(&guild_delete(0, 1), false, &http, &outgoing);
         assert!(stream.next().await.is_some());
         assert!(stream.next().await.is_none(), "ended after one event");
         // The next event finds the wait's receiver gone and removes it,
         // instead of buffering events nobody takes.
-        waiters.feed(&guild_delete(0, 2).payload, false, &http, &outgoing);
+        waiters.feed(&guild_delete(0, 2), false, &http, &outgoing);
         assert_eq!(open_waits(&states), 0);
         drop(stream);
     }
@@ -3288,7 +3623,7 @@ mod tests {
         let (http, outgoing) = (test_http(), Chain::default());
         let mut stream = collect(&states, |_: &AnyEvent| true).stream().unwrap();
         for seq in 0..=COLLECT_CAPACITY as u64 {
-            waiters.feed(&guild_delete(0, seq).payload, false, &http, &outgoing);
+            waiters.feed(&guild_delete(0, seq), false, &http, &outgoing);
         }
         assert_eq!(open_waits(&states), 0, "the full collection ended");
         let mut taken = 0;

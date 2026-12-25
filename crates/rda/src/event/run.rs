@@ -106,10 +106,14 @@ impl Run {
                 _ => std::future::pending().await,
             }
         };
+        // Made when it is first polled: a handler that ends at once needs no
+        // timer.
+        let (clock, deadline) = (&self.clock, self.deadline);
+        let timer = async move { clock.sleep_until(deadline).await };
         let ended = tokio::select! {
             biased;
             ended = progress => ended,
-            () = self.clock.sleep_until(self.deadline), if !waited => Some(Ended::TimedOut),
+            () = timer, if !waited => Some(Ended::TimedOut),
             () = stopped => Some(Ended::Stopped),
         };
         if ended.is_none() {

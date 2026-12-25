@@ -36,6 +36,7 @@
 mod barrier;
 mod lanes;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::num::NonZeroUsize;
@@ -622,16 +623,17 @@ async fn run_lane(inner: Arc<Inner>, key: Key) -> bool {
 
 /// The event's name for logs and spans: Discord's name (`MESSAGE_CREATE`)
 /// for dispatches, known or not.
-fn event_name(payload: &Payload) -> &str {
-    match payload {
+fn event_name(payload: &Payload) -> Cow<'static, str> {
+    let name = match payload {
         Payload::Event(event) => event.kind().name(),
-        Payload::Unknown(raw) => &raw.t,
+        Payload::Unknown(raw) => return Cow::Owned(raw.t.clone()),
         Payload::ParseError(error) => error.kind.name(),
         Payload::Lifecycle(_) => "lifecycle",
         #[cfg(feature = "cache")]
         Payload::Cache(_) => "cache",
         _ => "other",
-    }
+    };
+    Cow::Borrowed(name)
 }
 
 /// Runs the handler for one event, isolated from panics and bounded by the
@@ -641,7 +643,7 @@ async fn run(inner: &Inner, mut job: Job) {
     let Some(envelope) = job.envelope.take() else {
         return;
     };
-    let name: Arc<str> = event_name(&envelope.payload).into();
+    let name = event_name(&envelope.payload);
     let span = tracing::debug_span!(
         "event.dispatch",
         event = &*name,
@@ -658,7 +660,10 @@ async fn run(inner: &Inner, mut job: Job) {
     let slow = start.saturating_add(SLOW_HANDLER);
     let mut counted_slow = false;
     loop {
+        // The timers are made when they are first polled: a handler that ends
+        // at once needs none.
         tokio::select! {
+            biased;
             result = &mut handler => {
                 if result.is_err() {
                     inner.panics.fetch_add(1, Ordering::Relaxed);
@@ -666,7 +671,7 @@ async fn run(inner: &Inner, mut job: Job) {
                 }
                 return;
             }
-            () = inner.clock.sleep_until(deadline) => {
+            () = async { inner.clock.sleep_until(deadline).await } => {
                 inner.timeouts.fetch_add(1, Ordering::Relaxed);
                 tracing::warn!(
                     event = &*name,
@@ -675,7 +680,7 @@ async fn run(inner: &Inner, mut job: Job) {
                 );
                 return;
             }
-            () = inner.clock.sleep_until(slow), if !counted_slow && slow < deadline => {
+            () = async { inner.clock.sleep_until(slow).await }, if !counted_slow && slow < deadline => {
                 counted_slow = true;
                 inner.slow_handlers.fetch_add(1, Ordering::Relaxed);
                 tracing::debug!(

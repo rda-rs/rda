@@ -6,7 +6,9 @@
 //! executor implements the trait with its keyed lanes; a standalone gateway
 //! user can implement it over a channel.
 
+use std::any::Any;
 use std::fmt;
+use std::sync::{Arc, OnceLock};
 
 use bytes::Bytes;
 use rda_base::rt::{MaybeSend, MaybeSync};
@@ -213,6 +215,46 @@ pub struct Envelope {
     /// when the cache does not keep it or the event was a repeat.
     #[cfg(feature = "cache")]
     pub old: Option<rda_cache::OldValue>,
+    /// The event as its takers share it; for the `rda` crate only.
+    #[doc(hidden)]
+    pub shared: Shared,
+}
+
+/// One event behind an `Arc` for everybody who takes it: waits, streams,
+/// middleware and handlers. Made when the first one asks, so an event nobody
+/// takes is not copied. For the `rda` crate only.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct Shared {
+    /// The data of the event, by the type of its kind.
+    data: OnceLock<Arc<dyn Any + Send + Sync>>,
+    /// The whole dispatch.
+    dispatch: OnceLock<Arc<DispatchEvent>>,
+}
+
+impl Shared {
+    /// `data`, the data of the event of this envelope, shared.
+    pub fn data<T: Clone + Send + Sync + 'static>(&self, data: &T) -> Arc<T> {
+        let shared = self
+            .data
+            .get_or_init(|| Arc::new(data.clone()) as Arc<dyn Any + Send + Sync>);
+        // Always the same type: an envelope holds one event.
+        Arc::downcast(Arc::clone(shared)).unwrap_or_else(|_| Arc::new(data.clone()))
+    }
+
+    /// `dispatch`, the event of this envelope, shared.
+    pub fn dispatch(&self, dispatch: &DispatchEvent) -> Arc<DispatchEvent> {
+        Arc::clone(self.dispatch.get_or_init(|| Arc::new(dispatch.clone())))
+    }
+}
+
+impl fmt::Debug for Shared {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Shared")
+            .field("data", &self.data.get().is_some())
+            .field("dispatch", &self.dispatch.get().is_some())
+            .finish()
+    }
 }
 
 impl Envelope {
@@ -239,6 +281,7 @@ impl Envelope {
             trace: None,
             #[cfg(feature = "cache")]
             old: None,
+            shared: Shared::default(),
         }
     }
 
