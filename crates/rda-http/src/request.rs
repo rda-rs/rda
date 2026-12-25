@@ -601,6 +601,18 @@ impl<T> fmt::Debug for Request<'_, T> {
 /// The longest audit log reason, in characters.
 const AUDIT_LOG_REASON_MAX: usize = 512;
 
+/// `ids` as the comma-separated list some query parameters take.
+pub(crate) fn id_list<M>(ids: impl IntoIterator<Item = rda_model::id::Id<M>>) -> String {
+    let mut list = String::new();
+    for id in ids {
+        if !list.is_empty() {
+            list.push(',');
+        }
+        list.push_str(&id.get().to_string());
+    }
+    list
+}
+
 /// Percent-encodes `text` for a path segment or query component: everything
 /// except unreserved characters (RFC 3986).
 pub(crate) fn encode(out: &mut String, text: &str) {

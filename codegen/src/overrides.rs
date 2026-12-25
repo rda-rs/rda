@@ -78,6 +78,11 @@ pub struct Overrides {
     /// string. The first setter was published taking raw JSON.
     #[serde(default)]
     pub typed_setter: BTreeMap<String, String>,
+    /// Query parameters published as text that hold a comma-separated list
+    /// of IDs, by `operation_id.parameter`, with the marker of the IDs. They
+    /// get a second setter, `with_<parameter>`, that takes the IDs.
+    #[serde(default)]
+    pub query_ids: BTreeMap<String, String>,
     /// Values sent for a query parameter that was not set, by
     /// `operation_id.parameter`, where Discord's own default does not fit
     /// the method's return type.

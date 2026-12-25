@@ -258,13 +258,7 @@ async fn count(prune: &Prune) -> Result<u64> {
     if !prune.roles.is_empty() {
         // discord: developers/resources/guild.mdx, "Get Guild Prune
         // Count": include_roles is a comma-delimited list here.
-        let roles = prune
-            .roles
-            .iter()
-            .map(|role| role.get().to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        request = request.include_roles(&roles);
+        request = request.with_include_roles(prune.roles.iter().copied());
     }
     let result = request.await?;
     result

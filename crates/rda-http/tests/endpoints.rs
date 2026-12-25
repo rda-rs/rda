@@ -19,7 +19,9 @@ use rda_model::application::{
     ApplicationIdentityProfileField, ApplicationIdentityProfileFieldType,
 };
 use rda_model::guild::GuildJoinRequestApplicationStatus;
-use rda_model::id::{ApplicationId, ChannelId, GuildId, MessageId, RoleId, UserId, WebhookId};
+use rda_model::id::{
+    ApplicationId, ChannelId, GuildId, MessageId, RoleId, SkuId, UserId, WebhookId,
+};
 use rda_model::message::{SearchHasOption, SearchSortingMode, SearchSortingOrder};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
@@ -125,6 +127,43 @@ async fn list_and_enum_query_parameters_are_sent() {
     assert_eq!(
         transport.seen.lock().unwrap()[0].1,
         "https://discord.test/api/v10/guilds/10/requests?status=SUBMITTED&limit=5"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn comma_separated_ids_are_taken_as_ids() {
+    let (http, transport) = client(200, "[]");
+    let skus = [SkuId::new(1).unwrap(), SkuId::new(2).unwrap()];
+    let app = ApplicationId::new(10).unwrap();
+    // The IDs replace a text that was set before.
+    http.api()
+        .get_entitlements(app)
+        .sku_ids("9")
+        .limit(5)
+        .with_sku_ids(skus)
+        .await
+        .unwrap();
+    http.api()
+        .get_entitlements(app)
+        .with_sku_ids([])
+        .await
+        .unwrap();
+    let base = "https://discord.test/api/v10/applications/10/entitlements";
+    {
+        let seen = transport.seen.lock().unwrap();
+        assert_eq!(seen[0].1, format!("{base}?limit=5&sku_ids=1%2C2"));
+        assert_eq!(seen[1].1, base);
+    }
+
+    let (http, transport) = client(200, r#"{"pruned": 0}"#);
+    http.api()
+        .preview_prune_guild(GuildId::new(10).unwrap())
+        .with_include_roles([RoleId::new(3).unwrap()])
+        .await
+        .unwrap();
+    assert_eq!(
+        transport.seen.lock().unwrap()[0].1,
+        "https://discord.test/api/v10/guilds/10/prune?include_roles=3"
     );
 }
 

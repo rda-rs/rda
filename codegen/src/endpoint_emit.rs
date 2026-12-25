@@ -170,8 +170,8 @@ pub fn emit(
     })
 }
 
-/// Fails for an entry of `endpoint_docs.toml` or `[query_default]` that names
-/// nothing in the spec.
+/// Fails for an entry of `endpoint_docs.toml`, `[query_default]` or
+/// `[query_ids]` that names nothing in the spec.
 fn check_docs(spec: &Spec, overrides: &Overrides) -> Result<(), String> {
     let find = |id: &str| spec.operations.iter().find(|operation| operation.id == id);
     if let Some(id) = overrides.endpoint_doc.keys().find(|id| find(id).is_none()) {
@@ -180,7 +180,9 @@ fn check_docs(spec: &Spec, overrides: &Overrides) -> Result<(), String> {
             crate::overrides::ENDPOINT_DOCS
         ));
     }
-    for key in overrides.query_default.keys() {
+    let defaults = overrides.query_default.keys().map(|k| ("query_default", k));
+    let ids = overrides.query_ids.keys().map(|key| ("query_ids", key));
+    for (table, key) in defaults.chain(ids) {
         let known = key.split_once('.').is_some_and(|(id, name)| {
             find(id).is_some_and(|operation| {
                 operation
@@ -191,7 +193,7 @@ fn check_docs(spec: &Spec, overrides: &Overrides) -> Result<(), String> {
         });
         if !known {
             return Err(format!(
-                "[query_default] `{key}` is no query parameter of an operation"
+                "[{table}] `{key}` is no query parameter of an operation"
             ));
         }
     }
@@ -302,6 +304,30 @@ fn query_param(
         generic,
         list: false,
     })
+}
+
+/// The second setter `with_<parameter>` of a query parameter that is a
+/// comma-separated list of IDs of `marker`.
+fn ids_setter(key: &str, ident: &proc_macro2::Ident, marker: &str) -> TokenStream {
+    let setter = format_ident!("with_{ident}");
+    let marker = format_ident!("{marker}Marker");
+    let doc = crate::emit::docs(&format!(
+        "Sets the `{key}` query parameter to a list of IDs, in place of what \
+         [`{ident}`](Self::{ident})\nset. An empty list changes nothing."
+    ));
+    quote! {
+        #doc
+        pub fn #setter(
+            mut self,
+            #ident: impl IntoIterator<Item = rda_model::id::Id<rda_model::id::marker::#marker>>,
+        ) -> Self {
+            let list = crate::request::id_list(#ident);
+            if !list.is_empty() {
+                self.0 = self.0.replace_query(#key, list);
+            }
+            self
+        }
+    }
 }
 
 fn is_plain_string(schema: &Schema) -> bool {
@@ -490,6 +516,9 @@ fn endpoint(
                     self
                 }
             });
+            if let Some(marker) = overrides.query_ids.get(&format!("{}.{key}", operation.id)) {
+                setters.push(ids_setter(key, &ident, marker));
+            }
         }
     }
 

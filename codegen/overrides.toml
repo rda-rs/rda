@@ -626,6 +626,15 @@ guild_role_member_counts = "a map from role ID to count; published this way"
 "CreateGuildInviteRequest.target_user_ids" = "ids:User"
 "PruneGuildRequest.include_roles" = "ids:Role"
 
+# Query parameters published as text that hold a comma-separated list of IDs:
+# the marker for a second setter `with_<parameter>` that takes the IDs.
+# discord: discord-api-docs developers/resources/entitlement.mdx, "List
+# Entitlements" ("comma-delimited set of snowflakes"); developers/resources/
+# guild.mdx, "Get Guild Prune Count" ("comma-delimited array of snowflakes").
+[query_ids]
+"get_entitlements.sku_ids" = "Sku"
+"preview_prune_guild.include_roles" = "Role"
+
 [flags_type]
 # discord: discord-api-docs developers/resources/message.mdx, "Message Flags"
 # (Message Object, Create Message, Edit Message); webhook.mdx (Execute
