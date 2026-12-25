@@ -27,6 +27,20 @@ async fn main() -> Result {
 (a REST proxy, a dry run, metrics), start with `Http::builder(token)` and
 finish with `.build_default()?`.
 
+A request body is a struct from `rda::http::api`: `new` takes what Discord
+requires and the setters take the rest. When Discord fixes one of the
+required values, mostly the `type`, use `typed`, which fills it in:
+
+```rust
+use rda::http::api::{BlockMessageAction, KeywordUpsertRequest};
+use rda::model::automod::AutomodEventType;
+# let (http, guild): (Http, GuildId) = any();
+
+let rule = KeywordUpsertRequest::typed(AutomodEventType::MessageSend, "No spoilers")
+    .actions([BlockMessageAction::typed()]);
+http.api().create_auto_moderation_rule(guild, rule.into()).await?;
+```
+
 When Discord adds an endpoint that RDA has no method for yet, call it
 with `http.raw(method, path)`. A path RDA knows uses that endpoint's rate
 limit; any other path is limited by its channel, guild or webhook, like

@@ -2,7 +2,9 @@
 //!
 //! Every object schema that only request bodies use, and every inline object
 //! body, becomes a struct with private fields: a `new` constructor takes the
-//! required fields and a setter sets each optional one. Fields that can be
+//! required fields and a setter sets each optional one. A body with a
+//! required field that has only one legal value (its `type`, mostly) also gets
+//! a `typed` constructor, which fills that field in. Fields that can be
 //! cleared in an edit (`PATCH`) request are `rda_model::patch::Patch<T>` and
 //! get a `clear_` method. Only `Serialize` is generated.
 //!
@@ -20,7 +22,7 @@ use crate::openapi::{Schema, Spec};
 use crate::overrides::Overrides;
 use crate::request_unions::{self, RequestUnions};
 use crate::types::{self, Context, Location, RustType};
-use crate::unions::Unions;
+use crate::unions::{self, Unions};
 
 /// The module name request types are placed in (inside `rda-http`).
 pub const MODULE: &str = "api";
@@ -476,6 +478,9 @@ fn emit_one(
     let mut params = Vec::new();
     // The docs of the required fields `new` takes, one list item each.
     let mut arguments = Vec::new();
+    // The same for `typed`, which leaves out the fields with one legal value,
+    // and what it passes to `new`.
+    let mut typed = Typed::default();
     let mut inits = Vec::new();
     let mut setters = Vec::new();
     let mut writes = Vec::new();
@@ -549,6 +554,19 @@ fn emit_one(
                 (arg, convert)
             };
             fields.push(quote! { #field: #full, });
+            let fixed = if nullable {
+                None
+            } else {
+                only_value(&schema, spec, overrides)
+                    .map_err(|error| format!("request field `{item}`: {error}"))?
+            };
+            if let Some(variant) = fixed {
+                typed.fill(json, &rust, &inner, &variant);
+            } else {
+                typed.params.push(quote! { #field: #arg });
+                typed.arguments.push(argument_doc(&rust, text));
+                typed.values.push(quote! { #field });
+            }
             params.push(quote! { #field: #arg });
             arguments.push(argument_doc(&rust, text));
             if field == convert.to_string() {
@@ -618,12 +636,20 @@ fn emit_one(
     let new_doc = if params.is_empty() {
         docs("An empty body; set fields with the setters.")
     } else {
+        let hint = typed.hint();
         docs(&format!(
-            "A body with the required fields; set the others with the setters.\n\n\
+            "A body with the required fields; set the others with the setters.{hint}\n\n\
              # Arguments\n\n{}",
             arguments.join("\n")
         ))
     };
+    if !typed.filled.is_empty() && !idents.insert("typed".to_owned()) {
+        return Err(format!(
+            "{}: the field `typed` clashes with the constructor of that name",
+            def.source
+        ));
+    }
+    let typed_constructor = typed.emit();
     // Only the endpoints that take this body directly call it, so a body
     // used only inside another one leaves it unused.
     let note = (!notes.is_empty()).then(|| {
@@ -684,6 +710,8 @@ fn emit_one(
                 Self { #( #inits )* }
             }
 
+            #typed_constructor
+
             #( #setters )*
         }
 
@@ -700,6 +728,104 @@ fn emit_one(
             }
         }
     })
+}
+
+/// The `typed` constructor of a request struct: `new` without the fields
+/// that have only one legal value.
+#[derive(Default)]
+struct Typed {
+    /// The parameters it still takes.
+    params: Vec<TokenStream>,
+    /// Their docs, one list item each.
+    arguments: Vec<String>,
+    /// What it passes to `new`, in the order of `new`'s parameters.
+    values: Vec<TokenStream>,
+    /// The fields it fills in: the argument of `new` and a doc phrase.
+    filled: Vec<(String, String)>,
+}
+
+impl Typed {
+    /// Fills the field `json` (`rust` in `new`) with `variant` of the enum
+    /// `ty`.
+    fn fill(&mut self, json: &str, rust: &str, ty: &TokenStream, variant: &str) {
+        let path = ty.to_string().replace(' ', "");
+        let name = path.rsplit("::").next().unwrap_or(&path);
+        self.filled.push((
+            rust.to_owned(),
+            format!("`{json}` is\n[`{name}::{variant}`]({path}::{variant})"),
+        ));
+        let variant = format_ident!("{variant}");
+        self.values.push(quote! { #ty::#variant });
+    }
+
+    /// The sentence in the docs of `new` that points here, or nothing.
+    fn hint(&self) -> String {
+        if self.filled.is_empty() {
+            return String::new();
+        }
+        let names: BTreeSet<String> = self
+            .filled
+            .iter()
+            .map(|(rust, _)| format!("`{rust}`"))
+            .collect();
+        format!(
+            "\n\n[`typed`](Self::typed) does the same without {}, which can only have\n\
+             one value here.",
+            list(&names)
+        )
+    }
+
+    /// The constructor, or nothing when every field is a choice.
+    fn emit(&self) -> TokenStream {
+        if self.filled.is_empty() {
+            return TokenStream::new();
+        }
+        let Self {
+            params,
+            arguments,
+            values,
+            filled,
+        } = self;
+        let phrases: Vec<&str> = filled.iter().map(|(_, phrase)| phrase.as_str()).collect();
+        let mut text = format!(
+            "Like [`new`](Self::new), with the only value Discord takes already filled\n\
+             in: {}.",
+            phrases.join(" and ")
+        );
+        if !arguments.is_empty() {
+            text.push_str("\n\n# Arguments\n\n");
+            text.push_str(&arguments.join("\n"));
+        }
+        let doc = docs(&text);
+        quote! {
+            #doc
+            #[allow(clippy::too_many_arguments)]
+            pub fn typed(#( #params ),*) -> Self {
+                Self::new(#( #values ),*)
+            }
+        }
+    }
+}
+
+/// The variant a field must have, when its schema allows one value of a
+/// shared enum (`{"enum": [1], "allOf": [{"$ref": "AutomodActionType"}]}`).
+///
+/// An enum that has only one value so far does not count: Discord may add
+/// another one, and the constructor would then have to change.
+fn only_value(
+    schema: &Schema,
+    spec: &Spec,
+    overrides: &Overrides,
+) -> Result<Option<String>, String> {
+    let Schema::Fixed { values, .. } = schema else {
+        return Ok(None);
+    };
+    let ([value], Some(name)) = (values.as_slice(), unions::fixed_enum(schema)) else {
+        return Ok(None);
+    };
+    unions::enum_variant_name(spec, &name, value, overrides)?
+        .map(Some)
+        .ok_or_else(|| format!("its only value {value} is not a named value of `{name}`"))
 }
 
 /// The second setter `with_<field>` of the raw JSON field `item`, which takes
@@ -1064,6 +1190,90 @@ pub(crate) mod tests {
         let error = emit(&requests, &spec, &Unions::new(), &overrides).unwrap_err();
         assert!(error.contains("`update_shape.label`"), "{error}");
         assert!(error.contains(crate::overrides::REQUEST_DOCS), "{error}");
+    }
+
+    /// [`shape_spec`] with a required `type` that takes only `values` of
+    /// `ShapeTypes`, and its generated code.
+    fn shape_with_type(values: &[i64]) -> Result<String, String> {
+        let mut spec = shape_spec();
+        let variant = |name: &str, value: i64| crate::openapi::EnumVariant {
+            name: Some(name.to_owned()),
+            value: value.into(),
+            description: None,
+        };
+        spec.schemas.insert(
+            "ShapeTypes".to_owned(),
+            Schema::Enum {
+                base: "integer".to_owned(),
+                variants: vec![variant("ROUND", 1), variant("SQUARE", 2)],
+            },
+        );
+        let Schema::Object {
+            properties,
+            required,
+            ..
+        } = &mut spec.operations[0].request[0]
+        else {
+            panic!("the body is an object");
+        };
+        let shared = Schema::Ref("ShapeTypes".to_owned());
+        properties.push((
+            "type".to_owned(),
+            Schema::Fixed {
+                inner: Box::new(Schema::AllOf(vec![shared])),
+                values: values.iter().map(|value| (*value).into()).collect(),
+            },
+        ));
+        required.push("type".to_owned());
+        let overrides: Overrides = toml::from_str(
+            "[field_doc]\n\
+             \"update_shape.name\" = \"The shape's name.\"\n\
+             \"update_shape.color\" = \"The fill color.\"\n\
+             \"update_shape.label\" = \"A label.\"\n\
+             \"update_shape.type\" = \"What the shape is.\"\n",
+        )
+        .unwrap();
+        let model = BTreeMap::from([(
+            "ShapeTypes".to_owned(),
+            Location {
+                module: "shape".to_owned(),
+                name: "ShapeTypes".to_owned(),
+            },
+        )]);
+        let requests = collect(&spec, &model, &BTreeSet::new(), &overrides)?;
+        emit(&requests, &spec, &Unions::new(), &overrides).map(|code| code.to_string())
+    }
+
+    #[test]
+    fn a_field_with_one_legal_value_gets_a_constructor_without_it() {
+        let code = shape_with_type(&[2]).unwrap();
+        // `new` keeps its signature.
+        assert!(
+            code.contains(
+                "pub fn new (name : impl Into < rda_model :: str :: Str > , \
+                 kind : rda_model :: shape :: ShapeTypes) -> Self"
+            ),
+            "{code}"
+        );
+        assert!(
+            code.contains(
+                "pub fn typed (name : impl Into < rda_model :: str :: Str >) -> Self \
+                 { Self :: new (name , rda_model :: shape :: ShapeTypes :: Square) }"
+            ),
+            "{code}"
+        );
+        assert!(
+            code.contains("[`ShapeTypes::Square`](rda_model::shape::ShapeTypes::Square)"),
+            "{code}"
+        );
+    }
+
+    #[test]
+    fn a_field_with_a_choice_gets_no_typed_constructor() {
+        let code = shape_with_type(&[1, 2]).unwrap();
+        assert!(!code.contains("typed"), "{code}");
+        let error = shape_with_type(&[3]).unwrap_err();
+        assert!(error.contains("`update_shape.type`"), "{error}");
     }
 
     #[test]

@@ -319,7 +319,7 @@ fn discriminator(spec: &Spec, members: &[String]) -> Option<(String, String)> {
 }
 
 /// The enum a `Fixed` schema restricts, if it wraps a single reference.
-fn fixed_enum(schema: &Schema) -> Option<String> {
+pub(crate) fn fixed_enum(schema: &Schema) -> Option<String> {
     let Schema::Fixed { inner, .. } = schema else {
         return None;
     };
@@ -345,7 +345,7 @@ fn fixed_values(spec: &Spec, member: &str, field: &str) -> Option<Vec<Value>> {
 
 /// The Rust name of the enum variant with `value`, as the enum generator
 /// names it.
-fn enum_variant_name(
+pub(crate) fn enum_variant_name(
     spec: &Spec,
     enum_name: &str,
     value: &Value,

@@ -199,6 +199,28 @@ async fn bodies_are_sent_as_json_without_unset_fields() {
 }
 
 #[test]
+fn typed_fills_in_the_only_value_a_field_can_have() {
+    use rda_http::api::{ApplicationCommandStringOption, BlockMessageAction, KeywordUpsertRequest};
+    use rda_model::automod::{AutomodActionType, AutomodEventType, AutomodTriggerType};
+    use rda_model::interaction::ApplicationCommandOptionType;
+
+    assert_eq!(
+        BlockMessageAction::typed(),
+        BlockMessageAction::new(AutomodActionType::BlockMessage)
+    );
+    assert_eq!(
+        ApplicationCommandStringOption::typed("Why", "reason"),
+        ApplicationCommandStringOption::new("Why", "reason", ApplicationCommandOptionType::String)
+    );
+    // The fields with a choice stay parameters, in the same order.
+    let event = AutomodEventType::MessageSend;
+    assert_eq!(
+        KeywordUpsertRequest::typed(event, "No spoilers"),
+        KeywordUpsertRequest::new(event, "No spoilers", AutomodTriggerType::Keyword)
+    );
+}
+
+#[test]
 fn request_unions_serialize_their_variant() {
     use rda_http::api::{
         ApplicationCommandCreateRequest, ApplicationCommandOptionRequest,
