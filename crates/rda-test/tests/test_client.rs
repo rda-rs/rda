@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use rda::event::{EventCtx, GuildCreate, GuildMemberAdd, MessageCreate};
-use rda::model::gateway;
+use rda::interaction::prefix::PrefixConfig;
+use rda::model::gateway::{self, Intents};
 use rda::prelude::*;
 use rda::tasks::TaskCtx;
 use rda_base::time::Clock as _;
@@ -85,7 +86,10 @@ async fn an_event_is_over_when_its_handlers_are() {
 #[tokio::test]
 async fn it_works_on_the_real_clock() {
     let guild = TestGuild::new(100).channel(LOG, "log");
-    let bot = TestClient::start_in([guild], |client| client.on(echo)).await;
+    let bot = TestClient::start_in([guild], |client| {
+        client.on(echo).intents(Intents::MESSAGE_CONTENT)
+    })
+    .await;
     bot.say(100, LOG, 7, "hi").await;
     assert_eq!(texts(&bot), ["echo: hi"]);
     for number in 0..50 {
@@ -141,4 +145,176 @@ async fn servers_are_in_the_cache() {
 #[should_panic(expected = "the bot cannot be built")]
 async fn a_bot_that_cannot_be_built_says_why() {
     let _ = TestClient::start(|client| client.commands((reset, reset))).await;
+}
+
+/// Kicks nobody
+#[command(prefix, user_permissions = KICK_MEMBERS)]
+async fn kick(ctx: Ctx) -> Result {
+    ctx.reply("Kicked.").await?;
+    Ok(())
+}
+
+/// Bans nobody
+#[command(bot_permissions = BAN_MEMBERS)]
+async fn ban(ctx: Ctx) -> Result {
+    ctx.reply("Banned.").await?;
+    Ok(())
+}
+
+fn moderated() -> TestGuild {
+    TestGuild::new(100)
+        .channel(LOG, "log")
+        .role(201, "Moderator", Permissions::KICK_MEMBERS)
+        .member(7, &[201])
+        .member(8, &[])
+}
+
+#[rda::test]
+async fn members_may_do_what_their_roles_allow() {
+    let bot = TestClient::start_in([moderated()], |client| {
+        client
+            .commands(kick)
+            .prefix(PrefixConfig::new().prefix("!"))
+    })
+    .await;
+    let slash = |user| bot.slash("kick").guild(100).user(user).send();
+    slash(7).await.assert_replied_with("Kicked.");
+    assert_ne!(slash(8).await.reply().unwrap().content(), Some("Kicked."));
+
+    let kicked = || texts(&bot).iter().filter(|text| *text == "Kicked.").count();
+    bot.say(100, LOG, 8, "<@3> kick").await;
+    assert_eq!(kicked(), 0);
+    bot.say(100, LOG, 7, "<@3> kick").await;
+    assert_eq!(kicked(), 1);
+
+    // The events of the test count.
+    let mut promoted = ada();
+    promoted["roles"] = json!(["201"]);
+    promoted["user"]["id"] = json!("8");
+    bot.dispatch("GUILD_MEMBER_UPDATE", &promoted).await;
+    slash(8).await.assert_replied_with("Kicked.");
+    // What the test says itself wins.
+    let out = bot.slash("kick").guild(100).user(7);
+    let out = out.member_permissions(Permissions::empty()).send().await;
+    assert_ne!(out.reply().unwrap().content(), Some("Kicked."));
+}
+
+#[rda::test]
+async fn the_bot_may_do_what_its_role_allows() {
+    let start = |guild| TestClient::start_in([guild], |client| client.commands(ban));
+    let bot = start(moderated()).await;
+    let out = bot.slash("ban").guild(100).send().await;
+    out.assert_replied_with("Banned.");
+    let bot = start(moderated().bot_permissions(Permissions::SEND_MESSAGES)).await;
+    let out = bot.slash("ban").guild(100).send().await;
+    assert_ne!(out.reply().unwrap().content(), Some("Banned."));
+}
+
+#[rda::test]
+async fn texts_arrive_as_the_intents_allow() {
+    let bot = TestClient::start_in([moderated()], |client| client.on(echo)).await;
+    bot.say(100, LOG, 7, "hi").await;
+    bot.say(100, LOG, 7, "hi <@3>").await;
+    assert_eq!(texts(&bot), ["echo: ", "echo: hi <@3>"]);
+}
+
+/// Names another command
+#[command]
+async fn hint(ctx: Ctx) -> Result {
+    ctx.reply(ctx.mention_command(ban)?).await?;
+    Ok(())
+}
+
+#[rda::test]
+async fn registered_commands_have_ids() {
+    let bot = TestClient::start(|client| client.commands((ban, hint))).await;
+    let out = bot.slash("hint").send().await;
+    let text = out.reply().unwrap().content().unwrap().to_owned();
+    assert!(text.starts_with("</ban:"), "{text}");
+}
+
+/// Reads its own answers
+#[command]
+async fn reads(ctx: Ctx) -> Result {
+    let first = ctx.reply("first").await?;
+    let second = ctx.followup("second").await?;
+    let (first, second) = (first.message().await?, second.message().await?);
+    assert_ne!(first.id, second.id);
+    let line = format!("{} {} {}", first.content, second.content, second.channel_id);
+    ctx.channel_id().send(&ctx, line).await?;
+    Ok(())
+}
+
+#[rda::test]
+async fn answers_come_back_as_they_were_sent() {
+    let bot = TestClient::start(|client| client.commands(reads)).await;
+    bot.slash("reads").channel(77).send().await;
+    assert_eq!(texts(&bot), ["first second 77"]);
+}
+
+/// Asks something
+#[command]
+async fn quiz(ctx: Ctx) -> Result {
+    ctx.reply("Ready?").await?;
+    let button = Button::primary("Four", answer::id());
+    let question = Reply::new().content("2 + 2?");
+    ctx.followup(question.component(Component::row([button])))
+        .await?;
+    Ok(())
+}
+
+#[component("answer")]
+async fn answer(ctx: ComponentCtx) -> Result {
+    let text = format!("To {}", ctx.message().content);
+    ctx.reply(text).await?;
+    Ok(())
+}
+
+#[rda::test]
+async fn a_click_brings_the_message_it_is_on() {
+    let bot = TestClient::start(|client| client.commands(quiz).components(answer)).await;
+    let out = bot.slash("quiz").send().await;
+    let first = out.reply().unwrap().sent().unwrap();
+    let question = out.last_reply().unwrap().sent().unwrap();
+    let (first, question) = (first.id.unwrap().get(), question.id.unwrap().get());
+    assert_eq!(first, 900);
+    assert_ne!(question, 900);
+    let click = async |message| bot.click("answer", message).send().await;
+    click(question).await.assert_replied_with("To 2 + 2?");
+    click(first).await.assert_replied_with("To Ready?");
+}
+
+/// Manages the commands of the server
+#[command]
+async fn custom(ctx: Ctx, remove: bool) -> Result {
+    use rda::model::command::CommandSpec;
+    let commands = ctx.guild_commands().await?;
+    if remove {
+        commands.remove("rules").await?;
+    } else {
+        commands
+            .set(&CommandSpec::slash("rules", "Our rules"))
+            .await?;
+    }
+    let names: Vec<_> = commands
+        .list()
+        .await?
+        .iter()
+        .map(|one| one.name.to_string())
+        .collect();
+    ctx.reply(format!("{names:?}")).await?;
+    Ok(())
+}
+
+#[rda::test]
+async fn a_server_can_have_commands_of_its_own() {
+    let bot = TestClient::start_in([moderated()], |client| client.commands(custom)).await;
+    let custom = |remove: bool| {
+        bot.slash("custom")
+            .guild(100)
+            .option("remove", remove)
+            .send()
+    };
+    custom(false).await.assert_replied_with(r#"["rules"]"#);
+    custom(true).await.assert_replied_with("[]");
 }

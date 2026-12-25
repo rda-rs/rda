@@ -50,6 +50,7 @@ use rda::client::{Client, ClientBuilder};
 use rda_base::time::Clock as _;
 use rda_http::client::Http;
 use rda_http::route::Method;
+use rda_model::gateway::Intents;
 use rda_model::permissions::Permissions;
 use rda_model::secret::Token;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
@@ -57,13 +58,12 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::bot::{APPLICATION_ID, DEFAULT_CHANNEL_ID, MESSAGE, TestOutcome, answer_interactions};
+use crate::answers::{self, Answers, accept_commands, accept_messages, answer_interactions};
+use crate::bot::{APPLICATION_ID, DEFAULT_CHANNEL_ID, TestOutcome};
 use crate::gateway::{Connection, FakeGateway, Received};
-use crate::mock::{MockCall, MockDiscord, MockResponse};
+use crate::mock::{MockDiscord, MockResponse};
+use crate::servers::Servers;
 
-const CREATE_MESSAGE: &str = "/channels/{channel_id}/messages";
-const COMMANDS: &str = "/applications/{application_id}/commands";
-const GUILD_COMMANDS: &str = "/applications/{application_id}/guilds/{guild_id}/commands";
 /// The most real time anything may take, to end a test that hangs.
 const LIMIT: Duration = Duration::from_secs(30);
 /// Longer than any test, so that no heartbeat comes in between, however far a
@@ -87,11 +87,26 @@ const BOT_ROLE: u64 = 4;
 /// # What the mock answers
 ///
 /// [`discord`](Self::discord) answers what a bot asks for when it starts
-/// (its application, which may use the privileged intents, the gateway's
-/// address and its commands), accepts every answer to an interaction, and
-/// gives back the message that the bot sends to a channel. Add the answers to
-/// other requests with [`MockDiscord::respond`]: without one the bot gets a
-/// `404`.
+/// (its application, which may use the privileged intents, and the gateway's
+/// address), keeps the commands it registers, accepts every answer to an
+/// interaction, and gives back the message that the bot sends to a channel.
+/// Add the answers to other requests with [`MockDiscord::respond`]: without
+/// one the bot gets a `404`.
+///
+/// Every message has an ID of its own ([`SentMessage::id`]), except for the
+/// first answer to an interaction, which is always message 900. A click on a
+/// message the bot sent brings that message along, as on Discord.
+///
+/// [`SentMessage::id`]: crate::sent::SentMessage::id
+///
+/// # Who may do what
+///
+/// Members and the bot have the roles their [`TestGuild`] gives them, as
+/// changed by the events of the test (`GUILD_MEMBER_UPDATE`,
+/// `GUILD_ROLE_UPDATE` and so on). [`say`](Self::say) and the interactions
+/// from that server carry them, so permission and role checks work as on
+/// Discord. What the test sets itself, such as
+/// [`member_permissions`](crate::bot::Invocation::member_permissions), wins.
 ///
 /// # Ending the test
 ///
@@ -110,6 +125,10 @@ pub struct TestClient {
     running: JoinHandle<rda::Result>,
     stop: oneshot::Sender<()>,
     pub(crate) next_id: AtomicU64,
+    servers: Servers,
+    answers: Answers,
+    /// What the bot asked for when it connected.
+    intents: Intents,
     // Refuses new connections once dropped.
     _gateway: FakeGateway,
 }
@@ -191,7 +210,7 @@ impl TestClient {
             }
         });
         let gateway = FakeGateway::start().await.expect("a local port is free");
-        let discord = discord(&gateway);
+        let (discord, answers) = discord(&gateway);
         let tracker = TaskTracker::new();
         let (http, _limiter) = Http::builder(token)
             .transport(discord.transport())
@@ -211,7 +230,7 @@ impl TestClient {
                 .await
             }
         });
-        let connection = held("the bot to connect", async {
+        let (connection, intents) = held("the bot to connect", async {
             tokio::select! {
                 connection = greet(&gateway, &guilds) => connection,
                 ended = &mut running => match ended {
@@ -241,10 +260,13 @@ impl TestClient {
             running,
             stop,
             next_id: AtomicU64::new(1000),
+            servers: Servers::default(),
+            answers,
+            intents,
             _gateway: gateway,
         };
         for guild in &guilds {
-            bot.deliver("GUILD_CREATE", guild);
+            bot.push("GUILD_CREATE", guild);
         }
         bot.events_done().await;
         bot
@@ -269,20 +291,28 @@ impl TestClient {
     /// so. What a handler starts with `ctx.spawn(..)` may still run
     /// afterwards.
     ///
+    /// The event arrives as it is given, also one that Discord would not send
+    /// because the bot lacks the intent for it.
+    ///
     /// # Panics
     ///
     /// When a handler is not done after 30 seconds (of the computer, whatever
     /// a paused clock says), or the bot has stopped.
     pub async fn dispatch(&self, name: &str, data: &Value) {
-        let seq = self.deliver(name, data);
+        let seq = self.push(name, data);
         self.event_done(seq).await;
     }
 
     /// Sends the event `name` without waiting for the handlers: for one that
     /// a waiting handler takes, or to have several at once. Then
-    /// [`idle`](Self::idle) waits for all of them. Returns the event's
-    /// sequence number.
-    pub fn deliver(&self, name: &str, data: &Value) -> u64 {
+    /// [`idle`](Self::idle) waits for all of them.
+    pub fn deliver(&self, name: &str, data: &Value) {
+        self.push(name, data);
+    }
+
+    /// Sends an event, and returns its sequence number.
+    fn push(&self, name: &str, data: &Value) -> u64 {
+        self.servers.apply(name, data);
         // Held while sending, so that the numbers are in the order of the
         // events.
         let mut seq = lock(&self.seq);
@@ -307,6 +337,11 @@ impl TestClient {
     /// `guild`, and waits until the bot's handlers are done with the message.
     /// Returns the ID of the message.
     ///
+    /// The bot gets what its intents allow: without `GUILD_MESSAGES` nothing
+    /// arrives, and without `MESSAGE_CONTENT` the text is empty unless it
+    /// mentions the bot (`<@3>`, its ID in tests). The user has the roles
+    /// their [`TestGuild`] says.
+    ///
     /// Use [`dispatch`](Self::dispatch) with `MESSAGE_CREATE` for a message
     /// with more than a text.
     ///
@@ -315,11 +350,32 @@ impl TestClient {
     /// As [`dispatch`](Self::dispatch).
     pub async fn say(&self, guild: u64, channel: u64, user: u64, content: &str) -> u64 {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let mut message = message(id, channel, content);
-        message["author"] = sample_user(user, &format!("user-{user}"));
+        if !self.intents.contains(Intents::GUILD_MESSAGES) {
+            return id;
+        }
+        let mentioned = [
+            format!("<@{APPLICATION_ID}>"),
+            format!("<@!{APPLICATION_ID}>"),
+        ];
+        let mentioned = mentioned.iter().any(|mention| content.contains(mention));
+        // discord: developers/events/gateway.mdx, "Message Content Intent".
+        let readable =
+            mentioned || user == APPLICATION_ID || self.intents.contains(Intents::MESSAGE_CONTENT);
+        let text = if readable { content } else { "" };
+        let mut message = answers::message(id, channel, &json!({"content": text}), &[]);
+        if mentioned {
+            message["mentions"] = json!([bot_user()]);
+        }
+        let known = self.servers.member(guild, user);
+        let mut member =
+            known.unwrap_or_else(|| member(sample_user(user, &format!("user-{user}")), &[]));
+        // Discord sends the user as the author only.
+        message["author"] = member["user"].take();
+        if let Some(member) = member.as_object_mut() {
+            member.remove("user");
+        }
         message["guild_id"] = json!(guild.to_string());
-        message["member"] = json!({"roles": [], "joined_at": "2026-01-01T00:00:00Z",
-            "deaf": false, "mute": false, "flags": 0});
+        message["member"] = member;
         self.dispatch("MESSAGE_CREATE", &message).await;
         id
     }
@@ -389,10 +445,17 @@ impl TestClient {
         }
     }
 
+    /// Fills in what the servers of the test say about `interaction`.
+    pub(crate) fn complete(&self, interaction: &mut Value, roles_given: bool) {
+        self.servers.complete(interaction, roles_given);
+    }
+
     pub(crate) fn accept(&self, payload: &Value) {
         let id = id_of(payload);
         lock(&self.interactions).open.insert(id);
-        self.deliver("INTERACTION_CREATE", payload);
+        let mut payload = payload.clone();
+        self.answers.accept(&mut payload);
+        self.push("INTERACTION_CREATE", &payload);
     }
 
     /// Sends an interaction, and waits until its handler has ended or, if a
@@ -455,12 +518,13 @@ impl TestClient {
     }
 }
 
-/// Greets the bot, which is in `guilds`.
-async fn greet(gateway: &FakeGateway, guilds: &[Value]) -> std::io::Result<Connection> {
+/// Greets the bot, which is in `guilds`; also gives the intents it asks for.
+async fn greet(gateway: &FakeGateway, guilds: &[Value]) -> std::io::Result<(Connection, Intents)> {
     let mut connection = gateway.accept().await?;
     let interval = u64::try_from(HEARTBEAT.as_millis()).unwrap_or(u64::MAX);
     connection.hello(interval).await?;
-    connection.expect_op(2).await?;
+    let identify: Value = serde_json::from_str(&connection.expect_op(2).await?)?;
+    let intents = identify["d"]["intents"].as_u64().unwrap_or_default();
     let guilds: Vec<Value> = guilds
         .iter()
         .map(|guild| json!({"id": guild["id"], "unavailable": true}))
@@ -469,7 +533,7 @@ async fn greet(gateway: &FakeGateway, guilds: &[Value]) -> std::io::Result<Conne
         "user": bot_user(), "guilds": guilds, "shard": [0, 1],
         "application": {"id": APPLICATION_ID.to_string(), "flags": FLAGS}});
     connection.dispatch("READY", &ready.to_string()).await?;
-    Ok(connection)
+    Ok((connection, Intents::from_bits_retain(intents)))
 }
 
 /// Sends the events of `queue`, and keeps what the bot sends in `requests`.
@@ -501,9 +565,12 @@ async fn serve(
 }
 
 /// What Discord answers while a bot starts, and to what most bots do.
-fn discord(gateway: &FakeGateway) -> MockDiscord {
+fn discord(gateway: &FakeGateway) -> (MockDiscord, Answers) {
     let discord = MockDiscord::new();
-    answer_interactions(&discord);
+    let answers = answer_interactions(&discord);
+    answers.own_ids();
+    accept_messages(&discord, &answers);
+    accept_commands(&discord);
     let application = json!({"id": APPLICATION_ID.to_string(), "name": "Test bot",
         "description": "", "flags": FLAGS, "flags_new": FLAGS.to_string(),
         "interactions_endpoint_url": "", "verify_key": "k", "redirect_uris": [],
@@ -516,10 +583,6 @@ fn discord(gateway: &FakeGateway) -> MockDiscord {
     for (method, template, answer) in [
         (Method::Get, "/applications/@me", application),
         (Method::Get, "/gateway/bot", address),
-        (Method::Get, COMMANDS, json!([])),
-        (Method::Put, COMMANDS, json!([])),
-        (Method::Get, GUILD_COMMANDS, json!([])),
-        (Method::Put, GUILD_COMMANDS, json!([])),
     ] {
         discord.respond_always(
             method,
@@ -527,31 +590,7 @@ fn discord(gateway: &FakeGateway) -> MockDiscord {
             MockResponse::json(200, answer.to_string()),
         );
     }
-    let next = AtomicU64::new(1_000_000);
-    discord.respond_with(
-        Method::Post,
-        CREATE_MESSAGE,
-        Arc::new(move |call: &MockCall| {
-            let sent = call.message();
-            let channel = sent.channel_id.map_or(DEFAULT_CHANNEL_ID, |id| id.get());
-            let content = sent.content.as_deref().unwrap_or_default();
-            let mut created = message(next.fetch_add(1, Ordering::Relaxed), channel, content);
-            if let Some(embeds) = call.json().get("embeds").filter(|embeds| embeds.is_array()) {
-                created["embeds"] = embeds.clone();
-            }
-            MockResponse::json(200, created.to_string())
-        }),
-    );
-    discord
-}
-
-/// A message of the bot.
-fn message(id: u64, channel: u64, content: &str) -> Value {
-    let mut message: Value = serde_json::from_str(MESSAGE).expect("a valid message");
-    message["id"] = json!(id.to_string());
-    message["channel_id"] = json!(channel.to_string());
-    message["content"] = json!(content);
-    message
+    (discord, answers)
 }
 
 fn sample_user(id: u64, name: &str) -> Value {

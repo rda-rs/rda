@@ -174,3 +174,74 @@ async fn replies_read_as_typed_messages() {
         "{message}"
     );
 }
+
+/// Tells what it knows about an interaction.
+async fn describe(interaction: IncomingInteraction) -> Result {
+    let text = |path: &[&str]| {
+        let mut value = Some(&interaction.payload);
+        for key in path {
+            value = value.and_then(|value| value.get(key));
+        }
+        value.map(|value| serde_json::to_string(value).unwrap())
+    };
+    let line = [
+        text(&["message", "content"]),
+        text(&["message", "channel_id"]),
+        text(&["context"]),
+        text(&["guild_id"]),
+        text(&["user", "id"]),
+        text(&["authorizing_integration_owners"]),
+        text(&["data", "component_type"]),
+        text(&["attachment_size_limit"]),
+    ]
+    .map(|part| part.unwrap_or_else(|| "-".to_owned()))
+    .join(" ");
+    let reply = Reply::new().content(line);
+    interaction.responder.reply(reply).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interaction_can_come_from_anywhere() {
+    use rda_model::component::MessageComponentType;
+    use rda_model::interaction::InteractionContextType;
+
+    let bot = TestBot::new(|router| {
+        router
+            .command("where", describe)
+            .component("pick", describe)
+    });
+    let message = serde_json::json!({"content": "Request 12"});
+    bot.click("pick", 77)
+        .guild(5)
+        .channel(9)
+        .message_fields(message)
+        .send()
+        .await
+        .assert_replied_with(r#""Request 12" "9" - "5" - - 2 -"#);
+    bot.select("pick", &["8"])
+        .select_kind(MessageComponentType::UserSelect)
+        .edit(|interaction| interaction["attachment_size_limit"] = 1024.into())
+        .send()
+        .await
+        .assert_replied_with(r#"- - - - "7" - 5 1024"#);
+    // An app that the user has installed, among friends.
+    bot.slash("where")
+        .guild(5)
+        .context(InteractionContextType::PrivateChannel)
+        .send()
+        .await
+        .assert_replied_with(r#"- - 2 - "7" {"1":"7"} - -"#);
+    bot.slash("where")
+        .context(InteractionContextType::BotDm)
+        .send()
+        .await
+        .assert_replied_with(r#"- - 1 - "7" {"0":"0"} - -"#);
+    bot.slash("where")
+        .guild(5)
+        .user(8)
+        .user_installed()
+        .send()
+        .await
+        .assert_replied_with(r#"- - - "5" - {"1":"8"} - -"#);
+}

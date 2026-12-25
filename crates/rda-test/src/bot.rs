@@ -39,6 +39,7 @@ use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;
 use rda_http::client::Http;
 use rda_http::route::Method;
+use rda_model::id::MessageId;
 use rda_model::json::FromJson as _;
 use rda_model::monetization::Entitlement;
 use rda_model::secret::Token;
@@ -46,18 +47,25 @@ use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use crate::answers::{Answers, answer_interactions};
 use crate::client::Waiting;
 use crate::mock::{MockCall, MockDiscord, MockResponse, api_path};
 use crate::sent::{SentMessage, read_body};
+use crate::servers::number;
 
-const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
-const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}";
-const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
-const WEBHOOK_MESSAGE: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}";
+pub(crate) const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
+pub(crate) const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}";
+pub(crate) const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+pub(crate) const WEBHOOK_MESSAGE: &str =
+    "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}";
 pub(crate) const MESSAGE: &str = r#"{"id": "900", "channel_id": "10", "author": {"id": "3", "username": "bot",
     "discriminator": "0"}, "content": "", "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null,
     "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
     "embeds": [], "pinned": false, "type": 0}"#;
+/// The ID of the message that answers an interaction first.
+pub(crate) const MESSAGE_ID: u64 = 900;
+/// The name of the user interactions come from.
+pub(crate) const DEFAULT_USER_NAME: &str = "tester";
 const ENTITLEMENTS: &str = "/applications/{application_id}/entitlements";
 const ENTITLEMENT: &str = "/applications/{application_id}/entitlements/{entitlement_id}";
 const CONSUME: &str = "/applications/{application_id}/entitlements/{entitlement_id}/consume";
@@ -85,6 +93,7 @@ pub struct TestBot {
     /// The entitlements granted with `grant_entitlement`, as Discord
     /// would list them; shared with the mock's entitlement routes.
     entitlements: Granted,
+    answers: Answers,
     killed: Cancellation,
 }
 
@@ -153,7 +162,7 @@ impl TestBot {
     /// Outside a tokio runtime.
     pub fn new(routes: impl FnOnce(Router) -> Router) -> Self {
         let discord = MockDiscord::new();
-        answer_interactions(&discord);
+        let answers = answer_interactions(&discord);
         let tracker = TaskTracker::new();
         let runtime = TokioRuntime::new(tracker.clone());
         let (http, _task) = Http::builder(Token::new("test.token").expect("a valid test token"))
@@ -187,8 +196,35 @@ impl TestBot {
             done: tokio::sync::Mutex::new(receiver),
             next_id: AtomicU64::new(1000),
             entitlements,
+            answers,
             killed,
         }
+    }
+
+    /// Gives every followup message an ID of its own, as Discord does and
+    /// [`TestClient`](crate::client::TestClient) always does. Without it all
+    /// messages that answer an interaction have the ID 900, which mixes them
+    /// up in a bot that remembers messages by their ID (two questions at
+    /// once, a poll sent as a followup).
+    ///
+    /// The first answer to an interaction keeps the ID 900.
+    /// [`SentMessage::id`] tells the ID of a followup.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) {
+    /// let bot = bot.own_message_ids();
+    /// let out = bot.slash("quiz").answered().await;
+    /// let question = out.last_reply().unwrap().sent().unwrap();
+    /// let id = question.id.unwrap().get();
+    /// bot.click("answer:1", id).send().await;
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn own_message_ids(self) -> Self {
+        self.answers.own_ids();
+        self
     }
 
     /// Ends the handlers that still run where they are, like the end of
@@ -282,7 +318,8 @@ impl TestBot {
     }
 
     fn accept(&self, payload: &Value) {
-        let payload = &self.with_entitlements(payload);
+        let mut payload = self.with_entitlements(payload);
+        self.answers.accept(&mut payload);
         let frame = json!({"op": 0, "s": 1, "t": "INTERACTION_CREATE", "d": payload});
         let frame =
             InteractionFrame::new(0, Bytes::from(frame.to_string()), self.clock.mono(), None);
@@ -335,23 +372,6 @@ impl TestBot {
         TestOutcome {
             responses: calls.into_iter().filter_map(Response::from_call).collect(),
         }
-    }
-}
-
-/// Lets `discord` accept every answer to an interaction.
-pub(crate) fn answer_interactions(discord: &MockDiscord) {
-    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
-    for (method, template) in [
-        (Method::Post, FOLLOWUP),
-        (Method::Get, ORIGINAL),
-        (Method::Patch, ORIGINAL),
-        (Method::Get, WEBHOOK_MESSAGE),
-        (Method::Patch, WEBHOOK_MESSAGE),
-    ] {
-        discord.respond_always(method, template, MockResponse::json(200, MESSAGE));
-    }
-    for template in [ORIGINAL, WEBHOOK_MESSAGE] {
-        discord.respond_always(Method::Delete, template, MockResponse::no_content());
     }
 }
 
@@ -498,6 +518,8 @@ pub struct Invocation<'a> {
     /// JSON pointer to the options array options are added to (the leaf
     /// subcommand's).
     leaf: String,
+    /// Whether the test said which roles the member has.
+    roles_given: bool,
 }
 
 impl<'a> Invocation<'a> {
@@ -514,7 +536,7 @@ impl<'a> Invocation<'a> {
             "type": kind,
             "token": format!("token-{id}"),
             "version": 1,
-            "user": {"id": DEFAULT_USER_ID.to_string(), "username": "tester", "discriminator": "0"},
+            "user": {"id": DEFAULT_USER_ID.to_string(), "username": DEFAULT_USER_NAME, "discriminator": "0"},
             "channel_id": DEFAULT_CHANNEL_ID.to_string(),
             "data": data,
         });
@@ -522,6 +544,7 @@ impl<'a> Invocation<'a> {
             bot,
             payload,
             leaf: "/data/options".to_owned(),
+            roles_given: false,
         }
     }
 
@@ -688,7 +711,7 @@ impl<'a> Invocation<'a> {
         let entry = serde_json::json!({
             "id": "1100000000000000000",
             "sku_id": sku.to_string(),
-            "application_id": "1000000000000000000",
+            "application_id": APPLICATION_ID.to_string(),
             "type": 1,
             "deleted": false,
             "starts_at": null,
@@ -738,6 +761,14 @@ impl<'a> Invocation<'a> {
     }
 
     /// Sends it from guild `guild` (as a member there).
+    ///
+    /// A [`TestClient`](crate::client::TestClient) that is in the guild
+    /// fills in what its [`TestGuild`](crate::client::TestGuild) says: the
+    /// member's roles and permissions, and those of the bot. For a
+    /// [`TestBot`], and to say something else, use
+    /// [`member_roles`](Self::member_roles),
+    /// [`member_permissions`](Self::member_permissions) and
+    /// [`app_permissions`](Self::app_permissions).
     pub fn guild(mut self, guild: u64) -> Self {
         let user = self.payload["user"].take();
         if let Value::Object(object) = &mut self.payload {
@@ -760,8 +791,9 @@ impl<'a> Invocation<'a> {
 
     /// Sends it with `permissions` as the bot's permissions in the
     /// channel (`app_permissions`), which `bot_permissions` requirements
-    /// are checked against. Without it the payload has no
-    /// `app_permissions` and those checks are skipped.
+    /// are checked against. Without it (and without a
+    /// [`TestGuild`](crate::client::TestGuild) that says it) the payload has
+    /// no `app_permissions` and those checks are skipped.
     pub fn app_permissions(mut self, permissions: rda_model::permissions::Permissions) -> Self {
         self.payload["app_permissions"] = Value::from(permissions.bits().to_string());
         self
@@ -785,6 +817,7 @@ impl<'a> Invocation<'a> {
     pub fn member_roles(mut self, roles: &[u64]) -> Self {
         if let Some(member) = self.payload.get_mut("member") {
             member["roles"] = roles.iter().map(ToString::to_string).collect();
+            self.roles_given = true;
         }
         self
     }
@@ -849,14 +882,156 @@ impl<'a> Invocation<'a> {
         self
     }
 
+    /// Sets fields of the message the interaction comes from, for a handler
+    /// that reads it with `ctx.message()`. `fields` is an object with the
+    /// fields of Discord's message object; those left out are an ordinary, empty message of the bot in the
+    /// interaction's channel. The ID stays the one given to
+    /// [`click`](TestBot::click), [`select`](TestBot::select) or
+    /// [`on_message`](Self::on_message) unless `fields` has one.
+    ///
+    /// A message that the bot itself sent in this test needs none of this:
+    /// its ID is enough.
+    ///
+    /// # Panics
+    ///
+    /// When `fields` is not a JSON object.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) {
+    /// use serde_json::json;
+    ///
+    /// let out = bot
+    ///     .click("approve", 900)
+    ///     .message_fields(json!({"embeds": [{"title": "Request 12"}]}))
+    ///     .send()
+    ///     .await;
+    /// out.assert_replied_with("Approved: Request 12");
+    /// # }
+    /// ```
+    pub fn message_fields(mut self, fields: Value) -> Self {
+        let Value::Object(fields) = fields else {
+            panic!("the fields of a message are a JSON object, not {fields}");
+        };
+        let id = number(&self.payload["message"]["id"]).unwrap_or(MESSAGE_ID);
+        let channel = number(&self.payload["channel_id"]).unwrap_or(DEFAULT_CHANNEL_ID);
+        let mut whole = crate::answers::message(id, channel, &Value::Null, &[]);
+        for (name, value) in fields {
+            whole[name] = value;
+        }
+        self.payload["message"] = whole;
+        self
+    }
+
+    /// Makes it a choice in a select menu of another kind than a string
+    /// select, for [`select`](TestBot::select): `UserSelect`, `RoleSelect`,
+    /// `MentionableSelect` or `ChannelSelect`. The values are IDs then;
+    /// Discord sends the chosen objects too, see
+    /// [`resolved`](Self::resolved).
+    pub fn select_kind(mut self, kind: rda_model::component::MessageComponentType) -> Self {
+        self.payload["data"]["component_type"] = kind.value().into();
+        self
+    }
+
+    /// Says where it was used (`context`): in a server, in a direct message
+    /// with the bot, or in another direct message or group.
+    ///
+    /// `BotDm` and `PrivateChannel` take it out of the server, if
+    /// [`guild`](Self::guild) was called before, and make its channel a direct
+    /// message. Only an app installed to a user can be used in a
+    /// `PrivateChannel`, so that sets
+    /// [`user_installed`](Self::user_installed) too.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) {
+    /// use rda_model::interaction::InteractionContextType;
+    ///
+    /// let out = bot
+    ///     .slash("profile")
+    ///     .context(InteractionContextType::PrivateChannel)
+    ///     .send()
+    ///     .await;
+    /// # }
+    /// ```
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Context Types" and "Authorizing Integration Owners
+    // Object": the guild install has the ID "0" in a DM with the bot.
+    pub fn context(mut self, context: rda_model::interaction::InteractionContextType) -> Self {
+        use rda_model::interaction::InteractionContextType;
+        self.payload["context"] = context.value().into();
+        if context == InteractionContextType::Guild {
+            return self;
+        }
+        if let Value::Object(payload) = &mut self.payload {
+            payload.remove("guild_id");
+            payload.remove("guild_locale");
+            if let Some(mut member) = payload.remove("member") {
+                payload.insert("user".to_owned(), member["user"].take());
+            }
+        }
+        let channel = self.payload["channel_id"].clone();
+        self.payload["channel"] = json!({"id": channel, "type": 1});
+        if context == InteractionContextType::PrivateChannel {
+            return self.user_installed();
+        }
+        if self.payload.get("authorizing_integration_owners").is_none() {
+            self.payload["authorizing_integration_owners"] = json!({"0": "0"});
+        }
+        self
+    }
+
+    /// Sends it for an app that the user has installed to their own account
+    /// and that is not in the server (`authorizing_integration_owners` names
+    /// the user only). Call it after [`user`](Self::user).
+    pub fn user_installed(mut self) -> Self {
+        let user = self
+            .payload
+            .pointer("/member/user/id")
+            .or_else(|| self.payload.pointer("/user/id"))
+            .cloned();
+        self.payload["authorizing_integration_owners"] = json!({"1": user});
+        self
+    }
+
+    /// Changes the JSON of the interaction itself, for what the other methods
+    /// do not set, such as `attachment_size_limit`. Discord's documentation
+    /// lists the fields.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) {
+    /// let out = bot
+    ///     .slash("export")
+    ///     .edit(|interaction| interaction["attachment_size_limit"] = 1024.into())
+    ///     .send()
+    ///     .await;
+    /// # }
+    /// ```
+    pub fn edit(mut self, change: impl FnOnce(&mut Value)) -> Self {
+        change(&mut self.payload);
+        self
+    }
+
+    /// The payload with what the bot's servers say about it.
+    fn completed(mut self) -> (Target<'a>, Value) {
+        if let Target::Client(client) = self.bot {
+            client.complete(&mut self.payload, self.roles_given);
+        }
+        (self.bot, self.payload)
+    }
+
     /// Delivers the interaction and waits for its handler to finish.
     ///
     /// A command that asks something and waits for the answer does not finish
     /// before it has one: use [`answered`](Self::answered) for it.
     pub async fn send(self) -> TestOutcome {
-        match self.bot {
-            Target::Bot(bot) => bot.run(self.payload).await,
-            Target::Client(client) => client.run(self.payload).await,
+        match self.completed() {
+            (Target::Bot(bot), payload) => bot.run(payload).await,
+            (Target::Client(client), payload) => client.run(payload).await,
         }
     }
 
@@ -901,9 +1076,9 @@ impl<'a> Invocation<'a> {
     /// waiting handler takes (a modal submission it awaits, a click it
     /// collects), which no handler of its own will finish.
     pub fn deliver(self) {
-        match self.bot {
-            Target::Bot(bot) => bot.accept(&self.payload),
-            Target::Client(client) => client.accept(&self.payload),
+        match self.completed() {
+            (Target::Bot(bot), payload) => bot.accept(&payload),
+            (Target::Client(client), payload) => client.accept(&payload),
         }
     }
 }
@@ -1006,7 +1181,8 @@ macro_rules! interactions {
 
             /// Starts a choice of `values` in the string select `custom_id` on
             /// message `message`. For user, role, mentionable and channel selects
-            /// the values are IDs.
+            /// the values are IDs, and
+            /// [`select_kind`](Invocation::select_kind) says which it is.
             pub fn select(&self, custom_id: &str, message: u64, values: &[&str]) -> Invocation<'_> {
                 let invocation = Invocation::new(
                     self,
@@ -1213,6 +1389,8 @@ pub struct Response {
     pub body: Value,
     /// The files sent with it, as `(file name, contents)`, in order.
     pub files: Vec<(String, Bytes)>,
+    /// The ID of the message it created or changed.
+    id: Option<MessageId>,
 }
 
 impl Response {
@@ -1221,7 +1399,14 @@ impl Response {
             .template
             .filter(|t| [CALLBACK, FOLLOWUP, ORIGINAL, WEBHOOK_MESSAGE].contains(t))?;
         let (body, files) = read_body(&call.headers, &call.body);
+        let first = template == CALLBACK && body["type"] == 4;
+        let id = if first {
+            MessageId::new(MESSAGE_ID)
+        } else {
+            call.answered_id()
+        };
         Some(Self {
+            id,
             method: call.method,
             template,
             body,
@@ -1277,6 +1462,7 @@ impl Response {
     /// ```
     pub fn sent(&self) -> Option<SentMessage> {
         let mut message = SentMessage::from_json(self.message()?.clone());
+        message.id = self.id;
         message.files.clone_from(&self.files);
         Some(message)
     }

@@ -1,0 +1,269 @@
+//! What a [`TestClient`](crate::client::TestClient) knows about the servers
+//! of its test: who has which roles, and what they allow.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use rda_base::time::{Clock as _, Wall};
+use rda_model::channel::{ChannelPermissionOverwrite, ChannelType};
+use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+use rda_model::permissions::{
+    ChannelView, GuildView, MemberView, Permissions, VisibleChannel, guild_permissions,
+    permissions_in,
+};
+use rda_model::timestamp::Timestamp;
+use rda_rt::tokio::RealClock;
+use serde_json::{Map, Value};
+
+use crate::bot::{APPLICATION_ID, DEFAULT_USER_NAME};
+
+/// The servers as the events of the test describe them.
+#[derive(Default)]
+pub(crate) struct Servers(Mutex<BTreeMap<u64, Value>>);
+
+impl Servers {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<u64, Value>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Follows the event `name`, as the bot's cache does.
+    pub(crate) fn apply(&self, name: &str, data: &Value) {
+        let mut servers = self.lock();
+        match name {
+            "GUILD_CREATE" => {
+                if let Some(id) = number(&data["id"])
+                    && data["unavailable"] != true
+                {
+                    servers.insert(id, data.clone());
+                }
+                return;
+            }
+            "GUILD_DELETE" => {
+                if let Some(id) = number(&data["id"]) {
+                    servers.remove(&id);
+                }
+                return;
+            }
+            "GUILD_UPDATE" => {
+                let server = number(&data["id"]).and_then(|id| servers.get_mut(&id));
+                if let Some(server) = server {
+                    merge(server, data);
+                }
+                return;
+            }
+            _ => {}
+        }
+        let Some(server) = number(&data["guild_id"]).and_then(|id| servers.get_mut(&id)) else {
+            return;
+        };
+        match name {
+            "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => {
+                upsert(server, "members", "/user/id", data);
+            }
+            "GUILD_MEMBER_REMOVE" => remove(server, "members", "/user/id", &data["user"]["id"]),
+            "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
+                upsert(server, "roles", "/id", &data["role"]);
+            }
+            "GUILD_ROLE_DELETE" => remove(server, "roles", "/id", &data["role_id"]),
+            "CHANNEL_CREATE" | "CHANNEL_UPDATE" => upsert(server, "channels", "/id", data),
+            "CHANNEL_DELETE" => remove(server, "channels", "/id", &data["id"]),
+            "THREAD_CREATE" | "THREAD_UPDATE" => upsert(server, "threads", "/id", data),
+            "THREAD_DELETE" => remove(server, "threads", "/id", &data["id"]),
+            _ => {}
+        }
+    }
+
+    /// The member `user` of the server `guild`, as it was described.
+    pub(crate) fn member(&self, guild: u64, user: u64) -> Option<Value> {
+        member(self.lock().get(&guild)?, user).cloned()
+    }
+
+    /// Fills in what Discord sends with an interaction from a server: the
+    /// roles of the member (unless `roles_given`) and what the member and
+    /// the bot may do in the channel. What the test has set stays.
+    pub(crate) fn complete(&self, interaction: &mut Value, roles_given: bool) {
+        let servers = self.lock();
+        let Some(server) = number(&interaction["guild_id"]).and_then(|id| servers.get(&id)) else {
+            return;
+        };
+        let channel = number(&interaction["channel_id"]);
+        if let Some(user) = number(&interaction["member"]["user"]["id"]) {
+            let known = member(server, user);
+            let sent = &mut interaction["member"];
+            if let Some(known) = known.and_then(Value::as_object) {
+                if !roles_given {
+                    sent["roles"] = known.get("roles").cloned().unwrap_or_default();
+                }
+                if let Some(user) = known.get("user").and_then(Value::as_object) {
+                    for (key, value) in user {
+                        let set = sent["user"].get(key);
+                        if set.is_none_or(|set| key == "username" && set == DEFAULT_USER_NAME) {
+                            sent["user"][key] = value.clone();
+                        }
+                    }
+                }
+                if let Some(sent) = sent.as_object_mut() {
+                    for (key, value) in known {
+                        if !sent.contains_key(key) {
+                            sent.insert(key.clone(), value.clone());
+                        }
+                    }
+                }
+            }
+            if sent.get("permissions").is_none() {
+                let permissions = permissions(server, user, sent, channel);
+                sent["permissions"] = permissions.bits().to_string().into();
+            }
+        }
+        if interaction.get("app_permissions").is_none()
+            && let Some(bot) = member(server, APPLICATION_ID)
+        {
+            let permissions = permissions(server, APPLICATION_ID, bot, channel);
+            interaction["app_permissions"] = permissions.bits().to_string().into();
+        }
+    }
+}
+
+/// The ID in `value`, a string as Discord sends it.
+pub(crate) fn number(value: &Value) -> Option<u64> {
+    value.as_str()?.parse().ok()
+}
+
+fn member(server: &Value, user: u64) -> Option<&Value> {
+    server["members"]
+        .as_array()?
+        .iter()
+        .find(|member| number(&member["user"]["id"]) == Some(user))
+}
+
+fn merge(into: &mut Value, from: &Value) {
+    if let (Some(into), Some(from)) = (into.as_object_mut(), from.as_object()) {
+        for (key, value) in from {
+            into.insert(key.clone(), value.clone());
+        }
+    }
+}
+
+/// Changes the item of `list` with the same ID as `item`, or adds it.
+fn upsert(server: &mut Value, list: &str, id: &str, item: &Value) {
+    let Some(items) = server.get_mut(list).and_then(Value::as_array_mut) else {
+        return;
+    };
+    match items
+        .iter_mut()
+        .find(|known| known.pointer(id) == item.pointer(id))
+    {
+        Some(known) => merge(known, item),
+        None => items.push(item.clone()),
+    }
+}
+
+fn remove(server: &mut Value, list: &str, pointer: &str, id: &Value) {
+    if let Some(items) = server.get_mut(list).and_then(Value::as_array_mut) {
+        items.retain(|known| known.pointer(pointer) != Some(id));
+    }
+}
+
+/// What `user`, described by `member`, may do in `channel`; in the whole
+/// server when the test has not described the channel.
+fn permissions(server: &Value, user: u64, member: &Value, channel: Option<u64>) -> Permissions {
+    let Some(view) = View::of(server) else {
+        return Permissions::empty();
+    };
+    let roles: Vec<RoleId> = ids(&member["roles"]);
+    let until = member["communication_disabled_until"]
+        .as_str()
+        .and_then(|until| Timestamp::parse(until).ok());
+    let Some(user) = UserId::new(user) else {
+        return Permissions::empty();
+    };
+    let member = MemberView::new(user, &roles).timed_out_until(until);
+    let now: Wall = RealClock::new().wall();
+    channel
+        .and_then(ChannelId::new)
+        .and_then(|channel| permissions_in(&view, &member, channel, now).known())
+        .or_else(|| guild_permissions(&view, &member, now).ok())
+        .unwrap_or_default()
+}
+
+fn ids(list: &Value) -> Vec<RoleId> {
+    let list = list.as_array().into_iter().flatten();
+    list.filter_map(number).filter_map(RoleId::new).collect()
+}
+
+struct ChannelOf {
+    kind: ChannelType,
+    overwrites: Vec<ChannelPermissionOverwrite>,
+    parent: Option<ChannelId>,
+    locked: bool,
+}
+
+/// A server for the computation of permissions.
+struct View {
+    id: GuildId,
+    owner: Option<UserId>,
+    roles: BTreeMap<RoleId, Permissions>,
+    channels: BTreeMap<ChannelId, ChannelOf>,
+}
+
+impl View {
+    fn of(server: &Value) -> Option<Self> {
+        let list = |key: &str| {
+            let list = server[key].as_array().into_iter().flatten();
+            list.filter_map(Value::as_object)
+        };
+        let id = |object: &Map<String, Value>| number(object.get("id")?);
+        let roles = list("roles").filter_map(|role| {
+            let bits = role.get("permissions")?.as_str()?.parse().ok()?;
+            let permissions = Permissions::from_bits_retain(bits);
+            Some((RoleId::new(id(role)?)?, permissions))
+        });
+        let channels = list("channels")
+            .chain(list("threads"))
+            .filter_map(|channel| {
+                let overwrites = channel.get("permission_overwrites").cloned();
+                let of = ChannelOf {
+                    kind: ChannelType::from_value(channel.get("type")?.as_i64()?),
+                    overwrites: overwrites
+                        .and_then(|overwrites| serde_json::from_value(overwrites).ok())
+                        .unwrap_or_default(),
+                    parent: channel
+                        .get("parent_id")
+                        .and_then(number)
+                        .and_then(ChannelId::new),
+                    locked: channel
+                        .get("thread_metadata")
+                        .is_some_and(|thread| thread["locked"] == true),
+                };
+                Some((ChannelId::new(id(channel)?)?, of))
+            });
+        Some(Self {
+            id: GuildId::new(number(&server["id"])?)?,
+            owner: number(&server["owner_id"]).and_then(UserId::new),
+            roles: roles.collect(),
+            channels: channels.collect(),
+        })
+    }
+}
+
+impl GuildView for View {
+    fn id(&self) -> GuildId {
+        self.id
+    }
+
+    fn owner_id(&self) -> Option<UserId> {
+        self.owner
+    }
+
+    fn role_permissions(&self, role: RoleId) -> Option<Permissions> {
+        self.roles.get(&role).copied()
+    }
+
+    fn channel(&self, channel: ChannelId) -> Option<ChannelView<'_>> {
+        let channel = self.channels.get(&channel)?;
+        let mut view =
+            VisibleChannel::new(channel.kind, &channel.overwrites).locked(channel.locked);
+        view.parent_id = channel.parent;
+        Some(ChannelView::Visible(view))
+    }
+}

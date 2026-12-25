@@ -57,11 +57,49 @@ for it.
 | `bot.client()` | The client, with its cache and tasks |
 
 `TestGuild` has roles, members and channels, and `edit` changes its JSON for
-everything else. The bot may do everything there; `bot_permissions` takes that
-away.
+everything else. A command or message of a member comes with the roles that
+the member has there, and with the permissions of these roles, so a test can
+check who may use a command:
 
-The fake Discord accepts answers to commands and messages to channels. For any
-other request it answers `404` until you say what it should answer:
+```rust
+use rda_test::client::{TestClient, TestGuild};
+
+# /// Kicks a member
+# #[command(user_permissions = KICK_MEMBERS)]
+# async fn kick(ctx: Ctx) -> Result { Ok(()) }
+#[rda::test]
+async fn only_moderators_kick() {
+    let server = TestGuild::new(100)
+        .role(201, "Moderator", Permissions::KICK_MEMBERS)
+        .member(7, &[201])
+        .member(8, &[]);
+    let bot = TestClient::start_in([server], |client| client.commands(kick)).await;
+    bot.slash("kick").guild(100).user(7).send().await.assert_replied_with("Kicked.");
+    let refused = bot.slash("kick").guild(100).user(8).send().await;
+    assert!(refused.reply().unwrap().ephemeral());
+}
+```
+
+A user whom the `TestGuild` does not name has no roles, and may do what
+`@everyone` may. The bot may do everything; `bot_permissions` takes that away.
+
+As with Discord, a bot without `Intents::MESSAGE_CONTENT` gets messages without
+their text, unless they mention it (`<@3>`).
+
+Messages the bot sends get an ID each, which `SentMessage::id` tells; the first
+answer to a command is 900. A click on such a message brings the whole message:
+
+```rust
+# async fn example(bot: rda_test::client::TestClient) {
+let out = bot.slash("quiz").send().await;
+let question = out.last_reply().unwrap().sent().unwrap();
+let id = question.id.unwrap().get();
+bot.click("answer:4", id).send().await;
+# }
+```
+
+The fake Discord accepts answers to commands, messages to channels and the
+commands of a server. For any other request it answers `404` until you say what it should answer:
 
 ```rust
 use rda::http::route::Method;

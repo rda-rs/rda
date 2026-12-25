@@ -13,7 +13,7 @@
 
 use bytes::Bytes;
 use rda_model::component::MessageComponentType;
-use rda_model::id::ChannelId;
+use rda_model::id::{ChannelId, MessageId};
 use rda_model::message::MessageEmbed;
 use serde_json::Value;
 
@@ -45,6 +45,11 @@ use serde_json::Value;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct SentMessage {
+    /// The ID the message got, for a message the mock Discord accepted: a
+    /// button on it is clicked with this ID. `None` for a request that was
+    /// not answered with a message, and for the update of a component's own
+    /// message.
+    pub id: Option<MessageId>,
     /// The channel it was sent to, for a message sent with
     /// `POST /channels/{channel_id}/messages`; `None` for interaction
     /// answers and webhook messages, whose path names no channel.
@@ -95,6 +100,7 @@ impl SentMessage {
         }
         let flags = body.get("flags").and_then(Value::as_u64).unwrap_or(0);
         Self {
+            id: None,
             channel_id: None,
             content,
             embeds,

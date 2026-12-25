@@ -32,6 +32,8 @@
 use rda_cache as _;
 
 #[cfg(feature = "gateway")]
+mod answers;
+#[cfg(feature = "gateway")]
 pub mod bot;
 #[cfg(feature = "gateway")]
 pub mod client;
@@ -44,6 +46,8 @@ pub mod mock;
 #[cfg(feature = "replay")]
 pub mod replay;
 pub mod sent;
+#[cfg(feature = "gateway")]
+mod servers;
 pub mod sim;
 #[cfg(feature = "voice")]
 pub mod voice {
@@ -79,9 +83,9 @@ pub mod voice {
     //! let bot = TestBot::new(|router| router.register(play).state(fake.voice()));
     //! bot.slash("play").send().await.assert_replied_with("Playing.");
     //!
+    //! assert_eq!(fake.next_song(1).await.title(), "Ode to Joy");
+    //! fake.finish(1).await;
     //! let guild = GuildId::new(1).unwrap();
-    //! assert_eq!(fake.next_song(guild).await.title(), "Ode to Joy");
-    //! fake.finish(guild).await;
     //! assert!(fake.voice().call(guild).unwrap().queue().is_empty());
     //! # }
     //! ```

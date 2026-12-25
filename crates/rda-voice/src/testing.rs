@@ -29,10 +29,10 @@
 //! call.queue().extend([song("Ode to Joy"), song("The Blue Danube")]);
 //!
 //! // What the test does:
-//! assert_eq!(fake.next_song(guild).await.title(), "Ode to Joy");
-//! fake.finish(guild).await;
-//! assert_eq!(fake.next_song(guild).await.title(), "The Blue Danube");
-//! fake.kick(guild);
+//! assert_eq!(fake.next_song(1).await.title(), "Ode to Joy");
+//! fake.finish(1).await;
+//! assert_eq!(fake.next_song(1).await.title(), "The Blue Danube");
+//! fake.kick(1);
 //! # Ok(()) }
 //! ```
 
@@ -68,7 +68,14 @@ const BOT: UserId = match UserId::new(1) {
     None => unreachable!(),
 };
 
+fn guild_id(guild: u64) -> GuildId {
+    GuildId::new(guild).expect("the ID of a server is not 0")
+}
+
 /// Voice channels for a test; see the [module](self). Clones share them.
+///
+/// Servers and channels are plain numbers here, as in the rest of
+/// `rda-test`. The methods panic for the number 0, which is no ID.
 #[derive(Clone)]
 pub struct FakeVoice {
     voice: Voice,
@@ -132,7 +139,8 @@ impl FakeVoice {
     /// # Panics
     ///
     /// When none starts within 10 seconds.
-    pub async fn next_song(&self, guild: GuildId) -> Song {
+    pub async fn next_song(&self, guild: u64) -> Song {
+        let guild = guild_id(guild);
         let songs = |calls: &mut Played| calls.songs.pop_front();
         self.players.next(guild, "song", songs).await
     }
@@ -144,41 +152,48 @@ impl FakeVoice {
     /// # Panics
     ///
     /// When none starts within 10 seconds.
-    pub async fn next_track(&self, guild: GuildId) -> TrackHandle {
+    pub async fn next_track(&self, guild: u64) -> TrackHandle {
+        let guild = guild_id(guild);
         let tracks = |calls: &mut Played| calls.tracks.pop_front();
         self.players.next(guild, "track", tracks).await
     }
 
     /// Lets everything that plays in `guild` come to its end
     /// ([`TrackEnd::Finished`]), except what is paused.
-    pub async fn finish(&self, guild: GuildId) {
-        self.tell(guild, |done| Ask::End(TrackEnd::Finished, done))
+    pub async fn finish(&self, guild: u64) {
+        self.tell(guild_id(guild), |done| Ask::End(TrackEnd::Finished, done))
             .await;
     }
 
     /// Lets everything that plays in `guild` fail
     /// ([`TrackEnd::Failed`]), except what is paused.
-    pub async fn fail(&self, guild: GuildId, error: InputError) {
-        self.tell(guild, |done| Ask::End(TrackEnd::Failed(error), done))
-            .await;
+    pub async fn fail(&self, guild: u64, error: InputError) {
+        self.tell(guild_id(guild), |done| {
+            Ask::End(TrackEnd::Failed(error), done)
+        })
+        .await;
     }
 
     /// Lets the audio in `guild` play for `time`, in 20 ms steps, to see
     /// positions, fades and crossfades. It stops early when nothing plays any
     /// more, as between two songs.
-    pub async fn play_for(&self, guild: GuildId, time: Duration) {
-        self.tell(guild, |done| Ask::Play(time, done)).await;
+    pub async fn play_for(&self, guild: u64, time: Duration) {
+        self.tell(guild_id(guild), |done| Ask::Play(time, done))
+            .await;
     }
 
     /// Takes the bot out of its channel in `guild`, as a moderator does: the
     /// call ends with
     /// [`DisconnectReason::Kicked`](crate::DisconnectReason::Kicked).
-    pub fn kick(&self, guild: GuildId) {
+    pub fn kick(&self, guild: u64) {
+        let guild = guild_id(guild);
         self.server.state(guild, None);
     }
 
     /// Moves the bot to `channel` in `guild`, as a moderator does.
-    pub fn move_to(&self, guild: GuildId, channel: ChannelId) {
+    pub fn move_to(&self, guild: u64, channel: u64) {
+        let guild = guild_id(guild);
+        let channel = ChannelId::new(channel).expect("the ID of a channel is not 0");
         self.server.state(guild, Some(channel));
         self.server.server(guild, true);
     }
@@ -186,12 +201,14 @@ impl FakeVoice {
     /// Takes the voice server of `guild` away: the call is
     /// [`Reconnecting`](crate::CallState::Reconnecting) and ends after 10
     /// seconds unless there is a new one ([`reconnect`](Self::reconnect)).
-    pub fn lose_connection(&self, guild: GuildId) {
+    pub fn lose_connection(&self, guild: u64) {
+        let guild = guild_id(guild);
         self.server.server(guild, false);
     }
 
     /// Gives `guild` a new voice server.
-    pub fn reconnect(&self, guild: GuildId) {
+    pub fn reconnect(&self, guild: u64) {
+        let guild = guild_id(guild);
         self.server.server(guild, true);
     }
 

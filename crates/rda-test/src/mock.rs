@@ -11,7 +11,7 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::Clock as _;
 use rda_http::route::{Method, Route};
 use rda_http::transport::{Transport, TransportError, TransportErrorKind};
-use rda_model::id::ChannelId;
+use rda_model::id::{ChannelId, MessageId};
 use rda_rt::tokio::RealClock;
 use serde_json::Value;
 
@@ -244,8 +244,10 @@ impl MockDiscord {
                 .map_or_else(String::new, ToString::to_string),
             headers: request.headers().clone(),
             body: request.body().clone(),
+            answer: Bytes::new(),
         };
         let mut state = self.lock();
+        let index = state.calls.len();
         state.calls.push(call.clone());
         let (response, responder) = match (method, template) {
             (Some(method), Some(template)) => {
@@ -263,10 +265,11 @@ impl MockDiscord {
         drop(state);
         // Outside the lock: a responder may look at the mock.
         let response = response.or_else(|| responder.map(|responder| responder(&call)));
-        self.called.notify_waiters();
         let response = response.unwrap_or_else(|| {
             MockResponse::error(404, 0, "404: Not Found (no MockDiscord response)")
         });
+        self.lock().calls[index].answer = response.body.clone();
+        self.called.notify_waiters();
         (response.delay, response.build())
     }
 }
@@ -353,6 +356,8 @@ pub struct MockCall {
     pub headers: http::HeaderMap,
     /// The request body.
     pub body: Bytes,
+    /// The body of the answer.
+    answer: Bytes,
 }
 
 impl MockCall {
@@ -374,13 +379,22 @@ impl MockCall {
         read_body(&self.headers, &self.body).0
     }
 
+    /// The ID of the message in the answer.
+    pub(crate) fn answered_id(&self) -> Option<MessageId> {
+        let answer: Value = serde_json::from_slice(&self.answer).ok()?;
+        // Everything else Discord answers has no author.
+        answer.get("author")?;
+        answer["id"].as_str()?.parse().ok()
+    }
+
     /// The body read as a message (text, embeds, components, files), with
-    /// the channel filled in for `POST /channels/{channel_id}/messages`.
+    /// the ID it got, and the channel filled in for `POST /channels/{channel_id}/messages`.
     /// Meaningful for requests that send or edit a message.
     pub fn message(&self) -> SentMessage {
         let (body, files) = read_body(&self.headers, &self.body);
         let mut message = SentMessage::from_json(body);
         message.files = files;
+        message.id = self.answered_id();
         if self.template == Some(CREATE_MESSAGE) {
             message.channel_id = api_path(&self.path_and_query)
                 .strip_prefix("/channels/")

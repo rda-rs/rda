@@ -61,6 +61,25 @@ async fn the_poll_offers_two_buttons() -> rda::Result {
 }
 ```
 
+## Where a command is used
+
+An interaction comes from the user 7 in a direct message with the bot, or in a
+server after `guild(5)`. Set the rest as the command needs it:
+
+| Call | What it says |
+|---|---|
+| `.user(8)`, `.member_roles(&[201])`, `.member_permissions(..)` | Who uses it, and what they may do |
+| `.app_permissions(..)` | What the bot may do in the channel |
+| `.context(InteractionContextType::PrivateChannel)` | In a direct message between other people, with an app the user installed |
+| `.user_installed()` | In a server that has not added the bot |
+| `.message_fields(json!({"content": "Hi"}))` | What the clicked message looks like |
+| `.select_kind(MessageComponentType::UserSelect)` | A menu of users, roles or channels instead of texts |
+| `.edit(\|interaction\| ..)` | Anything else, in Discord's JSON |
+
+A click on a message that the bot sent in the same test brings that message.
+All answers have the ID 900 in a `TestBot`; `TestBot::own_message_ids` gives
+every followup its own, for a test with two questions at once.
+
 ## Websites
 
 A [`Fetcher`](web-requests.md) opens no servers on your computer. `MockWeb`
@@ -90,9 +109,9 @@ let fake = rda_test::voice::FakeVoice::new();
 let bot = TestBot::new(|router| router.register(play).state(fake.voice()));
 bot.slash("play").send().await;
 
-assert_eq!(fake.next_song(guild).await.title(), "Ode to Joy");
-fake.finish(guild).await; // the song ends, and the next one starts
-fake.kick(guild); // a moderator disconnects the bot
+assert_eq!(fake.next_song(100).await.title(), "Ode to Joy"); // in the server 100
+fake.finish(100).await; // the song ends, and the next one starts
+fake.kick(100); // a moderator disconnects the bot
 ```
 
 `fail`, `play_for`, `move_to`, `lose_connection` and `refuse_joins` play the
