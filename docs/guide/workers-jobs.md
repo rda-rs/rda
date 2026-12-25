@@ -19,6 +19,7 @@ use worker::{Env, ScheduleContext, ScheduledEvent, event};
 
 #[event(scheduled)]
 async fn scheduled(event: ScheduledEvent, env: Env, _: ScheduleContext) {
+    rda::workers::init_logs(&env);
     rda::workers::scheduled(event, env, |_env| {
         Ok(CronTriggers::new()
             .on("0 * * * *", |ctx: ScheduledCtx| async move {
@@ -37,8 +38,8 @@ async fn scheduled(event: ScheduledEvent, env: Env, _: ScheduleContext) {
 Each handler gets a REST client built from the `DISCORD_TOKEN` secret,
 the expression that fired and the time the run was due. Several handlers
 for one expression run in order; a failing handler, a schedule without a
-handler and setup errors are logged, because a Worker's `scheduled`
-handler cannot report errors. `triggers.crons()` lists the expressions,
+handler and setup errors are [logged](workers.md#reading-the-log), because a
+Worker's `scheduled` handler cannot report errors. `triggers.crons()` lists the expressions,
 to compare with `wrangler.toml` in a test.
 
 ## Durable jobs
@@ -96,6 +97,7 @@ pub struct BotJobs(rda::workers::JobQueue);
 
 impl DurableObject for BotJobs {
     fn new(state: worker::State, env: Env) -> Self {
+        rda::workers::init_logs(&env);
         Self(rda::workers::JobQueue::new(state, env, |jobs, _env| Ok(register(jobs))))
     }
 

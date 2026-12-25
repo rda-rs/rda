@@ -469,6 +469,9 @@ impl Telemetry {
             .with_writer(writer)
             .with_ansi(ansi)
             .with_target(self.targets);
+        // Reading the system time panics on this target.
+        #[cfg(target_arch = "wasm32")]
+        let lines = lines.without_time();
         let lines = match self.format {
             LogFormat::Text => lines.with_filter(filter).boxed(),
             LogFormat::Pretty => lines.pretty().with_filter(filter).boxed(),
@@ -510,6 +513,9 @@ fn parse_filter(directives: String) -> Result<EnvFilter, TelemetryError> {
 /// `RDA_LOG_FORMAT` and the filter from `RUST_LOG` (see
 /// [`Telemetry::from_env`] and [`DEFAULT_FILTER`]), writing to standard
 /// error.
+///
+/// On wasm32 the lines carry no time, and standard error usually leads
+/// nowhere: in a Cloudflare Worker, use `rda::workers::init_logs` instead.
 ///
 /// # Errors
 ///

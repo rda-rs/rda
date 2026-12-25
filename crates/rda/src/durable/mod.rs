@@ -6,4 +6,5 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
 pub(crate) mod buckets;
+pub(crate) mod logs;
 pub(crate) mod queue_wire;

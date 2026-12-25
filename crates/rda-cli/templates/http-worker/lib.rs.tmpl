@@ -27,6 +27,9 @@ mod entry {
     /// app's key.
     #[event(fetch)]
     async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<Response> {
+        // What the bot logs goes to the console: see it with
+        // `npx wrangler tail`.
+        rda::workers::init_logs(&env);
         // Builds the bot for the request. The bot token comes from the
         // `DISCORD_TOKEN` secret.
         rda::workers::handle(request, env, context, |env| {

@@ -21,6 +21,7 @@
 //!
 //! #[event(fetch)]
 //! async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<Response> {
+//!     rda::workers::init_logs(&env);
 //!     rda::workers::handle(request, env, context, |env| {
 //!         let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
 //!         Ok(HttpBot::builder(key).commands(ping))
@@ -34,7 +35,8 @@
 //! 1. The bot is built from the closure, and its REST client from the
 //!    bot token in the Worker secret [`TOKEN_SECRET`] (set it with
 //!    `wrangler secret put DISCORD_TOKEN`; never put it in
-//!    `wrangler.toml`). A setup error is logged and answered `500`.
+//!    `wrangler.toml`). A setup error is [logged](#logs) and answered
+//!    `500`.
 //! 2. The request goes through the same pipeline as on a server (see
 //!    [`http_mode`](crate::http_mode)): signature and timestamp, `PING`,
 //!    replay refusal, routing, and the initial response as the HTTP body,
@@ -42,9 +44,19 @@
 //! 3. A handler still running after the response keeps going: the
 //!    adapter passes a future to the Worker's `waitUntil` that completes
 //!    when every handler has finished. Cloudflare allows about 30 seconds
-//!    of such work, so after [`BACKGROUND_LIMIT`] the handlers are
-//!    cancelled and get a few seconds to stop. Longer work belongs in a
-//!    Cloudflare Queue or a Durable Object.
+//!    of such work, so the adapter stops waiting a few seconds after
+//!    [`BACKGROUND_LIMIT`] and logs a warning; a handler still running then
+//!    stops at its last `await` when the invocation ends. Longer work
+//!    belongs in a Cloudflare Queue or a Durable Object.
+//!
+//! # Logs
+//!
+//! RDA logs through `tracing`, which writes nothing until a subscriber is
+//! installed. [`init_logs`] installs one that writes to the Worker's
+//! console, which `wrangler dev`, `wrangler tail` and Workers Logs show.
+//! Call it first in each entry point: `fetch`, `scheduled` and the
+//! constructor of each Durable Object. Without any subscriber only setup
+//! errors are written to the console.
 //!
 //! # Replays across requests
 //!
@@ -79,6 +91,7 @@
 //! ```ignore
 //! #[event(scheduled)]
 //! async fn scheduled(event: ScheduledEvent, env: Env, _: ScheduleContext) {
+//!     rda::workers::init_logs(&env);
 //!     rda::workers::scheduled(event, env, |_env| {
 //!         Ok(CronTriggers::new().on("0 * * * *", |ctx: ScheduledCtx| async move {
 //!             // Post the hourly summary with ctx.http().
@@ -108,6 +121,7 @@
 //!
 //! impl DurableObject for BotJobs {
 //!     fn new(state: worker::State, env: Env) -> Self {
+//!         rda::workers::init_logs(&env);
 //!         Self(rda::workers::JobQueue::new(state, env, |jobs, _env| Ok(jobs.register(remind))))
 //!     }
 //!
@@ -192,6 +206,7 @@ use rda_model::id::InteractionId;
 use rda_store::StoreError;
 use worker::wasm_bindgen::JsValue;
 
+use crate::durable::logs::{DEFAULT_FILTER, Filter, Lines};
 use crate::error::{Error, Result};
 
 mod jobs;
@@ -209,13 +224,88 @@ pub use limits::{RATE_LIMITS_BINDING, SharedRateLimits, shared_rate_limits};
 /// The Worker secret that holds the bot token: `DISCORD_TOKEN`.
 pub const TOKEN_SECRET: &str = "DISCORD_TOKEN";
 
-/// How long handlers may keep running after the response before they are
-/// cancelled: 25 seconds, inside the roughly 30 seconds Cloudflare keeps
-/// an invocation alive through `waitUntil`.
+/// How long the adapter waits for handlers still running after the
+/// response before it tells them to stop: 25 seconds, inside the roughly
+/// 30 seconds Cloudflare keeps an invocation alive through `waitUntil`.
 pub const BACKGROUND_LIMIT: Duration = Duration::from_secs(25);
 
-/// How long cancelled handlers get to stop after [`BACKGROUND_LIMIT`].
+/// How long the adapter still waits for handlers after [`BACKGROUND_LIMIT`].
 const STOP_ALLOWANCE: Duration = Duration::from_secs(3);
+
+/// Writes RDA's log, and everything else logged with `tracing`, to the
+/// console of the Worker.
+///
+/// Call it first in each entry point (`fetch`, `scheduled` and the
+/// constructor of each Durable Object): each may run in an isolate of its
+/// own. Only the first call in an isolate does something, and none does when
+/// a subscriber of your own is installed already.
+///
+/// The Worker's plain variable `RUST_LOG` says what is written, in the
+/// common part of its usual syntax: a level (`off`, `error`, `warn`,
+/// `info`, `debug` or `trace`) for everything, `target=level` for one crate
+/// or module, separated by commas. The default is `warn,rda=info`:
+/// warnings and errors, and RDA's own messages. A value that is not
+/// understood gives a warning and the default.
+///
+/// Each event is one line with its level, target, spans, message and
+/// fields. It has no time, which the platform adds. Errors and warnings
+/// go to `console.error` and `console.warn`, so a log view can filter
+/// them.
+///
+/// # Examples
+///
+/// ```ignore
+/// #[event(fetch)]
+/// async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<Response> {
+///     rda::workers::init_logs(&env);
+///     rda::workers::handle(request, env, context, build).await
+/// }
+/// ```
+pub fn init_logs(env: &worker::Env) {
+    if has_subscriber() {
+        return;
+    }
+    let directives = env
+        .var("RUST_LOG")
+        .map(|value| value.to_string())
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    let (filter, unknown) = Filter::from_variable(directives.as_deref());
+    // Fails only when a subscriber was installed since, which is fine.
+    let _ = tracing::subscriber::set_global_default(Lines::new(filter, write_line));
+    if let Some(unknown) = unknown {
+        tracing::warn!(
+            "`{unknown}` in the variable RUST_LOG is no level and no `target=level`; using \
+             `{DEFAULT_FILTER}`"
+        );
+    }
+}
+
+/// Writes a log line to the console function for its level.
+fn write_line(level: &tracing::Level, line: &str) {
+    match *level {
+        tracing::Level::ERROR => worker::console_error!("{line}"),
+        tracing::Level::WARN => worker::console_warn!("{line}"),
+        tracing::Level::INFO => worker::console_log!("{line}"),
+        _ => worker::console_debug!("{line}"),
+    }
+}
+
+/// Whether something receives what is logged.
+fn has_subscriber() -> bool {
+    tracing::dispatcher::get_default(|dispatch| !dispatch.is::<tracing::subscriber::NoSubscriber>())
+}
+
+/// Logs that `what` could not be set up. Written to the console even
+/// without a subscriber: a missing secret is the most common mistake in a
+/// new Worker, and its user sees only that the bot does not answer.
+fn setup_failed(what: &str, error: &Error) {
+    if has_subscriber() {
+        tracing::error!(%error, "{what} could not be set up");
+    } else {
+        worker::console_error!("{what} could not be set up: {error}");
+    }
+}
 
 /// Answers one request of a Worker's `fetch` handler with the bot that
 /// `build` sets up.
@@ -245,7 +335,7 @@ where
     let handler = match start(&env, build) {
         Ok(handler) => handler,
         Err(error) => {
-            tracing::error!(%error, "the bot could not be set up for this request");
+            setup_failed("the bot", &error);
             return worker::Response::error("the bot is not set up correctly", 500);
         }
     };
@@ -373,8 +463,10 @@ fn refuse(status: u16, text: &str) -> worker::Result<worker::Response> {
     )
 }
 
-/// Waits for a request's background work in `tracker`, then cancels what
-/// is left after [`BACKGROUND_LIMIT`].
+/// Waits for a request's background work in `tracker`, and stops waiting
+/// a little after [`BACKGROUND_LIMIT`]. Shutting the tracker down asks
+/// nothing of a handler that does not watch for it: what is left stops when
+/// the invocation ends.
 async fn finish(clock: Arc<dyn Clock>, tracker: rda_rt::wasm::TaskTracker) {
     if let Either::Right(()) = first(tracker.wait(), clock.sleep(BACKGROUND_LIMIT)).await
         && tracker.shutdown(&*clock, STOP_ALLOWANCE).await.is_err()
@@ -422,7 +514,7 @@ where
     let (triggers, http) = match setup {
         Ok(setup) => setup,
         Err(error) => {
-            tracing::error!(%cron, %error, "the scheduled handlers could not be set up");
+            setup_failed(&format!("the handlers of the schedule `{cron}`"), &error);
             return;
         }
     };

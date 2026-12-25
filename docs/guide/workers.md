@@ -66,6 +66,7 @@ async fn ping(ctx: Ctx) -> Result {
 
 #[event(fetch)]
 async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<Response> {
+    rda::workers::init_logs(&env);
     rda::workers::handle(request, env, context, |env| {
         let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
         Ok(HttpBot::builder(key).commands(ping))
@@ -73,6 +74,9 @@ async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<R
     .await
 }
 ```
+
+`init_logs` writes RDA's log to the console of the Worker; see
+[Reading the log](#reading-the-log).
 
 ## Registering commands
 
@@ -101,6 +105,22 @@ Then [`rda commands`](cli.md) works as for any bot: `diff` shows what would
 change, `sync --apply` changes it, and `check` compares with
 `commands.lock` in CI.
 
+## Reading the log
+
+RDA logs with the `tracing` crate, which shows nothing until a program says
+where the lines go. `rda::workers::init_logs(&env)` sends them to the
+console: you see them with `npx wrangler tail`, in `wrangler dev` and in
+Workers Logs. Call it first in every entry point: `fetch`, `scheduled` and
+the `new` of each Durable Object. Calling it again does nothing.
+
+It shows warnings, errors and RDA's own messages. For more, set the plain
+variable `RUST_LOG`, for example to `info` or `warn,rda=debug`. A refused
+signature is only logged at the level `debug`, since anyone can send one.
+
+If you leave `init_logs` out, only failures of the setup are written, such
+as a missing token or public key. `rda::telemetry` is meant for servers; on
+Workers use `init_logs`, or a `tracing` subscriber of your own.
+
 ## How a request runs
 
 The closure gets the Worker's `Env` and returns the `HttpBotBuilder`; the
@@ -124,9 +144,10 @@ the `InteractionHandler` from `HttpBot::into_handler` (for example in a
 - **Work after the response is limited.** A handler that is still running
   after the first answer keeps going: the adapter passes a future to the
   Worker's `waitUntil` that completes when every handler has finished.
-  Cloudflare keeps an invocation alive for about 30 seconds that way, so
-  after 25 seconds (`rda::workers::BACKGROUND_LIMIT`) the handlers are
-  cancelled and get a few seconds to stop. Hand longer work to a
+  Cloudflare keeps an invocation alive for about 30 seconds that way. RDA
+  waits 25 seconds (`rda::workers::BACKGROUND_LIMIT`) and a few more, logs
+  a warning, and lets the invocation end; a handler still running then
+  stops at its last `await` without a word. Hand longer work to a
   [durable job](workers-jobs.md#durable-jobs) or a Cloudflare Queue.
 - **Time stands still while your code runs.** On Workers, `Date.now()`
   and `performance.now()` advance only across I/O, not during
@@ -154,7 +175,7 @@ the `InteractionHandler` from `HttpBot::into_handler` (for example in a
 | Piece | Crate and feature | What it does |
 |---|---|---|
 | Commands, components, modals, middleware | `rda`, `default-features = false, features = ["http-mode"]` | The whole command framework and `HttpBot::into_handler`, without tokio: locks, timers and tasks come from the JavaScript event loop. |
-| Workers adapter | `rda`, feature `worker-09` | `rda::workers::{handle, serve, scheduled, D1ReplayStore, JobQueue, job_store, SharedRateLimits}` on the `worker` 0.9 crate, and `rda::jobs` with `Jobs::drain`. |
+| Workers adapter | `rda`, feature `worker-09` | `rda::workers::{handle, serve, init_logs, scheduled, D1ReplayStore, JobQueue, job_store, SharedRateLimits}` on the `worker` 0.9 crate, and `rda::jobs` with `Jobs::drain`. |
 | Request verification | `rda-rt`, feature `crypto` | `RequestVerifier` checks Discord's Ed25519 signature and the timestamp window with pure-Rust crates (strict verification), with the same results as on native targets. |
 | REST client | `rda-http`, feature `fetch` | `Http` with `FetchTransport`, which sends requests through the runtime's global `fetch`. |
 | Clock and tasks | `rda-rt` (always on `wasm32`) | `WasmClock`, `WasmRuntime`, and `TaskTracker` with a cancellation tree. |

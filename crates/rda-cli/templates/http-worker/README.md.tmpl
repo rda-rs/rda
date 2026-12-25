@@ -23,6 +23,10 @@ the Worker as an HTTP request; there is no gateway connection.
 
 Then type `/ping` in a server the app is installed in.
 
+If the bot does not answer, look at its log with `npx wrangler tail`. The
+variable `RUST_LOG` in `wrangler.toml` (for example `warn,rda=debug`) shows
+more of it.
+
 For local testing, run `npx wrangler dev`. To try commands in one server
 only, use `rda commands sync --guild <ID> --apply`.
 

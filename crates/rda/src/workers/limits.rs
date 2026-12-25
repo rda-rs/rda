@@ -51,6 +51,7 @@ const MAX_WAIT: Duration = Duration::from_secs(15);
 ///
 /// impl DurableObject for BotRateLimits {
 ///     fn new(state: worker::State, env: Env) -> Self {
+///         rda::workers::init_logs(&env);
 ///         Self(rda::workers::SharedRateLimits::new(state, env))
 ///     }
 ///

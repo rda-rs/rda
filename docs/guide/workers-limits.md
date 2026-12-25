@@ -35,6 +35,7 @@ pub struct BotRateLimits(rda::workers::SharedRateLimits);
 
 impl DurableObject for BotRateLimits {
     fn new(state: worker::State, env: Env) -> Self {
+        rda::workers::init_logs(&env);
         Self(rda::workers::SharedRateLimits::new(state, env))
     }
 

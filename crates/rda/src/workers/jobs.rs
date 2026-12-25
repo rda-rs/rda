@@ -441,7 +441,7 @@ impl JobQueue {
         F: FnOnce(Jobs, &worker::Env) -> Result<Jobs>,
     {
         let inner = Self::start(&state, &env, setup).map_err(|error| {
-            tracing::error!(%error, "the job queue Durable Object could not be set up");
+            super::setup_failed("the job queue Durable Object", &error);
             error.to_string()
         });
         Self { state, inner }

@@ -53,6 +53,7 @@ pub struct BotJobs(rda::workers::JobQueue);
 
 impl DurableObject for BotJobs {
     fn new(state: worker::State, env: Env) -> Self {
+        rda::workers::init_logs(&env);
         Self(rda::workers::JobQueue::new(state, env, |jobs, _env| {
             Ok(register(jobs))
         }))

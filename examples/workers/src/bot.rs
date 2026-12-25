@@ -51,6 +51,8 @@ fn rolled(sides: i64, seed: u64) -> Reply {
 /// The Worker's entry point: every request to the Worker's URL.
 #[event(fetch)]
 async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<Response> {
+    // What the bot logs goes to the console: see it with `wrangler tail`.
+    rda::workers::init_logs(&env);
     rda::workers::handle(request, env, context, |env| {
         // A plain variable (`[vars]` in wrangler.toml): the public key is
         // not a secret. The bot token is read from the `DISCORD_TOKEN`
