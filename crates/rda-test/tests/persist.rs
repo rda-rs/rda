@@ -496,3 +496,265 @@ async fn a_stopped_shard_starts_anew_once_its_lease_is_free_again() {
     let record = saved_session(&store).await.expect("saved");
     assert_eq!(&*record.session_id, "session-2");
 }
+
+/// Makes `GET /gateway/bot` recommend `shards` shards from now on.
+fn recommend(running: &Running, shards: u32) {
+    running.discord.respond_always(
+        rda_http::route::Method::Get,
+        "/gateway/bot",
+        rda_test::mock::MockResponse::json(
+            200,
+            format!(
+                r#"{{"url": "{}", "shards": {shards}, "session_start_limit":
+                    {{"total": 1000, "remaining": 999, "reset_after": 0, "max_concurrency": 16}}}}"#,
+                running.gateway.url()
+            ),
+        ),
+    );
+}
+
+/// Accepts `count` shard connections and answers with HELLO; returns them
+/// by shard number with their IDENTIFY or RESUME (`op`).
+async fn shards(
+    gateway: &FakeGateway,
+    mut accepted: Vec<rda_test::gateway::Connection>,
+    count: usize,
+    op: u8,
+) -> Vec<(rda_test::gateway::Connection, serde_json::Value)> {
+    while accepted.len() < count {
+        accepted.push(
+            timeout(LIMIT, support::accept(gateway))
+                .await
+                .expect("a shard connects"),
+        );
+    }
+    // All greeted first: the shards may have to identify one after another.
+    for connection in &mut accepted {
+        connection.hello(45_000).await.unwrap();
+    }
+    let mut shards = Vec::new();
+    for mut connection in accepted {
+        let first = timeout(LIMIT, connection.expect_op(op))
+            .await
+            .expect("the shard starts its session")
+            .unwrap();
+        let first: serde_json::Value = serde_json::from_str(&first).unwrap();
+        shards.push((connection, first));
+    }
+    shards.sort_by_key(|(_, first)| {
+        let data = &first["d"];
+        (
+            data["shard"][0].as_u64(),
+            data["session_id"].as_str().map(str::to_owned),
+        )
+    });
+    shards
+}
+
+#[cfg(feature = "cache")]
+#[tokio::test]
+async fn automatic_sharding_reshards_with_persisted_sessions_and_a_restart_resumes_the_new_shards()
+{
+    use rda::event::ChannelCreate;
+    use rda::metrics::GATEWAY_SHARD_GENERATION;
+    use rda_model::id::{ChannelId, GuildId};
+
+    // In shard 0 of 2, then in shard 2 of 3.
+    const GUILD: u64 = 197_038_439_483_310_086;
+    const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+    let guild_shard = |total: u64| usize::try_from((GUILD >> 22) % total).unwrap();
+    let channel = |id: u64| {
+        format!(
+            r#"{{"id":"{id}","guild_id":"{GUILD}","name":"new","type":0,"position":5,"permission_overwrites":[],"flags":0}}"#
+        )
+    };
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let store = Store::memory(clock);
+    let build = |seen: mpsc::UnboundedSender<u64>| {
+        Client::builder(Token::new("test.token").unwrap())
+            .on(move |event: ChannelCreate| {
+                let seen = seen.clone();
+                async move {
+                    if let rda_model::channel::Channel::Guild(channel) = &*event {
+                        let _ = seen.send(channel.id.get());
+                    }
+                    Ok(())
+                }
+            })
+            .store(store.clone())
+            .persist_sessions(Persistence::new())
+            .build()
+            .unwrap()
+    };
+    let (seen, mut handled) = mpsc::unbounded_channel();
+    let first = build(seen.clone());
+    let mut running = start(&first, FakeGateway::start().await.unwrap()).await;
+    running.connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, running.connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    running
+        .connection
+        .ready("one-0", running.gateway.url())
+        .await
+        .unwrap();
+
+    // The bot has grown: Discord wants two shards.
+    recommend(&running, 2);
+    running
+        .connection
+        .close(4011, "Sharding required")
+        .await
+        .unwrap();
+    let mut two = shards(&running.gateway, Vec::new(), 2, 2).await;
+    for (number, (connection, identify)) in two.iter_mut().enumerate() {
+        assert_eq!(identify["d"]["shard"], serde_json::json!([number, 2]));
+        connection
+            .ready(&format!("two-{number}"), running.gateway.url())
+            .await
+            .unwrap();
+    }
+    let (connection, _) = &mut two[guild_shard(2)];
+    connection.dispatch("GUILD_CREATE", FIXTURE).await.unwrap();
+    connection
+        .dispatch("CHANNEL_CREATE", &channel(99))
+        .await
+        .unwrap();
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(99));
+    timeout(LIMIT, async {
+        while first.metrics().value(GATEWAY_SHARD_GENERATION, &[]) != Some(1.0) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the client cuts over to the new shards");
+
+    // A deploy: the sessions of the new shards are saved and resumed.
+    let Running {
+        running: task,
+        stop: stopping,
+        gateway,
+        ..
+    } = running;
+    stopping.send(()).unwrap();
+    for (connection, _) in &mut two {
+        let code = timeout(LIMIT, connection.expect_close()).await.unwrap();
+        assert_eq!(code.unwrap(), Some(4000), "the session is kept valid");
+    }
+    let result = timeout(LIMIT, task).await.unwrap().unwrap();
+    assert!(result.is_ok(), "{:?}", result.err().map(|e| e.to_string()));
+
+    let second = build(seen);
+    let running = support::start_sharded(&second, gateway, 2).await;
+    let cache = Arc::clone(second.cache().unwrap());
+    let Running {
+        connection,
+        running: task,
+        stop: stopping,
+        gateway,
+        discord,
+    } = running;
+    let mut two = shards(&gateway, vec![connection], 2, 6).await;
+    for (number, (connection, resume)) in two.iter_mut().enumerate() {
+        assert_eq!(resume["d"]["session_id"], format!("two-{number}"));
+        connection.set_seq(resume["d"]["seq"].as_u64().unwrap());
+        connection.dispatch("RESUMED", "{}").await.unwrap();
+    }
+    let guild = GuildId::new(GUILD).unwrap();
+    let structure = cache.guild(guild).expect("restored").structure();
+    assert!(structure.channel(ChannelId::new(99).unwrap()).is_some());
+
+    // It grows again: the cache takes the events of the third generation
+    // for newer ones than those of the resumed sessions.
+    let mut running = Running {
+        connection: two.remove(0).0,
+        running: task,
+        stop: stopping,
+        gateway,
+        discord,
+    };
+    recommend(&running, 3);
+    running
+        .connection
+        .close(4011, "Sharding required")
+        .await
+        .unwrap();
+    let mut three = shards(&running.gateway, Vec::new(), 3, 2).await;
+    for (number, (connection, _)) in three.iter_mut().enumerate() {
+        connection
+            .ready(&format!("three-{number}"), running.gateway.url())
+            .await
+            .unwrap();
+    }
+    let (connection, _) = &mut three[guild_shard(3)];
+    connection.dispatch("GUILD_CREATE", FIXTURE).await.unwrap();
+    connection
+        .dispatch("CHANNEL_CREATE", &channel(101))
+        .await
+        .unwrap();
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(101));
+    let structure = cache.guild(guild).unwrap().structure();
+    assert!(structure.channel(ChannelId::new(101).unwrap()).is_some());
+    assert_eq!(
+        timeout(LIMIT, two[0].0.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(1000),
+        "the session of the replaced shard ends"
+    );
+    running.stop.send(()).unwrap();
+    let result = timeout(LIMIT, running.running).await.unwrap().unwrap();
+    assert!(result.is_ok(), "{:?}", result.err().map(|e| e.to_string()));
+}
+
+#[tokio::test]
+async fn a_lease_lost_while_the_new_shards_connect_stops_the_client() {
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let store = Store::memory(clock);
+    let (seen, mut handled) = mpsc::unbounded_channel();
+    let client = short_lease_client(&store, seen);
+    let mut running = start(&client, FakeGateway::start().await.unwrap()).await;
+    ready(&mut running, "session-1", &mut handled).await;
+    recommend(&running, 2);
+    running
+        .connection
+        .close(4011, "Sharding required")
+        .await
+        .unwrap();
+    let _two = shards(&running.gateway, Vec::new(), 2, 2).await;
+
+    let _intruder = steal_lease(&store).await;
+    let error = timeout(LIMIT, running.running)
+        .await
+        .expect("the client stops")
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code(), "sharding-required", "{error}");
+    assert_eq!(error.culprit(), rda::error::Culprit::Infra, "{error}");
+}
+
+#[tokio::test]
+async fn sharding_required_without_resharding_is_cured_by_a_restart() {
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .auto_reshard(false)
+        .build()
+        .unwrap();
+    let mut running = support::connected(&client).await;
+    running
+        .connection
+        .close(4011, "Sharding required")
+        .await
+        .unwrap();
+    let error = timeout(LIMIT, running.running)
+        .await
+        .expect("the client stops")
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code(), "sharding-required", "{error}");
+    // The next start reads the shard count again: not a configuration
+    // error, for which `#[rda::main]` would tell systemd to give up.
+    assert_eq!(error.culprit(), rda::error::Culprit::Infra, "{error}");
+    assert_eq!(error.retry_class(), rda::error::RetryClass::Backoff);
+}

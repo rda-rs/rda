@@ -99,11 +99,25 @@
 //! - After a cut-over the old generation's shards close with code 1000,
 //!   which ends their sessions, and its leases are released without
 //!   saving anything.
+//!
+//! A client that runs every shard itself (no shard range) reshards on its
+//! own: it takes the leases of the shards the new count adds, starts the new
+//! shards with new sessions, and cuts over once all are connected. The
+//! leases pass to the new shards, the old ones close with code 1000, and a
+//! later shutdown saves the sessions of the new shards. The next start
+//! resumes them when Discord still recommends that shard count, and
+//! identifies otherwise. A lease that is lost while the new shards connect
+//! stops the client ([`FatalReason::ShardingRequired`]); start it again.
+//!
+//! [`FatalReason::ShardingRequired`]: rda_gateway::shard::close::FatalReason::ShardingRequired
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
+use rda_gateway::persist::generation::GENERATION_EPOCHS;
 use rda_gateway::persist::lease::{self, LeaseKeeper};
 use rda_gateway::persist::{self, SessionPark, StoredSession};
 use rda_gateway::shard::session::ShardId;
@@ -223,6 +237,11 @@ pub(crate) struct Started {
     range: ShardRange,
     /// The sessions and leases of the shards' generation.
     sessions: SessionStore,
+    /// The client's number of the shard generation these shards belong to.
+    /// The same as that of `sessions` when processes reshard together; a
+    /// client that reshards on its own counts here and keeps every session
+    /// in the same place, where the next start looks for it.
+    number: Arc<AtomicU64>,
     /// Keeps the leases (by index from the first shard) renewed until
     /// [`Persister::finish`] is done; shared with the tasks that take a
     /// lost lease again.
@@ -234,7 +253,33 @@ pub(crate) struct Started {
 impl Started {
     /// The shard generation of these shards.
     pub(crate) fn generation(&self) -> u64 {
-        self.sessions.shard_generation()
+        self.number.load(Ordering::Acquire)
+    }
+
+    /// For a client that reshards on its own: the generation its resumed
+    /// sessions were opened in (0 without any), which becomes the number
+    /// of these shards. The next generation then counts its session epochs
+    /// above theirs, so the cache takes its events for newer ones.
+    pub(crate) fn continue_generation(&self) -> u64 {
+        let number = self
+            .resume
+            .iter()
+            .flatten()
+            .map(|stored| stored.epoch / GENERATION_EPOCHS)
+            .max()
+            .unwrap_or(0);
+        self.number.store(number, Ordering::Release);
+        number
+    }
+
+    /// The shards of generation `number`, which has all shards of `range`,
+    /// take the place of these after [`Persister::grow`]: their sessions
+    /// (left in `parks`) are the ones saved at shutdown.
+    pub(crate) fn cut_over(&mut self, number: u64, range: ShardRange, parks: Vec<SessionPark>) {
+        self.number.store(number, Ordering::Release);
+        self.range = range;
+        self.resume = parks.iter().map(|_| None).collect();
+        self.parks = parks;
     }
 
     /// The shards these leases are for.
@@ -323,9 +368,11 @@ impl Persister {
         let sessions = self.sessions.clone().generation(generation);
         // A lease given up stops its shard: the client is told which.
         let first = range.start();
+        let number = Arc::new(AtomicU64::new(generation));
+        let current = Arc::clone(&number);
         let on_loss = Box::new(move |index: usize, loss: lease::LeaseLoss| {
             let _ = lost.send(LostLease {
-                generation,
+                generation: current.load(Ordering::Acquire),
                 shard: first + u32::try_from(index).unwrap_or(u32::MAX - first),
                 reason: loss.label(),
             });
@@ -360,10 +407,50 @@ impl Persister {
         Some(Started {
             range,
             sessions,
+            number,
             leases,
             resume: resumed,
             parks: range.shards().map(|_| SessionPark::new()).collect(),
         })
+    }
+
+    /// Before a client that runs every shard starts a new generation next
+    /// to the shards of `started`: called with the new shard count, it takes
+    /// the leases of the shards the larger count adds (waiting like at
+    /// startup while another process holds one) and removes sessions saved
+    /// for them. The leases of the shard numbers both generations have stay
+    /// as they are, so no other process can start one of them meanwhile. Use
+    /// it once per `started`; [`Started::cut_over`] then hands the leases on.
+    ///
+    /// The future never completes once `cancel` fired. It fails with the
+    /// number of a shard whose lease this process does not hold now.
+    pub(crate) fn grow(
+        self: &Arc<Self>,
+        started: &Started,
+        cancel: &Cancellation,
+    ) -> impl FnOnce(u32) -> BoxFuture<'static, Result<(), u32>> + Send + use<> {
+        let this = Arc::clone(self);
+        let leases = Arc::clone(&started.leases);
+        let sessions = started.sessions.clone();
+        let held = started.range.total();
+        let cancel = cancel.clone();
+        move |total| {
+            Box::pin(async move {
+                for shard in held..total {
+                    let Some((lease, confirmed)) = this.acquire(&sessions, shard, &cancel).await
+                    else {
+                        return std::future::pending().await;
+                    };
+                    // Renewed from here on, and released with the others.
+                    leases.push(lease.clone(), confirmed);
+                    this.discard_session(&sessions, shard, &lease).await;
+                }
+                match (0..total).find(|&shard| leases.get(shard as usize).is_none()) {
+                    Some(shard) => Err(shard),
+                    None => Ok(()),
+                }
+            })
+        }
     }
 
     /// After shard `shard` of `started` stopped because its lease was
@@ -385,6 +472,7 @@ impl Persister {
         let this = Arc::clone(self);
         let leases = Arc::clone(&started.leases);
         let sessions = started.sessions.clone();
+        let number = started.generation();
         let index = started.index(shard);
         let cancel = cancel.clone();
         // Tracked: shutdown waits for it, and it ends with `cancel`.
@@ -399,7 +487,7 @@ impl Persister {
                 shard,
                 "holding this shard's session lease again; starting the shard with a new session"
             );
-            let _ = done.send((sessions.shard_generation(), shard, epoch));
+            let _ = done.send((number, shard, epoch));
         });
     }
 
@@ -653,7 +741,7 @@ impl Persister {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU8, Ordering};
+    use std::sync::atomic::AtomicU8;
 
     use rda_base::rt::BoxFuture;
     use rda_base::time::Wall;

@@ -22,12 +22,19 @@
 //!    the new generation's late copies of what the old one delivered, then
 //!    closes; the new generation's cache positions are above every
 //!    position of the old one.
+//!
+//! With persisted sessions the client takes the session leases of the
+//! shards the larger count adds before the new generation connects
+//! ([`Leasing`]); the leases of the other shard numbers it holds already,
+//! and they pass to the new shards at the cut-over.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use rda_base::metrics::MetricsSink as _;
+use rda_base::rt::BoxFuture;
 use rda_gateway::dispatch::{Dispatch, Envelope, Lifecycle, Overflow, Payload};
+use rda_gateway::persist::SessionPark;
 pub(super) use rda_gateway::persist::generation::ReadyWatch;
 use rda_gateway::persist::generation::{GENERATION_EPOCHS, next_total};
 use rda_gateway::pipeline::process;
@@ -54,6 +61,12 @@ pub(super) type Exit = (u64, u32, ShardExit);
 pub(super) type Preparing =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<Generation, PrepareError>> + Send>>;
 
+/// Takes the session leases a generation of that many shards needs on top
+/// of the ones held already, and returns where its shards leave their
+/// sessions, by shard number. Only used with persisted sessions.
+pub(super) type Leasing =
+    Box<dyn FnOnce(u32) -> BoxFuture<'static, Result<Vec<SessionPark>, PrepareError>> + Send>;
+
 /// Why a new generation could not be started: the client stops with
 /// `reason`, logging `message`.
 #[derive(Debug)]
@@ -79,6 +92,10 @@ pub(super) struct Generation {
     pub(super) cancel: Cancellation,
     /// The version of the bot's presence its shards identify with.
     pub(super) presence: u64,
+    /// Where its shards leave their sessions, by shard number; empty when
+    /// the client keeps them elsewhere or does not persist sessions.
+    #[cfg_attr(not(feature = "persist"), allow(dead_code))]
+    pub(super) parks: Vec<SessionPark>,
 }
 
 /// Starts generations of shards; everything they share.
@@ -177,6 +194,7 @@ impl Launcher {
             handles,
             cancel,
             presence,
+            parks: Vec::new(),
         }
     }
 
@@ -380,12 +398,14 @@ impl Launcher {
     /// Reads the shard count Discord recommends now, starts generation
     /// `number` with it next to the running one (of `old` shards) and
     /// returns it once each of its shards received `READY`; see the
-    /// [module docs](self).
+    /// [module docs](self). `leasing` takes the session leases of the new
+    /// shards first, with persisted sessions.
     pub(super) async fn prepare(
         &self,
         http: Http,
         number: u64,
         old: u32,
+        leasing: Option<Leasing>,
     ) -> Result<Generation, PrepareError> {
         let gateway = http
             .api()
@@ -417,17 +437,52 @@ impl Launcher {
             "Discord requires more shards (close code 4011): starting a new generation of \
              shards next to the running one"
         );
+        let parks = match leasing {
+            Some(leasing) => leasing(total).await?,
+            None => Vec::new(),
+        };
         self.overlap.open();
         let range = ShardRange::full(total).expect("a shard count of at least one");
         let watch = Arc::new(ReadyWatch::new(self.overlap.clone(), total));
-        let generation = self.launch(
+        let mut generation = self.launch(
             number,
             range,
             Arc::clone(&watch) as Arc<dyn FrameFilter>,
-            &mut |_, _| {},
+            &mut |shard, options| options.park = parks.get(shard as usize).cloned(),
         );
+        generation.parks = parks;
         watch.all_ready().await;
         Ok(generation)
+    }
+}
+
+/// The [`Leasing`] of a client that keeps the session leases of `started`.
+#[cfg(feature = "persist")]
+pub(super) fn leasing(
+    persister: &Arc<crate::persist::Persister>,
+    started: &crate::persist::Started,
+    cancel: &Cancellation,
+) -> Leasing {
+    let grow = persister.grow(started, cancel);
+    Box::new(move |total| {
+        Box::pin(async move {
+            grow(total).await.map_err(lease_lost)?;
+            Ok((0..total).map(|_| SessionPark::new()).collect())
+        })
+    })
+}
+
+/// The reason the client stops when the session lease of `shard` is lost
+/// while a new generation connects: another process may run that shard now,
+/// and a start later waits for the lease before it connects anything.
+#[cfg(feature = "persist")]
+pub(super) fn lease_lost(shard: u32) -> PrepareError {
+    PrepareError {
+        reason: FatalReason::ShardingRequired,
+        message: format!(
+            "the session lease of shard {shard} was lost while the client was starting more \
+             shards; start the client again"
+        ),
     }
 }
 

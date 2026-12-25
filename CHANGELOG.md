@@ -339,6 +339,11 @@ All crates in the workspace share one version and one changelog.
   webhook events in an HTTP server of your own.
 - `rda dev --watch <PATH>` also restarts the bot when other files change, such
   as those read with `include_str!`.
+- `build()` warns when `on_error` or `on_event_error` was called twice: the
+  second handler replaces the first.
+- New bots from the `community` and `music` templates of `rda new` have an
+  invite command in their README that asks for everything their features need.
+  `/server-log` checks that the bot may see the audit log.
 
 ### Changed
 
@@ -499,6 +504,14 @@ All crates in the workspace share one version and one changelog.
 - The image built from `deploy/docker/bot.Dockerfile` runs in `/home/nonroot`,
   where the bot may write; mount a volume at `/home/nonroot/data` to keep a
   store on disk. `bot.dockerignore` beside it keeps `.env` out of the build.
+- A bot that saves its sessions (`persist_sessions`) and lets RDA choose the
+  shard count now reshards by itself when Discord asks for more shards.
+  Before, it stopped. The next start resumes the sessions of the new shards.
+- When Discord asks for more shards and a client without a shard range does
+  not reshard (`auto_reshard(false)`), `#[rda::main]` exits with code 75 (try
+  again) instead of 78, and the next start does not wait: it reads the shard
+  count again. `Error::culprit` is then `Infra` and `Error::retry_class`
+  `Backoff`.
 
 ### Fixed
 
@@ -780,6 +793,17 @@ All crates in the workspace share one version and one changelog.
 - `rda entitlements`, `rda linked-roles` and `rda webhooks` no longer say that
   Discord refused a request that never reached it.
 - `rda::telemetry` no longer panics on wasm32.
+- The role menu recipe refuses roles that the member could not give
+  themselves, and offers a role that was given twice only once.
+- The music page starts Lavalink for the bot's own machine only and turns off
+  its source that opens any address a member types.
+- The guide adds features with `cargo add`, which keeps those the bot has, and
+  names the feature wherever code needs one. The feature table has `oauth`.
+- The README and the guide take the examples from the release instead of
+  `main`.
+- Corrected in the guide: files in prefix commands, the time limit of
+  handlers, when to defer, work that goes on after an event, features of the
+  voice client, the intents of the gateway proxy, and links to the wrong page.
 
 ## [0.1.1] - 2026-12-23
 

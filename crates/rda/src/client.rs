@@ -1837,10 +1837,16 @@ impl ClientBuilder {
     /// Persisted sessions (`persist`) are kept per shard generation there:
     /// a restart resumes the sessions of the generation the bot runs.
     ///
-    /// With a shard range and no shared store, or with persisted sessions
-    /// and no shard range, 4011 stays fatal: [`Client::run`] returns an
-    /// error, and the processes must be restarted with the new shard
-    /// count. Turn this off to get that behaviour always.
+    /// Persisted sessions work with automatic sharding too: after the
+    /// cut-over the sessions of the new shards are the ones saved at
+    /// shutdown (see [`persist`](crate::persist#shard-generations)).
+    ///
+    /// With a shard range and no shared store, 4011 stays fatal:
+    /// [`Client::run`] returns an error, and the processes must be
+    /// restarted with the new shard count. Turn this off to get that
+    /// behaviour always; a client without a shard range then only needs a
+    /// restart, which reads the count again, so `#[rda::main]` exits with
+    /// code 75 (try again) instead of 78.
     pub fn auto_reshard(mut self, enabled: bool) -> Self {
         self.auto_reshard = enabled;
         self
@@ -4336,6 +4342,13 @@ impl Client {
             }
             None => None,
         };
+        // Without a coordinator the client numbers its generations itself,
+        // above the ones of the sessions it resumes.
+        #[cfg(feature = "persist")]
+        let first_generation = match (&coordinator, &persisted) {
+            (None, Some((_, started))) => started.continue_generation(),
+            _ => first_generation,
+        };
         if let Ok(events) = inner
             .router
             .states()
@@ -4743,15 +4756,9 @@ impl Client {
         };
         let mut source_failed: Option<String> = None;
         // Resharding in one process replaces the whole shard set, so it
-        // needs automatic sharding; a persisted session belongs to a shard
-        // count, and is not carried into a new generation. (Processes that
-        // share a store reshard together, with sessions per generation:
-        // see `coordinate`.)
-        #[cfg(feature = "persist")]
-        let persisting = persisted.is_some();
-        #[cfg(not(feature = "persist"))]
-        let persisting = false;
-        let reshards = inner.auto_reshard && inner.shard_range.is_none() && !persisting;
+        // needs automatic sharding. (Processes that share a store reshard
+        // together: see `coordinate`.)
+        let reshards = inner.auto_reshard && inner.shard_range.is_none();
         // Shards whose session lease was lost, to stop; and shards whose
         // lease was taken again, to start anew.
         #[cfg(feature = "persist")]
@@ -4910,8 +4917,14 @@ impl Client {
                         }
                         let old = active.as_ref().map_or(1, |generation| generation.range.total());
                         let (launcher, http) = (Arc::clone(&launcher), reshard_http.clone());
+                        #[cfg(feature = "persist")]
+                        let leasing = persisted.as_ref().map(|(persister, started)| {
+                            reshard::leasing(persister, started, &cancel)
+                        });
+                        #[cfg(not(feature = "persist"))]
+                        let leasing = None;
                         preparing = Some(Box::pin(async move {
-                            launcher.prepare(http, current + 1, old).await
+                            launcher.prepare(http, current + 1, old, leasing).await
                         }));
                     }
                     // A shard of the running or the preparing generation.
@@ -4949,6 +4962,12 @@ impl Client {
                             rda_base::metrics::GATEWAY_SESSION_LEASE_LOST_TOTAL,
                             &[&gone.shard.to_string(), gone.reason],
                         );
+                        // The shards of both generations rely on it.
+                        if preparing.is_some() {
+                            let error = reshard::lease_lost(gone.shard);
+                            tracing::error!(error = %error.message, "cannot reshard");
+                            break Some(error.reason);
+                        }
                         let current = active.as_ref().map_or(0, |generation| generation.number);
                         // A shard of the serving generation, or of the one
                         // being prepared (which then never reports ready,
@@ -5182,6 +5201,24 @@ impl Client {
                         shards = range.total(),
                         "every shard of the new generation is connected: cutting over"
                     );
+                    // The new shards' sessions are the ones to save from now
+                    // on. The old shards stop on request, which ends their
+                    // sessions: cancelled ones would leave them to resume.
+                    #[cfg(feature = "persist")]
+                    if let Some((_, started)) = &mut persisted {
+                        started.cut_over(
+                            generation.number,
+                            range,
+                            std::mem::take(&mut generation.parks),
+                        );
+                        for handle in &*inner
+                            .shards
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        {
+                            handle.stop();
+                        }
+                    }
                     launcher.install(&mut generation);
                     if let Some(old) = active.replace(generation) {
                         old.cancel.cancel();
@@ -5272,7 +5309,12 @@ impl Client {
         inner.events.close_streams();
         run_stopped(inner).await;
         if let Some(reason) = fatal {
-            return Err(Error::from(ShardStopped(reason)));
+            return Err(Error::from(ShardStopped {
+                reason,
+                // The next start asks Discord for the shard count again.
+                restart_helps: reason == FatalReason::ShardingRequired
+                    && inner.shard_range.is_none(),
+            }));
         }
         if let Some(error) = source_failed {
             return Err(Error::internal(format!(
@@ -5290,17 +5332,39 @@ impl Client {
 
 /// The error of [`Client::run`] after a shard stopped for good: its
 /// [`Culprit`](crate::error::Culprit) is the configuration, except for a
-/// used-up session start limit, which may be retried after its reset.
+/// used-up session start limit, which may be retried after its reset, and
+/// for a shard count Discord chooses anew at the next start.
 #[derive(Debug)]
-pub(crate) struct ShardStopped(pub(crate) FatalReason);
+pub(crate) struct ShardStopped {
+    pub(crate) reason: FatalReason,
+    /// Starting the client again, with the same configuration, is enough.
+    pub(crate) restart_helps: bool,
+}
+
+#[cfg(test)]
+impl ShardStopped {
+    /// A shard stopped by the configuration, for tests.
+    pub(crate) fn new(reason: FatalReason) -> Self {
+        Self {
+            reason,
+            restart_helps: false,
+        }
+    }
+}
 
 impl std::fmt::Display for ShardStopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
             "a shard stopped for good: {} (see {})",
-            self.0,
-            self.0.docs_url()
+            if self.restart_helps {
+                "the bot is in too many guilds for its shard count; start it again, and it uses the \
+                 count Discord recommends now"
+                    .to_owned()
+            } else {
+                self.reason.to_string()
+            },
+            self.reason.docs_url()
         )
     }
 }

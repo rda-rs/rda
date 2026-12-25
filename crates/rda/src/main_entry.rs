@@ -174,13 +174,30 @@ mod tests {
 
         use crate::client::ShardStopped;
 
-        let intents = Error::from(ShardStopped(FatalReason::DisallowedIntents));
+        let intents = Error::from(ShardStopped::new(FatalReason::DisallowedIntents));
         assert_eq!(exit_code(&intents), EX_CONFIG);
-        let starts = Error::from(ShardStopped(FatalReason::SessionStartsExhausted {
+        let starts = Error::from(ShardStopped::new(FatalReason::SessionStartsExhausted {
             reset_after: std::time::Duration::from_secs(60),
         }));
         assert_eq!(exit_code(&starts), EX_TEMPFAIL);
         assert!(starts.to_string().starts_with("a shard stopped for good: "));
+        // With a configured shard range the count has to change; without one
+        // the next start reads it again.
+        let mut sharding = ShardStopped::new(FatalReason::ShardingRequired);
+        assert_eq!(
+            exit_code(&Error::from(ShardStopped::new(
+                FatalReason::ShardingRequired
+            ))),
+            EX_CONFIG
+        );
+        sharding.restart_helps = true;
+        let sharding = Error::from(sharding);
+        assert_eq!(exit_code(&sharding), EX_TEMPFAIL);
+        assert_eq!(sharding.code(), "sharding-required");
+        assert!(
+            sharding.to_string().contains("start it again"),
+            "{sharding}"
+        );
     }
 
     #[test]
@@ -212,7 +229,7 @@ mod tests {
     fn the_report_does_not_repeat_a_link_in_the_message() {
         use rda_gateway::shard::close::FatalReason;
 
-        let stopped = Error::from(crate::client::ShardStopped(FatalReason::TokenInvalid));
+        let stopped = Error::from(crate::client::ShardStopped::new(FatalReason::TokenInvalid));
         let report = stderr_report(&stopped);
         assert_eq!(report.matches(&stopped.docs_url()).count(), 1, "{report}");
     }

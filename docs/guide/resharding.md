@@ -32,6 +32,11 @@ daily session start (see [session starts](session-starts.md)): if the new
 generation would leave less than the reserve, the client stops with an
 error instead of starting it.
 
+[Persisted sessions](updating.md#zero-downtime-deploys) go along: at
+shutdown the sessions of the new shards are saved. If a session lease is
+lost while the new shards connect, the client stops with `sharding-required`, and
+a restart continues with the new count.
+
 ## Resharding across processes
 
 When the shards are split across processes (each runs a shard range)
@@ -100,10 +105,11 @@ deploy after it resumes the new shards. After the cut-over the old
 shards close with code 1000, which ends their sessions, and release
 their leases.
 
-With a shard range and no shared store, or with persisted sessions and
-automatic sharding (no shard range), 4011 stays fatal: `run` returns an
-error, and the processes must be restarted with the new shard count.
-`ClientBuilder::auto_reshard(false)` makes it fatal always.
+With a shard range and no shared store, 4011 stays fatal: `run` returns
+an error, and the processes must be restarted with the new shard count.
+`ClientBuilder::auto_reshard(false)` makes it fatal always; without a
+shard range a plain restart is then enough, because the count is read
+again at every start.
 
 The [gateway proxy](gateway-proxy.md)
 takes part in the same protocol through its Redis (it always has a

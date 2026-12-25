@@ -127,6 +127,16 @@ pub(crate) async fn start(client: &Client, gateway: FakeGateway) -> Running {
 
 /// Like [`start`], for an application with `flags`.
 pub(crate) async fn start_with_flags(client: &Client, gateway: FakeGateway, flags: u64) -> Running {
+    start_with(client, gateway, flags, 1).await
+}
+
+/// Like [`start`], with `GET /gateway/bot` recommending `shards` shards,
+/// which may identify at once; the connection is the first to arrive.
+pub(crate) async fn start_sharded(client: &Client, gateway: FakeGateway, shards: u32) -> Running {
+    start_with(client, gateway, 0, shards).await
+}
+
+async fn start_with(client: &Client, gateway: FakeGateway, flags: u64, shards: u32) -> Running {
     let discord = MockDiscord::new();
     discord.respond_always(
         Method::Get,
@@ -136,8 +146,8 @@ pub(crate) async fn start_with_flags(client: &Client, gateway: FakeGateway, flag
     discord.respond_always(Method::Get, GUILD_COMMANDS, MockResponse::json(200, "[]"));
     discord.respond_always(Method::Put, GUILD_COMMANDS, MockResponse::json(200, "[]"));
     let bot_gateway = format!(
-        r#"{{"url": "{}", "shards": 1, "session_start_limit":
-            {{"total": 1000, "remaining": 999, "reset_after": 0, "max_concurrency": 1}}}}"#,
+        r#"{{"url": "{}", "shards": {shards}, "session_start_limit":
+            {{"total": 1000, "remaining": 999, "reset_after": 0, "max_concurrency": {shards}}}}}"#,
         gateway.url()
     );
     discord.respond_always(

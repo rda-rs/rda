@@ -637,8 +637,8 @@ impl Error {
     /// privileged intents would have caused.
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     fn fatal_reason(&self) -> Option<FatalReason> {
-        if let Some(crate::client::ShardStopped(reason)) = self.downcast_ref() {
-            return Some(*reason);
+        if let Some(stopped) = self.downcast_ref::<crate::client::ShardStopped>() {
+            return Some(stopped.reason);
         }
         // A bad token usually fails the first REST request or is never
         // found at all, so no shard gets to report close code 4004.
@@ -690,11 +690,12 @@ impl Error {
             return error.retry_class();
         }
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-        if let Some(crate::client::ShardStopped(reason)) = self.downcast_ref() {
-            return match reason {
+        if let Some(stopped) = self.downcast_ref::<crate::client::ShardStopped>() {
+            return match stopped.reason {
                 FatalReason::SessionStartsExhausted { reset_after } => {
-                    RetryClass::After(*reset_after)
+                    RetryClass::After(reset_after)
                 }
+                _ if stopped.restart_helps => RetryClass::Backoff,
                 _ => RetryClass::Never,
             };
         }
@@ -722,6 +723,10 @@ impl Error {
     /// access, [`Infra`](Culprit::Infra) when too many waits were open, and
     /// [`Developer`](Culprit::Developer) for the rest (internal errors,
     /// handler timeouts, a modal opened too late, an invalid message).
+    ///
+    /// A shard that stopped because Discord requires more shards is
+    /// [`Infra`](Culprit::Infra) for a client without a configured shard
+    /// range: its next start asks Discord for the count again.
     pub fn culprit(&self) -> Culprit {
         // A user error stays the user's, whatever request it came from.
         if self.inner.kind == ErrorKind::User {
@@ -750,9 +755,10 @@ impl Error {
             return Culprit::Config;
         }
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-        if let Some(crate::client::ShardStopped(reason)) = self.downcast_ref() {
-            return match reason {
+        if let Some(stopped) = self.downcast_ref::<crate::client::ShardStopped>() {
+            return match stopped.reason {
                 FatalReason::SessionStartsExhausted { .. } => Culprit::Infra,
+                _ if stopped.restart_helps => Culprit::Infra,
                 _ => Culprit::Config,
             };
         }
@@ -1450,7 +1456,7 @@ mod tests {
     #[test]
     #[cfg(feature = "gateway")]
     fn a_start_up_error_reports_its_gateway_code() {
-        let stopped = Error::from(crate::client::ShardStopped(FatalReason::TokenInvalid));
+        let stopped = Error::from(crate::client::ShardStopped::new(FatalReason::TokenInvalid));
         assert_eq!(stopped.code(), "token-invalid");
         assert_eq!(stopped.docs_url(), FatalReason::TokenInvalid.docs_url());
         let intents = Error::from(crate::client::MissingIntents(vec![

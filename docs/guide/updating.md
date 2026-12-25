@@ -39,8 +39,8 @@ a deploy and started again within two minutes **resumes** its sessions
 instead: Discord replays every event it missed, and the cache is back at
 once.
 
-```toml
-rda = { version = "0.1", features = ["persist", "local-store"] }
+```sh
+cargo add rda --features persist,local-store
 ```
 
 ```rust
@@ -112,7 +112,10 @@ not happen twice.
 - **Late restarts identify.** A session older than
   `Persistence::max_session_age` (two minutes by default), or one Discord
   no longer knows, starts a new session as before. Changing the token,
-  the intents or the shard count also starts new sessions.
+  the intents or the shard count also starts new sessions. When Discord
+  wants more shards while the bot runs, it still
+  [reshards](resharding.md) by itself, and the next deploy resumes the
+  new shards.
 - **A shard never runs twice.** Each shard's session is guarded by a
   lease in the store, renewed while the shard runs. If the lease is lost
   (the store reports it taken over, or it could not be renewed for three

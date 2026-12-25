@@ -359,6 +359,7 @@ pub(super) fn launch_late(
                     handles,
                     cancel: launcher.stop.child(),
                     presence: launcher.inner.presences.version(),
+                    parks: Vec::new(),
                 },
                 None,
             )
