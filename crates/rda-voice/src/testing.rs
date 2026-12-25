@@ -197,10 +197,13 @@ impl FakeVoice {
 
     async fn tell(&self, guild: GuildId, ask: impl FnOnce(oneshot::Sender<()>) -> Ask) {
         let (done, wait) = oneshot::channel();
-        if let Some(player) = self.players.lock().players.get(&guild) {
-            let _ = player.send(ask(done));
+        match self.players.lock().players.get(&guild) {
+            Some(player) => {
+                let _ = player.send(ask(done));
+            }
+            // Nothing plays in a guild without a call.
+            None => return,
         }
-        // Without a call there is nothing to do.
         let _ = wait.await;
     }
 }
@@ -328,9 +331,11 @@ impl Players {
         mixer: &mut Mixer,
         command: Command,
         handles: &mpsc::WeakUnboundedSender<Command>,
+        events: &broadcast::Sender<CallEvent>,
     ) -> bool {
         if let Command::Shutdown(done) = command {
             mixer.end_all(TrackEnd::Stopped);
+            report(mixer, events);
             let _ = done.send(());
             return true;
         }
@@ -369,8 +374,7 @@ impl Players {
                     command = commands.recv() => match command {
                         None => return,
                         Some(command) => {
-                            if players.command(guild, &mut mixer, command, &handles) {
-                                report(&mut mixer, &events);
+                            if players.command(guild, &mut mixer, command, &handles, &events) {
                                 return;
                             }
                         }
@@ -397,8 +401,7 @@ impl Players {
                                 // Lets a queue go over to its next song.
                                 tokio::task::yield_now().await;
                                 while let Ok(command) = commands.try_recv() {
-                                    if players.command(guild, &mut mixer, command, &handles) {
-                                        report(&mut mixer, &events);
+                                    if players.command(guild, &mut mixer, command, &handles, &events) {
                                         return;
                                     }
                                 }

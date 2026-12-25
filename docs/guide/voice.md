@@ -67,7 +67,9 @@ async fn intro(ctx: Ctx, State(voice): State<Voice>) -> Result {
   example because the bot may not connect to the channel or the channel
   is full, and the bot leaves again.
 - Calling `join` again in the same guild moves the call to the new
-  channel.
+  channel. In the channel it is in already it returns at once, so every
+  `/play` can call it. When Discord does not answer a move, `join` fails and
+  the call goes on where it was, with its music.
 - The bot joins deafened, unless the voice manager receives audio (see
   [Receiving and recording](voice-recording.md)).
 - `call.play(input)` starts a track and returns its `TrackHandle`; see

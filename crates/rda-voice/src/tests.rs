@@ -445,6 +445,11 @@ async fn connects_with_the_session_of_the_voice_state_in_either_order() {
     assert_eq!(fake.sent(0).len(), identifies + 1, "one new connection");
     assert_eq!(last_identify(fake), ("session-c".into(), "token-e".into()));
 
+    // Joining the channel it is in: nothing to do.
+    let sent = setup.gateway.sent.lock().unwrap().len();
+    voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    assert_eq!(setup.gateway.sent.lock().unwrap().len(), sent);
+
     // Moved by someone else, with the server update first: the call
     // connects with it, then again with the session of the new state.
     voice.on_voice_server(&voice_server("token-f", Some(&fake.endpoint)));
@@ -452,6 +457,109 @@ async fn connects_with_the_session_of_the_voice_state_in_either_order() {
     voice.on_voice_state(&voice_state_in_session(Some(CHANNEL + 2), "session-f"));
     until("the new session", || last_identify(fake).0 == "session-f").await;
     assert_eq!(last_identify(fake).1, "token-f");
+}
+
+#[tokio::test]
+async fn a_move_by_someone_else_waits_for_the_new_server() {
+    let setup = setup(Duration::from_secs(8)).await;
+    let (fake, voice) = (&setup.fake, &setup.voice);
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    setup.gateway.answer.store(false, Ordering::SeqCst);
+    let mut events = call.events();
+    voice.on_voice_state(&voice_state(Some(CHANNEL + 1)));
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    let clock = RealClock::new();
+    clock.sleep(Duration::from_millis(300)).await;
+    assert_eq!(fake.sent(0).len(), 1, "not with the old token");
+    voice.on_voice_server(&voice_server("token-new", Some(&fake.endpoint)));
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+    assert_eq!(last_identify(fake).1, "token-new");
+    assert_eq!(fake.sent(0).len(), 2);
+    assert_eq!(call.channel_id(), Some(channel(CHANNEL + 1)));
+
+    // No new server comes: the known one is tried, and when it refuses the
+    // old token, the call asks for a new one.
+    fake.state().on_identify = Some(4004);
+    let sent = setup.gateway.sent.lock().unwrap().len();
+    voice.on_voice_state(&voice_state(Some(CHANNEL + 2)));
+    until("the question", || {
+        setup.gateway.sent.lock().unwrap().len() > sent
+    })
+    .await;
+    assert_eq!(fake.sent(0).len(), 3);
+    fake.state().on_identify = None;
+    voice.on_voice_server(&voice_server("token-last", Some(&fake.endpoint)));
+    until("the connection", || call.state() == CallState::Connected).await;
+    assert_eq!(last_identify(fake).1, "token-last");
+
+    // The server update of a move comes first, and is refused with the state
+    // of the old channel.
+    fake.state().on_identify = Some(4004);
+    voice.on_voice_server(&voice_server("token-early", Some(&fake.endpoint)));
+    until("the refusal", || fake.sent(0).len() == 5).await;
+    clock.sleep(Duration::from_millis(100)).await;
+    fake.state().on_identify = None;
+    voice.on_voice_state(&voice_state(Some(CHANNEL + 3)));
+    until("the connection", || {
+        call.state() == CallState::Connected && fake.sent(0).len() == 6
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_late_leave_of_the_old_gateway_session_does_not_end_the_call() {
+    let setup = setup(Duration::from_secs(2)).await;
+    let (fake, voice) = (&setup.fake, &setup.voice);
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    setup.gateway.answer.store(false, Ordering::SeqCst);
+    let mut events = call.events();
+    let user_id = UserId::new(USER).unwrap();
+    let new_session = ShardSessionChange::Reidentified { user_id };
+    voice.on_shard_session(0, new_session);
+    voice.on_voice_state(&voice_state(None));
+    voice.on_voice_state(&voice_state_in_session(Some(CHANNEL), "session-new"));
+    voice.on_voice_server(&voice_server("token-new", Some(&fake.endpoint)));
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+
+    // When the bot is really out, the call ends at its deadline.
+    voice.on_shard_session(0, new_session);
+    voice.on_voice_state(&voice_state(None));
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    assert_eq!(
+        next(&mut events).await,
+        CallEvent::Disconnected(DisconnectReason::Unreachable)
+    );
+}
+
+#[tokio::test]
+async fn a_failed_move_goes_on_sending_audio() {
+    let setup = setup(Duration::from_millis(500)).await;
+    let (fake, voice) = (&setup.fake, &setup.voice);
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let track = call.play(input::frames(std::iter::repeat_n(vec![1, 2, 3], 1000)));
+    until("audio", || fake.state().packets.len() >= 3).await;
+    setup.gateway.answer.store(false, Ordering::SeqCst);
+    let refused = voice.join(guild(), channel(CHANNEL + 1)).await;
+    assert_eq!(refused.unwrap_err(), VoiceError::Timeout { guild: guild() });
+    assert_eq!(call.state(), CallState::Connected);
+    assert_eq!(setup.gateway.sent.lock().unwrap().len(), 2, "no leave");
+    let sent = fake.state().packets.len();
+    until("more audio", || fake.state().packets.len() > sent + 3).await;
+    assert_eq!(fake.sent(0).len(), 1, "the same connection");
+    assert_eq!(track.end(), None);
+
+    // The old connection is lost while the move is under way: the call asks
+    // for a new one in its channel.
+    let moving = join_unanswered(&setup, CHANNEL + 1).await;
+    fake.close(4014);
+    assert!(moving.await.unwrap().is_err());
+    until("the question", || {
+        setup.gateway.sent.lock().unwrap().last() == Some(&Some(channel(CHANNEL)))
+    })
+    .await;
+    voice.on_voice_server(&voice_server("token-new", Some(&fake.endpoint)));
+    until("the connection", || call.state() == CallState::Connected).await;
 }
 
 #[tokio::test]
@@ -1092,6 +1200,20 @@ mod receiving {
             Err(RecordError::NotAnnounced)
         );
         assert!(!per_user.records(user(SPEAKER)));
+
+        // The call ends while the notice is posted, or before.
+        let ending = call.clone();
+        let consent = Consent::announced("Recording.", move |_| {
+            let call = ending.clone();
+            async move {
+                call.leave().await;
+                Ok::<(), String>(())
+            }
+        });
+        for consent in [consent, Consent::externally_obtained()] {
+            let ended = Recording::start(&call, consent).await.unwrap_err();
+            assert_eq!(ended, RecordError::CallEnded);
+        }
     }
 
     #[cfg(feature = "dave")]

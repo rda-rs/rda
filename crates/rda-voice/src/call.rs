@@ -60,7 +60,8 @@ pub enum CallEvent {
     /// The connection dropped or the bot moved; a new connection is being
     /// set up.
     Reconnecting,
-    /// The call ended for good.
+    /// The call ended for good. The last event: the tracks that still played
+    /// have ended before it.
     Disconnected(DisconnectReason),
     /// A track ended.
     TrackEnd {
@@ -156,11 +157,18 @@ impl SinkWatch {
 
 /// What the manager and the [`Call`] handle tell a driver.
 pub(crate) enum Control {
-    /// A join or move to `channel` was sent; answers once the state shows
-    /// it.
+    /// Someone wants the bot in `channel`; answers once the state shows it.
+    /// `number` tells the join apart from the call's other ones.
     Join {
         channel: ChannelId,
-        ack: oneshot::Sender<()>,
+        number: u64,
+        ack: oneshot::Sender<Joining>,
+    },
+    /// The join with this number got no connection in time, could not be
+    /// sent, or nobody waits for it any more; answers once it is undone.
+    JoinFailed {
+        number: u64,
+        done: oneshot::Sender<()>,
     },
     VoiceState {
         channel: Option<ChannelId>,
@@ -179,6 +187,24 @@ pub(crate) enum Control {
     /// The call's own mute or deafen flag changed.
     OwnFlags,
     Leave,
+}
+
+/// What a join has to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Joining {
+    /// Nothing: the call is connected in the channel.
+    There,
+    /// Wait: a voice state for the channel is on its way.
+    Wait,
+    /// Send the voice state, and wait.
+    Send,
+}
+
+/// What a call goes back to when a move gets no answer.
+struct Before {
+    channel: Option<ChannelId>,
+    session_id: Option<String>,
+    server: Option<(String, String)>,
 }
 
 /// What the handles and the driver of a call both know about the bot in
@@ -748,6 +774,16 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         connection: None,
         connected_as: None,
         awaiting_channel: true,
+        rejoining: false,
+        needs_server: false,
+        spare_server: None,
+        reuse_at: None,
+        guess: Guess::None,
+        asked: false,
+        joins: Vec::new(),
+        before: None,
+        established: false,
+        up: false,
         waiting: None,
         members: HashSet::new(),
         empty_at: None,
@@ -806,6 +842,32 @@ struct Driver {
     /// another channel. Until one does, a state without a channel is the
     /// late answer to an earlier leave, not a disconnect of this call.
     awaiting_channel: bool,
+    /// Whether a new main gateway session joins again and no voice state
+    /// with a channel came since. One without a channel is then about the
+    /// old session.
+    rejoining: bool,
+    /// Whether a voice state came whose voice server update did not.
+    needs_server: bool,
+    /// When a voice server update came that belongs to no voice state yet:
+    /// the first half of a move, or a new server for the same channel.
+    spare_server: Option<Mono>,
+    /// When to try the known server after all, because a move brought no
+    /// new one.
+    reuse_at: Option<Mono>,
+    /// Why the server may refuse the connection's token.
+    guess: Guess,
+    /// Whether a voice state was sent that asks for a voice server, and
+    /// none came since.
+    asked: bool,
+    /// The joins that wait for a connection in `target`.
+    joins: Vec<u64>,
+    /// Where the call was connected before the move under way, until
+    /// Discord says that the bot has left there.
+    before: Option<Before>,
+    /// Whether the call was connected since it was sent to `target`.
+    established: bool,
+    /// Whether the current voice session is ready.
+    up: bool,
     /// Waiting for a new voice server until then; the call ends with the
     /// reason if none comes.
     waiting: Option<(Mono, DisconnectReason)>,
@@ -841,6 +903,28 @@ struct Driver {
     #[cfg(feature = "dave")]
     dave: DaveSlot,
 }
+
+/// Whether a connection was set up with a voice state and a voice server
+/// that may not belong together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Guess {
+    /// They do.
+    None,
+    /// The server came alone: a move's voice state may still follow.
+    EarlyServer,
+    /// The state came alone, and no server followed it.
+    OldServer,
+}
+
+/// How close together the two halves of a move come: a voice server update
+/// older than this belongs to the channel before.
+const HALVES_WITHIN: Duration = Duration::from_secs(5);
+
+/// How long a moved call waits for its new voice server before it tries the
+/// one it knows.
+// discord: voice-connections.mdx, "Retrieving Voice Server Information":
+// the token changes with the channel, so the known one should not work.
+const REUSE_AFTER: Duration = Duration::from_secs(3);
 
 /// New sessions in a row (each a fresh join for new credentials) that may
 /// fail before the call ends with [`DisconnectReason::Unreachable`]; a
@@ -881,6 +965,7 @@ impl Driver {
                 .map(|(at, _)| *at)
                 .into_iter()
                 .chain(self.empty_at)
+                .chain(self.reuse_at)
                 .chain(self.keepalive.as_ref().map(|keepalive| keepalive.next))
                 .min()
                 .unwrap_or(Mono::from_nanos(u64::MAX));
@@ -917,6 +1002,25 @@ impl Driver {
         let _ = self.events.send(event);
     }
 
+    /// Marks the call as connected: what the joins waited for.
+    fn connected(&mut self) {
+        self.up = true;
+        self.established = true;
+        self.joins.clear();
+        self.set_state(CallState::Connected);
+        self.emit(CallEvent::Connected);
+    }
+
+    /// The voice session is ready, or resumed.
+    fn ready(&mut self) {
+        if self.awaiting_channel {
+            // The one of the channel this call moves away from.
+            self.up = true;
+        } else {
+            self.connected();
+        }
+    }
+
     /// Marks the call as reconnecting (if it was connected).
     fn reconnecting(&self) {
         // The borrow ends before the state is written (a held borrow
@@ -930,6 +1034,7 @@ impl Driver {
 
     /// Stops the audio until the next session.
     fn disconnect_audio(&mut self) {
+        self.up = false;
         let _ = self.mixer.send(mixer::Command::Disconnect);
         self.keepalive = None;
         self.own.latency.store(0, Ordering::Relaxed);
@@ -944,10 +1049,17 @@ impl Driver {
 
     fn wait_for_server(&mut self, reason: DisconnectReason) {
         self.connection = None;
+        self.reuse_at = None;
         self.disconnect_audio();
         let deadline = self.settings.clock.mono() + self.settings.join_timeout;
         self.waiting = Some((deadline, reason));
         self.reconnecting();
+    }
+
+    /// Asks for a new voice session and server in the target channel.
+    fn ask_again(&mut self) {
+        self.asked = true;
+        self.send_voice_state(self.target);
     }
 
     fn send_voice_state(&self, channel: Option<ChannelId>) {
@@ -959,44 +1071,135 @@ impl Driver {
             tracing::warn!(guild = %self.settings.guild, %error, "could not send the voice state");
         }
     }
+
+    /// Prepares for the join `number` of `channel`.
+    fn join(&mut self, channel: ChannelId, number: u64) -> Joining {
+        let wanted = self.target == Some(channel);
+        let there = wanted && !self.awaiting_channel && self.channel == Some(channel);
+        // The first voice state is on its way: a second one could bring a
+        // second voice server, and with it a needless new connection.
+        let underway = wanted && self.awaiting_channel && !self.joins.is_empty();
+        if there && *self.state.borrow() == CallState::Connected {
+            return Joining::There;
+        }
+        if !there && !underway {
+            self.move_to(channel);
+        }
+        // A connection that is there gets ready, or resumes, by itself.
+        let connecting = there && self.connection.is_some();
+        let send = !underway && !connecting && !self.asked;
+        self.asked |= send;
+        self.joins.push(number);
+        if send { Joining::Send } else { Joining::Wait }
+    }
+
+    /// Goes from the channel the bot is in (if any) to `channel`.
+    fn move_to(&mut self, channel: ChannelId) {
+        if self.established && !self.awaiting_channel {
+            self.before = Some(Before {
+                channel: self.channel,
+                session_id: self.session_id.take(),
+                server: self.server.take(),
+            });
+        }
+        self.target = Some(channel);
+        // discord: voice-connections.mdx, "Retrieving Voice Server
+        // Information": the answer is a voice state and a voice server
+        // update, in either order, and the library "must properly wait for
+        // both events". The known ones belong to the old channel: wait for
+        // new ones, so the first to arrive does not connect with the other
+        // one's stale half.
+        self.session_id = None;
+        self.server = None;
+        self.fresh_server = false;
+        self.needs_server = false;
+        self.spare_server = None;
+        self.reuse_at = None;
+        self.awaiting_channel = true;
+        self.established = false;
+        self.asked = false;
+        // They wanted another channel.
+        self.joins.clear();
+        // A deadline of the old channel is not one of this join, which has
+        // its own.
+        self.waiting = None;
+        let connected = *self.state.borrow() == CallState::Connected;
+        if connected {
+            self.reconnecting();
+        } else if self.before.is_none() {
+            self.set_state(CallState::Connecting);
+        }
+    }
+
+    /// Undoes the join `number`, unless another one replaced it or waits for
+    /// the same channel. Returns `true` when the call ended.
+    fn join_failed(&mut self, number: u64) -> bool {
+        let Some(index) = self.joins.iter().position(|join| *join == number) else {
+            return false;
+        };
+        self.joins.swap_remove(index);
+        if !self.joins.is_empty() || self.established {
+            // A call that lost its connection for a moment goes on trying by
+            // itself, up to its own deadline.
+            return false;
+        }
+        let Some(before) = self.before.take() else {
+            return self.finish(DisconnectReason::Left, true);
+        };
+        // discord: voice-connections.mdx: a join of a full channel is not
+        // answered. The bot is where it was.
+        tracing::debug!(guild = %self.settings.guild, "a move got no answer; the call stays in its channel");
+        self.channel = before.channel;
+        self.target = before.channel;
+        self.session_id = before.session_id;
+        self.awaiting_channel = false;
+        self.established = true;
+        self.asked = false;
+        if self.server.is_some() {
+            // One that came meanwhile, without a voice state for the move.
+            self.fresh_server = true;
+            self.connect();
+        } else {
+            self.server = before.server;
+            if self.up {
+                self.connected();
+            } else if self.connection.is_none() {
+                self.wait_for_server(DisconnectReason::Unreachable);
+                self.ask_again();
+            }
+        }
+        false
+    }
+
     /// Returns `true` when the call ended.
     fn on_control(&mut self, control: Control) -> bool {
         match control {
-            Control::Join { channel, ack } => {
-                self.target = Some(channel);
-                if self.channel != Some(channel) {
-                    // discord: voice-connections.mdx, "Retrieving Voice
-                    // Server Information": the answer is a voice state and
-                    // a voice server update, in either order, and the
-                    // library "must properly wait for both events". The
-                    // known ones belong to the old channel: wait for new
-                    // ones, so the first to arrive does not connect with
-                    // the other one's stale half.
-                    self.session_id = None;
-                    self.server = None;
-                    self.fresh_server = false;
-                    self.awaiting_channel = true;
-                    // A deadline of the old channel is not one of this join,
-                    // which has its own.
-                    self.waiting = None;
-                    let connected = *self.state.borrow() == CallState::Connected;
-                    if connected {
-                        self.reconnecting();
-                    } else {
-                        self.set_state(CallState::Connecting);
-                    }
-                }
-                let _ = ack.send(());
+            Control::Join {
+                channel,
+                number,
+                ack,
+            } => {
+                // One that nobody waits for any more is undone by the
+                // `JoinFailed` behind it.
+                let _ = ack.send(self.join(channel, number));
+            }
+            Control::JoinFailed { number, done } => {
+                let ended = self.join_failed(number);
+                let _ = done.send(());
+                return ended;
             }
             Control::VoiceState {
                 channel,
                 session_id,
             } => {
                 let Some(channel) = channel else {
-                    if self.awaiting_channel {
-                        // The leave of a call that just ended (or of the
-                        // channel this call moves away from), delivered
-                        // after this join.
+                    if self.awaiting_channel || self.rejoining {
+                        // The leave of a call that just ended, of the
+                        // channel this call moves away from, or of the old
+                        // main gateway session, delivered after this join.
+                        // Should the bot really be out: there is nothing to
+                        // go back to, and the join or its deadline ends.
+                        self.before = None;
                         tracing::debug!(guild = %self.settings.guild, "ignored a voice state without a channel while joining");
                         return false;
                     }
@@ -1012,16 +1215,35 @@ impl Driver {
                     return false;
                 }
                 self.awaiting_channel = false;
+                self.rejoining = false;
+                self.before = None;
                 self.target = Some(channel);
-                // A connection set up before this state (the voice server
-                // update came first) used another session or channel: set
-                // it up again with this one.
-                let outdated = self.connection.is_some()
-                    && self.connected_as.as_ref().is_some_and(|(session, at)| {
-                        *session != session_id || *at != Some(channel)
-                    });
-                if outdated && self.server.is_some() {
-                    self.fresh_server = true;
+                let now = self.settings.clock.mono();
+                let changed =
+                    self.channel != Some(channel) || self.session_id.as_ref() != Some(&session_id);
+                if changed {
+                    let spare = self
+                        .spare_server
+                        .take()
+                        .is_some_and(|at| now <= at + HALVES_WITHIN);
+                    self.needs_server = !spare;
+                    // Set up before this state came, with another session or
+                    // channel.
+                    let outdated = self.server.is_some()
+                        && !self.fresh_server
+                        && self.connected_as.as_ref().is_some_and(|(session, at)| {
+                            *session != session_id || *at != Some(channel)
+                        });
+                    if outdated && spare {
+                        // The voice server update came first: again, with
+                        // this state.
+                        self.fresh_server = true;
+                    } else if outdated {
+                        // The known server is the old channel's; the new one
+                        // is on its way.
+                        self.reconnecting();
+                        self.reuse_at = Some(now + REUSE_AFTER);
+                    }
                 }
                 self.channel = Some(channel);
                 self.own.channel.store(channel.get(), Ordering::Relaxed);
@@ -1032,7 +1254,11 @@ impl Driver {
                 // discord: voice-connections.mdx, "Retrieving Voice Server
                 // Information" and the main gateway's Voice Server Update:
                 // a null endpoint means the server is being reallocated.
-                None => self.wait_for_server(DisconnectReason::ServerNotFound),
+                None => {
+                    // Not to be tried again.
+                    self.server = None;
+                    self.wait_for_server(DisconnectReason::ServerNotFound);
+                }
                 // The server the running connection already uses (an
                 // update heard twice): nothing to do.
                 Some(endpoint)
@@ -1044,16 +1270,29 @@ impl Driver {
                 Some(endpoint) => {
                     self.server = Some((token, endpoint));
                     self.fresh_server = true;
+                    self.asked = false;
+                    let paired = std::mem::take(&mut self.needs_server);
+                    if !paired {
+                        self.spare_server = Some(self.settings.clock.mono());
+                    }
                     self.connect();
+                    if !paired {
+                        self.guess = Guess::EarlyServer;
+                    }
                 }
             },
             Control::Rejoin => {
                 // The new main gateway session gives the bot a new voice
                 // session ID: wait for it as well as for the server.
                 self.session_id = None;
+                self.server = None;
                 self.fresh_server = false;
+                self.needs_server = false;
+                self.spare_server = None;
+                self.rejoining = true;
+                self.before = None;
                 self.wait_for_server(DisconnectReason::Unreachable);
-                self.send_voice_state(self.target);
+                self.ask_again();
             }
             Control::ShardResumed => {
                 // An answer that came before the outage was replayed by now:
@@ -1099,6 +1338,8 @@ impl Driver {
             plain: self.settings.plain,
         };
         self.fresh_server = false;
+        self.reuse_at = None;
+        self.guess = Guess::None;
         self.connected_as = Some((session_id.clone(), self.channel));
         self.waiting = None;
         // The new session tells its members again.
@@ -1111,8 +1352,7 @@ impl Driver {
         }
         #[cfg(feature = "test-util")]
         if self.settings.fake.is_some() {
-            self.set_state(CallState::Connected);
-            self.emit(CallEvent::Connected);
+            self.connected();
             return;
         }
         self.reconnecting();
@@ -1144,11 +1384,13 @@ impl Driver {
                     self.settings.clock.mono(),
                 ));
                 let _ = self.mixer.send(mixer::Command::Connect(Box::new(session)));
-                self.set_state(CallState::Connected);
-                self.emit(CallEvent::Connected);
+                self.ready();
                 self.watch_members();
             }
-            Event::Resuming => self.reconnecting(),
+            Event::Resuming => {
+                self.up = false;
+                self.reconnecting();
+            }
             Event::Latency(latency) => {
                 let nanos = u64::try_from(latency.as_nanos()).unwrap_or(u64::MAX);
                 self.own.latency.store(nanos.max(1), Ordering::Relaxed);
@@ -1184,8 +1426,7 @@ impl Driver {
                     self.sink_sent = None;
                     self.send_sink_wants();
                 }
-                self.set_state(CallState::Connected);
-                self.emit(CallEvent::Connected);
+                self.ready();
                 // The resumed session needs the speaking state again.
                 if self.active.load(Ordering::Relaxed) {
                     self.speak(SPEAKING_MICROPHONE);
@@ -1207,16 +1448,32 @@ impl Driver {
                             return self.finish(DisconnectReason::Unreachable, true);
                         }
                         // Fresh credentials come from the main gateway.
+                        self.server = None;
                         self.fresh_server = false;
                         self.wait_for_server(DisconnectReason::Unreachable);
-                        self.send_voice_state(self.target);
+                        self.ask_again();
                     }
                     CloseAction::WaitForServer => {
                         self.wait_for_server(DisconnectReason::ServerNotFound);
                     }
                     CloseAction::CheckVoiceState(reason) => {
                         // Moved or reassigned: a new server is on its way.
+                        let reuse_at = self.reuse_at;
                         self.wait_for_server(reason);
+                        self.reuse_at = reuse_at;
+                    }
+                    // The token may be right for the voice state that is
+                    // still to come.
+                    CloseAction::End(reason @ DisconnectReason::AuthenticationFailed)
+                        if self.guess == Guess::EarlyServer =>
+                    {
+                        self.wait_for_server(reason);
+                    }
+                    CloseAction::End(reason @ DisconnectReason::AuthenticationFailed)
+                        if self.guess == Guess::OldServer =>
+                    {
+                        self.wait_for_server(reason);
+                        self.ask_again();
                     }
                     CloseAction::End(reason) => return self.finish(reason, true),
                 }
@@ -1242,6 +1499,12 @@ impl Driver {
         {
             let reason = reason.clone();
             return self.finish(reason, true);
+        }
+        if self.reuse_at.is_some_and(|at| now >= at) {
+            self.reuse_at = None;
+            self.fresh_server = self.server.is_some();
+            self.connect();
+            self.guess = Guess::OldServer;
         }
         if self.empty_at.is_some_and(|at| now >= at) {
             return self.finish(DisconnectReason::Empty, true);
@@ -1337,24 +1600,26 @@ impl Driver {
         }
         #[cfg(feature = "dave")]
         lock(&self.dave).take();
-        let connection = self.connection.take();
-        let clock = Arc::clone(&self.settings.clock);
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = finished => {}
-                () = clock.sleep(SHUTDOWN_WAIT) => {}
-            }
-            drop(connection);
-        });
         if leave {
             self.send_voice_state(None);
         }
         self.own.channel.store(0, Ordering::Relaxed);
         self.own.latency.store(0, Ordering::Relaxed);
         self.set_state(CallState::Disconnected(reason.clone()));
-        self.emit(CallEvent::Disconnected(reason));
         let on_end = std::mem::replace(&mut self.settings.on_end, Box::new(|| {}));
         on_end();
+        let connection = self.connection.take();
+        let clock = Arc::clone(&self.settings.clock);
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = finished => {}
+                () = clock.sleep(SHUTDOWN_WAIT) => {}
+            }
+            // The last event: after the ends of the tracks.
+            let _ = events.send(CallEvent::Disconnected(reason));
+            drop(connection);
+        });
         true
     }
 }

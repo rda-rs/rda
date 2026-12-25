@@ -1,5 +1,7 @@
 use std::sync::atomic::AtomicUsize;
 
+use rda_model::gateway::voice::ShardSessionChange;
+
 use super::*;
 use crate::input::{self, Input, OpusSource, SeekError};
 use crate::queue::Repeat;
@@ -193,4 +195,108 @@ async fn a_song_starts_in_its_middle_only_once() {
     fake.finish(guild()).await;
     let radio = fake.next_track(guild()).await;
     assert_eq!(radio.position(), Duration::ZERO);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_move_without_an_answer_leaves_the_music_alone() {
+    let fake = FakeVoice::new();
+    let voice = fake.voice();
+    let call = voice.join(guild(), channel(1)).await.unwrap();
+    call.queue().extend([song("a"), song("b")]);
+    let track = fake.next_track(guild()).await;
+    let mut events = call.events();
+
+    fake.refuse_joins(true);
+    let refused = voice.join(guild(), channel(2)).await;
+    assert!(matches!(refused, Err(VoiceError::Timeout { .. })));
+    assert_eq!(call.state(), CallState::Connected);
+    assert_eq!(call.channel_id(), Some(channel(1)));
+    assert_eq!(track.end(), None);
+    assert_eq!(call.queue().len(), 1);
+    assert_eq!(events.next().await, Some(CallEvent::Reconnecting));
+    assert_eq!(events.next().await, Some(CallEvent::Connected));
+
+    // Nobody waits any more: the same.
+    let clock = RealClock::new();
+    tokio::select! {
+        _ = voice.join(guild(), channel(2)) => panic!("it is refused"),
+        () = clock.sleep(Duration::from_secs(1)) => {}
+    }
+    while events.next().await != Some(CallEvent::Connected) {}
+    assert_eq!(call.channel_id(), Some(channel(1)));
+
+    // Back to the channel it never left.
+    let (away, back) = tokio::join!(
+        voice.join(guild(), channel(2)),
+        voice.join(guild(), channel(1))
+    );
+    assert!(away.is_err());
+    assert_eq!(back.unwrap().channel_id(), Some(channel(1)));
+
+    fake.refuse_joins(false);
+    voice.join(guild(), channel(2)).await.unwrap();
+    assert_eq!(call.channel_id(), Some(channel(2)));
+    assert_eq!(voice.calls().len(), 1);
+    fake.kick(guild());
+    while events.next().await.is_some() {}
+    assert!(voice.calls().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_timeout_of_an_old_join_does_not_end_a_newer_one() {
+    let fake = FakeVoice::new();
+    let voice = fake.voice();
+    fake.refuse_joins(true);
+    let first = tokio::spawn({
+        let voice = voice.clone();
+        async move { voice.join(guild(), channel(1)).await }
+    });
+    let clock = RealClock::new();
+    clock.sleep(Duration::from_secs(9)).await;
+    let second = tokio::spawn({
+        let voice = voice.clone();
+        async move { voice.join(guild(), channel(2)).await }
+    });
+    // Nor does it when both want the same channel.
+    let third = tokio::spawn({
+        let voice = voice.clone();
+        async move { voice.join(guild(), channel(2)).await }
+    });
+    assert!(first.await.unwrap().is_err());
+    clock.sleep(Duration::from_secs(5)).await;
+    fake.move_to(guild(), channel(2));
+    let call = second.await.unwrap().unwrap();
+    third.await.unwrap().unwrap();
+    assert_eq!(call.state(), CallState::Connected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_hangs_or_is_lost_around_a_call() {
+    let fake = FakeVoice::new();
+    let voice = fake.voice();
+    // Without a call there is nothing to end.
+    tokio::select! {
+        () = async {
+            fake.finish(guild()).await;
+            fake.play_for(guild(), Duration::from_secs(1)).await;
+        } => {}
+        () = RealClock::new().sleep(Duration::from_secs(60)) => panic!("it hangs"),
+    }
+
+    // The client the voice is given to has another bot.
+    let user_id = UserId::new(42).unwrap();
+    voice.on_shard_session(0, ShardSessionChange::Reidentified { user_id });
+    let call = voice.join(guild(), channel(1)).await.unwrap();
+    let track = call.play(silence(50));
+    let mut events = call.events();
+    call.leave().await;
+    let reason = TrackEnd::Stopped;
+    let stopped = CallEvent::TrackEnd {
+        track: track.id(),
+        reason,
+    };
+    assert_eq!(events.next().await, Some(stopped));
+    let left = CallEvent::Disconnected(DisconnectReason::Left);
+    assert_eq!(events.next().await, Some(left));
+    assert_eq!(events.next().await, None);
 }

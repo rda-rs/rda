@@ -42,7 +42,23 @@ fn restore(call: &Call, keys: &[String], position: Duration) {
 - When the bot stops, for the position: save every call in
   [`ClientBuilder::on_stopped`](events.md#lifecycle-events), or every
   minute if a crash should not lose more than that. All `on_stopped` handlers
-  together have five seconds, so save all calls in one write.
+  together have five seconds. `voice.calls()` lists the calls:
+
+```rust
+# use rda::prelude::*;
+# use rda::voice::{Call, Voice};
+# fn saved(call: &Call) -> (Vec<String>, Duration) { any() }
+# fn build() -> Result {
+let client = Client::from_env()?.voice(Voice::new()).on_stopped(async |stopped: rda::client::Stopped| {
+    for call in stopped.state::<Voice>()?.calls() {
+        let (keys, position) = saved(&call);
+        let text = format!("{}\n{}", position.as_secs(), keys.join("\n"));
+        std::fs::write(format!("queues/{}.txt", call.guild_id()), text)?;
+    }
+    Ok(())
+});
+# Ok(()) }
+```
 
 Save the server and the channel with it. At the start, join the channel again
 and call `restore`.

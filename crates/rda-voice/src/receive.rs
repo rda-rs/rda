@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use rda_model::id::UserId;
 use tokio::sync::{Notify, broadcast, mpsc};
 
-use crate::call::{Call, CallEvent};
+use crate::call::{Call, CallEvent, CallState};
 use crate::gateway::connection::MemberEvent;
 
 pub(crate) mod jitter;
@@ -415,6 +415,8 @@ pub enum RecordError {
     /// [`Recording::announce_again`] needs a recording made with
     /// [`Consent::announced`].
     NotAnnounced,
+    /// The call has ended: nobody is heard any more.
+    CallEnded,
 }
 
 impl fmt::Display for RecordError {
@@ -428,6 +430,9 @@ impl fmt::Display for RecordError {
                 f,
                 "the recording notice could not be posted, so nothing is recorded: {error}"
             ),
+            Self::CallEnded => {
+                f.write_str("the call has ended, so there is nothing to record; join again first")
+            }
             Self::NotAnnounced => {
                 f.write_str("only a recording made with `Consent::announced` can announce again")
             }
@@ -492,8 +497,14 @@ impl Recording {
     /// - [`RecordError::ReceiveDisabled`] when the voice manager does not
     ///   receive audio.
     /// - [`RecordError::Announce`] when the notice could not be posted.
+    /// - [`RecordError::CallEnded`] when the call has ended, also while the
+    ///   notice was being posted.
     pub async fn start(call: &Call, consent: Consent) -> Result<Self, RecordError> {
         let shared = call.receive_shared().ok_or(RecordError::ReceiveDisabled)?;
+        let ended = || matches!(call.state(), CallState::Disconnected(_));
+        if ended() {
+            return Err(RecordError::CallEnded);
+        }
         let (allowed, announcement) = match consent.kind {
             ConsentKind::Announced { notice, announce } => {
                 announce(notice.clone())
@@ -513,12 +524,17 @@ impl Recording {
                 (Allowed::Everyone, None)
             }
         };
+        // Subscribed before the check: a call that ends later still tells.
+        let events = shared.events.subscribe();
+        if ended() {
+            return Err(RecordError::CallEnded);
+        }
         let allowed = Arc::new(Mutex::new(allowed));
         shared.add_recording(&allowed);
         let (live_sender, live) = mpsc::channel(LIVE_BUFFER);
         let task = tokio::spawn(record(
             shared.frames.subscribe(),
-            shared.events.subscribe(),
+            events,
             Arc::clone(&allowed),
             live_sender,
         ));

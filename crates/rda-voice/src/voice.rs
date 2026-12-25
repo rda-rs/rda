@@ -14,8 +14,8 @@ use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::voice::VoiceState;
 use tokio::sync::oneshot;
 
-use crate::call::{self, Call, CallState, Control, Settings};
-use crate::error::VoiceError;
+use crate::call::{self, Call, CallState, Control, Joining, Settings};
+use crate::error::{DisconnectReason, VoiceError};
 use crate::metrics::Metrics;
 use crate::pool::{DEFAULT_CALLS_PER_THREAD, MixerPool};
 
@@ -24,6 +24,8 @@ struct State {
     sender: Option<Arc<dyn VoiceShardSender>>,
     user: Option<UserId>,
     calls: HashMap<GuildId, Call>,
+    /// The number of the last join.
+    joins: u64,
 }
 
 struct Inner {
@@ -294,6 +296,28 @@ impl Voice {
         self.inner.state().calls.get(&guild).cloned()
     }
 
+    /// The calls that have not ended, by guild ID: for example to save every
+    /// queue before the bot stops.
+    ///
+    /// The list is of this moment; it does not change when calls start or
+    /// end later.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn example(voice: rda_voice::Voice) {
+    /// for call in voice.calls() {
+    ///     println!("{}: {} songs wait", call.guild_id(), call.queue().upcoming().len());
+    /// }
+    /// # }
+    /// ```
+    pub fn calls(&self) -> Vec<Call> {
+        let mut calls: Vec<Call> = self.inner.state().calls.values().cloned().collect();
+        calls.retain(|call| !matches!(call.state(), CallState::Disconnected(_)));
+        calls.sort_by_key(Call::guild_id);
+        calls
+    }
+
     /// Joins `channel` of `guild` (or moves the guild's call there) and
     /// returns the call once its voice connection is ready: in an end-to-end
     /// encrypted call, once the bot is in the call's DAVE group and has a
@@ -301,18 +325,29 @@ impl Voice {
     /// The bot joins deafened, unless the manager receives audio
     /// ([`VoiceBuilder::receive`]).
     ///
+    /// When the call is connected in `channel` already, this returns at once
+    /// and changes nothing, so a play command can call it every time.
+    ///
+    /// # When a join fails
+    ///
+    /// Discord does not answer when the channel is full or the bot may not
+    /// connect to it. A call that was connected in another channel then goes
+    /// on there: its tracks and its queue are not lost. Without such a call
+    /// the bot leaves. The same happens when the returned future is dropped
+    /// before it is done.
+    ///
     /// # Errors
     ///
     /// - [`VoiceError::NotAttached`] before the client runs (no voice state
     ///   sender, or the bot's user ID is not known yet).
     /// - [`VoiceError::Send`] when the voice state cannot be sent.
     /// - [`VoiceError::Timeout`] when Discord does not answer or the
-    ///   connection is not ready within the join timeout; the bot leaves.
+    ///   connection is not ready within the join timeout.
     /// - [`VoiceError::Disconnected`] when the connection ends while
     ///   joining, for example with [`DisconnectReason::DaveRequired`](crate::DisconnectReason::DaveRequired).
     pub async fn join(&self, guild: GuildId, channel: ChannelId) -> Result<Call, VoiceError> {
-        let (sender, call) = loop {
-            let (sender, call) = {
+        let (sender, pending, joining) = loop {
+            let (sender, call, number) = {
                 let mut state = self.inner.state();
                 let sender = state.sender.clone().ok_or(VoiceError::NotAttached)?;
                 let user = state.user.ok_or(VoiceError::NotAttached)?;
@@ -328,20 +363,41 @@ impl Voice {
                         call
                     }
                 };
-                (sender, call)
+                state.joins += 1;
+                (sender, call, state.joins)
             };
             let (ack, acked) = oneshot::channel();
-            call.send(Control::Join { channel, ack });
-            // A call that ended before it heard of the join does not answer,
-            // and the next round starts another one.
-            if acked.await.is_ok() || !matches!(call.state(), CallState::Disconnected(_)) {
-                break (sender, call);
+            call.send(Control::Join {
+                channel,
+                number,
+                ack,
+            });
+            // From here on the join is undone when this future is dropped.
+            let pending = Pending {
+                call,
+                number: Some(number),
+            };
+            match acked.await {
+                Ok(joining) => break (sender, pending, joining),
+                // A call that ended before it heard of the join does not
+                // answer, and the next round starts another one.
+                Err(_) if matches!(pending.call.state(), CallState::Disconnected(_)) => {}
+                Err(_) => {
+                    let reason = DisconnectReason::Left;
+                    return Err(VoiceError::Disconnected { guild, reason });
+                }
             }
         };
-        let (mute, deaf) = call.own().flags();
-        if let Err(error) = sender.update_voice_state(guild, Some(channel), mute, deaf) {
-            call.leave().await;
-            return Err(error.into());
+        let call = pending.call.clone();
+        if joining == Joining::There {
+            return Ok(pending.keep());
+        }
+        if joining == Joining::Send {
+            let (mute, deaf) = call.own().flags();
+            if let Err(error) = sender.update_voice_state(guild, Some(channel), mute, deaf) {
+                pending.undo().await;
+                return Err(error.into());
+            }
         }
         let settled = tokio::select! {
             settled = call.settled() => Some(settled),
@@ -351,9 +407,13 @@ impl Voice {
             Some(CallState::Disconnected(reason)) => {
                 Err(VoiceError::Disconnected { guild, reason })
             }
-            Some(_) => Ok(call),
+            Some(_) => Ok(pending.keep()),
             None => {
-                call.leave().await;
+                pending.undo().await;
+                // It may have gone back to the very channel.
+                if call.state() == CallState::Connected && call.channel_id() == Some(channel) {
+                    return Ok(call);
+                }
                 Err(VoiceError::Timeout { guild })
             }
         }
@@ -445,6 +505,39 @@ impl Voice {
     }
 }
 
+/// A join until it has succeeded. Dropped before, for example because the
+/// caller stopped waiting, it is undone.
+struct Pending {
+    call: Call,
+    number: Option<u64>,
+}
+
+impl Pending {
+    fn keep(mut self) -> Call {
+        self.number = None;
+        self.call.clone()
+    }
+
+    async fn undo(mut self) {
+        if let Some(undone) = self.fail() {
+            let _ = undone.await;
+        }
+    }
+
+    fn fail(&mut self) -> Option<oneshot::Receiver<()>> {
+        let number = self.number.take()?;
+        let (done, undone) = oneshot::channel();
+        self.call.send(Control::JoinFailed { number, done });
+        Some(undone)
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.fail();
+    }
+}
+
 impl VoiceConnector for Voice {
     fn attach(&self, sender: Arc<dyn VoiceShardSender>) {
         // A made-up voice has a sender of its own, and a client it is given to
@@ -490,7 +583,15 @@ impl VoiceConnector for Voice {
     fn on_shard_session(&self, shard: u32, change: ShardSessionChange) {
         let mut state = self.inner.state();
         if let ShardSessionChange::Reidentified { user_id } = change {
-            state.user = Some(user_id);
+            // The voice states of a made-up voice are not those of the bot
+            // that a test gives it to.
+            #[cfg(feature = "test-util")]
+            let made_up = self.inner.fake.is_some();
+            #[cfg(not(feature = "test-util"))]
+            let made_up = false;
+            if !made_up {
+                state.user = Some(user_id);
+            }
         }
         let control = || match change {
             // A new main gateway session ends the old one's voice
