@@ -3,8 +3,8 @@
 use std::fmt;
 
 use super::{
-    Mention, bold, code, code_block, escape_markdown, escape_mentions, italic, quote, spoiler,
-    strikethrough, underline,
+    Mention, bold, code, code_block, escape::escape_all, italic, quote, spoiler, strikethrough,
+    underline,
 };
 use crate::id::{ChannelId, RoleId, UserId};
 
@@ -62,7 +62,7 @@ impl<T: Mentionable + ?Sized> Mentionable for &T {
 /// The formatting methods (`push_bold`, `push_code`, ...) put their text
 /// in as given, so it can contain formatting of its own. Text from users
 /// goes through [`push_safe`](Self::push_safe), or
-/// [`escape_markdown`] before a formatting method, so it shows as typed.
+/// [`escape_markdown`](super::escape_markdown) before a formatting method, so it shows as typed.
 /// Each is named `push_` and the function of [`format`](super) that it uses:
 /// `push_code_block` for [`code_block`], `push_quote` for [`quote`].
 ///
@@ -111,11 +111,12 @@ impl MessageBuilder {
     }
 
     /// Appends `text` so it shows as typed: markdown is escaped
-    /// ([`escape_markdown`]) and mentions are broken ([`escape_mentions`]),
-    /// so `@everyone` or `<@id>` in it cannot ping. For text from users.
+    /// ([`escape_markdown`](super::escape_markdown)) and mentions are broken as with
+    /// [`escape_mentions`](super::escape_mentions), so `@everyone` or `<@id>`
+    /// in it cannot ping. Links keep working, also those with an `@` in them.
+    /// For text from users.
     pub fn push_safe(&mut self, text: impl AsRef<str>) -> &mut Self {
-        let escaped = escape_mentions(&escape_markdown(text.as_ref()));
-        self.push(escaped)
+        self.push(escape_all(text.as_ref()))
     }
 
     /// Appends `text` in bold: `**text**`.

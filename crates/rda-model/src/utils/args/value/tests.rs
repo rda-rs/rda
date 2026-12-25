@@ -257,3 +257,30 @@ fn rest_as_reads_everything_left() {
         ArgErrorKind::Missing { .. }
     ));
 }
+
+#[test]
+fn times_and_colors() {
+    let time = Timestamp::from_unix_millis(1_766_700_000_000).unwrap();
+    for text in ["<t:1766700000>", "<t:1766700000:R>", "2025-12-25T22:00:00Z"] {
+        assert_eq!(Timestamp::from_arg(text), Ok(time), "{text}");
+    }
+    for text in [
+        "1766700000",
+        "<t:1:x>",
+        "<t:1:RR>",
+        "<t:+1>",
+        "<t:>",
+        "<t:1:>",
+        "tomorrow",
+    ] {
+        assert_eq!(
+            Timestamp::from_arg(text),
+            Err(invalid::<Timestamp>()),
+            "{text}"
+        );
+    }
+    let negative = Timestamp::from_arg("<t:-1>").unwrap();
+    assert_eq!(negative.as_unix_millis(), -1000);
+    assert_eq!(Color::from_arg("#fff"), Ok(Color::WHITE));
+    assert_eq!(Color::from_arg("no"), Err(invalid::<Color>()));
+}

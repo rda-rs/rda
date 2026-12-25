@@ -22,11 +22,17 @@ use std::fmt;
 
 mod builder;
 mod clean;
+mod escape;
+mod find;
 
 pub use self::builder::{Mentionable, MessageBuilder};
 pub use self::clean::{ContentSafe, MentionNames, content_safe, strip_markdown};
+pub use self::escape::{escape_markdown, escape_mentions};
+pub use self::find::{FindCustomEmojis, FindMentions};
 
-use crate::id::{ChannelId, CommandId, EmojiId, GuildId, MessageId, RoleId, UserId};
+use crate::id::{
+    ChannelId, CommandId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId, UserId,
+};
 use crate::timestamp::Timestamp;
 
 /// A mention, written as Discord's message markup when displayed.
@@ -187,6 +193,64 @@ pub fn channel_link(guild: Option<GuildId>, channel: ChannelId) -> String {
     }
 }
 
+/// A link to the scheduled event `event` of `guild`. In a message it shows
+/// a card with the event and an "Interested" button.
+///
+/// ```
+/// use rda_model::format::scheduled_event_link;
+/// use rda_model::id::{GuildId, ScheduledEventId};
+///
+/// let link = scheduled_event_link(GuildId::new(1).unwrap(), ScheduledEventId::new(2).unwrap());
+/// assert_eq!(link, "https://discord.com/events/1/2");
+/// ```
+// The docs do not show this address; it is what the client copies with
+// "Copy Event Link", and what discord.js and discord.py build.
+pub fn scheduled_event_link(guild: GuildId, event: ScheduledEventId) -> String {
+    format!("https://discord.com/events/{guild}/{event}")
+}
+
+/// A page of the server the reader is in, such as "Channels & Roles", as a
+/// clickable mention: put it in a message's text.
+///
+/// It leads to the page of the server where the message is, so it has no use
+/// in a direct message, and the page must be on in that server.
+///
+/// ```
+/// use rda_model::format::GuildNavigation;
+///
+/// let text = format!("Pick your roles in {}.", GuildNavigation::Customize);
+/// assert_eq!(text, "Pick your roles in <id:customize>.");
+/// ```
+// discord: developers/reference.mdx, "Guild Navigation Types".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GuildNavigation {
+    /// "Channels & Roles", with the questions of the server's onboarding:
+    /// `<id:customize>`.
+    Customize,
+    /// "Browse Channels": `<id:browse>`.
+    Browse,
+    /// The Server Guide: `<id:guide>`.
+    Guide,
+    /// The list of Linked Roles: `<id:linked-roles>`.
+    LinkedRoles,
+    /// One Linked Role, which opens the window to connect an account for it:
+    /// `<id:linked-roles:id>`.
+    LinkedRole(RoleId),
+}
+
+impl fmt::Display for GuildNavigation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Customize => f.write_str("<id:customize>"),
+            Self::Browse => f.write_str("<id:browse>"),
+            Self::Guide => f.write_str("<id:guide>"),
+            Self::LinkedRoles => f.write_str("<id:linked-roles>"),
+            Self::LinkedRole(role) => write!(f, "<id:linked-roles:{role}>"),
+        }
+    }
+}
+
 /// How a [`Timestamp`] is shown. Every reader sees it in their own time
 /// zone and language.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -228,6 +292,23 @@ impl TimestampStyle {
             Self::Relative => 'R',
         }
     }
+
+    /// The style of a letter in `<t:secs:letter>`; `None` for a letter that
+    /// stands for none.
+    pub const fn from_letter(letter: char) -> Option<Self> {
+        Some(match letter {
+            't' => Self::ShortTime,
+            'T' => Self::MediumTime,
+            'd' => Self::ShortDate,
+            'D' => Self::LongDate,
+            'f' => Self::LongDateShortTime,
+            'F' => Self::FullDateShortTime,
+            's' => Self::ShortDateShortTime,
+            'S' => Self::ShortDateMediumTime,
+            'R' => Self::Relative,
+            _ => return None,
+        })
+    }
 }
 
 /// A [`Timestamp`] written as `<t:secs:style>`, from [`Timestamp::format`].
@@ -249,6 +330,40 @@ impl fmt::Display for FormattedTimestamp {
 }
 
 impl Timestamp {
+    /// The time of a timestamp in message markup, `<t:secs>` or
+    /// `<t:secs:style>`. The whole text must be the markup; `None` for
+    /// anything else, an unknown style or a time out of range included.
+    ///
+    /// ```
+    /// use rda_model::timestamp::Timestamp;
+    ///
+    /// let start = Timestamp::from_markup("<t:1618953630:R>").unwrap();
+    /// assert_eq!(start.as_unix_secs(), 1_618_953_630);
+    /// assert_eq!(Timestamp::from_markup("<t:1618953630>"), Some(start));
+    /// assert_eq!(Timestamp::from_markup("1618953630"), None);
+    /// ```
+    // discord: developers/reference.mdx, "Message Formatting" (seconds, an
+    // optional style).
+    pub fn from_markup(text: &str) -> Option<Self> {
+        let inner = text.strip_prefix("<t:")?.strip_suffix('>')?;
+        let (seconds, style) = match inner.split_once(':') {
+            Some((seconds, style)) => (seconds, Some(style)),
+            None => (inner, None),
+        };
+        if let Some(style) = style {
+            let mut letters = style.chars();
+            TimestampStyle::from_letter(letters.next()?)?;
+            if letters.next().is_some() {
+                return None;
+            }
+        }
+        // `parse` takes a leading `+`, which the markup has not.
+        if seconds.starts_with('+') {
+            return None;
+        }
+        Self::from_unix_millis(seconds.parse::<i64>().ok()?.checked_mul(1000)?)
+    }
+
     /// The timestamp as message markup that every reader sees in their own
     /// time zone and language: the recommended way to show a date. Make one
     /// for "now" from the bot's clock (`ctx.now()` in a handler, or
@@ -396,29 +511,6 @@ pub fn subtext(text: &str) -> String {
 /// no embed preview.
 pub fn hyperlink(text: &str, url: &str) -> String {
     format!("[{text}](<{url}>)")
-}
-
-/// `text` with markdown characters escaped, so it shows as typed: for
-/// user-provided text placed inside a formatted message.
-pub fn escape_markdown(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for c in text.chars() {
-        if matches!(
-            c,
-            '\\' | '*' | '_' | '~' | '`' | '|' | '>' | '#' | '-' | '[' | ']' | '(' | ')'
-        ) {
-            escaped.push('\\');
-        }
-        escaped.push(c);
-    }
-    escaped
-}
-
-/// `text` with mentions broken by a zero-width space (`@everyone`,
-/// `@here`, `<@id>`, `<@&id>`), so they show as text and can never ping,
-/// whatever the message allows.
-pub fn escape_mentions(text: &str) -> String {
-    text.replace('@', "@\u{200b}")
 }
 
 /// `text` between the Unicode marks FIRST STRONG ISOLATE (U+2068) and POP

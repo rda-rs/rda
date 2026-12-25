@@ -30,7 +30,8 @@ let text = format!(
 | `code`, `code_block` | Inline code and a code block, safe for text that contains backticks |
 | `quote`, `heading`, `subtext`, `hyperlink` | `> ..`, `# ..`, `-# ..`, `[text](<url>)` |
 | `custom_emoji`, `message_link`, `channel_link` | `<:name:id>` and links that open a message or channel |
-| `escape_markdown` | User text shown as typed, without formatting |
+| `scheduled_event_link`, `GuildNavigation` | A link that shows an event, and links to pages of the server such as "Channels & Roles" |
+| `escape_markdown` | User text shown as typed, without formatting; links and emojis in it still work |
 | `escape_mentions` | Mentions broken so they can never ping, whatever the message allows |
 | `isolate` | A user name kept from reordering the text around it when it is written right to left |
 | `split_message(text, limit)` | Long text cut into messages, keeping code blocks intact in every part |
@@ -63,7 +64,9 @@ for part in split_message(&text, 2000) {
 Going the other way, `Mention::parse("<@!80351110224678912>")` reads a
 user, role or channel mention (`UserId::from_mention` and its siblings
 read one kind), `InviteCode::parse` (in `rda::model::utils::args`)
-takes an invite code or a `discord.gg` / `discord.com/invite` link, and
+takes an invite code or a `discord.gg` / `discord.com/invite` link,
+`Mention::find_all(text)` and `CustomEmoji::find_all(text)` go through all
+mentions or custom emojis of a text, and
 `strip_markdown` removes the markdown markers from text while keeping
 the text, for logs and other places where markdown does not render.
 

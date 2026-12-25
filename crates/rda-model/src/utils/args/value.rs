@@ -4,16 +4,18 @@ use std::num::IntErrorKind;
 use std::time::Duration;
 
 use super::ArgErrorKind;
+use crate::color::Color;
 use crate::format::Mention;
 use crate::id::{ChannelId, EmojiId, GenericId, GuildId, Id, MessageId, RoleId, UserId};
 use crate::str::Str;
+use crate::timestamp::Timestamp;
 
 /// A type an argument of a text command can be read as, with
 /// [`Args::parse`](super::Args::parse) and the other typed reads.
 ///
 /// Implemented for integers, floats, `bool`, `String`, [`Duration`], the
 /// IDs of users, channels and roles (from a mention or a raw ID), other IDs
-/// (raw), [`Mention`], [`CustomEmoji`],
+/// (raw), [`Mention`], [`CustomEmoji`], [`Timestamp`], [`Color`],
 /// [`MessageLink`](super::MessageLink) and
 /// [`InviteCode`](super::InviteCode). Implement it for your own types
 /// to read them the same way.
@@ -524,6 +526,35 @@ impl FromArg for Duration {
             rest = after.trim_start();
         }
         Ok(Duration::from_secs(total))
+    }
+}
+
+/// A point in time: a timestamp of message markup, `<t:secs>` or
+/// `<t:secs:style>`, or an RFC 3339 time with its offset, such as
+/// `2027-01-31T18:00:00Z`. A time without an offset is refused, since the bot
+/// does not know the user's time zone.
+impl FromArg for Timestamp {
+    const EXPECTED: &'static str = "a time such as `<t:1766700000>`";
+
+    fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
+        let text = text.trim();
+        Self::from_markup(text)
+            .or_else(|| Self::parse(text).ok())
+            .ok_or(ArgErrorKind::Invalid {
+                expected: Self::EXPECTED,
+            })
+    }
+}
+
+/// A color as [`Color::parse`] reads it: `#5865F2`, `0x5865F2`, `#fff` or a
+/// name such as `blue`.
+impl FromArg for Color {
+    const EXPECTED: &'static str = "a color such as `#5865F2` or `blue`";
+
+    fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
+        Self::parse(text).ok_or(ArgErrorKind::Invalid {
+            expected: Self::EXPECTED,
+        })
     }
 }
 

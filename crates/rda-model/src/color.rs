@@ -137,6 +137,52 @@ impl Color {
         u32::from_str_radix(digits, 16).ok().map(Self)
     }
 
+    /// The color a user typed: hexadecimal with `#`, `0x` or neither in
+    /// front, of six digits or the three of the CSS shorthand (`#F80` is
+    /// `#FF8800`), or the name of one of the constants, in any case and with
+    /// spaces, `-` or `_` between its words (`dark blue`). `None` for
+    /// anything else.
+    ///
+    /// This is what a `Color` option of a command reads. For a color from a
+    /// file or a website, [`from_hex`](Self::from_hex) is stricter.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::color::Color;
+    ///
+    /// assert_eq!(Color::parse("#5865f2"), Some(Color::BLURPLE));
+    /// assert_eq!(Color::parse("0x5865F2"), Some(Color::BLURPLE));
+    /// assert_eq!(Color::parse("#fff"), Some(Color::WHITE));
+    /// assert_eq!(Color::parse("Dark blue"), Some(Color::DARK_BLUE));
+    /// assert_eq!(Color::parse("sky"), None);
+    /// ```
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let digits = text
+            .strip_prefix('#')
+            .or_else(|| text.strip_prefix("0x"))
+            .or_else(|| text.strip_prefix("0X"))
+            .unwrap_or(text);
+        if digits.len() == 3 && digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            let short = u32::from_str_radix(digits, 16).ok()?;
+            let (red, green, blue) = (short >> 8, short >> 4 & 0xF, short & 0xF);
+            return Some(Self(red * 0x11_0000 + green * 0x1100 + blue * 0x11));
+        }
+        if !digits.starts_with('#')
+            && let Some(color) = Self::from_hex(digits)
+        {
+            return Some(color);
+        }
+        let words = |name: &str| -> String {
+            let kept = name.chars().filter(|c| !matches!(c, ' ' | '-' | '_'));
+            kept.map(|c| c.to_ascii_lowercase()).collect()
+        };
+        let typed = words(text);
+        let named = NAMES.iter().find(|(name, _)| words(name) == typed);
+        named.map(|(_, color)| *color)
+    }
+
     /// The color as the integer Discord uses, `0xRRGGBB`.
     pub const fn get(self) -> u32 {
         self.0
@@ -157,6 +203,41 @@ impl Color {
         self.0 as u8
     }
 }
+
+/// The names [`Color::parse`] reads.
+const NAMES: &[(&str, Color)] = &[
+    ("black", Color::BLACK),
+    ("blurple", Color::BLURPLE),
+    ("fuchsia", Color::FUCHSIA),
+    ("green", Color::GREEN),
+    ("red", Color::RED),
+    ("white", Color::WHITE),
+    ("yellow", Color::YELLOW),
+    ("teal", Color::TEAL),
+    ("dark teal", Color::DARK_TEAL),
+    ("emerald", Color::EMERALD),
+    ("dark green", Color::DARK_GREEN),
+    ("blue", Color::BLUE),
+    ("dark blue", Color::DARK_BLUE),
+    ("purple", Color::PURPLE),
+    ("dark purple", Color::DARK_PURPLE),
+    ("magenta", Color::MAGENTA),
+    ("dark magenta", Color::DARK_MAGENTA),
+    ("gold", Color::GOLD),
+    ("dark gold", Color::DARK_GOLD),
+    ("orange", Color::ORANGE),
+    ("dark orange", Color::DARK_ORANGE),
+    ("alizarin", Color::ALIZARIN),
+    ("dark red", Color::DARK_RED),
+    ("lighter grey", Color::LIGHTER_GREY),
+    ("light grey", Color::LIGHT_GREY),
+    ("dark grey", Color::DARK_GREY),
+    ("darker grey", Color::DARKER_GREY),
+    ("greyple", Color::GREYPLE),
+    ("old blurple", Color::OLD_BLURPLE),
+    ("not quite black", Color::NOT_QUITE_BLACK),
+    ("dark but not black", Color::DARK_BUT_NOT_BLACK),
+];
 
 impl From<u32> for Color {
     /// The color `0xRRGGBB`; see [`Color::new`].
@@ -370,6 +451,34 @@ mod tests {
             "#12345g",
         ] {
             assert_eq!(Color::from_hex(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn typed_colors_parse() {
+        for (text, color) in [
+            ("#123456", 0x12_3456),
+            (" 0X123456 ", 0x12_3456),
+            ("abcdef", 0xAB_CDEF),
+            ("#1aF", 0x11_AAFF),
+            ("000", 0),
+            ("DARK_GREY", Color::DARK_GREY.get()),
+            ("dark-but-not-black", Color::DARK_BUT_NOT_BLACK.get()),
+        ] {
+            assert_eq!(Color::parse(text), Some(Color::new(color)), "{text:?}");
+        }
+        for bad in [
+            "",
+            "#",
+            "##123456",
+            "0x#123456",
+            "#1234",
+            "+12",
+            "+12345",
+            "ünf",
+            "#red x",
+        ] {
+            assert_eq!(Color::parse(bad), None, "{bad:?}");
         }
     }
 

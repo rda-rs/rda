@@ -64,7 +64,7 @@ pub fn strip_markdown(text: &str) -> String {
             rest = after;
             continue;
         }
-        if let Some((url, after)) = link(rest) {
+        if let Some((url, after)) = link(rest, &open) {
             out.push_str(url);
             prev = url.chars().last();
             rest = after;
@@ -217,8 +217,10 @@ fn code_span(text: &str) -> Option<(&str, &str)> {
 }
 
 /// A plain link at the start of `text`, optionally in `<>`: the URL and
-/// the text after it. A link runs to the next whitespace (or `>`).
-fn link(text: &str) -> Option<(&str, &str)> {
+/// the text after it. A link runs to the next whitespace (or `>`), without
+/// the markers at its end that close one of `open`: in `||https://..||` the
+/// last two characters end the spoiler.
+fn link<'t>(text: &'t str, open: &[&str]) -> Option<(&'t str, &'t str)> {
     let (wrapped, body) = match text.strip_prefix('<') {
         Some(body) => (true, body),
         None => (false, text),
@@ -229,13 +231,15 @@ fn link(text: &str) -> Option<(&str, &str)> {
     let end = body
         .find(|c: char| c.is_whitespace() || (wrapped && c == '>'))
         .unwrap_or(body.len());
-    let url = &body[..end];
-    let after = &body[end..];
     if wrapped {
-        Some((url, after.strip_prefix('>')?))
-    } else {
-        Some((url, after))
+        return Some((&body[..end], body[end..].strip_prefix('>')?));
     }
+    let mut url = &body[..end];
+    // `**||https://..||**`: the marker opened first is the last one here.
+    for marker in open {
+        url = url.strip_suffix(marker).unwrap_or(url);
+    }
+    Some((url, &body[url.len()..]))
 }
 
 /// A masked link `[label](url)` at the start of `text`: the label and the
@@ -396,28 +400,16 @@ pub fn content_safe(
 ) -> String {
     let mut out = String::with_capacity(text.len());
     let mut plain = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find('<') {
-        plain.push_str(&rest[..start]);
-        rest = &rest[start..];
-        // A mention is `<`, a sigil, at most 20 digits and `>`.
-        let mention = rest
-            .get(..rest.len().min(25))
-            .and_then(|head| head.find('>'))
-            .and_then(|end| Mention::parse(&rest[..=end]).map(|mention| (mention, end)));
-        match mention.and_then(|(mention, end)| Some((replace(mention, options, names)?, end))) {
-            Some((name, end)) => {
-                flush(&mut out, &mut plain, options);
-                out.push_str(&name);
-                rest = &rest[end + 1..];
-            }
-            None => {
-                plain.push('<');
-                rest = &rest[1..];
-            }
+    let mut done = 0;
+    for (range, mention) in Mention::find_all(text) {
+        if let Some(name) = replace(mention, options, names) {
+            plain.push_str(&text[done..range.start]);
+            flush(&mut out, &mut plain, options);
+            out.push_str(&name);
+            done = range.end;
         }
     }
-    plain.push_str(rest);
+    plain.push_str(&text[done..]);
     flush(&mut out, &mut plain, options);
     out
 }
@@ -510,6 +502,11 @@ mod tests {
                 "<@80351110224678912> <:wave:216154654256398347>",
             ),
             ("Über **Größe**", "Über Größe"),
+            // Markers around a link are not part of it.
+            ("||https://example.com/x||", "https://example.com/x"),
+            ("**https://example.com** b", "https://example.com b"),
+            ("**||https://example.com/a_b||**", "https://example.com/a_b"),
+            ("https://example.com/a__", "https://example.com/a__"),
             ("", ""),
         ];
         for (input, expected) in cases {
@@ -594,5 +591,18 @@ mod tests {
             assert_eq!(content_safe(text, &all, &Names), text, "{text:?}");
         }
         assert_eq!(content_safe("<<@1>>", &all, &Names), "<@Ana>");
+    }
+
+    #[test]
+    fn mentions_before_other_scripts_become_names() {
+        let all = ContentSafe::new();
+        assert_eq!(
+            content_safe("<@123456789012345678> привет", &all, &()),
+            "@unknown-user привет"
+        );
+        assert_eq!(
+            content_safe("<@&1234567890123456789>né", &all, &()),
+            "@unknown-rolené"
+        );
     }
 }
