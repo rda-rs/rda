@@ -230,6 +230,27 @@ const PLUGIN: &[(&str, &str)] = &[
     ),
 ];
 
+/// The command in the README of a gateway template that prints the invite
+/// link: with the permissions of the commands, and with those that event
+/// handlers, jobs and the voice client need, which no command declares.
+fn invite(template: Template) -> &'static str {
+    match template {
+        Template::Community => {
+            "rda invite --from-commands --permissions \
+             \"View Channel, Send Messages, Embed Links, Read Message History, Manage Roles\""
+        }
+        Template::Music => {
+            "rda invite --from-commands --permissions \"View Channel, Connect, Speak\""
+        }
+        Template::Minimal
+        | Template::Standard
+        | Template::Moderation
+        | Template::HttpWorker
+        | Template::Production
+        | Template::Plugin => "rda invite --from-commands",
+    }
+}
+
 /// How the README of a gateway template ends: what to try first.
 fn try_it(template: Template) -> &'static str {
     match template {
@@ -579,6 +600,7 @@ pub(crate) fn render(
                 .replace("{{worker_version}}", WORKER_REQUIREMENT)
                 .replace("{{dependencies}}", &dependencies)
                 .replace("{{dev_dependencies}}", &dev_dependencies)
+                .replace("{{invite}}", invite(template))
                 .replace("{{try_it}}", try_it(template));
             (*path, content)
         })

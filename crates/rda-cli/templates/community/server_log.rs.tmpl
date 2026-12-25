@@ -49,7 +49,14 @@ pub fn plugin(app: &mut App<'_>) -> Result {
 }
 
 /// Reports what happens in this server
-#[command(name = "server-log", guild_only, ephemeral, default_permissions = MANAGE_GUILD)]
+#[command(
+    name = "server-log",
+    guild_only,
+    ephemeral,
+    default_permissions = MANAGE_GUILD,
+    // Discord reports what moderators do only to bots that may see it.
+    bot_permissions = VIEW_AUDIT_LOG
+)]
 async fn server_log(
     ctx: Ctx,
     mut settings: GuildConfig<Settings>,

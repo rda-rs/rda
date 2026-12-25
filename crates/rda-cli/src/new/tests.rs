@@ -380,6 +380,52 @@ fn the_community_template_has_one_file_per_feature() {
     assert!(manifest.contains("\"local-store\""), "{manifest}");
     let readme = file(&files, "README.md");
     assert!(readme.contains("Server Members and Message Content"));
+    // Discord sends audit log entries only to bots with this permission.
+    assert!(file(&files, "src/server_log.rs").contains("bot_permissions = VIEW_AUDIT_LOG"));
+}
+
+/// The permissions the invite command in a template's README asks for on
+/// top of those the commands declare.
+fn invited_with(template: Template) -> rda_model::permissions::Permissions {
+    let files = render(template, "my-bot", &Source::Registry).unwrap();
+    let readme = file(&files, "README.md");
+    let (_, rest) = readme
+        .split_once("`rda invite --from-commands")
+        .expect("the README says how to invite the bot");
+    let (options, _) = rest.split_once('`').expect("the command ends");
+    let Some(names) = options.trim().strip_prefix("--permissions ") else {
+        assert_eq!(options, "");
+        return rda_model::permissions::Permissions::empty();
+    };
+    names
+        .trim_matches('"')
+        .split(',')
+        .map(|name| crate::perms::lookup(name).unwrap())
+        .fold(rda_model::permissions::Permissions::empty(), |all, one| {
+            all | one
+        })
+}
+
+#[test]
+fn the_invite_link_asks_for_what_event_handlers_need() {
+    use rda_model::permissions::Permissions;
+
+    // The greeting and the role of new members, the server log, the
+    // starboard (which reads the message) and the winners of a giveaway.
+    assert!(invited_with(Template::Community).contains(
+        Permissions::VIEW_CHANNEL
+            | Permissions::SEND_MESSAGES
+            | Permissions::EMBED_LINKS
+            | Permissions::READ_MESSAGE_HISTORY
+            | Permissions::MANAGE_ROLES
+    ));
+    assert!(
+        invited_with(Template::Music)
+            .contains(Permissions::VIEW_CHANNEL | Permissions::CONNECT | Permissions::SPEAK)
+    );
+    for template in [Template::Minimal, Template::Standard, Template::Moderation] {
+        assert_eq!(invited_with(template), Permissions::empty());
+    }
 }
 
 #[test]
