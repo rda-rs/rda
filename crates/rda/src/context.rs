@@ -10,9 +10,9 @@
 //!   [`AutocompleteCtx`], [`ErrorCtx`], and with the gateway `EventCtx`,
 //!   `TaskCtx`, `JobCtx` and `Flow`): the REST client, the shared state,
 //!   the time, background tasks that stop with the bot, a server's
-//!   settings, and (feature `i18n`) the bot's translations. A context can
-//!   also be handed to every helper that sends something
-//!   (`channel.send(ctx, ..)`), as each is [`AsHttp`].
+//!   settings, the storage for large data, and (feature `i18n`) the bot's
+//!   translations. A context can also be handed to every helper that sends
+//!   something (`channel.send(ctx, ..)`), as each is [`AsHttp`].
 //! - [`InteractionContext`]: the contexts that answer a user ([`Ctx`],
 //!   [`ComponentCtx`], [`ModalCtx`]): who used it, where, and the replies.
 //! - [`CanOpenModal`]: the contexts whose answer may be a modal ([`Ctx`],
@@ -162,6 +162,41 @@ pub trait Context: sealed::Sealed + AsHttp + MaybeSend + MaybeSync + 'static {
         guild: GuildId,
     ) -> impl Future<Output = Result<crate::config::GuildConfig<T>>> + MaybeSend + '_ {
         crate::config::load_guild_config(self.state(), guild)
+    }
+
+    /// Storage for large data, such as transcripts, recordings and exports:
+    /// [`Store::blobs`](crate::store::Store::blobs) of the bot's store.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the client has no store; the store's error
+    /// when it was not told where to put blobs (`Store::blobs_in`).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Saves this channel's last messages
+    /// #[command(guild_only)]
+    /// async fn archive(ctx: Ctx) -> Result {
+    ///     ctx.defer().await?;
+    ///     let channel = ctx.channel_id();
+    ///     let transcript = rda::ext::transcript(channel, &ctx).limit(500).await?;
+    ///     let name = format!("transcripts/{channel}.html");
+    ///     ctx.blobs()?.put(&name, transcript.to_html()).await?;
+    ///     ctx.reply("Saved.").await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = archive;
+    /// ```
+    fn blobs(&self) -> Result<crate::store::Blobs> {
+        let store = self.state::<crate::store::Store>().map_err(|_| {
+            crate::Error::internal(
+                "`ctx.blobs()` needs a store: give the client one with `ClientBuilder::store`",
+            )
+        })?;
+        Ok(store.blobs()?)
     }
 
     /// Starts `task` in the background, tracked by the bot: when the

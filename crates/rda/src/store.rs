@@ -36,6 +36,13 @@
 //! A test that runs the client on a test clock gives the store the same
 //! clock with `Store::memory(clock)`.
 //!
+//! # Files and other large data
+//!
+//! Transcripts, recordings, exports and backups do not belong in a key-value
+//! store. [`Store::blobs`] keeps them under a name such as
+//! `transcripts/12.html`, in a directory on disk (`Store::blobs_in`) or in a
+//! storage of your own ([`Store::with_blobs`]). See [`Blobs`].
+//!
 #![cfg_attr(
     feature = "gateway",
     doc = "[`ClientBuilder::store`]: crate::client::ClientBuilder::store"
@@ -60,8 +67,11 @@ use std::time::Duration;
 use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_store::identify::IdentifyQueue;
-use rda_store::{LeaseStore, Memory, QueueStore};
+use rda_store::{LeaseStore, Memory, MemoryBlobs, QueueStore, StoreError};
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use rda_store::blob::DirectoryBlobs;
+pub use rda_store::blob::{BlobInfo, BlobList, BlobReader, BlobStore, BlobWriter, Blobs};
 pub use rda_store::kv::{Expect, Kv, KvEntry};
 
 /// How long a value read through the store's cache is trusted before it
@@ -77,10 +87,12 @@ pub const DEFAULT_CACHE_TTL: Duration = Duration::from_secs(30);
 /// It holds one backend behind its three roles ([`Kv`], [`LeaseStore`],
 /// [`QueueStore`]) and a small in-process cache of decoded values, so that
 /// reading a per-guild setting on every command does not decode it every
-/// time.
+/// time. It may also have a place for large data ([`blobs`](Self::blobs)).
 #[derive(Clone)]
 pub struct Store {
     inner: Arc<Inner>,
+    /// Where large data goes, when the store was given a place for it.
+    blobs: Option<Blobs>,
 }
 
 // Used by the gateway features (settings, jobs).
@@ -181,6 +193,7 @@ impl Store {
                 cache: Mutex::default(),
                 toggleable: Mutex::default(),
             }),
+            blobs: None,
         }
     }
 
@@ -188,8 +201,13 @@ impl Store {
     /// the process ends. For tests, with the test clock the client is
     /// built with, so expiry and the cache follow the test's time; a bot
     /// uses [`in_memory`](Self::in_memory), which needs no clock.
+    ///
+    /// Its [`blobs`](Self::blobs) are in memory too.
     pub fn memory(clock: Arc<dyn Clock>) -> Self {
-        Self::new(Memory::new(Arc::clone(&clock)), clock).named("memory")
+        let blobs = MemoryBlobs::new(Arc::clone(&clock));
+        Self::new(Memory::new(Arc::clone(&clock)), clock)
+            .named("memory")
+            .with_blobs(blobs)
     }
 
     /// A store in memory ([`Memory`]) on the system clock: fast and gone
@@ -506,6 +524,96 @@ impl Store {
         &self.inner.queues
     }
 
+    /// Keeps the store's [`blobs`](Self::blobs) as files in the directory
+    /// `path`, creating it when it does not exist. Works with every store:
+    /// the rest of the bot's state stays where it is.
+    ///
+    /// The files survive restarts and crashes, and a crash in the middle of
+    /// a write leaves no half file. Several processes on one machine may use
+    /// the same directory; for processes on several machines it must be on a
+    /// disk that all of them see. See [`DirectoryBlobs`] for the details.
+    ///
+    /// It blocks for a moment, so call it at startup, before the client
+    /// runs. In a container, put the directory on a volume.
+    ///
+    /// Clones of the store made before this call do not get the blobs.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`](rda_store::StoreError) with `Unavailable` when the
+    /// directory cannot be created or written to.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run() -> rda::Result {
+    /// let store = Store::in_memory().blobs_in("data/blobs")?;
+    /// Client::from_env()?.store(store).run().await
+    /// # }
+    /// ```
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn blobs_in(self, path: impl AsRef<std::path::Path>) -> Result<Self, StoreError> {
+        // The file I/O runs on tokio's blocking pool; the tracker only
+        // tracks that work, which the store finishes on its own.
+        let runtime = Arc::new(rda_rt::tokio::TokioRuntime::new(
+            rda_rt::tokio::TaskTracker::new(),
+        ));
+        let blobs = DirectoryBlobs::open(path, Arc::clone(&self.inner.clock), runtime)?;
+        Ok(self.with_blobs(blobs))
+    }
+
+    /// Keeps the store's [`blobs`](Self::blobs) in `blobs`, for a storage of
+    /// your own: implement [`BlobStore`] for it, and test it with
+    /// `rda_store::conformance::blobs`. For a directory on disk there is
+    /// `Store::blobs_in`.
+    ///
+    /// Clones of the store made before this call do not get the blobs.
+    // On wasm32 the backend need not be `Send`: everything runs on the one
+    // JavaScript thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+    #[must_use]
+    pub fn with_blobs(mut self, blobs: impl BlobStore) -> Self {
+        self.blobs = Some(Blobs::new(Arc::new(blobs)));
+        self
+    }
+
+    /// Storage for large data, such as transcripts, recordings, exports and
+    /// backups: whole with [`put`](Blobs::put) and [`get`](Blobs::get), or
+    /// piece by piece when it does not fit in memory. In a handler,
+    /// `ctx.blobs()` is shorter.
+    ///
+    /// A store in memory has it from the start. Every other store needs to
+    /// be told where to put the data, with `Store::blobs_in` or
+    /// [`with_blobs`](Self::with_blobs): a database is the wrong place for
+    /// large files, so they never go there by themselves.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`](rda_store::StoreError) with `Invalid` when the store
+    /// has no place for blobs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # async fn run(store: rda::store::Store) -> rda::Result {
+    /// let blobs = store.blobs()?;
+    /// blobs.put("transcripts/12.html", "<p>Hello</p>").await?;
+    /// let saved = blobs.get("transcripts/12.html").await?;
+    /// assert_eq!(saved.as_deref(), Some(&b"<p>Hello</p>"[..]));
+    /// # Ok(()) }
+    /// ```
+    pub fn blobs(&self) -> Result<Blobs, StoreError> {
+        self.blobs.clone().ok_or_else(|| {
+            StoreError::invalid(
+                "this store has no place for blobs: name a directory with \
+                 `Store::blobs_in(\"data/blobs\")?`, or give it a storage of your own with \
+                 `Store::with_blobs`",
+            )
+        })
+    }
+
     /// This store with its queue role replaced by `queues`, for tests that
     /// wrap a backend's queue to inject delays or failures.
     #[cfg(test)]
@@ -524,6 +632,7 @@ impl Store {
                 cache: Mutex::default(),
                 toggleable: Mutex::default(),
             }),
+            blobs: self.blobs.clone(),
         }
     }
 
@@ -545,6 +654,7 @@ impl Store {
                 cache: Mutex::default(),
                 toggleable: Mutex::default(),
             }),
+            blobs: self.blobs.clone(),
         }
     }
 
@@ -894,6 +1004,34 @@ mod tests {
         let after = store.ticket();
         store.remember("k", value(1), Some(10), after);
         assert_eq!(cached(&store, "k"), Some((1, Some(10))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_store_has_blobs_where_it_was_told_to_put_them() {
+        let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+        let custom = Store::new(rda_store::Memory::new(clock.clone()), clock);
+        let error = custom.blobs().unwrap_err();
+        assert_eq!(error.kind(), rda_store::StoreErrorKind::Invalid);
+        assert!(error.to_string().contains("blobs_in"), "{error}");
+
+        // Clones share them, and the memory store has its own.
+        let memory = store();
+        let blobs = memory.clone().blobs().unwrap();
+        blobs.put("a", "x").await.unwrap();
+        let read = memory.blobs().unwrap().get("a").await.unwrap();
+        assert_eq!(read.as_deref(), Some(&b"x"[..]));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn blobs_go_to_the_directory_given() {
+        let path = std::env::temp_dir().join(format!("rda-blobs-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let store = store().blobs_in(&path).unwrap();
+        store.blobs().unwrap().put("a/b.txt", "x").await.unwrap();
+        assert_eq!(std::fs::read(path.join("a").join("b.txt")).unwrap(), b"x");
+        drop(store);
+        let _ = std::fs::remove_dir_all(&path);
     }
 
     #[test]

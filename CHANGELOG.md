@@ -60,6 +60,11 @@ All crates in the workspace share one version and one changelog.
   the same commands and clicks as `TestBot`.
 - `Invocation::answered` waits for the first answer of a command that then
   waits for a click.
+- `Store::blobs` and `ctx.blobs()` keep transcripts, recordings and other
+  large data under a name, whole or piece by piece, in a directory
+  (`Store::blobs_in`) or a storage of your own (`Store::with_blobs`). In
+  `rda-store`: the `BlobStore` trait, `Blobs`, `MemoryBlobs`,
+  `DirectoryBlobs`, `conformance::blobs` and `StoreErrorKind::Invalid`.
 - `TaskControl::is_running` tells whether a run of the task is under way.
 - `MockResponse::delay` lets an answer of the mock take its time.
 - `ctx.commands()` lists the bot's commands with their options, categories,

@@ -94,6 +94,7 @@ title = "Data and time"
 pages = [
     "settings.md",
     "stores.md",
+    "blobs.md",
     "tasks.md",
     "cluster-tasks.md",
     "jobs.md",

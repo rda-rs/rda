@@ -15,6 +15,9 @@ the bot runs and what you already operate:
 All of them pass the same conformance tests, so a bot can move from one
 to another without code changes beyond building the store.
 
+Transcripts, recordings and other files have a place of their own beside the
+store: see [Keep transcripts and other files](blobs.md).
+
 ## Moving to another store
 
 There is no tool that copies the data. With an empty store the bot starts,

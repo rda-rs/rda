@@ -147,6 +147,9 @@ log.send(&ctx, Reply::new().file(transcript.html_file("ticket.html")))
 # }
 ```
 
+To keep the file yourself instead of posting it, see
+[Keep transcripts and other files](blobs.md).
+
 Without the *Message Content* intent the file shows who wrote when, but no
 texts. `rda new my-bot --template community` has tickets with a staff role
 and saved conversations.
