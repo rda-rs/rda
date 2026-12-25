@@ -847,6 +847,46 @@ impl ClientBuilder {
         self
     }
 
+    /// Calls `handler` with each error of an event handler, like
+    /// [`on_event_error`](Self::on_event_error), but `async` and with more to
+    /// go by: [`EventErrorCtx`](crate::event::EventErrorCtx) tells the event,
+    /// the plugin and the function, and has the shared values and the REST
+    /// client, to post the error in a channel for example.
+    ///
+    /// An error it returns, such as with
+    /// [`propagate`](crate::event::EventErrorCtx::propagate), goes to
+    /// `on_event_error`, or is logged when there is none; with `Ok` the error
+    /// is dealt with and not logged. A plugin's own
+    /// [`App::on_event_failure`](crate::plugin::App::on_event_failure) comes
+    /// first. The next event of the same channel, server or member waits for
+    /// `handler`, which has the time limit of an event handler. A second call
+    /// replaces the handler.
+    ///
+    /// ```
+    /// use rda::event::EventErrorCtx;
+    /// use rda::prelude::*;
+    ///
+    /// # let builder = Client::builder(Token::new("token").unwrap());
+    /// let log = ChannelId::new(20).unwrap();
+    /// let builder = builder.on_event_failure(move |failed: EventErrorCtx| async move {
+    ///     let module = failed.plugin().unwrap_or("the bot");
+    ///     let text = format!("{} failed in {module}: {}", failed.event(), failed.error());
+    ///     log.send(failed.ctx(), text).await?;
+    ///     // Logged as well.
+    ///     failed.propagate()
+    /// });
+    /// # let _ = builder;
+    /// ```
+    pub fn on_event_failure<F, Fut>(mut self, handler: F) -> Self
+    where
+        F: Fn(crate::event::EventErrorCtx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        let handler = crate::event::owned::on_failure(handler);
+        self.events.set_on_failure(None, handler);
+        self
+    }
+
     /// How long an event handler may work before it is dropped and
     /// reported to [`on_event_error`](Self::on_event_error): one minute by
     /// default ([`DEFAULT_HANDLER_TIMEOUT`]). It holds for each handler of
@@ -1962,6 +2002,7 @@ impl ClientBuilder {
             store.note_toggleable(self.router.toggleable_plugins());
         }
         self.router = crate::plugin::provide_toggles(self.router);
+        self.events.settle(&self.router);
         let command_ids = CommandIds::default();
         let shard_handles = Arc::new(std::sync::Mutex::new(Vec::new()));
         let presences = presence::Presences::new(Arc::clone(&shard_handles));
@@ -2642,7 +2683,7 @@ impl ClientBuilder {
     }
 
     pub(crate) fn add_handler<E: Event, M>(&mut self, handler: impl EventFn<E, M>) {
-        self.events.add(handler);
+        self.events.add_from(handler, self.router.owner());
     }
 
     pub(crate) fn add_on_stopped<F, Fut>(&mut self, handler: F)

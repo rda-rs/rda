@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use rda::client::{BuildError, Client, ClientBuilder};
 use rda::config::{ConfigSection, GuildConfig};
-use rda::event::{EventCtx, GuildMemberAdd, MessageCreate};
+use rda::event::{EventCtx, EventErrorCtx, GuildMemberAdd, MessageCreate};
 use rda::flow::{FlowBuilder, FlowDef};
 use rda::i18n::Locales;
 use rda::plugin::{PluginToggles, Toggle};
@@ -57,6 +57,11 @@ fn guild() -> GuildId {
 
 /// A plugin named `name` that is set up by `build`.
 struct Named<F>(&'static str, F);
+
+/// A [`Named`]; the bound tells the compiler what the closure takes.
+fn named<F: FnOnce(&mut App<'_>) + Send + 'static>(name: &'static str, build: F) -> Named<F> {
+    Named(name, build)
+}
 
 impl<F: FnOnce(&mut App<'_>) + Send + 'static> Plugin for Named<F> {
     fn name(&self) -> &'static str {
@@ -116,10 +121,10 @@ fn two_settings_types_of_one_name_are_a_build_error() {
     let found = problems(
         builder()
             .store(store())
-            .plugin(Named("join", |app| {
+            .plugin(named("join", |app| {
                 app.guild_config::<Welcome>();
             }))
-            .plugin(Named("hello", |app| {
+            .plugin(named("hello", |app| {
                 app.guild_config::<Greeting>();
             }))
             .build(),
@@ -131,7 +136,7 @@ fn two_settings_types_of_one_name_are_a_build_error() {
     let twice = builder()
         .store(store())
         .guild_config::<Welcome>()
-        .plugin(Named("join", |app| {
+        .plugin(named("join", |app| {
             app.guild_config::<Welcome>();
         }))
         .build();
@@ -188,7 +193,7 @@ async fn persistent_views_and_flows_belong_to_their_plugin() {
         client
             .store(store.clone())
             .custom_id_signer(signer())
-            .plugin(Named("fun", |app| {
+            .plugin(named("fun", |app| {
                 app.toggleable(Toggle::On)
                     .commands((poll, ask))
                     .view::<Poll>()
@@ -222,7 +227,7 @@ async fn persistent_views_and_flows_belong_to_their_plugin() {
 #[test]
 fn two_flows_of_one_name_are_a_build_error() {
     let with_survey = |name| {
-        Named(name, |app: &mut App<'_>| {
+        named(name, |app: &mut App<'_>| {
             app.flow(survey());
         })
     };
@@ -270,7 +275,7 @@ fn texts(english: &str, german: &str) -> Locales {
 #[rda::test]
 async fn a_plugin_brings_its_translations() {
     let music = || {
-        Named("music", |app: &mut App<'_>| {
+        named("music", |app: &mut App<'_>| {
             app.locales(texts("Nothing plays.", "Es spielt nichts."))
                 .commands(playing);
         })
@@ -291,7 +296,7 @@ async fn a_plugin_brings_its_translations() {
 #[rda::test]
 async fn a_plugin_can_answer_unknown_commands() {
     let bot = TestClient::start(|client| {
-        client.plugin(Named("helper", |app| {
+        client.plugin(named("helper", |app| {
             app.unknown_command(async |ctx: Ctx| {
                 ctx.reply("No such command.").await?;
                 Ok(())
@@ -334,7 +339,7 @@ async fn backup(
 }
 
 fn backups() -> impl Plugin {
-    Named("backups", |app: &mut App<'_>| {
+    named("backups", |app: &mut App<'_>| {
         app.toggleable(Toggle::On)
             .extend_group("admin", backup)
             .on_error(over);
@@ -400,7 +405,7 @@ fn what_cannot_be_added_to_a_group_is_a_build_error() {
     let twice = problems(
         builder()
             .commands(admin)
-            .plugin(Named("health", |app| {
+            .plugin(named("health", |app| {
                 app.extend_group("admin", status);
             }))
             .build(),
@@ -428,7 +433,7 @@ struct Pages(Vec<&'static str>);
 struct Database;
 
 fn adds_page(name: &'static str) -> impl Plugin {
-    Named(name, move |app: &mut App<'_>| {
+    named(name, move |app: &mut App<'_>| {
         app.update_state(|pages: &mut Pages| pages.0.push(name));
     })
 }
@@ -457,7 +462,7 @@ async fn plugins_add_to_a_shared_value() {
 #[test]
 fn a_missing_state_names_the_plugin() {
     let shop = || {
-        Named("shop", |app: &mut App<'_>| {
+        named("shop", |app: &mut App<'_>| {
             app.requires_state::<Database>();
         })
     };
@@ -471,7 +476,7 @@ fn a_missing_state_names_the_plugin() {
 #[test]
 fn a_cache_that_keeps_too_little_names_the_plugin() {
     let voice = || {
-        Named("voice-time", |app: &mut App<'_>| {
+        named("voice-time", |app: &mut App<'_>| {
             app.requires_cache("voice states", |policy| policy.voice_states);
         })
     };
@@ -505,7 +510,7 @@ impl Plugin for Shared {
 #[rda::test]
 async fn a_plugin_that_several_need_is_added_once() {
     let needs = |name| {
-        Named(name, |app: &mut App<'_>| {
+        named(name, |app: &mut App<'_>| {
             app.toggleable(Toggle::Off).ensure(Shared(1));
         })
     };
@@ -551,11 +556,11 @@ fn see(ctx: &EventCtx, what: &'static str) -> Result {
 }
 
 fn leveling() -> impl Plugin {
-    Named("leveling", |app: &mut App<'_>| {
+    named("leveling", |app: &mut App<'_>| {
         app.toggleable(Toggle::Off)
             .on_enabled(async |_: MessageCreate, ctx: EventCtx| see(&ctx, "on_enabled"))
             .on(async |_: MessageCreate, ctx: EventCtx| see(&ctx, "on"))
-            .plugin(Named("streaks", |app| {
+            .plugin(named("streaks", |app| {
                 app.on_enabled(async |_: MessageCreate, ctx: EventCtx| see(&ctx, "nested"));
             }));
     })
@@ -629,7 +634,7 @@ async fn event_handlers_follow_the_plugins_switch() {
 #[test]
 fn a_gated_handler_asks_for_its_intents() {
     let client = builder()
-        .plugin(Named("welcome", |app| {
+        .plugin(named("welcome", |app| {
             app.on_enabled(async |_: GuildMemberAdd| Ok(()));
         }))
         .build()
@@ -642,7 +647,7 @@ fn a_gated_handler_asks_for_its_intents() {
 async fn a_plugin_that_is_off_everywhere_is_off_in_direct_messages() {
     let store = store();
     let bot = TestClient::start(|client| {
-        client.store(store.clone()).plugin(Named("music", |app| {
+        client.store(store.clone()).plugin(named("music", |app| {
             app.toggleable(Toggle::On).commands(status);
         }))
     })
@@ -667,4 +672,115 @@ async fn toggles_without_the_bot_say_what_they_cannot_know() {
         error.to_string().contains("State<PluginToggles>"),
         "{error}"
     );
+}
+
+/// A plugin whose handler of messages fails.
+fn failing(name: &'static str) -> impl Plugin {
+    named(name, |app: &mut App<'_>| {
+        app.on(async |_: MessageCreate| -> Result { Err(Error::internal("no luck")) });
+    })
+}
+
+#[rda::test]
+async fn a_failed_event_handler_names_its_plugin() {
+    type Failed = Arc<Mutex<Vec<String>>>;
+
+    let failed = Failed::default();
+    let (bot_heard, plugin_heard) = (Arc::clone(&failed), Arc::clone(&failed));
+    let bot = TestClient::start(|client| {
+        client
+            .plugin(failing("levels"))
+            .plugin(named("quiet", move |app| {
+                app.on_event_failure(move |_: EventErrorCtx| {
+                    let heard = Arc::clone(&plugin_heard);
+                    async move {
+                        heard.lock().unwrap().push("quiet deals with it".to_owned());
+                        Ok(())
+                    }
+                })
+                .on(async |_: MessageCreate| -> Result { panic!("no luck either") });
+            }))
+            .plugin(named("outer", |app| {
+                app.on_event_failure(async |failed: EventErrorCtx| failed.propagate())
+                    .plugin(failing("inner"));
+            }))
+            .on(async |_: MessageCreate| -> Result { Err(Error::internal("my own")) })
+            .on_event_failure(move |failed: EventErrorCtx| {
+                let heard = Arc::clone(&bot_heard);
+                async move {
+                    let plugin = failed.plugin().unwrap_or("the bot");
+                    assert!(failed.handler().contains("plugin_modules"));
+                    let line = format!("{} in {plugin}", failed.event());
+                    heard.lock().unwrap().push(line);
+                    Ok(())
+                }
+            })
+    })
+    .await;
+    bot.say(GUILD, 10, 7, "hi").await;
+    assert_eq!(
+        *failed.lock().unwrap(),
+        [
+            "MESSAGE_CREATE in levels",
+            "quiet deals with it",
+            "MESSAGE_CREATE in inner",
+            "MESSAGE_CREATE in the bot",
+        ]
+    );
+}
+
+#[rda::test]
+async fn an_error_nobody_deals_with_reaches_on_event_error() {
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let sink = Arc::clone(&heard);
+    let bot = TestClient::start(|client| {
+        client
+            .plugin(failing("levels"))
+            .on_event_failure(async |_: EventErrorCtx| -> Result { panic!("broken too") })
+            .on_event_error(move |error, event| {
+                sink.lock().unwrap().push(format!("{event}: {error}"));
+            })
+    })
+    .await;
+    bot.say(GUILD, 10, 7, "hi").await;
+    let heard = heard.lock().unwrap();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert!(heard[0].starts_with("MESSAGE_CREATE: "), "{}", heard[0]);
+    assert!(heard[0].contains("no luck"), "the first error too");
+}
+
+/// Keeps every event from the handlers.
+struct Nothing;
+
+impl rda::middleware::Middleware<rda::middleware::point::Event> for Nothing {
+    async fn call(
+        &self,
+        _: (rda::event::AnyEvent, EventCtx),
+        _: rda::middleware::Next<rda::middleware::point::Event>,
+    ) -> Result {
+        Ok(())
+    }
+}
+
+#[rda::test]
+async fn event_middleware_of_a_plugin_is_for_its_own_handlers() {
+    let seen = Seen::default();
+    let state = Arc::clone(&seen);
+    let bot = TestClient::start(|client| {
+        client
+            .state(state)
+            .plugin(named("levels", |app| {
+                app.event_middleware(Nothing)
+                    .on(async |_: MessageCreate, ctx: EventCtx| see(&ctx, "levels"))
+                    .plugin(named("streaks", |app| {
+                        app.on(async |_: MessageCreate, ctx: EventCtx| see(&ctx, "streaks"));
+                    }));
+            }))
+            .plugin(named("log", |app| {
+                app.on(async |_: MessageCreate, ctx: EventCtx| see(&ctx, "log"));
+            }))
+    })
+    .await;
+    bot.say(GUILD, 10, 7, "hi").await;
+    assert_eq!(*seen.lock().unwrap(), ["log"]);
 }

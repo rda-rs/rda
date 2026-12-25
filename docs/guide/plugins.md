@@ -146,8 +146,8 @@ one into a bot you have.
 
 | Registered with | Applies to |
 |---|---|
-| `app.on_error(..)`, `app.toggleable(..)`, and `app.middleware(..)` for commands, components, modals, autocomplete and replies | what this plugin and the plugins it adds register, also the Views and flows opened from there |
-| `app.middleware(..)` for events | every event of the bot |
+| `app.on_error(..)`, `app.on_event_failure(..)`, `app.event_middleware(..)`, `app.toggleable(..)`, and `app.middleware(..)` for commands, components, modals, autocomplete and replies | what this plugin and the plugins it adds register, also the Views and flows opened from there |
+| `app.middleware(..)` for events | every event of the bot: one that drops an event keeps it from every plugin. `app.event_middleware(..)` is for the plugin's own handlers |
 | `app.on(..)` | every event of the bot, also in servers where the plugin is off; `app.on_enabled(..)` skips those |
 | `app.state(..)` | the whole bot: there is one value per type, so use types of your own |
 | `app.tasks(..)`, `app.jobs(..)` | the whole bot. Two jobs of one name are an error; a task whose name is taken gets the plugin's name in front. `Tasks::on_error` of a plugin's registry is told about that registry's tasks only |

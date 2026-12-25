@@ -171,7 +171,8 @@ impl Scope {
     }
 
     /// Adds a middleware of any point; the caller makes sure it is one
-    /// that can be scoped (event middleware in a scope would never run).
+    /// that can be scoped (event middleware runs only in the scope of a
+    /// plugin).
     pub(crate) fn add_any_middleware<I: Invocation>(&mut self, middleware: impl Middleware<I>) {
         self.middlewares.add(middleware);
         self.has_middleware = true;
@@ -180,6 +181,12 @@ impl Scope {
     /// The error handler, if one is set.
     pub(crate) fn error_handler(&self) -> Option<&Arc<dyn ErrorHandler>> {
         self.on_error.as_ref()
+    }
+
+    /// The event middleware, which only the scope of a plugin can have.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn event_chain(&self) -> Chain<crate::middleware::point::Event> {
+        self.middlewares.chain()
     }
 
     /// The scope's middleware of point `I`.

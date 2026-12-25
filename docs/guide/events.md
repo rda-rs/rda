@@ -53,8 +53,9 @@ Client::from_env()?
   moderation rules and integrations only when the cache policy keeps
   them. `MessageDeleteBulk` has the cached ones among its IDs in a list.
   `GuildDelete::is_unavailable()` tells an outage from the bot leaving.
-- A handler returns `rda::Result`. An error is logged; to do something
-  else with it, set `.on_event_error(|error, event| ...)`.
+- A handler returns `rda::Result`. An error is logged, with the plugin that
+  registered the handler; to do something else with it, such as posting it in
+  a channel, see [below](#when-a-handler-fails).
 - A handler may work for one minute. One that takes longer is dropped,
   and that is reported like an error, as is a panic. The other handlers
   of the event still run. Long work belongs in a [job](jobs.md) or a task
@@ -136,6 +137,28 @@ client.on(async |message: MessageCreate| {
     Ok(())
 })
 ```
+
+## When a handler fails
+
+`on_event_failure` hears of the errors of all event handlers, also of panics
+and of handlers that took too long:
+
+```rust
+use rda::event::EventErrorCtx;
+
+# let log = ChannelId::new(20).unwrap();
+# Client::from_env()?
+.on_event_failure(move |failed: EventErrorCtx| async move {
+    let module = failed.plugin().unwrap_or("the bot");
+    let text = format!("{} failed in {module}: {}", failed.event(), failed.error());
+    log.send(failed.ctx(), text).await?;
+    failed.propagate()
+})
+```
+
+With `failed.propagate()` the error is logged as well; with `Ok(())` it is
+dealt with. A [plugin](plugins.md#plugins) can set `app.on_event_failure(..)`
+for its own handlers, which hears of their errors first.
 
 ## Lifecycle events
 

@@ -54,6 +54,7 @@ mod cached;
 mod delete;
 mod expressions;
 pub(crate) mod gated;
+pub(crate) mod owned;
 mod poll;
 mod run;
 
@@ -64,6 +65,8 @@ pub use self::delete::{
     InviteDelete, MessageDelete, MessageDeleteBulk, StageInstanceDelete, SubscriptionDelete,
     ThreadDelete,
 };
+pub use self::owned::EventErrorCtx;
+use self::owned::{Registered, Source, Surroundings, Work};
 pub use self::poll::{PollEnded, PollWinner};
 pub(crate) use self::run::Limits;
 use std::borrow::Cow;
@@ -88,6 +91,7 @@ use crate::error::{Error, Result};
 use crate::executor::EventHandler;
 use crate::interaction::ctx::{State, States};
 use crate::middleware::{Chain, point};
+use crate::setup::Owner;
 
 pub(crate) use self::sealed::{ClientSignal, EventImpl};
 
@@ -1835,16 +1839,21 @@ pub type EventErrorHandler = Arc<dyn Fn(&Error, &str) + Send + Sync>;
 /// The registered event handlers, by event kind.
 #[derive(Clone, Default)]
 pub(crate) struct Handlers {
-    by_kind: HashMap<EventKind, Vec<Erased>>,
-    any: Vec<Erased>,
+    by_kind: HashMap<EventKind, Vec<Registered<Erased>>>,
+    any: Vec<Registered<Erased>>,
     /// Handlers of events made from other payloads (cache events,
     /// unknown dispatches).
-    other: Vec<ErasedPayload>,
+    other: Vec<Registered<ErasedPayload>>,
     /// Handlers of the client's own signals.
-    signals: Vec<ErasedSignal>,
+    signals: Vec<Registered<ErasedSignal>>,
     intents: Intents,
     /// Which handlers asked for the privileged intents.
     intent_sources: crate::client::intent_sources::IntentSources,
+    /// Who hears of the handlers' errors, by plugin scope.
+    failures: HashMap<Option<usize>, owned::OnFailure>,
+    /// What applies to the handlers of each plugin; empty before
+    /// [`settle`](Self::settle).
+    surroundings: Surroundings,
 }
 
 type ErasedSignal =
@@ -1863,26 +1872,41 @@ impl Handlers {
             && self.signals.is_empty()
     }
 
+    /// Adds a handler of the bot itself.
     pub(crate) fn add<E: Event, M>(&mut self, handler: impl EventFn<E, M>) {
+        self.add_from(handler, Owner::default());
+    }
+
+    /// Adds a handler that `owner` registered.
+    pub(crate) fn add_from<E: Event, M>(&mut self, handler: impl EventFn<E, M>, owner: Owner) {
+        let source = Source {
+            owner,
+            handler: std::any::type_name_of_val(&handler),
+        };
         let handler = Arc::new(handler);
+        let of_plugin = owner
+            .plugin
+            .map_or_else(String::new, |plugin| format!(" of the plugin `{plugin}`"));
         self.intent_sources.add(
             intents_of::<E>(),
-            format!("the `{}` handler", event_name::<E>()),
+            format!("the `{}` handler{of_plugin}", event_name::<E>()),
         );
         if !E::DISPATCH {
             let for_signals = Arc::clone(&handler);
-            self.signals.push(Arc::new(move |signal, ctx| {
+            let call: ErasedSignal = Arc::new(move |signal, ctx| {
                 let event = E::from_client(signal)?.with_http(&ctx.http, &ctx.outgoing);
                 Some(Arc::clone(&for_signals).call(event, ctx))
-            }));
-            self.other.push(Arc::new(move |payload, ctx| {
+            });
+            self.signals.push(Registered { call, source });
+            let call: ErasedPayload = Arc::new(move |payload, ctx| {
                 let event = E::from_payload(payload)?.with_http(&ctx.http, &ctx.outgoing);
                 Some(Arc::clone(&handler).call(event, ctx))
-            }));
+            });
+            self.other.push(Registered { call, source });
             self.intents |= intents_of::<E>();
             return;
         }
-        let erased: Erased = Arc::new(move |envelope: &Envelope, ctx: EventCtx| {
+        let call: Erased = Arc::new(move |envelope: &Envelope, ctx: EventCtx| {
             let Payload::Event(dispatch) = &envelope.payload else {
                 return None;
             };
@@ -1898,14 +1922,12 @@ impl Handlers {
             };
             Some(Arc::clone(&handler).call(event, ctx))
         });
+        let erased = Registered { call, source };
         if E::KINDS.is_empty() {
             self.any.push(erased);
         } else {
             for kind in E::KINDS {
-                self.by_kind
-                    .entry(*kind)
-                    .or_default()
-                    .push(Arc::clone(&erased));
+                self.by_kind.entry(*kind).or_default().push(erased.clone());
             }
             self.intents |= intents_of::<E>();
         }
@@ -2103,25 +2125,24 @@ impl Dispatcher {
             .handlers
             .signals
             .iter()
-            .filter_map(|handler| handler(signal, ctx.clone()))
+            .filter_map(|handler| handler.work((handler.call)(signal, ctx.clone())))
             .collect();
         if work.is_empty() {
             return None;
         }
         let report = Report {
             name: signal.name().into(),
-            http: self.http.clone(),
+            // The client stops: nothing bounds these handlers.
+            limits: None,
+            ctx,
+            surroundings: self.handlers.surroundings.clone(),
             on_error: self.on_error.clone(),
         };
         Some(Box::pin(async move {
             for handler in work {
                 // A panic of one must not keep the next from saving its
                 // data.
-                let ended = match crate::unwind::CatchUnwind(handler).await {
-                    Ok(result) => run::Ended::Returned(result),
-                    Err(()) => run::Ended::Panicked,
-                };
-                report.ended(ended, None);
+                run_handler(handler, &report).await;
             }
         }))
     }
@@ -2235,9 +2256,9 @@ impl EventHandler for Dispatcher {
                 .handlers
                 .other
                 .iter()
-                .filter_map(|handler| handler(&envelope.payload, ctx.clone()))
+                .filter_map(|handler| handler.work((handler.call)(&envelope.payload, ctx.clone())))
                 .collect();
-            return self.run(work, name, envelope, None);
+            return self.run(work, name, envelope, ctx, None);
         }
         let (Payload::Event(dispatch), Some(http)) = (&envelope.payload, &self.http) else {
             return Box::pin(async {});
@@ -2261,15 +2282,23 @@ impl EventHandler for Dispatcher {
         };
         self.feed_streams(&envelope, ctx.own_message, http);
         let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
-        let work: Vec<BoxFuture<'static, Result>> = handlers
+        let mut work: Vec<Work> = handlers
             .chain(&self.handlers.any)
-            .filter_map(|handler| handler(&envelope, ctx.clone()))
+            .filter_map(|handler| handler.work((handler.call)(&envelope, ctx.clone())))
             .collect();
+        let surroundings = &self.handlers.surroundings;
+        let inside = surroundings.have_middleware(&work);
         // The middleware run only around actual handlers, and copy the
         // event only when there are middleware.
-        let input = (!work.is_empty() && !self.middleware.is_empty())
-            .then(|| (AnyEvent(envelope.shared.dispatch(dispatch)), ctx));
-        self.run(work, kind.name().into(), envelope, input)
+        let input = (inside || (!work.is_empty() && !self.middleware.is_empty()))
+            .then(|| (AnyEvent(envelope.shared.dispatch(dispatch)), ctx.clone()));
+        if let Some(input) = input.as_ref().filter(|_| inside) {
+            work = work
+                .into_iter()
+                .map(|work| surroundings.wrap(work, input))
+                .collect();
+        }
+        self.run(work, kind.name().into(), envelope, ctx, input)
     }
 }
 
@@ -2279,19 +2308,21 @@ impl Dispatcher {
     /// payload is freed at once: the handlers have their own.
     fn run(
         &self,
-        work: Vec<BoxFuture<'static, Result>>,
+        work: Vec<Work>,
         name: Cow<'static, str>,
         envelope: Envelope,
+        ctx: EventCtx,
         input: Option<(AnyEvent, EventCtx)>,
     ) -> BoxFuture<'static, ()> {
         let Envelope {
             seq_token, charge, ..
         } = envelope;
         let middleware = self.middleware.clone();
-        let limits = self.limits.clone();
         let report = Report {
-            name,
-            http: self.http.clone(),
+            name: name.into(),
+            limits: self.limits.clone(),
+            ctx,
+            surroundings: self.handlers.surroundings.clone(),
             on_error: self.on_error.clone(),
         };
         Box::pin(async move {
@@ -2300,11 +2331,7 @@ impl Dispatcher {
                 async move {
                     // Handlers of one event run in registration order.
                     for handler in work {
-                        match &limits {
-                            Some(limits) => run_handler(handler, limits, &report).await,
-                            // Outside a run (a test): nothing bounds it.
-                            None => report.ended(run::Ended::Returned(handler.await), None),
-                        }
+                        run_handler(handler, &report).await;
                     }
                     Ok(())
                 }
@@ -2316,7 +2343,7 @@ impl Dispatcher {
                 None => handlers.await,
             };
             if let Err(error) = result {
-                report.error(&error);
+                report.error(error, Source::default()).await;
             }
             // This completes the event's sequence number when the handlers
             // are done, or wait.
@@ -2329,17 +2356,26 @@ impl Dispatcher {
 /// Runs `handler` to its end, or until it waits: the rest then runs in a
 /// task of its own, so that the event is done and the next one of its key
 /// can run.
-async fn run_handler(handler: BoxFuture<'static, Result>, limits: &run::Limits, report: &Report) {
-    let mut run = run::Run::new(handler, limits);
-    let limit = Some(limits.limit);
+async fn run_handler(work: Work, report: &Report) {
+    let Work { run, source } = work;
+    let Some(limits) = &report.limits else {
+        let ended = report.bounded(run).await;
+        report.ended(ended, source).await;
+        return;
+    };
+    let mut run = run::Run::new(run, limits);
     if let Some(ended) = run.until_wait().await {
-        report.ended(ended, limit);
+        report.ended(ended, source).await;
         return;
     }
+    let limits = limits.clone();
     let report = report.clone();
     let cancel = limits.tracker.cancellation().clone();
     let trace = rda_base::trace::current();
-    let rest = async move { report.ended(run.finish(&cancel).await, limit) };
+    let rest = async move {
+        let ended = run.finish(&cancel).await;
+        report.ended(ended, source).await;
+    };
     let rest = rest.in_current_span();
     drop(match trace {
         Some(trace) => limits.tracker.spawn(trace.scope(rest)),
@@ -2351,27 +2387,44 @@ async fn run_handler(handler: BoxFuture<'static, Result>, limits: &run::Limits, 
 #[derive(Clone)]
 struct Report {
     /// The event's name.
-    name: Cow<'static, str>,
-    http: Option<Http>,
+    name: Arc<str>,
+    /// What bounds the handlers; `None` outside a run.
+    limits: Option<run::Limits>,
+    ctx: EventCtx,
+    surroundings: Surroundings,
     on_error: Option<EventErrorHandler>,
 }
 
 impl Report {
-    /// Reports how a handler ended whose limit was `limit`.
-    fn ended(&self, ended: run::Ended, limit: Option<Duration>) {
+    /// Runs `handler` to its end, within the limit if there is one.
+    async fn bounded(&self, handler: BoxFuture<'static, Result>) -> run::Ended {
+        match &self.limits {
+            Some(limits) => {
+                let run = run::Run::new(handler, limits);
+                run.finish(limits.tracker.cancellation()).await
+            }
+            None => match crate::unwind::CatchUnwind(handler).await {
+                Ok(result) => run::Ended::Returned(result),
+                Err(()) => run::Ended::Panicked,
+            },
+        }
+    }
+
+    /// Reports how the handler of `source` ended.
+    async fn ended(&self, ended: run::Ended, source: Source) {
         match ended {
             run::Ended::Returned(Ok(())) => {}
-            run::Ended::Returned(Err(error)) => self.error(&error),
+            run::Ended::Returned(Err(error)) => self.error(error, source).await,
             run::Ended::Panicked => {
-                if let Some(http) = &self.http {
-                    crate::observe::handler_panic(http, &self.name);
-                }
-                self.error(&Error::internal(format!(
-                    "a handler of `{}` panicked",
-                    self.name
-                )));
+                crate::observe::handler_panic(&self.ctx.http, &self.name);
+                let error = Error::internal(format!("a handler of `{}` panicked", self.name));
+                self.error(error, source).await;
             }
-            run::Ended::TimedOut => self.error(&Error::timeout(limit.unwrap_or_default())),
+            run::Ended::TimedOut => {
+                let limit = self.limits.as_ref().map(|limits| limits.limit);
+                let error = Error::timeout(limit.unwrap_or_default());
+                self.error(error, source).await;
+            }
             run::Ended::Stopped => tracing::debug!(
                 event = &*self.name,
                 "a handler that waited was dropped because the client stopped"
@@ -2379,15 +2432,51 @@ impl Report {
         }
     }
 
-    /// Gives `error` to `on_event_error`, or logs it when there is none.
-    fn error(&self, error: &Error) {
-        if let Some(http) = &self.http {
-            crate::observe::handler_error(http, &self.name, error);
+    /// Gives `error` to the plugin of `source`, those around it and the bot,
+    /// until one deals with it. Nobody did: to `on_event_error`, or the log
+    /// when there is none.
+    async fn error(&self, mut error: Error, source: Source) {
+        crate::observe::handler_error(&self.ctx.http, &self.name, &error);
+        for on_failure in self.surroundings.failures(source) {
+            // The failure handler takes the error, and may be dropped with
+            // it.
+            let text = error.to_string();
+            let ctx = EventErrorCtx {
+                error,
+                event: Arc::clone(&self.name),
+                source,
+                ctx: self.ctx.clone(),
+            };
+            // Made inside the boundary: the call itself can panic too.
+            let on_failure = Arc::clone(on_failure);
+            let handler = Box::pin(async move { on_failure(ctx).await });
+            error = match self.bounded(handler).await {
+                run::Ended::Returned(Ok(())) => return,
+                run::Ended::Returned(Err(error)) => error,
+                run::Ended::Panicked => Error::internal(format!(
+                    "an `on_event_failure` handler panicked while it dealt with: {text}"
+                )),
+                run::Ended::TimedOut | run::Ended::Stopped => Error::internal(format!(
+                    "an `on_event_failure` handler did not end while it dealt with: {text}"
+                )),
+            };
         }
-        match &self.on_error {
-            Some(on_error) => on_error(error, &self.name),
-            None => crate::interaction::router::log_handler_error(Some(&self.name), error),
+        if let Some(on_error) = &self.on_error {
+            on_error(&error, &self.name);
+            return;
         }
+        let label = match source.owner.plugin {
+            Some(plugin) => format!("{} of the plugin `{plugin}`", self.name),
+            None => self.name.as_ref().to_owned(),
+        };
+        // Fields of a span, so that whatever is logged about the error has
+        // them.
+        let span = tracing::error_span!(
+            "event.handler",
+            plugin = source.owner.plugin,
+            function = source.handler,
+        );
+        span.in_scope(|| crate::interaction::router::log_handler_error(Some(&label), &error));
     }
 }
 

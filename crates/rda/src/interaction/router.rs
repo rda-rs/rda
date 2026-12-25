@@ -1443,7 +1443,7 @@ impl Router {
     }
 
     /// `scope` and the plugin scopes around it, the outermost first.
-    fn scope_path(&self, scope: Option<usize>) -> Vec<usize> {
+    pub(crate) fn scope_path(&self, scope: Option<usize>) -> Vec<usize> {
         let mut path: Vec<usize> = std::iter::successors(scope, |index| {
             self.plugin_scopes
                 .get(*index)
@@ -1452,6 +1452,21 @@ impl Router {
         .collect();
         path.reverse();
         path
+    }
+
+    /// The scopes of the plugins.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn plugin_indexes(&self) -> std::ops::Range<usize> {
+        0..self.plugin_scopes.len()
+    }
+
+    /// The event middleware of the plugin scopes `path`, in that order.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn plugin_event_chain(&self, path: &[usize]) -> Chain<point::Event> {
+        Chain::concat(
+            path.iter()
+                .filter_map(|index| Some(self.plugin_scopes.get(*index)?.scope.event_chain())),
+        )
     }
 
     /// Whether `inner` is `outer` or inside it; the bot itself is around

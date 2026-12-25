@@ -180,6 +180,30 @@ All crates in the workspace share one version and one changelog.
   roles and permissions they have in the `TestGuild`, messages have their text
   only as the intents allow, a click brings the message it is on, and commands
   that a server makes itself work.
+- Plugins can register everything the bot can: `App::view`, `App::flow`,
+  `App::flows`, `App::unknown_command` and `App::locales` (the bot's own texts
+  win over a plugin's).
+- `App::extend_group` and `ClientBuilder::extend_group` add subcommands to a
+  slash command group that the bot or another plugin registers, such as
+  `/admin backup`.
+- `App::on_enabled` registers an event handler that skips servers where the
+  plugin is switched off.
+- `State<PluginToggles>` gives handlers toggles that know the bot's plugins:
+  `plugins` lists them, `is_on` and `switch` refuse a name no plugin has.
+  `set_everywhere` turns a plugin off for the whole bot, also in direct
+  messages, and `is_on_everywhere` reads it.
+- `App::update_state` changes a shared value several plugins add to.
+  `App::ensure` adds a plugin unless it is there already.
+- `App::requires_state`, `App::requires_cache` and `App::guild_config` say
+  what a plugin needs; the client's `build` fails and names the plugin
+  otherwise. `ClientBuilder::guild_config` declares the bot's own settings.
+- `on_event_failure` on `ClientBuilder` and `App` hears of the errors of event
+  handlers, `async` and with an `EventErrorCtx` that names the event, the
+  plugin and the function. A plugin's own comes first.
+- `App::event_middleware` adds an event middleware for the plugin's own
+  handlers.
+- The `handler` span of an interaction has a `command` field with the whole
+  command, subcommands included.
 
 ### Changed
 
@@ -270,6 +294,19 @@ All crates in the workspace share one version and one changelog.
   accepted the rules of the server.
 - The role menu recipe refuses roles that the member who posts the menu could
   not give.
+- When two parts of the bot use the same command name, custom ID prefix, job,
+  flow or persistent View, the error names the plugins.
+- Two jobs, flows or persistent Views of one name in different calls are a
+  build error with the other problems instead of a panic.
+- A toggleable plugin on a client without a store is a build error, and so are
+  two toggleable closure plugins with the same name.
+- An event handler's error is logged with the plugin and the function it comes
+  from, and the start-up lines about privileged intents name the plugin.
+- `build` logs a warning when a plugin replaces a state or the handler of
+  unknown commands that another plugin or the bot set, and when a plugin's
+  `Tasks` or `Jobs` registry has settings that apply to the whole bot.
+- Two settings types with the same `ConfigSection::NAME` are logged as an
+  error when both are used.
 
 ### Fixed
 
@@ -430,6 +467,13 @@ All crates in the workspace share one version and one changelog.
 - The `community` template opens one ticket for a double click, and removes
   copies from the starboard when the reactions are cleared or the message is
   deleted.
+- Clicks on a View, and the answers to a flow, now go through the error
+  handlers and the switch of the plugin that opened them, as the rest of the
+  plugin does. A panic in a View's action reaches the error handlers too.
+- A subcommand that keeps panicking no longer closes its whole group: each
+  subcommand has a circuit breaker of its own.
+- `Tasks::on_error` of a plugin's registry is told about that registry's
+  tasks; it was dropped when the bot or another plugin had tasks already.
 
 ## [0.1.1] - 2026-12-23
 

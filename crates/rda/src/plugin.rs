@@ -61,7 +61,7 @@
 //!
 //! | Registered with | Applies to |
 //! |---|---|
-//! | [`App::on_error`]; [`App::middleware`] of commands, components, modals, autocomplete and replies; [`App::toggleable`] | what this plugin and the plugins it adds register, and the Views and flows opened from there |
+//! | [`App::on_error`]; [`App::on_event_failure`]; [`App::event_middleware`]; [`App::middleware`] of commands, components, modals, autocomplete and replies; [`App::toggleable`] | what this plugin and the plugins it adds register, and the Views and flows opened from there |
 //! | [`App::middleware`] of events | every event of the bot |
 //! | [`App::state`], [`App::jobs`] | the whole bot: one value per type, one name per job |
 //! | [`App::tasks`] | the whole bot; a taken name gets the plugin's in front, and the registry's `on_error` stays with its tasks |
@@ -775,7 +775,78 @@ impl App<'_> {
                 toggle::all_on(&toggles, &plugins, guild).await
             })
         });
-        self.builder.events.add_gated(handler, &gate);
+        let owner = self.builder.router_mut().owner();
+        self.builder.events.add_gated(handler, owner, &gate);
+        self
+    }
+
+    /// Calls `handler` with each error of the event handlers this plugin (or a
+    /// plugin it adds) registers: what [`on_error`](Self::on_error) is for
+    /// commands. An error `handler` returns goes on to the plugin around this
+    /// one and then to the bot
+    /// ([`ClientBuilder::on_event_failure`], where the rest is described).
+    ///
+    /// ```
+    /// use rda::event::EventErrorCtx;
+    /// use rda::prelude::*;
+    ///
+    /// struct Starboard;
+    ///
+    /// impl Plugin for Starboard {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.on_event_failure(async |failed: EventErrorCtx| {
+    ///             // Somebody deleted the message meanwhile.
+    ///             if failed.error().is_not_found() {
+    ///                 return Ok(());
+    ///             }
+    ///             failed.propagate()
+    ///         });
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
+    pub fn on_event_failure<F, Fut>(&mut self, handler: F) -> &mut Self
+    where
+        F: Fn(crate::event::EventErrorCtx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        let handler = crate::event::owned::on_failure(handler);
+        self.builder
+            .events
+            .set_on_failure(Some(self.scope), handler);
+        self
+    }
+
+    /// Adds an event middleware that runs only around the event handlers of
+    /// this plugin and of the plugins it adds, inside the bot's own. One that
+    /// does not call `next` keeps the event from these handlers and from no
+    /// others, unlike one given to [`middleware`](Self::middleware).
+    ///
+    /// It runs once for each of the plugin's handlers of an event, not once
+    /// for all of them, and its time counts toward the handler's limit. As
+    /// with [`ClientBuilder::middleware`], it runs for events Discord sends,
+    /// not for those the client makes itself.
+    ///
+    /// ```
+    /// use rda::middleware::IgnoreBots;
+    /// use rda::prelude::*;
+    ///
+    /// struct Leveling;
+    ///
+    /// impl Plugin for Leveling {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         // Bots earn no points; a server log still sees them.
+    ///         app.event_middleware(IgnoreBots)
+    ///             .on(async |_: MessageCreate| Ok(()));
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
+    pub fn event_middleware(&mut self, middleware: impl Middleware<point::Event>) -> &mut Self {
+        self.builder
+            .router_mut()
+            .plugin_scope_mut(self.scope)
+            .add_any_middleware(middleware);
         self
     }
 
@@ -801,12 +872,20 @@ impl App<'_> {
     /// run in registration order. See [`scope`](crate::interaction::scope)
     /// for the whole order.
     ///
-    /// An [event](crate::middleware::point::Event) middleware cannot be
-    /// limited to a plugin, since events belong to no plugin: it runs
-    /// around every event of the bot, like one added with
-    /// [`ClientBuilder::middleware`].
+    /// An [event](crate::middleware::point::Event) middleware is the
+    /// exception: it runs around every event of the bot, like one added with
+    /// [`ClientBuilder::middleware`], and one that drops an event keeps it
+    /// from every plugin. That a plugin added one is logged at INFO. Use
+    /// [`event_middleware`](Self::event_middleware) for this plugin's
+    /// handlers only.
     pub fn middleware<I: Invocation>(&mut self, middleware: impl Middleware<I>) -> &mut Self {
         if TypeId::of::<I>() == TypeId::of::<point::Event>() {
+            tracing::info!(
+                "the plugin `{}` adds an event middleware with `App::middleware`, which runs \
+                 around the event handlers of the whole bot; `App::event_middleware` is for its \
+                 own",
+                self.name()
+            );
             self.builder.add_middleware(middleware);
         } else {
             self.builder
