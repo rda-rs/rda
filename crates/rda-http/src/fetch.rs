@@ -678,7 +678,9 @@ impl Fetcher {
 }
 
 /// A download with headers, from [`Fetcher::request`].
-#[derive(Debug)]
+///
+/// Its debug output has the names of the headers and the link without its
+/// query, since either may hold a key.
 #[must_use = "it is sent with `send`"]
 pub struct FetchRequest<'a> {
     fetcher: &'a Fetcher,
@@ -686,6 +688,20 @@ pub struct FetchRequest<'a> {
     headers: HeaderMap,
     /// A header that cannot be sent.
     problem: Option<&'static str>,
+}
+
+impl fmt::Debug for FetchRequest<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FetchRequest")
+            .field("url", &without_query(&self.url))
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .finish_non_exhaustive()
+    }
+}
+
+/// `url` without what follows the path, for debug output.
+fn without_query(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or_default()
 }
 
 impl FetchRequest<'_> {
@@ -755,12 +771,26 @@ impl FetchRequest<'_> {
 }
 
 /// The answer to a [`FetchRequest`].
-#[derive(Clone, Debug)]
+///
+/// Its debug output has the names of the headers, the length of the body and
+/// the link without its query, not their contents.
+#[derive(Clone)]
 pub struct FetchResponse {
     status: u16,
     url: String,
     headers: HeaderMap,
     body: Bytes,
+}
+
+impl fmt::Debug for FetchResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FetchResponse")
+            .field("status", &self.status)
+            .field("url", &without_query(&self.url))
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .field("body_bytes", &self.body.len())
+            .finish()
+    }
 }
 
 impl FetchResponse {

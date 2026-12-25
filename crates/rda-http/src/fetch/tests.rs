@@ -344,3 +344,28 @@ async fn a_key_stays_with_its_host_and_the_policy_still_applies() {
         .header("X-Key", "secret");
     assert!(!format!("{request:?}").contains("secret"));
 }
+
+#[tokio::test]
+async fn the_debug_output_of_a_download_has_no_contents() {
+    let fetcher = made(|_: &WebRequest| {
+        WebResponse::new(200, "private text").header("Set-Cookie", "session-value")
+    });
+    let request = fetcher
+        .request("https://example.com/v1?key=query-value")
+        .header("X-Key", "header-value");
+    let shown = format!("{request:?}");
+    assert!(shown.contains("https://example.com/v1"), "{shown}");
+    assert!(shown.contains("x-key"), "{shown}");
+    let answer = request.send().await.unwrap();
+    assert_eq!(answer.body().as_ref(), b"private text");
+    let shown = shown + &format!("{answer:?}");
+    assert!(shown.contains("body_bytes: 12"), "{shown}");
+    for hidden in [
+        "query-value",
+        "header-value",
+        "session-value",
+        "private text",
+    ] {
+        assert!(!shown.contains(hidden), "{hidden}: {shown}");
+    }
+}

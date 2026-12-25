@@ -37,8 +37,11 @@ const LOW_BITS: u64 = (1 << 22) - 1;
 ///   `title`, `description`, `name`, `value` and `text` strings inside
 ///   `embeds`, become a placeholder of the same length that keeps the
 ///   Markdown structure: letters become `x`, digits `0`, everything else
-///   (spaces, punctuation, Markdown symbols, emoji) stays. Attachment
-///   file names and descriptions likewise.
+///   (spaces, punctuation, Markdown symbols, emoji) stays. Likewise
+///   attachment file names and descriptions, what is typed into the text
+///   inputs of a modal, the question and the answers of a poll, a `reason`
+///   (as in the audit log), the `matched_content` of AutoMod, and the
+///   `state` and `details` of an activity.
 /// - **Contact details**: `email` and `phone` values, and words in any
 ///   string that look like an email address, an IPv4 address or an
 ///   international phone number (`+` and at least 7 digits), become
@@ -67,9 +70,9 @@ impl std::fmt::Debug for Redactor {
 }
 
 impl Redactor {
-    /// A redactor with a fresh random key. With `keep_content`, message
-    /// content and embeds are kept as they are; everything else is still
-    /// redacted.
+    /// A redactor with a fresh random key. With `keep_content`, content
+    /// (see the [type's docs](Self)) is kept as it is; everything else is
+    /// still redacted.
     pub fn new(keep_content: bool) -> Self {
         Self {
             hasher: RandomState::new(),
@@ -132,11 +135,21 @@ impl Redactor {
     fn object(&mut self, map: &mut Map<String, Value>, context: Context<'_>) {
         let in_embed = matches!(context, Context::Key("embeds"));
         let in_attachment = matches!(context, Context::Key("attachments"));
+        let in_activity = matches!(context, Context::Key("activities"));
+        // discord: developers/resources/poll.mdx, "Poll Media Object".
+        let in_poll = matches!(context, Context::Key("question" | "poll_media"));
+        // discord: developers/components/reference.mdx, "Text Input": type 4.
+        // An option of a command has a type too, but no custom ID.
+        let is_text_input =
+            map.get("type").and_then(Value::as_u64) == Some(4) && map.contains_key("custom_id");
         let entries = std::mem::take(map);
         for (key, mut value) in entries {
             let key = self.remap_id(&key).unwrap_or(key);
             let context = if in_embed && EMBED_TEXT.contains(&key.as_str())
                 || in_attachment && matches!(key.as_str(), "filename" | "description")
+                || in_activity && matches!(key.as_str(), "state" | "details")
+                || in_poll && key == "text"
+                || is_text_input && key == "value"
             {
                 Context::Content
             } else if in_embed {
@@ -173,7 +186,10 @@ impl Redactor {
                 let number = *self.names.entry(text.to_owned()).or_insert(next);
                 Some(format!("user_{number}"))
             }
-            "content" => self.content(text),
+            // discord: developers/events/gateway-events.mdx, "Auto Moderation
+            // Action Execution"; developers/resources/audit-log.mdx, "Audit
+            // Log Entry Object".
+            "content" | "matched_content" | "reason" => self.content(text),
             _ => scrub(text),
         }
     }
@@ -460,6 +476,47 @@ mod tests {
         assert_eq!(value["embeds"][0]["title"], "xxxx");
         assert_eq!(value["embeds"][0]["fields"][0]["value"], "x x");
         assert_eq!(value["embeds"][0]["url"], "https://example.com");
+    }
+
+    #[test]
+    fn what_users_write_elsewhere_is_content_too() {
+        let original = json!({
+            "form": {"components": [{"type": 18, "component": {
+                "type": 4, "custom_id": "text", "value": "my secret report",
+            }}]},
+            "message": {"poll": {
+                "question": {"text": "Who comes?"},
+                "answers": [{"answer_id": 1, "poll_media": {"text": "Only me"}}],
+            }},
+            "log": {"action_type": 22, "reason": "said bad words"},
+            "rule": {"matched_content": "bad", "matched_keyword": "ba*"},
+            "presence": {"status": "online", "activities": [
+                {"name": "Custom Status", "type": 4, "state": "on holiday", "details": "by the sea"},
+            ]},
+            // An option of a command: a replay needs its value.
+            "command": {"options": [{"type": 3, "name": "city", "value": "Bonn"}]},
+        });
+        let value = redacted(original.clone());
+        let input = &value["form"]["components"][0]["component"];
+        assert_eq!(input["value"], "xx xxxxxx xxxxxx");
+        assert_eq!(input["custom_id"], "text");
+        let poll = &value["message"]["poll"];
+        assert_eq!(poll["question"]["text"], "xxx xxxxx?");
+        assert_eq!(poll["answers"][0]["poll_media"]["text"], "xxxx xx");
+        assert_eq!(value["log"]["reason"], "xxxx xxx xxxxx");
+        assert_eq!(value["rule"]["matched_content"], "xxx");
+        let activity = &value["presence"]["activities"][0];
+        assert_eq!(activity["state"], "xx xxxxxxx");
+        assert_eq!(activity["details"], "xx xxx xxx");
+        assert_eq!(value["presence"]["status"], "online");
+        assert_eq!(value["command"], original["command"]);
+        let mut twice = value.clone();
+        Redactor::stable(false).redact(&mut twice);
+        assert_eq!(twice, value);
+
+        let mut kept = original.clone();
+        Redactor::new(true).redact(&mut kept);
+        assert_eq!(kept, original);
     }
 
     #[test]

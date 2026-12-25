@@ -885,12 +885,27 @@ impl HttpBot {
 /// [`SIGNATURE_HEADER`] and [`TIMESTAMP_HEADER`]) and the body exactly as
 /// received: the signature covers the raw bytes, so a body parsed and
 /// serialized again no longer verifies.
-#[derive(Clone, Debug)]
+///
+/// Its debug output has the names of the headers and the length of the body,
+/// not their contents: the body has the interaction's token.
+#[derive(Clone)]
 pub struct InteractionRequest {
     method: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
     received_at: Mono,
+}
+
+impl fmt::Debug for InteractionRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let headers: Vec<_> = self.headers.iter().map(|(name, _)| name).collect();
+        f.debug_struct("InteractionRequest")
+            .field("method", &self.method)
+            .field("headers", &headers)
+            .field("body_bytes", &self.body.len())
+            .field("received_at", &self.received_at)
+            .finish()
+    }
 }
 
 impl InteractionRequest {
@@ -1368,6 +1383,20 @@ mod tests {
             Duration::from_secs(240)
         );
         assert_eq!(replay_window(Duration::MAX), Duration::MAX);
+    }
+
+    #[test]
+    fn the_debug_output_of_a_request_has_no_contents() {
+        let request = InteractionRequest::new("POST", "abc", Mono::from_nanos(0))
+            .header(SIGNATURE_HEADER, "header-value");
+        let shown = format!("{request:?}");
+        assert!(shown.contains("body_bytes: 3"), "{shown}");
+        assert!(
+            shown.contains(&SIGNATURE_HEADER.to_ascii_lowercase()),
+            "{shown}"
+        );
+        assert!(!shown.contains("header-value"), "{shown}");
+        assert!(!shown.contains("97, 98, 99"), "{shown}");
     }
 
     #[test]

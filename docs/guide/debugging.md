@@ -82,12 +82,12 @@ before it is written:
 | `token`, `*_token`, `*secret*` fields, token-shaped words | `redacted` |
 | IDs (snowflakes) | remapped with a random key that is never stored; the same ID maps to the same new ID throughout the file; the creation timestamp is kept |
 | `username`, `global_name`, `nick` | `user_1`, `user_2`, … |
-| Message content, embed texts, attachment names | a placeholder of the same length: letters become `x`, digits `0`, Markdown and punctuation stay |
+| Message content, embed texts, attachment names, texts typed into a modal, polls, reasons, what a member's activity says | a placeholder of the same length: letters become `x`, digits `0`, Markdown and punctuation stay |
 | `email`, `phone`, email addresses, IPv4 addresses, phone numbers in any text | `redacted` |
 | Signed CDN links | the `ex`, `is` and `hm` parameters are stripped |
 | Response headers | only the rate limit headers and the content type are kept |
 
-`RecordOptions::keep_content()` keeps message content and embeds, for
+`RecordOptions::keep_content()` keeps these texts, for
 incidents that depend on the text (prefix commands, for example). Custom
 IDs, option values and guild, channel and role names are kept in any case,
 because the replay needs them.
