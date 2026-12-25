@@ -1,6 +1,5 @@
 //! [`RateLimiter`]: one task that hands out permits to send requests.
 
-use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::poll_fn;
 use std::pin::Pin;
@@ -13,6 +12,7 @@ use rda_base::time::{Clock, Mono};
 
 use super::headers::{RateLimitHeaders, TooMany};
 use super::state::{Decision, Limiter};
+use super::waiting::{Waiter, Waiting};
 use crate::client::Priority;
 use crate::route::{Route, RouteKey, RouteKind};
 use crate::sync::{Mailbox, Sender, oneshot};
@@ -51,7 +51,7 @@ impl fmt::Display for AcquireError {
 
 impl std::error::Error for AcquireError {}
 
-enum Reply {
+pub(super) enum Reply {
     Granted(Grant),
     Rejected(Duration),
 }
@@ -59,7 +59,7 @@ enum Reply {
 /// A grant on its way to the caller. If it is dropped undelivered (the
 /// caller's future went away between the grant and its next poll), its
 /// slots go back to the limiter: the request was never sent.
-struct Grant {
+pub(super) struct Grant {
     key: RouteKey,
     kind: RouteKind,
     mailbox: Option<Mailbox<Message>>,
@@ -107,7 +107,8 @@ enum Message {
 /// All requests of a client ask one task for a permit, which keeps the
 /// bucket state in one place: it learns buckets from response headers, lets
 /// only one request through on a route whose bucket is unknown, applies the
-/// global limit and releases waiters in order, with one timer per route.
+/// global limit and releases waiters in order. The work for a request does
+/// not grow with the number of requests that wait on other routes.
 ///
 /// Cloning gives another handle to the same limiter. The task ends when the
 /// last handle and the last permit are dropped; waiting requests then fail
@@ -130,10 +131,9 @@ impl RateLimiter {
             mailbox: mailbox.clone(),
             clock,
             limiter: Limiter::new(global_per_second),
-            queues: HashMap::new(),
+            waiting: Waiting::default(),
             next_seq: 0,
             shares: Shares::default(),
-            timers: HashMap::new(),
         };
         let handle = runtime.spawn(Box::pin(task.run()));
         (Self { mailbox }, handle)
@@ -239,20 +239,11 @@ impl fmt::Debug for Permit {
     }
 }
 
-struct Waiter {
-    kind: RouteKind,
-    priority: Priority,
-    /// Arrival order across all routes, for fairness within a priority.
-    seq: u64,
-    deadline: Mono,
-    reply: Sender<Reply>,
-}
-
 /// Smooth weighted round robin over the priorities that have waiters: each
 /// pick adds every candidate's weight to its credit, takes the one with the
 /// most credit and charges it the candidates' total, so picks follow the
 /// weights closely even over short runs.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Shares {
     credit: [i64; 3],
 }
@@ -277,15 +268,20 @@ impl Shares {
     }
 }
 
+/// Counts a look at a waiting route in tests, which compare the work of
+/// queues of different sizes.
+fn look() {
+    #[cfg(test)]
+    tests::LOOKS.set(tests::LOOKS.get() + 1);
+}
+
 struct Actor {
     mailbox: Mailbox<Message>,
     clock: Arc<dyn Clock>,
     limiter: Limiter,
-    queues: HashMap<RouteKey, VecDeque<Waiter>>,
+    waiting: Waiting,
     next_seq: u64,
     shares: Shares,
-    /// When each waiting route should be looked at again.
-    timers: HashMap<RouteKey, Mono>,
 }
 
 impl Actor {
@@ -308,12 +304,6 @@ impl Actor {
                 return;
             }
             let now = self.clock.mono();
-            let mut due: Vec<RouteKey> = self
-                .timers
-                .iter()
-                .filter(|(_, at)| **at <= now)
-                .map(|(key, _)| *key)
-                .collect();
             match message {
                 Some(Message::Acquire {
                     key,
@@ -330,8 +320,8 @@ impl Actor {
                         deadline: now + max_wait,
                         reply,
                     };
-                    self.queues.entry(key).or_default().push_back(waiter);
-                    due.push(key);
+                    self.waiting.push(key, waiter);
+                    self.place(key, now);
                 }
                 Some(Message::Complete {
                     key,
@@ -341,128 +331,217 @@ impl Actor {
                 }) => {
                     self.limiter
                         .update(key, kind, headers.as_ref(), too_many, now);
-                    // A response can open the route, its bucket or the global gate.
-                    due.extend(self.queues.keys().copied());
+                    self.bucket_changed(key, now);
                 }
                 Some(Message::Refund { key, kind }) => {
                     self.limiter.refund(key, kind);
-                    // The slot may be the route's, its bucket's or a global one.
-                    due.extend(self.queues.keys().copied());
+                    self.bucket_changed(key, now);
                 }
                 None => {}
             }
-            for key in &due {
-                self.timers.remove(key);
+            while let Some(key) = self.waiting.due(now) {
+                self.place(key, now);
             }
-            self.pump(due, now);
-            let next = self
-                .timers
-                .values()
-                .min()
-                .copied()
-                .unwrap_or(Mono::from_nanos(u64::MAX));
-            sleep.reset(next);
+            self.pump(now);
+            sleep.reset(self.next_wake(now));
         }
     }
 
-    /// Serves the waiters of the `due` routes one grant at a time, so that
-    /// when the global limit runs out mid-way, the grants went by priority:
-    /// interactions first, then the others by weight, oldest first within a
-    /// priority. A route leaves the round once it cannot grant more.
-    fn pump(&mut self, mut due: Vec<RouteKey>, now: Mono) {
-        let mut seen = HashSet::new();
-        due.retain(|key| seen.insert(*key));
+    /// Looks again at the routes that waited for the bucket of `key` or for
+    /// a response on it. Whether the global gate changed too is asked before
+    /// every grant.
+    fn bucket_changed(&mut self, key: RouteKey, now: Mono) {
+        for route in self.waiting.set_aside_with(key.major) {
+            self.place(route, now);
+        }
+    }
+
+    /// When something can change without a message: a route set aside is
+    /// due, or the global gate opens for the routes that wait for it.
+    fn next_wake(&self, now: Mono) -> Mono {
+        let gate = if self.waiting.waits_for_gate() {
+            self.limiter.gate(now)
+        } else {
+            None
+        };
+        self.waiting
+            .next_due()
+            .into_iter()
+            .chain(gate)
+            .min()
+            .unwrap_or(Mono::from_nanos(u64::MAX))
+    }
+
+    /// Serves the ready routes one grant at a time, so that when the global
+    /// limit runs out mid-way, the grants went by priority: interactions
+    /// first, then the others by weight, oldest first within a priority.
+    /// Ends when no ready route may go now.
+    fn pump(&mut self, now: Mono) {
         loop {
-            due.retain(|key| self.queues.contains_key(key));
-            let heads: Vec<(RouteKey, Priority, u64)> = due
-                .iter()
-                .filter_map(|key| {
-                    let waiter = self.queues.get(key)?.front()?;
-                    Some((*key, waiter.priority, waiter.seq))
-                })
-                .collect();
-            let wanted = if heads.iter().any(|(_, p, _)| *p == Priority::Interaction) {
-                Priority::Interaction
-            } else {
-                let mut classes: Vec<Priority> = heads.iter().map(|(_, p, _)| *p).collect();
-                classes.sort_unstable();
-                classes.dedup();
-                match self.shares.pick(&classes) {
-                    Some(priority) => priority,
-                    None => return,
+            let gate = self.limiter.gate(now);
+            if let Some(opens) = gate {
+                while let Some(key) = self.waiting.too_late(opens) {
+                    self.place(key, now);
                 }
+            }
+            let open = gate.is_none();
+            let priorities = self.waiting.priorities(open);
+            let before = self.shares;
+            let wanted = if priorities.first() == Some(&Priority::Interaction) {
+                Some(Priority::Interaction)
+            } else {
+                self.shares.pick(&priorities)
             };
-            let Some((key, _, _)) = heads
-                .iter()
-                .filter(|(_, p, _)| *p == wanted)
-                .min_by_key(|(_, _, seq)| *seq)
-                .copied()
-            else {
+            let Some(key) = wanted.and_then(|priority| self.waiting.oldest(priority, open)) else {
                 return;
             };
-            if !self.step(key, now) {
-                due.retain(|other| *other != key);
+            if !self.serve(key, now) {
+                // Only a grant uses up a part of its priority's share.
+                self.shares = before;
             }
         }
     }
 
-    /// Grants the first live waiter of `key` if it may go now, rejecting or
-    /// dropping waiters ahead of it that cannot; returns whether one was
-    /// granted. Otherwise schedules the route's next look.
-    fn step(&mut self, key: RouteKey, now: Mono) -> bool {
-        let Some(queue) = self.queues.get_mut(&key) else {
-            return false;
-        };
-        let mut granted = false;
-        while let Some(waiter) = queue.front() {
-            if waiter.reply.is_closed() {
-                queue.pop_front();
+    /// Finds the place of `key` for its first waiter: ready, unless the
+    /// global gate opens too late for it, which rejects it at once.
+    fn place(&mut self, key: RouteKey, now: Mono) {
+        look();
+        self.waiting.take_out(key);
+        while let Some(first) = self.waiting.first(key) {
+            if first.is_gated()
+                && let Some(opens) = self.limiter.gate(now)
+                && opens > first.deadline
+            {
+                self.reject(key, opens - now);
                 continue;
             }
-            match self.limiter.check(key, waiter.kind, now) {
-                Decision::Go => {
-                    if let Some(waiter) = queue.pop_front() {
-                        let grant = Grant {
-                            key,
-                            kind: waiter.kind,
-                            mailbox: Some(self.mailbox.clone()),
-                        };
-                        match waiter.reply.send(Reply::Granted(grant)) {
-                            Ok(()) => granted = true,
-                            Err(Reply::Granted(grant)) => {
-                                grant.accept();
-                                self.limiter.refund(key, waiter.kind);
-                            }
-                            Err(Reply::Rejected(_)) => {}
+            self.waiting.put_ready(key);
+            return;
+        }
+    }
+
+    /// Asks the limiter about the first waiter of the ready route `key`:
+    /// grants it, rejects it, or sets the route aside until the limiter
+    /// may answer differently. Returns whether it was granted.
+    fn serve(&mut self, key: RouteKey, now: Mono) -> bool {
+        look();
+        let expected = self.waiting.take_out(key);
+        let Some(first) = self.waiting.first(key) else {
+            return false;
+        };
+        let (kind, deadline) = (first.kind, first.deadline);
+        if Some(first.seq) != expected {
+            // The one whose turn it was is gone; the next one may have a
+            // lower priority.
+            self.place(key, now);
+            return false;
+        }
+        let mut granted = false;
+        match self.limiter.check(key, kind, now) {
+            Decision::Go => {
+                if let Some(waiter) = self.waiting.pop(key) {
+                    let grant = Grant {
+                        key,
+                        kind,
+                        mailbox: Some(self.mailbox.clone()),
+                    };
+                    match waiter.reply.send(Reply::Granted(grant)) {
+                        Ok(()) => granted = true,
+                        Err(Reply::Granted(grant)) => {
+                            grant.accept();
+                            self.limiter.refund(key, kind);
                         }
+                        Err(Reply::Rejected(_)) => {}
                     }
-                    if granted {
-                        break;
-                    }
-                }
-                Decision::Until(at) if at > waiter.deadline => {
-                    if let Some(waiter) = queue.pop_front() {
-                        let _ = waiter.reply.send(Reply::Rejected(at - now));
-                    }
-                }
-                Decision::Until(at) => {
-                    self.timers.insert(key, at);
-                    break;
-                }
-                Decision::AfterResponse if now >= waiter.deadline => {
-                    if let Some(waiter) = queue.pop_front() {
-                        let _ = waiter.reply.send(Reply::Rejected(Duration::ZERO));
-                    }
-                }
-                Decision::AfterResponse => {
-                    self.timers.insert(key, waiter.deadline);
-                    break;
                 }
             }
+            Decision::Until(at) if at > deadline => self.reject(key, at - now),
+            Decision::AfterResponse if now >= deadline => self.reject(key, Duration::ZERO),
+            Decision::Until(at) => {
+                self.waiting.put_later(key, at);
+                return false;
+            }
+            Decision::AfterResponse => {
+                self.waiting.put_later(key, deadline);
+                return false;
+            }
         }
-        if queue.is_empty() {
-            self.queues.remove(&key);
-        }
+        self.place(key, now);
         granted
+    }
+
+    /// Tells the first waiter of `key` that its permit would come after
+    /// `retry_after`, too late for it.
+    fn reject(&mut self, key: RouteKey, retry_after: Duration) {
+        if let Some(waiter) = self.waiting.pop(key) {
+            let _ = waiter.reply.send(Reply::Rejected(retry_after));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use rda_base::time::{Wall, secs};
+    use rda_rt::test::TestClock;
+    use rda_rt::tokio::{TaskTracker, TokioRuntime};
+    use tokio::task::JoinSet;
+
+    use super::*;
+    use crate::route::{Major, Method};
+
+    thread_local! {
+        /// How often the limiter of this test looked at a waiting route.
+        pub(super) static LOOKS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn headers() -> RateLimitHeaders {
+        RateLimitHeaders::parse(|name| match name {
+            "x-ratelimit-bucket" => Some("abc"),
+            "x-ratelimit-limit" => Some("5"),
+            "x-ratelimit-remaining" => Some("4"),
+            "x-ratelimit-reset-after" => Some("1"),
+            _ => None,
+        })
+        .unwrap()
+    }
+
+    /// How often the limiter looks at a route for each request, while
+    /// `requests` requests wait for the global limit on routes of their
+    /// own.
+    async fn looks_per_request(requests: usize) -> usize {
+        let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+        let runtime = TokioRuntime::new(TaskTracker::new());
+        let (limiter, _task) = RateLimiter::spawn(&runtime, clock, 50);
+        LOOKS.set(0);
+        let mut waiting = JoinSet::new();
+        for channel in 0..requests {
+            let limiter = limiter.clone();
+            waiting.spawn(async move {
+                let route = Route::new(
+                    Method::Post,
+                    "/channels/{channel_id}/messages",
+                    Major::Channel(channel as u64 + 1),
+                    RouteKind::Standard,
+                    format!("/channels/{channel}/messages"),
+                );
+                limiter
+                    .acquire(&route, Priority::Background, secs(3600))
+                    .await
+                    .unwrap()
+                    .complete(Some(headers()), None);
+            });
+        }
+        waiting.join_all().await;
+        LOOKS.get() / requests
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_work_for_a_request_does_not_grow_with_the_requests_that_wait() {
+        let few = looks_per_request(200).await;
+        let many = looks_per_request(1600).await;
+        assert!(few >= 1);
+        assert!(many <= few * 2, "{many} looks a request, {few} with 200");
     }
 }

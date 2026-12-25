@@ -101,21 +101,28 @@ impl Limiter {
         }
     }
 
+    /// When the global limit lets the next request through, or `None` if it
+    /// does at `now`. Only [`RouteKind::Standard`] requests count against it.
+    pub(crate) fn gate(&self, now: Mono) -> Option<Mono> {
+        if now < self.global.closed_until {
+            return Some(self.global.closed_until);
+        }
+        let ends = self.global.window_start + GLOBAL_WINDOW;
+        (now < ends && self.global.used >= self.global.per_second).then_some(ends)
+    }
+
     /// Whether a request on `key` may go at `now`. On [`Decision::Go`] the
     /// request's slots are taken; give them back with [`refund`](Self::refund)
     /// if it is not sent after all.
     pub(crate) fn check(&mut self, key: RouteKey, kind: RouteKind, now: Mono) -> Decision {
         let global = kind == RouteKind::Standard;
         if global {
-            if now < self.global.closed_until {
-                return Decision::Until(self.global.closed_until);
+            if let Some(opens) = self.gate(now) {
+                return Decision::Until(opens);
             }
             if now >= self.global.window_start + GLOBAL_WINDOW {
                 self.global.window_start = now;
                 self.global.used = 0;
-            }
-            if self.global.used >= self.global.per_second {
-                return Decision::Until(self.global.window_start + GLOBAL_WINDOW);
             }
         }
         if tracks_bucket(key) {

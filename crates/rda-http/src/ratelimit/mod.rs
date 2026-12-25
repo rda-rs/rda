@@ -8,6 +8,7 @@ mod headers;
 mod state;
 mod stats;
 mod sublimit;
+mod waiting;
 
 pub use actor::{AcquireError, DEFAULT_GLOBAL_PER_SECOND, Permit, RateLimiter};
 pub use brakes::{

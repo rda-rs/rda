@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rda_base::time::{Clock, Wall, ms, secs};
 use rda_http::client::Priority;
-use rda_http::ratelimit::{AcquireError, RateLimitHeaders, RateLimiter};
+use rda_http::ratelimit::{AcquireError, RateLimitHeaders, RateLimiter, TooMany, TooManyKind};
 use rda_http::route::{Major, Method, Route, RouteKind};
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -257,4 +257,131 @@ async fn a_grant_dropped_before_it_is_received_is_given_back() {
         .await
         .expect("the undelivered grant was given back")
         .complete(Some(headers(1, "1")), None);
+}
+
+/// Uses up the global window that starts now, on routes of its own.
+async fn use_global_window(limiter: &RateLimiter) {
+    for id in 10_000..10_050 {
+        limiter
+            .acquire(&channel_route(id), Priority::Realtime, Duration::ZERO)
+            .await
+            .unwrap()
+            .complete(None, None);
+    }
+}
+
+/// Asks for a permit on `route` in a task and returns its result.
+fn ask(
+    limiter: &RateLimiter,
+    route: Route,
+    max_wait: Duration,
+) -> tokio::task::JoinHandle<Result<(), AcquireError>> {
+    let limiter = limiter.clone();
+    tokio::spawn(async move {
+        limiter
+            .acquire(&route, Priority::Realtime, max_wait)
+            .await
+            .map(drop)
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn waiters_learn_at_once_that_the_global_gate_opens_too_late() {
+    let (limiter, clock, _tracker) = start();
+    let sent = limiter
+        .acquire(&channel_route(1), Priority::Realtime, Duration::ZERO)
+        .await
+        .unwrap();
+    for id in 10_001..10_050 {
+        limiter
+            .acquire(&channel_route(id), Priority::Realtime, Duration::ZERO)
+            .await
+            .unwrap()
+            .complete(None, None);
+    }
+    // One that the window ends too late for, and two that can wait for it.
+    let short = ask(&limiter, channel_route(2), ms(400));
+    let medium = ask(&limiter, channel_route(3), secs(5));
+    let long = ask(&limiter, channel_route(4), secs(60));
+    settle().await;
+    assert_eq!(
+        short.await.unwrap(),
+        Err(AcquireError::RateLimited {
+            retry_after: secs(1)
+        })
+    );
+    assert!(!medium.is_finished() && !long.is_finished());
+    // A global 429 closes the gate for 30 seconds.
+    sent.complete(None, Some(TooMany::new(TooManyKind::Global, secs(30))));
+    settle().await;
+    assert_eq!(
+        medium.await.unwrap(),
+        Err(AcquireError::RateLimited {
+            retry_after: secs(30)
+        })
+    );
+    assert!(!long.is_finished());
+    let before = clock.mono();
+    long.await.unwrap().unwrap();
+    assert_eq!(clock.mono() - before, secs(30));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_429_reaches_the_waiters_of_other_routes_in_its_bucket() {
+    let (limiter, clock, _tracker) = start();
+    let other = || {
+        Route::new(
+            Method::Patch,
+            "/channels/{channel_id}/messages/{message_id}",
+            Major::Channel(1),
+            RouteKind::Standard,
+            "/channels/1/messages/2".to_owned(),
+        )
+    };
+    // Two routes learn that they share one bucket.
+    let last = limiter
+        .acquire(&route(), Priority::Realtime, Duration::ZERO)
+        .await
+        .unwrap();
+    limiter
+        .acquire(&other(), Priority::Realtime, Duration::ZERO)
+        .await
+        .unwrap()
+        .complete(Some(headers(0, "2")), None);
+    let short = ask(&limiter, other(), secs(3));
+    let long = ask(&limiter, other(), secs(60));
+    settle().await;
+    assert!(!short.is_finished());
+    last.complete(
+        Some(headers(0, "2")),
+        Some(TooMany::new(TooManyKind::Bucket, secs(20))),
+    );
+    settle().await;
+    assert_eq!(
+        short.await.unwrap(),
+        Err(AcquireError::RateLimited {
+            retry_after: secs(20)
+        })
+    );
+    let before = clock.mono();
+    long.await.unwrap().unwrap();
+    assert_eq!(clock.mono() - before, secs(20));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_abandoned_first_waiter_does_not_hide_the_one_behind_it() {
+    let (limiter, _clock, _tracker) = start();
+    use_global_window(&limiter).await;
+    let abandoned = ask(&limiter, channel_route(1), secs(60));
+    settle().await;
+    abandoned.abort();
+    settle().await;
+    // Behind the abandoned one, and in no mood to wait.
+    let result = ask(&limiter, channel_route(1), ms(100)).await.unwrap();
+    assert_eq!(
+        result,
+        Err(AcquireError::RateLimited {
+            retry_after: secs(1)
+        })
+    );
 }
