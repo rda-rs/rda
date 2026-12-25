@@ -11,9 +11,12 @@ use rda_base::trace::TraceContext;
 use rda_model::id::{ChannelId, MessageId, UserId};
 
 /// The first byte of every record this release writes. Format 2 added the
-/// trace context of the start after the journal; format 1 records (no
-/// trace context) are still read.
-const FORMAT: u8 = 2;
+/// trace context of the start after the journal, format 3 what follows it
+/// (from [`Record::shown`] on); both older formats are still read.
+const FORMAT: u8 = 3;
+
+/// The format of records written before [`Record::shown`] was kept.
+const FORMAT_2: u8 = 2;
 
 /// The format of records written before trace contexts were kept.
 const FORMAT_1: u8 = 1;
@@ -96,6 +99,18 @@ pub(crate) struct Record {
     /// which the steps of later turns link to; `None` for a start outside
     /// any trace and for records written before it was kept.
     pub(crate) trace: Option<TraceContext>,
+    /// The number of the last prompt shown as a message, whose buttons the
+    /// user still sees behind a modal; 0 before the first one and when it is
+    /// not known.
+    pub(crate) shown: u32,
+    /// The number of the first modal whose submission answers the pending
+    /// prompt: below [`turn`](Self::turn) when the modal was opened again.
+    pub(crate) since: u32,
+    /// Who gave the last answer by a click or a choice.
+    pub(crate) answered_by: Option<UserId>,
+    /// Whether the flow answers ephemerally, because the command that
+    /// started it does.
+    pub(crate) private: bool,
 }
 
 impl Record {
@@ -148,6 +163,10 @@ impl Record {
                 put_bytes(&mut out, trace.traceparent().as_bytes());
             }
         }
+        out.extend(self.shown.to_be_bytes());
+        out.extend(self.since.to_be_bytes());
+        out.extend(self.answered_by.map_or(0, UserId::get).to_be_bytes());
+        out.push(u8::from(self.private));
         out
     }
 
@@ -156,7 +175,7 @@ impl Record {
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
         let mut reader = Reader(bytes);
         let format = reader.byte()?;
-        if format != FORMAT && format != FORMAT_1 {
+        if ![FORMAT, FORMAT_2, FORMAT_1].contains(&format) {
             return None;
         }
         let name = reader.text()?;
@@ -203,6 +222,16 @@ impl Record {
                 _ => return None,
             },
         };
+        let (shown, since, answered_by, private) = if format == FORMAT {
+            (
+                u32::from_be_bytes(reader.array()?),
+                u32::from_be_bytes(reader.array()?),
+                UserId::new(u64::from_be_bytes(reader.array()?)),
+                reader.byte()? != 0,
+            )
+        } else {
+            (0, turn, None, false)
+        };
         reader.0.is_empty().then_some(Self {
             name,
             version,
@@ -217,6 +246,10 @@ impl Record {
             pending,
             journal,
             trace,
+            shown,
+            since,
+            answered_by,
+            private,
         })
     }
 }
@@ -308,6 +341,10 @@ mod tests {
             trace: TraceContext::from_traceparent(
                 "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
             ),
+            shown: 2,
+            since: 3,
+            answered_by: UserId::new(42),
+            private: true,
         }
     }
 
@@ -328,13 +365,19 @@ mod tests {
     }
 
     #[test]
-    fn format_1_records_are_read_without_a_trace_context() {
+    fn older_records_are_read_without_what_they_lack() {
         let record = Record {
             trace: None,
+            shown: 0,
+            answered_by: None,
+            private: false,
             ..record()
         };
-        // Format 1 is format 2 without the trailing trace context.
+        // Format 2 ends after the trace context, format 1 before it.
         let mut old = record.encode();
+        old.truncate(old.len() - 17);
+        old[0] = FORMAT_2;
+        assert_eq!(Record::decode(&old), Some(record.clone()));
         assert_eq!(old.pop(), Some(0));
         old[0] = FORMAT_1;
         assert_eq!(Record::decode(&old), Some(record));

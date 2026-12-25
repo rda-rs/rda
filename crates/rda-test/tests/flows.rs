@@ -227,7 +227,7 @@ async fn forged_and_foreign_answers_are_refused() {
     let state = harness.instance(&started).await.unwrap();
     assert_eq!(state.waiting_for.as_deref(), Some("plan"));
 
-    // The owner still can, once; a second click on the same prompt is
+    // The owner still can, once; the second half of a double click is
     // acknowledged and ignored.
     let first = harness.click(&started, "basic").send().await;
     assert!(first.modal().is_some());
@@ -340,4 +340,137 @@ async fn the_flow_attribute_builds_a_shared_flow() {
     let state = harness.instance(&started).await.unwrap();
     assert_eq!((state.name.as_str(), state.version), ("survey", 2));
     assert_eq!(state.owner, None);
+}
+
+/// Asks for a size; its form refuses what is not a number.
+fn sizes() -> FlowDef {
+    #[derive(rda::Modal, Serialize, Deserialize)]
+    #[modal(title = "Size")]
+    struct Size {
+        #[input(label = "Size", max = 10)]
+        size: u8,
+    }
+    FlowBuilder::new("sizes", 1).run(async |flow: Flow| {
+        flow.ask("start", |ui| {
+            ui.content("Ready?").buttons([("Go", "go")]);
+        })
+        .await?;
+        let form: Size = flow.modal("size").await?;
+        if !flow.confirm("sure", format!("{}?", form.size)).await? {
+            return flow.finish("No size.").await;
+        }
+        flow.finish(format!("Size {}.", form.size)).await
+    })
+}
+
+/// Asks only the user
+#[rda::command(ephemeral)]
+async fn pick_size(ctx: Ctx) -> rda::Result {
+    ctx.start_flow(&sizes()).await
+}
+
+/// Asks in a form first
+#[rda::command(ephemeral, defer = off)]
+async fn form_first(ctx: Ctx) -> rda::Result {
+    ctx.start_flow(&form_flow()).await
+}
+
+fn form_flow() -> FlowDef {
+    FlowBuilder::new("form", 1).run(async |flow: Flow| {
+        let detail: Detail = flow.modal("detail").await?;
+        flow.finish(detail.text).await
+    })
+}
+
+fn size_harness() -> FlowHarness {
+    FlowHarness::new(|router: Router| {
+        router
+            .flow(sizes())
+            .flow(form_flow())
+            .register(pick_size)
+            .register(form_first)
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_modal_opens_again_with_its_button() {
+    let (harness, effects) = harness();
+    let started = harness.start("open_ticket").send().await;
+    let form = harness.click(&started, "Basic").send().await;
+    assert!(form.modal().is_some());
+
+    // The user closed it and clicks again, on the same button first.
+    harness.advance(Duration::from_secs(5)).await;
+    let again = harness.click(&started, "Basic").send().await;
+    assert!(again.modal().is_some(), "{again:?}");
+    // The form of the first click may still be open on another device.
+    let state = harness.instance(&started).await.unwrap();
+    assert_eq!(state.steps, ["number", "plan"]);
+    assert_eq!(state.waiting_for.as_deref(), Some("detail"));
+
+    // Another button is another answer.
+    harness.advance(Duration::from_secs(5)).await;
+    let pro = harness.click(&started, "Pro").send().await;
+    assert!(pro.modal().is_some(), "{pro:?}");
+    let done = harness.submit(&pro, &[("text", "Late")]).send().await;
+    done.assert_replied_with("Ticket 1 (pro): Late");
+    assert_eq!(effects.numbers.load(Ordering::SeqCst), 1);
+    assert_eq!(effects.created.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_form_opened_before_still_answers() {
+    let (harness, _) = harness();
+    let started = harness.start("open_ticket").send().await;
+    let first = harness.click(&started, "Basic").send().await;
+    harness.advance(Duration::from_secs(5)).await;
+    harness.click(&started, "Basic").send().await;
+    let done = harness.submit(&first, &[("text", "First")]).send().await;
+    done.assert_replied_with("Ticket 1 (basic): First");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_modal_value_lets_the_user_try_again() {
+    let harness = size_harness();
+    let started = harness.start("pick_size").send().await;
+    let form = harness.click(&started, "Go").send().await;
+    let refused = harness.submit(&form, &[("size", "many")]).send().await;
+    let reply = refused.reply().unwrap();
+    assert!(reply.ephemeral());
+    assert!(reply.content().unwrap().starts_with('❌'), "{reply:?}");
+    let state = harness.instance(&started).await.unwrap();
+    assert_eq!(state.status, FlowStatus::Running);
+    assert_eq!(state.waiting_for.as_deref(), Some("size"));
+
+    harness.advance(Duration::from_secs(5)).await;
+    let form = harness.click(&started, "Go").send().await;
+    let asked = harness.submit(&form, &[("size", "7")]).send().await;
+    assert_eq!(asked.reply().unwrap().content(), Some("7?"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_flow_of_an_ephemeral_command_stays_private() {
+    let harness = size_harness();
+    let form = harness.start("form_first").send().await;
+    let done = harness.submit(&form, &[("text", "Secret")]).send().await;
+    let reply = done.reply().unwrap();
+    assert_eq!(reply.content(), Some("Secret"));
+    assert!(reply.ephemeral(), "{reply:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_flow_confirms_in_the_users_language() {
+    let harness = size_harness();
+    let started = harness.start("pick_size").locale("de").send().await;
+    let form = harness.click(&started, "Go").locale("de").send().await;
+    let asked = harness
+        .submit(&form, &[("size", "7")])
+        .locale("de")
+        .send()
+        .await;
+    let sent = asked.reply().unwrap().sent().unwrap();
+    assert!(sent.button("Ja").is_some() && sent.button("Nein").is_some());
+    // What was on the prompt before goes away.
+    let message = asked.reply().unwrap().message().unwrap();
+    assert_eq!(message["embeds"], serde_json::json!([]));
 }

@@ -95,7 +95,12 @@
 //! flows on time even when nobody clicks, also after a restart, register
 //! the [`FlowTimeouts`] job with the bot's [`Jobs`](crate::jobs::Jobs).
 //! A click on an older prompt of the same flow is acknowledged and
-//! ignored.
+//! ignored; one on the prompt behind a modal the user closed opens the
+//! modal again (see [`Flow::modal`]).
+//!
+//! A flow started by an [ephemeral](macro@crate::command#ephemeral) command
+//! answers only the user, in every prompt. [`Ui::ephemeral`] makes one
+//! prompt that is a new message ephemeral.
 //!
 //! Components of flows carry custom IDs starting with `f:`, signed so they
 //! cannot be forged. A flow may record at most 32 steps and 64 KiB of
@@ -154,6 +159,7 @@ use crate::interaction::IncomingInteraction;
 use crate::interaction::ctx::State;
 use crate::interaction::modal::Modal;
 use crate::interaction::view::Ui;
+use crate::texts::{self, Translator};
 
 /// The prefix of the custom IDs of flow components and modals.
 pub const FLOW_PREFIX: &str = "f:";
@@ -493,15 +499,20 @@ impl Flow {
         Ok(answer.action)
     }
 
-    /// Asks a yes-or-no question with the buttons "Yes" and "No". See
+    /// Asks a yes-or-no question with the buttons "Yes" and "No", in the
+    /// user's language where the client has these [`texts`]. See
     /// [`ask`](Self::ask).
     ///
     /// # Errors
     ///
     /// As for [`ask`](Self::ask).
     pub async fn confirm(&self, key: &str, content: impl Into<Str>) -> Result<bool> {
+        let interaction = self.interaction();
+        let translator = Translator::new(&interaction.states, &interaction.payload);
+        let yes = translator.show_key(texts::CONFIRM_YES, "Yes");
+        let no = translator.show_key(texts::CONFIRM_NO, "No");
         let answer = self
-            .choose(key, content, &[("Yes", "yes"), ("No", "no")])
+            .choose(key, content, &[(&yes, "yes"), (&no, "no")])
             .await?;
         Ok(answer == "yes")
     }
@@ -513,6 +524,16 @@ impl Flow {
     /// A modal can only be the first answer to a command or a click: not
     /// to a modal submission, and not after a slow [`once`](Self::once).
     ///
+    /// A user may close the modal, which Discord does not tell. The last
+    /// [`ask`](Self::ask) is still on their screen then, and a click on it
+    /// opens the modal again, or takes the answer back for another one
+    /// (unless a [`once`](Self::once) has worked with it already). The same
+    /// goes for a value that `M` refuses with a message for the user, such as
+    /// text in a number field: the user gets the message, and the flow waits
+    /// for the modal again. After a modal that a command opened right away
+    /// there is nothing to click: a refused value ends the flow, and a closed
+    /// modal leaves it to its [`idle`](FlowBuilder::idle) time.
+    ///
     /// # Errors
     ///
     /// An internal error when the current interaction cannot be answered
@@ -521,7 +542,10 @@ impl Flow {
         if let Some(mut json) = self.turn.step(key, StepKind::Modal)? {
             let data: RawValue = rda_model::json::from_slice(&mut json)?;
             let data = InteractionData::parse(InteractionType::ModalSubmit, Some(data));
-            return M::read(&self.turn.interaction.with_data(data));
+            return match M::read(&self.turn.interaction.with_data(data)) {
+                Ok(form) => Ok(form),
+                Err(error) => self.turn.refuse(key, error).await,
+            };
         }
         let span = self.turn.live_span(key, StepKind::Modal);
         self.turn.show_modal::<M>(key).instrument(span).await

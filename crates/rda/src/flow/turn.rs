@@ -38,7 +38,7 @@ pub(super) const LATE_CLICKS: Duration = Duration::from_secs(60 * 60);
 const HOLD: Duration = Duration::from_secs(60);
 
 /// The shortest idle time: a prompt must stay answerable for a while.
-const MIN_IDLE: Duration = Duration::from_secs(60);
+pub(super) const MIN_IDLE: Duration = Duration::from_secs(60);
 
 /// The registered flows and the per-instance locks, kept in the router's
 /// shared values.
@@ -101,6 +101,11 @@ pub(super) struct RunState {
     ended: bool,
     /// Set once a save found that another run moved the flow on.
     overtaken: bool,
+    /// The modal this run opens again after the user closed it, and the
+    /// first number whose submission still answers it.
+    pub(super) reopened: Option<(String, u32)>,
+    /// What was wrong with the modal just sent, to tell the user.
+    refused: Option<Error>,
 }
 
 /// The store key of instance `id`.
@@ -126,6 +131,10 @@ impl Turn {
         let store = states.get::<Store>().map_err(|_| {
             Error::internal("flows need a store: give the client one with `ClientBuilder::store`")
         })?;
+        if record.private {
+            // Only the command says so, not the clicks and modals after it.
+            interaction.responder.set_ephemeral_by_default(true);
+        }
         Ok(Arc::new(Self {
             def,
             id,
@@ -139,6 +148,8 @@ impl Turn {
                 suspended: false,
                 ended: false,
                 overtaken: false,
+                reopened: None,
+                refused: None,
             }),
         }))
     }
@@ -193,6 +204,10 @@ impl Turn {
             // The steps of later turns link back to the trace that
             // started the flow.
             trace: rda_base::trace::current(),
+            shown: 0,
+            since: 0,
+            answered_by: None,
+            private: interaction.responder.is_ephemeral_by_default(),
         };
         let turn = Self::new(def.clone(), id, interaction, record, 0)?;
         let now = turn.now();
@@ -433,8 +448,16 @@ impl Turn {
             return Err(too_many(self.def.name()));
         }
         let idle = self.def.settings().idle.max(MIN_IDLE);
+        let reopened = state.reopened.take();
         let record = &mut state.record;
         record.turn += 1;
+        record.since = match reopened {
+            Some((reopened, since)) if kind == StepKind::Modal && reopened == key => since,
+            _ => record.turn,
+        };
+        if kind == StepKind::Ask {
+            record.shown = record.turn;
+        }
         record.deadline = now.saturating_add(idle).min(record.expires);
         record.pending = Some(Pending {
             key: key.to_owned(),
@@ -527,6 +550,36 @@ impl Turn {
             .responder
             .modal(M::form(ComponentId::new(custom_id)))
             .await?;
+        self.suspend().await
+    }
+
+    /// Takes back the submission of modal `key` that this run was started
+    /// with, because it had a value the user can correct: the flow waits for
+    /// the modal again, which the buttons of the last prompt open, and the
+    /// user is told `error`. Gives the error back when that cannot be done:
+    /// no prompt with buttons is there, or the submission is not the last
+    /// answer.
+    pub(super) async fn refuse<M>(&self, key: &str, error: Error) -> Result<M> {
+        let since = {
+            let mut state = self.lock();
+            let last = state.position == state.record.journal.len();
+            if !(last
+                && state.record.shown != 0
+                && error.user_message().is_some()
+                && self.interaction.core.kind == InteractionType::ModalSubmit
+                && self.interaction.core.message_id.is_some())
+            {
+                return Err(error);
+            }
+            state.record.journal.pop();
+            state.position -= 1;
+            state.record.since
+        };
+        self.lock().reopened = Some((key.to_owned(), since));
+        let (turn, deadline) = self.begin_prompt(key, StepKind::Modal)?;
+        self.save().await?;
+        self.schedule_timeout(turn, deadline).await;
+        self.lock().refused = Some(error);
         self.suspend().await
     }
 
@@ -649,8 +702,12 @@ pub(super) async fn drive(turn: Arc<Turn>) -> Result {
     .await;
     drop(body);
     match outcome {
-        // Suspended at a prompt: everything is saved and shown.
-        None => Ok(()),
+        // Suspended at a prompt: everything is saved and shown, but for
+        // what was wrong with a modal.
+        None => {
+            let refused = turn.lock().refused.take();
+            refused.map_or(Ok(()), Err)
+        }
         Some(Ok(())) => turn.end(Status::Finished).await,
         // Another interaction moved the flow on meanwhile.
         Some(Err(_)) if turn.is_overtaken() => {

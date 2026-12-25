@@ -8,7 +8,7 @@ use rda_model::raw::RawValue;
 use rda_rt::crypto::{CustomIdSigner, SignedIdError};
 
 use super::record::{Record, Status, StepKind};
-use super::turn::{FlowRegistry, Turn, append, context, drive, record_key};
+use super::turn::{FlowRegistry, MIN_IDLE, Turn, append, context, drive, record_key};
 use super::{FLOW_PREFIX, IntoFlow};
 use crate::error::Result;
 use crate::interaction::IncomingInteraction;
@@ -17,6 +17,10 @@ use crate::interaction::component::Component;
 use crate::interaction::router::Router;
 use crate::store::Store;
 use crate::texts::{self, Translator};
+
+/// A click this soon after a modal was opened is the second half of a
+/// double click, not one made after closing the modal.
+const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_secs(1);
 
 const EXPIRED: &str = "This menu expired.";
 const INVALID: &str = "This button is no longer valid.";
@@ -252,19 +256,30 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         let turn = Turn::new(def, id, interaction, record, entry.version)?;
         return claim(turn).await;
     };
-    if record.turn != turn {
+    if pending.kind == StepKind::Modal
+        && record.shown != 0
+        && turn == record.shown
+        && interaction.core.kind == InteractionType::MessageComponent
+        && record.answered_by == interaction.core.user_id
+    {
+        let idle = def.settings().idle.max(MIN_IDLE);
+        let left = record.deadline.checked_duration_since(now);
+        if idle.saturating_sub(left.unwrap_or_default()) < DOUBLE_CLICK {
+            stale(&interaction).await;
+            return Ok(());
+        }
+        return reopen(def, id, interaction, record, entry.version, &action).await;
+    }
+    let first = match pending.kind {
+        StepKind::Modal => record.since,
+        _ => record.turn,
+    };
+    if !(first..=record.turn).contains(&turn) {
         stale(&interaction).await;
         return Ok(());
     }
     let value = match (pending.kind, interaction.core.kind) {
-        (StepKind::Ask, InteractionType::MessageComponent) => {
-            let values = interaction
-                .data()
-                .as_component()
-                .map(|data| data.values.clone())
-                .unwrap_or_default();
-            rda_model::json::to_vec(&(action, values))?
-        }
+        (StepKind::Ask, InteractionType::MessageComponent) => choice(&interaction, &action)?,
         (StepKind::Modal, InteractionType::ModalSubmit) if action == "m" => {
             let data = interaction
                 .payload
@@ -285,7 +300,62 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         record.pending = None;
         record.channel = turn.interaction.core.channel_id.or(record.channel);
         record.message = turn.interaction.core.message_id.or(record.message);
+        if pending.kind == StepKind::Ask {
+            record.answered_by = turn.interaction.core.user_id;
+        }
         append(record, &pending.key, pending.kind, value)?;
+    }
+    claim(turn).await
+}
+
+/// The recorded form of a click on `action` or a choice in it.
+fn choice(interaction: &IncomingInteraction, action: &str) -> Result<Vec<u8>> {
+    let values = interaction
+        .data()
+        .as_component()
+        .map(|data| data.values.clone())
+        .unwrap_or_default();
+    Ok(rda_model::json::to_vec(&(action, values))?)
+}
+
+/// Handles a click on the prompt behind the modal the flow waits for: the
+/// user closed the modal, which Discord does not tell. The same answer opens
+/// it again; another one replaces the answer, unless steps ran with it.
+async fn reopen(
+    def: super::FlowDef,
+    id: String,
+    interaction: IncomingInteraction,
+    record: Record,
+    version: u64,
+    action: &str,
+) -> Result {
+    let value = choice(&interaction, action)?;
+    let turn = Turn::new(def, id, interaction, record, version)?;
+    let taken = {
+        let mut state = turn.lock();
+        let modal = state.record.pending.take().map(|pending| pending.key);
+        let since = state.record.since;
+        let steps = state.record.journal.len();
+        let answered = state
+            .record
+            .journal
+            .iter()
+            .rposition(|entry| entry.kind == StepKind::Ask);
+        match answered {
+            Some(at) if state.record.journal[at].value == value => {
+                state.reopened = modal.map(|key| (key, since));
+                true
+            }
+            Some(at) if at + 1 == steps => {
+                state.record.journal[at].value = value;
+                true
+            }
+            _ => false,
+        }
+    };
+    if !taken {
+        note(&turn.interaction, texts::COMPONENT_INVALID, INVALID).await;
+        return Ok(());
     }
     claim(turn).await
 }

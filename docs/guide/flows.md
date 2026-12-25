@@ -90,6 +90,11 @@ is sent as the interaction's first answer, which is why flow components
 are never deferred automatically. Start a flow that opens with a modal
 from a command with `defer = off`.
 
+A user who closes the modal clicks the same button again, and it opens
+again; on a prompt with several choices they may also take another one. A
+value that does not fit its field is explained, and the flow waits for the
+form again. A flow whose first message only the user sees stays private.
+
 ## How a flow survives a restart
 
 Rust cannot save a suspended `async fn`. A flow does not try to: every
@@ -142,7 +147,7 @@ and replaying them takes microseconds.
   ```
 
 - A second click on a prompt that was already answered (a double click,
-  or two devices) is acknowledged and ignored: the record is saved with a
+  or two devices) changes nothing: the record is saved with a
   compare-and-set, and only one answer wins.
 - Flow components have custom IDs starting with `f:`, signed for the
   application and the server, with an expiry. A forged or altered ID gets
