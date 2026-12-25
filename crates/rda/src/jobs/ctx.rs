@@ -119,7 +119,8 @@ impl JobCtx {
     }
 
     /// Whether a failure now moves the job to the dead jobs instead of
-    /// retrying it.
+    /// retrying it. A failure because Discord cannot be reached does not
+    /// (see [outages](super#outages)).
     pub fn is_last_attempt(&self) -> bool {
         self.attempt() >= self.max_attempts()
     }

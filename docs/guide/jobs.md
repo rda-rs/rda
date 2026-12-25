@@ -189,6 +189,18 @@ together do not all retry at once. After `max_attempts` failed runs
 Return `Err(GiveUp::new("reason").into())` to end a job at once, when
 another attempt cannot help.
 
+An outage uses no attempts. When a job fails because its request never
+got to Discord (no connection, a rate limit, a paused
+[route](outages.md#rest-outages-and-circuit-breakers)), it runs again
+after a wait that grows to five minutes, for up to 24 hours;
+`outage_limit = hours(48)` in `#[job(..)]` changes that. A server error or
+a timeout counts as such too, except for `POST` requests such as sending a
+message: the message may have been sent, so `max_attempts` limits how
+often it can appear. Raise `max_attempts` for a job that must get its
+message out even if that means sending it twice. A job with several steps
+starts over each time: save its progress (see below), so that an outage in
+the second step does not repeat the first.
+
 Jobs run **at least once**, not exactly once: if the bot stops in the
 middle of a job, the job runs again. Make a job's effects safe to repeat,
 for example by checking whether the work is already done. A long job can

@@ -5,8 +5,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use rda_base::error::RetryClass;
 use rda_base::metrics::{self, MetricsSink};
 use rda_base::time::Wall;
+use rda_http::error::HttpError;
 use rda_store::QueueStore;
 use rda_store::queue::{ClaimedJob, Retry};
 
@@ -188,6 +190,79 @@ pub(super) fn unknown(claim: &ClaimedJob, name: &str, now: Wall) -> Write {
     Write::Bury(DeadReason::UnknownKind, error)
 }
 
+/// The start of the note recorded in the errors of a job that cannot reach
+/// Discord; the seconds since the first such failure and the error follow.
+const OUTAGE_NOTE: &str = "Discord could not be reached (no attempt used) for ";
+
+/// How old the newest outage note may get before it is written again.
+const OUTAGE_NOTE_EVERY: Duration = Duration::from_secs(30 * 60);
+
+/// The longest time without a new note that still belongs to the same
+/// outage; more than [`OUTAGE_NOTE_EVERY`] and one wait together.
+const OUTAGE_GAP: Duration = Duration::from_secs(3600);
+
+/// Whether `error` says that a request was not carried out because Discord
+/// could not be reached or the request was held back, so that running the
+/// job again repeats nothing; with the shortest wait before that.
+fn outage(error: &Error) -> Option<Duration> {
+    let error = error.http_error()?;
+    match error.retry_class() {
+        // A guild that refuses the bot is not an outage: its pause ends
+        // with the next refusal.
+        _ if matches!(error, HttpError::GuildForbidden { .. }) => None,
+        RetryClass::After(wait) => Some(wait),
+        RetryClass::Backoff => Some(Duration::ZERO),
+        // A POST may have been carried out: its repeats must stay counted.
+        RetryClass::OnlyIfIdempotent => {
+            let (HttpError::Transport { route, .. }
+            | HttpError::Status { route, .. }
+            | HttpError::Proxy { route, .. }) = error
+            else {
+                return None;
+            };
+            (!route.starts_with("POST ")).then_some(Duration::ZERO)
+        }
+        _ => None,
+    }
+}
+
+/// The write for a run that failed with an [`outage`] error asking for a
+/// wait of at least `wait`: put back without using an attempt, or the dead
+/// set once the outage has lasted for the job's
+/// [`outage_limit`](JobOptions::outage_limit).
+///
+/// The job's newest error carries how long the outage has lasted from one
+/// run to the next, like the note of an [`unknown`] job. It is written
+/// again only now and then, so the job's earlier errors are not pushed out
+/// at once.
+fn unreachable(run: &Finished<'_>, error: &Error, wait: Duration, now: Wall) -> Write {
+    let (id, name) = (run.claim.id, run.name);
+    let noted = run.claim.last_error.as_ref().and_then(|last| {
+        let rest = last.message.strip_prefix(OUTAGE_NOTE)?;
+        let lasted = Duration::from_secs(rest.split_once(" s:")?.0.parse().ok()?);
+        let age = now.checked_duration_since(last.at).unwrap_or_default();
+        (age <= OUTAGE_GAP.max(wait.saturating_mul(2))).then_some((lasted, age))
+    });
+    let lasted = noted.map_or(Duration::ZERO, |(lasted, age)| lasted.saturating_add(age));
+    if noted.is_some() && lasted >= run.options.outage_limit {
+        tracing::error!(job = %id, name, %error, ?lasted, "job failed for good: Discord could not be reached for too long; it moves to the dead jobs");
+        return Write::Bury(DeadReason::AttemptsExhausted, error.to_string());
+    }
+    let delay = run
+        .options
+        .backoff
+        .outage_delay(lasted, random((id, run.claim.claim)))
+        .max(wait);
+    let retry = Retry::at(now.saturating_add(delay)).refund();
+    if noted.is_some_and(|(_, age)| age < OUTAGE_NOTE_EVERY) {
+        tracing::debug!(job = %id, name, %error, ?lasted, retry_in = ?delay, "job still cannot reach Discord");
+        return Write::Release(retry);
+    }
+    tracing::warn!(job = %id, name, %error, ?lasted, retry_in = ?delay, "job could not reach Discord; it runs again later, without using an attempt");
+    let note = format!("{OUTAGE_NOTE}{} s: {error}", lasted.as_secs());
+    Write::Note(retry, note)
+}
+
 /// A finished run, as [`finish`] needs it.
 pub(super) struct Finished<'a> {
     pub(super) claim: &'a ClaimedJob,
@@ -206,8 +281,8 @@ pub(super) struct Finished<'a> {
 
 /// The write for a run that ended with `outcome` at `now` (the store's
 /// time, which retry times are measured from): complete it, retry it
-/// after its backoff, put it back for a shutdown, or move it to the dead
-/// set. Logs the decision.
+/// after its backoff, put it back for a shutdown or an outage, or move it to
+/// the dead set. Logs the decision.
 pub(super) fn finish(outcome: Outcome, run: &Finished<'_>, now: Wall) -> Write {
     let (id, name, attempt) = (run.claim.id, run.name, run.attempt);
     let error = match outcome {
@@ -236,6 +311,13 @@ pub(super) fn finish(outcome: Outcome, run: &Finished<'_>, now: Wall) -> Write {
     if interrupted && (run.stopping || run.stop_signalled) {
         tracing::info!(job = %id, name, attempt, %error, "job stopped for shutdown; it runs again later");
         return Write::Release(Retry::at(now).refund());
+    }
+    if !interrupted
+        && !gave_up
+        && !run.options.outage_limit.is_zero()
+        && let Some(wait) = outage(&error)
+    {
+        return unreachable(run, &error, wait, now);
     }
     let delay = run.options.backoff.delay(attempt, random((id, attempt)));
     let at = now.saturating_add(delay);

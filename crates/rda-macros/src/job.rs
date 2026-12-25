@@ -17,6 +17,7 @@ struct Args {
     former_names: Vec<LitStr>,
     max_attempts: Option<LitInt>,
     timeout: Option<Expr>,
+    outage_limit: Option<Expr>,
     backoff: Option<Expr>,
     misfire: Option<Expr>,
     priority: Option<syn::Ident>,
@@ -28,7 +29,8 @@ struct Args {
     krate: Path,
 }
 
-const KEYS: &str = "name, former_names, max_attempts, timeout, backoff, misfire, priority, queue, \
+const KEYS: &str = "name, former_names, max_attempts, timeout, outage_limit, backoff, misfire, \
+                    priority, queue, \
                     version, migrate_from, unique or crate";
 
 const PRIORITIES: [&str; 4] = ["High", "Normal", "Low", "Bulk"];
@@ -40,6 +42,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         former_names: Vec::new(),
         max_attempts: None,
         timeout: None,
+        outage_limit: None,
         backoff: None,
         misfire: None,
         priority: None,
@@ -64,6 +67,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
             Some("max_attempts") => args.max_attempts = Some(meta.value()?.parse()?),
             Some("timeout") => args.timeout = Some(meta.value()?.parse()?),
+            Some("outage_limit") => args.outage_limit = Some(meta.value()?.parse()?),
             Some("backoff") => args.backoff = Some(meta.value()?.parse()?),
             Some("misfire") => args.misfire = Some(meta.value()?.parse()?),
             Some("priority") => {
@@ -176,6 +180,9 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     }
     if let Some(timeout) = &args.timeout {
         options = quote!(#options.timeout(#timeout));
+    }
+    if let Some(limit) = &args.outage_limit {
+        options = quote!(#options.outage_limit(#limit));
     }
     if let Some(backoff) = &args.backoff {
         options = quote!(#options.backoff(#private::Backoff::#backoff));

@@ -1040,8 +1040,10 @@ pub use rda_macros::group;
 /// handlers. Keys: `name = "..."` (the saved name; the
 /// function's name by default), `former_names = ["..."]` (the names it had
 /// before, so that jobs saved under them still run),
-/// `max_attempts`, `timeout`, `backoff = exponential(base, cap)` or
-/// `fixed(wait)`, `misfire = fire_now()`, `fire_within(max_late)`,
+/// `max_attempts`, `timeout`, `outage_limit` (how long
+/// [outages](crate::jobs#outages) use no attempt),
+/// `backoff = exponential(base, cap)` or `fixed(wait)`,
+/// `misfire = fire_now()`, `fire_within(max_late)`,
 /// `skip()` or `skip_after(threshold)`, `priority = High`, `Normal`, `Low`
 /// or `Bulk`, `unique = args`, `queue = "name"` (see
 /// [`JobOptions`](crate::jobs::JobOptions)),

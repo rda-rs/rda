@@ -290,7 +290,7 @@ async fn custom(ctx: Ctx, remove: bool) -> Result {
     use rda::model::command::{CommandKind, CommandSpec};
     let commands = ctx.guild_commands().await?;
     if remove {
-        commands.remove(CommandKind::ChatInput, "rules").await?;
+        commands.remove(CommandKind::Slash, "rules").await?;
     } else {
         commands
             .set(&CommandSpec::slash("rules", "Our rules"))

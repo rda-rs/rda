@@ -85,6 +85,33 @@
 //! while), it keeps the running attempt under the new claim instead of
 //! starting a second one.
 //!
+//! # Outages
+//!
+//! A run that fails because its request to Discord was never carried out
+//! uses no attempt, so a due reminder outlives an outage. That is the case
+//! when the connection could not be opened, a
+//! [circuit breaker](rda_http::client::Http) or a rate limit held the
+//! request back, or the REST proxy could not pass it on; a `5xx` status or a
+//! timeout counts as such for every method but `POST`. The job is put back
+//! and tried again after a wait that grows with the outage, up to five
+//! minutes, and never sooner than the error asks for. Once this has gone on
+//! for [`outage_limit`](JobOptions::outage_limit) (24 hours by default),
+//! the job moves to the dead jobs.
+//!
+//! A `POST` that ends with a `5xx` or a timeout may have been carried out
+//! (the message may be there), so it does use an attempt: `max_attempts`
+//! bounds how often the message can appear.
+//!
+//! A job runs again from its start. One that sends a message and then does
+//! something that fails this way sends the message again in every run, so
+//! let such a job save its progress with [`JobCtx::checkpoint`], or give it
+//! an `outage_limit` of zero.
+//!
+//! The job's errors say since when Discord could not be reached. A store
+//! that keeps no errors does not know, so there the time is not limited;
+//! and a job that was not tried for more than an hour (no worker ran)
+//! starts a new count.
+//!
 //! # Payload versions
 //!
 //! A job is saved with its payload's version ([`JobHandler::VERSION`], 1
@@ -830,7 +857,26 @@ impl Backoff {
         let millis = u64::try_from(ceiling.as_millis()).unwrap_or(u64::MAX);
         Duration::from_millis(random % millis.saturating_add(1))
     }
+
+    /// The wait before a job tries again that could not reach Discord for
+    /// `elapsed` so far: as long as that, from the first wait up to
+    /// [`OUTAGE_WAIT`], so it doubles without a count of tries. With
+    /// jitter it is at least half of it: such jobs cost no attempt, so a
+    /// wait near zero would only repeat the failure.
+    pub(crate) fn outage_delay(&self, elapsed: Duration, random: u64) -> Duration {
+        let ceiling = elapsed.min(OUTAGE_WAIT).max(self.ceiling(1));
+        if !self.jitter {
+            return ceiling;
+        }
+        let half = u64::try_from(ceiling.as_millis() / 2).unwrap_or(u64::MAX);
+        Duration::from_millis(half.saturating_add(random % half.saturating_add(1)))
+    }
 }
+
+/// The longest a job waits between two tries while Discord cannot be
+/// reached (unless its first wait, or the wait the error asks for, is
+/// longer): short, so work goes on soon after the outage.
+const OUTAGE_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// How a job is retried and timed.
 ///
@@ -880,6 +926,11 @@ pub struct JobOptions {
     /// [`DEFAULT_QUEUE`]); see [queues](self#queues). A name of 1 to 64
     /// ASCII letters, digits, `_`, `-`, `.` and `:`.
     pub queue: &'static str,
+    /// How long failures because Discord cannot be reached use no attempt
+    /// (see [outages](self#outages)). When they go on for longer, the job
+    /// moves to the dead jobs. Default 24 hours; zero counts them like
+    /// every other failure.
+    pub outage_limit: Duration,
 }
 
 impl JobOptions {
@@ -893,6 +944,7 @@ impl JobOptions {
             priority: JobPriority::Normal,
             unique_args: false,
             queue: DEFAULT_QUEUE,
+            outage_limit: Duration::from_secs(24 * 3600),
         }
     }
 
@@ -942,6 +994,13 @@ impl JobOptions {
     #[must_use]
     pub const fn queue(mut self, queue: &'static str) -> Self {
         self.queue = queue;
+        self
+    }
+
+    /// Sets [`outage_limit`](Self::outage_limit).
+    #[must_use]
+    pub const fn outage_limit(mut self, limit: Duration) -> Self {
+        self.outage_limit = limit;
         self
     }
 }

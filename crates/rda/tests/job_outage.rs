@@ -1,0 +1,186 @@
+//! Jobs whose requests cannot reach Discord: an outage costs no attempts,
+//! and jobs run once it is over.
+
+#![cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda::Result;
+use rda::jobs::{DeadReason, Job, JobCtx, JobHandler, Jobs};
+use rda::prelude::ChannelId;
+use rda::store::Store;
+use rda_base::time::{Clock, Wall, hours, mins, secs};
+use rda_http::client::Http;
+use rda_http::route::Method;
+use rda_http::transport::TransportErrorKind;
+use rda_model::secret::Token;
+use rda_rt::test::TestClock;
+use rda_rt::tokio::{TaskTracker, TokioRuntime};
+use rda_test::mock::{MockDiscord, MockResponse};
+
+const START: i64 = 1_800_000_000_000;
+const MESSAGES: &str = "/channels/{channel_id}/messages";
+const CHANNEL: &str = "/channels/{channel_id}";
+
+/// Sends a message, like a reminder.
+#[rda::job(max_attempts = 5)]
+async fn remind(ctx: JobCtx, Job(channel): Job<ChannelId>) -> Result {
+    channel.send(ctx.http(), "Reminder!").await?;
+    Ok(())
+}
+
+/// Deletes a channel.
+#[rda::job(max_attempts = 5)]
+async fn clean(ctx: JobCtx, Job(channel): Job<ChannelId>) -> Result {
+    ctx.http().api().delete_channel(channel).await?;
+    Ok(())
+}
+
+struct Setup {
+    clock: TestClock,
+    discord: MockDiscord,
+    http: Http,
+    jobs: Jobs,
+}
+
+fn setup() -> Setup {
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let discord = MockDiscord::new();
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(&runtime, Arc::new(clock.clone()))
+        .unwrap();
+    let jobs = Jobs::new(Store::memory(Arc::new(clock.clone())))
+        .register(remind)
+        .register(clean);
+    Setup {
+        clock,
+        discord,
+        http,
+        jobs,
+    }
+}
+
+impl Setup {
+    async fn enqueue<J: JobHandler<Payload = ChannelId>>(&self, job: J) {
+        let channel = ChannelId::new(5).unwrap();
+        self.jobs.enqueue(job, channel).await.unwrap();
+    }
+
+    fn start(&self) {
+        drop(tokio::spawn(
+            self.jobs
+                .worker(self.http.clone())
+                .run(std::future::pending()),
+        ));
+    }
+
+    fn fail(&self, method: Method, template: &'static str, response: MockResponse) {
+        self.discord.respond_always(method, template, response);
+    }
+}
+
+fn refused() -> MockResponse {
+    MockResponse::transport_error(TransportErrorKind::Connect)
+}
+
+fn created() -> MockResponse {
+    MockResponse::json(
+        200,
+        r#"{"id": "9", "channel_id": "5", "content": "Reminder!", "type": 0}"#,
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reminder_outlives_an_hour_without_a_connection() {
+    let s = setup();
+    s.fail(Method::Post, MESSAGES, refused());
+    s.enqueue(remind).await;
+    s.start();
+    s.clock.sleep(hours(1)).await;
+    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    let tries = s.discord.calls_to(Method::Post, MESSAGES).len();
+    // Each run sends its request up to three times.
+    assert!(tries < 120, "the runs slow down: {tries}");
+
+    s.fail(Method::Post, MESSAGES, created());
+    s.clock.sleep(mins(6)).await;
+    assert_eq!(
+        s.discord.calls_to(Method::Post, MESSAGES).len(),
+        tries + 1,
+        "it runs once, soon after the outage"
+    );
+    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn server_errors_cost_attempts_only_where_a_repeat_could_show() {
+    let s = setup();
+    let down = MockResponse::error(503, 0, "down");
+    s.fail(Method::Post, MESSAGES, down.clone());
+    s.fail(Method::Delete, CHANNEL, down);
+    s.enqueue(remind).await;
+    s.enqueue(clean).await;
+    s.start();
+    s.clock.sleep(hours(1)).await;
+    let dead = s.jobs.dead(10).await.unwrap();
+    let names: Vec<_> = dead.iter().map(|job| job.name.as_deref()).collect();
+    assert_eq!(
+        names,
+        [Some("remind")],
+        "the message may have been sent, so its tries stay limited"
+    );
+    assert_eq!(dead[0].reason, DeadReason::AttemptsExhausted);
+    assert_eq!(s.discord.calls_to(Method::Post, MESSAGES).len(), 5);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rate_limit_is_waited_out_without_an_attempt() {
+    let s = setup();
+    let limited = MockResponse::rate_limited(mins(20), false);
+    s.fail(Method::Post, MESSAGES, limited);
+    s.enqueue(remind).await;
+    s.start();
+    s.clock.sleep(mins(19)).await;
+    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    let sent = s.discord.calls_to(Method::Post, MESSAGES).len();
+    assert!(sent <= 2, "no try before the limit ends: {sent}");
+    s.fail(Method::Post, MESSAGES, created());
+    s.clock.sleep(mins(10)).await;
+    assert_eq!(s.discord.calls_to(Method::Post, MESSAGES).len(), sent + 1);
+}
+
+/// Like [`remind`], but gives an outage up sooner.
+#[rda::job(max_attempts = 5, outage_limit = mins(30))]
+async fn notify(ctx: JobCtx, Job(channel): Job<ChannelId>) -> Result {
+    channel.send(ctx.http(), "Soon!").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outage_beyond_the_limit_ends_the_job() {
+    let s = setup();
+    s.fail(Method::Post, MESSAGES, refused());
+    s.enqueue(notify).await;
+    s.enqueue(remind).await;
+    s.start();
+    s.clock.sleep(mins(29)).await;
+    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    s.clock.sleep(mins(12)).await;
+    let dead = s.jobs.dead(10).await.unwrap();
+    assert_eq!(dead.len(), 1, "the other job waits up to a day");
+    assert_eq!(dead[0].name.as_deref(), Some("notify"));
+    assert_eq!(dead[0].reason, DeadReason::AttemptsExhausted);
+    let errors: Vec<_> = dead[0].errors.iter().map(|error| &*error.message).collect();
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("could not be reached")),
+        "{errors:?}"
+    );
+
+    s.clock.sleep(hours(24)).await;
+    assert_eq!(s.jobs.dead(10).await.unwrap().len(), 2);
+}

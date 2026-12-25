@@ -98,6 +98,8 @@ Notes:
 - A reminder that came due while the bot was offline is sent when it
   starts again. Its payload is read back by newer builds of the bot, so
   give fields added later `#[serde(default)]`.
+- A reminder that comes due while Discord cannot be reached waits for the
+  end of the [outage](jobs.md#failures-and-retries), for up to a day.
 - The reminder pings the user on purpose (`Reply::ping`); without it the
   mention would only show the name.
 - If the channel is deleted or the bot loses access, sending fails and the
