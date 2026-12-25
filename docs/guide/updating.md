@@ -99,5 +99,5 @@ Things to know:
   servers, channels, roles, threads, cached members and voice states.
   Presences and message contents are never written. Snapshots are
   deleted once read and expire after ten minutes in any case
-  (`Persistence::max_snapshot_age`). Keep the store file private, like
-  your token.
+  (`Persistence::max_snapshot_age`), or later if you let sessions be
+  resumed for longer. Keep the store file private, like your token.

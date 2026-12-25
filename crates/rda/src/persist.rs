@@ -42,7 +42,8 @@
 //! snapshot already contains is not applied twice (handlers still receive
 //! it). Presences and messages are never written. A shard whose snapshot is
 //! missing or damaged identifies instead of resuming with an incomplete
-//! cache; snapshots expire after [`Persistence::max_snapshot_age`] and are
+//! cache; snapshots expire after [`Persistence::max_snapshot_age`] (not
+//! before the session itself may no longer be resumed) and are
 //! deleted once used, or when the session record that should point at one
 //! could not be saved. Each start also purges the store's expired entries,
 //! so a snapshot or record nobody used does not stay on disk.
@@ -126,11 +127,16 @@ pub struct Persistence {
     /// session was written after the handlers drained). Default 2
     /// minutes ([`persist::DEFAULT_MAX_SESSION_AGE`]): Discord does not
     /// document how long it keeps a closed session, and trying a session it
-    /// dropped only costs one extra round trip before identifying.
+    /// dropped only costs one extra round trip before identifying. The cache
+    /// snapshot of the session is kept at least as long.
     pub max_session_age: Duration,
     /// How long a saved cache snapshot is kept. Default 10 minutes. A
     /// snapshot is only used together with a resumable session, so this
     /// mostly bounds how long cached data stays on disk.
+    ///
+    /// A session is not resumed without its snapshot, so a snapshot is kept
+    /// for at least [`max_session_age`](Self::max_session_age), also when
+    /// this is shorter.
     pub max_snapshot_age: Duration,
     /// How long a shard's lease lasts without renewal. Default 15 s; it is
     /// renewed every third of that. When a process stops without releasing
@@ -173,6 +179,13 @@ impl Persistence {
     pub fn max_snapshot_age(mut self, age: Duration) -> Self {
         self.max_snapshot_age = age;
         self
+    }
+
+    /// How long a snapshot is kept: a session that may still be resumed
+    /// needs its own.
+    #[cfg(feature = "cache")]
+    fn snapshot_ttl(&self) -> Duration {
+        self.max_snapshot_age.max(self.max_session_age)
     }
 
     /// Sets [`lease_ttl`](Self::lease_ttl); at least one second.
@@ -566,7 +579,7 @@ impl Persister {
             .await
             .map_err(|error| format!("encoding the cache snapshot failed: {error}"))?;
         self.snapshots
-            .put(shard.number(), &bytes, self.options.max_snapshot_age)
+            .put(shard.number(), &bytes, self.options.snapshot_ttl())
             .await
             .map(Some)
             .map_err(|error| format!("writing the cache snapshot failed: {error}"))
@@ -946,5 +959,36 @@ mod tests {
         assert!(prepared.resume.iter().all(Option::is_none));
         assert!(generation_one.load(1).await.unwrap().is_none(), "removed");
         persister.finish(prepared, false).await;
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test(start_paused = true)]
+    async fn a_snapshot_lives_as_long_as_its_session_may_be_resumed() {
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let store = Store::memory(Arc::new(clock.clone()));
+        let process = || {
+            Arc::new(Persister::new(
+                &store,
+                Persistence::new()
+                    .lease_ttl(TTL)
+                    .max_session_age(Duration::from_secs(30 * 60)),
+                Arc::new(clock.clone()),
+                "test-owner".to_owned(),
+                Token::new("a.b").unwrap(),
+                Intents::GUILDS,
+                Some(Arc::new(rda_cache::Cache::new())),
+            ))
+        };
+        let range = ShardRange::full(1).unwrap();
+        let old = process();
+        let started = start_shards(&old, range).await;
+        park(&started, 0, 3, &clock);
+        old.finish(started, true).await;
+        // Longer than a snapshot is kept by default.
+        clock.advance(Duration::from_secs(15 * 60)).await;
+        let new = process();
+        let started = start_shards(&new, range).await;
+        assert!(started.resume[0].is_some(), "the session is resumed");
+        new.finish(started, false).await;
     }
 }
