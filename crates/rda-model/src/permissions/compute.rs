@@ -508,9 +508,7 @@ fn compute(
     if !permissions.contains(send) {
         permissions -= SEND_DEPENDENT;
     }
-    if matches!(kind, ChannelType::GuildVoice | ChannelType::GuildStageVoice)
-        && !permissions.contains(Permissions::CONNECT)
-    {
+    if kind.is_voice_based() && !permissions.contains(Permissions::CONNECT) {
         permissions -= CONNECT_DEPENDENT;
         // discord: developers/topics/permissions.mdx, "Implicit Permissions"
         if member.voice_channel != Some(channel_id) {

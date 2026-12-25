@@ -3064,3 +3064,47 @@ fn channels_are_listed_by_category_and_viewers_by_permission() {
     assert_eq!(viewers(102), [5], "hidden from @everyone");
     assert!(viewers(999).is_empty());
 }
+
+#[test]
+fn a_channel_says_whether_it_is_in_sync_with_its_category() {
+    let cache = Cache::new();
+    let view = r#"{"id":"100000","type":0,"allow":"0","deny":"1024"}"#;
+    let user = r#"{"id":"5","type":1,"allow":"1024","deny":"0"}"#;
+    let empty = r#"{"id":"6","type":1,"allow":"0","deny":"0"}"#;
+    let channels = [
+        (100, 4, "null", format!("{view},{user}")),
+        (101, 0, r#""100""#, format!("{user},{empty},{view}")),
+        (102, 0, r#""100""#, view.to_owned()),
+        (
+            103,
+            0,
+            r#""100""#,
+            format!("{view},{user},{}", user.replace("5", "7")),
+        ),
+        (104, 0, "null", String::new()),
+    ]
+    .map(|(id, kind, parent, overwrites)| {
+        format!(
+            r#"{{"id":"{id}","type":{kind},"name":"c{id}","position":0,"flags":0,
+                "permission_overwrites":[{overwrites}],"nsfw":false,"parent_id":{parent},
+                "topic":null,"rate_limit_per_user":0,"last_message_id":null}}"#
+        )
+    });
+    let json = cache_fixture_without_channels().replace(
+        r#""channels": []"#,
+        &format!(r#""channels": [{}]"#, channels.join(",")),
+    );
+    cache.apply(&event(EventKind::GuildCreate, &json));
+    let guild = cache.guild(guild_id()).unwrap();
+    let in_sync = |id| guild.structure().is_in_sync(ChannelId::new(id).unwrap());
+    assert_eq!(
+        in_sync(101),
+        Some(true),
+        "order and empty ones do not count"
+    );
+    assert_eq!(in_sync(102), Some(false));
+    assert_eq!(in_sync(103), Some(false));
+    assert_eq!(in_sync(104), None, "in no category");
+    assert_eq!(in_sync(100), None);
+    assert_eq!(in_sync(999), None);
+}

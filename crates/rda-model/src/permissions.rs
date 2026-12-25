@@ -18,6 +18,39 @@ pub use compute::{
 pub use moderation::{ModerationAction, ModerationBlock};
 pub use preflight::{Preflight, RoleView};
 
+impl Permissions {
+    /// The permissions with which a member can do harm: those Discord marks
+    /// as needing the bot owner's two-factor authentication in servers that
+    /// require it for moderation.
+    ///
+    /// Check a role against it before members can give it to themselves, or
+    /// before the bot gives it to everyone who joins:
+    ///
+    /// ```
+    /// use rda_model::permissions::Permissions;
+    ///
+    /// let role = Permissions::SEND_MESSAGES | Permissions::BAN_MEMBERS;
+    /// assert!(role.intersects(Permissions::ELEVATED));
+    /// ```
+    ///
+    /// Moderate Members (timeouts) and Mention Everyone are not in Discord's
+    /// list; add them with `|` where they matter to you. The set can grow in
+    /// a later version, with Discord's list.
+    // discord: developers/topics/permissions.mdx, "Bitwise Permission Flags",
+    // the ones marked `*`.
+    pub const ELEVATED: Self = Self::KICK_MEMBERS
+        .union(Self::BAN_MEMBERS)
+        .union(Self::ADMINISTRATOR)
+        .union(Self::MANAGE_CHANNELS)
+        .union(Self::MANAGE_GUILD)
+        .union(Self::MANAGE_MESSAGES)
+        .union(Self::MANAGE_ROLES)
+        .union(Self::MANAGE_WEBHOOKS)
+        .union(Self::MANAGE_GUILD_EXPRESSIONS)
+        .union(Self::MANAGE_THREADS)
+        .union(Self::VIEW_CREATOR_MONETIZATION_ANALYTICS);
+}
+
 // discord: developers/topics/permissions.mdx, "Bitwise Permission Flags"
 bitflags::bitflags! {
     /// A set of Discord permissions.

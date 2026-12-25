@@ -668,6 +668,30 @@ impl GuildStructure {
         self.channels.get(&id)
     }
 
+    /// Whether channel `id` has exactly the permission overwrites of its
+    /// category, which the client shows as "synced". `None` when that cannot
+    /// be told: the channel is not in the guild or in no category, or the
+    /// bot cannot see one of the two. Threads are not channels here.
+    ///
+    /// The helper `sync_overwrites` of the `rda` crate makes it so.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildStructure;
+    ///
+    /// fn out_of_sync(guild: &GuildStructure) -> usize {
+    ///     let channels = guild.channels();
+    ///     channels.filter(|channel| guild.is_in_sync(channel.id()) == Some(false)).count()
+    /// }
+    /// # let _ = out_of_sync;
+    /// ```
+    pub fn is_in_sync(&self, id: ChannelId) -> Option<bool> {
+        let channel = self.channel(id)?;
+        let category = self.channel(channel.parent_id()?)?;
+        Some(channel.visible()?.has_same_overwrites(category.visible()?))
+    }
+
     /// The channels of the category `category`, or those outside every
     /// category for `None`, in the order the client shows them: text-like
     /// channels before voice and stage channels, each by position. The

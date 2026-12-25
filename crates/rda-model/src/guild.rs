@@ -10,6 +10,7 @@ use std::fmt;
 use rda_base::time::Wall;
 
 use crate::cdn::CdnUrl;
+use crate::channel::ChannelPermissionOverwrite;
 use crate::format::{Mention, Mentionable};
 use crate::id::{GuildId, RoleId, UserId};
 use crate::timestamp::Timestamp;
@@ -551,6 +552,28 @@ impl GuildRole {
 }
 
 impl GuildChannel {
+    /// Whether the channel has the same permission overwrites as `other`:
+    /// for its category, whether it is "in sync" with it, as the client
+    /// says. Their order does not matter, and an overwrite that allows and
+    /// denies nothing counts as none.
+    ///
+    /// Channels in a guild's cache answer it with `is_in_sync` on the
+    /// guild's structure.
+    pub fn has_same_overwrites(&self, other: &Self) -> bool {
+        // Only the overwrites that do something; one per role or member.
+        fn list(channel: &GuildChannel) -> impl Iterator<Item = &ChannelPermissionOverwrite> {
+            let all = channel.permission_overwrites.iter().flatten();
+            all.filter(|one| !(one.allow | one.deny).is_empty())
+        }
+        list(self).count() == list(other).count()
+            && list(self).all(|one| {
+                list(other).any(|two| {
+                    (one.id, one.kind, one.allow, one.deny)
+                        == (two.id, two.kind, two.allow, two.deny)
+                })
+            })
+    }
+
     /// The channel's mention, `<#id>`: a link to the channel. The same as
     /// [`ChannelId::mention`](crate::id::ChannelId::mention) on [`id`](Self::id).
     ///

@@ -1,4 +1,5 @@
-//! What system messages say, and whom messages mention.
+//! What system messages say, what can be done with a message, and whom
+//! messages mention.
 
 use super::{Message, MessageType};
 use crate::id::UserId;
@@ -154,7 +155,80 @@ impl Message {
     }
 }
 
+impl MessageType {
+    /// Whether Discord wrote the message, such as "Nelly pinned a message.",
+    /// and not a user or a bot. False for normal messages, replies and the
+    /// answers to commands.
+    ///
+    /// The message a thread starts with, when the thread was made from a
+    /// message, counts as one: it is empty and only refers to the message in
+    /// the parent channel. A type this version does not know counts as one
+    /// too, since every type added after the first few is one.
+    ///
+    /// ```
+    /// use rda_model::message::MessageType;
+    ///
+    /// assert!(MessageType::UserJoin.is_system());
+    /// assert!(!MessageType::Reply.is_system());
+    /// ```
+    pub const fn is_system(self) -> bool {
+        !matches!(
+            self,
+            Self::Default | Self::Reply | Self::ChatInputCommand | Self::ContextMenuCommand
+        )
+    }
+
+    /// Whether a message of this type can be deleted. Discord refuses it for
+    /// a few system messages: calls, changes of a group DM or of a channel's
+    /// name or picture, and the message a thread starts with.
+    ///
+    /// True for a type this version does not know. It says nothing about
+    /// permissions; the notice of an AutoMod action needs Manage Messages.
+    ///
+    /// ```
+    /// use rda_model::message::MessageType;
+    ///
+    /// assert!(MessageType::ChannelPinnedMessage.is_deletable());
+    /// assert!(!MessageType::ThreadStarterMessage.is_deletable());
+    /// ```
+    // discord: developers/resources/message.mdx, "Message Types", the column
+    // "Deletable".
+    pub const fn is_deletable(self) -> bool {
+        !matches!(
+            self,
+            Self::RecipientAdd
+                | Self::RecipientRemove
+                | Self::Call
+                | Self::ChannelNameChange
+                | Self::ChannelIconChange
+                | Self::ThreadStarterMessage
+        )
+    }
+}
+
 impl Message {
+    /// Whether Discord wrote the message and not a user or a bot; see
+    /// [`MessageType::is_system`]. [`system_text`](Self::system_text) says
+    /// what it means.
+    pub const fn is_system(&self) -> bool {
+        self.kind.is_system()
+    }
+
+    /// Whether Discord lets the message be forwarded, as far as the message
+    /// itself says: not for system messages, nor for one with a poll, a call
+    /// or an activity.
+    ///
+    /// The bot must also be able to read the message's content; Discord
+    /// refuses the request otherwise.
+    // discord: developers/resources/message.mdx, "Message Reference Types"
+    // (FORWARD).
+    pub const fn is_forwardable(&self) -> bool {
+        !self.kind.is_system()
+            && self.poll.is_none()
+            && self.call.is_none()
+            && self.activity.is_none()
+    }
+
     /// Whether the message mentions `user` by name: with `<@id>` in its
     /// text, or as a reply that pings its author. Mentions through a role,
     /// `@everyone` or `@here` do not count.
@@ -230,6 +304,20 @@ mod tests {
         for kind in [0, 19, 20, 23, 9_999] {
             assert_eq!(message(kind, "{}").system_text(), None, "type {kind}");
         }
+    }
+
+    #[test]
+    fn types_say_what_can_be_done() {
+        for kind in 0..200 {
+            let found = MessageType::from_value(kind);
+            let system = !matches!(kind, 0 | 19 | 20 | 23);
+            assert_eq!(found.is_system(), system, "type {kind}");
+            let deletable = !matches!(kind, 1..=5 | 21);
+            assert_eq!(found.is_deletable(), deletable, "type {kind}");
+            assert_eq!(message(kind, "{}").is_forwardable(), !system);
+        }
+        let activity = message(0, r#"{"activity":{"type":3}}"#);
+        assert!(!activity.is_forwardable() && !activity.is_system());
     }
 
     #[test]
