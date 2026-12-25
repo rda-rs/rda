@@ -11,14 +11,6 @@ is not needed. The bot needs View Channel in the channels it should count.
 
 <!-- file: examples/examples/cookbook_leaderboard.rs -->
 ```rust
-//! Cookbook: counts the messages each member sends and shows the most
-//! active members with `/leaderboard`, ten per page, with buttons to turn
-//! the pages.
-//!
-//! ```text
-//! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_leaderboard
-//! ```
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 

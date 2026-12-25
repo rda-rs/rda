@@ -7,20 +7,12 @@ restarts, without a database.
 
 **Needs:** no intents. The bot needs **Manage Roles**, and every offered
 role must be **below the bot's highest role**: Discord lets a bot give out
-only roles under its own. `/role-menu` is shown by default to members with
-Manage Roles (`default_permissions`); server admins can change that in
-Server Settings › Integrations.
+only roles under its own ([how to do that](how-do-i.md#give-the-bot-a-permission)).
+Only members with Manage Roles can use `/role-menu`, and only for roles below
+their own.
 
 <!-- file: examples/examples/cookbook_role_menu.rs -->
 ```rust
-//! Cookbook: a role menu. `/role-menu` posts a select menu of up to four
-//! roles; members pick the roles they want, and the bot adds and removes
-//! roles to match. The menu keeps working after a restart.
-//!
-//! ```text
-//! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_role_menu
-//! ```
-
 use std::sync::Arc;
 
 use rda::helpers::roles::check_role_choice;
@@ -143,6 +135,11 @@ Notes:
   the macro checks the bound at compile time from `MAX_LEN`. For more
   roles, post several menus, or keep the list in a
   [store](settings.md#a-store) and put only its key in the custom ID.
+- `check_role_choice` refuses roles that nobody can give, that are not
+  below the bot's highest role, or that the member who runs the command
+  could not give. Without it, a moderator could post a menu with a role
+  above their own and pick it. More on this:
+  [What the bot may do](permission-checks.md).
 - The member's current roles come with the click
   (`ctx.interaction().member()`), so no request is needed to compare.
   `GuildIdExt::add_role` and `remove_role` send one change each, with the

@@ -7,13 +7,6 @@ with the typed text first, then names that contain it.
 
 <!-- file: examples/examples/cookbook_autocomplete.rs -->
 ```rust
-//! Cookbook: `/timezone` suggests time zones from a fixed list while the
-//! user types, best matches first.
-//!
-//! ```text
-//! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_autocomplete
-//! ```
-
 use rda::interaction::autocomplete::filter_by;
 use rda::prelude::*;
 

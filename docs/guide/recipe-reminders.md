@@ -9,22 +9,13 @@ store is one file (`data/reminders.redb`), opened by one process at a
 time; it needs the `local-store` feature of `rda`, and `serde` for the
 job's payload:
 
-```toml
-[dependencies]
-rda = { version = "0.1", features = ["local-store"] }
-serde = { version = "1", features = ["derive"] }
+```sh
+cargo add rda --features local-store
+cargo add serde --features derive
 ```
 
 <!-- file: examples/examples/cookbook_reminders.rs -->
 ```rust
-//! Cookbook: `/remind` sends a reminder later, as a background job saved
-//! in a store on disk, so a reminder is not lost when the bot restarts
-//! before it is due.
-//!
-//! ```text
-//! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_reminders
-//! ```
-
 use rda::jobs::Jobs;
 use rda::prelude::*;
 

@@ -9,19 +9,11 @@ Message ID).
 
 **Needs:** the **Guild Message Reactions** intent, which the plugin asks
 for by itself (it is not privileged). The bot needs **Manage Roles**, and
-both roles must be **below the bot's highest role**.
+both roles must be **below the bot's highest role**: see
+[Give the bot a permission](how-do-i.md#give-the-bot-a-permission).
 
 <!-- file: examples/examples/cookbook_reaction_roles.rs -->
 ```rust
-//! Cookbook: reaction roles. Members react to the message `ROLES_MESSAGE`
-//! with 🎮 or 📰 to get the role in `GAMES_ROLE` or `NEWS_ROLE`; removing
-//! the reaction removes the role again.
-//!
-//! ```text
-//! RDA_TOKEN=... ROLES_MESSAGE=... GAMES_ROLE=... NEWS_ROLE=... \
-//!     cargo run -p rda-examples --example cookbook_reaction_roles
-//! ```
-
 use rda::plugin::ReactionRoles;
 use rda::prelude::*;
 

@@ -8,7 +8,8 @@ guide in order: pick what you need.
 
 When `main.rs` gets long, move everything except `main` into a new file
 `src/suggestions.rs`. Start that file with `use rda::prelude::*;` and write
-`pub` before each `async fn`. This stays in `main.rs`:
+`pub` before each `async fn` and before `struct Rejection`. This stays in
+`main.rs`:
 
 ```rust,ignore
 mod suggestions; // reads src/suggestions.rs

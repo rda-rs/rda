@@ -1,7 +1,8 @@
 //! Keeps the code in the guide identical to the compiled examples: every
 //! `<!-- file: PATH -->` marker in the recipes and the tutorial must be
-//! followed by a code block holding exactly that file, and every
-//! `cookbook_*` example must appear on a recipe page.
+//! followed by a code block holding exactly that file, without the `//!`
+//! lines at its top (they say how to run the example in this repository),
+//! and every `cookbook_*` example must appear on a recipe page.
 
 use std::path::Path;
 
@@ -49,14 +50,32 @@ fn snippets(page: &str) -> Vec<(String, String)> {
     found
 }
 
+/// An example without its header: the `//!` lines at the top, which are
+/// about running it in this repository, and the empty line after them.
+fn without_header(file: &str) -> &str {
+    let mut rest = file;
+    while let Some((line, after)) = rest.split_once('\n') {
+        if !line.starts_with("//!") {
+            break;
+        }
+        rest = after;
+    }
+    if rest.len() < file.len() {
+        rest.trim_start_matches('\n')
+    } else {
+        file
+    }
+}
+
 /// The snippets of a guide page, each compared with its file.
 fn checked_snippets(name: &str) -> Vec<(String, String)> {
     let snippets = snippets(&read(&root().join("docs/guide").join(name)));
     for (path, code) in &snippets {
         let file = read(&root().join(path));
         assert!(
-            *code == file,
-            "the copy of {path} in {name} differs from the file; paste the file into the page"
+            *code == without_header(&file),
+            "the copy of {path} in {name} differs from the file; paste the file into the page, \
+             without the `//!` lines at its top"
         );
     }
     snippets

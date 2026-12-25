@@ -19,13 +19,6 @@ with `pending == Some(false)`; the `welcome` plugin of
 
 <!-- file: examples/examples/cookbook_welcome.rs -->
 ```rust
-//! Cookbook: greets every member who joins with an embed, in the channel
-//! named by `WELCOME_CHANNEL` or else in the server's system channel.
-//!
-//! ```text
-//! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_welcome
-//! ```
-
 use std::sync::Arc;
 
 use rda::prelude::*;
@@ -79,5 +72,7 @@ Notes:
   [per-guild settings](settings.md).
 - The mention in the embed shows the member's name but pings nobody: RDA's
   messages ping no one unless you ask for it with `Reply::ping`.
+- When the bot may not write in the channel, the log says so: see
+  [When a handler fails](events.md#when-a-handler-fails).
 - Members who join while the bot is offline get no welcome; Discord does
   not replay member events.

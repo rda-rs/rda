@@ -8,14 +8,6 @@ through.
 
 <!-- file: examples/examples/cookbook_cooldowns.rs -->
 ```rust
-//! Cookbook: cooldowns. `/daily` once a day per user, `/fortune` three
-//! times a minute per channel, and `/suggest`, whose cooldown only counts
-//! uses that went through.
-//!
-//! ```text
-//! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_cooldowns
-//! ```
-
 use rda::interaction::cooldown::Cooldown;
 use rda::prelude::*;
 

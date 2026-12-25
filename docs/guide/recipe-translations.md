@@ -5,9 +5,8 @@ everyone should read it. In German the command is shown as `/hallo`.
 
 **Needs:** no intents and no permissions. The `i18n` feature of `rda`:
 
-```toml
-[dependencies]
-rda = { version = "0.1", features = ["i18n"] }
+```sh
+cargo add rda --features i18n
 ```
 
 The texts are [Fluent](https://projectfluent.org) files, one folder per
@@ -40,14 +39,6 @@ greeting-public = Alle zusammen, sagt { $user } Hallo!
 
 <!-- file: examples/examples/cookbook_i18n.rs -->
 ```rust
-//! Cookbook: a command and its replies in English and German, from the
-//! Fluent files in `examples/locales/cookbook`. Discord shows the command
-//! as `/hallo` to users whose client is set to German.
-//!
-//! ```text
-//! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_i18n
-//! ```
-
 use rda::prelude::*;
 
 // Reads `locales/cookbook/<locale>/*.ftl` at compile time and makes a

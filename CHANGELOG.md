@@ -344,6 +344,14 @@ All crates in the workspace share one version and one changelog.
 - New bots from the `community` and `music` templates of `rda new` have an
   invite command in their README that asks for everything their features need.
   `/server-log` checks that the bot may see the audit log.
+- Guide, new pages: *Create channels and roles* (private channels, who may see
+  what, roles and their order), *Run code around every command* (middleware)
+  and *Commands users take with them* (apps that a user installs).
+- Guide: how to copy the bot from Windows to a server and update it there, how
+  to keep the token in a `.env` file, how to give the bot a permission, how to
+  add a recipe to your own bot, emojis of the bot itself, waiting and heavy
+  work in a handler, a list of every member with a role, unbanning, and
+  whether a bot needs sharding.
 
 ### Changed
 
@@ -512,6 +520,14 @@ All crates in the workspace share one version and one changelog.
   again) instead of 78, and the next start does not wait: it reads the shard
   count again. `Error::culprit` is then `Infra` and `Error::retry_class`
   `Backoff`.
+- Guide: *Your first bot* shows the log of a bot that is ready and says what
+  to do when the server ID is wrong. *Where to go next* has a complete
+  `main.rs` for a bot in several files, and more topics, by group.
+- Guide: pages that need a feature say `cargo add rda --features ..`, which
+  keeps the features you have, instead of a line that replaces them. Imports
+  and crates that an example needs are shown.
+- Guide: *Use a database* is under "Data and time" now, and "Get started" on
+  the website and in the README begins with *Create your app*.
 
 ### Fixed
 
@@ -804,6 +820,12 @@ All crates in the workspace share one version and one changelog.
 - Corrected in the guide: files in prefix commands, the time limit of
   handlers, when to defer, work that goes on after an event, features of the
   voice client, the intents of the gateway proxy, and links to the wrong page.
+- Guide: the program of *Call a web API* did not build in a new project, and
+  the example of *Per-guild settings* never posted its welcome message.
+- Guide: the service in *Put it online* gives the bot a folder it may write
+  to. Without it, a bot with `Store::local("data/bot.redb")` could not start.
+  The container page says how to keep the bot's data when the container is
+  replaced, and its token file can be read by the bot.
 
 ## [0.1.1] - 2026-12-23
 

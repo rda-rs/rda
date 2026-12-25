@@ -9,19 +9,13 @@ it; closing archives and locks the thread.
 channel (Discord allows private threads only there), the bot needs
 **Create Private Threads**, **Send Messages in Threads** and **Manage
 Threads** (to lock the thread). "Staff" means members with Manage Threads:
-they see every private thread in the channel without being added.
+they see every private thread in the channel without being added. See
+[Give the bot a permission](how-do-i.md#give-the-bot-a-permission). For a
+ticket in a channel of its own, see
+[Create channels and roles](channels-and-roles.md).
 
 <!-- file: examples/examples/cookbook_tickets.rs -->
 ```rust
-//! Cookbook: a ticket system. `/ticket-panel` posts an "Open a ticket"
-//! button; a click opens a private thread with the member, and a "Close"
-//! button that only the member who opened it or staff can use archives
-//! and locks it.
-//!
-//! ```text
-//! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_tickets
-//! ```
-
 use rda::prelude::*;
 
 /// Posts the button that opens tickets

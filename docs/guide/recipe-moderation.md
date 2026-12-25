@@ -7,19 +7,11 @@ does not outrank.
 
 **Needs:** no intents. The bot needs **Ban Members**, **Kick Members** and
 **Moderate Members** (for timeouts), and its highest role must be above the
-target's highest role.
+target's highest role: see
+[Give the bot a permission](how-do-i.md#give-the-bot-a-permission).
 
 <!-- file: examples/examples/cookbook_moderation.rs -->
 ```rust
-//! Cookbook: `/ban`, `/kick` and `/timeout`, each confirmed with buttons
-//! first, with the reason in the audit log, visible by default only to
-//! members with the matching permission, and refused for members the
-//! moderator or the bot does not outrank.
-//!
-//! ```text
-//! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_moderation
-//! ```
-
 use std::sync::Arc;
 
 use rda::model::format::{escape_markdown, escape_mentions};
