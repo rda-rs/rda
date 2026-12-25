@@ -228,7 +228,7 @@ pub(crate) fn split_custom_id<'a>(custom_id: &'a str, literals: &[&str]) -> Resu
             segments.push(text.strip_suffix(literal).ok_or_else(mismatch)?);
             text = "";
         } else {
-            let (segment, after) = text.split_once(literal).ok_or_else(mismatch)?;
+            let (segment, after) = split_segment(text, literal).ok_or_else(mismatch)?;
             segments.push(segment);
             text = after;
         }
@@ -237,6 +237,24 @@ pub(crate) fn split_custom_id<'a>(custom_id: &'a str, literals: &[&str]) -> Resu
         return Err(mismatch());
     }
     Ok(segments)
+}
+
+/// `text` before and after the first `literal` that ends a placeholder. The
+/// sign of a negative number is part of the number: `-5-3` is `-5` and `3`
+/// for the template `{x}-{y}`.
+fn split_segment<'a>(text: &'a str, literal: &str) -> Option<(&'a str, &'a str)> {
+    let signed = text
+        .strip_prefix('-')
+        .filter(|number| number.starts_with(|c: char| c.is_ascii_digit()));
+    if let Some(number) = signed
+        && text.starts_with(literal)
+        && let Some(at) = number.find(literal)
+    {
+        // The sign is one byte before the number.
+        let (segment, rest) = text.split_at(at + 1);
+        return Some((segment, &rest[literal.len()..]));
+    }
+    text.split_once(literal)
 }
 
 /// Parses placeholder `name` of a custom ID.
@@ -565,5 +583,35 @@ mod tests {
         assert_eq!(out.len(), i32::MAX_LEN);
         assert_eq!(bool::parse("1"), Some(true));
         assert!(parse_segment::<u8>("300", "choice").unwrap_err().is_user());
+    }
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig {
+            failure_persistence: None,
+            ..Default::default()
+        })]
+
+        #[test]
+        fn an_id_gives_back_what_it_was_made_of(
+            first in -20i64..20,
+            second in proptest::prelude::any::<i64>(),
+            yes in proptest::prelude::any::<bool>(),
+            rest in "[-:a0-9]{0,6}",
+            separators in proptest::array::uniform3(
+                proptest::sample::select(vec![":", "-", "--", "-x", "|", "-5", "::"]),
+            ),
+        ) {
+            let [a, b, c] = separators;
+            let mut id = "p:".to_owned();
+            first.write(&mut id);
+            id.push_str(a);
+            second.write(&mut id);
+            id.push_str(b);
+            yes.write(&mut id);
+            id.push_str(c);
+            rest.write(&mut id);
+            let read = split_custom_id(&id, &["p:", a, b, c, ""]).unwrap();
+            let expected = [first.to_string(), second.to_string(), u8::from(yes).to_string(), rest];
+            proptest::prop_assert_eq!(read, expected, "{}", id);
+        }
     }
 }

@@ -715,6 +715,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A button whose template separates numbers with `-`, such as
+  `move:{x}-{y}`, was "no longer valid" when the first number was negative.
 - A job is not run again when Discord did what it asked for and only the
   answer could not be read: it sent its message once more with every
   attempt. It moves to the dead jobs at once, with the reason
