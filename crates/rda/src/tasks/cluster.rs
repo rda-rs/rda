@@ -651,4 +651,26 @@ mod tests {
             [(wall(120), 0), (wall(180), 0)]
         );
     }
+
+    #[test]
+    fn records_of_the_released_version_are_read_and_written() {
+        // What RDA 0.1.1 stored for a task's last occurrence. If this is
+        // not read any more, a task misses or repeats a run at an update.
+        const RELEASED: &[u8] = b"1767225600000 3 1";
+        let record = Record {
+            last: 1_767_225_600_000,
+            missed: 3,
+            enqueued: true,
+        };
+        assert_eq!(Record::decode(RELEASED), Some(record));
+        assert_eq!(record.encode(), RELEASED);
+
+        // The job of an occurrence, which waits in the queue meanwhile.
+        const JOB: &[u8] = br#"["report",1767225600000,3]"#;
+        assert_eq!(TaskOccurrences::NAME, "rda:task");
+        let payload: <TaskOccurrences as JobHandler>::Payload =
+            rda_model::json::from_slice(&mut JOB.to_vec()).unwrap();
+        assert_eq!(payload, ("report".to_owned(), record.last, record.missed));
+        assert_eq!(rda_model::json::to_vec(&payload).unwrap(), JOB);
+    }
 }

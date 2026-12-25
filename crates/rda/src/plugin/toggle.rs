@@ -460,6 +460,7 @@ mod tests {
     use rda_base::time::Wall;
     use rda_model::id::GuildId;
     use rda_rt::test::TestClock;
+    use rda_store::Expect;
 
     use super::{PluginToggles, Toggle, key};
     use crate::store::Store;
@@ -511,5 +512,30 @@ mod tests {
         // The backend agrees.
         let stored = store.kv().get(&key("music", guild)).await.unwrap().unwrap();
         assert_eq!(stored.value, b"0");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn switches_of_the_released_version_are_read_and_written() {
+        // What RDA 0.1.1 stored. A switch that is not read any more turns
+        // a plugin back on in the servers that switched it off.
+        let store = Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(0))));
+        let toggles = PluginToggles::new(&store);
+        for (id, on, released) in [(1, true, &b"1"[..]), (2, false, &b"0"[..])] {
+            let guild = GuildId::new(id).unwrap();
+            let name = format!("rda:plugin:music:{id}");
+            toggles.set("music", guild, on).await.unwrap();
+            let written = store.kv().get(&name).await.unwrap().unwrap();
+            assert_eq!(written.value, released);
+
+            toggles.clear("music", guild).await.unwrap();
+            store
+                .kv()
+                .put(&name, released.to_vec(), None, Expect::Any)
+                .await
+                .unwrap();
+            let default = if on { Toggle::Off } else { Toggle::On };
+            let read = toggles.is_enabled("music", guild, default).await.unwrap();
+            assert_eq!(read, on);
+        }
     }
 }

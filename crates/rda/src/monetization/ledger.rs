@@ -700,4 +700,20 @@ mod tests {
         assert!(clock.mono().saturating_duration_since(start) <= budget);
         assert!(tries.load(std::sync::atomic::Ordering::SeqCst) > 5);
     }
+
+    #[test]
+    fn records_of_the_released_version_are_read_and_written() {
+        // What RDA 0.1.1 stored. A record that is not read any more means
+        // that a purchase is credited twice, so these stay for good.
+        let id = EntitlementId::new(5).unwrap();
+        assert_eq!(key(id), "rda:ledger:5");
+        for (status, released) in [
+            (LedgerStatus::Crediting, &b"crediting"[..]),
+            (LedgerStatus::Credited, &b"credited"[..]),
+            (LedgerStatus::Consumed, &b"consumed"[..]),
+        ] {
+            assert_eq!(status.encode(), released);
+            assert_eq!(LedgerStatus::decode(released, "key").unwrap(), status);
+        }
+    }
 }

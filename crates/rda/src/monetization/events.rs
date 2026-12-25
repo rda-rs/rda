@@ -1080,4 +1080,34 @@ mod tests {
         let event = seen.lock().unwrap()[0].clone();
         assert_eq!(event.is_active(http.clock().wall()), Some(false));
     }
+
+    /// The states RDA 0.1.1 stored for the entitlement in the test below:
+    /// created and handled, then deleted and still being handled. When the
+    /// test fails, purchases would be delivered again after an update.
+    const RELEASED: &[u8] = b"\
+        1767225600000/1796083200000/-- done\n\
+        1767225600000/1796083200000/d- 1767225600000\n";
+
+    #[test]
+    fn states_of_the_released_version_are_read_and_written() {
+        use rda_model::json::FromJson as _;
+
+        let mut json = br#"{"id": "5", "sku_id": "9", "application_id": "7", "user_id": "2",
+            "type": 8, "deleted": false, "starts_at": "2026-01-01T00:00:00+00:00",
+            "ends_at": "2026-12-01T00:00:00+00:00"}"#
+            .to_vec();
+        let entitlement = Entitlement::from_json(&mut json).unwrap();
+        let states = vec![
+            Seen {
+                state: fingerprint(EntitlementChange::Created, &entitlement),
+                claimed_at: None,
+            },
+            Seen {
+                state: fingerprint(EntitlementChange::Deleted, &entitlement),
+                claimed_at: Some(Wall::from_unix_millis(1_767_225_600_000)),
+            },
+        ];
+        assert_eq!(encode(&states), RELEASED);
+        assert_eq!(decode(RELEASED), states);
+    }
 }

@@ -419,4 +419,27 @@ mod tests {
         assert_ne!(one, fingerprint(&[CommandSpec::slash("ping", "Checks it")]));
         assert_ne!(one, fingerprint(&[]));
     }
+
+    /// The registry RDA 0.1.1 wrote for the commands in the test below. The
+    /// fingerprint is part of a lease's key too, so processes of two
+    /// versions agree on who syncs only while it stays the same.
+    const RELEASED: &[u8] = b"\
+        2b6c9f4504a20709\n\
+        77 1 ping\n\
+        78 2 Show profile\n";
+
+    #[test]
+    fn a_registry_of_the_released_version_is_read_and_written() {
+        let commands = vec![
+            RegisteredCommand::new(CommandId::new(77).unwrap(), "ping".to_owned(), 1),
+            RegisteredCommand::new(CommandId::new(78).unwrap(), "Show profile".to_owned(), 2),
+        ];
+        let specs = [
+            CommandSpec::slash("ping", "Checks the latency"),
+            CommandSpec::slash("info", "Shows the bot's details"),
+        ];
+        let hash = format!("{:016x}", fingerprint(&specs));
+        assert_eq!(encode(&hash, &commands), RELEASED);
+        assert_eq!(decode(RELEASED, &hash), Some(commands));
+    }
 }

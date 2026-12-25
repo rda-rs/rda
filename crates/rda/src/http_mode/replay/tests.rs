@@ -20,6 +20,13 @@ fn fresh_id() -> InteractionId {
     id(u64::try_from(now).unwrap() << 22 | u64::from(std::process::id() & 0x3f_ffff))
 }
 
+#[test]
+fn an_interaction_keeps_its_key() {
+    // As in RDA 0.1.1: during a rolling update, two versions behind one
+    // address see each other's records only under the same key.
+    assert_eq!(key(id(7)), "rda:interaction:7");
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_memory_store_remembers_ids_for_the_window() {
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));

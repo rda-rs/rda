@@ -127,3 +127,23 @@ impl EventCtx {
         Ok(Some(value))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rda_model::gateway::SessionHash;
+
+    use super::*;
+
+    #[test]
+    fn the_key_of_a_piece_of_work_stays_the_same() {
+        // With another key, an event that comes again after an update is
+        // worked on a second time.
+        let event = DedupKey::Seq {
+            shard: 2,
+            session: SessionHash::new(0xabc),
+            seq: 41,
+        };
+        let known = "rda:once:2-0000000000000abc-41:points";
+        assert_eq!(store_key("points", event), known);
+    }
+}

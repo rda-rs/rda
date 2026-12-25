@@ -885,3 +885,87 @@ async fn a_caller_that_gives_up_does_not_lose_the_refreshed_token() {
     let stored = manager.stored(user(42)).await.unwrap().unwrap();
     assert_eq!(stored.access_token().expose_secret(), "new-access");
 }
+
+/// The record RDA 0.1.1 stored for the token in the test below, under
+/// `key(1)`: format, key ID, nonce and ciphertext. When it is not read any
+/// more, every user has to authorize the bot again.
+const RELEASED_TOKEN: &[u8] = b"\
+    \x01\x01\
+    \0\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\
+    \xbb\xa6\x95+S\x8ai\x0b\x9b\x0e\xca\xa5C\n\xad\xd0\xdd\xc7k\n\xf5\x9f6t\x1e\xb8]\xe4\x8c\xf5X\
+    \xd4 \xb6\xa9\xccq\xc3\x12\xa7c3a\xfb\x85i\xe6\xfav\x90%N*\xc7\x04\x85\xc4\xfeAv\x1b\xfe\r\
+    \xa9\x08\x0c\x14\x12u\x029\xfa=.L6\xa2\x8a\xb5";
+
+#[tokio::test(start_paused = true)]
+async fn a_token_of_the_released_version_is_read() {
+    let setup = Setup::new();
+    let store = token_store(&setup, key(1));
+    let token = grant(
+        "stored-access",
+        Some("stored-refresh"),
+        Wall::from_unix_millis(1_767_225_600_000),
+    );
+    let kv = setup.store.kv();
+    let record_key = token_record_key(&setup, user(42));
+    assert_eq!(record_key, "rda:oauth:157730590492196864:token:42");
+    kv.put(&record_key, RELEASED_TOKEN.to_vec(), None, Expect::Any)
+        .await
+        .unwrap();
+    let read = store.load(user(42)).await.unwrap().unwrap();
+    assert_eq!(read.token, token);
+
+    // What is written today has the same form; only the nonce, and with it
+    // the ciphertext, is another one each time.
+    store.save(user(42), &token, Expect::Any).await.unwrap();
+    let written = kv.get(&record_key).await.unwrap().unwrap().value;
+    assert_eq!(written[..2], RELEASED_TOKEN[..2]);
+    assert_eq!(written.len(), RELEASED_TOKEN.len());
+}
+
+/// The record RDA 0.1.1 stored for the pending authorization with the state
+/// below: format, PKCE verifier, no redirect URI, and the bot's own data.
+const RELEASED_PENDING: &[u8] = b"\
+    \x01\
+    \x01\0\0\0+AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\
+    \0\
+    \x01\0\0\0\x14return-to=/dashboard";
+const RELEASED_STATE: &str = "AAECAwQFBgcICQoLDA0ODw";
+
+#[tokio::test(start_paused = true)]
+async fn a_pending_authorization_of_the_released_version_is_read() {
+    let setup = Setup::new();
+    let manager = setup.manager();
+    let state_key = manager.pending_key(RELEASED_STATE);
+    assert_eq!(
+        state_key,
+        "rda:oauth:157730590492196864:state:8ba7d33a293711d3afa5d99117613e4f"
+    );
+    let kv = setup.store.kv();
+    kv.put(&state_key, RELEASED_PENDING.to_vec(), None, Expect::Any)
+        .await
+        .unwrap();
+    setup.script.push(200, TOKEN_RESPONSE);
+    let query = callback_query(RELEASED_STATE);
+    let granted = manager.callback(&query).await.unwrap();
+    assert_eq!(granted.data(), Some(&b"return-to=/dashboard"[..]));
+    let sent = setup.script.seen();
+    let verifier = "code_verifier=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+    assert!(body(&sent[0]).contains(verifier), "the verifier is used");
+
+    // Today's record differs in the random verifier only.
+    let authorization = manager
+        .authorize()
+        .scopes([OAuth2Scope::Identify])
+        .data("return-to=/dashboard")
+        .await
+        .unwrap();
+    let written = kv
+        .get(&manager.pending_key(authorization.state()))
+        .await
+        .unwrap()
+        .unwrap()
+        .value;
+    assert_eq!(written.len(), RELEASED_PENDING.len());
+    assert_eq!(written[..6], RELEASED_PENDING[..6]);
+    assert_eq!(written[49..], RELEASED_PENDING[49..]);
+}

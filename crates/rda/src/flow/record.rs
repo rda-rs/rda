@@ -395,4 +395,57 @@ mod tests {
         assert_eq!(Record::decode(&other), None);
         assert_eq!(Record::decode(&[]), None);
     }
+
+    /// What RDA 0.1.1 stored for [`record`], in format 2: without the
+    /// fields from [`Record::shown`] on. Flows wait for days, so every
+    /// released format stays readable, and its bytes stay here.
+    const RELEASED_2: &[u8] = b"\
+        \x02\
+        \0\0\0\x06ticket\
+        \0\0\0\x02\
+        \0\0\0\0\0\0\0*\0\
+        \0\0\0\x03\
+        \0\0\x01\xa3\x18\\P\0\0\0\x01\xa3\x18ew\xc0\
+        \0\0\0\0\0\0\0\n\0\0\0\0\0\0\0\0\
+        \0\0\0\x13{\"topic\":\"billing\"}\
+        \x01\x02\0\0\0\x06detail\
+        \x02\
+        \x01\0\0\0\x04plan\0\0\0\n[\"pro\",[]]\
+        \0\0\0\0\x06create\0\0\0\x017\
+        \x01\0\0\x00700-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+    /// [`record`] in today's format. When it changes, raise [`FORMAT`] and,
+    /// if this one was released, keep its bytes beside the older ones.
+    const TODAY: &[u8] = b"\
+        \x03\
+        \0\0\0\x06ticket\
+        \0\0\0\x02\
+        \0\0\0\0\0\0\0*\0\
+        \0\0\0\x03\
+        \0\0\x01\xa3\x18\\P\0\0\0\x01\xa3\x18ew\xc0\
+        \0\0\0\0\0\0\0\n\0\0\0\0\0\0\0\0\
+        \0\0\0\x13{\"topic\":\"billing\"}\
+        \x01\x02\0\0\0\x06detail\
+        \x02\
+        \x01\0\0\0\x04plan\0\0\0\n[\"pro\",[]]\
+        \0\0\0\0\x06create\0\0\0\x017\
+        \x01\0\0\x00700-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\
+        \0\0\0\x02\
+        \0\0\0\x03\
+        \0\0\0\0\0\0\0*\
+        \x01";
+
+    #[test]
+    fn records_of_released_versions_are_read() {
+        let old = Record {
+            shown: 0,
+            since: 3,
+            answered_by: None,
+            private: false,
+            ..record()
+        };
+        assert_eq!(Record::decode(RELEASED_2), Some(old));
+        assert_eq!(Record::decode(TODAY), Some(record()));
+        assert_eq!(record().encode(), TODAY);
+    }
 }

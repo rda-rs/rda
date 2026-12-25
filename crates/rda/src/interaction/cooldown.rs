@@ -829,4 +829,25 @@ mod tests {
         let keys = cooldown.keys.lock().unwrap();
         assert_eq!(keys.arrivals.len(), 1, "only the fresh arrival is kept");
     }
+
+    #[test]
+    fn shared_cooldowns_keep_their_keys() {
+        // As in RDA 0.1.1: with another key, everyone gets their whole
+        // allowance back at an update, and during a rolling update the old
+        // and the new processes count apart.
+        let (user, guild) = (UserId::new(2).unwrap(), GuildId::new(1).unwrap());
+        for (key, released) in [
+            (CooldownKey::Global, "rda:cooldown:dice:all"),
+            (CooldownKey::User(user), "rda:cooldown:dice:u:2"),
+            (CooldownKey::Member(guild, user), "rda:cooldown:dice:m:1:2"),
+            (
+                CooldownKey::Channel(ChannelId::new(3).unwrap()),
+                "rda:cooldown:dice:c:3",
+            ),
+            (CooldownKey::Guild(guild), "rda:cooldown:dice:g:1"),
+            (CooldownKey::Custom(4), "rda:cooldown:dice:x:4"),
+        ] {
+            assert_eq!(store_key("dice", key), released);
+        }
+    }
 }

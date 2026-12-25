@@ -2859,3 +2859,40 @@ fn unique_keys_stay_apart_and_short() {
     assert_ne!(long("a"), long("b"));
     assert!(long("a").len() < 100, "{}", long("a"));
 }
+
+#[test]
+fn jobs_of_the_released_version_are_read_and_written() {
+    // What RDA 0.1.1 stored, with and without a partition. Jobs wait in the
+    // queue for months: if the form changes, this one must still be read.
+    const RELEASED: &[u8] = br#"{"k":"remind","v":2,"a":{"user":"42","note":"hello"}}"#;
+    const PARTITION: &[u8] = br#"{"k":"remind","v":2,"p":41,"a":{"user":"42","note":"hello"}}"#;
+    let payload = br#"{"user":"42","note":"hello"}"#;
+    for (partition, released) in [(None, RELEASED), (Some(41), PARTITION)] {
+        assert_eq!(envelope::encode("remind", 2, partition, payload), released);
+        assert_eq!(envelope::partition(released), partition);
+        let mut bytes = released.to_vec();
+        let (name, version, read) = envelope::decode(&mut bytes).unwrap();
+        assert_eq!((name.as_str(), version), ("remind", 2));
+        assert_eq!(&*read, payload);
+    }
+}
+
+#[test]
+fn bulk_progress_of_the_released_version_is_read_and_written() {
+    // The checkpoints RDA 0.1.1 stored: how much is done, how much there is,
+    // and the cursor of the next part.
+    for (total, released) in [
+        (Some(90), &br#"[30,90,"member-30"]"#[..]),
+        (None, &br#"[30,null,"member-30"]"#[..]),
+    ] {
+        let progress = BulkProgress {
+            cursor: Some("member-30".to_owned()),
+            done: 30,
+            total,
+        };
+        assert_eq!(progress.encode().unwrap(), released);
+        assert_eq!(BulkProgress::decode(released).unwrap(), progress);
+        let counts = JobProgress::decode(released).unwrap();
+        assert_eq!((counts.done, counts.total), (30, total));
+    }
+}

@@ -1122,4 +1122,110 @@ mod tests {
         assert_eq!(first.len(), ID_LEN);
         assert_ne!(first, new_record_id());
     }
+
+    /// A View of a user's text, which may be too long for a custom ID.
+    #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    struct Draft {
+        text: String,
+    }
+
+    impl View for Draft {
+        type Action = String;
+
+        fn render(&self, ui: &mut Ui<Self>) {
+            ui.content(self.text.as_str());
+            ui.buttons([("Send", "send")]);
+        }
+
+        async fn on_action(&mut self, _ctx: ComponentCtx, _action: String) -> Result {
+            Ok(())
+        }
+    }
+
+    impl PersistentView for Draft {
+        const NAME: &'static str = "draft";
+        const VERSION: u32 = 3;
+
+        fn ttl(&self) -> Duration {
+            Duration::from_secs(60)
+        }
+    }
+
+    /// The Views of application 3, with a store, at a fixed time.
+    fn drafts() -> (PersistentViews, Store) {
+        let now = rda_base::time::Wall::from_unix_millis(1_800_000_000_000);
+        let clock: Arc<dyn rda_base::time::Clock> = Arc::new(rda_rt::test::TestClock::new(now));
+        let key = rda_rt::crypto::SigningKey::new('A', &[7; 32]).unwrap();
+        let store = Store::memory(Arc::clone(&clock));
+        let signer = CustomIdSigner::new(key, clock);
+        let views = PersistentViews::new(signer, ApplicationId::new(3).unwrap());
+        (views.store(store.clone()), store)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_of_the_released_version_is_read_and_written() {
+        // The custom ID RDA 0.1.1 gave the button of `Draft { text: "hi" }`
+        // for user 42. Messages keep their buttons, so when the ID changes,
+        // this one must still be read.
+        const RELEASED: &str = "P:LfFI:send:oAAAAAAAAACoeyJ0ZXh0IjoiaGkifQ~A6pJr_LjuSC0AYJ8B";
+        let (views, _) = drafts();
+        let id = views.signer.verify(RELEASED, &views.context()).unwrap();
+        let (action, payload) = parse_body(id.body, &type_tag::<Draft>()).unwrap();
+        let Payload::Inline { owner, state } = payload else {
+            panic!("{payload:?}");
+        };
+        assert_eq!((action, owner), ("send", UserId::new(42)));
+        let view = state_from::<Draft>(&mut decode(state).unwrap()).unwrap();
+        assert_eq!(view.text, "hi");
+
+        let reply = views.render(&view, owner).await.unwrap();
+        let written = format!("{reply:?}");
+        assert!(written.contains(RELEASED), "{written}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn records_of_the_released_version_are_read_and_written() {
+        // What RDA 0.1.1 stored for a long `Draft` of user 42: the owner,
+        // then the state as JSON. The key has the type tag that is in the
+        // custom IDs too.
+        const RELEASED_KEY: &str = "rda:view:LfFI:AAAAAAAAAAA";
+        let released = [
+            &b"\0\0\0\0\0\0\0*{\"text\":\""[..],
+            "a long text ".repeat(12).as_bytes(),
+            b"\"}",
+        ]
+        .concat();
+        let (views, store) = drafts();
+        let draft = Draft {
+            text: "a long text ".repeat(12),
+        };
+        let (id, owner) = ("AAAAAAAAAAA", UserId::new(42));
+        let key = record_key::<Draft>(id);
+        assert_eq!(key, RELEASED_KEY);
+        let kv = store.kv();
+        let version = kv
+            .put(&key, released.clone(), None, Expect::Absent)
+            .await
+            .unwrap();
+        let loaded = load_record::<Draft>(&views, id).await.unwrap().unwrap();
+        assert_eq!((&loaded.0, loaded.1), (&draft, owner));
+
+        kv.put(&key, Vec::new(), None, Expect::Version(version))
+            .await
+            .unwrap();
+        let version = kv.get(&key).await.unwrap().unwrap().version;
+        views
+            .render_with(&draft, owner, Some((id.to_owned(), version)))
+            .await
+            .unwrap();
+        assert_eq!(kv.get(&key).await.unwrap().unwrap().value, released);
+
+        // The job that removes the components, which waits in the queue.
+        const JOB: &[u8] = b"[10,900,1800000060000]";
+        assert_eq!(PersistentViewExpiry::NAME, "rda:view-expiry");
+        let payload: <PersistentViewExpiry as JobHandler>::Payload =
+            rda_model::json::from_slice(&mut JOB.to_vec()).unwrap();
+        assert_eq!(payload, (10, 900, 1_800_000_060_000));
+        assert_eq!(rda_model::json::to_vec(&payload).unwrap(), JOB);
+    }
 }

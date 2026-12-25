@@ -589,3 +589,16 @@ fn canonical(value: &RawValue) -> String {
         other => format!("{other:?}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_section_keeps_its_key() {
+        // As in RDA 0.1.1: under another key, every server loses its
+        // settings at an update.
+        let guild = GuildId::new(42).unwrap();
+        assert_eq!(key_of("welcome", guild), "rda:config:welcome:42");
+    }
+}

@@ -122,3 +122,21 @@ async fn expire(store: &Store, http: &Http, id: &str, turn: u32) -> Result {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeouts_of_the_released_version_are_read_and_written() {
+        // The job RDA 0.1.1 left in the queue for a prompt that waits, and
+        // where it kept the flow.
+        const RELEASED: &[u8] = br#"["AAAAAAAAAAA",3]"#;
+        assert_eq!(FlowTimeouts::NAME, "rda:flow-timeout");
+        assert_eq!(record_key("AAAAAAAAAAA"), "rda:flow:AAAAAAAAAAA");
+        let payload: <FlowTimeouts as JobHandler>::Payload =
+            rda_model::json::from_slice(&mut RELEASED.to_vec()).unwrap();
+        assert_eq!(payload, ("AAAAAAAAAAA".to_owned(), 3));
+        assert_eq!(rda_model::json::to_vec(&payload).unwrap(), RELEASED);
+    }
+}
