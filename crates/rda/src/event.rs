@@ -1778,10 +1778,10 @@ impl EventCtx {
     /// async fn greet(member: GuildMemberAdd, ctx: EventCtx) -> Result {
     ///     let welcome = ChannelId::new(80351110224678912).unwrap();
     ///     let user = member.user.id;
-    ///     let sent = welcome
-    ///         .send(&ctx, format!("Welcome, {}!", user.mention()))
-    ///         .component(Component::row([Button::success("I read the rules", "rules-read")]))
-    ///         .await?;
+    ///     let hello = Reply::new()
+    ///         .content(format!("Welcome, {}!", user.mention()))
+    ///         .component(Component::row([Button::success("I read the rules", "rules-read")]));
+    ///     let sent = welcome.send(&ctx, hello).await?;
     ///     let click = ctx
     ///         .wait_for_component(&sent)
     ///         .user(user)

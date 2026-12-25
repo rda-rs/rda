@@ -559,9 +559,9 @@ impl SlashOption for Member {
 /// /// Shows when someone joined
 /// #[command]
 /// async fn joined(ctx: Ctx, #[option(desc = "Who")] user: UserOrMember) -> Result {
-///     let joined = user.member.as_ref().and_then(|member| member.joined_at());
-///     let text = match joined {
-///         Some(joined) => format!("{} joined {}.", user.mention(), joined.relative()),
+///     let since = user.member.as_ref().and_then(|member| member.joined_at());
+///     let text = match since {
+///         Some(since) => format!("{} joined {}.", user.mention(), since.relative()),
 ///         None => format!("{} is not in this server.", user.mention()),
 ///     };
 ///     ctx.reply(text).await?;

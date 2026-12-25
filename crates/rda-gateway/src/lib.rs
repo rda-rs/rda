@@ -22,7 +22,8 @@
 //! use std::sync::Arc;
 //!
 //! use rda_base::time::Clock;
-//! use rda_gateway::pipeline::process::{Payload, parse};
+//! use rda_gateway::dispatch::Payload;
+//! use rda_gateway::pipeline::process::parse;
 //! use rda_gateway::shard::session::{SessionConfig, ShardId};
 //! use rda_gateway::shard::task::{ShardEvent, ShardOptions, run};
 //! use rda_model::gateway::Intents;

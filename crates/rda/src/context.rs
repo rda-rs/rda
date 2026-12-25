@@ -430,8 +430,8 @@ pub trait CanOpenModal: InteractionContext {
 /// use rda::prelude::*;
 ///
 /// async fn show(ctx: &impl CanUpdate, volume: u8) -> Result {
-///     let louder = Button::primary("louder", "Louder");
-///     ctx.update(Reply::new().content(format!("Volume: {volume}")).row(louder)).await?;
+///     let buttons = Component::row([Button::primary("louder", "Louder")]);
+///     ctx.update(Reply::new().content(format!("Volume: {volume}")).component(buttons)).await?;
 ///     Ok(())
 /// }
 ///

@@ -416,7 +416,7 @@ impl ClientBuilder {
     /// use rda::prelude::*;
     ///
     /// async fn custom(ctx: Ctx) -> Result {
-    ///     let topic: String = ctx.option("topic")?.unwrap_or_default();
+    ///     let topic: String = ctx.option("topic")?;
     ///     ctx.reply(topic).await?;
     ///     Ok(())
     /// }

@@ -692,8 +692,11 @@ pub use rda_macros::command;
 /// #[command(prefix)]
 /// async fn weather(ctx: Ctx, unit: Unit) -> Result {
 ///     let units = Select::string(unit_chosen::id()).options(Unit::select_options());
-///     let refresh = Button::primary(refresh::id(unit), "Refresh");
-///     ctx.reply(Reply::new().content("12°").row(units).row(refresh)).await?;
+///     let again = Button::primary(refresh::id(unit), "Refresh");
+///     ctx.reply("12°")
+///         .component(Component::row([units]))
+///         .component(Component::row([again]))
+///         .await?;
 ///     Ok(())
 /// }
 ///
