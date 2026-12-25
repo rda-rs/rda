@@ -12,6 +12,7 @@ use rda_http::api::{
 use rda_http::client::Http;
 use rda_model::guild::SoundboardSound;
 use rda_model::id::{ChannelId, EmojiId, GuildId, SoundboardSoundId};
+use rda_model::limits;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 
@@ -22,8 +23,8 @@ use crate::error::{Error, Result};
 // discord: developers/resources/soundboard.mdx, "Create Guild Soundboard
 // Sound": name 2-32 characters, volume 0 to 1, at most 512 KiB.
 const NAME_MIN: usize = 2;
-const NAME_MAX: usize = 32;
-const SOUND_MAX: usize = 512 * 1024;
+const NAME_MAX: usize = limits::SOUNDBOARD_SOUND_NAME;
+const SOUND_MAX: usize = limits::SOUNDBOARD_SOUND_BYTES;
 
 /// Fails with a user error for a sound name outside 2 to 32 characters.
 fn check_name(name: &str) -> Result {

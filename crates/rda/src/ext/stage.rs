@@ -13,6 +13,7 @@ use rda_http::api::{
 use rda_http::client::Http;
 use rda_model::channel::StageInstance;
 use rda_model::id::{ChannelId, GuildId, ScheduledEventId, UserId};
+use rda_model::limits;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::timestamp::Timestamp;
@@ -22,7 +23,7 @@ use crate::error::{Error, Result};
 
 // discord: developers/resources/stage-instance.mdx, "Stage Instance
 // Structure": the topic has 1 to 120 characters.
-const TOPIC_MAX: usize = 120;
+const TOPIC_MAX: usize = limits::STAGE_TOPIC;
 
 /// The permissions of a stage moderator.
 // discord: developers/resources/stage-instance.mdx, "Definitions"

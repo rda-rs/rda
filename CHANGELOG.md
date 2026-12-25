@@ -272,6 +272,33 @@ All crates in the workspace share one version and one changelog.
 - The log says when a command is switched off after panics, for how long, and
   when it is on again.
 - A bot without a log prints one line at the start that says how to get one.
+- `EntitlementType` names every type Discord documents, such as `Purchase`,
+  `DeveloperGift` and `TestModePurchase`; these were `Unknown` before.
+- `rda::http::error::codes` has a constant for all 246 error codes that
+  Discord documents (60 before), such as `TAG_REQUIRED`, `MAX_ACTIVE_THREADS`
+  and `MAX_FOLLOWUPS`.
+- `ChannelType::is_thread`, `is_voice_based`, `is_text_based` and
+  `is_sendable`, and `guild.has(GuildFeature::Community)`.
+- `name()` on every enum of numbers gives Discord's name of the value, such as
+  `GUILD_TEXT`, for logs. `Locale::language_name` gives the language in
+  English.
+- `ContentScanFlags`, with `flag_set()` and `is_flagged()` on
+  `ContentScanMetadata`: what Discord's scan found in the media of a message.
+- `UnfurledMediaFlags` and `LobbyMemberFlags`, and `flag_set()` on
+  `ResolvedChannel`, `UnfurledMedia`, `LobbyMember`, `IntegrationApplication`,
+  `InviteApplication` and `BasicApplicationResponseWithBot`.
+- Fields that hold a plain text or number can be read as an enum:
+  `MessageEmbed::embed_type`, `Activity::status_display`,
+  `VoiceChannelEffectSend::animation`, `WidgetMember::presence_status` and
+  `ApplicationIdentity::provider`.
+- Audit log entries have `rule_trigger_type`, `application_id`, `prune_days`,
+  `overwrite_id`, `overwrite_kind`, `integration_type` and `voice_status`.
+- `rda::model::limits` has the limits of polls, bulk deletes, members, roles,
+  channels, forum tags, scheduled events, emoji, stickers, sounds, AutoMod
+  rules and the welcome screen, to check input before sending it.
+- `AuthorizingIntegrationOwners::is_user_install_only` tells whether an
+  interaction comes from an app that only the user installed.
+- `channel_types = [stage]` is accepted for `stage_voice`.
 
 ### Changed
 
@@ -646,6 +673,8 @@ All crates in the workspace share one version and one changelog.
   conflict with itself.
 - The settings cache of a store looked through all its entries at each read
   once it had more than 4096 fresh ones.
+- `flag_set()` of an application includes the flags that Discord sends only in
+  `flags_new`.
 
 ## [0.1.1] - 2026-12-23
 

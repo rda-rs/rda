@@ -8,6 +8,7 @@ use rda_base::rt::BoxFuture;
 use rda_http::api::{CreateWebhookRequest, UpdateWebhookRequest};
 use rda_http::client::Http;
 use rda_model::id::{ChannelId, WebhookId};
+use rda_model::limits;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::webhook::{GuildIncomingWebhook, Webhook};
@@ -18,7 +19,7 @@ use crate::error::{Error, Result};
 
 // discord: developers/resources/webhook.mdx, "Create Webhook": a name of
 // 1 to 80 characters without `clyde` or `discord` in any case.
-const NAME_MAX: usize = 80;
+const NAME_MAX: usize = limits::WEBHOOK_NAME;
 const NAME_FORBIDDEN: [&str; 2] = ["clyde", "discord"];
 /// Discord documents no size limit for webhook avatars and refuses one
 /// that is too large itself; this only stops an obviously wrong file.

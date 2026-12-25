@@ -2716,7 +2716,7 @@ impl ClientBuilder {
             .get::<crate::tasks::Tasks>()
             .map(|known| (*known).clone())
             .unwrap_or_default();
-        self.add_state(match plugin {
+        let tasks = match plugin {
             Some(plugin) => {
                 let tasks = tasks.add_to(crate::tasks::Tasks::default());
                 if let Some(grace) = tasks.grace() {
@@ -2730,7 +2730,8 @@ impl ClientBuilder {
                 known.merge_plugin(tasks, plugin)
             }
             None => tasks.add_to(known),
-        });
+        };
+        self.add_state(tasks);
     }
 
     /// Makes the signer of [`views_secret_from_env`](Self::views_secret_from_env)

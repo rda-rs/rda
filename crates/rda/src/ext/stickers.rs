@@ -11,6 +11,7 @@ use rda_http::client::Http;
 use rda_http::uploads::CreateGuildStickerRequest;
 use rda_model::guild::GuildSticker;
 use rda_model::id::{GuildId, StickerId};
+use rda_model::limits;
 
 use super::image::content_type;
 use crate::error::{Error, Result};
@@ -19,10 +20,10 @@ use crate::error::{Error, Result};
 // 2 to 30 characters, description empty or 2 to 100, tags up to 200 (the
 // spec wants at least 1), and a PNG, APNG, GIF or Lottie JSON file of at
 // most 512 KiB.
-const FILE_MAX: usize = 512 * 1024;
+const FILE_MAX: usize = limits::STICKER_FILE_BYTES;
 
 fn check_name(name: &str) -> Result {
-    if !(2..=30).contains(&name.chars().count()) {
+    if !(2..=limits::STICKER_NAME).contains(&name.chars().count()) {
         return Err(Error::user(
             "A sticker name has 2 to 30 characters; choose another one.",
         ));
@@ -31,7 +32,7 @@ fn check_name(name: &str) -> Result {
 }
 
 fn check_tags(tags: &str) -> Result {
-    if !(1..=200).contains(&tags.chars().count()) {
+    if !(1..=limits::STICKER_TAGS).contains(&tags.chars().count()) {
         return Err(Error::user(
             "A sticker needs tags of 1 to 200 characters, such as the emoji name `wave`.",
         ));
@@ -40,7 +41,7 @@ fn check_tags(tags: &str) -> Result {
 }
 
 fn check_description(description: &str) -> Result {
-    if !(2..=100).contains(&description.chars().count()) {
+    if !(2..=limits::STICKER_DESCRIPTION).contains(&description.chars().count()) {
         return Err(Error::user(
             "A sticker description has 2 to 100 characters, or is left out.",
         ));

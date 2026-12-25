@@ -16,6 +16,7 @@ use rda_model::guild::{
     OnboardingPromptOption, OnboardingPromptType,
 };
 use rda_model::id::{ChannelId, EmojiId, GenericId, GuildId, RoleId};
+use rda_model::limits;
 use rda_model::permissions::Permissions;
 
 use super::Gate;
@@ -37,9 +38,9 @@ const OPTION_TARGETS_MAX: usize = 50;
 // to 5 channels); discord-api-spec openapi.json,
 // `WelcomeScreenPatchRequestPartial` (description up to 140 characters)
 // and `GuildWelcomeChannel` (description 1-50 characters).
-const WELCOME_CHANNELS_MAX: usize = 5;
-const WELCOME_DESCRIPTION_MAX: usize = 140;
-const WELCOME_CHANNEL_DESCRIPTION_MAX: usize = 50;
+const WELCOME_CHANNELS_MAX: usize = limits::WELCOME_CHANNELS;
+const WELCOME_DESCRIPTION_MAX: usize = limits::WELCOME_DESCRIPTION;
+const WELCOME_CHANNEL_DESCRIPTION_MAX: usize = limits::WELCOME_CHANNEL_DESCRIPTION;
 
 /// Fails with a user error when `text` is empty or longer than `max`
 /// characters.

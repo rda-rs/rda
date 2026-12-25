@@ -25,6 +25,7 @@ use rda_model::channel::{
 };
 use rda_model::guild::GuildChannel;
 use rda_model::id::{ChannelId, GuildId, MessageId, TagId};
+use rda_model::limits;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::str::Str;
@@ -36,12 +37,12 @@ use crate::helpers::overwrites::{OverwriteEdit, OverwriteTarget};
 // discord: developers/resources/channel.mdx, "Modify Channel" and "Start
 // Thread without Message": names of 1 to 100 characters, a slowmode
 // (`rate_limit_per_user`) of 0 to 21600 seconds.
-const NAME_MAX: usize = 100;
+const NAME_MAX: usize = limits::CHANNEL_NAME;
 const SLOWMODE_MAX: Duration = Duration::from_secs(21_600);
 // discord: developers/resources/channel.mdx, "Start Thread in Forum or
 // Media Channel" and "Modify Channel", "JSON Params (Thread)": a post has
 // at most 5 tags (`applied_tags`, also `maxItems: 5` in discord-api-spec).
-const TAGS_MAX: usize = 5;
+const TAGS_MAX: usize = limits::POST_TAGS;
 
 /// Fails with a user error for a channel or thread name that is empty or
 /// longer than 100 characters.

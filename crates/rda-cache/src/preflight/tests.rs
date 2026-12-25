@@ -479,7 +479,7 @@ fn an_unknown_channel_is_looked_for_once_until_a_channel_is_added() {
 
 #[test]
 fn a_restored_snapshot_ends_the_remembered_misses() {
-    let bytes = cache().snapshot(0, 1);
+    let bytes = cache().snapshot(0, 1).encode();
     let restored = Cache::new();
     let text = ChannelId::new(TEXT).unwrap();
     assert_eq!(restored.guild_of_channel(text), None);

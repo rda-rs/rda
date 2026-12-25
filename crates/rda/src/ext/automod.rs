@@ -23,6 +23,7 @@ use rda_model::automod::{
     AutomodTriggerType,
 };
 use rda_model::id::{AutoModerationRuleId, ChannelId, GuildId, RoleId};
+use rda_model::limits;
 use rda_model::permissions::Permissions;
 use rda_model::str::Str;
 
@@ -34,18 +35,18 @@ use crate::error::{Error, Result};
 // developers/resources/auto-moderation.mdx, "Auto Moderation Rule
 // Structure" (at most 20 exempt roles and 50 exempt channels), "Trigger
 // Metadata Field Limits" and "Action Metadata".
-const NAME_MAX: usize = 100;
-const ACTIONS_MAX: usize = 5;
-const EXEMPT_ROLES_MAX: usize = 20;
-const EXEMPT_CHANNELS_MAX: usize = 50;
-const KEYWORDS_MAX: usize = 1000;
-const KEYWORD_CHARS_MAX: usize = 60;
-const REGEX_MAX: usize = 10;
-const REGEX_CHARS_MAX: usize = 260;
+const NAME_MAX: usize = limits::AUTOMOD_RULE_NAME;
+const ACTIONS_MAX: usize = limits::AUTOMOD_ACTIONS;
+const EXEMPT_ROLES_MAX: usize = limits::AUTOMOD_EXEMPT_ROLES;
+const EXEMPT_CHANNELS_MAX: usize = limits::AUTOMOD_EXEMPT_CHANNELS;
+const KEYWORDS_MAX: usize = limits::AUTOMOD_KEYWORDS;
+const KEYWORD_CHARS_MAX: usize = limits::AUTOMOD_KEYWORD;
+const REGEX_MAX: usize = limits::AUTOMOD_REGEX_PATTERNS;
+const REGEX_CHARS_MAX: usize = limits::AUTOMOD_REGEX_PATTERN;
 const KEYWORD_ALLOW_MAX: usize = 100;
 const PRESET_ALLOW_MAX: usize = 1000;
 const MENTION_LIMIT_MAX: u8 = 50;
-const CUSTOM_MESSAGE_MAX: usize = 150;
+const CUSTOM_MESSAGE_MAX: usize = limits::AUTOMOD_CUSTOM_MESSAGE;
 const TIMEOUT_MAX: Duration = Duration::from_secs(2_419_200);
 
 /// What an auto moderation rule looks for, with the settings of that kind

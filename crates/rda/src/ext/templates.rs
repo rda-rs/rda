@@ -10,6 +10,7 @@ use rda_http::api::{CreateGuildTemplateRequest, UpdateGuildTemplateRequest};
 use rda_http::client::Http;
 use rda_model::guild::GuildTemplate;
 use rda_model::id::GuildId;
+use rda_model::limits;
 use rda_model::permissions::Permissions;
 
 use super::{AsHttp, Gate};
@@ -19,8 +20,8 @@ use crate::error::{Error, Result};
 // Template" and "Modify Guild Template": the name has 1 to 100
 // characters, the description 0 to 120; both, as well as listing,
 // syncing and deleting, require MANAGE_GUILD.
-const NAME_MAX: usize = 100;
-const DESCRIPTION_MAX: usize = 120;
+const NAME_MAX: usize = limits::TEMPLATE_NAME;
+const DESCRIPTION_MAX: usize = limits::TEMPLATE_DESCRIPTION;
 const PERMISSION: Permissions = Permissions::MANAGE_GUILD;
 
 fn check_name(name: &str) -> Result {

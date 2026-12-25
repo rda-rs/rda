@@ -1518,7 +1518,7 @@ fn bulk_delete_cutoff(http: &Http) -> i64 {
 
 // discord: developers/resources/message.mdx, "Bulk Delete Messages": 2 to
 // 100 IDs per request, no duplicates, none older than two weeks.
-const BULK_DELETE_MAX: usize = 100;
+const BULK_DELETE_MAX: usize = rda_model::limits::BULK_DELETE_MESSAGES;
 const BULK_DELETE_MAX_AGE_MILLIS: i64 = 14 * 24 * 60 * 60 * 1000;
 const BULK_DELETE_AGE_MARGIN_MILLIS: i64 = 60 * 1000;
 
@@ -5102,7 +5102,7 @@ enum Act {
 
 /// The most characters a nickname can have.
 // discord: developers/resources/user.mdx, "Usernames and Nicknames".
-const NICKNAME_MAX: usize = 32;
+const NICKNAME_MAX: usize = rda_model::limits::NICKNAME;
 
 /// An unban, a kick, a timeout change, a role change or a nickname change
 /// from [`GuildIdExt`]; await it to send.
@@ -5295,9 +5295,8 @@ async fn guard_mass_action(http: &Http, guild: GuildId, affected: u64, what: &st
 // discord: developers/resources/guild.mdx, "Bulk Guild Ban": up to 200
 // users, messages deleted for 0 to 604800 seconds, error 500000 when none
 // could be banned.
-const BULK_BAN_MAX: usize = 200;
+const BULK_BAN_MAX: usize = rda_model::limits::BULK_BAN_USERS;
 const DELETE_MESSAGES_MAX: Duration = Duration::from_secs(604_800);
-const FAILED_TO_BAN_USERS: u32 = 500_000;
 
 /// What a bulk operation did: the items it handled and those it could
 /// not. Returned by [`GuildIdExt::bulk_ban`].
@@ -5422,7 +5421,9 @@ impl IntoFuture for BulkBan {
                         outcome.failed.extend(result.failed_users);
                     }
                     // Discord answers with this error when it banned no one.
-                    Err(error) if error.code() == Some(FAILED_TO_BAN_USERS) => {
+                    Err(error)
+                        if error.code() == Some(rda_http::error::codes::FAILED_TO_BAN_USERS) =>
+                    {
                         outcome.failed.extend_from_slice(batch);
                     }
                     Err(error) => return Err(error.into()),

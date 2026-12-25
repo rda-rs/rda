@@ -243,11 +243,11 @@ fn auto_moderation_actions_read_without_metadata() {
         {"keyword_filter": [], "regex_patterns": [], "allow_list": []},
         "actions": [{"type": 1}, {"type": 4}, {"type": 1, "metadata": null}],
         "enabled": true, "exempt_roles": [], "exempt_channels": []}));
-    let AutoModerationAction::BlockMessage(action) = &rule.actions()[0] else {
+    let AutoModerationAction::BlockMessage(action) = &rule.actions().unwrap()[0] else {
         panic!("unexpected action: {:?}", rule.actions());
     };
     assert_eq!(action.metadata.custom_message, None);
-    assert_eq!(rule.actions().len(), 3);
+    assert_eq!(rule.actions().unwrap().len(), 3);
 }
 
 #[test]

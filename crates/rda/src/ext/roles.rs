@@ -10,6 +10,7 @@ use rda_http::client::Http;
 use rda_model::color::Color;
 use rda_model::guild::GuildRole;
 use rda_model::id::{GuildId, RoleId};
+use rda_model::limits;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::RoleAction;
 
@@ -19,7 +20,7 @@ use crate::error::{Error, Result};
 
 // discord: discord-api-spec openapi.json, `CreateRoleRequest` and
 // `UpdateRoleRequestPartial`: `name` is 1 to 100 characters.
-const NAME_MAX: usize = 100;
+const NAME_MAX: usize = limits::ROLE_NAME;
 
 /// Fails with a user error for a role name that is empty or longer than
 /// 100 characters.

@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use rda_model::id::EmojiId;
+use rda_model::limits;
 use rda_model::str::Str;
 
 use super::ValidationError;
@@ -23,11 +24,11 @@ use crate::api::{
 // 1 to 768), `PollMediaCreateRequest` (text at least 1 character) and
 // `PollEmojiCreateRequest` (emoji name up to 32 characters).
 /// The longest poll question, in characters.
-pub const MAX_QUESTION_CHARS: usize = 300;
+pub const MAX_QUESTION_CHARS: usize = limits::POLL_QUESTION;
 /// The longest poll answer, in characters.
-pub const MAX_ANSWER_CHARS: usize = 55;
+pub const MAX_ANSWER_CHARS: usize = limits::POLL_ANSWER;
 /// The most answers in one poll.
-pub const MAX_ANSWERS: usize = 10;
+pub const MAX_ANSWERS: usize = limits::POLL_ANSWERS;
 /// The longest a poll can stay open: 768 hours (32 days).
 pub const MAX_DURATION: Duration = Duration::from_secs(768 * HOUR);
 /// The longest name of a Unicode answer emoji, in characters.

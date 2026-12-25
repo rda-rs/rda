@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use http::HeaderValue;
 use rda_base::rt::{BoxFuture, MaybeSend};
+use rda_model::limits;
 
 use crate::client::{Body, Condition, ExtraHeaders, Http, Priority, RawResponse, Response};
 use crate::error::HttpError;
@@ -686,7 +687,7 @@ impl<T> fmt::Debug for Request<'_, T> {
 }
 
 /// The longest audit log reason, in characters.
-const AUDIT_LOG_REASON_MAX: usize = 512;
+const AUDIT_LOG_REASON_MAX: usize = limits::AUDIT_LOG_REASON;
 
 /// `ids` as the comma-separated list some query parameters take.
 pub(crate) fn id_list<M>(ids: impl IntoIterator<Item = rda_model::id::Id<M>>) -> String {

@@ -11,6 +11,7 @@ use rda_http::api::{
 };
 use rda_http::client::Http;
 use rda_model::id::{ChannelId, GuildId, ScheduledEventId};
+use rda_model::limits;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::raw::RawValue;
@@ -28,9 +29,9 @@ use crate::error::{Error, Result};
 // discord: developers/resources/guild-scheduled-event.mdx, "Guild
 // Scheduled Event Structure" (name 1-100, description 1-1000 characters)
 // and "Guild Scheduled Event Entity Metadata" (location 1-100 characters).
-const NAME_MAX: usize = 100;
-const DESCRIPTION_MAX: usize = 1000;
-const LOCATION_MAX: usize = 100;
+const NAME_MAX: usize = limits::SCHEDULED_EVENT_NAME;
+const DESCRIPTION_MAX: usize = limits::SCHEDULED_EVENT_DESCRIPTION;
+const LOCATION_MAX: usize = limits::SCHEDULED_EVENT_LOCATION;
 
 /// Fails with a user error when `text` is empty or longer than `max`
 /// characters.

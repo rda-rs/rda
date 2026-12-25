@@ -13,6 +13,7 @@ use rda_http::api::{
 use rda_http::client::Http;
 use rda_model::guild::Emoji;
 use rda_model::id::{ApplicationId, EmojiId, GuildId, RoleId};
+use rda_model::limits;
 
 use super::image::data_uri;
 use crate::error::{Error, Result};
@@ -22,8 +23,8 @@ use crate::error::{Error, Result};
 // characters; developers/resources/emoji.mdx, "Create Guild Emoji": an
 // emoji file is at most 256 KiB.
 const NAME_MIN: usize = 2;
-const NAME_MAX: usize = 32;
-const IMAGE_MAX: usize = 256 * 1024;
+const NAME_MAX: usize = limits::EMOJI_NAME;
+const IMAGE_MAX: usize = limits::EMOJI_FILE_BYTES;
 
 /// Fails with a user error for an emoji name outside 2 to 32 characters.
 fn check_name(name: &str) -> Result {
