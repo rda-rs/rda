@@ -13,6 +13,8 @@ use crate::command::Errors;
 /// The parsed `#[job(..)]` keys.
 struct Args {
     name: Option<LitStr>,
+    /// The names the job had before.
+    former_names: Vec<LitStr>,
     max_attempts: Option<LitInt>,
     timeout: Option<Expr>,
     backoff: Option<Expr>,
@@ -26,7 +28,7 @@ struct Args {
     krate: Path,
 }
 
-const KEYS: &str = "name, max_attempts, timeout, backoff, misfire, priority, queue, \
+const KEYS: &str = "name, former_names, max_attempts, timeout, backoff, misfire, priority, queue, \
                     version, migrate_from, unique or crate";
 
 const PRIORITIES: [&str; 4] = ["High", "Normal", "Low", "Bulk"];
@@ -35,6 +37,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut errors = Errors::default();
     let mut args = Args {
         name: None,
+        former_names: Vec::new(),
         max_attempts: None,
         timeout: None,
         backoff: None,
@@ -50,6 +53,15 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         let key = meta.path.get_ident().map(ToString::to_string);
         match key.as_deref() {
             Some("name") => args.name = Some(meta.value()?.parse()?),
+            Some("former_names") => {
+                let content;
+                let input = meta.value()?;
+                syn::bracketed!(content in input);
+                args.former_names = content
+                    .parse_terminated(<LitStr as Parse>::parse, syn::Token![,])?
+                    .into_iter()
+                    .collect();
+            }
             Some("max_attempts") => args.max_attempts = Some(meta.value()?.parse()?),
             Some("timeout") => args.timeout = Some(meta.value()?.parse()?),
             Some("backoff") => args.backoff = Some(meta.value()?.parse()?),
@@ -180,6 +192,10 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         options = quote!(#options.queue(#queue));
     }
     let versions = versions(args, &payload, &private, errors);
+    let former_names = (!args.former_names.is_empty()).then(|| {
+        let names = &args.former_names;
+        quote!(const FORMER_NAMES: &'static [&'static str] = &[#(#names),*];)
+    });
 
     let vis = function.vis.clone();
     let docs: Vec<_> = function
@@ -207,6 +223,8 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         impl #private::JobHandler for #ident {
             type Payload = #payload;
             const NAME: &'static str = #name;
+
+            #former_names
 
             #versions
 
@@ -361,6 +379,11 @@ mod tests {
             expand(quote!(retries = 3), item.clone())
                 .to_string()
                 .contains("unknown")
+        );
+        let output = expand(quote!(former_names = ["old", "older"]), item.clone()).to_string();
+        assert!(
+            output.contains(r#"FORMER_NAMES : & 'static [& 'static str] = & ["old" , "older"]"#),
+            "{output}"
         );
         let output = expand(quote!(priority = Urgent), item.clone()).to_string();
         assert!(output.contains("job priority"), "{output}");

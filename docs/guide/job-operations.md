@@ -72,7 +72,10 @@ queue with all its attempts available again, and
 `jobs.retry_all_dead(Some("remind"), None)` does so for every dead job
 of a type (`None` for all of them; give a time instead of the second
 `None` to put back only the jobs that died since then);
-`jobs.delete_dead(id)` removes one. Dead jobs are deleted after 30
+`jobs.delete_dead(id)` removes one. A job that saved a
+[checkpoint](bulk-jobs.md) goes on from it; when the new code cannot read
+that checkpoint, `jobs.restart_dead(id)` (`rda jobs retry <ID> --from-start`)
+runs the job from its beginning, which repeats what it already did. Dead jobs are deleted after 30
 days; change that with the worker's `dead_retention`.
 
 `jobs.dead(50)` gives the first 50; `jobs.list_dead(&filter)` pages
@@ -151,6 +154,20 @@ A job whose type no running build knows is retried every minute and
 moves to the dead jobs a day after a worker first met it. That first
 sighting is noted in the job's errors in the store, so the day counts
 across workers and restarts.
+
+The same goes for a checkpoint: a newer build reads what an older one saved.
+Give new fields `#[serde(default)]`; for another type, read both forms with an
+`#[serde(untagged)]` enum.
+
+### Moving a job to another queue
+
+Jobs stay in the queue they were saved in. The bot remembers in the store
+which queues it used. When no job names a queue any more but jobs there have
+been due for a minute, the client logs a warning with their number and runs
+them too, so the first one may be a minute or two late.
+`jobs.stats()`, `jobs.list` and `rda jobs` count them as well. It knows the
+queues of builds since 0.1.2; empty a queue that only an older build used
+before you rename it.
 
 ## Running jobs elsewhere
 

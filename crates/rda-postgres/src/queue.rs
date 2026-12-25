@@ -183,6 +183,10 @@ const DEAD: &str = concat!(
 const RETRY_DEAD: &str = "SELECT created, id FROM {s}.retry_dead($1, $2, $3)";
 
 /// `$1` queue, `$2` id.
+const FORGET_DEAD_CHECKPOINT: &str =
+    "UPDATE {s}.dead_jobs SET checkpoint = NULL WHERE queue = $1 AND id = $2 RETURNING 1";
+
+/// `$1` queue, `$2` id.
 const DELETE_DEAD: &str = "DELETE FROM {s}.dead_jobs WHERE queue = $1 AND id = $2 RETURNING 1";
 
 /// `$1` queue, `$2` the cutoff.
@@ -691,6 +695,25 @@ impl QueueStore for PostgresStore {
                 )
                 .await?;
             row.map(|row| enqueued(&row, "retry_dead")).transpose()
+        })
+    }
+
+    fn forget_dead_checkpoint<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+        Box::pin(async move {
+            let Some(id) = id_param(id.0) else {
+                return Ok(false);
+            };
+            let row = self
+                .query_opt(
+                    FORGET_DEAD_CHECKPOINT,
+                    &[(&queue, Type::TEXT), (&id, Type::INT8)],
+                )
+                .await?;
+            Ok(row.is_some())
         })
     }
 

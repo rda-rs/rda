@@ -57,6 +57,7 @@ async fn passes_the_conformance_suite() {
         async move { clock.advance(by).await }
     })
     .await;
+    conformance::dead_checkpoints(&store).await;
 }
 
 #[tokio::test(start_paused = true)]

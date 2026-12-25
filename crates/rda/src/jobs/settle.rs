@@ -89,7 +89,7 @@ pub(super) fn start<'a, 'p>(
         let error = "the saved job is not in a known format".to_owned();
         return Start::Settle(Write::Bury(DeadReason::Undecodable, error));
     };
-    let Some((&name, handler)) = jobs.registry.get_key_value(name.as_str()) else {
+    let Some((name, handler)) = jobs.lookup(&name) else {
         return Start::Unknown(name);
     };
     if version > handler.version() {
@@ -298,11 +298,7 @@ pub(super) fn observe_run(
 pub(super) fn kind_of(jobs: &Jobs, claim: &ClaimedJob) -> &'static str {
     let mut payload = claim.payload.clone();
     envelope::decode(&mut payload)
-        .and_then(|(name, _, _)| {
-            jobs.registry
-                .get_key_value(name.as_str())
-                .map(|(&name, _)| name)
-        })
+        .and_then(|(name, _, _)| jobs.lookup(&name).map(|(name, _)| name))
         .unwrap_or("unknown")
 }
 

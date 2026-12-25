@@ -145,7 +145,7 @@ async fn dead_jobs_are_inspected_retried_and_deleted() {
     assert_eq!(inspected["result"]["job"], Value::Null);
     assert_eq!(inspected["result"]["dead"]["id"], first.0);
 
-    let retried = ask(&jobs, &[("op", "retry"), ("id", &id)]).await;
+    let retried = ask(&jobs, &[("op", "retry"), ("id", &id), ("from_start", "1")]).await;
     assert_eq!(retried["result"]["retried"], true);
     let inspected = ask(&jobs, &[("op", "inspect"), ("id", &id)]).await;
     assert_eq!(inspected["result"]["job"]["state"], "due");

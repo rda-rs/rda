@@ -390,6 +390,8 @@ pub use self::pacer::{MAX_CONCURRENCY, Pacer};
 pub use self::queues::DEFAULT_QUEUE;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub(crate) use self::worker::PURGE_INTERVAL;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub(crate) use self::queues::Leftover;
 #[cfg(not(target_arch = "wasm32"))]
 pub use self::worker::Worker;
 use crate::error::{Error, Result};
@@ -448,8 +450,20 @@ pub trait JobHandler: Send + Sync + 'static {
 
     /// The name the job is saved under, unique among the bot's jobs:
     /// ASCII letters, digits, `_`, `-`, `.` and `:`, at most 64
-    /// characters. Renaming a job orphans its saved jobs.
+    /// characters. It is saved with every job: a job that gets another name
+    /// lists the old one in [`FORMER_NAMES`](Self::FORMER_NAMES).
     const NAME: &'static str;
+
+    /// Names this job had before (none by default): jobs saved under one of
+    /// them run as this job. Keep a name here until no job saved under it is
+    /// left; `former_names = [".."]` in `#[job]`.
+    ///
+    /// Two things still go by the name a job was saved with: its
+    /// [unique](Schedule::unique) key, so a job saved under the old name
+    /// does not hold back one of the new name, and [`JobFilter::name`].
+    /// An older build that knows only the old name leaves the jobs saved
+    /// under the new one alone.
+    const FORMER_NAMES: &'static [&'static str] = &[];
 
     /// How the job is retried and timed. The default is
     /// [`JobOptions::new`].
@@ -932,6 +946,7 @@ impl Default for JobOptions {
 /// A registered job with its payload type erased.
 trait Erased: Send + Sync {
     fn options(&self) -> JobOptions;
+    fn former_names(&self) -> &'static [&'static str];
     fn version(&self) -> u32;
     /// Decodes `payload`, saved as `version` (at most [`version`]), and
     /// starts a run; `Err` when it does not decode.
@@ -948,6 +963,10 @@ trait Erased: Send + Sync {
 impl<J: JobHandler> Erased for J {
     fn options(&self) -> JobOptions {
         JobHandler::options(self)
+    }
+
+    fn former_names(&self) -> &'static [&'static str] {
+        J::FORMER_NAMES
     }
 
     fn version(&self) -> u32 {
@@ -1062,6 +1081,9 @@ struct Shared {
     /// The highest number of shards the bot was run with, as read from the
     /// store; 0 until known.
     shard_parts: AtomicU32,
+    /// The names of the queues the bot ever used, as read from the store;
+    /// empty until known.
+    saved_queues: Mutex<std::collections::BTreeSet<String>>,
     /// Where enqueues are recorded, once attached.
     metrics: std::sync::OnceLock<Arc<dyn rda_base::metrics::MetricsSink>>,
     /// How far the store's clock is from the local one.
@@ -1091,6 +1113,7 @@ impl Jobs {
                 wakes: Mutex::default(),
                 shard_total: AtomicU32::new(0),
                 shard_parts: AtomicU32::new(0),
+                saved_queues: Mutex::default(),
                 metrics: std::sync::OnceLock::new(),
                 store_time: store_time::StoreTime::default(),
                 catching_up: Mutex::default(),
@@ -1135,7 +1158,8 @@ impl Jobs {
     ///
     /// # Panics
     ///
-    /// When a job of `other` has the name of one already registered.
+    /// When a job of `other` has the name, or a
+    /// [former name](JobHandler::FORMER_NAMES), of one already registered.
     #[must_use]
     pub fn merge(self, other: Jobs) -> Self {
         // Jobs the client builder collected without a store take the
@@ -1153,6 +1177,7 @@ impl Jobs {
                 "two jobs are named `{name}`; give one another name"
             );
         }
+        base.check_former_names();
         let settings = Arc::make_mut(&mut base.settings);
         settings.shard_affine |= other.settings.shard_affine;
         for (queue, limit) in &other.settings.limits {
@@ -1197,8 +1222,8 @@ impl Jobs {
     /// # Panics
     ///
     /// When `J::NAME` is not a valid job name (see
-    /// [`JobHandler::NAME`]), another job has the same name, or
-    /// `J::VERSION` is 0.
+    /// [`JobHandler::NAME`]), another job has the same name or
+    /// [had](JobHandler::FORMER_NAMES) it, or `J::VERSION` is 0.
     #[must_use]
     pub fn register<J: JobHandler>(mut self, job: J) -> Self {
         assert!(
@@ -1225,7 +1250,29 @@ impl Jobs {
             "two jobs are named `{}`; give one another name",
             J::NAME
         );
+        self.check_former_names();
         self
+    }
+
+    /// Panics when a former name of a job stands for two jobs, so that a
+    /// saved job never runs as the wrong one.
+    fn check_former_names(&self) {
+        let mut owners = HashMap::new();
+        for (&name, job) in self.registry.iter() {
+            for &former in job.former_names() {
+                let other = self
+                    .registry
+                    .get_key_value(former)
+                    .map(|(&other, _)| other)
+                    .or_else(|| owners.insert(former, name));
+                assert!(
+                    other.is_none(),
+                    "`{former}` is a former name of the job `{name}`, but also a name of the \
+                     job `{}`",
+                    other.unwrap_or_default()
+                );
+            }
+        }
     }
 
     /// Routes jobs to the process that runs a shard: a job enqueued with
@@ -1472,6 +1519,32 @@ impl Jobs {
         Ok(None)
     }
 
+    /// Puts dead job `id` back on the queue like
+    /// [`retry_dead`](Self::retry_dead), but without its last checkpoint:
+    /// the job starts from its beginning.
+    ///
+    /// Use it for a job that died because a newer version of its code
+    /// cannot read the [checkpoint](JobCtx::checkpoint) an older one saved.
+    /// What the job did before that checkpoint is done again.
+    ///
+    /// Gives what `retry_dead` gives. When it is [`Enqueued::Existing`],
+    /// the job stays dead, and its checkpoint is gone already.
+    ///
+    /// # Errors
+    ///
+    /// The store's error, also when the dead job's record is damaged or the
+    /// store cannot remove a checkpoint
+    /// ([`QueueStore::forget_dead_checkpoint`](rda_store::QueueStore::forget_dead_checkpoint)).
+    pub async fn restart_dead(&self, id: JobId) -> Result<Option<Enqueued>> {
+        for queue in self.store_queues(None) {
+            let store = self.shared.store.queues();
+            if store.forget_dead_checkpoint(&queue, id).await? {
+                return self.retry_dead(id).await;
+            }
+        }
+        Ok(None)
+    }
+
     /// Deletes dead job `id` and returns whether it was there.
     ///
     /// # Errors
@@ -1533,7 +1606,20 @@ impl Jobs {
     }
 
     fn handler(&self, name: &str) -> Option<&Arc<dyn Erased>> {
-        self.registry.get(name)
+        self.lookup(name).map(|(_, job)| job)
+    }
+
+    /// The registered job that `name`, as saved with a job, stands for:
+    /// its current name and handler.
+    fn lookup(&self, name: &str) -> Option<(&'static str, &Arc<dyn Erased>)> {
+        let current = self.registry.get_key_value(name);
+        current
+            .or_else(|| {
+                self.registry
+                    .iter()
+                    .find(|(_, job)| job.former_names().contains(&name))
+            })
+            .map(|(&name, job)| (name, job))
     }
 }
 

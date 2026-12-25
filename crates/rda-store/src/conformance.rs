@@ -1118,6 +1118,54 @@ where
     assert!(ok(store.remove(q, again.id()).await, "remove"));
 }
 
+/// Tests [`QueueStore::forget_dead_checkpoint`]: the dead job keeps
+/// everything but its checkpoint, and starts without one after
+/// [`retry_dead`](QueueStore::retry_dead). Needs a backend with a dead set
+/// that implements the method; [`all`] does not include it.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn dead_checkpoints<S>(store: &S)
+where
+    S: QueueStore + ?Sized,
+{
+    let q = "conformance:dead-checkpoints";
+    let forget = async |id| {
+        ok(
+            store.forget_dead_checkpoint(q, id).await,
+            "forget_dead_checkpoint",
+        )
+    };
+    let job = NewJob::new(b"data".to_vec()).unique("u");
+    let id = ok(store.enqueue(q, job).await, "enqueue").id();
+    assert!(!forget(id).await, "a waiting job is not in the dead set");
+    let mut claimed = ok(store.claim(q, "w", 1, secs(10)).await, "claim");
+    let job = claimed.remove(0);
+    ok(store.checkpoint(&job, b"cp".to_vec()).await, "checkpoint");
+    ok(store.bury(&job, "gave_up", Some("e1")).await, "bury");
+    let before = ok(store.dead(q, 10).await, "dead").remove(0);
+    assert_eq!(before.checkpoint.as_deref(), Some(&b"cp"[..]));
+    assert!(forget(id).await);
+    assert!(forget(id).await, "without a checkpoint nothing changes");
+    let after = ok(store.dead(q, 10).await, "dead").remove(0);
+    assert_eq!(after.checkpoint, None);
+    let rest = |job: &crate::queue::DeadJob| {
+        (
+            (job.id, job.payload.clone(), job.attempt, job.died_at),
+            (job.unique_key.clone(), job.reason.clone()),
+            job.errors.clone(),
+        )
+    };
+    assert_eq!(rest(&after), rest(&before), "only the checkpoint is gone");
+    let now = due_now(store, q).await;
+    ok(store.retry_dead(q, id, now).await, "retry_dead");
+    let mut claimed = ok(store.claim(q, "w", 1, secs(10)).await, "claim");
+    let job = claimed.remove(0);
+    assert_eq!((job.id, job.checkpoint.as_deref()), (id, None));
+    ok(store.complete(&job).await, "complete");
+}
+
 /// Checks the wake-up signals of [`QueueStore::listen`]: a listener
 /// completes after [`enqueue`](QueueStore::enqueue) adds a job, and after
 /// [`retry_dead`](QueueStore::retry_dead) puts one back (on a backend with

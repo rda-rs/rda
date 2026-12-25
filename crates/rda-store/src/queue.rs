@@ -612,8 +612,9 @@ impl DeadJob {
 /// A job that cannot succeed is moved to the queue's dead set with
 /// [`bury`](Self::bury) instead of being dropped, keeping its payload,
 /// checkpoint and newest errors. [`dead`](Self::dead) lists the set,
-/// [`retry_dead`](Self::retry_dead) puts a job back on the queue,
-/// [`delete_dead`](Self::delete_dead) and [`purge_dead`](Self::purge_dead)
+/// [`retry_dead`](Self::retry_dead) puts a job back on the queue
+/// ([`forget_dead_checkpoint`](Self::forget_dead_checkpoint) makes it start
+/// over), [`delete_dead`](Self::delete_dead) and [`purge_dead`](Self::purge_dead)
 /// remove dead jobs. These methods have default implementations for
 /// backends without a dead set: `fail` is `release`, `bury` is `complete`
 /// (the job is dropped), and the dead set is always empty. `Memory` and
@@ -866,6 +867,37 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     ) -> BoxFuture<'a, Result<Option<Enqueued>, StoreError>> {
         let _ = (queue, id, at);
         Box::pin(ready(Ok(None)))
+    }
+
+    /// Removes the checkpoint of dead job `id` of `queue`, so that the job
+    /// starts from its beginning when [`retry_dead`](Self::retry_dead) puts
+    /// it back. Returns whether the dead set has the job; a job without a
+    /// checkpoint stays as it is.
+    ///
+    /// This is for a job whose checkpoint its newer code cannot read.
+    ///
+    /// The default implementation changes nothing: it returns `false` when
+    /// the dead set has no job `id`, and an error when it has one.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails, does not support this, or the
+    /// dead record cannot be read ([`Corrupt`](crate::StoreErrorKind::Corrupt)).
+    fn forget_dead_checkpoint<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+        let after = id.0.checked_sub(1).map(JobId);
+        let page = self.dead_after(queue, after, 1);
+        Box::pin(async move {
+            if page.await?.iter().any(|job| job.id == id) {
+                return Err(StoreError::unavailable(
+                    "this store cannot remove the checkpoint of a dead job",
+                ));
+            }
+            Ok(false)
+        })
     }
 
     /// Deletes dead job `id` of `queue` and returns whether it was there.

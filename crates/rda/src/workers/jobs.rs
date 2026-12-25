@@ -309,6 +309,14 @@ impl QueueStore for RemoteQueue {
         })
     }
 
+    fn forget_dead_checkpoint<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+    ) -> BoxFuture<'a, std::result::Result<bool, StoreError>> {
+        self.ask(Call::ForgetDeadCheckpoint(queue.into(), id), flag)
+    }
+
     fn delete_dead<'a>(
         &'a self,
         queue: &'a str,

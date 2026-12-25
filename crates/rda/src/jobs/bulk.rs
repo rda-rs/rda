@@ -196,7 +196,9 @@ impl JobCtx {
         Fut: Future<Output = Result<Chunk<C>>>,
     {
         let mut progress = match self.saved_bytes() {
-            Some(saved) => BulkProgress::decode(saved)?,
+            Some(saved) => {
+                BulkProgress::decode(saved).map_err(|error| self.unreadable_checkpoint(error))?
+            }
             None => BulkProgress {
                 cursor: None,
                 done: 0,

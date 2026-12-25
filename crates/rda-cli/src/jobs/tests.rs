@@ -56,6 +56,10 @@ fn commands_become_requests() {
         pairs(&[("op", "retry"), ("id", "12"), ("shards", "4")])
     );
     assert_eq!(
+        request(&["retry", "12", "--from-start"]),
+        pairs(&[("op", "retry"), ("id", "12"), ("from_start", "1")])
+    );
+    assert_eq!(
         request(&["retry", "--all", "--name", "remind"]),
         pairs(&[("op", "retry_all"), ("name", "remind")])
     );

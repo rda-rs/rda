@@ -737,6 +737,22 @@ pub(crate) fn retry_dead(
     Ok(Some(Enqueued::Created(id)))
 }
 
+pub(crate) fn forget_dead_checkpoint(
+    txn: &mut dyn Txn,
+    queue: &str,
+    id: JobId,
+) -> Result<bool, StoreError> {
+    let key = job_key(queue, id);
+    let Some(raw) = txn.get(Table::Dead, &key)? else {
+        return Ok(false);
+    };
+    let (died_at, reason, mut record) = decode_dead(&raw)?;
+    if record.checkpoint.take().is_some() {
+        txn.put(Table::Dead, &key, &encode_dead(&record, &reason, died_at))?;
+    }
+    Ok(true)
+}
+
 pub(crate) fn delete_dead(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<bool, StoreError> {
     let key = job_key(queue, id);
     let found = txn.get(Table::Dead, &key)?.is_some();

@@ -176,6 +176,10 @@ impl Drain {
         // A local duration: see `time_budget`.
         let deadline = clock.mono().saturating_add(self.time_budget);
         let name = format!("rda-drain-{:016x}", random(clock.mono()));
+        // Jobs may wait in queues that no registered job uses any more.
+        if let Err(error) = self.jobs.recall_queues(true).await {
+            tracing::warn!(%error, "could not read the names of the job queues");
+        }
         let store_queues = self.jobs.store_queues(None);
         let mut handled = 0;
         let mut stopped = false;

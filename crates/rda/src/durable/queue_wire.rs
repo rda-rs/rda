@@ -29,6 +29,7 @@ pub(crate) enum Call {
     PurgeDead(String, Wall),
     Stats(String, Wall),
     NextDue(String),
+    ForgetDeadCheckpoint(String, JobId),
 }
 
 /// The answer to a [`Call`].
@@ -56,7 +57,8 @@ impl Call {
             | Self::DeleteDead(queue, _)
             | Self::PurgeDead(queue, _)
             | Self::Stats(queue, _)
-            | Self::NextDue(queue) => queue,
+            | Self::NextDue(queue)
+            | Self::ForgetDeadCheckpoint(queue, _) => queue,
         }
     }
 
@@ -89,6 +91,7 @@ impl Call {
             Self::PurgeDead(queue, before) => _ = out.u8(7).text(queue).wall(*before),
             Self::Stats(queue, now) => _ = out.u8(8).text(queue).wall(*now),
             Self::NextDue(queue) => _ = out.u8(9).text(queue),
+            Self::ForgetDeadCheckpoint(queue, id) => _ = out.u8(10).text(queue).u64(id.0),
         }
         out.0
     }
@@ -116,6 +119,7 @@ impl Call {
             7 => Self::PurgeDead(queue, input.wall()?),
             8 => Self::Stats(queue, input.wall()?),
             9 => Self::NextDue(queue),
+            10 => Self::ForgetDeadCheckpoint(queue, JobId(input.u64()?)),
             _ => return Err(malformed()),
         };
         input.end()?;
@@ -140,6 +144,9 @@ pub(crate) async fn execute(store: &dyn QueueStore, call: Call) -> Result<Reply,
         Call::PurgeDead(queue, before) => Reply::Count(store.purge_dead(&queue, before).await?),
         Call::Stats(queue, now) => Reply::Stats(store.stats(&queue, now).await?),
         Call::NextDue(queue) => Reply::Due(store.next_due(&queue).await?),
+        Call::ForgetDeadCheckpoint(queue, id) => {
+            Reply::Flag(store.forget_dead_checkpoint(&queue, id).await?)
+        }
     })
 }
 
@@ -510,6 +517,7 @@ mod tests {
             Call::PurgeDead("q".into(), at(12)),
             Call::Stats("q".into(), at(13)),
             Call::NextDue("q".into()),
+            Call::ForgetDeadCheckpoint("q".into(), JobId(8)),
         ];
         for call in calls {
             assert_eq!(Call::decode(&call.encode()).unwrap(), call);

@@ -4,6 +4,8 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_model::id::GuildId;
@@ -19,6 +21,31 @@ pub const DEFAULT_QUEUE: &str = "default";
 /// The store key of the highest number of shards the queues were used with;
 /// see [`Jobs::recall_shard_parts`].
 const SHARD_PARTS: &str = "rda:jobs:shards";
+
+/// The store key of the names of the queues the bot ever used, one per
+/// line; see [`Jobs::recall_queues`].
+const QUEUES: &str = "rda:jobs:queues";
+
+/// How long a job must have been due in a queue that no registered job names
+/// before it counts as left behind.
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+const UNATTENDED: Duration = Duration::from_secs(60);
+
+/// What a queue that no registered job names holds.
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Leftover {
+    /// Nothing.
+    Empty,
+    /// Jobs, but none that is late: they are scheduled for later, or another
+    /// process works on them.
+    Attended,
+    /// Jobs nobody works on: how many, and whether some are of a type that
+    /// is registered here.
+    Unattended { jobs: u64, known: bool },
+}
 
 /// The store queue of the job queue `queue`, or of its part for `shard`.
 pub(crate) fn store_queue(queue: &str, shard: Option<u32>) -> String {
@@ -130,6 +157,156 @@ impl Jobs {
         }
     }
 
+    /// Reads from the store the names of the queues the bot ever used and,
+    /// with `save`, adds those of the registered jobs. A job that moved to
+    /// another queue, or was removed, would otherwise leave what is saved
+    /// in its old queue waiting for ever, unseen.
+    ///
+    /// Also reads the highest number of shards, when the jobs are not
+    /// shard-affine (any more): the shard parts may still hold jobs.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub(crate) async fn recall_queues(&self, save: bool) -> Result<(), StoreError> {
+        let kv = self.shared.store.kv();
+        if !self.is_shard_affine() {
+            let highest = kv
+                .get(SHARD_PARTS)
+                .await?
+                .and_then(|entry| std::str::from_utf8(&entry.value).ok()?.parse::<u32>().ok())
+                .unwrap_or(0);
+            self.shared
+                .shard_parts
+                .fetch_max(highest, Ordering::Relaxed);
+        }
+        loop {
+            let stored = kv.get(QUEUES).await?;
+            let mut names: BTreeSet<String> = stored
+                .as_ref()
+                .and_then(|entry| std::str::from_utf8(&entry.value).ok())
+                .into_iter()
+                .flat_map(str::lines)
+                .filter(|name| super::valid_name(name))
+                .map(str::to_owned)
+                .collect();
+            self.saved_queues().extend(names.iter().cloned());
+            let known = names.len();
+            names.extend(self.queue_names().into_iter().map(str::to_owned));
+            if !save || names.len() == known {
+                return Ok(());
+            }
+            let expect = stored.map_or(Expect::Absent, |entry| Expect::Version(entry.version));
+            let text = names.into_iter().collect::<Vec<_>>().join("\n");
+            match kv.put(QUEUES, text.into_bytes(), None, expect).await {
+                Ok(_) => return Ok(()),
+                // Another process was first; add to its names.
+                Err(error) if error.is_conflict() => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn saved_queues(&self) -> std::sync::MutexGuard<'_, BTreeSet<String>> {
+        self.shared
+            .saved_queues
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The queues that no registered job names any more but may still hold
+    /// jobs, as far as [known](Self::recall_queues).
+    pub(crate) fn retired_queues(&self) -> Vec<String> {
+        let names = self.queue_names();
+        self.saved_queues()
+            .iter()
+            .filter(|name| !names.contains(&name.as_str()))
+            .cloned()
+            .collect()
+    }
+
+    /// The queues and shard parts that no worker of a client runs by itself:
+    /// the [retired queues](Self::retired_queues) with their parts, and the
+    /// parts of the others when the jobs are not shard-affine any more.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) fn abandoned(&self) -> Vec<(String, Option<u32>)> {
+        let mut out = Vec::new();
+        for name in self.retired_queues() {
+            out.push((name.clone(), None));
+            out.extend((0..self.used_parts()).map(|part| (name.clone(), Some(part))));
+        }
+        if !self.is_shard_affine() {
+            for name in self.queue_names() {
+                out.extend((0..self.used_parts()).map(|part| (name.to_owned(), Some(part))));
+            }
+        }
+        out
+    }
+
+    /// The worker of a queue or part of [`abandoned`](Self::abandoned).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) fn abandoned_worker(
+        &self,
+        queue: &str,
+        part: Option<u32>,
+        http: &rda_http::client::Http,
+    ) -> super::Worker {
+        let worker = self.worker(http.clone()).queue(queue);
+        let worker = match part {
+            Some(part) => worker.shard(part),
+            None => worker,
+        };
+        self.configured(queue, worker)
+    }
+
+    /// Looks at `queue`, or at its part, for jobs that nobody works on.
+    ///
+    /// The names of queues are shared by all processes of the store, so
+    /// another process may well have jobs for this one; only jobs that have
+    /// been due for [`UNATTENDED`] are taken as left behind.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) async fn leftover(
+        &self,
+        queue: &str,
+        part: Option<u32>,
+    ) -> Result<Leftover, StoreError> {
+        let name = store_queue(queue, part);
+        let store = self.shared.store.queues();
+        let now = self.store_now();
+        let stats = store.stats(&name, now).await?;
+        let jobs = stats.scheduled + stats.due + stats.running;
+        if jobs == 0 {
+            return Ok(Leftover::Empty);
+        }
+        let overdue = stats
+            .oldest_due
+            .and_then(|due| now.checked_duration_since(due))
+            .is_some_and(|late| late >= UNATTENDED);
+        if !overdue {
+            return Ok(Leftover::Attended);
+        }
+        let first = store.list(&name, 50).await?;
+        let known = first.is_empty()
+            || first.into_iter().any(|mut job| {
+                super::envelope::decode(&mut job.payload)
+                    .is_some_and(|(name, _, _)| self.lookup(&name).is_some())
+            });
+        Ok(Leftover::Unattended { jobs, known })
+    }
+
+    /// How many shard parts may hold jobs: those of the shards when jobs are
+    /// shard-affine, else those of a time when they were.
+    fn used_parts(&self) -> u32 {
+        if self.is_shard_affine() {
+            self.shard_parts()
+        } else {
+            self.shared.shard_parts.load(Ordering::Relaxed)
+        }
+    }
+
     /// `worker` of the queue `queue` as the client runs it
     /// ([`configure_workers`](Self::configure_workers)).
     #[cfg(not(target_arch = "wasm32"))]
@@ -170,18 +347,20 @@ impl Jobs {
             .collect()
     }
 
-    /// The store queues of the job queue `only`, or of every queue: each
-    /// queue and, for shard-affine jobs, its part for every shard.
+    /// The store queues of the job queue `only`, or of every queue, also of
+    /// the [retired](Self::retired_queues) ones: each queue and its part for
+    /// every shard that may have one.
     pub(crate) fn store_queues(&self, only: Option<&str>) -> Vec<String> {
+        let retired = self.retired_queues();
         let names = match only {
             Some(name) => vec![name],
-            None => self.queue_names(),
+            None => self
+                .queue_names()
+                .into_iter()
+                .chain(retired.iter().map(String::as_str))
+                .collect(),
         };
-        let shards = if self.is_shard_affine() {
-            self.shard_parts()
-        } else {
-            0
-        };
+        let shards = self.used_parts();
         let mut queues = Vec::new();
         for name in names {
             queues.push(store_queue(name, None));

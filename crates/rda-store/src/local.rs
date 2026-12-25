@@ -642,6 +642,15 @@ impl QueueStore for LocalStore {
         })
     }
 
+    fn forget_dead_checkpoint<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+        let queue = queue.to_owned();
+        self.run(move |txn, _| engine::queue::forget_dead_checkpoint(txn, &queue, id))
+    }
+
     fn delete_dead<'a>(
         &'a self,
         queue: &'a str,

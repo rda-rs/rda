@@ -128,6 +128,9 @@ async fn answer(
             }
         }
     }
+    if let Err(error) = jobs.recall_queues(false).await {
+        tracing::warn!(%error, "could not read the names of former queues; their jobs are not shown");
+    }
     let id = || -> std::result::Result<JobId, String> {
         let id = get("id").ok_or("the request needs an `id`")?;
         id.parse()
@@ -164,7 +167,12 @@ async fn answer(
                 ("dead", dead.map_or(Json::Null, dead_json)),
             ])
         }
-        "retry" => match jobs.retry_dead(id()?).await.map_err(store_error)? {
+        "retry" => match match get("from_start") {
+            Some("1") => jobs.restart_dead(id()?).await,
+            _ => jobs.retry_dead(id()?).await,
+        }
+        .map_err(store_error)?
+        {
             Some(Enqueued::Existing(other)) => Json::object([
                 ("retried", Json::Bool(false)),
                 ("held_by", Json::Int(other.0.into())),
@@ -250,9 +258,14 @@ fn filter(request: &BTreeMap<String, String>) -> std::result::Result<JobFilter, 
 
 /// The counts of every queue (or of `only`), and their sum.
 async fn stats(jobs: &Jobs, only: Option<&str>) -> Result<Json> {
+    let retired = jobs.retired_queues();
     let names: Vec<&str> = match only {
         Some(queue) => vec![queue],
-        None => jobs.queue_names(),
+        None => jobs
+            .queue_names()
+            .into_iter()
+            .chain(retired.iter().map(String::as_str))
+            .collect(),
     };
     let mut queues = Vec::new();
     for name in names {

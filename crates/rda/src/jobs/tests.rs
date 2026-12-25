@@ -1406,6 +1406,197 @@ fn two_queues(s: &Setup) -> Jobs {
 }
 
 #[tokio::test(start_paused = true)]
+async fn jobs_in_a_queue_nobody_uses_any_more_are_found() {
+    let s = setup(Act::Succeed, fast());
+    let old = two_queues(&s);
+    old.recall_queues(true).await.unwrap();
+    let mail = old.enqueue_by_name("mail", "letter").await;
+
+    // The next build moved the job to another queue.
+    let new = Jobs::new(s.jobs.store().clone()).register(Probe {
+        clock: s.clock.clone(),
+        log: Arc::clone(&s.log),
+        act: Act::Succeed,
+        options: fast(),
+    });
+    let listed = |jobs: &Jobs| {
+        let jobs = jobs.clone();
+        async move { jobs.list(&JobFilter::new()).await.unwrap().items.len() }
+    };
+    assert_eq!(listed(&new).await, 0, "not known yet");
+    new.recall_queues(true).await.unwrap();
+    assert_eq!(new.queue_names(), ["default"]);
+    assert_eq!(new.retired_queues(), ["mail"]);
+    assert_eq!(new.abandoned(), [("mail".to_owned(), None)]);
+    assert_eq!(
+        new.leftover("mail", None).await.unwrap(),
+        Leftover::Attended
+    );
+    s.clock.advance(secs(61)).await;
+    let unattended = Leftover::Unattended {
+        jobs: 1,
+        known: false,
+    };
+    assert_eq!(new.leftover("mail", None).await.unwrap(), unattended);
+    assert_eq!(listed(&new).await, 1);
+    assert!(new.cancel(mail).await.unwrap());
+
+    // The old build never sees its own queues as retired.
+    old.recall_queues(true).await.unwrap();
+    assert!(old.retired_queues().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn shard_parts_are_looked_at_after_shard_affinity_is_gone() {
+    let s = setup(Act::Succeed, fast());
+    let affine = s.jobs.clone().shard_affine();
+    affine.set_shard_total(2);
+    affine.recall_shard_parts().await.unwrap();
+    s.jobs.recall_queues(true).await.unwrap();
+    let parts: Vec<Option<u32>> = s
+        .jobs
+        .abandoned()
+        .into_iter()
+        .map(|(_, part)| part)
+        .collect();
+    assert_eq!(parts, [Some(0), Some(1)]);
+}
+
+/// [`Probe`] under a new name.
+struct Renamed(Probe);
+
+impl JobHandler for Renamed {
+    type Payload = String;
+    const NAME: &'static str = "renamed";
+    const FORMER_NAMES: &'static [&'static str] = &["older", "probe"];
+
+    fn options(&self) -> JobOptions {
+        self.0.options
+    }
+
+    fn run(&self, ctx: JobCtx, payload: String) -> BoxFuture<'static, Result> {
+        self.0.run(ctx, payload)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn jobs_saved_under_a_former_name_run_as_the_renamed_job() {
+    let s = setup(Act::Succeed, fast());
+    s.jobs.enqueue_as::<Probe>("old".into()).await.unwrap();
+    let probe = || Probe {
+        clock: s.clock.clone(),
+        log: Arc::clone(&s.log),
+        act: Act::Succeed,
+        options: fast(),
+    };
+    let jobs = Jobs::new(s.jobs.store().clone()).register(Renamed(probe()));
+    jobs.enqueue_as::<Renamed>("new".into()).await.unwrap();
+    let (_stop, _worker) = spawn(jobs.worker(test_http()));
+    s.clock.sleep(secs(1)).await;
+    let mut ran: Vec<String> = s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect();
+    ran.sort_unstable();
+    assert_eq!(ran, ["new", "old"]);
+
+    // Both cannot be registered: the old jobs would have two owners.
+    for first in [true, false] {
+        let base = Jobs::new(s.jobs.store().clone());
+        let (one, two) = (probe(), Renamed(probe()));
+        let twice = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            if first {
+                base.register(one).register(two)
+            } else {
+                base.register(two).register(one)
+            }
+        }));
+        assert!(twice.is_err());
+    }
+}
+
+/// Counts in its checkpoint, saved as a `T`.
+struct Counting<T>(Log, std::marker::PhantomData<fn() -> T>);
+
+impl<T> JobHandler for Counting<T>
+where
+    T: rda_model::json::Serialize
+        + rda_model::json::DeserializeOwned
+        + Default
+        + Send
+        + Sync
+        + 'static,
+{
+    type Payload = String;
+    const NAME: &'static str = "counting";
+
+    fn options(&self) -> JobOptions {
+        fast().max_attempts(1)
+    }
+
+    fn run(&self, ctx: JobCtx, payload: String) -> BoxFuture<'static, Result> {
+        let log = Arc::clone(&self.0);
+        Box::pin(async move {
+            let saved = ctx.saved::<T>()?;
+            ctx.checkpoint(&T::default()).await?;
+            let now = ctx.jobs().store().clock().wall();
+            let from = if saved.is_some() { "saved" } else { "start" };
+            log.lock()
+                .unwrap()
+                .push((from.to_owned(), 0, now, Duration::ZERO));
+            if payload == "fail" && saved.is_none() {
+                return Err(Error::internal("stopped half-way"));
+            }
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_with_an_unreadable_checkpoint_can_start_over() {
+    let s = setup(Act::Succeed, fast());
+    let store = s.jobs.store().clone();
+    let old = Jobs::new(store.clone()).register(Counting::<String>(
+        Arc::clone(&s.log),
+        std::marker::PhantomData,
+    ));
+    let id = old
+        .enqueue_as::<Counting<String>>("fail".into())
+        .await
+        .unwrap()
+        .id();
+    {
+        let (stop, worker) = spawn(old.worker(test_http()));
+        s.clock.sleep(secs(1)).await;
+        stop.send(()).unwrap();
+        worker.await.unwrap();
+    }
+    assert_eq!(old.dead(10).await.unwrap().len(), 1);
+
+    let new = Jobs::new(store).register(Counting::<Vec<u32>>(
+        Arc::clone(&s.log),
+        std::marker::PhantomData,
+    ));
+    let (_stop, _worker) = spawn(new.worker(test_http()));
+    new.retry_dead(id).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    let dead = new.dead(10).await.unwrap();
+    let error = &dead[0].errors.last().unwrap().message;
+    assert!(
+        error.contains("the checkpoint of job `counting`") && error.contains("restart_dead"),
+        "{error}"
+    );
+
+    s.log.lock().unwrap().clear();
+    assert_eq!(
+        new.restart_dead(id).await.unwrap(),
+        Some(Enqueued::Created(id))
+    );
+    s.clock.sleep(secs(1)).await;
+    let ran: Vec<String> = s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect();
+    assert_eq!(ran, ["start"]);
+    assert!(new.delete_dead(id).await.unwrap());
+    assert_eq!(new.restart_dead(id).await.unwrap(), None);
+}
+
+#[tokio::test(start_paused = true)]
 async fn each_queue_has_its_own_workers() {
     let s = setup(Act::Succeed, fast());
     let jobs = two_queues(&s);

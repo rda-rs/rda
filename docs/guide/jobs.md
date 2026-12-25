@@ -36,9 +36,10 @@ Shared state comes as further parameters, `State(db): State<Db>`, as in
 every other handler.
 
 The job is saved under its function's name (`remind`); change it with
-`name = "..."`. Renaming a job orphans the jobs that are already saved,
-and the payload is read back by a newer build of the bot, so keep its
-form compatible: give new fields `#[serde(default)]`.
+`name = "..."`. When you rename a job, list its old name so that the jobs
+already saved still run: `#[job(former_names = ["remind"])]`. A newer build
+of the bot reads the payload back too, so keep its form compatible: give new
+fields `#[serde(default)]`.
 
 ## Running jobs
 

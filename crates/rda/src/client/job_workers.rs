@@ -1,16 +1,23 @@
 //! The job workers the client runs: one per queue, and for shard-affine
 //! jobs one per queue and shard part this process works on, which change
-//! when the bot reshards.
+//! when the bot reshards. Queues that no job uses any more get a worker
+//! while they still hold jobs.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use rda_http::client::Http;
 use rda_rt::tokio::{Cancellation, TaskTracker};
 
 use crate::config::ShardRange;
 use crate::interaction::ctx::States;
-use crate::jobs::{Jobs, Worker};
+use crate::jobs::{Jobs, Leftover, Worker};
+
+/// How often the queues that no registered job uses any more are looked at:
+/// a job in them may be scheduled for much later, and a process of an older
+/// version may still add some.
+const ABANDONED_CHECK: Duration = Duration::from_secs(60);
 
 /// The running job workers of a client.
 pub(super) struct JobWorkers {
@@ -57,7 +64,89 @@ impl JobWorkers {
             workers.spawn(worker, workers.stop.clone());
         }
         workers.follow(range);
+        let this = Arc::clone(&workers);
+        let _ = workers.tracker.spawn(async move {
+            this.stop.run_until_cancelled(this.watch_abandoned()).await;
+        });
         workers
+    }
+
+    /// Runs the jobs left in queues that no registered job names any more,
+    /// and in shard parts after the jobs stopped being shard-affine.
+    async fn watch_abandoned(&self) {
+        let mut places = BTreeMap::new();
+        let clock = Arc::clone(self.jobs.store().clock());
+        loop {
+            if let Err(error) = self.look_at_abandoned(&mut places).await {
+                tracing::warn!(%error, "could not look for jobs in queues that are not used any more");
+            }
+            clock.sleep(ABANDONED_CHECK).await;
+        }
+    }
+
+    /// Starts a worker for each abandoned queue whose jobs nobody works on,
+    /// and stops it once the queue is empty. `places` has the queues found so
+    /// far, with what stops their worker, if they have one.
+    async fn look_at_abandoned(
+        &self,
+        places: &mut BTreeMap<(String, Option<u32>), Option<Cancellation>>,
+    ) -> Result<(), rda_store::StoreError> {
+        self.jobs.recall_queues(true).await?;
+        for place in self.jobs.abandoned() {
+            let (queue, part) = (&place.0, place.1);
+            if !part.is_none_or(|part| self.owns(part)) {
+                // The shard moved to another process, which works on it now.
+                if let Some(Some(stop)) = places.remove(&place) {
+                    stop.cancel();
+                }
+                continue;
+            }
+            match self.jobs.leftover(queue, part).await? {
+                Leftover::Empty => {
+                    if let Some(Some(stop)) = places.remove(&place) {
+                        stop.cancel();
+                    }
+                }
+                Leftover::Attended => {}
+                Leftover::Unattended { jobs, known } => {
+                    if places.contains_key(&place) {
+                        continue;
+                    }
+                    let worker = known.then(|| {
+                        tracing::warn!(
+                            queue,
+                            shard = part,
+                            jobs,
+                            "jobs wait in a queue that no registered job uses any more; a \
+                             worker runs them now"
+                        );
+                        let stop = self.stop.child();
+                        let worker = self.jobs.abandoned_worker(queue, part, &self.http);
+                        self.spawn(worker, stop.clone());
+                        stop
+                    });
+                    if worker.is_none() {
+                        tracing::warn!(
+                            queue,
+                            shard = part,
+                            jobs,
+                            "jobs wait in a queue that no registered job uses, and their types \
+                             are not registered either; register them, or remove the jobs with \
+                             `rda jobs`"
+                        );
+                    }
+                    places.insert(place, worker);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether shard part `part` belongs to this process.
+    fn owns(&self, part: u32) -> bool {
+        let parts = self.parts.lock().unwrap_or_else(PoisonError::into_inner);
+        let range = parts.range;
+        (range.start()..range.end()).contains(&(part % range.total().max(1)))
     }
 
     /// Works on the shard parts that belong to `range` from now on: starts
@@ -140,6 +229,65 @@ mod tests {
     fn parts(workers: &JobWorkers) -> Vec<u32> {
         let parts = workers.parts.lock().unwrap();
         parts.running.keys().copied().collect()
+    }
+
+    /// A job named `letter` that counts its runs, in a queue of choice.
+    struct Letter(&'static str, Arc<Mutex<Vec<String>>>);
+
+    impl crate::jobs::JobHandler for Letter {
+        type Payload = String;
+        const NAME: &'static str = "letter";
+
+        fn options(&self) -> crate::jobs::JobOptions {
+            crate::jobs::JobOptions::new().queue(self.0)
+        }
+
+        fn run(
+            &self,
+            _ctx: crate::jobs::JobCtx,
+            text: String,
+        ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
+            self.1.lock().unwrap().push(text);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn jobs_left_in_a_former_queue_still_run() {
+        let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+        let store = crate::store::Store::memory(Arc::new(clock.clone()));
+        let http = Http::new(rda_model::secret::Token::new("token").unwrap());
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        let start = |jobs: Jobs| {
+            let (tracker, stop) = (TaskTracker::new(), Cancellation::new());
+            let range = "0..1/1".parse::<ShardRange>().unwrap();
+            let states = States::default();
+            let workers =
+                JobWorkers::start(jobs, http.clone(), states, tracker, stop.clone(), range);
+            (workers, stop)
+        };
+        let secs = std::time::Duration::from_secs;
+        let jobs = |queue| Jobs::new(store.clone()).register(Letter(queue, Arc::clone(&ran)));
+        let old = jobs("mail");
+        let (_workers, stop) = start(old.clone());
+        clock.sleep(secs(1)).await;
+        stop.cancel();
+        clock.sleep(secs(1)).await;
+        let letter = |text: &str| old.enqueue_as::<Letter>(text.to_owned());
+        letter("due").await.unwrap();
+        letter("later").after(secs(3600)).await.unwrap();
+
+        // A process that has other jobs only leaves them alone.
+        let (_other, stop_other) = start(Jobs::new(store.clone()));
+        clock.sleep(secs(300)).await;
+        assert!(ran.lock().unwrap().is_empty());
+        stop_other.cancel();
+
+        let (_new, _stop) = start(jobs("post"));
+        clock.sleep(secs(5)).await;
+        assert_eq!(*ran.lock().unwrap(), ["due"]);
+        clock.sleep(secs(3700)).await;
+        assert_eq!(*ran.lock().unwrap(), ["due", "later"]);
     }
 
     #[tokio::test(start_paused = true)]

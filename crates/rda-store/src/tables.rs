@@ -342,6 +342,14 @@ impl<B: Tables> QueueStore for TableStore<B> {
         Box::pin(ready(retried))
     }
 
+    fn forget_dead_checkpoint<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+        self.ready(|txn, _| engine::queue::forget_dead_checkpoint(txn, queue, id))
+    }
+
     fn delete_dead<'a>(
         &'a self,
         queue: &'a str,

@@ -552,6 +552,19 @@ redis.call('PUBLISH', ARGV[4], ARGV[5])
 return {1, tonumber(id)}
 ";
 
+/// `ARGV[2]` an ID. Removes the checkpoint of that dead job. Returns nil when
+/// there is no such dead job, else 1.
+static FORGET_DEAD_CHECKPOINT: LazyLock<Script> = LazyLock::new(|| {
+    queue_script(
+        r"
+local dead = b .. ':dead:' .. ARGV[2]
+if redis.call('EXISTS', dead) == 0 then return nil end
+redis.call('HDEL', dead, 'cp')
+return 1
+",
+    )
+});
+
 /// `ARGV[2]` 'id' with `[3]` an ID, or 'before' with `[3]` a time and
 /// `[4]` the most to delete. Deletes those dead jobs and returns how many
 /// there were.
@@ -1050,6 +1063,19 @@ impl QueueStore for RedisStore {
                 }
                 value => enqueued(value).map(Some),
             }
+        })
+    }
+
+    fn forget_dead_checkpoint<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+        Box::pin(async move {
+            let found = self
+                .run(&FORGET_DEAD_CHECKPOINT, queue, vec![arg(id.0)])
+                .await?;
+            Ok(found != Value::Nil)
         })
     }
 

@@ -1018,7 +1018,8 @@ pub use rda_macros::group;
 /// is serde-serializable. Shared values may follow as
 /// [`State<T>`](crate::interaction::ctx::State) parameters, as in other
 /// handlers. Keys: `name = "..."` (the saved name; the
-/// function's name by default; renaming it orphans saved jobs),
+/// function's name by default), `former_names = ["..."]` (the names it had
+/// before, so that jobs saved under them still run),
 /// `max_attempts`, `timeout`, `backoff = exponential(base, cap)` or
 /// `fixed(wait)`, `misfire = fire_now()`, `fire_within(max_late)`,
 /// `skip()` or `skip_after(threshold)`, `priority = High`, `Normal`, `Low`

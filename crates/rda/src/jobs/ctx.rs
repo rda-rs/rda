@@ -286,13 +286,29 @@ impl JobCtx {
     ///
     /// # Errors
     ///
-    /// An error when the saved progress does not parse as `T`.
+    /// An error when the saved progress does not parse as `T`, because
+    /// another version of the job saved it as another type. The checkpoint
+    /// stays, so every attempt fails the same way until the job is dead;
+    /// [`Jobs::restart_dead`](super::Jobs::restart_dead) then starts it over
+    /// without the checkpoint. Read such a checkpoint as an enum of both
+    /// forms (`#[serde(untagged)]`) to go on from it instead.
     pub fn saved<T: DeserializeOwned>(&self) -> Result<Option<T>> {
         let Some(saved) = self.saved_bytes() else {
             return Ok(None);
         };
         let mut bytes = saved.to_vec();
-        Ok(Some(rda_model::json::from_slice(&mut bytes)?))
+        rda_model::json::from_slice(&mut bytes)
+            .map(Some)
+            .map_err(|error| self.unreadable_checkpoint(Error::internal(error.message())))
+    }
+
+    /// `error`, which came from reading the checkpoint, saying so.
+    pub(super) fn unreadable_checkpoint(&self, error: Error) -> Error {
+        error.context(format!(
+            "the checkpoint of job `{}` was saved as another type; once the job is dead, \
+             `Jobs::restart_dead` starts it over without the checkpoint",
+            self.inner.name
+        ))
     }
 
     /// The bytes of the checkpoint this attempt started with.

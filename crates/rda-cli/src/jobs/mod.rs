@@ -35,7 +35,8 @@ Commands:
   dead              List dead jobs (out of attempts, given up, unreadable)
   progress          List bulk jobs with their progress
   inspect <ID>      Show one job with its payload and errors
-  retry <ID>        Put a dead job back on its queue
+  retry <ID>        Put a dead job back on its queue; with --from-start
+                    without its checkpoint, so it runs from its beginning
   retry --all       Put every dead job (of --name, that died within
                     --newer-than) back
   cancel <ID>       Remove a waiting job; a running one finishes, unretried
@@ -114,7 +115,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
 fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
     let args = Args::parse(
         args,
-        &["--all", "--json", "--release"],
+        &["--all", "--from-start", "--json", "--release"],
         &[
             "--queue",
             "--name",
@@ -152,7 +153,7 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
         "progress" => ("list", false, &["--queue", "--name", "--limit", "--after"]),
         "inspect" => ("inspect", true, &[]),
         "retry" if args.flag("--all") => ("retry_all", false, &["--name", "--all", "--newer-than"]),
-        "retry" => ("retry", true, &[]),
+        "retry" => ("retry", true, &["--from-start"]),
         "cancel" => ("cancel", true, &[]),
         "delete" => ("delete", true, &[]),
         "purge" => ("purge", false, &["--older-than"]),
@@ -173,8 +174,13 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
             return Err(format!("`{command}` does not take {option}"));
         }
     }
-    if args.flag("--all") && !allowed.contains(&"--all") {
-        return Err(format!("`{command}` does not take --all"));
+    for flag in ["--all", "--from-start"] {
+        if args.flag(flag) && !allowed.contains(&flag) {
+            return Err(format!("`{command}` does not take {flag}"));
+        }
+    }
+    if args.flag("--from-start") {
+        put("from_start", "1");
     }
     match (takes_id, positional(1)) {
         (true, Some(id)) => put("id", &number("the job ID", id)?.to_string()),

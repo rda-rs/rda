@@ -89,6 +89,7 @@ async fn passes_the_conformance_suite() {
         std::future::ready(())
     })
     .await;
+    conformance::dead_checkpoints(&store).await;
     cleanup(&url, &prefix).await;
 }
 
