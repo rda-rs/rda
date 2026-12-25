@@ -205,7 +205,7 @@ async fn a_move_without_an_answer_leaves_the_music_alone() {
     let voice = fake.voice();
     let call = voice.join(guild(), channel(1)).await.unwrap();
     call.queue().extend([song("a"), song("b")]);
-    let track = fake.next_track(guild()).await;
+    let track = fake.next_track(GUILD).await;
     let mut events = call.events();
 
     fake.refuse_joins(true);
@@ -239,7 +239,7 @@ async fn a_move_without_an_answer_leaves_the_music_alone() {
     voice.join(guild(), channel(2)).await.unwrap();
     assert_eq!(call.channel_id(), Some(channel(2)));
     assert_eq!(voice.calls().len(), 1);
-    fake.kick(guild());
+    fake.kick(GUILD);
     while events.next().await.is_some() {}
     assert!(voice.calls().is_empty());
 }
@@ -266,7 +266,7 @@ async fn the_timeout_of_an_old_join_does_not_end_a_newer_one() {
     });
     assert!(first.await.unwrap().is_err());
     clock.sleep(Duration::from_secs(5)).await;
-    fake.move_to(guild(), channel(2));
+    fake.move_to(GUILD, 2);
     let call = second.await.unwrap().unwrap();
     third.await.unwrap().unwrap();
     assert_eq!(call.state(), CallState::Connected);
@@ -279,8 +279,8 @@ async fn nothing_hangs_or_is_lost_around_a_call() {
     // Without a call there is nothing to end.
     tokio::select! {
         () = async {
-            fake.finish(guild()).await;
-            fake.play_for(guild(), Duration::from_secs(1)).await;
+            fake.finish(GUILD).await;
+            fake.play_for(GUILD, Duration::from_secs(1)).await;
         } => {}
         () = RealClock::new().sleep(Duration::from_secs(60)) => panic!("it hangs"),
     }
@@ -322,10 +322,10 @@ async fn songs_wait_for_a_track_that_takes_over() {
         RealClock::new().sleep(Duration::from_secs(3)).await;
         assert_eq!(queue.track().map(|track| track.id()), None);
         assert_eq!(queue.len(), 1);
-        fake.finish(guild()).await;
+        fake.finish(GUILD).await;
         queue.resume();
-        assert_eq!(fake.next_song(guild()).await.title(), "a");
-        fake.finish(guild()).await;
+        assert_eq!(fake.next_song(GUILD).await.title(), "a");
+        fake.finish(GUILD).await;
     }
 }
 
@@ -340,11 +340,11 @@ async fn a_song_that_starts_near_its_end_blends_in_shortly() {
         .with_duration(Duration::from_secs(10))
         .start_at(Duration::from_secs(8));
     queue.extend([song("a"), late]);
-    let first = fake.next_track(guild()).await;
+    let first = fake.next_track(GUILD).await;
     // Two seconds are left of the second song: they blend over one.
-    fake.play_for(guild(), Duration::from_millis(8_900)).await;
+    fake.play_for(GUILD, Duration::from_millis(8_900)).await;
     assert_eq!(queue.current().unwrap().title(), "a");
-    fake.play_for(guild(), Duration::from_millis(200)).await;
+    fake.play_for(GUILD, Duration::from_millis(200)).await;
     assert_eq!(queue.current().unwrap().title(), "b");
     assert!(first.end().is_none());
 }

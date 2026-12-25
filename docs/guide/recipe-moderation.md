@@ -22,14 +22,21 @@ target's highest role.
 
 use std::sync::Arc;
 
+use rda::model::format::{escape_markdown, escape_mentions};
 use rda::prelude::*;
+
+/// The member's name as plain text: people choose it themselves, and in a
+/// message of the bot it could look like a link or a mention.
+fn name(member: &Member) -> String {
+    escape_mentions(&escape_markdown(member.display_name()))
+}
 
 /// Fails with a message for the moderator unless both they and the bot
 /// may do `action` to `target`: nobody acts on themselves or on the
 /// owner, and only on members below their own highest role. Discord
 /// checks the bot's rank itself, but not the moderator's.
 fn check_target(ctx: &Ctx, cache: &Cache, target: &Member, action: ModerationAction) -> Result {
-    let name = target.display_name();
+    let name = name(target);
     if let Some(block) = target.moderation_block_by(ctx, cache, ctx.member()?, action)? {
         rda::bail!(
             "{}",
@@ -70,7 +77,7 @@ async fn ban(
     delete_days: Option<i64>,
 ) -> Result {
     check_target(&ctx, &cache, &member, ModerationAction::Ban)?;
-    let question = format!("Ban {}?", member.display_name());
+    let question = format!("Ban {}?", name(&member));
     if !ctx.confirm(question).yes("Ban").danger().await? {
         ctx.followup("Nobody was banned.").ephemeral().await?;
         return Ok(());
@@ -81,8 +88,7 @@ async fn ban(
         .delete_messages(delete)
         .reason(audit_reason(&ctx, reason.as_deref()))
         .await?;
-    ctx.followup(format!("Banned {}.", member.display_name()))
-        .await?;
+    ctx.followup(format!("Banned {}.", name(&member))).await?;
     Ok(())
 }
 
@@ -95,7 +101,7 @@ async fn kick(
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
 ) -> Result {
     check_target(&ctx, &cache, &member, ModerationAction::Kick)?;
-    let question = format!("Kick {}?", member.display_name());
+    let question = format!("Kick {}?", name(&member));
     if !ctx.confirm(question).yes("Kick").danger().await? {
         ctx.followup("Nobody was kicked.").ephemeral().await?;
         return Ok(());
@@ -104,8 +110,7 @@ async fn kick(
         .kick(&ctx, member.id())
         .reason(audit_reason(&ctx, reason.as_deref()))
         .await?;
-    ctx.followup(format!("Kicked {}.", member.display_name()))
-        .await?;
+    ctx.followup(format!("Kicked {}.", name(&member))).await?;
     Ok(())
 }
 
@@ -126,7 +131,7 @@ async fn timeout(
     check_target(&ctx, &cache, &member, ModerationAction::Timeout)?;
     // Shown as "in 2 hours", in each reader's language and kept current.
     let ends = (ctx.now() + duration).relative();
-    let question = format!("Time out {}? It ends {ends}.", member.display_name());
+    let question = format!("Time out {}? It ends {ends}.", name(&member));
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
         return Ok(());
@@ -135,11 +140,8 @@ async fn timeout(
         .timeout(&ctx, member.id(), duration)
         .reason(audit_reason(&ctx, reason.as_deref()))
         .await?;
-    ctx.followup(format!(
-        "Timed out {}; it ends {ends}.",
-        member.display_name()
-    ))
-    .await?;
+    ctx.followup(format!("Timed out {}; it ends {ends}.", name(&member)))
+        .await?;
     Ok(())
 }
 

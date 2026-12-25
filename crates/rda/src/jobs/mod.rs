@@ -389,9 +389,9 @@ pub use self::manage::{JobFilter, JobPage, JobState, JobStats, MAX_PAGE, QueuedJ
 pub use self::pacer::{MAX_CONCURRENCY, Pacer};
 pub use self::queues::DEFAULT_QUEUE;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-pub(crate) use self::worker::PURGE_INTERVAL;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub(crate) use self::queues::Leftover;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub(crate) use self::worker::PURGE_INTERVAL;
 #[cfg(not(target_arch = "wasm32"))]
 pub use self::worker::Worker;
 use crate::error::{Error, Result};

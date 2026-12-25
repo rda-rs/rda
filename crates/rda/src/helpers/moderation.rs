@@ -35,24 +35,23 @@
 //! ```no_run
 //! use std::sync::Arc;
 //!
+//! use rda::model::format::escape_markdown;
 //! use rda::prelude::*;
 //!
 //! /// Bans a member
 //! #[command(guild_only, default_permissions = BAN_MEMBERS)]
 //! async fn ban(ctx: Ctx, cache: Arc<Cache>, target: Member) -> Result {
+//!     // People choose their names: show them as plain text.
+//!     let name = escape_markdown(target.display_name());
 //!     // The moderator first, then the bot.
 //!     if let Some(block) =
 //!         target.moderation_block_by(&ctx, &cache, ctx.member()?, ModerationAction::Ban)?
 //!     {
-//!         bail!("You can't ban {}: {block}.", target.display_name());
+//!         bail!("You can't ban {name}: {block}.");
 //!     }
-//!     ensure!(
-//!         target.bannable(&ctx, &cache)?,
-//!         "I can't ban {}.",
-//!         target.display_name()
-//!     );
+//!     ensure!(target.bannable(&ctx, &cache)?, "I can't ban {name}.");
 //!     ctx.guild_id()?.ban(&ctx, target.id()).await?;
-//!     ctx.reply(format!("Banned {}.", target.display_name())).await?;
+//!     ctx.reply(format!("Banned {name}.")).await?;
 //!     Ok(())
 //! }
 //! # let _ = ban;

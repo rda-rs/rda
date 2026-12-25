@@ -158,9 +158,9 @@ use std::time::Duration;
 use crate::sync::TaskTracker;
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
+use rda_http::api::requests::RichEmbed;
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component, Select};
-use rda_http::builders::embed::RichEmbed;
 use rda_model::id::UserId;
 
 use super::component::ComponentCtx;

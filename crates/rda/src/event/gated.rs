@@ -7,9 +7,7 @@ use rda_gateway::dispatch::Payload;
 use rda_model::id::GuildId;
 
 use super::owned::Registered;
-use super::{
-    Erased, ErasedSignal, Event, EventCtx, EventFn, EventImpl, Handlers, OversizedEvent,
-};
+use super::{Erased, ErasedSignal, Event, EventCtx, EventFn, EventImpl, Handlers, OversizedEvent};
 use crate::error::Result;
 use crate::setup::Owner;
 

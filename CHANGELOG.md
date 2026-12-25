@@ -225,6 +225,8 @@ All crates in the workspace share one version and one changelog.
   `Lifecycle::SessionInvalidated`, `Lifecycle::AllShardsReady`,
   `SeqToken::session` and `SeqToken::is_replay`, `StoredSession::received_seq`
   and `Envelope::joined`.
+- `VoiceFrame::received_at` says when a received frame was handed out, to
+  compare with its RTP timestamp, which the sender chooses.
 
 ### Changed
 
@@ -328,6 +330,19 @@ All crates in the workspace share one version and one changelog.
   `Tasks` or `Jobs` registry has settings that apply to the whole bot.
 - Two settings types with the same `ConfigSection::NAME` are logged as an
   error when both are used.
+- A command used through `interaction::local` is refused as in Discord when
+  its definition does not allow the use: without its `default_permissions`, or
+  in the wrong place for `guild_only` and `contexts`. The guide page "Use the
+  bot from your website" says what else a website must check itself.
+- `rda-proxy rest` answers a request without the secret or a known bot token
+  from its headers alone, before the body arrives.
+- Recordings without `keep_content` also replace the texts typed into a modal,
+  polls, reasons, the text AutoMod matched and the state of activities.
+- The debug output of `FetchRequest`, `FetchResponse` and `InteractionRequest`
+  has the names of headers and the length of the body, not their contents, and
+  links without their query.
+- The moderation template, example and recipe show members' names as plain
+  text, so a name cannot look like a link or a mention.
 
 ### Fixed
 
@@ -495,6 +510,15 @@ All crates in the workspace share one version and one changelog.
   subcommand has a circuit breaker of its own.
 - `Tasks::on_error` of a plugin's registry is told about that registry's
   tasks; it was dropped when the bot or another plugin had tasks already.
+- A playlist of a live stream (HLS) takes no more memory than its text, even
+  with a long link or header for every piece.
+- A stream whose pieces have no audio ends after a few of them, instead of
+  loading one after the other without playing anything.
+- `OggOpusWriter` and `WavWriter` fill a pause only as far as time has really
+  passed, so timestamps that jump ahead cannot make a recording grow without
+  end.
+- `NatsLog::builder` takes several URLs separated by commas, as its
+  documentation says; such a list failed to connect.
 
 ## [0.1.1] - 2026-12-23
 
