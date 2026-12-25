@@ -8,7 +8,9 @@
 //!   did not arrive reads as its default (empty text, zero, `false`, an
 //!   empty list);
 //! - an element of a list of such types that does not parse is left out,
-//!   and the rest of the payload is kept;
+//!   and the rest of the payload is kept; so is an unreadable presence,
+//!   activity, voice state, stage instance, scheduled event, soundboard
+//!   sound or message component;
 //! - an enum value or object shape this version of RDA does not know is
 //!   kept as `Unknown`.
 //!

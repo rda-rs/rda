@@ -190,15 +190,33 @@ pub fn generate(
         .iter()
         .flat_map(|(module, defs)| {
             defs.iter()
-                .filter(|def| def.tolerant)
+                .filter(|def| def.droppable)
                 .map(move |def| (module.clone(), def.name.clone()))
         })
         .chain(union_modules.iter().flat_map(|(module, defs)| {
             defs.iter()
-                .filter(|(def, _)| def.variants.iter().any(|variant| variant.tolerant))
+                .filter(|(def, _)| def.droppable)
                 .map(move |(def, _)| (module.clone(), def.name.clone()))
         }))
         .collect();
+    if let Some(entry) = overrides
+        .droppable
+        .iter()
+        .find(|entry| !tolerant.iter().any(|(_, name)| name == *entry))
+    {
+        return Err(format!("[droppable] `{entry}` is not a generated type"));
+    }
+    if let Some(entry) = overrides.unknown_without.keys().find(|entry| {
+        !union_modules.values().flatten().any(|(def, _)| {
+            def.variants
+                .iter()
+                .any(|variant| **entry == format!("{}.{}", def.name, variant.name))
+        })
+    }) {
+        return Err(format!(
+            "[unknown_without] `{entry}` is not a variant of a generated union"
+        ));
+    }
 
     let mut files = BTreeMap::new();
     let output = PathBuf::from(MODEL_OUTPUT);
@@ -824,6 +842,8 @@ fn struct_def(
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok(StructDef {
+        droppable: overrides.tolerant.iter().any(|t| t == spec_name)
+            || overrides.droppable.contains(&name),
         name,
         spec_name: spec_name.to_owned(),
         description: overrides.schema_doc.get(spec_name).cloned(),

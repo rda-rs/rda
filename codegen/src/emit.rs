@@ -54,6 +54,8 @@ pub struct StructDef {
     pub fields: Vec<FieldDef>,
     /// Whether a missing required field falls back to its default.
     pub tolerant: bool,
+    /// Whether a list drops an element of this type that does not parse.
+    pub droppable: bool,
 }
 
 /// One field of a [`StructDef`].
@@ -283,8 +285,8 @@ pub fn emit_enum(def: &EnumDef) -> Result<TokenStream, String> {
     Ok(tokens)
 }
 
-/// The Rust types whose lists are tolerant, by module and name: generated
-/// structs of `[tolerant]` schemas and unions with such a variant.
+/// The Rust types whose lists are tolerant, by module and name: the
+/// generated structs and unions marked droppable.
 pub type Tolerant = std::collections::BTreeSet<(String, String)>;
 
 /// The element type of a tolerant list (`Vec` of a type in `tolerant`).
@@ -317,6 +319,21 @@ pub fn read_value(ty: &crate::types::RustType, optional: bool, tolerant: &Tolera
         },
         (None, _) => quote! { crate::de::next(&mut map, cx)? },
     }
+}
+
+/// The value of the `Option` expression `option`, or `missing` (a Rust
+/// expression from `[missing_value]`) without one. `Default::default()` is
+/// written as Clippy wants it.
+///
+/// # Errors
+///
+/// Fails when `missing` is no Rust code.
+pub fn value_or(option: &TokenStream, missing: &str) -> Result<TokenStream, String> {
+    if missing == "Default::default()" {
+        return Ok(quote! { #option.unwrap_or_default() });
+    }
+    let missing: TokenStream = missing.parse().map_err(|error| format!("{error}"))?;
+    Ok(quote! { #option.unwrap_or(#missing) })
 }
 
 /// Emits a response struct with direct `Serialize` and single-pass
@@ -413,11 +430,12 @@ pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, 
             arms.push(quote! { #index => #local = #read, });
             inits.push(quote! { #rust: #local, });
         } else if let Some(value) = &field.missing_value {
-            let value: TokenStream = value
-                .parse()
+            let value = value_or(&quote! { #local }, value)
                 .map_err(|error| format!("[missing_value] {spec_name}.{json}: {error}"))?;
-            arms.push(quote! { #index => #local = Some(#read), });
-            inits.push(quote! { #rust: #local.unwrap_or(#value), });
+            // `null` says no more than a key that is not there.
+            let read = read_value(&field.ty, true, tolerant);
+            arms.push(quote! { #index => #local = #read, });
+            inits.push(quote! { #rust: #value, });
         } else if def.tolerant && field.ty.has_default() {
             // A frequently received type: a missing field must not drop the
             // whole object, but it is counted.
@@ -529,7 +547,7 @@ pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, 
     } else {
         quote! { let _ = self.0; }
     };
-    let named_impl = if def.tolerant {
+    let named_impl = if def.droppable {
         quote! {
             impl crate::de::Named for #name {
                 const NAME: &'static str = #label;

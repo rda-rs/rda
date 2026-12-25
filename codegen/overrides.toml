@@ -6,8 +6,9 @@
 
 # Optional ID fields where Discord sends "0" for none; "0" reads as None.
 # Forum tags without a custom emoji carry `emoji_id: "0"` (seen in the wild;
-# handled the same way by twilight-model's ForumTag).
-zero_is_none = ["ForumTagResponse.emoji_id"]
+# handled the same way by twilight-model's ForumTag). Serenity reads the
+# application of an activity the same way, as Discord sent 0 there too.
+zero_is_none = ["Activity.application_id", "ForumTagResponse.emoji_id"]
 
 # Credentials: `Debug` shows only whether they are set, so logging the object
 # cannot leak them. A webhook URL embeds the webhook token.
@@ -153,9 +154,16 @@ plain_string = ["TeamMemberResponse.permissions"]
 # The thread lists share one schema, but List Active Guild Threads documents
 # only `threads` and `members` (discord: developers/resources/guild.mdx,
 # "List Active Guild Threads", "Response Body"); a missing `has_more` reads
-# as `false` there, while the archived lists always send it.
+# as `false` there, while the archived lists always send it. A thread that
+# was created must not read as an error for a count it lacks (discord:
+# developers/resources/channel.mdx, "Channel Structure": `flags?`,
+# `message_count?`, `member_count?`, `total_message_sent?`), and a forwarded
+# or found message has the optional fields of any message (discord:
+# developers/resources/message.mdx, "Message Structure": `flags?`,
+# `components?`).
 tolerant = [
     "BasicMessageResponse",
+    "CreatedThreadResponse",
     "EmojiResponse",
     "GuildChannelResponse",
     "GuildMemberResponse",
@@ -164,12 +172,30 @@ tolerant = [
     "GuildStickerResponse",
     "GuildWithCountsResponse",
     "MessageResponse",
+    "MinimalContentMessageResponse",
     "PrivateChannelResponse",
     "PrivateGroupChannelResponse",
+    "SearchMessageResponse",
     "StandardStickerResponse",
     "ThreadResponse",
     "ThreadsResponse",
     "UserResponse",
+]
+
+# Generated types (Rust names) whose lists drop an element that does not
+# parse, like the lists of the types above, but whose fields have no fallback:
+# an unreadable presence or voice state must not cost the whole guild, which
+# REST can only restore in part, nor an unreadable component its message.
+droppable = [
+    "Activity",
+    "AnyScheduledEvent",
+    "ContainerChild",
+    "MediaGalleryItem",
+    "MessageComponent",
+    "Presence",
+    "SoundboardSound",
+    "StageInstance",
+    "VoiceState",
 ]
 
 # Edit bodies that reach their `PATCH` operation through a union, or belong
@@ -230,10 +256,37 @@ plain_request = ["count_guild_scheduled_event_users", "get_guild_widget_png"]
 # with what they hold when they are missing. New fields of this kind become an
 # `Option` (see `nullable`); these were published as plain values.
 # discord: developers/resources/user.mdx, "User Structure": `mfa_enabled?` and
-# `locale?`.
+# `locale?`; developers/resources/auto-moderation.mdx, "Auto Moderation Action
+# Structure": `metadata?` (no field of it is required for these actions);
+# developers/resources/message.mdx, "Shared Client Theme Object": `base_theme?`
+# is `?base theme`, and "Base Theme Types" (0 is unset);
+# developers/components/reference.mdx: `id?` ("Anatomy of a Component"; 0 means
+# none), `min_values?`, `max_values?`, `divider?`, `spacing?`, `spoiler?` with
+# these defaults. The documentation does not know a lobby's `flags` or a
+# scheduled event's `guild_scheduled_event_exceptions`, or the `template` of a
+# channel in a template, at all, and its example
+# of a resolved member has no `flags`.
 [missing_value]
+"{BasicGuildMemberResponse,LobbyResponse}.flags" = "0"
+"GuildTemplateChannelResponse.template" = "Default::default()"
+"BlockMessageActionResponse.metadata" = "crate::automod::BlockMessageActionMetadata { custom_message: None, extra: None }"
+"QuarantineUserActionResponse.metadata" = "crate::automod::QuarantineUserActionMetadata { extra: None }"
+"CustomClientThemeResponse.base_theme" = "crate::message::MessageShareCustomUserThemeBaseTheme::Unset"
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.guild_scheduled_event_exceptions" = "Default::default()"
+"{ActionRowComponentResponse,ButtonComponentResponse,ChannelSelectComponentResponse,CollapsibleComponentResponse,ContainerComponentResponse,FileComponentResponse,MediaGalleryComponentResponse,MentionableSelectComponentResponse,OverflowMenuComponentResponse,RoleSelectComponentResponse,SectionComponentResponse,SeparatorComponentResponse,StringSelectComponentResponse,TextDisplayComponentResponse,TextInputComponentResponse,ThumbnailComponentResponse,UserSelectComponentResponse}.id" = "0"
+"{ChannelSelectComponentResponse,MentionableSelectComponentResponse,RoleSelectComponentResponse,StringSelectComponentResponse,UserSelectComponentResponse}.min_values" = "1"
+"{ChannelSelectComponentResponse,MentionableSelectComponentResponse,RoleSelectComponentResponse,StringSelectComponentResponse,UserSelectComponentResponse}.max_values" = "1"
+"{ContainerComponentResponse,FileComponentResponse,MediaGalleryItemResponse,ThumbnailComponentResponse}.spoiler" = "false"
+"SeparatorComponentResponse.divider" = "true"
+"SeparatorComponentResponse.spacing" = "crate::component::MessageComponentSeparatorSpacingSize::Small"
 "UserPIIResponse.locale" = 'crate::user::Locale::from_value("")'
 "UserPIIResponse.mfa_enabled" = "false"
+
+# An external integration needs its user, but "some older integrations may not
+# have an attached user" (discord: developers/resources/guild.mdx, "Integration
+# Object"); such a one is kept as `Integration::Unknown`.
+[unknown_without]
+"Integration.ExternalConnection" = "user"
 
 [rename]
 MenuActionItemStyleTypes = "MenuActionItemStyle"
@@ -1057,7 +1110,9 @@ default."""
 "CustomClientThemeResponse.colors" = "The colors of the theme as hexadecimal strings without `#` (at most five)."
 "CustomClientThemeResponse.gradient_angle" = "The direction of the theme's color gradient in degrees (0 to 360)."
 "CustomClientThemeResponse.base_mix" = "How strongly the theme's colors are mixed in (0 to 100)."
-"CustomClientThemeResponse.base_theme" = "The light or dark mode the theme is built on."
+"CustomClientThemeResponse.base_theme" = """
+The light or dark mode the theme is built on; also `Unset` when Discord
+leaves it out."""
 "MessageLobbyMemberResponse.additional_name" = "The author's additional display name in the lobby (1 to 80 characters), such as an in-game character name."
 "ContentScanMetadataResponse.flags" = """
 The scan results as a raw bit set: `1 << 0` explicit, `1 << 1` gore and
@@ -2299,7 +2354,8 @@ metadata and a few other fields are filled in."""
 # Gallery", "File", "Separator" and "Container".
 "{ActionRowComponentResponse,ButtonComponentResponse,CollapsibleComponentResponse,ContainerComponentResponse,FileComponentResponse,MediaGalleryComponentResponse,MentionableSelectComponentResponse,MenuActionItemComponentResponse,OverflowMenuComponentResponse,RoleSelectComponentResponse,SectionComponentResponse,SeparatorComponentResponse,StringSelectComponentResponse,TextDisplayComponentResponse,TextInputComponentResponse,ThumbnailComponentResponse}.id" = """
 The numeric identifier of the component, unique within the message or
-modal. Discord numbers components in order when the sender gave none."""
+modal. Discord numbers components in order when the sender gave none; 0
+when Discord leaves it out."""
 "ActionRowComponentResponse.type" = "The component type; always the action row (1)."
 "ActionRowComponentResponse.components" = "The components in the row: up to five buttons or a single select menu."
 "SectionComponentResponse.type" = "The component type; always the section (9)."
@@ -3926,7 +3982,9 @@ Integration = """
 An integration of a guild, chosen by its `type`: a Discord application
 ([`Discord`](Self::Discord)), a Twitch or YouTube connection
 ([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
-([`GuildSubscription`](Self::GuildSubscription))."""
+([`GuildSubscription`](Self::GuildSubscription)). An old Twitch or YouTube
+connection may have no user; it is an [`Unknown`](Self::Unknown) of that
+type, with the whole object in `raw`."""
 PartialIntegration = """
 An integration with only its main fields, as an audit log lists it,
 chosen by its `type`: a Discord application

@@ -165,6 +165,8 @@ pub struct UnionVariant {
     pub fields: Vec<FieldDef>,
     /// Whether a missing required field falls back to its default.
     pub tolerant: bool,
+    /// The field without which the object parses as the union's `Unknown`.
+    pub needs: Option<String>,
     /// Whether the variant holds its struct in a `Box`.
     pub boxed: bool,
 }
@@ -182,6 +184,8 @@ pub struct UnionDef {
     pub variants: Vec<UnionVariant>,
     /// The type doc from `[schema_doc]` (keyed by the union's name), if any.
     pub description: Option<String>,
+    /// Whether a list drops an element of this type that does not parse.
+    pub droppable: bool,
 }
 
 /// Builds the definition of the union with variant schemas `members`.
@@ -242,7 +246,6 @@ pub fn union_def(
             .any(|entry| *entry == format!("{union}.{name}"));
         variants.push(UnionVariant {
             boxed,
-            name,
             ty: RustType::Named {
                 module: struct_location.module.clone(),
                 name: struct_location.name.clone(),
@@ -250,9 +253,16 @@ pub fn union_def(
             values,
             fields: def.fields.clone(),
             tolerant: def.tolerant,
+            needs: overrides
+                .unknown_without
+                .get(&format!("{union}.{name}"))
+                .cloned(),
+            name,
         });
     }
     Ok(UnionDef {
+        droppable: overrides.droppable.contains(union)
+            || variants.iter().any(|variant| variant.tolerant),
         name: union.clone(),
         discriminator,
         kind: RustType::Named {
@@ -440,6 +450,7 @@ pub fn emit_union(
     let mut serialize_arms = Vec::new();
     let mut dispatch_arms = Vec::new();
     let mut build_arms = Vec::new();
+    let mut guards = Vec::new();
     for (index, variant) in def.variants.iter().enumerate() {
         let index = u16::try_from(index).map_err(|e| e.to_string())?;
         let variant_name = format_ident!("{}", variant.name);
@@ -460,7 +471,7 @@ pub fn emit_union(
             RustType::Named { name, .. } => name.clone(),
             _ => def.name.clone(),
         };
-        let inits = variant.fields.iter().map(|field| {
+        let inits = variant.fields.iter().map(|field| -> Result<TokenStream, String> {
             let key = keys
                 .iter()
                 .position(|k| k == &field.json)
@@ -504,20 +515,36 @@ pub fn emit_union(
                 };
                 if field.optional {
                     value
+                } else if let Some(value_if_missing) = &field.missing_value {
+                    crate::emit::value_or(&value, value_if_missing)
+                        .map_err(|error| format!("[missing_value] {}.{json}: {error}", def.name))?
                 } else if variant.tolerant && field.ty.has_default() {
                     quote! { crate::de::or_default(#value, cx, #label, #json) }
                 } else {
                     quote! { #value.ok_or_else(|| #missing)? }
                 }
             };
-            quote! { #rust: #value, }
+            Ok(quote! { #rust: #value, })
         });
+        let inits = inits.collect::<Result<Vec<_>, String>>()?;
         let built = quote! { #ty { #( #inits )* extra: crate::de::extra(other), } };
         let built = if variant.boxed {
             quote! { Box::new(#built) }
         } else {
             built
         };
+        if let Some(json) = &variant.needs {
+            let key = keys.iter().position(|key| key == json);
+            let Some(key) = key.filter(|key| shared[*key].is_some()) else {
+                return Err(format!(
+                    "[unknown_without] `{}.{}`: `{json}` is no field of the union, or has another \
+                     type in another variant",
+                    def.name, variant.name
+                ));
+            };
+            let var = local(key);
+            guards.push(quote! { #index if #var.is_none() => u16::MAX, });
+        }
         build_arms.push(quote! { #index => #name::#variant_name(#built), });
     }
 
@@ -577,9 +604,32 @@ pub fn emit_union(
                     entries.push((crate::str::Str::new(#key), crate::de::to_raw::<_, A::Error>(value)?));
                 }
             });
+            // A known variant that parses as `Unknown` has its fields in the
+            // typed locals.
+            if !guards.is_empty() && shared[index].is_none() {
+                for group in 0..groups[index].len() {
+                    let typed = typed_local(index, group);
+                    raw_pushes.push(quote! {
+                        if let Some(value) = &#typed {
+                            entries.push((crate::str::Str::new(#key), crate::de::to_raw::<_, A::Error>(value)?));
+                        }
+                    });
+                }
+            }
         }
     }
     let kind_var = local(discriminator_index);
+    let chosen = if guards.is_empty() {
+        quote! { variant_of(&tag) }
+    } else {
+        quote! {
+            match variant_of(&tag) {
+                // A field the variant cannot be without is missing.
+                #( #guards )*
+                index => index,
+            }
+        }
+    };
     let capacity = keys.len();
     let expecting = format!("a Discord {} object", def.name);
     let type_docs = docs(&union_doc(def, users));
@@ -624,7 +674,7 @@ pub fn emit_union(
     };
 
     let union_label = &def.name;
-    let named_impl = if def.variants.iter().any(|variant| variant.tolerant) {
+    let named_impl = if def.droppable {
         quote! {
             impl crate::de::Named for #name {
                 const NAME: &'static str = #union_label;
@@ -674,7 +724,7 @@ pub fn emit_union(
                             }
                         }
                         let tag = #kind_var.ok_or_else(|| serde_core::de::Error::missing_field(#discriminator))?;
-                        Ok(O::wrap(match variant_of(&tag) {
+                        Ok(O::wrap(match #chosen {
                             #( #build_arms )*
                             _ => {
                                 let mut entries = Vec::with_capacity(#capacity + other.len());
@@ -838,6 +888,7 @@ mod tests {
     #[test]
     fn union_docs_come_from_schema_doc_or_are_generic() {
         let mut def = UnionDef {
+            droppable: false,
             name: "Shape".to_owned(),
             discriminator: "type".to_owned(),
             kind: RustType::Named {
@@ -899,9 +950,11 @@ mod tests {
                 field("items", RustType::Vec(Box::new(items))),
             ],
             tolerant: false,
+            needs: None,
             boxed: false,
         };
         let def = UnionDef {
+            droppable: false,
             name: "Shape".to_owned(),
             discriminator: "type".to_owned(),
             kind: kind.clone(),
@@ -938,6 +991,62 @@ mod tests {
         );
         assert!(code.contains("duplicate_field (\"type\")"), "{code}");
         assert!(code.contains("fn variant_of"), "{code}");
+    }
+
+    #[test]
+    fn a_variant_without_a_field_it_needs_is_unknown() {
+        let kind = RustType::Named {
+            module: "m".to_owned(),
+            name: "ShapeType".to_owned(),
+        };
+        let variant = |name: &str, value: i64, size: RustType| {
+            let mut size = field("size", size);
+            size.missing_value = Some("7".to_owned());
+            UnionVariant {
+                name: name.to_owned(),
+                ty: RustType::Named {
+                    module: "m".to_owned(),
+                    name: name.to_owned(),
+                },
+                values: vec![json(value)],
+                fields: vec![
+                    field("type", kind.clone()),
+                    field("owner", RustType::Str),
+                    size,
+                ],
+                tolerant: false,
+                needs: (value == 2).then(|| "owner".to_owned()),
+                boxed: false,
+            }
+        };
+        let def = |size: RustType| UnionDef {
+            droppable: true,
+            name: "Shape".to_owned(),
+            discriminator: "type".to_owned(),
+            kind: kind.clone(),
+            variants: vec![
+                variant("Circle", 1, RustType::Int),
+                variant("Square", 2, size),
+            ],
+            description: None,
+        };
+        let emit = |def: &UnionDef| emit_union(def, &[], &crate::emit::Tolerant::new());
+        let code = emit(&def(RustType::Int)).unwrap().to_string();
+        assert!(
+            code.contains("1u16 if field_1 . is_none () => u16 :: MAX"),
+            "{code}"
+        );
+        assert!(!code.contains("0u16 if field_1"), "{code}");
+        assert!(code.contains("field_2 . unwrap_or (7)"), "{code}");
+        assert!(code.contains("de :: Named for Shape"), "{code}");
+        // A field read as the variant's own type is in the raw object too.
+        let code = emit(&def(RustType::Str)).unwrap().to_string();
+        assert!(code.contains("if let Some (value) = & field_2_1"), "{code}");
+
+        let mut wrong = def(RustType::Int);
+        wrong.variants[1].needs = Some("color".to_owned());
+        let error = emit(&wrong).unwrap_err();
+        assert!(error.contains("`Shape.Square`: `color`"), "{error}");
     }
 
     #[test]

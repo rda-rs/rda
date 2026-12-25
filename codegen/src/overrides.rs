@@ -96,9 +96,10 @@ pub struct Overrides {
     pub zero_is_none: Vec<String>,
     /// Fields that are required in Discord's schema, but that its
     /// documentation says may be missing, with the Rust expression for what
-    /// they then hold (`Schema.field`). For a field whose published type
-    /// cannot become an `Option` without breaking code.
-    #[serde(default)]
+    /// they then hold, also when they are `null` (`Schema.field` or
+    /// `{A,B}.field`). For a field whose published type cannot become an
+    /// `Option` without breaking code.
+    #[serde(default, deserialize_with = "missing_values")]
     pub missing_value: BTreeMap<String, String>,
     /// Credential fields whose value `Debug` must not print
     /// (`Schema.field`).
@@ -112,6 +113,17 @@ pub struct Overrides {
     /// instead of failing the object (frequently received types).
     #[serde(default)]
     pub tolerant: Vec<String>,
+    /// Generated types, by their Rust name, whose lists drop an element
+    /// that does not parse instead of failing the payload around it. Unlike
+    /// the schemas in [`tolerant`](Self::tolerant), whose lists do the same,
+    /// their missing fields do not fall back to a default.
+    #[serde(default)]
+    pub droppable: Vec<String>,
+    /// Union variants (`Union.Variant`) that need a field Discord's
+    /// documentation says may be missing: without it the object parses as
+    /// the union's `Unknown`, which keeps it whole.
+    #[serde(default)]
+    pub unknown_without: BTreeMap<String, String>,
     /// Request schemas that are edit (`PATCH`) bodies although no `PATCH`
     /// operation refers to them directly, such as the variants of a union
     /// body. Like a direct `PATCH` body, their nullable optional fields
@@ -176,19 +188,33 @@ where
     D: serde::Deserializer<'de>,
 {
     let raw = BTreeMap::<String, String>::deserialize(deserializer)?;
-    expand_field_docs(raw).map_err(serde::de::Error::custom)
+    expand_fields("field_doc", "doc", raw).map_err(serde::de::Error::custom)
 }
 
-/// Expands every `{A,B}.field` key into `A.field` and `B.field`, rejecting
-/// an empty schema name and a field that ends up with two docs.
-fn expand_field_docs(raw: BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
+/// Reads the `[missing_value]` table, expanding `{A,B}.field` keys.
+fn missing_values<'de, D>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = BTreeMap::<String, String>::deserialize(deserializer)?;
+    expand_fields("missing_value", "value", raw).map_err(serde::de::Error::custom)
+}
+
+/// Expands every `{A,B}.field` key of `table` into `A.field` and `B.field`,
+/// rejecting an empty schema name and a field that ends up with two entries
+/// (each a `what`).
+fn expand_fields(
+    table: &str,
+    what: &str,
+    raw: BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, String> {
     let mut docs = BTreeMap::new();
     for (key, doc) in raw {
         let keys: Vec<String> = match key.strip_prefix('{').and_then(|k| k.split_once("}.")) {
             Some((schemas, field)) => schemas
                 .split(',')
                 .map(|schema| match schema.trim() {
-                    "" => Err(format!("[field_doc] `{key}` names an empty schema")),
+                    "" => Err(format!("[{table}] `{key}` names an empty schema")),
                     schema => Ok(format!("{schema}.{field}")),
                 })
                 .collect::<Result<_, _>>()?,
@@ -196,7 +222,7 @@ fn expand_field_docs(raw: BTreeMap<String, String>) -> Result<BTreeMap<String, S
         };
         for expanded in keys {
             if docs.insert(expanded.clone(), doc.clone()).is_some() {
-                return Err(format!("[field_doc] `{expanded}` has more than one doc"));
+                return Err(format!("[{table}] `{expanded}` has more than one {what}"));
             }
         }
     }
