@@ -1124,7 +1124,7 @@ fn one_bound_keeps_the_other() {
 
 /// How large a pizza is
 #[derive(Clone, Copy, Debug, PartialEq, Eq, rda::Choice)]
-#[choice(integer)]
+#[choice(integer, prefix, list, id)]
 enum Size {
     Small = 25,
     #[choice(name = "Family size")]
@@ -1133,12 +1133,77 @@ enum Size {
 
 /// How spicy a dish is
 #[derive(Clone, Copy, Debug, PartialEq, rda::Choice)]
-#[choice(number)]
+#[choice(number, prefix)]
 enum Heat {
     #[choice(value = 0.5)]
     Mild,
     #[choice(value = 2)]
     Hot,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, rda::Choice)]
+#[choice(prefix, list, id)]
+enum Tone {
+    Friendly,
+    VeryFormal,
+    #[choice(name = "Like a pirate", value = "ahoy")]
+    Pirate,
+}
+
+#[test]
+fn a_typed_choice_is_its_value_or_its_name_in_any_case() {
+    use rda_model::utils::args::{ArgErrorKind, FromArg as _};
+
+    for text in ["very_formal", "VERY_FORMAL", "VeryFormal", "veryformal"] {
+        assert_eq!(Tone::from_arg(text), Ok(Tone::VeryFormal), "{text}");
+    }
+    assert_eq!(Tone::from_arg("like a Pirate"), Ok(Tone::Pirate));
+    assert_eq!(
+        Tone::from_arg("rude"),
+        Err(ArgErrorKind::Invalid {
+            expected: "one of `friendly`, `very_formal`, `ahoy`"
+        })
+    );
+    for text in ["40", "family size"] {
+        assert_eq!(Size::from_arg(text), Ok(Size::Large), "{text}");
+    }
+    for text in ["2", "2.0", "hot"] {
+        assert_eq!(Heat::from_arg(text), Ok(Heat::Hot), "{text}");
+    }
+    assert_eq!(
+        Heat::from_arg("3"),
+        Err(ArgErrorKind::Invalid {
+            expected: "one of `Mild`, `Hot`"
+        })
+    );
+}
+
+#[test]
+fn a_choice_lists_itself_and_fits_in_a_custom_id() {
+    use rda::interaction::component::IdSegment;
+    use rda_http::builders::component::SelectOption;
+
+    assert_eq!(
+        Tone::CHOICES,
+        [Tone::Friendly, Tone::VeryFormal, Tone::Pirate]
+    );
+    assert_eq!(
+        Tone::select_options()[2],
+        SelectOption::new("Like a pirate", "ahoy")
+    );
+    assert_eq!(Tone::MAX_LEN, "very_formal".len());
+    for tone in Tone::CHOICES {
+        let mut text = String::new();
+        tone.write(&mut text);
+        assert_eq!(text, tone.choice_value());
+        assert_eq!(Tone::parse(&text), Some(*tone));
+    }
+    assert_eq!(
+        Size::select_options()[1],
+        SelectOption::new("Family size", "40")
+    );
+    assert_eq!("40".parse::<Size>().ok(), Some(Size::Large));
+    assert_eq!(<Size as IdSegment>::parse("25"), Some(Size::Small));
 }
 
 /// Orders a pizza

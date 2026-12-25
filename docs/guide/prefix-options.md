@@ -79,6 +79,10 @@ with RDA's argument reader (`rda::model::utils::args`):
 - Text that does not fit gets a reply explaining what is wrong, such as
   "Argument 1: expected an integer, got `abc`."
 
+A `#[derive(Choice)]` enum needs the key `prefix`: `#[choice(prefix)]`.
+Users then type a choice's value or its name, in any case; a name with
+spaces needs quotes.
+
 Option types must work both ways: strings, integers, `f64`, `bool`,
 `Duration`, `UserId`, `ChannelId` and `RoleId` (a mention or an ID),
 `EmojiId`, `Timestamp`, `Color`, `InviteCode`,
@@ -87,8 +91,8 @@ and `MessageLink`: a link such as
 the `canary.` and `ptb.` clients, with `@me` for DMs, or wrapped in
 `<..>`), read as its three IDs.
 
-`User`, `Member` and `Role` (and `Option` of them) work too, with
-the `cache` feature (on by default). From a message they are looked up
+`User`, `Member`, `UserOrMember` and `Role` (and `Option` of them) work
+too, with the `cache` feature (on by default). From a message they are looked up
 in this order:
 
 1. A mention (`<@id>`, `<@!id>`, `<@&id>` for roles) or a raw ID: the

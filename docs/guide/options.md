@@ -12,6 +12,7 @@ what a user can enter, and `Option<T>` makes it optional:
 | `User` | A user picker, read as the user |
 | `Member` | A user picker, read as the user and their server membership |
 | `Role` | A role picker, read as the role |
+| `UserOrMember` | A user picker, read as the user and, when they are in the server, the member |
 | `ResolvedChannel` | A channel picker, read as the channel |
 | `TextChannel`, `VoiceChannel`, `Thread`, `ForumChannel` | A channel picker offering only that kind |
 | `Mentionable` | A user or role picker, read as a member, user or role |
@@ -38,7 +39,8 @@ A `Member` exists only in a server. Used outside one, a required `Member`
 answers the user "This only works in a server." and the handler does not
 run; an `Option<Member>` is `None`, so the command can fall back to a
 `User`. A user who is not a member of the server is treated the same way
-(with its own message).
+(with its own message). When a command takes both, as a ban does, use
+`UserOrMember`: it has the `user` and an optional `member`.
 
 ```rust
 use rda::interaction::resolved::TextChannel;
@@ -187,6 +189,25 @@ async fn greet(
 
 `tone.choice_name()` gives the name shown for a value. An enum can have at
 most 25 variants; use autocomplete for longer lists.
+
+Three keys on the enum let you use it in more places:
+
+```rust
+#[derive(Choice, Clone, Copy, Debug)]
+#[choice(prefix, list, id)]
+enum Size {
+    Small,
+    Large,
+}
+
+let menu = Select::string("size").options(Size::select_options());
+```
+
+- `prefix`: the enum also works in [prefix commands](prefix-options.md).
+- `list`: adds `Size::CHOICES` with all variants, and
+  `Size::select_options()` for a select menu. The menu's handler takes
+  `SelectedOne(size): SelectedOne<Size>`.
+- `id`: the enum can stand in a custom ID: `#[component("buy:{size}")]`.
 
 ## Option groups
 

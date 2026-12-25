@@ -425,6 +425,43 @@ async fn a_prefix_reply_is_edited_and_deleted_through_its_handle() {
     running.stop_within(LIMIT).await;
 }
 
+#[derive(Choice, Clone, Copy, Debug)]
+#[choice(prefix)]
+enum Unit {
+    Celsius,
+    #[choice(name = "°F")]
+    Fahrenheit,
+}
+
+/// Shows the weather
+#[command(prefix)]
+async fn weather(ctx: Ctx, unit: Unit, town: Option<String>) -> Result {
+    let town = town.unwrap_or_else(|| "here".to_owned());
+    ctx.reply(format!("{} {town}", unit.choice_name())).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_choice_is_typed_by_its_value_or_name() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(weather)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!weather FAHRENHEIT Kiel", "").await;
+    send(&mut running, 101, 40, "!weather °f", "").await;
+    send(&mut running, 102, 40, "!weather kelvin", "").await;
+    let bodies = posted(&running, 3).await;
+    assert_eq!(reply_to(&bodies, "100"), "°F Kiel");
+    assert_eq!(reply_to(&bodies, "101"), "°F here");
+    let wrong = reply_to(&bodies, "102");
+    assert!(
+        wrong.starts_with("❌ Argument 1: expected one of `celsius`, `fahrenheit`, got `kelvin`"),
+        "{wrong}"
+    );
+    running.stop_within(LIMIT).await;
+}
+
 #[tokio::test]
 async fn bad_input_is_answered_with_what_is_wrong() {
     let mut running = start(PrefixConfig::new().prefix("!")).await;
@@ -1038,6 +1075,52 @@ async fn objects_are_read_by_mention_id_or_name() {
         "nobody: alex hi",
         "outside a server an optional member is absent"
     );
+    running.stop_within(LIMIT).await;
+}
+
+/// Shows whether someone is here
+#[command(prefix)]
+async fn here(ctx: Ctx, who: UserOrMember) -> Result {
+    let member = who.member.as_ref().map_or("no member", |_| "member");
+    ctx.reply(format!("{} {} {member}", who.id(), who.display_name()))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_user_or_member_is_found_inside_and_outside_the_server() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(here)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let alex = member_json(80_351_110_224_678_912, "alex", r#""Mod Alex""#);
+    let member = MockResponse::json(200, alex.clone());
+    running.discord.respond(Method::Get, MEMBER, member);
+    let unknown = MockResponse::error(404, 10007, "Unknown Member");
+    running.discord.respond_always(Method::Get, MEMBER, unknown);
+    running.discord.respond_always(
+        Method::Get,
+        "/users/{user_id}",
+        MockResponse::json(200, user(80_351_110_224_678_913)),
+    );
+    running.discord.respond_always(
+        Method::Get,
+        SEARCH,
+        MockResponse::json(200, format!("[{alex}]")),
+    );
+    let place = in_guild(&[]);
+    send(&mut running, 100, 40, "!here <@80351110224678912>", &place).await;
+    posted(&running, 1).await;
+    send(&mut running, 101, 40, "!here 80351110224678913", &place).await;
+    send(&mut running, 102, 40, "!here alex", &place).await;
+    send(&mut running, 103, 40, "!here 80351110224678913", "").await;
+    let bodies = posted(&running, 4).await;
+    let of = |id| reply_to(&bodies, id);
+    assert_eq!(of("100"), "80351110224678912 Mod Alex member");
+    assert_eq!(of("101"), "80351110224678913 u no member");
+    assert_eq!(of("102"), "80351110224678912 Mod Alex member");
+    assert_eq!(of("103"), "80351110224678913 u no member");
     running.stop_within(LIMIT).await;
 }
 

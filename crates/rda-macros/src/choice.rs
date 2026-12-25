@@ -8,6 +8,9 @@
 //! `#[choice(integer)]` or `#[choice(number)]` on the enum makes an integer
 //! or number option instead; each variant then needs its value, written as
 //! a discriminant (`Small = 1`, integers only) or `#[choice(value = 1.5)]`.
+//!
+//! `prefix`, `list` and `id` on the enum add impls that an enum may already
+//! have written by hand, so they are asked for by name in 0.1.
 
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
@@ -42,6 +45,17 @@ enum Kind {
 // 2^53-1").
 const INTEGER_LIMIT: i128 = (1 << 53) - 1;
 
+/// The impls asked for on the enum, besides those every `Choice` has.
+#[derive(Clone, Copy, Default)]
+struct Extras {
+    /// `FromArg`, for commands with a prefix form.
+    prefix: bool,
+    /// `CHOICES`, `select_option` and `select_options`.
+    list: bool,
+    /// `IdSegment`, for custom IDs.
+    id: bool,
+}
+
 pub(crate) fn expand(input: TokenStream) -> TokenStream {
     let input = match syn::parse2::<DeriveInput>(input) {
         Ok(input) => input,
@@ -56,6 +70,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
 fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut krate: Path = syn::parse_quote!(::rda);
     let mut kind = Kind::String;
+    let mut extras = Extras::default();
     for attr in input
         .attrs
         .iter()
@@ -71,9 +86,19 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
             } else if meta.path.is_ident("number") {
                 kind = Kind::Number;
                 Ok(())
+            } else if meta.path.is_ident("prefix") {
+                extras.prefix = true;
+                Ok(())
+            } else if meta.path.is_ident("list") {
+                extras.list = true;
+                Ok(())
+            } else if meta.path.is_ident("id") {
+                extras.id = true;
+                Ok(())
             } else {
                 Err(meta.error(
-                    "unknown `#[choice]` key on the enum; expected crate, integer or number",
+                    "unknown `#[choice]` key on the enum; expected prefix, list, id, integer, \
+                     number or crate",
                 ))
             }
         })?;
@@ -163,6 +188,13 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
                 format!("choice values are 1-{CHOICE_VALUE_MAX} characters"),
             ));
         }
+        if extras.id && parsed.value.contains(':') {
+            push(syn::Error::new(
+                parsed.span,
+                "a choice in a custom ID cannot have a `:` in its value: it separates the parts \
+                 of the ID",
+            ));
+        }
         if variants
             .iter()
             .any(|other: &Variant| other.value == parsed.value)
@@ -204,10 +236,14 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
     let names: Vec<_> = variants.iter().map(|variant| &variant.name).collect();
     let values: Vec<_> = variants.iter().map(|variant| &variant.value).collect();
     let private = quote!(#krate::__private);
+    let extras = extra_impls(kind, extras, ident, &idents, &names, &values, &private);
     if kind != Kind::String {
-        return Ok(numeric(kind, ident, &idents, &names, &variants, &private));
+        let numeric = numeric(kind, ident, &idents, &names, &variants, &private);
+        return Ok(quote!(#numeric #extras));
     }
     Ok(quote! {
+        #extras
+
         impl #private::SlashOption for #ident {
             const KIND: #private::OptionKind = #private::OptionKind::String;
 
@@ -289,6 +325,125 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
             }
         }
     })
+}
+
+/// The impls that `extras` asks for.
+fn extra_impls(
+    kind: Kind,
+    extras: Extras,
+    ident: &syn::Ident,
+    idents: &[&syn::Ident],
+    names: &[&String],
+    values: &[&String],
+    private: &TokenStream,
+) -> TokenStream {
+    let mut output = TokenStream::new();
+    if extras.prefix {
+        let expected = expected(if kind == Kind::String { values } else { names });
+        output.extend(quote! {
+            impl #private::FromArg for #ident {
+                const EXPECTED: &'static str = #expected;
+
+                fn from_arg(
+                    text: &str,
+                ) -> ::core::result::Result<Self, #private::ArgErrorKind> {
+                    match #private::typed_choice(text, &[ #( (#names, #values) ),* ]) {
+                        #( ::core::option::Option::Some(#values) => {
+                            ::core::result::Result::Ok(Self::#idents)
+                        } )*
+                        _ => ::core::result::Result::Err(#private::ArgErrorKind::Invalid {
+                            expected: <Self as #private::FromArg>::EXPECTED,
+                        }),
+                    }
+                }
+            }
+        });
+    }
+    if extras.list {
+        output.extend(quote! {
+            impl #ident {
+                /// Every choice, in the order of the enum.
+                #[allow(dead_code)]
+                pub const CHOICES: &'static [Self] = &[ #( Self::#idents ),* ];
+
+                /// This choice as an option of a select menu, with its name
+                /// and value.
+                #[allow(dead_code)]
+                pub fn select_option(&self) -> #private::SelectOption {
+                    match self {
+                        #( Self::#idents => #private::SelectOption::new(#names, #values), )*
+                    }
+                }
+
+                /// Every choice as an option of a select menu.
+                #[allow(dead_code)]
+                pub fn select_options() -> ::std::vec::Vec<#private::SelectOption> {
+                    Self::CHOICES.iter().map(Self::select_option).collect()
+                }
+            }
+        });
+        // A string choice always has it.
+        if kind != Kind::String {
+            output.extend(quote! {
+                impl ::core::str::FromStr for #ident {
+                    type Err = #private::OptionError;
+
+                    fn from_str(text: &str) -> ::core::result::Result<Self, Self::Err> {
+                        match text {
+                            #( #values => ::core::result::Result::Ok(Self::#idents), )*
+                            _ => ::core::result::Result::Err(#private::OptionError::new(
+                                "is not one of the choices",
+                            )),
+                        }
+                    }
+                }
+            });
+        }
+    }
+    if extras.id {
+        let longest = values.iter().map(|value| value.chars().count()).max();
+        let longest = longest.unwrap_or_default();
+        output.extend(quote! {
+            impl #private::IdSegment for #ident {
+                const MAX_LEN: usize = #longest;
+
+                fn write(&self, out: &mut ::std::string::String) {
+                    out.push_str(match self {
+                        #( Self::#idents => #values, )*
+                    });
+                }
+
+                fn parse(text: &str) -> ::core::option::Option<Self> {
+                    match text {
+                        #( #values => ::core::option::Option::Some(Self::#idents), )*
+                        _ => ::core::option::Option::None,
+                    }
+                }
+            }
+        });
+    }
+    output
+}
+
+/// What a user should have typed: completes "expected ..". Long lists are
+/// cut, since the text stands in a chat message.
+fn expected(choices: &[&String]) -> String {
+    const LISTED: usize = 200;
+
+    let mut text = String::from("one of ");
+    for (index, choice) in choices.iter().enumerate() {
+        if index > 0 {
+            text.push_str(", ");
+        }
+        if index > 0 && text.chars().count() + choice.chars().count() > LISTED {
+            text.push('…');
+            break;
+        }
+        text.push('`');
+        text.push_str(choice);
+        text.push('`');
+    }
+    text
 }
 
 /// The checked value of an integer or number choice, as Rust source text.
@@ -437,6 +592,27 @@ mod tests {
         })
         .to_string();
         assert!(!output.contains("compile_error"), "{output}");
+    }
+
+    #[test]
+    fn a_long_list_of_choices_is_cut() {
+        let choices: Vec<String> = (0..25).map(|n| format!("choice_number_{n}")).collect();
+        let text = expected(&choices.iter().collect::<Vec<_>>());
+        assert!(text.starts_with("one of `choice_number_0`, `choice_number_1`"));
+        assert!(text.ends_with(", …"), "{text}");
+        assert!(text.chars().count() < 210, "{text}");
+        let short = ["a".to_owned(), "b c".to_owned()];
+        assert_eq!(expected(&[&short[0], &short[1]]), "one of `a`, `b c`");
+    }
+
+    #[test]
+    fn a_choice_in_a_custom_id_has_no_separator() {
+        let output = expand(quote! {
+            #[choice(id)]
+            enum Bad { #[choice(value = "a:b")] A }
+        })
+        .to_string();
+        assert!(output.contains("separates the parts"), "{output}");
     }
 
     #[test]
