@@ -100,7 +100,10 @@ impl MessagePolicy {
     /// tells its users how long it holds what they wrote.
     ///
     /// A sweeper removes them, so a message can stay a little longer: up to a
-    /// tenth of `age`, and at most ten minutes.
+    /// tenth of `age`, and at most ten minutes. A
+    /// [`CachePolicy::sweep`](crate::CachePolicy::sweep) for messages can make
+    /// it run more often, not less: a longer interval, and
+    /// [`Sweep::off`](crate::Sweep::off), do not apply with a maximum age.
     ///
     /// # Examples
     ///
@@ -150,9 +153,16 @@ impl MessagePolicy {
 
     /// How often the message sweeper runs, given how often others do.
     pub(crate) fn sweep_interval(&self, default: Duration) -> Duration {
-        self.max_age.map_or(default, |age| {
-            default.min((age / 10).max(Duration::from_secs(1)))
-        })
+        self.max_age_interval()
+            .map_or(default, |needed| default.min(needed))
+    }
+
+    /// How often the message sweeper must run to keep the promise of
+    /// [`max_age`](Self::max_age), if there is one.
+    pub(crate) fn max_age_interval(&self) -> Option<Duration> {
+        let needed =
+            |age: Duration| (age / 10).clamp(Duration::from_secs(1), Duration::from_secs(10 * 60));
+        self.max_age.map(needed)
     }
 
     /// Exempts the messages `keep` returns `true` for from eviction, both

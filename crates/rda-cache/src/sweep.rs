@@ -552,7 +552,17 @@ impl Cache {
                     .lifetime()
                     .and_then(|lifetime| sweeper.with_lifetime(lifetime))
                     .unwrap_or(sweeper);
-                Some((sweeper, sweep.interval()?))
+                // A maximum age is a promise to the people who wrote the
+                // messages: no other setting may make it take longer.
+                let needed = match (sweeper, &policy.messages) {
+                    (Sweeper::Messages, Some(messages)) => messages.max_age_interval(),
+                    _ => None,
+                };
+                let interval = match (sweep.interval(), needed) {
+                    (Some(interval), Some(needed)) => interval.min(needed),
+                    (interval, needed) => interval.or(needed)?,
+                };
+                Some((sweeper, interval))
             })
             .collect()
     }

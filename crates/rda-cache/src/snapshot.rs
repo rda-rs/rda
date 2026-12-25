@@ -26,6 +26,16 @@
 //! cache cannot serialize: a cache that keeps them refuses to restore a
 //! snapshot ([`SnapshotError::CustomModels`]).
 //!
+//! # A changed policy
+//!
+//! A snapshot says what the [`CachePolicy`](crate::CachePolicy) of its cache
+//! kept. [`Cache::restore`] refuses one that lacks what the policy keeps now
+//! ([`SnapshotError::OtherPolicy`]), because a resumed session would never
+//! bring it, and leaves out what the policy no longer keeps. A change inside
+//! a [`MemberPolicy::filter`](crate::MemberPolicy::filter) cannot be seen.
+//! Snapshots of RDA 0.1.1 and earlier do not say what they kept and are
+//! loaded.
+//!
 //! # Format
 //!
 //! A 36-byte header (magic `RDACACHE`, format version, codec, scope, shard
@@ -64,7 +74,10 @@ use self::format::{Reader, Writer};
 use crate::apply::{automod_rule_ids, integration_ids, scheduled_event_ids};
 use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel};
 use crate::member::CachedMember;
+use crate::policy::{Kept, MemberFacts};
 use crate::{Cache, EventPosition};
+
+pub(crate) use self::format::checksum;
 
 /// Why a snapshot was refused. Nothing of it was loaded.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +111,14 @@ pub enum SnapshotError {
     /// empty, and a resumed session never refills them; start a fresh
     /// session instead, whose `GUILD_CREATE`s fill them.
     CustomModels,
+    /// The snapshot was taken with another
+    /// [`CachePolicy`](crate::CachePolicy) and lacks data this one keeps:
+    /// other members' voice states, soundboard sounds, or members the
+    /// earlier [`MemberPolicy`](crate::MemberPolicy) did not select. A
+    /// resumed session never sends them, so the guilds would look complete
+    /// without them; start a fresh session instead, whose `GUILD_CREATE`s
+    /// bring them.
+    OtherPolicy,
 }
 
 impl std::fmt::Display for SnapshotError {
@@ -121,6 +142,10 @@ impl std::fmt::Display for SnapshotError {
             Self::CustomModels => f.write_str(
                 "the cache keeps custom member models, which snapshots do not contain; \
                  start a fresh gateway session instead of restoring the snapshot",
+            ),
+            Self::OtherPolicy => f.write_str(
+                "the cache policy changed since the cache snapshot was taken, and the snapshot \
+                 lacks data the policy now keeps",
             ),
         }
     }
@@ -155,6 +180,10 @@ pub struct CacheSnapshot {
     /// The shard count, or the partition count.
     total: u32,
     current_user: u64,
+    /// What the cache's policy kept, as [`CachePolicy::kept_in_snapshots`]
+    /// writes it. `None` only in tests, for a snapshot of a version that
+    /// did not write it.
+    kept: Option<Kept>,
     guilds: Vec<GuildCut>,
 }
 
@@ -192,6 +221,7 @@ impl Cache {
             shard,
             total,
             current_user: self.current_user_id().map_or(0, UserId::get),
+            kept: Some(self.policy.kept_in_snapshots()),
             guilds,
         }
     }
@@ -237,6 +267,7 @@ impl Cache {
             shard: partition,
             total: partitions,
             current_user: self.current_user_id().map_or(0, UserId::get),
+            kept: Some(self.policy.kept_in_snapshots()),
             guilds,
         }
     }
@@ -252,8 +283,10 @@ impl Cache {
     /// # Errors
     ///
     /// [`SnapshotError`] when the snapshot is damaged, has an unknown format
-    /// or belongs to another shard, and [`SnapshotError::CustomModels`] when
-    /// the cache keeps custom models. The cache is unchanged then.
+    /// or belongs to another shard, [`SnapshotError::OtherPolicy`] when the
+    /// cache keeps data the snapshot's cache did not, and
+    /// [`SnapshotError::CustomModels`] when the cache keeps custom models.
+    /// The cache is unchanged then.
     pub fn restore(
         &self,
         bytes: &[u8],
@@ -263,6 +296,14 @@ impl Cache {
         self.check_models()?;
         let body = format::open(bytes, format::SCOPE_SHARD, shard, total)?;
         let decoded = decode(&body)?;
+        if decoded
+            .guilds
+            .iter()
+            .filter_map(|guild| guild.kept)
+            .any(|kept| !self.policy.covered_by(kept))
+        {
+            return Err(SnapshotError::OtherPolicy);
+        }
         self.shard_total.store(
             u64::from(total.max(1)),
             std::sync::atomic::Ordering::Release,
@@ -277,6 +318,11 @@ impl Cache {
     /// the cache has that the snapshot lacks are left alone; remove them
     /// first with [`remove_guilds`](Self::remove_guilds) if they may be
     /// stale.
+    ///
+    /// The policy of the cache that took the snapshot (a gateway process)
+    /// may keep less than this one: unlike [`restore`](Self::restore), this
+    /// loads it anyway, since there is no session to start for more. Give
+    /// both the same [`CachePolicy`](crate::CachePolicy) to have all of it.
     ///
     /// # Errors
     ///
@@ -343,9 +389,26 @@ impl Cache {
             // The cache that took the snapshot may have kept more.
             self.policy.leave_out(&mut guild.structure);
             report.guilds += 1;
-            report.members += guild.members.len();
             report.applied = report.applied.max(guild.applied);
-            let cache = self.new_guild_entry(guild.structure, guild.state);
+            let mut structure = guild.structure;
+            // What the policy left out since would never be updated.
+            if !self.policy.soundboard_sounds {
+                structure.soundboard_sounds.clear();
+            }
+            if !self.policy.automod_rules {
+                structure.automod_rules.clear();
+            }
+            if !self.policy.integrations {
+                structure.integrations.clear();
+            }
+            let owner = structure.owner_id();
+            let current_user = self.current_user_id();
+            let in_voice: std::collections::HashSet<UserId> = guild
+                .voice_states
+                .iter()
+                .map(|state| state.user_id)
+                .collect();
+            let cache = self.new_guild_entry(structure, guild.state);
             if let Some(applied) = guild.applied {
                 cache.set_applied(applied);
             }
@@ -357,20 +420,29 @@ impl Cache {
                 }
                 threads.joined.extend(guild.joined);
             }
-            {
-                let mut members = cache.members.write();
-                for (member, user_id) in guild.members {
-                    let Some(user) = users.get(&user_id) else {
-                        continue;
-                    };
-                    let entry = crate::user::acquire(&self.users, user);
-                    members.insert(user_id, Arc::new(member.with_user(entry)));
+            for (member, user_id) in guild.members {
+                let Some(user) = users.get(&user_id) else {
+                    continue;
+                };
+                let facts = MemberFacts {
+                    owner,
+                    current_user,
+                    in_voice: in_voice.contains(&user_id),
+                };
+                let entry = crate::user::acquire(&self.users, user);
+                let member = member.with_user(entry);
+                if self.policy.members.keeps(&member, facts) {
+                    report.members += 1;
+                    cache.members.write().insert(user_id, Arc::new(member));
+                } else {
+                    crate::user::release(&self.users, &member.user);
                 }
             }
             cache.voice_states.write().extend(
                 guild
                     .voice_states
                     .into_iter()
+                    .filter(|state| self.policy.voice_states || Some(state.user_id) == current_user)
                     .map(|state| (state.user_id, Arc::new(state))),
             );
             if let Some(previous) = self.guilds.pin().insert(cache.id(), cache) {
@@ -415,7 +487,7 @@ impl CacheSnapshot {
         body.len(self.guilds.len());
         let mut users: hashbrown::HashMap<UserId, Arc<User>> = hashbrown::HashMap::new();
         for guild in &self.guilds {
-            encode_guild(&mut body, guild);
+            encode_guild(&mut body, guild, self.kept);
             for member in &guild.members {
                 users.entry(member.user_id).or_insert_with(|| member.user());
             }
@@ -461,35 +533,51 @@ fn json_list<'a, T: rda_model::json::Serialize + 'a>(
     }
 }
 
-/// The key before the member count, which ends a guild's JSON. Versions of RDA
-/// that do not know the key skip it, so the format stays the same.
+/// The keys that end a guild's JSON: what the cache's policy [`Kept`], and
+/// the member count, which 0.1.1 looks for at the very end. Versions of RDA
+/// that do not know a key skip it, so the format stays the same.
+const KEPT: &str = ",\"kept\":";
 const MEMBER_COUNT: &str = ",\"member_count\":";
 
-/// The JSON of `guild` with its member count.
-fn with_member_count(guild: &Guild, count: Option<u64>) -> Vec<u8> {
+/// The JSON of `guild` with what the policy kept and its member count.
+fn with_extras(guild: &Guild, kept: Option<Kept>, count: Option<u64>) -> Vec<u8> {
     // A model value always serializes, as in `Writer::json`.
     let mut json = rda_model::json::to_vec(guild).unwrap_or_default();
-    if let Some(count) = count
-        && json.pop_if(|last| *last == b'}').is_some()
-    {
-        json.extend_from_slice(format!("{MEMBER_COUNT}{count}}}").as_bytes());
+    if json.pop_if(|last| *last == b'}').is_some() {
+        for (key, value) in [(KEPT, kept.map(|kept| kept.0)), (MEMBER_COUNT, count)] {
+            if let Some(value) = value {
+                json.extend_from_slice(format!("{key}{value}").as_bytes());
+            }
+        }
+        json.push(b'}');
     }
     json
 }
 
-/// The JSON that [`with_member_count`] got, and the count.
-fn without_member_count(json: &[u8]) -> (std::borrow::Cow<'_, [u8]>, Option<u64>) {
-    let split = std::str::from_utf8(json).ok().and_then(|text| {
-        let (guild, count) = text.strip_suffix('}')?.rsplit_once(MEMBER_COUNT)?;
-        Some((guild, count.parse().ok()?))
-    });
-    match split {
-        Some((guild, count)) => (format!("{guild}}}").into_bytes().into(), Some(count)),
-        None => (json.into(), None),
+/// The JSON that [`with_extras`] got, what the policy kept and the count.
+fn without_extras(json: &[u8]) -> (std::borrow::Cow<'_, [u8]>, Option<Kept>, Option<u64>) {
+    /// Takes the number after `key` off the end of `text`.
+    fn take(text: &mut &str, key: &str) -> Option<u64> {
+        let (before, number) = text.rsplit_once(key)?;
+        let number = number.parse().ok()?;
+        *text = before;
+        Some(number)
     }
+    let Some(mut text) = std::str::from_utf8(json)
+        .ok()
+        .and_then(|text| text.strip_suffix('}'))
+    else {
+        return (json.into(), None, None);
+    };
+    let count = take(&mut text, MEMBER_COUNT);
+    let kept = take(&mut text, KEPT).map(Kept);
+    if count.is_none() && kept.is_none() {
+        return (json.into(), None, None);
+    }
+    (format!("{text}}}").into_bytes().into(), kept, count)
 }
 
-fn encode_guild(body: &mut Writer, guild: &GuildCut) {
+fn encode_guild(body: &mut Writer, guild: &GuildCut, kept: Option<Kept>) {
     let structure = &guild.structure;
     body.u64(structure.id.get());
     body.u8(state_code(guild.state));
@@ -504,7 +592,7 @@ fn encode_guild(body: &mut Writer, guild: &GuildCut) {
     match structure.guild.as_deref() {
         Some(metadata) => {
             body.u8(1);
-            body.bytes(&with_member_count(metadata, guild.member_count));
+            body.bytes(&with_extras(metadata, kept, guild.member_count));
         }
         None => body.u8(0),
     }
@@ -572,6 +660,8 @@ struct DecodedGuild {
     state: GuildCacheState,
     applied: Option<EventPosition>,
     member_count: Option<u64>,
+    /// `None` for a guild without data and in snapshots of earlier versions.
+    kept: Option<Kept>,
     structure: GuildStructure,
     threads: Vec<Thread>,
     joined: Vec<ChannelId>,
@@ -639,10 +729,10 @@ fn decode_guild(reader: &mut Reader<'_>) -> Result<DecodedGuild, SnapshotError> 
         0 => None,
         _ => Some(EventPosition::new(reader.u64()?, reader.u64()?)),
     };
-    let mut member_count = None;
+    let (mut member_count, mut kept) = (None, None);
     if reader.u8()? != 0 {
-        let (guild, count) = without_member_count(reader.bytes()?);
-        member_count = count;
+        let guild;
+        (guild, kept, member_count) = without_extras(reader.bytes()?);
         structure.guild = Some(Arc::new(format::from_json::<Guild>(&guild)?));
     }
     structure.roles = json_map(reader, |role: &GuildRole| Some(role.id))?;
@@ -689,6 +779,7 @@ fn decode_guild(reader: &mut Reader<'_>) -> Result<DecodedGuild, SnapshotError> 
         state,
         applied,
         member_count,
+        kept,
         structure,
         threads,
         joined,

@@ -308,6 +308,80 @@ fn a_shard_guild_list_prunes_and_adds_only_the_selected_guilds() {
     assert_eq!(cache.current_user_id(), UserId::new(MEMBER));
 }
 
+/// The bytes of `cache`'s snapshot as a version without the policy in it
+/// wrote them.
+fn without_policy(cache: &Cache) -> Vec<u8> {
+    let mut snapshot = cache.snapshot(0, 1);
+    snapshot.kept = None;
+    snapshot.encode()
+}
+
+#[test]
+fn a_snapshot_that_lacks_what_the_policy_now_keeps_is_refused() {
+    let refused = |old: CachePolicy, new: CachePolicy| {
+        let cache = Cache::with_policy(old);
+        cache.apply_at(&guild_create(GUILD), EventPosition::new(1, 5));
+        let bytes = cache.snapshot(0, 1).encode();
+        let restored = Cache::with_policy(new);
+        match restored.restore(&bytes, 0, 1) {
+            Ok(_) => false,
+            Err(SnapshotError::OtherPolicy) => {
+                assert_eq!(restored.guild_count(), 0, "nothing was loaded");
+                true
+            }
+            Err(error) => panic!("{error}"),
+        }
+    };
+    let base = CachePolicy::default;
+    let members = |policy: MemberPolicy| base().members(policy);
+    let named = || MemberPolicy::filter(|member| member.nick.is_some());
+    assert!(!refused(base(), base()));
+    assert!(refused(base(), base().voice_states(true)));
+    assert!(refused(base(), base().soundboard_sounds(true)));
+    assert!(refused(base(), members(MemberPolicy::all())));
+    assert!(!refused(members(MemberPolicy::all()), base()));
+    assert!(!refused(policy(), members(named())), "all covers a filter");
+    assert!(refused(members(named()), members(MemberPolicy::all())));
+    assert!(!refused(members(named()), members(named())), "unchanged");
+    let owners = || MemberPolicy::own().or(MemberPolicy::owner());
+    assert!(refused(base(), members(owners())));
+    assert!(!refused(members(owners()), members(MemberPolicy::owner())));
+    // Snapshots never hold these, and a new session does not bring them.
+    assert!(!refused(base(), base().bans(true).automod_rules(true)));
+}
+
+#[test]
+fn a_snapshot_of_an_earlier_version_loads() {
+    let bytes = without_policy(&filled());
+    let restored = Cache::with_policy(policy());
+    assert_eq!(restored.restore(&bytes, 0, 1).unwrap().guilds, 1);
+    let guild = restored.guild(GuildId::new(GUILD).unwrap()).unwrap();
+    assert_eq!(guild.member_count(), Some(1));
+}
+
+#[test]
+fn a_restore_leaves_out_what_the_policy_no_longer_keeps() {
+    let cache = Cache::with_policy(policy().soundboard_sounds(true));
+    cache.apply_at(&guild_create(GUILD), EventPosition::new(1, 5));
+    let sound = format!(
+        r#"{{"name":"s","sound_id":"9","volume":1.0,"emoji_id":null,"emoji_name":null,"guild_id":"{GUILD}","available":true}}"#
+    );
+    cache.apply(&event(EventKind::GuildSoundboardSoundCreate, &sound));
+    let guild = cache.guild(GuildId::new(GUILD).unwrap()).unwrap();
+    assert_eq!(guild.structure().soundboard_sounds().count(), 1);
+
+    let restored = Cache::new();
+    let report = restored
+        .restore(&cache.snapshot(0, 1).encode(), 0, 1)
+        .unwrap();
+    assert_eq!((report.guilds, report.members), (1, 0));
+    let guild = restored.guild(GuildId::new(GUILD).unwrap()).unwrap();
+    assert!(guild.members().is_empty());
+    assert_eq!(restored.user_count(), 0);
+    assert!(guild.voice_states().is_empty());
+    assert_eq!(guild.structure().soundboard_sounds().count(), 0);
+}
+
 /// Prints the size and timing of a snapshot of 2,000 guilds with 50 members
 /// each. Run with `--ignored --nocapture`, ideally with `--release`.
 #[test]

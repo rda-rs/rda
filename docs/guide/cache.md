@@ -58,13 +58,24 @@ use rda::cache::{CachePolicy, CacheResource, Lru, MemberPolicy, Sweep};
 use rda::prelude::*; // `hours`, `mins`
 
 let policy = CachePolicy::default()
-    .members(MemberPolicy::voice().or(MemberPolicy::owner()))
+    .members(MemberPolicy::own().or(MemberPolicy::voice()))
     .messages(Lru(200))
     .resource(CacheResource::Bans, true)
     .sweep(CacheResource::Threads, Sweep::every(mins(10)).older_than(hours(2)));
 
 Client::from_env()?.cache(policy)
 ```
+
+`.members(..)` replaces the default, which keeps the bot's own membership.
+Permission checks need it, so start with `MemberPolicy::own()` and add to
+it with `.or(..)`.
+
+Discord sends no channel update for every message or pin: a cached
+channel's `last_message_id` and `last_pin_timestamp`, a thread's message
+count and a scheduled event's `user_count` are those of the last event
+about the channel, thread or scheduled event itself. To find quiet
+channels, note the time of each `MessageCreate` yourself or fetch the
+channel.
 
 Messages are what members wrote, so keep no more than you need. `.only(..)`
 says which messages enter, for example those of servers with a message log,

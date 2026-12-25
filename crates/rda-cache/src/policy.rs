@@ -96,13 +96,21 @@ impl MemberPolicy {
     }
 
     /// Members connected to a voice channel; a member is removed when it
-    /// leaves voice. Choosing a policy with `voice()` turns on
+    /// leaves voice. This does not include the bot: combine it with
+    /// [`own`](Self::own), `MemberPolicy::own().or(MemberPolicy::voice())`,
+    /// to keep permission checks working.
+    ///
+    /// Choosing a policy with `voice()` turns on
     /// [voice state caching](CachePolicy::voice_states), which it needs.
     pub fn voice() -> Self {
         Self(Rule::Voice)
     }
 
-    /// The guild's owner.
+    /// The guild's owner. This does not include the bot: combine it with
+    /// [`own`](Self::own) to keep permission checks working.
+    ///
+    /// After a transfer of the guild the former owner leaves the cache at
+    /// once; the new one enters with their next member event.
     pub fn owner() -> Self {
         Self(Rule::Owner)
     }
@@ -167,18 +175,73 @@ impl MemberPolicy {
         keeps(&self.0)
     }
 
-    /// Whether the policy keeps every member there is, so that no sweep
-    /// can find one to remove.
-    pub(crate) fn keeps_everyone(&self) -> bool {
+    /// Whether the policy can keep the bot's own membership, which every
+    /// permission check of the cache needs: `false` for
+    /// [`voice`](Self::voice), [`owner`](Self::owner) and
+    /// [`none`](Self::none) and combinations of only those (which keep the
+    /// bot at most while it is in voice or owns the guild). A
+    /// [`filter`](Self::filter) counts as keeping it: make sure it does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::MemberPolicy;
+    ///
+    /// assert!(!MemberPolicy::voice().keeps_own_member());
+    /// assert!(MemberPolicy::own().or(MemberPolicy::voice()).keeps_own_member());
+    /// ```
+    pub fn keeps_own_member(&self) -> bool {
         fn keeps(rule: &Rule) -> bool {
             match rule {
-                Rule::All => true,
-                Rule::Own | Rule::Voice | Rule::Owner | Rule::None | Rule::Filter(_) => false,
+                Rule::Own | Rule::All | Rule::Filter(_) => true,
+                Rule::Voice | Rule::Owner | Rule::None => false,
                 Rule::Or(a, b) => keeps(a) || keeps(b),
                 Rule::And(a, b) => keeps(a) && keeps(b),
             }
         }
         keeps(&self.0)
+    }
+
+    /// Whether the policy surely keeps every member: [`all`](Self::all),
+    /// alone or combined so that nobody is left out. With a
+    /// [`filter`](Self::filter) in the way it is `false`, whatever the
+    /// filter does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::MemberPolicy;
+    ///
+    /// assert!(MemberPolicy::all().or(MemberPolicy::voice()).keeps_everyone());
+    /// assert!(!MemberPolicy::all().and(MemberPolicy::voice()).keeps_everyone());
+    /// ```
+    pub fn keeps_everyone(&self) -> bool {
+        self.kinds(true) == kind::EVERYONE
+    }
+
+    /// Which members the policy keeps at most, or at least with
+    /// `at_least`, as bits of [`kind`].
+    fn kinds(&self, at_least: bool) -> u64 {
+        fn kinds(rule: &Rule, at_least: bool) -> u64 {
+            match rule {
+                Rule::Own => kind::OWN,
+                Rule::Voice => kind::VOICE,
+                Rule::Owner => kind::OWNER,
+                Rule::All => kind::EVERYONE,
+                Rule::None => 0,
+                // Only its author knows what it keeps.
+                Rule::Filter(_) if at_least => 0,
+                Rule::Filter(_) => kind::EVERYONE,
+                Rule::Or(a, b) => kinds(a, at_least) | kinds(b, at_least),
+                Rule::And(a, b) => match (kinds(a, at_least), kinds(b, at_least)) {
+                    // Someone can be of two kinds: at most, all of the
+                    // smaller side stay.
+                    (a, b) if at_least || (a | b) == kind::EVERYONE => a & b,
+                    (a, _) => a,
+                },
+            }
+        }
+        kinds(&self.0, at_least)
     }
 
     /// Whether deciding needs the member's data (a filter), not just its ID.
@@ -270,6 +333,29 @@ impl MemberPolicy {
     }
 }
 
+/// The kinds of members a [`MemberPolicy`] can keep, as bits.
+mod kind {
+    pub(super) const OWN: u64 = 1;
+    pub(super) const VOICE: u64 = 1 << 1;
+    pub(super) const OWNER: u64 = 1 << 2;
+    /// Every member, so also those above.
+    pub(super) const EVERYONE: u64 = 0xf;
+}
+
+/// What of the data in a snapshot a policy keeps, in one number that a
+/// snapshot carries: the kinds of members it surely keeps, the resources a
+/// policy can leave out, and in the upper half a checksum of the member
+/// policy as text, by which a policy with a filter is known again.
+#[cfg(feature = "snapshot")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Kept(pub(crate) u64);
+
+#[cfg(feature = "snapshot")]
+impl Kept {
+    const VOICE_STATES: u64 = 1 << 4;
+    const SOUNDS: u64 = 1 << 5;
+}
+
 /// What a member policy knows about a member besides its data.
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct MemberFacts {
@@ -320,7 +406,7 @@ impl<T> std::fmt::Debug for SweepFilter<T> {
 /// // Of the members: those in voice channels, the owners and the bot itself.
 /// let policy = CachePolicy::default()
 ///     .messages(Lru(200).keep(|message| message.pinned))
-///     .members(MemberPolicy::voice().or(MemberPolicy::owner()))
+///     .members(MemberPolicy::own().or(MemberPolicy::voice()))
 ///     .resource(CacheResource::Bans, true)
 ///     .sweep(CacheResource::Threads, Sweep::every(mins(10)).older_than(hours(24)));
 /// let cache = Cache::with_policy(policy);
@@ -525,7 +611,9 @@ impl CachePolicy {
     /// the [emoji](Self::sweep_emojis), [sticker](Self::sweep_stickers)
     /// and [ban](Self::sweep_bans) sweepers only with a filter. Without a
     /// call, every sweeper runs every 10 minutes, archived threads go after
-    /// 24 hours and idle DM channels after one hour.
+    /// 24 hours and idle DM channels after one hour. With a
+    /// [`MessagePolicy::max_age`](crate::MessagePolicy::max_age) the message sweeper runs at least as often
+    /// as that age needs, whatever is set here.
     ///
     /// # Panics
     ///
@@ -586,7 +674,8 @@ impl CachePolicy {
     /// use rda_model::gateway::Intents;
     ///
     /// assert_eq!(CachePolicy::default().required_intents(), Intents::GUILDS);
-    /// let policy = CachePolicy::default().bans(true).members(MemberPolicy::voice());
+    /// let members = MemberPolicy::own().or(MemberPolicy::voice());
+    /// let policy = CachePolicy::default().bans(true).members(members);
     /// assert_eq!(
     ///     policy.required_intents(),
     ///     Intents::GUILDS | Intents::GUILD_MODERATION | Intents::GUILD_VOICE_STATES
@@ -658,6 +747,35 @@ impl CachePolicy {
             .iter()
             .find(|(each, _)| *each == resource)
             .map(|(_, sweep)| *sweep)
+    }
+
+    /// The resources of [`Kept`] this policy keeps. Only what a
+    /// `GUILD_CREATE` would bring counts: a new session is no better than a
+    /// snapshot for the rest.
+    #[cfg(feature = "snapshot")]
+    fn kept_resources(&self) -> u64 {
+        let bit = |on: bool, bit: u64| if on { bit } else { 0 };
+        bit(self.voice_states, Kept::VOICE_STATES) | bit(self.soundboard_sounds, Kept::SOUNDS)
+    }
+
+    /// What this policy keeps, for a snapshot to carry.
+    #[cfg(feature = "snapshot")]
+    pub(crate) fn kept_in_snapshots(&self) -> Kept {
+        Kept(self.kept_resources() | self.members.kinds(true) | self.members_checksum() << 32)
+    }
+
+    #[cfg(feature = "snapshot")]
+    fn members_checksum(&self) -> u64 {
+        let text = format!("{:?}", self.members);
+        crate::snapshot::checksum(text.as_bytes()) >> 32
+    }
+
+    /// Whether a snapshot of a cache that kept `kept` has all this policy
+    /// keeps.
+    #[cfg(feature = "snapshot")]
+    pub(crate) fn covered_by(&self, kept: Kept) -> bool {
+        self.kept_resources() & !kept.0 == 0
+            && (self.members_checksum() == kept.0 >> 32 || self.members.kinds(false) & !kept.0 == 0)
     }
 
     /// Keeps the guild members `policy` selects, and always the bot's own

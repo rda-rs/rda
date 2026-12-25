@@ -744,3 +744,34 @@ fn the_weight_of_a_message_counts_the_text_of_its_parts() {
     ));
     assert!(forward > plain + 4000, "{forward} against {plain}");
 }
+
+#[test]
+fn a_changed_sweeper_never_runs_less_often_than_max_age_needs() {
+    use rda_base::time::{hours, mins};
+    let interval = |policy: MessagePolicy, sweep: crate::Sweep| {
+        let policy = CachePolicy::default()
+            .messages(policy)
+            .sweep(CacheResource::Messages, sweep);
+        Cache::with_policy(policy)
+            .sweepers()
+            .into_iter()
+            .find(|(sweeper, _)| *sweeper == crate::Sweeper::Messages)
+            .map(|(_, interval)| interval)
+    };
+    let aged = || MessagePolicy::lru(500).max_age(hours(1));
+    assert_eq!(
+        interval(aged(), crate::Sweep::every(hours(6))),
+        Some(mins(6))
+    );
+    assert_eq!(
+        interval(aged(), crate::Sweep::every(mins(2))),
+        Some(mins(2))
+    );
+    assert_eq!(interval(aged(), crate::Sweep::off()), Some(mins(6)));
+    let plain = || MessagePolicy::lru(500);
+    assert_eq!(
+        interval(plain(), crate::Sweep::every(hours(6))),
+        Some(hours(6))
+    );
+    assert_eq!(interval(plain(), crate::Sweep::off()), None);
+}
