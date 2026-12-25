@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::io;
+use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::time::Clock;
@@ -19,7 +20,8 @@ const SEGMENT: usize = 16 * 1024 * 1024;
 /// How often a live playlist may come without anything new before the
 /// station counts as gone.
 const STALLED: u32 = 12;
-/// How many segments in a row may be missing before the stream ends.
+/// How many segments in a row may be missing, or have no audio, before the
+/// stream ends.
 const MISSING: u32 = 8;
 /// How long a playlist or a segment may take to arrive. A segment lasts a
 /// few seconds, so a station that needs longer cannot be listened to.
@@ -119,14 +121,20 @@ struct Segment {
     /// Its number in the whole stream.
     number: u64,
     seconds: f64,
-    url: String,
-    /// The start of the MP4 file it belongs to, if it is one.
-    header: Option<String>,
+    /// The link as the playlist has it. It is resolved when it is loaded: a
+    /// playlist can name very many segments, and each would hold a copy of
+    /// the playlist's own link.
+    url: Box<str>,
+    /// The start of the MP4 file it belongs to, if it is one; the link is
+    /// kept like `url`, once for all the segments that share it.
+    header: Option<Arc<str>>,
 }
 
 /// A playlist of segments.
 #[derive(Debug)]
 struct Media {
+    /// Where it was found: its links are relative to this one.
+    base: String,
     /// The longest a segment may be, and so how often to look for new ones.
     target: Duration,
     segments: Vec<Segment>,
@@ -145,6 +153,7 @@ fn parse(base: &str, text: &str) -> Result<Playlist, InputError> {
     let unsupported =
         |what: &str| InputError::new(format!("the stream {what}, which is not supported"));
     let mut media = Media {
+        base: base.to_owned(),
         target: Duration::from_secs(10),
         segments: Vec::new(),
         complete: false,
@@ -181,18 +190,17 @@ fn parse(base: &str, text: &str) -> Result<Playlist, InputError> {
                 if attribute(value, "BYTERANGE").is_some() {
                     return Err(unsupported("cuts its pieces from one file"));
                 }
-                header = attribute(value, "URI").map(|url| resolve(base, url));
+                header = attribute(value, "URI").map(Arc::from);
             }
             _ if line.starts_with('#') => {}
             _ => {
-                let url = resolve(base, line);
                 if let Some(attributes) = variant.take() {
-                    variants.push((attributes, url));
+                    variants.push((attributes, line));
                 } else if let Some(seconds) = seconds.take() {
                     media.segments.push(Segment {
                         number,
                         seconds,
-                        url,
+                        url: line.into(),
                         header: header.clone(),
                     });
                     number = number.saturating_add(1);
@@ -213,21 +221,21 @@ fn parse(base: &str, text: &str) -> Result<Playlist, InputError> {
         let usual = |rendition: &&&str| attribute(rendition, "DEFAULT") == Some("YES");
         let first = group.clone().next();
         let chosen = group.find(usual).or(first)?;
-        attribute(chosen, "URI").map(|url| resolve(base, url))
+        attribute(chosen, "URI")
     });
-    Ok(Playlist::Master(own.unwrap_or_else(|| url.clone())))
+    Ok(Playlist::Master(resolve(base, own.unwrap_or(url))))
 }
 
 /// Of the qualities offered, the best one without a picture, else the
 /// smallest.
-fn choose<'a, 'b>(variants: &'a [(&'b str, String)]) -> &'a (&'b str, String) {
-    let bandwidth = |(attributes, _): &&(&str, String)| {
+fn choose<'a>(variants: &[(&'a str, &'a str)]) -> (&'a str, &'a str) {
+    let bandwidth = |(attributes, _): &&(&str, &str)| {
         let value = attribute(attributes, "BANDWIDTH");
         value
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(0)
     };
-    let sound_only = |(attributes, _): &&(&str, String)| {
+    let sound_only = |(attributes, _): &&(&str, &str)| {
         attribute(attributes, "RESOLUTION").is_none()
             && attribute(attributes, "CODECS").is_some_and(|codecs| {
                 codecs
@@ -236,7 +244,8 @@ fn choose<'a, 'b>(variants: &'a [(&'b str, String)]) -> &'a (&'b str, String) {
             })
     };
     let best = variants.iter().filter(sound_only).max_by_key(bandwidth);
-    best.or_else(|| variants.iter().min_by_key(bandwidth))
+    *best
+        .or_else(|| variants.iter().min_by_key(bandwidth))
         .unwrap_or(&variants[0])
 }
 
@@ -294,7 +303,8 @@ impl<L: Load> Stream<L> {
         let mut unpacker = Unpacker::default();
         let mut next = self.media.start();
         let mut header: Option<String> = None;
-        // Playlists, and segments, that did not load, in a row.
+        // Playlists that did not load, and segments that did not load or had
+        // no audio, in a row.
         let mut failures = 0;
         let mut missing = 0;
         let mut stalled = 0;
@@ -307,13 +317,16 @@ impl<L: Load> Stream<L> {
                 }
                 next = segment.number.saturating_add(1);
                 let mut data = Vec::new();
+                let start = segment.header.as_deref();
+                let start = start.map(|start| resolve(&self.media.base, start));
                 let loaded = async {
-                    if segment.header != header
-                        && let Some(url) = &segment.header
+                    if start != header
+                        && let Some(url) = &start
                     {
                         data = self.source.load(url, SEGMENT).await?.1;
                     }
-                    self.source.load(&segment.url, SEGMENT).await
+                    let url = resolve(&self.media.base, &segment.url);
+                    self.source.load(&url, SEGMENT).await
                 };
                 let audio = match loaded.await {
                     Ok((_, audio)) => audio,
@@ -327,10 +340,20 @@ impl<L: Load> Stream<L> {
                         continue;
                     }
                 };
+                let before = data.len();
+                unpacker.unpack(&audio, &mut data)?;
+                if data.len() == before {
+                    // Nothing slows the stream down while nothing plays, so
+                    // it must not go on like this.
+                    if missing == MISSING {
+                        return Err(InputError::new("the pieces of the stream have no audio"));
+                    }
+                    missing += 1;
+                    continue;
+                }
                 news = true;
                 missing = 0;
-                header.clone_from(&segment.header);
-                unpacker.unpack(&audio, &mut data)?;
+                header = start;
                 for piece in data.chunks(PIECE) {
                     if pieces.send(Ok(piece.to_vec())).await.is_err() {
                         return Ok(());
@@ -787,5 +810,68 @@ mod tests {
         let (audio, error) = collect(&Files::default(), playlist).await;
         assert!(audio.is_empty());
         assert_eq!(error.as_deref(), Some("no gone.ts"));
+    }
+
+    #[test]
+    fn a_playlist_takes_no_more_memory_than_its_text() {
+        let base = format!("https://radio.example.com/{}/main.m3u8", "a".repeat(2_000));
+        let mut text = format!("#EXTM3U\n#EXT-X-MAP:URI=\"{}.mp4\"\n", "h".repeat(500));
+        for number in 0..20 {
+            text += &format!("#EXTINF:1,\n{number}.m4s\n");
+        }
+        let Playlist::Media(media) = parse(&base, &text).unwrap() else {
+            panic!("it has segments");
+        };
+        assert_eq!(media.segments.len(), 20);
+        // Every piece of text that is kept, once.
+        let kept: std::collections::HashSet<_> = media
+            .segments
+            .iter()
+            .flat_map(|segment| [Some(&*segment.url), segment.header.as_deref()])
+            .flatten()
+            .map(|text| (text.as_ptr(), text.len()))
+            .collect();
+        let kept: usize = kept.iter().map(|(_, length)| length).sum();
+        assert!(kept <= text.len(), "{kept} bytes of {}", text.len());
+    }
+
+    #[tokio::test]
+    async fn a_stream_whose_pieces_have_no_audio_ends() {
+        let empty = b"ID3\x04\0\0\0\0\0\0".to_vec();
+        let files = Files::new([
+            ("1.aac", vec![vec![1; 3]]),
+            ("e.aac", vec![empty]),
+            ("init.mp4", vec![vec![9; 4]]),
+        ]);
+        let mut playlist = "#EXTM3U\n#EXTINF:1,\n1.aac\n#EXT-X-MAP:URI=\"init.mp4\"\n".to_owned();
+        for _ in 0..30 {
+            playlist += "#EXTINF:1,\ne.aac\n";
+        }
+        for end in ["#EXT-X-ENDLIST", ""] {
+            files.asked.lock().unwrap().clear();
+            let (audio, error) = collect(&files, &format!("{playlist}{end}")).await;
+            let start = if end.is_empty() {
+                Vec::new()
+            } else {
+                vec![1; 3]
+            };
+            assert_eq!(audio, start);
+            let error = error.expect("the stream ends with an error");
+            assert!(error.contains("no audio"), "{error}");
+            let asked = files.asked();
+            let pieces = asked.iter().filter(|name| *name == "e.aac").count();
+            assert_eq!(pieces, MISSING as usize + 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_few_pieces_without_audio_are_left_out() {
+        let empty = b"ID3\x04\0\0\0\0\0\0".to_vec();
+        let files = Files::new([("1.aac", vec![vec![1; 3]]), ("e.aac", vec![empty])]);
+        let playlist =
+            "#EXTM3U\n#EXTINF:1,\n1.aac\n#EXTINF:1,\ne.aac\n#EXTINF:1,\n1.aac\n#EXT-X-ENDLIST";
+        let (audio, error) = collect(&files, playlist).await;
+        assert_eq!(error, None);
+        assert_eq!(audio, [1; 6]);
     }
 }
