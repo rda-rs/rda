@@ -471,6 +471,9 @@ enum Fate {
     Skip,
     /// It was taken out of the queue.
     Drop,
+    /// Another track took over the call before it started: it waits as the
+    /// next song.
+    Wait,
 }
 
 impl fmt::Debug for Queue {
@@ -732,12 +735,13 @@ impl Queue {
     /// others wait.
     pub(crate) fn interrupt(&self) {
         let mut state = self.shared.state();
-        if state.current.is_none() {
+        if state.current.is_none() && state.upcoming.is_empty() {
             return;
         }
         state.paused = true;
         if state.track().is_none() {
-            state.end_current(Fate::Drop);
+            // Not started yet, so it waits with the others.
+            state.end_current(Fate::Wait);
             drop(state);
             self.shared.changed.notify_one();
         }
@@ -787,18 +791,17 @@ impl State {
         if !wanted || self.paused || track.is_paused() || track.end().is_some() {
             return None;
         }
-        if !self
+        let song = self
             .following()
-            .is_some_and(|next| next.has_audio_of(&ahead.song))
-        {
-            return None;
-        }
-        // Never longer than half of either song, so that a song has come in
+            .filter(|next| next.has_audio_of(&ahead.song))?;
+        // Never longer than half of what plays of either song, so that a song has come in
         // before it goes out; and it may be late because of the loading.
         let next = input.duration().or(ahead.song.duration());
+        let next = next.map(|next| next.saturating_sub(song.0.start));
+        let started = self.current.as_ref()?.song.0.start;
         let over = self
             .crossfade
-            .min(length / 2)
+            .min(length.saturating_sub(started) / 2)
             .min(next.map_or(Duration::MAX, |next| next / 2))
             .min(length.saturating_sub(track.position()));
         (over >= FRAME).then_some(over)
@@ -1064,12 +1067,10 @@ impl Shared {
 
     fn finish_in(&self, state: &mut State, song: Song, end: TrackEnd) {
         let again = song.clone().rewound();
-        let dropped = state
-            .current
-            .take()
-            .is_none_or(|now| now.fate == Fate::Drop);
+        let fate = state.current.take().map_or(Fate::Drop, |now| now.fate);
         match end {
-            _ if dropped => {}
+            _ if fate == Fate::Drop => {}
+            _ if fate == Fate::Wait => state.upcoming.push_front(song),
             TrackEnd::Finished if state.repeat == Repeat::Song => {
                 state.upcoming.push_front(again);
             }

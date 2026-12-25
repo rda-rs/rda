@@ -300,3 +300,49 @@ async fn nothing_hangs_or_is_lost_around_a_call() {
     assert_eq!(events.next().await, Some(left));
     assert_eq!(events.next().await, None);
 }
+
+#[tokio::test(start_paused = true)]
+async fn songs_wait_for_a_track_that_takes_over() {
+    let fake = FakeVoice::new();
+    let call = fake.voice().join(guild(), channel(1)).await.unwrap();
+    let queue = call.queue();
+    // Before the queue has looked at its song, and while it loads.
+    for wait in [false, true] {
+        queue.push(Song::new("a", || async {
+            RealClock::new().sleep(Duration::from_secs(1)).await;
+            Ok(silence(50))
+        }));
+        if wait {
+            tokio::task::yield_now().await;
+            assert!(queue.current().is_some());
+        }
+        call.play_only(silence(50));
+        RealClock::new().sleep(Duration::from_secs(3)).await;
+        assert_eq!(queue.track().map(|track| track.id()), None);
+        assert_eq!(queue.len(), 1);
+        fake.finish(guild()).await;
+        queue.resume();
+        assert_eq!(fake.next_song(guild()).await.title(), "a");
+        fake.finish(guild()).await;
+    }
+}
+
+#[cfg(feature = "mixer")]
+#[tokio::test(start_paused = true)]
+async fn a_song_that_starts_near_its_end_blends_in_shortly() {
+    let fake = FakeVoice::new();
+    let call = fake.voice().join(guild(), channel(1)).await.unwrap();
+    let queue = call.queue();
+    queue.set_crossfade(Duration::from_secs(4));
+    let late = Song::new("b", || async { Ok(Input::opus(Seekable(500))) })
+        .with_duration(Duration::from_secs(10))
+        .start_at(Duration::from_secs(8));
+    queue.extend([song("a"), late]);
+    let first = fake.next_track(guild()).await;
+    // Two seconds are left of the second song: they blend over one.
+    fake.play_for(guild(), Duration::from_millis(8_900)).await;
+    assert_eq!(queue.current().unwrap().title(), "a");
+    fake.play_for(guild(), Duration::from_millis(200)).await;
+    assert_eq!(queue.current().unwrap().title(), "b");
+    assert!(first.end().is_none());
+}
