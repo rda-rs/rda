@@ -5,6 +5,8 @@ mod actor;
 mod brakes;
 mod forbidden;
 mod headers;
+#[cfg(test)]
+mod properties;
 mod state;
 mod stats;
 mod sublimit;

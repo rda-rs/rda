@@ -710,6 +710,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Rate limits: a slow request that reaches Discord when the next window has
+  begun counts in that window. Until now one request too many could follow, and
+  Discord answered it with a 429.
 - `FakeGateway` told every shard in `READY` that it is shard 0 of 1. It now
   names the shard that identified, so tests with several shards see what
   Discord sends.

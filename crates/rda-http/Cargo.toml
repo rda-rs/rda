@@ -79,6 +79,7 @@ otel-033 = [
 ]
 
 [dev-dependencies]
+proptest = { workspace = true }
 rda-rt = { path = "../rda-rt", features = ["test-util"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "macros", "test-util"] }
 opentelemetry_sdk = { workspace = true, features = ["trace", "metrics", "logs", "testing"] }

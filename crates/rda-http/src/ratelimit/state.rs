@@ -42,6 +42,9 @@ struct Bucket {
     reset_at: Mono,
     /// The longest `reset_after` seen: the best estimate of the window.
     window: Duration,
+    /// Requests that were let through and have no response yet, on all the
+    /// routes that lead here.
+    in_flight: u32,
 }
 
 impl Bucket {
@@ -52,12 +55,16 @@ impl Bucket {
     /// without it every later check at the same instant would refill again.
     /// The responses of the new window then only move the end later (see
     /// [`Limiter::update`]).
+    ///
+    /// Requests still in flight take a slot of the new window: Discord counts
+    /// a request when it arrives, so a slow one that left in the old window
+    /// may well be the first of the next.
     fn refresh(&mut self, now: Mono) {
         if now >= self.reset_at {
             // A limit of zero (Discord sends none; a proxy might) would
             // otherwise keep the bucket closed for good, as only a response
             // changes the limit.
-            self.remaining = self.limit.max(1);
+            self.remaining = self.limit.max(1).saturating_sub(self.in_flight);
             self.reset_at = now + self.window;
         }
     }
@@ -80,6 +87,9 @@ pub(crate) struct Limiter {
     buckets: HashMap<(String, Major), Bucket>,
     /// Routes whose bucket is unknown and that have a request in flight.
     learning: HashMap<RouteKey, ()>,
+    /// Requests that were let through and have no response yet, for routes
+    /// that have any. A bucket's `in_flight` is the sum over its routes.
+    in_flight: HashMap<RouteKey, u32>,
     global: Global,
     /// The number of routes and buckets past which [`prune`](Self::prune)
     /// runs; twice the size left after the last prune, at least
@@ -94,6 +104,7 @@ impl Limiter {
             routes: HashMap::new(),
             buckets: HashMap::new(),
             learning: HashMap::new(),
+            in_flight: HashMap::new(),
             global: Global {
                 per_second: per_second.max(1),
                 window_start: Mono::ZERO,
@@ -137,6 +148,7 @@ impl Limiter {
                             return Decision::Until(bucket.reset_at);
                         }
                         bucket.remaining -= 1;
+                        bucket.in_flight += 1;
                     }
                 }
                 Some(None) => {}
@@ -146,6 +158,7 @@ impl Limiter {
                     }
                 }
             }
+            *self.in_flight.entry(key).or_default() += 1;
         }
         if global {
             self.global.used += 1;
@@ -153,9 +166,33 @@ impl Limiter {
         Decision::Go
     }
 
+    /// The bucket that `key` is known to lead to.
+    fn bucket_of(&mut self, key: RouteKey) -> Option<&mut Bucket> {
+        let hash = self.routes.get(&key)?.clone()?;
+        self.buckets.get_mut(&(hash, key.major))
+    }
+
+    /// Counts one request on `key` as no longer in flight; returns how many
+    /// others on this route still are.
+    fn landed(&mut self, key: RouteKey) -> u32 {
+        let Some(count) = self.in_flight.get_mut(&key) else {
+            return 0;
+        };
+        *count -= 1;
+        let others = *count;
+        if others == 0 {
+            self.in_flight.remove(&key);
+        }
+        if let Some(bucket) = self.bucket_of(key) {
+            bucket.in_flight = bucket.in_flight.saturating_sub(1);
+        }
+        others
+    }
+
     /// Gives back the slots of a request that got [`Decision::Go`] but was not
     /// sent (its caller went away first).
     pub(crate) fn refund(&mut self, key: RouteKey, kind: RouteKind) {
+        self.landed(key);
         if kind == RouteKind::Standard {
             self.global.used = self.global.used.saturating_sub(1);
         }
@@ -184,11 +221,16 @@ impl Limiter {
         now: Mono,
     ) -> bool {
         self.learning.remove(&key);
+        let others = self.landed(key);
         let hash = headers.and_then(|headers| headers.bucket.clone());
         // Only a response with rate limit headers teaches the bucket: a 5xx or a
         // network error leaves the route as it was (unknown routes stay unknown).
         let changed = headers.is_some() && self.routes.get(&key) != Some(&hash);
         if changed {
+            // The requests in flight on this route go with it.
+            if let Some(bucket) = self.bucket_of(key) {
+                bucket.in_flight = bucket.in_flight.saturating_sub(others);
+            }
             self.routes.insert(key, hash.clone());
         }
         if let (Some(headers), Some(hash)) = (headers, hash) {
@@ -198,12 +240,17 @@ impl Limiter {
                 remaining: headers.remaining,
                 reset_at,
                 window: headers.reset_after,
+                in_flight: 0,
             });
+            if changed {
+                bucket.in_flight += others;
+            }
             bucket.limit = headers.limit;
             bucket.window = bucket.window.max(headers.reset_after);
             if now >= bucket.reset_at {
-                // A new window: the response is the newest information.
-                bucket.remaining = headers.remaining;
+                // A new window: the response is the newest information, but
+                // does not know what has not arrived yet.
+                bucket.remaining = headers.remaining.saturating_sub(bucket.in_flight);
                 bucket.reset_at = reset_at;
             } else {
                 // Responses of one window can arrive out of order: keep the
@@ -243,9 +290,11 @@ impl Limiter {
     /// request at a time until its response names the bucket. So pruning
     /// never lets more requests through than Discord allows; it only costs
     /// the first request on a forgotten route a round trip of waiting.
-    /// Buckets closed by a 429 stay until the 429 has run out.
+    /// Buckets closed by a 429 stay until the 429 has run out, and those with
+    /// requests in flight until the responses are there.
     fn prune(&mut self, now: Mono) {
-        self.buckets.retain(|_, bucket| now < bucket.reset_at);
+        self.buckets
+            .retain(|_, bucket| now < bucket.reset_at || bucket.in_flight > 0);
         let buckets = &self.buckets;
         self.routes.retain(|key, hash| {
             hash.as_ref()
