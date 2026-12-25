@@ -210,9 +210,10 @@ impl<'a> Confirm<'a> {
 
     /// Whether only the invoking user sees the question; default `true`
     /// for an interaction. When the command was already answered or
-    /// deferred, the question is a followup with this visibility; a
-    /// deferred "thinking..." answer is filled in instead and keeps the
-    /// visibility of the defer.
+    /// deferred, the question is a followup with this visibility. A
+    /// deferred "thinking..." answer is filled in instead when it has the
+    /// same visibility; one with the other is removed and the question
+    /// sent as a new message.
     ///
     /// A prefix command's question is a channel message, public by
     /// default; set to `true` it follows
@@ -374,7 +375,7 @@ impl<'a> Confirm<'a> {
         let invoker = ctx.user_id();
         while let Some(click) = clicks.next().await {
             if click.user_id() != invoker {
-                not_yours(&click).await;
+                turn_away(click);
                 continue;
             }
             let answer = if click.custom_id() == yes_id {
@@ -803,7 +804,7 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
     // collection and each moves on from the page the one before showed.
     while let Some(click) = clicks.next().await {
         if paginator.only_invoker && click.user_id() != invoker {
-            not_yours(&click).await;
+            turn_away(click);
             continue;
         }
         let target = navigation
@@ -1001,6 +1002,16 @@ fn handler_deadline(ctx: &Ctx) -> Option<(rda_base::time::Mono, Arc<dyn rda_base
         return None;
     };
     Some((deadline.at, Arc::clone(waiters.clock())))
+}
+
+/// Turns someone else's click away in a task of its own: the prompt keeps
+/// taking clicks, so many of them cannot fill its collection before the right
+/// one comes.
+fn turn_away(click: ComponentCtx) {
+    let tracker = click.interaction().responder.tracker().clone();
+    drop(super::background::spawn(&tracker, async move {
+        not_yours(&click).await;
+    }));
 }
 
 /// Answers someone else's click with the ephemeral "not yours" note.

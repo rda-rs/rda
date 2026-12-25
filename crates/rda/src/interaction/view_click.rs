@@ -1,23 +1,105 @@
-//! What a View and the click that runs one of its actions share: the form
-//! an action waits for, and whether the action closes the View.
+//! What a View and the click that runs one of its actions share: whose turn
+//! it is, the form an action waits for, and whether the action closes the
+//! View.
 //!
 //! Discord tells nobody that a user closed a form. An action that waits for
 //! one would hold the View until the wait's timeout, so a later click of the
 //! same user, which is only possible once the form is off their screen, ends
 //! the wait.
 
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::task::Poll;
 use std::time::Duration;
 
-use rda_base::time::Mono;
+use rda_base::time::{Clock, Mono};
 use rda_model::id::UserId;
 
+use crate::race::{Either, first};
 use crate::sync::Event;
+use crate::waiting::{Waits, waiting};
 
 /// A click this soon after a form was opened is the second half of a double
 /// click, not one made after closing the form.
 const DOUBLE_CLICK: Duration = Duration::from_secs(1);
+
+/// How long a click waits for the action before it until it asks whether that
+/// action itself waits for somebody. Well within the time an interaction has
+/// to be answered in, and before the automatic defer.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+/// The action a View runs now, if any: its clicks take turns.
+#[derive(Debug, Default)]
+pub(crate) struct Turns(Mutex<Option<Running>>);
+
+/// The handler that has its turn.
+#[derive(Debug)]
+struct Running(Option<Arc<Waits>>);
+
+/// A click's turn, which ends when this is dropped.
+#[derive(Debug)]
+pub(crate) struct Turn<'a>(&'a Turns);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0.lock() = None;
+    }
+}
+
+impl Turns {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Running>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Notes that the handler this is called in has its turn. Call it with
+    /// the View's lock held.
+    pub(crate) fn begin(&self) -> Turn<'_> {
+        *self.lock() = Some(Running(crate::waiting::current()));
+        Turn(self)
+    }
+
+    /// Whether a click has its turn now.
+    pub(crate) fn is_running(&self) -> bool {
+        self.lock().is_some()
+    }
+
+    /// Whether the action that runs now does nothing but wait for somebody,
+    /// such as for the answer to a question.
+    fn is_waiting(&self) -> bool {
+        self.lock()
+            .as_ref()
+            .and_then(|running| running.0.as_ref())
+            .is_some_and(|waits| waits.is_open())
+    }
+
+    /// Waits for `lock`, the lock of the View, and gives the handler's place
+    /// among the running ones back meanwhile. `None` once it took a moment
+    /// and the action before waits for somebody: that can take minutes, and
+    /// what this click was for may be gone by then.
+    pub(crate) async fn wait<T>(
+        &self,
+        clock: &dyn Clock,
+        lock: impl Future<Output = T>,
+    ) -> Option<T> {
+        let mut lock = std::pin::pin!(lock);
+        // Nobody before: not a wait.
+        let free = std::future::poll_fn(|cx| Poll::Ready(lock.as_mut().poll(cx))).await;
+        if let Poll::Ready(locked) = free {
+            return Some(locked);
+        }
+        waiting(async {
+            loop {
+                match first(lock.as_mut(), clock.sleep(PATIENCE)).await {
+                    Either::Left(locked) => return Some(locked),
+                    Either::Right(()) if self.is_waiting() => return None,
+                    Either::Right(()) => {}
+                }
+            }
+        })
+        .await
+    }
+}
 
 /// The form that the running action of a View waits for, if any.
 #[derive(Debug, Default)]

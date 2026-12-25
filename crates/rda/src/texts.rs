@@ -42,6 +42,7 @@
 //! | `rda-view-expired` | | This menu expired. |
 //! | `rda-command-reserved` | `$command` | \``ban`\` is a command of the bot; choose another name. |
 //! | `rda-view-busy` | | Someone else is filling in a form here. Try again in a moment. |
+//! | `rda-view-waits` | | This menu waits for an answer first. Try again in a moment. |
 //! | `rda-component-invalid` | | This button is no longer valid. |
 //! | `rda-form-outdated` | | This form is out of date. Please open it again. |
 //! | `rda-not-yours` | | This menu isn't yours. |
@@ -204,6 +205,9 @@ pub const VIEW_EXPIRED: &str = "rda-view-expired";
 /// The key of the text for a click on a View while another user fills in a
 /// form one of its actions opened.
 pub const VIEW_BUSY: &str = "rda-view-busy";
+/// The key of the text for a click on a View while one of its actions waits
+/// for a click or a message, such as the answer to a question it asked.
+pub const VIEW_WAITS: &str = "rda-view-waits";
 /// The key of the text when a server's own command would take the name of
 /// one of the bot's; `command` is the name.
 pub const COMMAND_RESERVED: &str = "rda-command-reserved";
@@ -727,6 +731,9 @@ fn german(text: &Text) -> Option<String> {
         ),
         VIEW_BUSY => {
             "Hier füllt gerade jemand ein Formular aus. Versuche es gleich noch einmal.".to_owned()
+        }
+        VIEW_WAITS => {
+            "Dieses Menü wartet noch auf eine Antwort. Versuche es gleich noch einmal.".to_owned()
         }
         NEEDS_INTERACTION => "Das funktioniert nur mit dem Slash-Befehl.".to_owned(),
         COMPONENT_INVALID => "Diese Schaltfläche ist nicht mehr gültig.".to_owned(),

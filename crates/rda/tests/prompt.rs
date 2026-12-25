@@ -299,6 +299,27 @@ async fn someone_elses_answer_is_turned_away() {
     assert_eq!(*answer.lock().unwrap(), Some(Answer::No));
 }
 
+/// More clicks by others than a prompt keeps waiting, while Discord takes
+/// its time to accept the notes.
+#[tokio::test(start_paused = true)]
+async fn many_clicks_by_others_do_not_hide_the_answer() {
+    let (setup, answer) = confirm_setup();
+    setup.run();
+    settle().await;
+    let slow = MockResponse::no_content().delay(Duration::from_millis(500));
+    setup.discord.respond_always(Method::Post, CALLBACK, slow);
+    for id in 100..140 {
+        setup.click(id, OTHER, "rda:confirm:8:yes");
+        settle().await;
+    }
+    setup.click(12, INVOKER, "rda:confirm:8:yes");
+    RealClock::new().sleep(Duration::from_secs(1)).await;
+    assert_eq!(*answer.lock().unwrap(), Some(Answer::Yes));
+    for id in 100..140 {
+        assert!(setup.answer(id).contains("isn't yours"));
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_confirmation_awaited_directly_gives_a_bool() {
     let confirmed: Slot<bool> = Slot::default();

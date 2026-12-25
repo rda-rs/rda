@@ -167,7 +167,7 @@ use super::component::ComponentCtx;
 use super::ctx::{Ctx, State, States};
 use super::reply::ReplyHandle;
 use super::router::RouteOrigin;
-use super::view_click::{Clicked, OpenForm, ViewClick};
+use super::view_click::{Clicked, OpenForm, Turn, Turns, ViewClick};
 use super::{IncomingInteraction, InteractionCore};
 use crate::error::{Error, ErrorKind, Result};
 use crate::sync::SharedFn;
@@ -183,6 +183,7 @@ const NOT_YOURS: &str = "This menu isn't yours.";
 const EXPIRED: &str = "This menu expired.";
 const INVALID: &str = "This button is no longer valid.";
 const BUSY: &str = "Someone else is filling in a form here. Try again in a moment.";
+const WAITS: &str = "This menu waits for an answer first. Try again in a moment.";
 
 /// A message whose components drive a state: implement it on the state
 /// struct.
@@ -212,13 +213,18 @@ pub trait View: MaybeSend + Sized + 'static {
     /// ID instead.
     ///
     /// Clicks on one View run one at a time, so `&mut self` needs no
-    /// lock. An action that waits (for a form with
-    /// [`Ctx::modal`](super::ctx::Ctx::modal), a click, a slow request) holds
-    /// the others back meanwhile, with one exception: a form ends with the
-    /// next click of the user who got it, because they must have closed it.
-    /// The wait then gives
-    /// [`ErrorKind::WaitTimedOut`](crate::error::ErrorKind::WaitTimedOut).
-    /// Other users who click while a form is open are told to try again.
+    /// lock: the next one runs once the message shows the render of the one
+    /// before. An action that works for long holds the others back
+    /// meanwhile. One that waits for somebody blocks the View for as long:
+    ///
+    /// - A form (with [`Ctx::modal`](super::ctx::Ctx::modal)) ends with the
+    ///   next click of the user who got it, because they must have closed
+    ///   it. The wait then gives
+    ///   [`ErrorKind::WaitTimedOut`](crate::error::ErrorKind::WaitTimedOut).
+    ///   Other users who click while a form is open are told to try again.
+    /// - While it waits for a click or a message (a prompt such as
+    ///   `Confirm`), clicks on the View are told to try again after about
+    ///   two seconds.
     ///
     /// [`ComponentCtx::close_view`] ends the View with this action.
     ///
@@ -234,8 +240,9 @@ pub trait View: MaybeSend + Sized + 'static {
 
     /// How long the View stays open without clicks; `None` (the default)
     /// for the store's timeout, which is [`DEFAULT_VIEW_TIMEOUT`] in a
-    /// client. It is asked when the View opens and after every action, so
-    /// it may depend on the state.
+    /// client. The time starts again when an action ends, so a View never
+    /// closes while one runs. It is asked when the View opens and after
+    /// every action, so it may depend on the state.
     ///
     /// Only for in-memory Views: a persistent View has a `ttl` instead.
     fn timeout(&self) -> Option<Duration> {
@@ -803,6 +810,8 @@ struct Slot {
     /// middleware and plugin apply to the clicks.
     origin: Option<Arc<RouteOrigin>>,
     view: crate::sync::Mutex<Box<dyn ErasedView>>,
+    /// The action that runs now.
+    turns: Turns,
     /// The form the running action waits for.
     form: Arc<OpenForm>,
     owner: Option<UserId>,
@@ -936,6 +945,7 @@ impl Views {
         let slot = Arc::new(Slot {
             origin,
             view: crate::sync::Mutex::new(Box::new(view)),
+            turns: Turns::default(),
             form: Arc::default(),
             owner,
             states,
@@ -1033,9 +1043,24 @@ impl Views {
         let translator = crate::texts::Translator::new(&interaction.states, &interaction.payload);
         let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
         // One click at a time per View.
-        let mut view = slot.view.lock().await;
+        let locked = slot.turns.wait(&*self.inner.clock, slot.view.lock()).await;
+        let Some(mut view) = locked else {
+            if slot.form.opened_since(opened, user) {
+                // The second half of a double click that opened a form.
+                return Ok(responder.defer_update().await?);
+            }
+            let text = translator.show_key(crate::texts::VIEW_WAITS, WAITS);
+            responder
+                .reply(Reply::new().content(text).ephemeral())
+                .await?;
+            return Ok(());
+        };
+        // Until the message shows what the action did: the next click would
+        // otherwise overtake it, and `on_timeout` too.
+        let running = RunningAction::begin(&slot, &*self.inner.clock);
         if !self.slots().contains_key(&id) {
             // Closed while this click waited for its turn.
+            drop(running);
             drop(view);
             let text = translator.show_key(crate::texts::VIEW_EXPIRED, EXPIRED);
             responder
@@ -1049,6 +1074,7 @@ impl Views {
             return Ok(responder.defer_update().await?);
         }
         let Some(work) = view.on_action(ctx, &action) else {
+            drop(running);
             drop(view);
             let text = translator.show_key(crate::texts::COMPONENT_INVALID, INVALID);
             responder
@@ -1063,13 +1089,10 @@ impl Views {
         if closes {
             self.close(id);
         }
-        drop(view);
+        slot.timeout.store(timeout, Ordering::Relaxed);
         let mut reply = reply?;
         if closes {
             reply = reply.disable_components();
-        }
-        if slot.timeout.swap(timeout, Ordering::Relaxed) != timeout {
-            slot.restart(&*self.inner.clock);
         }
         // Pending: the update is the click's answer. If the action answered
         // already, the responder edits the View's message by its ID instead
@@ -1137,8 +1160,22 @@ impl Views {
         // Weak, so an open View does not keep its store alive.
         let inner = Arc::downgrade(&self.inner);
         let timer = timers.insert(rda_rt::timer::Deadline::Mono(deadline), move || {
-            if let Some(inner) = inner.upgrade() {
-                inner.expire(id);
+            let Some(inner) = inner.upgrade() else { return };
+            if inner.expire(id) {
+                return;
+            }
+            let views = Views {
+                inner,
+                opener: None,
+            };
+            let slot = views.slots().get(&id).cloned();
+            if let Some(slot) = slot {
+                if slot.is_overdue(&*views.inner.clock) {
+                    // An action runs. The time starts again when it ends.
+                    slot.restart(&*views.inner.clock);
+                }
+                // This timer is spent, so a new one takes its place.
+                views.expire_later(id, slot);
             }
         });
         *slot.timer.lock().unwrap_or_else(PoisonError::into_inner) = Some(timer);
@@ -1157,16 +1194,54 @@ impl Views {
                 if cancel.run_until_cancelled(sleep).await.is_none() {
                     return;
                 }
-                if slot.deadline.load(Ordering::Relaxed) <= inner.clock.mono().as_nanos() {
-                    inner.expire(id);
+                if inner.expire(id) {
                     return;
+                }
+                if slot.is_overdue(&*inner.clock) {
+                    // An action runs. The time starts again when it ends.
+                    slot.restart(&*inner.clock);
                 }
             }
         }));
     }
 }
 
+/// The turn of a click on a View kept in memory. When it is over, also
+/// because the action failed or was given up, the time without clicks starts
+/// again.
+///
+/// Drop it before the View's lock, so that it is not the next click's turn
+/// that ends.
+struct RunningAction<'a> {
+    slot: &'a Slot,
+    clock: &'a dyn Clock,
+    /// Ends after the restart: whoever finds the View idle finds it with its
+    /// new deadline.
+    _turn: Turn<'a>,
+}
+
+impl<'a> RunningAction<'a> {
+    fn begin(slot: &'a Slot, clock: &'a dyn Clock) -> Self {
+        Self {
+            slot,
+            clock,
+            _turn: slot.turns.begin(),
+        }
+    }
+}
+
+impl Drop for RunningAction<'_> {
+    fn drop(&mut self) {
+        self.slot.restart(self.clock);
+    }
+}
+
 impl Slot {
+    /// Whether the time without clicks is over.
+    fn is_overdue(&self, clock: &dyn Clock) -> bool {
+        self.deadline.load(Ordering::Relaxed) <= clock.mono().as_nanos()
+    }
+
     /// Starts the time without clicks again.
     fn restart(&self, clock: &dyn Clock) {
         let timeout = Duration::from_nanos(self.timeout.load(Ordering::Relaxed));
@@ -1189,15 +1264,22 @@ impl Slot {
 }
 
 impl Inner {
-    /// Closes View `id`, whose time without clicks is over, and runs its
-    /// [`View::on_timeout`] once an action still running has ended.
-    fn expire(&self, id: u64) {
-        let closed = self
-            .slots
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&id);
-        let Some(slot) = closed else { return };
+    /// Closes View `id` if its time without clicks is over and no action
+    /// runs, and runs its [`View::on_timeout`]. Returns whether the View is
+    /// closed now; it is not when an action or a click came in between.
+    fn expire(&self, id: u64) -> bool {
+        let slot = {
+            let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(slot) = slots.get(&id) else {
+                return true;
+            };
+            if slot.turns.is_running() || !slot.is_overdue(&*self.clock) {
+                return false;
+            }
+            let slot = Arc::clone(slot);
+            slots.remove(&id);
+            slot
+        };
         drop(self.tracker.spawn(async move {
             let mut view = slot.view.lock().await;
             let ctx = ViewTimeout {
@@ -1213,7 +1295,21 @@ impl Inner {
                 tracing::error!(%error, "a View's `on_timeout` failed");
             }
         }));
+        true
     }
+}
+
+/// Tells the user of `interaction` that the View waits for somebody's answer
+/// and takes no other click before.
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+pub(super) async fn waits(interaction: &IncomingInteraction) -> Result {
+    let text = crate::texts::Translator::new(&interaction.states, &interaction.payload)
+        .show_key(crate::texts::VIEW_WAITS, WAITS);
+    interaction
+        .responder
+        .reply(Reply::new().content(text).ephemeral())
+        .await?;
+    Ok(())
 }
 
 /// Tells the user of `interaction` that somebody else fills in a form of

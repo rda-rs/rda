@@ -88,7 +88,8 @@
 //!
 //! # Concurrency
 //!
-//! Clicks on one message run one at a time in a process. A state kept in
+//! Clicks on one message run one at a time in a process, as those on a View
+//! in memory (see [`View::on_action`]). A state kept in
 //! the store is written with a compare-and-set, so two processes never
 //! lose each other's change (the later click fails instead). A state kept
 //! in the custom ID is the state the clicked message showed: a click that
@@ -128,7 +129,7 @@ use super::ctx::{Ctx, States};
 use super::reply::ReplyHandle;
 use super::router::Router;
 use super::view::{Ui, View, ViewAction};
-use super::view_click::{Clicked, OpenForm, ViewClick};
+use super::view_click::{Clicked, OpenForm, Turn, Turns, ViewClick};
 use crate::base64url::{decode, encode};
 use crate::error::{Error, Result};
 use crate::jobs::{JobCtx, JobHandler, JobOptions, Jobs};
@@ -709,7 +710,16 @@ async fn click<T: PersistentView>(
         Clicked::Double => return Ok(interaction.responder.defer_update().await?),
         Clicked::Busy => return super::view::busy(&interaction).await,
     };
-    turn.wait().await;
+    let lock = Arc::clone(&turn.lock.turns);
+    if !turn.wait(interaction.responder.clock()).await {
+        if form.opened_since(opened, user) {
+            // The second half of a double click that opened a form.
+            return Ok(interaction.responder.defer_update().await?);
+        }
+        return super::view::waits(&interaction).await;
+    }
+    // Ends before `turn` gives the lock to the next click.
+    let _action: Turn<'_> = lock.begin();
     let loaded = match payload {
         Payload::Inline { owner, state } => decode(state)
             .and_then(|mut json| state_from::<T>(&mut json))
@@ -810,6 +820,8 @@ struct MessageLocks(Mutex<HashMap<u64, MessageLock>>);
 #[derive(Clone, Default)]
 struct MessageLock {
     turn: Arc<tokio::sync::Mutex<()>>,
+    /// The action that runs now.
+    turns: Arc<Turns>,
     /// The form the running action waits for.
     form: Arc<OpenForm>,
 }
@@ -844,9 +856,12 @@ impl MessageLocks {
 }
 
 impl MessageTurn<'_> {
-    /// Waits for the clicks before this one.
-    async fn wait(&mut self) {
-        self.guard = Some(Arc::clone(&self.lock.turn).lock_owned().await);
+    /// Waits for the clicks before this one; `false` when the action before
+    /// waits for somebody (see [`Turns::wait`]).
+    async fn wait(&mut self, clock: &dyn rda_base::time::Clock) -> bool {
+        let lock = Arc::clone(&self.lock.turn).lock_owned();
+        self.guard = self.lock.turns.wait(clock, lock).await;
+        self.guard.is_some()
     }
 }
 

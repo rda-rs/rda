@@ -36,6 +36,11 @@ impl std::fmt::Debug for LastCall {
     }
 }
 
+/// The waits of the handler this is called in, if it has any.
+pub(crate) fn current() -> Option<Arc<Waits>> {
+    CURRENT.with(|current| current.borrow().clone())
+}
+
 /// The waits of one handler.
 #[derive(Debug, Default)]
 pub(crate) struct Waits {
@@ -89,14 +94,11 @@ impl Drop for Open {
 
 /// Runs `future`, a wait for a user or an event, noting it on the handler
 /// it runs in. Outside a handler (a task of its own) it only runs.
-#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 pub(crate) async fn waiting<F: Future>(future: F) -> F::Output {
-    let _open = CURRENT
-        .with(|current| current.borrow().clone())
-        .map(|waits| {
-            waits.open.fetch_add(1, Ordering::Relaxed);
-            Open(waits)
-        });
+    let _open = current().map(|waits| {
+        waits.open.fetch_add(1, Ordering::Relaxed);
+        Open(waits)
+    });
     future.await
 }
 

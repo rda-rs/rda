@@ -69,9 +69,13 @@ async fn counter(ctx: Ctx) -> Result {
 - An action may open a form with `ctx.modal::<M>()`. While one is open, other
   people's clicks are answered with a short note; the user who opened it can
   click again, for example after closing it.
+- While an action waits for a click or a message, such as the answer to
+  `ctx.confirm(..)`, the View takes no other click: they get a short note
+  to try again. Set a short `timeout` on such a wait.
 - `ui.embed(..)` puts an embed above the buttons.
 - A View is kept in memory: it closes after five minutes without clicks
-  and with the process, and later clicks get "This menu expired.".
+  and with the process, and later clicks get "This menu expired.". The time
+  starts again when an action ends.
 
 ## When the time is over
 
