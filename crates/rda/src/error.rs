@@ -49,6 +49,7 @@ use std::time::Duration;
 
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use rda_gateway::shard::close::FatalReason;
+use rda_http::commands::SyncError;
 use rda_http::error::HttpError;
 
 /// A handler's result. `Result` alone means `Result<(), rda::Error>`.
@@ -183,6 +184,13 @@ rda_base::__error_codes! {
             doc = "[`EphemeralFallback::Error`]: crate#feature-flags"
         )]
         NeedsInteraction => "needs-interaction",
+        /// The bot's setup is wrong, so it cannot run: what the client's
+        /// `build` refuses (its message lists every problem), an invalid
+        /// configuration value, a shard setup Discord would refuse, a
+        /// command sync that would remove many commands, or a dev guild the
+        /// bot is not in. Its [`Culprit`] is the configuration: starting
+        /// again without a change gives the same error.
+        Setup => "setup",
     }
 }
 
@@ -492,6 +500,19 @@ impl Error {
         Self::new(ErrorKind::Internal, Some(message.into()), None)
     }
 
+    /// A [`Setup`](ErrorKind::Setup) error described by `message`.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn setup(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Setup, Some(message.into()), None)
+    }
+
+    /// The same error as a [`Setup`](ErrorKind::Setup) error.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn into_setup(mut self) -> Self {
+        self.inner.kind = ErrorKind::Setup;
+        self
+    }
+
     fn new(kind: ErrorKind, message: Option<String>, source: Option<Box<ErrorSource>>) -> Self {
         Self {
             inner: Box::new(Inner {
@@ -600,8 +621,9 @@ impl Error {
     /// The page that explains the error's [code](Self::code) and what to
     /// do about it, on rda.rs, for the release line in use (for example
     /// `https://rda.rs/v/0.1/e/rate-limited`). The link holds nothing but
-    /// the version and the code. The log line of a failed handler carries
-    /// it in its `docs` field.
+    /// the version and the code. The log line of a handler that failed with
+    /// an internal error carries it in its `docs` field; the line of a
+    /// [user error](Self::is_user) has only the code.
     pub fn docs_url(&self) -> String {
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
         if let Some(reason) = self.fatal_reason() {
@@ -690,9 +712,9 @@ impl Error {
     /// store error it came from ([`Config`](Culprit::Config) for a shard
     /// that stopped for good, such as on an invalid token or a privileged
     /// intent the application may not use, for privileged intents the
-    /// startup check finds disabled before any shard connects, and for a
-    /// token missing from the environment or an invalid configuration
-    /// value), or else one
+    /// startup check finds disabled before any shard connects, for a
+    /// token missing from the environment, and for a
+    /// [`Setup`](ErrorKind::Setup) error), or else one
     /// read from its
     /// [kind](Self::kind): [`User`](Culprit::User) for
     /// [user errors](Self::is_user) and a wait the user let time out,
@@ -705,6 +727,9 @@ impl Error {
         if self.inner.kind == ErrorKind::User {
             return Culprit::User;
         }
+        if self.inner.kind == ErrorKind::Setup {
+            return Culprit::Config;
+        }
         if let Some(error) = self.http_error() {
             return error.culprit();
         }
@@ -715,10 +740,6 @@ impl Error {
             .downcast_ref::<rda_model::secret::TokenFromEnvError>()
             .is_some()
         {
-            return Culprit::Config;
-        }
-        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-        if self.downcast_ref::<crate::config::ConfigError>().is_some() {
             return Culprit::Config;
         }
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -875,6 +896,15 @@ impl Error {
     pub fn http_error(&self) -> Option<&HttpError> {
         let source = self.inner.source.as_deref()?;
         if let Some(error) = source.downcast_ref::<HttpError>() {
+            return Some(error);
+        }
+        if let Some(SyncError::Http(error)) = source.downcast_ref::<SyncError>() {
+            return Some(error);
+        }
+        #[cfg(all(feature = "oauth", not(target_arch = "wasm32")))]
+        if let Some(crate::oauth::OAuthError::Http(error)) =
+            source.downcast_ref::<crate::oauth::OAuthError>()
+        {
             return Some(error);
         }
         #[cfg(feature = "framework")]
@@ -1129,8 +1159,25 @@ fn classify(error: &(dyn StdError + 'static)) -> ErrorKind {
             },
         };
     }
+    if let Some(SyncError::Http(error)) = error.downcast_ref::<SyncError>() {
+        return classify(error);
+    }
+    #[cfg(all(feature = "oauth", not(target_arch = "wasm32")))]
+    if let Some(crate::oauth::OAuthError::Http(error)) =
+        error.downcast_ref::<crate::oauth::OAuthError>()
+    {
+        return classify(error);
+    }
     if error.is::<rda_http::builders::ValidationError>() {
         return ErrorKind::InvalidMessage;
+    }
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    if error.is::<crate::config::ConfigError>() {
+        return ErrorKind::Setup;
+    }
+    #[cfg(feature = "framework")]
+    if error.is::<crate::setup::BuildError>() {
+        return ErrorKind::Setup;
     }
     #[cfg(feature = "framework")]
     {
@@ -1380,6 +1427,7 @@ mod tests {
                 sku: rda_model::id::SkuId::new(1).unwrap(),
             },
             ErrorKind::NeedsInteraction,
+            ErrorKind::Setup,
         ];
         let codes: Vec<_> = kinds.iter().map(ErrorKind::code).collect();
         assert_eq!(codes, ErrorKind::ERROR_CODES);
@@ -1428,6 +1476,30 @@ mod tests {
             assert_eq!(error.code(), "token-invalid", "{error}");
             assert_eq!(error.docs_url(), FatalReason::TokenInvalid.docs_url());
         }
+    }
+
+    #[test]
+    fn a_failed_command_sync_is_the_request_that_failed() {
+        let outage = HttpError::__status("PUT /x", 503, None, Default::default());
+        let error = Error::from(SyncError::Http(outage)).context("syncing the commands");
+        assert_eq!(error.code(), "http");
+        assert_eq!(error.http_error().and_then(HttpError::status), Some(503));
+        assert_eq!(error.retry_class(), RetryClass::Backoff);
+        let limited = HttpError::__rate_limited("PUT /x", Duration::from_secs(9));
+        let error = Error::from(SyncError::Http(limited));
+        assert_eq!(
+            error.retry_class(),
+            RetryClass::After(Duration::from_secs(9))
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "framework")]
+    fn a_wrong_setup_has_its_own_code_and_is_the_configurations_fault() {
+        let error = Error::from(crate::setup::BuildError::new(vec!["two of them".into()]));
+        assert_eq!(error.code(), "setup");
+        assert_eq!(error.culprit(), Culprit::Config);
+        assert_eq!(error.retry_class(), RetryClass::Never);
     }
 
     #[test]

@@ -8,6 +8,8 @@ again.
 - the token is rejected (reset it in the Developer Portal),
 - a privileged intent the bot asks for is not enabled in the Developer
   Portal (the message names it),
+- the [setup is wrong](errors/setup.md), such as two commands with the
+  same name or a test server the bot is not in,
 - command sync fails, for example because of the
   [removal guard](command-sync.md),
 - a gateway connection stops for good, for example after the token was

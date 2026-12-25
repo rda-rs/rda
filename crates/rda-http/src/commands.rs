@@ -422,6 +422,10 @@ impl Http {
             return Err(SyncError::EmptyLocal { registered });
         }
         if !sync.force && !sync.allow_mass_delete && removing > 3 && removing * 5 > registered {
+            tracing::warn!(
+                commands = report.deleted.join(", "),
+                "refusing to remove these registered commands, which the local list does not have"
+            );
             return Err(SyncError::MassDelete {
                 registered,
                 removing,

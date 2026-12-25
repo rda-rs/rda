@@ -223,7 +223,7 @@ def error_pages(errors_dir):
     """The error pages of a folder: (group, code, title), sorted by group and title.
 
     The group comes from the page's `Code:` line: errors of `ErrorKind` happen in
-    handlers, errors of `FatalReason` stop the bot or a shard.
+    handlers, errors of `FatalReason` and a page that says so stop the bot or a shard.
     """
     found = []
     if not os.path.isdir(errors_dir):
@@ -235,7 +235,8 @@ def error_pages(errors_dir):
             text = f.read()
         title = text.split("\n", 1)[0].removeprefix("# ").strip()
         code_line = next((l for l in text.splitlines() if l.startswith("Code: ")), "")
-        group = 1 if "`FatalReason::" in code_line else 0
+        stops = "`FatalReason::" in code_line or "the bot does not start" in code_line
+        group = 1 if stops else 0
         found.append((group, name[:-3], title))
     return sorted(found, key=lambda page: (page[0], page[2].lower()))
 

@@ -2903,14 +2903,14 @@ async fn run_stopped(inner: &Inner) {
             states: inner.router.states(),
         };
         // A panic of one must not keep the others from saving their data.
-        let work = crate::unwind::CatchUnwind(handler(stopped));
+        let work = crate::unwind::CatchPanic(handler(stopped));
         tokio::select! {
             ended = work => match ended {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => {
                     tracing::error!(error = ?error, "an `on_stopped` handler failed");
                 }
-                Err(_) => tracing::error!("an `on_stopped` handler panicked"),
+                Err(panic) => tracing::error!("an `on_stopped` handler panicked{panic}"),
             },
             () = inner.clock.sleep_until(deadline) => {
                 tracing::error!(
@@ -3534,7 +3534,7 @@ impl Client {
     /// [`ClientBuilder::rest_proxy`]: the proxy belongs on `http` then.
     pub async fn run_with_http(&self, http: Http, signal: impl Future<Output = ()>) -> Result {
         if self.inner.rest_proxy.is_some() {
-            return Err(Error::internal(
+            return Err(Error::setup(
                 "the client has `rest_proxy(..)`, but `run_with_http` uses the REST client it is \
                  given: set the proxy with `HttpBuilder::rest_proxy` on that client instead",
             ));
@@ -3563,6 +3563,14 @@ impl Client {
             return result;
         }
         let inner = &self.inner;
+        // Not in tests, which run on a clock of their own.
+        if inner.real_clock.is_some() && !crate::interaction::router::logging_installed() {
+            crate::interaction::router::print_to_stderr(
+                "rda: this program has no log, so warnings (such as a missing intent) are not \
+                 shown; call `rda::telemetry::init()?` first in `main` (feature `telemetry`) or \
+                 install a `tracing` subscriber of your own",
+            );
+        }
         // Large payloads (the GUILD_CREATE of a big guild) are parsed on a
         // few threads, so a shard's heartbeats and small events are not held
         // up. Without threads, frames are parsed on the shard tasks.
@@ -3590,7 +3598,7 @@ impl Client {
         signal: impl Future<Output = ()>,
     ) -> Result {
         if http.dry_run().is_some() != self.inner.dry_run.is_some() {
-            return Err(Error::internal(
+            return Err(Error::setup(
                 "the client and its REST client disagree on the dry run: build the REST client \
                  with `HttpBuilder::dry_run` exactly when the client has `dry_run(..)` (or \
                  `mode = \"dry-run\"`)",
@@ -3673,6 +3681,9 @@ impl Client {
         health.finish(&result);
         if let (Some(markers), Err(error)) = (&markers, &result)
             && error.culprit() == crate::error::Culprit::Config
+            // A wrong setup is fixed in the code or the settings, and the next
+            // start should show at once whether it worked.
+            && *error.kind() != crate::error::ErrorKind::Setup
         {
             markers.record(&error.to_string()).await;
         }
@@ -3962,7 +3973,7 @@ impl Client {
                                 held.release().await;
                             }
                             if !matches!(error, rda_http::commands::SyncError::MassDelete { .. }) {
-                                return Err(Error::from(error).context("syncing the commands"));
+                                return Err(sync_failed(error, sync_guild(inner)));
                             }
                             // An older build after a rollback, or a build that
                             // lost commands by mistake: a bot that answers what
@@ -5119,14 +5130,14 @@ impl Client {
             .shard_multiple
             .filter(|&multiple| multiple != 0 && total % multiple != 0)
         {
-            return Err(Error::internal(shard_multiple_problem(total, multiple)));
+            return Err(Error::setup(shard_multiple_problem(total, multiple)));
         }
         let max_concurrency =
             u32::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
         if !range.is_aligned(max_concurrency) {
             // discord: topics/gateway.mdx, "Max Concurrency": the identify
             // bucket of a shard is `shard_id % max_concurrency`.
-            return Err(Error::internal(format!(
+            return Err(Error::setup(format!(
                 "the shard range {range} does not own whole identify buckets: this bot's \
                      max_concurrency is {max_concurrency}, so a range must start at a multiple of \
                      it and end at one or at the total; for example run {max_concurrency} or a \
@@ -5339,6 +5350,30 @@ fn shard_multiple_problem(total: u32, multiple: u32) -> String {
          4010 (invalid shard). Use a total such as {}, or check the number Discord assigned",
         total.div_ceil(multiple).max(1) * multiple
     )
+}
+
+/// The error of a start-up command sync that failed with `error`, saying
+/// what to change where the bot's setup is the cause.
+fn sync_failed(error: rda_http::commands::SyncError, guild: Option<GuildId>) -> Error {
+    use rda_http::error::codes;
+
+    let Some(guild) = guild else {
+        return Error::from(error).context("syncing the commands");
+    };
+    let error = Error::from(error);
+    // discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error
+    // Codes": 50001 is missing access, 10004 an unknown guild.
+    if matches!(
+        error.discord_code(),
+        Some(codes::MISSING_ACCESS | codes::UNKNOWN_GUILD)
+    ) {
+        return error.into_setup().context(format!(
+            "syncing the commands to the dev guild {guild} (from `dev_guild` or \
+             `RDA_DEV_GUILD`; check that this is the ID of your test server and that the bot is \
+             in it)"
+        ));
+    }
+    error.context(format!("syncing the commands to the dev guild {guild}"))
 }
 
 /// The guild commands are synced to, or `None` for global commands.
@@ -5665,6 +5700,44 @@ mod tests {
 
     fn builder() -> ClientBuilder {
         Client::builder(Token::new("token").unwrap())
+    }
+
+    #[test]
+    fn a_failed_command_sync_says_what_to_change() {
+        use rda_http::commands::SyncError;
+        use rda_http::error::{DiscordError, HttpError};
+
+        let guild = GuildId::new(5);
+        let refused = |status, body: &str| {
+            let error = DiscordError::parse(body.as_bytes());
+            SyncError::Http(HttpError::__status(
+                "PUT /x",
+                status,
+                error,
+                Default::default(),
+            ))
+        };
+        let access = r#"{"code":50001,"message":"Missing Access"}"#;
+        let error = sync_failed(refused(403, access), guild);
+        assert_eq!(error.code(), "setup");
+        assert_eq!(
+            error.discord_code(),
+            Some(50001),
+            "still the request's error"
+        );
+        let text = error.to_string();
+        assert!(
+            text.contains("dev guild 5") && text.contains("`RDA_DEV_GUILD`"),
+            "{text}"
+        );
+
+        let outage = sync_failed(refused(503, ""), guild);
+        assert_eq!(outage.code(), "http");
+        assert!(!outage.to_string().contains("RDA_DEV_GUILD"), "{outage}");
+        assert_eq!(
+            sync_failed(refused(403, access), None).code(),
+            "missing-access"
+        );
     }
 
     #[test]

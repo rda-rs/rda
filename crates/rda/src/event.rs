@@ -3064,7 +3064,7 @@ pub const COLLECT_CAPACITY: usize = 256;
 
 /// A collection's registration: its events, its clock and when it
 /// started.
-struct Registered<E> {
+struct Collecting<E> {
     receiver: tokio::sync::mpsc::Receiver<E>,
     clock: Arc<dyn Clock>,
     started: rda_base::time::Mono,
@@ -3082,7 +3082,7 @@ where
         waiters.check_delivered::<E>("collect")?;
         let overflowed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let receiver = waiters.register_bounded(filter, Arc::clone(&overflowed))?;
-        Ok(Registered {
+        Ok(Collecting {
             receiver,
             clock: Arc::clone(&waiters.clock),
             started: waiters.clock.mono(),
@@ -3107,7 +3107,7 @@ where
 /// counts from then, not from the `.await` or [`stream`](Self::stream).
 #[must_use = "a collection does nothing until it is awaited"]
 pub struct Collect<E> {
-    registered: Result<Registered<E>>,
+    registered: Result<Collecting<E>>,
     timeout: Duration,
     idle: Option<Duration>,
     max: Option<usize>,
@@ -3153,7 +3153,7 @@ impl<E: Send + 'static> Collect<E> {
     ///
     /// Outside a gateway client, or when too many waits are open.
     pub fn stream(self) -> Result<CollectStream<E>> {
-        let Registered {
+        let Collecting {
             receiver,
             clock,
             started,

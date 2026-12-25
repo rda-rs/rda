@@ -2,10 +2,12 @@
 
 RDA reports what happens through the [`tracing`](https://docs.rs/tracing)
 crate: connections and reconnects, unexpected rate limits, handler errors
-(with the reference the user sees), settings that look wrong at start-up,
-and a system clock that is off from Discord's. Nothing is printed until
-your program installs a subscriber. With the `telemetry` feature, one
-call does it:
+(with the reference the user sees), handlers that did not answer or
+answered too late, clicks and commands nobody handles, settings that look
+wrong at start-up,
+and a system clock that is off from Discord's. Your program has to install a subscriber to
+see it; without one RDA prints a reminder at the start, and the errors of
+commands, buttons and forms. With the `telemetry` feature, one call does it:
 
 ```rust
 rda::telemetry::init()?; // RUST_LOG filters, RDA_LOG_FORMAT=json for JSON lines

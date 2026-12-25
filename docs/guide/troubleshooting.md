@@ -14,8 +14,8 @@ places:
   `error_code=missing-access docs=https://rda.rs/v/0.1/e/missing-access`.
   A shard that stops for good logs the same two fields.
 - **`run`'s error.** When the bot cannot start (an invalid token, a
-  privileged intent that is not enabled), the message ends with
-  `(see <link>)`.
+  privileged intent that is not enabled, a [wrong setup](errors/setup.md)),
+  the message comes with the link.
 - **In code.** `error.code()` and `error.docs_url()` on any `rda::Error`:
 
 (`tracing::..` writes to the log and needs `cargo add tracing`.)
@@ -46,8 +46,16 @@ and holds the whole error chain.
 ## "The application did not respond"
 
 Discord shows this when a bot did not answer an interaction within 3
-seconds: see [interaction expired](errors/interaction-expired.md). Defer
-first in handlers that do slow work, and never block the async runtime.
+seconds: see [interaction expired](errors/interaction-expired.md). The log
+warns once per handler with how long the answer took. Defer first in
+handlers that do slow work, and never block the async runtime.
+
+## "This isn't available right now."
+
+The bot has no handler for the command, button or form. The log says which
+one and where it belongs: `.commands(..)`, `.components(..)` or
+`.modals(..)`. After you change the custom ID of a button, the messages
+sent before still have the old one.
 
 ## The bot does not see messages or members
 

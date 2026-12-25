@@ -184,6 +184,21 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_setup_and_an_outage_at_the_sync_have_their_exit_codes() {
+        use rda_http::commands::SyncError;
+        use rda_http::error::HttpError;
+
+        let setup = Error::from(crate::setup::BuildError::new(vec!["two of them".into()]));
+        assert_eq!(exit_code(&setup), EX_CONFIG);
+        assert!(stderr_report(&setup).ends_with("/e/setup"));
+        let outage = HttpError::__status("PUT /x", 503, None, Default::default());
+        assert_eq!(
+            exit_code(&Error::from(SyncError::Http(outage))),
+            EX_TEMPFAIL
+        );
+    }
+
+    #[test]
     fn the_report_links_the_page_of_the_error_once() {
         let error = Error::internal("bug");
         assert_eq!(

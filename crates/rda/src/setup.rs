@@ -6,7 +6,7 @@ use std::any::TypeId;
 use std::collections::HashMap;
 use std::fmt;
 
-use rda_model::command::{CommandKind, CommandSpec};
+use rda_model::command::CommandKind;
 use rda_model::limits::{CONTEXT_MENU_COMMANDS, GLOBAL_CHAT_COMMANDS};
 use rda_model::permissions::Permissions;
 

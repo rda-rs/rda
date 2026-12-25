@@ -261,6 +261,17 @@ All crates in the workspace share one version and one changelog.
 - `rda-proxy rest` reads its tokens file again when it changes, so a bot can
   be added or removed without a restart. The file holds up to 1000 tokens (64
   before).
+- The error code `setup` (`ErrorKind::Setup`) with a help page: what `build`
+  refuses, an invalid setting, a shard setup Discord would refuse, a command
+  sync that would remove many commands, and a dev guild the bot is not in.
+  `#[rda::main]` exits with 78 for it.
+- The log says when a member saw no useful answer, once per handler: the first
+  answer came too late (with the time it took), the handler returned without
+  answering, a command, button or form has no handler, or a second copy of the
+  bot had answered already.
+- The log says when a command is switched off after panics, for how long, and
+  when it is on again.
+- A bot without a log prints one line at the start that says how to get one.
 
 ### Changed
 
@@ -384,6 +395,15 @@ All crates in the workspace share one version and one changelog.
   was used for them before, and showed the proxy the bot token.
 - A `HTTPS_PROXY` or `ALL_PROXY` that RDA cannot use, such as a SOCKS proxy,
   makes connections fail with a message that says so.
+- Bots made with `rda new` show their log (`rda::telemetry::init()`); only the
+  production template did.
+- A user who closes a form or does not answer is logged at DEBUG, no longer as
+  a failed handler.
+- Log lines name the whole command (`mod warn add`), and a panic with its
+  message. The metric labels stay as they are.
+- Handlers without `-> Result`, and values that are not commands, buttons,
+  forms, tasks, jobs or event handlers, give a compile error that says what to
+  write.
 
 ### Fixed
 
@@ -581,6 +601,17 @@ All crates in the workspace share one version and one changelog.
 - A request over a REST proxy waits as long for its turn as the caller allows.
   The proxy used its own limit, and the client gave up after 15 seconds.
 - `rda-proxy rest` gives uploads two minutes to reach Discord.
+- An error message longer than Discord allows is cut instead of not shown, and
+  a message about an error that cannot be sent is logged.
+- The cause kept by `user_context` and `into_user` is in the log, in the field
+  `causes`.
+- A failed command sync at the start counts as the request that failed: an
+  outage exits with 75, and `http_error()` and `retry_class()` work. For a dev
+  guild the message names the server and the setting it came from.
+- Texts about a missing state, a refused removal of commands and an unused
+  voice manager name the methods of the client builder.
+- A task, job, webhook event handler or outgoing middleware that panics has
+  the panic's message in its error.
 
 ## [0.1.1] - 2026-12-23
 

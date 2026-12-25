@@ -30,7 +30,7 @@ use super::command::Owners;
 use super::ctx::Ctx;
 use super::mention::CommandIds;
 use super::router::{Catalog, Listed};
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// A command of the bot, or one subcommand of a group; see
 /// [`Ctx::commands`].

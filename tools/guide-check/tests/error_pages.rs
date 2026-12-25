@@ -30,6 +30,7 @@ const RELEASED: &[&str] = &[
     "cooldown",
     "missing-sku",
     "needs-interaction",
+    "setup",
     // rda_gateway::shard::close::FatalReason
     "token-invalid",
     "invalid-shard",

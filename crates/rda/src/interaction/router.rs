@@ -651,12 +651,6 @@ pub(crate) struct Catalog {
     extensions: std::sync::RwLock<super::extend::Extensions>,
 }
 
-impl std::fmt::Debug for Catalog {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Catalog").finish_non_exhaustive()
-    }
-}
-
 /// What the catalog knows of a plugin scope.
 #[derive(Clone, Copy, Debug)]
 struct ListedPlugin {
