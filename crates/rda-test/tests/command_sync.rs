@@ -442,3 +442,32 @@ async fn a_reserved_name_is_refused_for_its_type_only() {
     commands.set(&CommandSpec::message("ban")).await.unwrap();
     assert!(discord.calls_to(Method::Put, GUILD).is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_sync_names_the_command() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, GUILD, MockResponse::json(200, "[]"));
+    let refusal = r#"{"code": 50035, "message": "Invalid Form Body", "errors": {"1": {
+        "options": {"0": {"description": {"_errors": [
+            {"code": "BASE_TYPE_BAD_LENGTH", "message": "Must be between 1 and 100 in length."}
+        ]}}}
+    }}}"#;
+    discord.respond_always(Method::Put, GUILD, MockResponse::json(400, refusal));
+    let http = client(&discord);
+    let error = http
+        .sync_commands(
+            ApplicationId::new(1).unwrap(),
+            &CommandSync::guild(GuildId::new(5).unwrap()),
+            &[ping(), ban()],
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.ends_with(
+            "[1].options[0].description[BASE_TYPE_BAD_LENGTH]: \
+             Must be between 1 and 100 in length. (command `ban`)"
+        ),
+        "{error}"
+    );
+}

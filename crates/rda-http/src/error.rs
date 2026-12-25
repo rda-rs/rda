@@ -4,14 +4,23 @@
 pub mod codes;
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
 use rda_base::error::{Culprit, RetryClass};
+use rda_model::raw::RawValue;
 
 use crate::circuit::CircuitClass;
 use crate::proxy::ProxyRefusal;
 use crate::transport::{TransportError, TransportErrorKind};
+
+/// The most field errors kept of one response.
+const MAX_FIELD_ERRORS: usize = 100;
+/// The most field errors written into the text of an [`HttpError`].
+const SHOWN_FIELD_ERRORS: usize = 5;
+/// The most characters of a field error's message written into a text.
+const SHOWN_MESSAGE_CHARS: usize = 200;
 
 /// The error body Discord sends with most 4xx responses.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,15 +31,40 @@ pub struct DiscordError {
     pub code: u32,
     /// Discord's error message.
     pub message: String,
+    /// Shared, so that the error stays cheap to clone.
+    fields: Arc<Vec<FieldError>>,
 }
 
 impl DiscordError {
-    /// Reads `code` and `message` from a JSON error body; `None` when the body
-    /// is not such an object.
+    /// The fields of the request that Discord refused, each with the reason:
+    /// what is behind the message "Invalid Form Body" (code 50035). Empty
+    /// when Discord named none; at most the first 100.
+    ///
+    /// The text of an [`HttpError`] holds the first few of them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::error::DiscordError;
+    ///
+    /// let body = br#"{"code": 50035, "message": "Invalid Form Body", "errors": {
+    ///     "embeds": {"0": {"title": {"_errors": [{
+    ///         "code": "BASE_TYPE_MAX_LENGTH", "message": "Must be 256 or fewer in length."
+    ///     }]}}}
+    /// }}"#;
+    /// let error = DiscordError::parse(body).unwrap();
+    /// assert_eq!(error.fields()[0].path(), "embeds[0].title");
+    /// assert_eq!(error.fields()[0].code(), "BASE_TYPE_MAX_LENGTH");
+    /// ```
+    pub fn fields(&self) -> &[FieldError] {
+        &self.fields
+    }
+
+    /// Reads `code`, `message` and the [refused fields](Self::fields) from a
+    /// JSON error body; `None` when the body is not such an object.
     // discord: discord-api-docs topics/opcodes-and-status-codes.mdx (JSON Error Codes)
     pub fn parse(body: &[u8]) -> Option<Self> {
         use rda_model::json::FromJson as _;
-        use rda_model::raw::RawValue;
 
         let mut buffer = body.to_vec();
         let value = RawValue::from_json(&mut buffer).ok()?;
@@ -45,10 +79,108 @@ impl DiscordError {
         if code.is_none() && message.is_none() {
             return None;
         }
+        let mut fields = Vec::new();
+        if let Some(errors) = value.get("errors") {
+            read_fields(errors, "", &mut fields);
+        }
         Some(Self {
             code: code.unwrap_or(0),
             message: message.unwrap_or_default(),
+            fields: Arc::new(fields),
         })
+    }
+}
+
+/// Why Discord refused one field of a request, from
+/// [`DiscordError::fields`].
+///
+/// Its text is `embeds[0].title[BASE_TYPE_MAX_LENGTH]: Must be 256 or fewer
+/// in length.`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldError {
+    path: String,
+    code: String,
+    message: String,
+    /// The command the path leads into, when a list of commands was refused.
+    command: Option<String>,
+}
+
+impl FieldError {
+    /// Where the field is in the JSON body, such as `embeds[0].title`. Empty
+    /// when the error is about the request as a whole.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Discord's name for the error, such as `BASE_TYPE_MAX_LENGTH`; empty
+    /// when it gave none. Discord has no complete list of them.
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    /// Discord's sentence about the error, in English. It may quote the value
+    /// that was sent.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for FieldError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.path)?;
+        if !self.code.is_empty() {
+            write!(f, "[{}]", self.code)?;
+        }
+        if !self.path.is_empty() || !self.code.is_empty() {
+            f.write_str(": ")?;
+        }
+        // It may quote what a user typed: kept to one line and short.
+        let mut chars = self.message.chars();
+        for c in chars.by_ref().take(SHOWN_MESSAGE_CHARS) {
+            fmt::Write::write_char(f, if c.is_control() { ' ' } else { c })?;
+        }
+        if chars.next().is_some() {
+            f.write_str("...")?;
+        }
+        match &self.command {
+            Some(command) => write!(f, " (command `{command}`)"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Collects the errors below `value`, whose place in the request is `path`.
+// discord: developers/reference.mdx (Error Messages): objects nested like the
+// request, with array indexes as keys, and `_errors` lists where it is wrong.
+fn read_fields(value: &RawValue, path: &str, fields: &mut Vec<FieldError>) {
+    let RawValue::Object(entries) = value else {
+        return;
+    };
+    for (key, value) in entries {
+        if fields.len() >= MAX_FIELD_ERRORS {
+            return;
+        }
+        if key == "_errors" {
+            let RawValue::Array(errors) = value else {
+                continue;
+            };
+            let left = MAX_FIELD_ERRORS - fields.len();
+            fields.extend(errors.iter().take(left).map(|error| {
+                let text = |key| error.get(key).and_then(RawValue::as_str);
+                FieldError {
+                    path: path.to_owned(),
+                    code: text("code").unwrap_or_default().to_owned(),
+                    message: text("message").unwrap_or_default().to_owned(),
+                    command: None,
+                }
+            }));
+        } else if key.parse::<usize>().is_ok() {
+            read_fields(value, &format!("{path}[{key}]"), fields);
+        } else if path.is_empty() {
+            read_fields(value, key, fields);
+        } else {
+            read_fields(value, &format!("{path}.{key}"), fields);
+        }
     }
 }
 
@@ -719,10 +851,35 @@ impl fmt::Display for HttpError {
                     f,
                     "{route} failed with HTTP {status}: {} (code {})",
                     error.message, error.code
-                )
+                )?;
+                for (index, field) in error.fields.iter().take(SHOWN_FIELD_ERRORS).enumerate() {
+                    write!(f, "{} {field}", if index == 0 { ':' } else { ';' })?;
+                }
+                match error.fields.len().saturating_sub(SHOWN_FIELD_ERRORS) {
+                    0 => Ok(()),
+                    more => write!(f, "; and {more} more"),
+                }
             }
             Self::Status { route, status, .. } => write!(f, "{route} failed with HTTP {status}"),
         }
+    }
+}
+
+impl HttpError {
+    /// Adds the names of the commands to the errors of a refused command
+    /// list, in which Discord names a command only by its place.
+    pub(crate) fn with_command_names(mut self, name: impl Fn(usize) -> Option<String>) -> Self {
+        if let Self::Status {
+            error: Some(error), ..
+        } = &mut self
+        {
+            for field in Arc::make_mut(&mut error.fields) {
+                let place = field.path.strip_prefix('[');
+                let index = place.and_then(|rest| rest.split_once(']')?.0.parse::<usize>().ok());
+                field.command = index.and_then(&name);
+            }
+        }
+        self
     }
 }
 
@@ -830,5 +987,85 @@ mod tests {
             rate_limited.retry_class(),
             RetryClass::After(Duration::from_secs(2))
         );
+    }
+
+    fn refused(body: &str) -> String {
+        HttpError::Status {
+            route: "POST /x".to_owned(),
+            status: 400,
+            error: DiscordError::parse(body.as_bytes()),
+            body: Bytes::new(),
+        }
+        .to_string()
+    }
+
+    // discord: developers/reference.mdx (Error Messages), its three examples.
+    #[test]
+    fn a_refused_form_names_its_fields() {
+        let array = refused(
+            r#"{"code": 50035, "errors": {"activities": {"0": {
+                "platform": {"_errors": [{"code": "BASE_TYPE_CHOICES",
+                    "message": "Value must be one of ('desktop', 'android', 'ios')."}]},
+                "type": {"_errors": [{"code": "BASE_TYPE_CHOICES",
+                    "message": "Value must be one of (0, 1, 2, 3, 4, 5)."}]}
+            }}}, "message": "Invalid Form Body"}"#,
+        );
+        assert_eq!(
+            array,
+            "POST /x failed with HTTP 400: Invalid Form Body (code 50035): \
+             activities[0].platform[BASE_TYPE_CHOICES]: \
+             Value must be one of ('desktop', 'android', 'ios').; \
+             activities[0].type[BASE_TYPE_CHOICES]: Value must be one of (0, 1, 2, 3, 4, 5)."
+        );
+        let object = refused(
+            r#"{"code": 50035, "errors": {"access_token": {"_errors": [
+                {"code": "BASE_TYPE_REQUIRED", "message": "This field is required"}
+            ]}}, "message": "Invalid Form Body"}"#,
+        );
+        assert!(
+            object.ends_with(": access_token[BASE_TYPE_REQUIRED]: This field is required"),
+            "{object}"
+        );
+        let request = refused(
+            r#"{"code": 50035, "message": "Invalid Form Body", "errors": {"_errors": [
+                {"code": "APPLICATION_COMMAND_TOO_LARGE",
+                 "message": "Command exceeds maximum size (8000)"}
+            ]}}"#,
+        );
+        assert!(
+            request.ends_with(
+                ": [APPLICATION_COMMAND_TOO_LARGE]: Command exceeds maximum size (8000)"
+            ),
+            "{request}"
+        );
+    }
+
+    #[test]
+    fn many_and_long_field_errors_are_cut() {
+        let errors: Vec<String> = (0..150)
+            .map(|n| {
+                let long = "x".repeat(300);
+                format!(r#""{n}": {{"_errors": [{{"code": "C", "message": "a\nb{long}"}}]}}"#)
+            })
+            .collect();
+        let body = format!(
+            r#"{{"code": 50035, "message": "Invalid Form Body", "errors": {{{}}}}}"#,
+            errors.join(",")
+        );
+        let error = DiscordError::parse(body.as_bytes()).unwrap();
+        assert_eq!(error.fields().len(), MAX_FIELD_ERRORS);
+        assert_eq!(error.fields()[7].path(), "[7]");
+        assert!(error.fields()[7].message().starts_with("a\nb"));
+        let text = refused(&body);
+        assert!(text.contains(": [0][C]: a bxxx"), "{text}");
+        assert!(text.ends_with("...; and 95 more"), "{text}");
+        assert!(text.len() < 1300, "{}", text.len());
+
+        // Shapes the documentation does not show are left out.
+        for errors in ["null", "[]", r#"{"a": "b"}"#, r#"{"_errors": {}}"#] {
+            let body = format!(r#"{{"code": 1, "message": "m", "errors": {errors}}}"#);
+            let error = DiscordError::parse(body.as_bytes()).unwrap();
+            assert!(error.fields().is_empty(), "{errors}");
+        }
     }
 }

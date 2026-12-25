@@ -439,7 +439,13 @@ impl Http {
         let response =
             Request::<RawResponse>::new(self, self.commands_route(application, sync, Method::Put))
                 .json(&body)
-                .await?;
+                .await
+                .map_err(|error| {
+                    error.with_command_names(|index| {
+                        let name = body.get(index)?.get("name")?.as_str()?;
+                        Some(name.to_owned())
+                    })
+                })?;
         report.changed = true;
         report.commands = parse(response.bytes())?
             .iter()
