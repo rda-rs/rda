@@ -24,8 +24,23 @@
 //! enabled in the developer portal.
 //!
 //! Handlers run on the keyed executor: events of one channel, guild or
-//! member run in the order Discord sent them, others in parallel. A handler
-//! should not hold its key for long; spawn long work instead.
+//! member run in the order Discord sent them, others in parallel. Several
+//! handlers of one event run one after the other, in the order they were
+//! registered.
+//!
+//! Each handler may work for a minute
+//! ([`event_handler_timeout`](crate::client::ClientBuilder::event_handler_timeout)).
+//! One that takes longer is dropped, one that panics ends there, and both
+//! are reported like an error it returned; the other handlers of the event
+//! still run. A handler should not hold its key for long either: spawn long
+//! work instead.
+//!
+//! Waiting is different from working: while a handler awaits
+//! [`wait_for`](EventCtx::wait_for), [`collect`](EventCtx::collect) or a
+//! prompt, its limit stands still, and the next events of its key and the
+//! other handlers of its event run. After the wait it goes on beside them,
+//! with its whole limit again. When the client stops, handlers that wait
+//! are dropped.
 //!
 //! The bot's own messages do not reach [`MessageCreate`] handlers unless
 //! [`include_own_messages`](crate::client::ClientBuilder::include_own_messages)
@@ -36,6 +51,7 @@ mod cached;
 mod delete;
 mod expressions;
 mod poll;
+mod run;
 
 pub use self::cached::{GuildBanAdd, ReactionRemove, ReactionRemoveAll, ReactionRemoveEmoji};
 pub use self::delete::{
@@ -45,6 +61,7 @@ pub use self::delete::{
     ThreadDelete,
 };
 pub use self::poll::{PollEnded, PollWinner};
+pub(crate) use self::run::Limits;
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
@@ -60,6 +77,7 @@ use rda_http::client::Http;
 use rda_model::gateway::{DispatchEvent, EventKind, Intents};
 use rda_model::id::UserId;
 use std::time::Duration;
+use tracing::Instrument as _;
 
 use crate::error::{Error, Result};
 use crate::executor::EventHandler;
@@ -121,6 +139,11 @@ pub(crate) mod sealed {
         /// unknown dispatch (`UnknownEvent`). For those, `KINDS` only names
         /// the intents to add.
         const DISPATCH: bool = true;
+
+        /// Whether the event is also made from the bot's own messages when
+        /// the client leaves those out: `PollEnded` is, as Discord posts
+        /// the result of a poll in the name of who started it.
+        const OWN_MESSAGES: bool = false;
 
         /// The event for any payload; the default reads parsed dispatches
         /// with [`Event::from_dispatch`].
@@ -1419,6 +1442,9 @@ pub struct EventCtx {
     outgoing: Chain<point::Outgoing>,
     /// The bot's user ID, from `READY`.
     bot: Option<UserId>,
+    /// Whether the event is a message of the bot itself that the client
+    /// leaves out.
+    own_message: bool,
 }
 
 impl EventCtx {
@@ -1508,7 +1534,14 @@ impl EventCtx {
     /// ```
     ///
     /// Waits see events before handlers do, so waiting for the next message
-    /// of the handler's own channel works.
+    /// of the handler's own channel works. Like handlers, a wait does not
+    /// see the bot's own messages unless the client
+    /// [includes them](crate::client::ClientBuilder::include_own_messages).
+    ///
+    /// While an event handler waits, its time limit stands still and the
+    /// next events of its channel, server or member run. After the wait it
+    /// goes on beside them, with its whole limit again. When the client
+    /// stops, a handler that waits is dropped.
     ///
     /// The wait starts when `wait_for` is called, not at `.await`: events
     /// that arrived before the call are not seen, so call it before asking
@@ -1532,7 +1565,9 @@ impl EventCtx {
     /// is reached: [`max`](Collect::max) events, the
     /// [`timeout`](Collect::timeout) (default [`DEFAULT_WAIT`]) or an
     /// [`idle`](Collect::idle) gap. Like [`wait_for`](Self::wait_for) it
-    /// starts at the call and sees events before handlers.
+    /// starts at the call, sees events before handlers, leaves out the
+    /// bot's own messages, and does not count toward the handler's time
+    /// limit.
     ///
     /// ```ignore
     /// let votes = ctx
@@ -1749,6 +1784,9 @@ impl Handlers {
             let Payload::Event(dispatch) = &envelope.payload else {
                 return None;
             };
+            if ctx.own_message && !E::OWN_MESSAGES {
+                return None;
+            }
             let event = E::from_dispatch(dispatch)?.with_http(&ctx.http, &ctx.outgoing);
             #[cfg(feature = "cache")]
             let event = match &envelope.old {
@@ -1794,14 +1832,14 @@ pub(crate) struct Dispatcher {
     http: Option<Http>,
     states: States,
     on_error: Option<EventErrorHandler>,
-    include_own_messages: bool,
+    own: OwnMessages,
+    /// What bounds the handlers of this run; `None` before one starts.
+    limits: Option<run::Limits>,
     /// The event middleware.
     middleware: Chain<point::Event>,
     /// The outgoing middleware, for the message helpers of contexts and
     /// events.
     outgoing: Chain<point::Outgoing>,
-    /// The bot's user ID, learned from `READY`; 0 until then.
-    bot_id: Arc<AtomicU64>,
     /// The open [`EventStream`]s; each returns `false` once closed.
     streams: Arc<std::sync::Mutex<Vec<Sink>>>,
     /// The kinds of events that failed to parse at least once, so each is
@@ -1811,7 +1849,9 @@ pub(crate) struct Dispatcher {
     parse_failures: Arc<AtomicU64>,
 }
 
-type Sink = Box<dyn Fn(&Payload, &Http, &Chain<point::Outgoing>) -> bool + Send + Sync>;
+/// Gets each payload, and whether it is a message of the bot itself that
+/// the client leaves out.
+type Sink = Box<dyn Fn(&Payload, bool, &Http, &Chain<point::Outgoing>) -> bool + Send + Sync>;
 
 /// How many events an [`EventStream`] holds before it drops new ones.
 pub const STREAM_CAPACITY: usize = 256;
@@ -1830,10 +1870,13 @@ impl Dispatcher {
             http: None,
             states,
             on_error,
-            include_own_messages,
+            own: OwnMessages {
+                included: include_own_messages,
+                bot: Arc::default(),
+            },
+            limits: None,
             middleware,
             outgoing,
-            bot_id: Arc::default(),
             streams: Arc::default(),
             parse_failures: Arc::default(),
             parse_failure_kinds: Arc::default(),
@@ -1847,14 +1890,36 @@ impl Dispatcher {
             http: Some(http),
             states: self.states.clone(),
             on_error: self.on_error.clone(),
-            include_own_messages: self.include_own_messages,
+            own: self.own.clone(),
+            limits: self.limits.clone(),
             middleware: self.middleware.clone(),
             outgoing: self.outgoing.clone(),
-            bot_id: Arc::clone(&self.bot_id),
             streams: Arc::clone(&self.streams),
             parse_failures: Arc::clone(&self.parse_failures),
             parse_failure_kinds: Arc::clone(&self.parse_failure_kinds),
         }
+    }
+
+    /// This dispatcher with what bounds its handlers.
+    pub(crate) fn with_limits(self, limits: run::Limits) -> Self {
+        Self {
+            limits: Some(limits),
+            ..self
+        }
+    }
+
+    /// Which messages are the bot's own and left out.
+    pub(crate) fn own_messages(&self) -> &OwnMessages {
+        &self.own
+    }
+
+    /// How long all handlers of one event may take together when each may
+    /// work for `limit`, with the same time for the middleware.
+    pub(crate) fn longest_event(&self, limit: Duration) -> Duration {
+        let handlers = &self.handlers;
+        let most = handlers.by_kind.values().map(Vec::len).max().unwrap_or(0);
+        let most = (most + handlers.any.len()).max(handlers.other.len());
+        limit.saturating_mul(u32::try_from(most).unwrap_or(u32::MAX).saturating_add(1))
     }
 
     /// Logs an event that did not parse: WARN the first time for its kind,
@@ -1892,12 +1957,13 @@ impl Dispatcher {
         let (sender, receiver) = tokio::sync::mpsc::channel(STREAM_CAPACITY);
         let dropped = Arc::new(AtomicU64::new(0));
         let counter = Arc::clone(&dropped);
-        let sink: Sink = Box::new(move |payload, http, outgoing| {
+        let sink: Sink = Box::new(move |payload, own, http, outgoing| {
             if sender.is_closed() {
                 return false;
             }
-            if let Some(event) =
-                E::from_payload(payload).map(|event| event.with_http(http, outgoing))
+            if (!own || E::OWN_MESSAGES)
+                && let Some(event) =
+                    E::from_payload(payload).map(|event| event.with_http(http, outgoing))
                 && sender.try_send(event).is_err()
             {
                 // Full: the reader is behind; the event is dropped.
@@ -1922,7 +1988,8 @@ impl Dispatcher {
             states: self.states.clone(),
             shard: 0,
             outgoing: self.outgoing.clone(),
-            bot: UserId::new(self.bot_id.load(Ordering::Relaxed)),
+            bot: self.own.bot(),
+            own_message: false,
         };
         let work: Vec<_> = self
             .handlers
@@ -1933,15 +2000,20 @@ impl Dispatcher {
         if work.is_empty() {
             return None;
         }
-        let on_error = self.on_error.clone();
+        let report = Report {
+            name: signal.name().into(),
+            http: self.http.clone(),
+            on_error: self.on_error.clone(),
+        };
         Some(Box::pin(async move {
-            for future in work {
-                if let Err(error) = future.await {
-                    match &on_error {
-                        Some(on_error) => on_error(&error, signal.name()),
-                        None => tracing::warn!(event = signal.name(), %error, "a handler failed"),
-                    }
-                }
+            for handler in work {
+                // A panic of one must not keep the next from saving its
+                // data.
+                let ended = match crate::unwind::CatchUnwind(handler).await {
+                    Ok(result) => run::Ended::Returned(result),
+                    Err(()) => run::Ended::Panicked,
+                };
+                report.ended(ended, None);
             }
         }))
     }
@@ -1963,20 +2035,37 @@ impl Dispatcher {
     /// dispatches, parse failures and the cache's events alike, so streams
     /// of [`UnknownEvent`], [`EventParseError`], [`OversizedEvent`],
     /// [`ChannelHidden`] and [`ChannelRevealed`] work.
-    fn feed_streams(&self, payload: &Payload, http: &Http) {
+    fn feed_streams(&self, payload: &Payload, own: bool, http: &Http) {
         let mut streams = self
             .streams
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !streams.is_empty() {
-            streams.retain(|sink| sink(payload, http, &self.outgoing));
+            streams.retain(|sink| sink(payload, own, http, &self.outgoing));
         }
     }
+}
 
-    fn is_own_message(&self, dispatch: &DispatchEvent) -> bool {
-        match dispatch {
-            DispatchEvent::MessageCreate(message) if !self.include_own_messages => {
-                message.author.id.get() == self.bot_id.load(Ordering::Relaxed)
+/// Which messages are the bot's own, and whether the client leaves them out.
+#[derive(Clone)]
+pub(crate) struct OwnMessages {
+    /// Whether the client asked for them.
+    included: bool,
+    /// The bot's user ID, learned from `READY`; 0 until then.
+    bot: Arc<AtomicU64>,
+}
+
+impl OwnMessages {
+    fn bot(&self) -> Option<UserId> {
+        UserId::new(self.bot.load(Ordering::Relaxed))
+    }
+
+    /// Whether `payload` is a message the bot sent itself and the client
+    /// did not ask for those.
+    fn leaves_out(&self, payload: &Payload) -> bool {
+        match payload {
+            Payload::Event(DispatchEvent::MessageCreate(message)) if !self.included => {
+                message.author.id.get() == self.bot.load(Ordering::Relaxed)
             }
             _ => false,
         }
@@ -2020,13 +2109,14 @@ impl EventHandler for Dispatcher {
             _ => None,
         };
         if let (Some(name), Some(http)) = (name, &self.http) {
-            self.feed_streams(&envelope.payload, http);
+            self.feed_streams(&envelope.payload, false, http);
             let ctx = EventCtx {
                 http: http.clone(),
                 states: self.states.clone(),
                 shard: envelope.shard,
                 outgoing: self.outgoing.clone(),
-                bot: UserId::new(self.bot_id.load(Ordering::Relaxed)),
+                bot: self.own.bot(),
+                own_message: false,
             };
             let work: Vec<_> = self
                 .handlers
@@ -2040,7 +2130,7 @@ impl EventHandler for Dispatcher {
             return Box::pin(async {});
         };
         if let DispatchEvent::Ready(ready) = dispatch {
-            self.bot_id.store(ready.user.id.get(), Ordering::Relaxed);
+            self.own.bot.store(ready.user.id.get(), Ordering::Relaxed);
         }
         let kind = dispatch.kind();
         let ctx = EventCtx {
@@ -2048,16 +2138,15 @@ impl EventHandler for Dispatcher {
             states: self.states.clone(),
             shard: envelope.shard,
             outgoing: self.outgoing.clone(),
-            bot: UserId::new(self.bot_id.load(Ordering::Relaxed)),
+            bot: self.own.bot(),
+            own_message: self.own.leaves_out(&envelope.payload),
         };
-        let mut work: Vec<BoxFuture<'static, Result>> = Vec::new();
-        if !self.is_own_message(dispatch) {
-            self.feed_streams(&envelope.payload, http);
-            let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
-            for handler in handlers.chain(&self.handlers.any) {
-                work.extend(handler(&envelope, ctx.clone()));
-            }
-        }
+        self.feed_streams(&envelope.payload, ctx.own_message, http);
+        let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
+        let work: Vec<BoxFuture<'static, Result>> = handlers
+            .chain(&self.handlers.any)
+            .filter_map(|handler| handler(&envelope, ctx.clone()))
+            .collect();
         // The middleware run only around actual handlers, and copy the
         // event only when there are middleware.
         let input = (!work.is_empty() && !self.middleware.is_empty())
@@ -2077,25 +2166,23 @@ impl Dispatcher {
         envelope: Envelope,
         input: Option<(AnyEvent, EventCtx)>,
     ) -> BoxFuture<'static, ()> {
-        let on_error = self.on_error.clone();
         let middleware = self.middleware.clone();
-        let http = self.http.clone();
+        let limits = self.limits.clone();
+        let report = Report {
+            name: name.into(),
+            http: self.http.clone(),
+            on_error: self.on_error.clone(),
+        };
         Box::pin(async move {
-            let report = move |error: Error| {
-                if let Some(http) = &http {
-                    crate::observe::handler_error(http, &name, &error);
-                }
-                if let Some(on_error) = &on_error {
-                    on_error(&error, &name);
-                }
-            };
             let handlers = {
                 let report = report.clone();
                 async move {
                     // Handlers of one event run in registration order.
-                    for future in work {
-                        if let Err(error) = future.await {
-                            report(error);
+                    for handler in work {
+                        match &limits {
+                            Some(limits) => run_handler(handler, limits, &report).await,
+                            // Outside a run (a test): nothing bounds it.
+                            None => report.ended(run::Ended::Returned(handler.await), None),
                         }
                     }
                     Ok(())
@@ -2108,12 +2195,77 @@ impl Dispatcher {
                 None => handlers.await,
             };
             if let Err(error) = result {
-                report(error);
+                report.error(&error);
             }
             // The envelope completes the event's sequence number when the
-            // handlers are done.
+            // handlers are done, or wait.
             drop(envelope);
         })
+    }
+}
+
+/// Runs `handler` to its end, or until it waits: the rest then runs in a
+/// task of its own, so that the event is done and the next one of its key
+/// can run.
+async fn run_handler(handler: BoxFuture<'static, Result>, limits: &run::Limits, report: &Report) {
+    let mut run = run::Run::new(handler, limits);
+    let limit = Some(limits.limit);
+    if let Some(ended) = run.until_wait().await {
+        report.ended(ended, limit);
+        return;
+    }
+    let report = report.clone();
+    let cancel = limits.tracker.cancellation().clone();
+    let trace = rda_base::trace::current();
+    let rest = async move { report.ended(run.finish(&cancel).await, limit) };
+    let rest = rest.in_current_span();
+    drop(match trace {
+        Some(trace) => limits.tracker.spawn(trace.scope(rest)),
+        None => limits.tracker.spawn(rest),
+    });
+}
+
+/// Where the errors of an event's handlers go.
+#[derive(Clone)]
+struct Report {
+    /// The event's name.
+    name: Arc<str>,
+    http: Option<Http>,
+    on_error: Option<EventErrorHandler>,
+}
+
+impl Report {
+    /// Reports how a handler ended whose limit was `limit`.
+    fn ended(&self, ended: run::Ended, limit: Option<Duration>) {
+        match ended {
+            run::Ended::Returned(Ok(())) => {}
+            run::Ended::Returned(Err(error)) => self.error(&error),
+            run::Ended::Panicked => {
+                if let Some(http) = &self.http {
+                    crate::observe::handler_panic(http, &self.name);
+                }
+                self.error(&Error::internal(format!(
+                    "a handler of `{}` panicked",
+                    self.name
+                )));
+            }
+            run::Ended::TimedOut => self.error(&Error::timeout(limit.unwrap_or_default())),
+            run::Ended::Stopped => tracing::debug!(
+                event = &*self.name,
+                "a handler that waited was dropped because the client stopped"
+            ),
+        }
+    }
+
+    /// Gives `error` to `on_event_error`, or logs it when there is none.
+    fn error(&self, error: &Error) {
+        if let Some(http) = &self.http {
+            crate::observe::handler_error(http, &self.name, error);
+        }
+        match &self.on_error {
+            Some(on_error) => on_error(error, &self.name),
+            None => crate::interaction::router::log_handler_error(Some(&self.name), error),
+        }
     }
 }
 
@@ -2165,7 +2317,9 @@ pub const DEFAULT_WAIT: Duration = Duration::from_secs(5 * 60);
 /// [`ErrorKind::CapacityExceeded`](crate::error::ErrorKind::CapacityExceeded).
 pub const MAX_WAITERS: usize = 10_000;
 
-type Waiter = Box<dyn FnMut(&Payload, &Http, &Chain<point::Outgoing>) -> bool + Send>;
+/// Gets each payload, and whether it is a message of the bot itself that the
+/// client leaves out.
+type Waiter = Box<dyn FnMut(&Payload, bool, &Http, &Chain<point::Outgoing>) -> bool + Send>;
 
 /// A wait, behind a lock of its own so that its filter runs without the
 /// lock of the whole list (a filter may then start another wait).
@@ -2271,7 +2425,14 @@ impl EventWaiters {
     /// Offers `payload` to every wait; a wait that takes it, or whose
     /// waiter is gone, is removed. Audit log entries are also kept for a
     /// while, for [`EventCtx::audit_for`].
-    pub(crate) fn feed(&self, payload: &Payload, http: &Http, outgoing: &Chain<point::Outgoing>) {
+    /// `own` marks a message of the bot itself that the client leaves out.
+    pub(crate) fn feed(
+        &self,
+        payload: &Payload,
+        own: bool,
+        http: &Http,
+        outgoing: &Chain<point::Outgoing>,
+    ) {
         if let Some(entry) = GuildAuditLogEntryCreate::from_payload(payload) {
             self.recent_audit.push(entry, self.clock.mono());
         }
@@ -2295,7 +2456,7 @@ impl EventWaiters {
                 // A panicking filter must not end the shard's processing
                 // task, which feeds every wait and handler.
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    (*waiter)(payload, http, outgoing)
+                    (*waiter)(payload, own, http, outgoing)
                 }))
             };
             match keep {
@@ -2317,7 +2478,13 @@ impl EventWaiters {
 
     /// [`feed`](Self::feed), unless the waits saw `envelope` already: it
     /// is the one the executor handed back last on its shard.
-    fn feed_once(&self, envelope: &Envelope, http: &Http, outgoing: &Chain<point::Outgoing>) {
+    fn feed_once(
+        &self,
+        envelope: &Envelope,
+        own: bool,
+        http: &Http,
+        outgoing: &Chain<point::Outgoing>,
+    ) {
         let mark = HandedBack::of(envelope);
         let seen = {
             let mut handed_back = self
@@ -2331,7 +2498,7 @@ impl EventWaiters {
             }
         };
         if !seen {
-            self.feed(&envelope.payload, http, outgoing);
+            self.feed(&envelope.payload, own, http, outgoing);
         }
     }
 
@@ -2354,10 +2521,13 @@ impl EventWaiters {
     {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let mut sender = Some(sender);
-        let waiter: Waiter = Box::new(move |payload, http, outgoing| {
+        let waiter: Waiter = Box::new(move |payload, own, http, outgoing| {
             let Some(open) = &sender else { return false };
             if open.is_closed() {
                 return false;
+            }
+            if own && !E::OWN_MESSAGES {
+                return true;
             }
             match E::from_payload(payload).map(|event| event.with_http(http, outgoing)) {
                 Some(event) if filter(&event) => {
@@ -2384,12 +2554,13 @@ impl EventWaiters {
         F: Fn(&E) -> bool + Send + 'static,
     {
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-        let waiter: Waiter = Box::new(move |payload, http, outgoing| {
+        let waiter: Waiter = Box::new(move |payload, own, http, outgoing| {
             if sender.is_closed() {
                 return false;
             }
-            if let Some(event) =
-                E::from_payload(payload).map(|event| event.with_http(http, outgoing))
+            if (!own || E::OWN_MESSAGES)
+                && let Some(event) =
+                    E::from_payload(payload).map(|event| event.with_http(http, outgoing))
                 && filter(&event)
             {
                 let _ = sender.send(event);
@@ -2415,9 +2586,12 @@ impl EventWaiters {
         F: Fn(&E) -> bool + Send + 'static,
     {
         let (sender, receiver) = tokio::sync::mpsc::channel(COLLECT_CAPACITY);
-        let waiter: Waiter = Box::new(move |payload, http, outgoing| {
+        let waiter: Waiter = Box::new(move |payload, own, http, outgoing| {
             if sender.is_closed() {
                 return false;
+            }
+            if own && !E::OWN_MESSAGES {
+                return true;
             }
             let Some(event) = E::from_payload(payload).map(|event| event.with_http(http, outgoing))
             else {
@@ -2627,14 +2801,18 @@ impl<E> CollectStream<E> {
                 None => std::future::pending().await,
             }
         };
-        let event = tokio::select! {
-            // An event already held wins over a timer that fired at the
-            // same time.
-            biased;
-            event = receiver.recv() => event,
-            () = &mut self.deadline => None,
-            () = idle => None,
-        };
+        let deadline = &mut self.deadline;
+        let event = crate::waiting::waiting(async {
+            tokio::select! {
+                // An event already held wins over a timer that fired at
+                // the same time.
+                biased;
+                event = receiver.recv() => event,
+                () = deadline => None,
+                () = idle => None,
+            }
+        })
+        .await;
         match event {
             Some(_) => {
                 self.left -= 1;
@@ -2732,10 +2910,13 @@ impl<E: Send + 'static> std::future::IntoFuture for WaitFor<E> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let (receiver, clock) = self.registered?;
-            tokio::select! {
-                event = receiver => Ok(event.ok()),
-                () = clock.sleep(self.timeout) => Ok(None),
-            }
+            crate::waiting::waiting(async {
+                tokio::select! {
+                    event = receiver => Ok(event.ok()),
+                    () = clock.sleep(self.timeout) => Ok(None),
+                }
+            })
+            .await
         })
     }
 }
@@ -2743,6 +2924,8 @@ impl<E: Send + 'static> std::future::IntoFuture for WaitFor<E> {
 /// The executor behind a gate that feeds the waits first.
 pub(crate) struct WaitingDispatch {
     pub(crate) waiters: State<EventWaiters>,
+    /// Which messages the client leaves out.
+    pub(crate) own: OwnMessages,
     pub(crate) http: Http,
     /// The outgoing middleware, for the helpers of the events waits take.
     pub(crate) outgoing: Chain<point::Outgoing>,
@@ -2757,8 +2940,9 @@ impl rda_gateway::dispatch::Dispatch for WaitingDispatch {
     ) -> std::result::Result<(), rda_gateway::dispatch::Overflow> {
         // An envelope the executor handed back is offered again; the waits
         // took their copy the first time.
+        let own = self.own.leaves_out(&envelope.payload);
         self.waiters
-            .feed_once(&envelope, &self.http, &self.outgoing);
+            .feed_once(&envelope, own, &self.http, &self.outgoing);
         self.executor
             .try_dispatch(envelope)
             .map_err(|rda_gateway::dispatch::Overflow(envelope)| {
@@ -2948,6 +3132,10 @@ mod tests {
         let waiters: State<EventWaiters> = states.get().unwrap();
         let mut events = waiters.register_many(|_: &AnyEvent| true).unwrap();
         let dispatch = WaitingDispatch {
+            own: OwnMessages {
+                included: false,
+                bot: Arc::default(),
+            },
             waiters,
             http: test_http(),
             outgoing: Chain::default(),
@@ -2983,8 +3171,8 @@ mod tests {
             .unwrap();
         let mut events = waiters.register_many(|_: &AnyEvent| true).unwrap();
 
-        waiters.feed(&guild_delete(0, 1).payload, &http, &outgoing);
-        waiters.feed(&guild_delete(0, 2).payload, &http, &outgoing);
+        waiters.feed(&guild_delete(0, 1).payload, false, &http, &outgoing);
+        waiters.feed(&guild_delete(0, 2).payload, false, &http, &outgoing);
         assert_eq!(received(&mut events), 2, "later events still arrive");
         assert_eq!(received(&mut broken), 0);
         assert!(
@@ -3074,12 +3262,12 @@ mod tests {
             .max(1)
             .stream()
             .unwrap();
-        waiters.feed(&guild_delete(0, 1).payload, &http, &outgoing);
+        waiters.feed(&guild_delete(0, 1).payload, false, &http, &outgoing);
         assert!(stream.next().await.is_some());
         assert!(stream.next().await.is_none(), "ended after one event");
         // The next event finds the wait's receiver gone and removes it,
         // instead of buffering events nobody takes.
-        waiters.feed(&guild_delete(0, 2).payload, &http, &outgoing);
+        waiters.feed(&guild_delete(0, 2).payload, false, &http, &outgoing);
         assert_eq!(open_waits(&states), 0);
         drop(stream);
     }
@@ -3091,7 +3279,7 @@ mod tests {
         let (http, outgoing) = (test_http(), Chain::default());
         let mut stream = collect(&states, |_: &AnyEvent| true).stream().unwrap();
         for seq in 0..=COLLECT_CAPACITY as u64 {
-            waiters.feed(&guild_delete(0, seq).payload, &http, &outgoing);
+            waiters.feed(&guild_delete(0, seq).payload, false, &http, &outgoing);
         }
         assert_eq!(open_waits(&states), 0, "the full collection ended");
         let mut taken = 0;
@@ -3148,6 +3336,7 @@ mod tests {
             .build(&runtime, Arc::new(clock))
             .unwrap();
         let ctx = EventCtx {
+            own_message: false,
             http,
             states,
             shard: 0,
@@ -3178,6 +3367,7 @@ mod tests {
 
         let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
         let ctx = |states| EventCtx {
+            own_message: false,
             http: test_http(),
             states,
             shard: 0,

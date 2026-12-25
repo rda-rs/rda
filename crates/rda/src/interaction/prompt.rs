@@ -58,11 +58,10 @@
 //! - Both work for prefix commands too: the clicks on their message are
 //!   interactions, answered as for a slash command. Only
 //!   [`Confirm::in_place`] needs the use to be a component click.
-//! - Both wait inside the handler, so they end before the handler's own
-//!   time limit (14 minutes by default for an interaction, the event
-//!   handler limit of 60 seconds for a prefix command), whatever timeout
-//!   is set. A prefix command also holds its channel's turn while it
-//!   waits: later messages in that channel wait for it.
+//! - Both wait inside the handler. For an interaction they end before the
+//!   handler's own time limit (14 minutes), whatever timeout is set. For a
+//!   prefix command the time they wait does not count, and later messages
+//!   in its channel do not wait for it.
 //! - A click that arrives in the moment between sending the message and
 //!   starting the wait goes to the handlers; in practice the wait starts
 //!   before anyone can click.
@@ -96,10 +95,6 @@ pub const DEFAULT_PAGINATE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// How long before the handler's time limit a prompt stops waiting, so
 /// that it can still disable its buttons.
 const DEADLINE_MARGIN: Duration = Duration::from_secs(15);
-
-/// The time kept free before a prefix command's deadline, which is
-/// shorter than an interaction's: enough to disable the buttons.
-const PREFIX_DEADLINE_MARGIN: Duration = Duration::from_secs(5);
 
 const NOT_YOURS: &str = "This menu isn't yours.";
 
@@ -945,30 +940,19 @@ fn limit(ctx: &Ctx, wanted: Duration) -> Duration {
     };
     let left = deadline
         .saturating_duration_since(clock.mono())
-        .saturating_sub(margin(ctx));
+        .saturating_sub(DEADLINE_MARGIN);
     wanted.min(left)
 }
 
 /// When `ctx`'s handler must be done, with the clock that tells; `None`
-/// outside a worker or a prefix dispatch.
+/// outside a worker and for a prefix command, whose limit does not count
+/// the time it waits.
 fn handler_deadline(ctx: &Ctx) -> Option<(rda_base::time::Mono, Arc<dyn rda_base::time::Clock>)> {
-    if let Some(interaction) = ctx.interaction() {
-        let (Some(deadline), Some(waiters)) = (&interaction.deadline, &interaction.waiters) else {
-            return None;
-        };
-        return Some((deadline.at, Arc::clone(waiters.clock())));
-    }
-    ctx.message_source()?.deadline.clone()
-}
-
-/// The time kept free before the handler's deadline: a quarter of a
-/// prefix command's shorter limit, [`DEADLINE_MARGIN`] otherwise.
-fn margin(ctx: &Ctx) -> Duration {
-    if ctx.interaction().is_some() {
-        DEADLINE_MARGIN
-    } else {
-        PREFIX_DEADLINE_MARGIN
-    }
+    let interaction = ctx.interaction()?;
+    let (Some(deadline), Some(waiters)) = (&interaction.deadline, &interaction.waiters) else {
+        return None;
+    };
+    Some((deadline.at, Arc::clone(waiters.clock())))
 }
 
 /// Answers someone else's click with the ephemeral "not yours" note.

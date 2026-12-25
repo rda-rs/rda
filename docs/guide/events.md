@@ -53,8 +53,12 @@ Client::from_env()?
   moderation rules and integrations only when the cache policy keeps
   them. `MessageDeleteBulk` has the cached ones among its IDs in a list.
   `GuildDelete::is_unavailable()` tells an outage from the bot leaving.
-- A handler returns `rda::Result`. Errors are dropped by default; log them
-  with `.on_event_error(|error, event| ...)`.
+- A handler returns `rda::Result`. An error is logged; to do something
+  else with it, set `.on_event_error(|error, event| ...)`.
+- A handler may work for one minute. One that takes longer is dropped,
+  and that is reported like an error, as is a panic. The other handlers
+  of the event still run. Long work belongs in a [job](jobs.md) or a task
+  of its own. [Waiting](waiting.md) does not count.
 - `MessageCreate` answers with `message.reply(..)`, which needs no
   context. Reacting, deleting and the other message helpers take the
   context like on any message: add an `EventCtx` parameter and call

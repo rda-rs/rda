@@ -23,7 +23,9 @@
 use std::fmt;
 use std::future::Future;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::Duration;
 
 mod coordinate;
 mod fatal_tool;
@@ -121,6 +123,9 @@ pub struct ClientBuilder {
     modals: Vec<&'static str>,
     events: Handlers,
     on_event_error: Option<EventErrorHandler>,
+    event_handler_timeout: Duration,
+    max_concurrent_handlers: NonZeroUsize,
+    max_concurrent_interactions: NonZeroUsize,
     /// What runs when the last handler has ended.
     on_stopped: Vec<StoppedHandler>,
     include_own_messages: bool,
@@ -746,13 +751,70 @@ impl ClientBuilder {
     }
 
     /// Calls `handler` with each error an event handler returns, and the
-    /// event's Discord name, such as `MESSAGE_CREATE`. By default such
-    /// errors are dropped.
+    /// event's Discord name, such as `MESSAGE_CREATE`. A handler that
+    /// panics or runs longer than
+    /// [`event_handler_timeout`](Self::event_handler_timeout) comes as an
+    /// error too (the latter as
+    /// [`ErrorKind::HandlerTimeout`](crate::error::ErrorKind::HandlerTimeout)).
+    ///
+    /// Without it they are logged, like the errors of commands: errors made
+    /// for a user at INFO, all others at WARN, or on standard error when no
+    /// `tracing` subscriber is installed. With it they are not, so log them
+    /// in `handler` if you want both.
     pub fn on_event_error(
         mut self,
         handler: impl Fn(&Error, &str) + Send + Sync + 'static,
     ) -> Self {
         self.on_event_error = Some(Arc::new(handler));
+        self
+    }
+
+    /// How long an event handler may work before it is dropped and
+    /// reported to [`on_event_error`](Self::on_event_error): one minute by
+    /// default ([`DEFAULT_HANDLER_TIMEOUT`]). It holds for each handler of
+    /// an event, and for prefix commands.
+    ///
+    /// The time a handler waits in [`wait_for`], [`collect`] or a prompt
+    /// does not count, and after a wait the limit starts again. Handlers of
+    /// commands, buttons and forms have a limit of their own, 14 minutes.
+    ///
+    /// Raise it only when a handler really needs longer: the next events of
+    /// the same channel, server or member wait for it. Long work is better
+    /// off in a [job](crate::jobs) or a task of its own.
+    ///
+    /// [`DEFAULT_HANDLER_TIMEOUT`]: crate::executor::DEFAULT_HANDLER_TIMEOUT
+    /// [`wait_for`]: crate::event::EventCtx::wait_for
+    /// [`collect`]: crate::event::EventCtx::collect
+    pub fn event_handler_timeout(mut self, limit: Duration) -> Self {
+        self.event_handler_timeout = limit;
+        self
+    }
+
+    /// The most event handlers that run at once: 256 by default
+    /// ([`DEFAULT_MAX_CONCURRENT_HANDLERS`]). More events wait for their
+    /// turn. Handlers that wait for a user or an event do not count.
+    ///
+    /// When more than half of the places are taken, one server gets at most
+    /// a quarter of them on top of what it has, so a raid in one server
+    /// does not hold up the others.
+    ///
+    /// [`DEFAULT_MAX_CONCURRENT_HANDLERS`]: crate::executor::DEFAULT_MAX_CONCURRENT_HANDLERS
+    pub fn max_concurrent_handlers(mut self, limit: NonZeroUsize) -> Self {
+        self.max_concurrent_handlers = limit;
+        self
+    }
+
+    /// The most handlers of commands, buttons, menus and forms that run at
+    /// once: 128 by default ([`DEFAULT_MAX_CONCURRENT_INTERACTIONS`]). They
+    /// have places of their own, so events never hold them up. Handlers
+    /// that wait for a user (a prompt, a form, a click) do not count.
+    ///
+    /// The log warns when interactions wait longer than a second because
+    /// every place is taken.
+    ///
+    /// [`DEFAULT_MAX_CONCURRENT_INTERACTIONS`]: crate::interaction::DEFAULT_MAX_CONCURRENT_INTERACTIONS
+    pub fn max_concurrent_interactions(mut self, limit: NonZeroUsize) -> Self {
+        self.max_concurrent_interactions = limit;
         self
     }
 
@@ -836,8 +898,10 @@ impl ClientBuilder {
     }
 
     /// Lets the bot's own messages reach
-    /// [`MessageCreate`](crate::event::MessageCreate) handlers. Off by
-    /// default, so a bot that answers messages cannot answer itself.
+    /// [`MessageCreate`](crate::event::MessageCreate) handlers, event
+    /// streams and waits. Off by default, so a bot that answers messages
+    /// cannot answer itself, and a wait for the next message of a channel
+    /// does not end with the bot's own question.
     pub fn include_own_messages(self) -> Self {
         self.include_own_messages_if(true)
     }
@@ -1907,6 +1971,9 @@ impl ClientBuilder {
                     router.middleware_chain(),
                 )),
                 router: Arc::new(router),
+                event_handler_timeout: self.event_handler_timeout,
+                max_concurrent_handlers: self.max_concurrent_handlers,
+                max_concurrent_interactions: self.max_concurrent_interactions,
                 on_stopped: self.on_stopped,
                 intents,
                 intent_sources,
@@ -2386,6 +2453,9 @@ struct Inner {
     on_stopped: Vec<StoppedHandler>,
     /// The event handlers, without the REST client yet.
     events: Arc<Dispatcher>,
+    event_handler_timeout: Duration,
+    max_concurrent_handlers: NonZeroUsize,
+    max_concurrent_interactions: NonZeroUsize,
     intents: Intents,
     /// Who asked for the privileged ones of `intents`.
     intent_sources: intent_sources::IntentSources,
@@ -2588,6 +2658,10 @@ impl Client {
             modals: Vec::new(),
             events: Handlers::default(),
             on_event_error: None,
+            event_handler_timeout: crate::executor::DEFAULT_HANDLER_TIMEOUT,
+            max_concurrent_handlers: crate::executor::DEFAULT_MAX_CONCURRENT_HANDLERS,
+            max_concurrent_interactions:
+                crate::interaction::worker::DEFAULT_MAX_CONCURRENT_INTERACTIONS,
             on_stopped: Vec::new(),
             include_own_messages: false,
             health_address: None,
@@ -3723,11 +3797,20 @@ impl Client {
         // this run's REST client.
         let signals = inner.events.with_http(http.clone());
         let (sender, frames) = interaction::channel(INTERACTION_SLOTS);
+        let limits = crate::event::Limits {
+            clock: Arc::clone(&inner.clock),
+            tracker: tracker.clone(),
+            limit: inner.event_handler_timeout,
+        };
         let events = Executor::new(
-            inner.events.with_http(http.clone()),
+            inner.events.with_http(http.clone()).with_limits(limits),
             Arc::clone(&inner.clock),
             tracker.clone(),
             ExecutorConfig {
+                max_concurrent_handlers: inner.max_concurrent_handlers,
+                // Each handler has its own limit; this one catches a
+                // middleware that never ends.
+                handler_timeout: inner.events.longest_event(inner.event_handler_timeout),
                 metrics: Some(inner.metrics.registry.clone() as _),
                 ..ExecutorConfig::default()
             },
@@ -3736,6 +3819,7 @@ impl Client {
         let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> =
             Some(Arc::new(crate::event::WaitingDispatch {
                 waiters: inner.router.states().get()?,
+                own: inner.events.own_messages().clone(),
                 http: http.clone(),
                 outgoing: inner.router.middleware_chain(),
                 executor: Arc::new(events),
@@ -3860,6 +3944,7 @@ impl Client {
                 views: Some(components.views),
                 clock_skew: Some(inner.clock_skew.clone()),
                 watch: inner.watch.get().cloned(),
+                max_concurrent: inner.max_concurrent_interactions,
                 ..WorkerConfig::default()
             },
         );

@@ -70,6 +70,7 @@ async fn reload_and_shutdown_reach_their_handlers() {
             counters.reloads.fetch_add(1, Ordering::SeqCst);
             Ok(())
         })
+        .on(async |_: Shutdown| -> rda::Result { panic!("the next one still runs") })
         .on(async |_: Shutdown, State(counters): State<Counters>| {
             RealClock::new().sleep(Duration::from_millis(100)).await;
             counters.shutdowns.fetch_add(1, Ordering::SeqCst);

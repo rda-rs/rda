@@ -228,6 +228,8 @@ mod traces;
 mod unwind;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod voice;
+#[cfg(feature = "framework")]
+mod waiting;
 #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
 pub mod webhook_events;
 #[cfg(all(feature = "worker-09", target_arch = "wasm32"))]

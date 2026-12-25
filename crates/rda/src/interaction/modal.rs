@@ -939,8 +939,7 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
                 None => M::form(id),
             };
             self.ctx.show_modal(form).await?;
-            let mut submitted = subscription
-                .next()
+            let mut submitted = crate::waiting::waiting(subscription.next())
                 .await
                 .ok_or_else(|| Error::timed_out("the user did not send the modal in time"))?;
             // The worker hands waits the submission before a router fills

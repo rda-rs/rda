@@ -8,7 +8,8 @@ use super::{Event, EventImpl};
 
 /// A poll ended and its votes are counted. Made from the poll result
 /// message Discord posts once the final tally is done, so it comes once
-/// per poll, with the final numbers.
+/// per poll, with the final numbers. The bot's own polls are included,
+/// also when the client leaves out the bot's own messages.
 ///
 /// It needs the intent for messages where the poll is (Guild Messages or
 /// Direct Messages), which registering a handler adds. The full per-answer
@@ -146,7 +147,12 @@ impl Event for PollEnded {
     }
 }
 
-impl EventImpl for PollEnded {}
+impl EventImpl for PollEnded {
+    // discord: developers/resources/message.mdx, "Poll result messages":
+    // "The author will be the same as the author of the poll", so the
+    // result of the bot's own poll is a message of the bot.
+    const OWN_MESSAGES: bool = true;
+}
 
 #[cfg(test)]
 mod tests {

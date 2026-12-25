@@ -172,7 +172,7 @@ impl ComponentCollector {
     /// The next interaction, or `None` once the collector ended (see
     /// [`end_reason`](Self::end_reason)).
     pub async fn next(&mut self) -> Option<IncomingInteraction> {
-        self.subscription.next().await
+        crate::waiting::waiting(self.subscription.next()).await
     }
 
     /// Why the collector ended, once it has.
@@ -217,7 +217,7 @@ pub async fn wait_for_modal(
     timeout: Duration,
 ) -> Result<Option<IncomingInteraction>, CapacityExceeded> {
     let mut subscription = modal_subscription(waiters, custom_id, user, timeout)?;
-    Ok(subscription.next().await)
+    Ok(crate::waiting::waiting(subscription.next()).await)
 }
 
 /// Registers a wait for `user` to submit the modal with `custom_id`, at
@@ -685,14 +685,18 @@ impl ComponentStream {
                     None => std::future::pending().await,
                 }
             };
-            let next = tokio::select! {
-                // A click already delivered wins over a timer that fired
-                // at the same time: it was taken from the handlers.
-                biased;
-                item = subscription.next() => Next::Item(item),
-                () = clock.sleep_until(deadline) => Next::Ended(EndReason::Timeout),
-                () = idle => Next::Ended(EndReason::Idle),
-            };
+            let next = crate::waiting::waiting(async {
+                tokio::select! {
+                    // A click already delivered wins over a timer that
+                    // fired at the same time: it was taken from the
+                    // handlers.
+                    biased;
+                    item = subscription.next() => Next::Item(item),
+                    () = clock.sleep_until(deadline) => Next::Ended(EndReason::Timeout),
+                    () = idle => Next::Ended(EndReason::Idle),
+                }
+            })
+            .await;
             let mut interaction = match next {
                 Next::Item(Some(interaction)) => interaction,
                 Next::Item(None) => {

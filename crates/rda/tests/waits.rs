@@ -78,6 +78,13 @@ struct Setup {
 }
 
 fn setup(router: impl FnOnce(Router) -> Router) -> Setup {
+    setup_with(router, |_| {})
+}
+
+fn setup_with(
+    router: impl FnOnce(Router) -> Router,
+    change: impl FnOnce(&mut WorkerConfig),
+) -> Setup {
     let discord = MockDiscord::new();
     discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
     let tracker = TaskTracker::new();
@@ -93,6 +100,7 @@ fn setup(router: impl FnOnce(Router) -> Router) -> Setup {
     let mut config = WorkerConfig::default();
     config.auto_defer = false;
     config.waiters = Some(Registry::new(Arc::clone(&clock)));
+    change(&mut config);
     let router = router(Router::new(Arc::clone(&clock)));
     let worker = InteractionWorker::new(http, router, Arc::clone(&clock), tracker, config);
     Setup {
@@ -201,6 +209,60 @@ fn click(clock: &dyn Clock, id: u64, user: u64, custom_id: &str) -> InteractionF
             r#""type":3,"message":{{"id":"9"}},"data":{{"custom_id":"{custom_id}","component_type":2}}"#
         ),
     )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_that_waits_for_a_click_keeps_no_other_from_running() {
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let setup = setup_with(
+        {
+            let ran = Arc::clone(&ran);
+            move |router: Router| {
+                let asked = Arc::clone(&ran);
+                router
+                    .command("ask", move |interaction: IncomingInteraction| {
+                        let ran = Arc::clone(&asked);
+                        async move {
+                            let ctx = Ctx::new(interaction)?;
+                            let click = ctx
+                                .wait_for_component("ask-yes")
+                                .timeout(Duration::from_secs(60))
+                                .await?;
+                            ran.lock().unwrap().push(if click.is_some() {
+                                "clicked"
+                            } else {
+                                "nobody"
+                            });
+                            Ok(())
+                        }
+                    })
+                    .command("slow", move |_: IncomingInteraction| {
+                        let ran = Arc::clone(&ran);
+                        async move {
+                            ran.lock().unwrap().push("slow");
+                            RealClock::new().sleep(Duration::from_secs(30)).await;
+                            Ok(())
+                        }
+                    })
+            }
+        },
+        |config| config.max_concurrent = std::num::NonZeroUsize::MIN,
+    );
+    let clock = Arc::clone(&setup.clock);
+    setup.worker.accept(command(&*clock, 8, "ask"));
+    settle().await;
+    setup.worker.accept(command(&*clock, 9, "slow"));
+    setup.worker.accept(command(&*clock, 10, "slow"));
+    settle().await;
+    assert_eq!(
+        *ran.lock().unwrap(),
+        ["slow"],
+        "the waiting command gave its place back, and there is only one"
+    );
+    // The command goes on although the place is taken again.
+    setup.worker.accept(click(&*clock, 12, 42, "ask-yes"));
+    settle().await;
+    assert_eq!(*ran.lock().unwrap(), ["slow", "clicked"]);
 }
 
 #[tokio::test(start_paused = true)]

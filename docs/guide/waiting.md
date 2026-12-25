@@ -40,7 +40,10 @@ if joined.await?.is_some() {
 ```
 
 A wait starts at the call, not at `.await`: create it before you prompt
-the user. Waits see events before handlers do. A wait for
+the user. Waits see events before handlers do, but not the bot's own
+messages. While an event handler waits, its time limit stands still, and
+other handlers and later events go on. When the client stops, a handler
+that waits ends there. A wait for
 an event the client's intents never deliver fails at once with an error
 naming the intent to add (`listen::<E>()` on the builder adds it).
 

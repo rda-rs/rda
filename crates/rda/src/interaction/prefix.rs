@@ -52,7 +52,7 @@
 //!   is an interaction, so Views, persistent Views, waits for a
 //!   component, `Ctx::paginate` and `Ctx::confirm` (feature `gateway`) answer it (and a
 //!   click may open a modal). "Only the invoker" means the message's
-//!   author. Their waits end before the event handler time limit below.
+//!   author.
 //! - Permissions come from the cache, since a message carries none: see
 //!   [`RequiredPermissions`](super::command::RequiredPermissions).
 //! - A server's command permission overwrites (Server Settings >
@@ -64,8 +64,10 @@
 //!   command's own. Error handlers see the use through
 //!   [`ErrorCtx::message`](super::router::ErrorCtx::message).
 //! - A prefix command runs like an event handler: in its channel's turn,
-//!   with the event handler time limit (60 s by default). Spawn longer
-//!   work.
+//!   with the time limit of event handlers (60 s by default, see
+//!   [`event_handler_timeout`](crate::client::ClientBuilder::event_handler_timeout)).
+//!   While it waits for a click, a form or an event, the limit stands
+//!   still and the channel's next messages are handled. Spawn longer work.
 //! - Messages from bots (the bot itself included), webhooks and system
 //!   messages never invoke a command.
 //!
@@ -877,10 +879,6 @@ pub(crate) struct MessageSource {
     pub(crate) tracked: Option<Arc<edits::Tracked>>,
     /// Whether this run posted its first message.
     pub(crate) answered: std::sync::atomic::AtomicBool,
-    /// When the event handler time limit ends the run, with the clock
-    /// that tells, so waits for clicks end before it.
-    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
-    pub(crate) deadline: Option<(rda_base::time::Mono, Arc<dyn rda_base::time::Clock>)>,
     /// The bot's application, learned from `READY`, for persistent
     /// Views; `None` before it.
     #[cfg_attr(not(feature = "gateway"), allow(dead_code))]

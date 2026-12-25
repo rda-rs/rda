@@ -11,6 +11,8 @@
 //! lane, and the first event of an idle key starts a drain task for it. The
 //! drain task takes a permit from the global concurrency limit only right
 //! before running each handler, so a stuck key holds at most one permit.
+//! When permits get scarce, one guild may take only a quarter of them, so a
+//! raid in one guild does not hold up the events of the others.
 //!
 //! Handlers are isolated: a panic or a timeout loses only that event (it is
 //! counted in [`ExecutorStats`]). A key whose queue goes over its byte cap
@@ -34,11 +36,11 @@
 mod barrier;
 mod lanes;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use rda_base::metrics::{self, MetricsSink};
@@ -48,7 +50,7 @@ use rda_gateway::dispatch::{Dispatch, Envelope, Overflow, Payload};
 use rda_model::gateway::{EventKind, Key};
 use rda_model::id::GuildId;
 use rda_rt::tokio::TaskTracker;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::Instrument as _;
 
 use self::barrier::{Gates, Pass, Released};
@@ -228,6 +230,101 @@ impl Drop for Inner {
     }
 }
 
+/// The places among the running handlers, shared fairly between guilds.
+///
+/// While more than half of the places are free nothing is counted. From
+/// then on an event of a guild first needs one of the guild's own places, a
+/// quarter of all: one guild with thousands of slow handlers (a raid) then
+/// leaves places for the others.
+struct Places {
+    all: Arc<Semaphore>,
+    /// From this many free places on, guilds are not counted.
+    plenty: usize,
+    /// How many places one guild gets when they are scarce.
+    share: usize,
+    /// The guilds with counted handlers, running or waiting. An entry is
+    /// removed when its last handler ends.
+    guilds: Mutex<HashMap<GuildId, Arc<Semaphore>>>,
+}
+
+/// A place taken by a running handler.
+struct Place<'a> {
+    _all: OwnedSemaphorePermit,
+    _guild: Option<GuildPlace<'a>>,
+}
+
+/// One of the places of a guild; dropping it frees the place.
+struct GuildPlace<'a> {
+    places: &'a Places,
+    guild: GuildId,
+    /// Both are `Some` until the drop.
+    semaphore: Option<Arc<Semaphore>>,
+    permit: Option<OwnedSemaphorePermit>,
+}
+
+impl Places {
+    fn new(limit: usize) -> Self {
+        Self {
+            all: Arc::new(Semaphore::new(limit)),
+            plenty: limit / 2 + 1,
+            share: (limit / 4).max(1),
+            guilds: Mutex::default(),
+        }
+    }
+
+    /// Waits for a place; `None` when the executor's places are closed.
+    async fn take(&self, guild: Option<GuildId>) -> Option<Place<'_>> {
+        let guild = match guild {
+            Some(guild) if self.all.available_permits() < self.plenty => {
+                Some(self.take_of_guild(guild).await?)
+            }
+            _ => None,
+        };
+        let all = Arc::clone(&self.all).acquire_owned().await.ok()?;
+        Some(Place {
+            _all: all,
+            _guild: guild,
+        })
+    }
+
+    async fn take_of_guild(&self, guild: GuildId) -> Option<GuildPlace<'_>> {
+        let semaphore = Arc::clone(
+            lock(&self.guilds)
+                .entry(guild)
+                .or_insert_with(|| Arc::new(Semaphore::new(self.share))),
+        );
+        // Made before the wait, so that a wait that is given up leaves no
+        // entry behind.
+        let mut place = GuildPlace {
+            places: self,
+            guild,
+            semaphore: Some(Arc::clone(&semaphore)),
+            permit: None,
+        };
+        place.permit = Some(semaphore.acquire_owned().await.ok()?);
+        Some(place)
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Drop for GuildPlace<'_> {
+    fn drop(&mut self) {
+        let mut guilds = lock(&self.places.guilds);
+        drop(self.permit.take());
+        drop(self.semaphore.take());
+        // The map holds the last one: nobody of this guild runs or waits.
+        if guilds
+            .get(&self.guild)
+            .is_some_and(|semaphore| Arc::strong_count(semaphore) == 1)
+        {
+            guilds.remove(&self.guild);
+        }
+    }
+}
+
 struct Inner {
     lanes: Lanes<Key, Job>,
     gates: Gates<GuildId, Envelope>,
@@ -235,7 +332,7 @@ struct Inner {
     seen: Mutex<HashSet<GuildId>>,
     key_cap: usize,
     low_priority_cap: usize,
-    permits: Arc<Semaphore>,
+    places: Places,
     handler: Arc<dyn EventHandler>,
     clock: Arc<dyn Clock>,
     tracker: TaskTracker,
@@ -276,7 +373,7 @@ impl Executor {
                 seen: Mutex::default(),
                 key_cap: config.key_cap,
                 low_priority_cap: config.low_priority_cap,
-                permits: Arc::new(Semaphore::new(config.max_concurrent_handlers.get())),
+                places: Places::new(config.max_concurrent_handlers.get()),
                 handler: Arc::new(handler),
                 clock,
                 tracker,
@@ -507,13 +604,14 @@ async fn run_lane(inner: Arc<Inner>, key: Key) -> bool {
             let Some(job) = inner.lanes.pop_or_retire(&key) else {
                 return true;
             };
-            // The permit is taken right before running, never while queued.
-            let permit = tokio::select! {
+            // The place is taken right before running, never while queued.
+            let guild = job.gate.as_ref().map(|(guild, _)| *guild);
+            let place = tokio::select! {
                 biased;
                 () = cancel.cancelled() => return false,
-                permit = Arc::clone(&inner.permits).acquire_owned() => permit,
+                place = inner.places.take(guild) => place,
             };
-            let Ok(_permit) = permit else {
+            let Some(_place) = place else {
                 return false;
             };
             run(&inner, job).await;
@@ -543,9 +641,10 @@ async fn run(inner: &Inner, mut job: Job) {
     let Some(envelope) = job.envelope.take() else {
         return;
     };
+    let name: Arc<str> = event_name(&envelope.payload).into();
     let span = tracing::debug_span!(
         "event.dispatch",
-        event = event_name(&envelope.payload),
+        event = &*name,
         shard = envelope.shard,
         trace_id = tracing::field::Empty,
     );
@@ -563,16 +662,27 @@ async fn run(inner: &Inner, mut job: Job) {
             result = &mut handler => {
                 if result.is_err() {
                     inner.panics.fetch_add(1, Ordering::Relaxed);
+                    tracing::warn!(event = &*name, "the handling of an event panicked");
                 }
                 return;
             }
             () = inner.clock.sleep_until(deadline) => {
                 inner.timeouts.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(
+                    event = &*name,
+                    limit = ?inner.timeout,
+                    "the handling of an event took too long and was given up"
+                );
                 return;
             }
             () = inner.clock.sleep_until(slow), if !counted_slow && slow < deadline => {
                 counted_slow = true;
                 inner.slow_handlers.fetch_add(1, Ordering::Relaxed);
+                tracing::debug!(
+                    event = &*name,
+                    "slow event handler: the next events of its channel, server or \
+                     member wait for it"
+                );
                 if let Some(sink) = &inner.metrics {
                     sink.increment(metrics::EXECUTOR_KEY_STUCK_TOTAL, &[]);
                 }

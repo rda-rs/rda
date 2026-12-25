@@ -482,14 +482,6 @@ impl PrefixDispatch {
             files_taken: std::sync::atomic::AtomicUsize::new(0),
             tracked,
             answered: std::sync::atomic::AtomicBool::new(false),
-            // The executor's limit, counted from about when it starts the
-            // handler.
-            deadline: Some((
-                self.clock
-                    .mono()
-                    .saturating_add(crate::executor::DEFAULT_HANDLER_TIMEOUT),
-                Arc::clone(&self.clock),
-            )),
             application: rda_model::id::ApplicationId::new(
                 self.application.load(Ordering::Relaxed),
             ),

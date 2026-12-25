@@ -389,6 +389,215 @@ async fn a_handler_can_wait_for_the_next_message_of_its_channel() {
     );
 }
 
+/// A client whose handlers may work for 300 ms, and what they told.
+fn telling_client(
+    build: impl FnOnce(
+        rda::client::ClientBuilder,
+        tokio::sync::mpsc::UnboundedSender<String>,
+    ) -> rda::client::ClientBuilder,
+) -> (Client, tokio::sync::mpsc::UnboundedReceiver<String>) {
+    let (tell, told) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let errors = tell.clone();
+    let builder = Client::builder(Token::new("test.token").unwrap())
+        .event_handler_timeout(Duration::from_millis(300))
+        .on_event_error(move |error, event| {
+            let _ = errors.send(format!("{event}: {:?}", error.kind()));
+        })
+        .dev_guild(GuildId::new(5).unwrap());
+    (build(builder, tell).build().unwrap(), told)
+}
+
+async fn next(told: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> String {
+    timeout(LIMIT, told.recv()).await.unwrap().unwrap()
+}
+
+async fn stopped(running: tokio::task::JoinHandle<rda::Result>, stop: oneshot::Sender<()>) {
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
+
+#[tokio::test]
+async fn a_handler_that_hangs_or_panics_is_reported_and_the_others_run() {
+    use rda::event::MessageCreate;
+
+    let (client, mut told) = telling_client(|builder, tell| {
+        builder
+            .on(async |_: MessageCreate| {
+                std::future::pending::<()>().await;
+                Ok(())
+            })
+            .on(async |message: MessageCreate| -> rda::Result {
+                panic!("a bug with {}", message.content);
+            })
+            .on(move |message: MessageCreate| {
+                let _ = tell.send(format!("third handler: {}", message.content));
+                async { Ok(()) }
+            })
+    });
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "hello"))
+        .await
+        .unwrap();
+    assert_eq!(
+        next(&mut told).await,
+        "MESSAGE_CREATE: HandlerTimeout { limit: 300ms }"
+    );
+    assert_eq!(next(&mut told).await, "MESSAGE_CREATE: Internal");
+    assert_eq!(next(&mut told).await, "third handler: hello");
+    stopped(running, stop).await;
+}
+
+#[tokio::test]
+async fn a_handler_that_waits_holds_up_nothing_and_has_no_time_limit() {
+    use rda::event::{EventCtx, MessageCreate};
+    use rda_base::time::secs;
+
+    let (client, mut told) = telling_client(|builder, tell| {
+        let second = tell.clone();
+        builder
+            .on(move |message: MessageCreate, ctx: EventCtx| {
+                let tell = tell.clone();
+                async move {
+                    if &*message.content != "start" {
+                        return Ok(());
+                    }
+                    let answer = ctx
+                        .wait_for(|next: &MessageCreate| &*next.content == "answer")
+                        .timeout(secs(60))
+                        .await?;
+                    let _ = tell.send(format!("got it: {}", answer.is_some()));
+                    Ok(())
+                }
+            })
+            .on(move |message: MessageCreate| {
+                let _ = second.send(format!("second handler: {}", message.content));
+                async { Ok(()) }
+            })
+    });
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    for (id, text) in [(100, "start"), (101, "other")] {
+        connection
+            .dispatch("MESSAGE_CREATE", &message(id, 40, text))
+            .await
+            .unwrap();
+    }
+    // The other handler of the same event, and the next event of the same
+    // channel, both run during the wait.
+    assert_eq!(next(&mut told).await, "second handler: start");
+    assert_eq!(next(&mut told).await, "second handler: other");
+    // Longer than a handler may work.
+    RealClock::new().sleep(Duration::from_millis(700)).await;
+    assert!(told.try_recv().is_err(), "nothing was reported");
+    connection
+        .dispatch("MESSAGE_CREATE", &message(102, 40, "answer"))
+        .await
+        .unwrap();
+    let mut rest = [next(&mut told).await, next(&mut told).await];
+    rest.sort();
+    assert_eq!(rest, ["got it: true", "second handler: answer"]);
+    stopped(running, stop).await;
+}
+
+#[tokio::test]
+async fn a_handler_that_waits_when_the_client_stops_does_not_go_on() {
+    use rda::event::{EventCtx, MessageCreate};
+    use rda_base::time::secs;
+
+    let (client, mut told) = telling_client(|builder, tell| {
+        builder.on(move |_: MessageCreate, ctx: EventCtx| {
+            let tell = tell.clone();
+            async move {
+                let wait = ctx.wait_for(|_: &MessageCreate| false).timeout(secs(60));
+                let _ = tell.send("asked".to_owned());
+                let answer = wait.await;
+                let _ = tell.send(format!("went on: {answer:?}"));
+                Ok(())
+            }
+        })
+    });
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "start"))
+        .await
+        .unwrap();
+    assert_eq!(next(&mut told).await, "asked");
+    stopped(running, stop).await;
+    drop(client);
+    assert_eq!(told.recv().await, None, "the handler was dropped");
+}
+
+#[tokio::test]
+async fn waits_skip_the_bots_own_messages_but_its_polls_end() {
+    use rda::event::{EventCtx, MessageCreate, PollEnded};
+    use rda_base::time::secs;
+
+    let (client, mut told) = telling_client(|builder, tell| {
+        let polls = tell.clone();
+        builder
+            .on(move |message: MessageCreate, ctx: EventCtx| {
+                let tell = tell.clone();
+                async move {
+                    if &*message.content == "start" {
+                        let channel = message.channel_id;
+                        let wait = ctx
+                            .wait_for(move |next: &MessageCreate| next.channel_id == channel)
+                            .timeout(secs(60));
+                        let _ = tell.send("asked".to_owned());
+                        let answer = wait.await?;
+                        let _ = tell.send(answer.map_or_else(String::new, |answer| {
+                            format!("answer: {}", answer.content)
+                        }));
+                    }
+                    Ok(())
+                }
+            })
+            .on(move |ended: PollEnded| {
+                let _ = polls.send(format!("poll: {}", ended.question));
+                async { Ok(()) }
+            })
+    });
+    let mut polls = client.events::<PollEnded>();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "start"))
+        .await
+        .unwrap();
+    assert_eq!(next(&mut told).await, "asked");
+    // The bot is user 1.
+    connection
+        .dispatch("MESSAGE_CREATE", &message(101, 1, "What is your name?"))
+        .await
+        .unwrap();
+    // discord: developers/resources/message.mdx, "Poll result messages":
+    // "The author will be the same as the author of the poll".
+    let result = r#"{"id": "60", "channel_id": "21", "guild_id": "30", "type": 46,
+        "author": {"id": "1", "username": "bot", "discriminator": "0"}, "content": "",
+        "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null, "tts": false,
+        "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
+        "pinned": false, "flags": 0, "components": [],
+        "message_reference": {"type": 0, "message_id": "50", "channel_id": "21"},
+        "embeds": [{"type": "poll_result", "fields": [
+            {"name": "poll_question_text", "value": "Lunch?", "inline": false},
+            {"name": "victor_answer_votes", "value": "3", "inline": false},
+            {"name": "total_votes", "value": "6", "inline": false}]}]}"#;
+    connection.dispatch("MESSAGE_CREATE", result).await.unwrap();
+    assert_eq!(next(&mut told).await, "poll: Lunch?");
+    let streamed = timeout(LIMIT, polls.next()).await.unwrap().unwrap();
+    assert_eq!(streamed.question, "Lunch?");
+    connection
+        .dispatch("MESSAGE_CREATE", &message(102, 40, "Anna"))
+        .await
+        .unwrap();
+    assert_eq!(next(&mut told).await, "answer: Anna");
+    stopped(running, stop).await;
+}
+
 #[tokio::test]
 async fn handlers_read_the_cache_the_client_fills() {
     use rda::cache::Cache;

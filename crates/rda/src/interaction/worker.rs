@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use crate::sync::{Either, Semaphore, TaskTracker, first, oneshot};
+use crate::sync::{Either, OwnedSemaphorePermit, Semaphore, TaskTracker, first, oneshot};
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_base::trace::TraceContext;
@@ -600,7 +600,9 @@ impl<H: InteractionHandler> InteractionHandler for Arc<H> {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct WorkerConfig {
-    /// The most interaction handlers running at once. Default 128.
+    /// The most interaction handlers running at once. Default 128. A
+    /// handler that waits for a user in one of the framework's waits (a
+    /// prompt, a modal, a click) does not count while it waits.
     pub max_concurrent: NonZeroUsize,
     /// How long a handler may run. Default 14 minutes; autocomplete
     /// handlers always get [`AUTOCOMPLETE_TIMEOUT`].
@@ -759,6 +761,8 @@ struct Inner {
     clock: Arc<dyn Clock>,
     permits: Arc<Semaphore>,
     config: WorkerConfig,
+    /// When the log last said that the pool is full.
+    full_pool_warned: std::sync::Mutex<Option<Mono>>,
     handled: AtomicU64,
     claimed: AtomicU64,
     malformed: AtomicU64,
@@ -774,6 +778,51 @@ struct Inner {
     /// a router.
     #[cfg(feature = "broker")]
     defer_registry: Option<rda_redis::broker::claims::DeferRegistry>,
+}
+
+/// How long an interaction waits for a place among the running handlers
+/// before the log says that the pool is full.
+const FULL_POOL_WARNING: Duration = Duration::from_secs(1);
+
+/// The shortest time between two such warnings.
+const FULL_POOL_WARNING_PAUSE: Duration = Duration::from_secs(60);
+
+impl Inner {
+    /// Waits for a place among the running handlers, and warns when that
+    /// takes long.
+    async fn free_place(&self) -> OwnedSemaphorePermit {
+        if let Some(permit) = self.permits.try_acquire_arc() {
+            return permit;
+        }
+        let mut place = std::pin::pin!(self.permits.acquire_arc());
+        match first(place.as_mut(), self.clock.sleep(FULL_POOL_WARNING)).await {
+            Either::Left(permit) => permit,
+            Either::Right(()) => {
+                self.warn_of_full_pool();
+                place.await
+            }
+        }
+    }
+
+    fn warn_of_full_pool(&self) {
+        let now = self.clock.mono();
+        {
+            let mut warned = self
+                .full_pool_warned
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if warned.is_some_and(|at| now < at.saturating_add(FULL_POOL_WARNING_PAUSE)) {
+                return;
+            }
+            *warned = Some(now);
+        }
+        tracing::warn!(
+            limit = self.config.max_concurrent.get(),
+            "commands and clicks wait because as many interaction handlers as allowed are \
+             running; look for slow handlers, or raise the limit with \
+             `ClientBuilder::max_concurrent_interactions`"
+        );
+    }
 }
 
 impl fmt::Debug for InteractionWorker {
@@ -826,6 +875,7 @@ impl InteractionWorker {
                 clock,
                 permits: Arc::new(Semaphore::new(config.max_concurrent.get())),
                 config,
+                full_pool_warned: std::sync::Mutex::new(None),
                 handled: AtomicU64::new(0),
                 claimed: AtomicU64::new(0),
                 malformed: AtomicU64::new(0),
@@ -1165,10 +1215,7 @@ impl InteractionWorker {
             let responder = interaction.responder.clone();
             let translator =
                 crate::texts::Translator::new(&interaction.states, &interaction.payload);
-            let Some(_permit) = cancel
-                .run_until_cancelled(inner.permits.acquire_arc())
-                .await
-            else {
+            let Some(permit) = cancel.run_until_cancelled(inner.free_place()).await else {
                 // The bot shuts down before a handler slot came free: the
                 // handler never runs, so tell the user rather than leave
                 // the interaction to fail without a word.
@@ -1199,7 +1246,13 @@ impl InteractionWorker {
                 Some(views) if to_view => inner.handler.handle_view(interaction, views.clone()),
                 _ => inner.handler.handle(interaction),
             };
-            let handler = CatchUnwind(Box::pin(trace.scope(work).instrument(span)));
+            // A handler that waits for the user (a prompt, a modal, a
+            // click) does not keep others from running.
+            let handler = CatchUnwind(Box::pin(crate::waiting::without_permit_while_waiting(
+                trace.scope(work).instrument(span),
+                permit,
+                Arc::clone(&inner.permits),
+            )));
             let (failed, timed_out) = match first(handler, inner.clock.sleep_until(cutoff)).await {
                 Either::Left(result) => {
                     let panicked = result.is_err();

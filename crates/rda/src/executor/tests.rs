@@ -187,6 +187,54 @@ async fn the_global_limit_counts_running_handlers_only() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn one_guild_leaves_places_for_the_others() {
+    let (started, mut starts) = tokio::sync::mpsc::unbounded_channel();
+    let handler = move |envelope: Envelope| {
+        let _ = started.send(envelope.seq.unwrap());
+        async move {
+            RealClock::new().sleep(Duration::from_secs(10)).await;
+            drop(envelope);
+        }
+    };
+    let config = ExecutorConfig {
+        max_concurrent_handlers: NonZeroUsize::new(8).unwrap(),
+        ..ExecutorConfig::default()
+    };
+    let (executor, _tracker) = executor(handler, config);
+    let pins_in = |guild: u64, channel: u64, seq: u64| {
+        frame(
+            seq,
+            "CHANNEL_PINS_UPDATE",
+            &format!(
+                r#"{{"channel_id":"{channel}","guild_id":"{guild}","last_pin_timestamp":null}}"#
+            ),
+        )
+    };
+    // A raid: one hundred channels of guild 1, each with a slow handler.
+    for seq in 1..=100 {
+        executor.try_dispatch(pins_in(1, 1000 + seq, seq)).unwrap();
+        settle().await;
+    }
+    // Four places while they are plenty, then the guild's quarter.
+    let mut running = 0;
+    while starts.try_recv().is_ok() {
+        running += 1;
+    }
+    assert_eq!(running, 6);
+    executor.try_dispatch(pins_in(2, 5000, 500)).unwrap();
+    settle().await;
+    assert_eq!(starts.try_recv(), Ok(500), "guild 2 does not wait");
+    // Every event of the raid runs in the end, and nothing is left behind.
+    RealClock::new().sleep(Duration::from_secs(600)).await;
+    while starts.try_recv().is_ok() {
+        running += 1;
+    }
+    assert_eq!(running, 100);
+    assert_eq!(executor.stats().active_keys, 0);
+    assert!(lock(&executor.inner.places.guilds).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn panics_and_timeouts_lose_only_their_event() {
     let done = Arc::new(Mutex::new(Vec::new()));
     let handler = {

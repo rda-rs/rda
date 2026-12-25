@@ -93,6 +93,11 @@ All crates in the workspace share one version and one changelog.
 - `MessageExt::delete_with_reason` and `Channel::guild_id`.
 - `ExecutorStats::left_at_shutdown` counts the events that still waited when
   the bot stopped; the log says it too.
+- `ClientBuilder::event_handler_timeout`,
+  `ClientBuilder::max_concurrent_handlers` and
+  `ClientBuilder::max_concurrent_interactions`.
+- The log warns when commands and clicks wait because every place for
+  interaction handlers is taken.
 
 ### Changed
 
@@ -112,6 +117,20 @@ All crates in the workspace share one version and one changelog.
   one that was probably meant.
 - `ReactionEmoji::matches` ignores the invisible `U+FE0F` that some clients
   add to an emoji.
+- An error of an event handler is logged when there is no `on_event_error`;
+  before, it was dropped in silence.
+- Each handler of an event has a time limit of its own (one minute). Before,
+  all handlers of an event shared it.
+- The time an event handler or a prefix command waits (`wait_for`, `collect`,
+  a prompt, a click) no longer counts toward its limit, and the next events of
+  its channel, server or member run meanwhile.
+- A handler that waits when the client stops is dropped; before, its wait
+  ended as if the time were up.
+- Waits (`wait_for`, `collect`, `wait_for_message`) no longer take the bot's
+  own messages, unless the client includes them.
+- When more than half of the places for event handlers are taken, one server
+  gets at most a quarter of them on top, so a raid does not hold up the other
+  servers.
 
 ### Fixed
 
@@ -123,6 +142,12 @@ All crates in the workspace share one version and one changelog.
 - A panic while events were waiting, for example a failed assertion in a
   test, ended in a stack overflow that hid its message.
 - Commands named with a raw identifier (`r#move`) no longer fail to compile.
+- An event handler that panicked or ran over a minute ended without a word and
+  took the other handlers of its event with it. Both are now reported to
+  `on_event_error` or logged.
+- 128 open prompts, forms or waits for a click stopped every command of the
+  bot. A handler that waits gives its place back.
+- `PollEnded` never came for the bot's own polls.
 
 ## [0.1.1] - 2026-12-23
 
