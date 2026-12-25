@@ -7,7 +7,7 @@ use rda_http::client::Http;
 use rda_http::commands::{CommandSync, SyncError};
 use rda_http::route::Method;
 use rda_model::application::ApplicationIntegrationType;
-use rda_model::command::{CommandOption, CommandSpec, OptionKind};
+use rda_model::command::{CommandKind, CommandOption, CommandSpec, OptionKind};
 use rda_model::id::{ApplicationId, GuildId};
 use rda_model::interaction::InteractionContextType;
 use rda_model::secret::Token;
@@ -381,14 +381,25 @@ async fn a_servers_commands_change_one_at_a_time() {
     let bad = commands.set(&CommandSpec::slash("Not Good", "No")).await;
     assert!(matches!(bad, Err(SyncError::Invalid(_))));
 
-    assert!(commands.remove("ping").await.unwrap());
+    assert!(commands.remove(CommandKind::Slash, "ping").await.unwrap());
     assert!(
-        !commands.remove("launch").await.unwrap(),
+        !commands.remove(CommandKind::Slash, "launch").await.unwrap(),
         "not a slash command"
     );
     let gone = discord.calls_to(Method::Delete, ONE);
     assert_eq!(gone.len(), 1);
     assert!(gone[0].path_and_query.ends_with("/11"));
+
+    // A command of a menu can be removed as well, even one that shares its
+    // name with a slash command.
+    let both = r#"[{"id": "21", "application_id": "1", "version": "1", "type": 1,
+        "name": "report", "description": "Reports"},
+        {"id": "22", "application_id": "1", "version": "1", "type": 2,
+        "name": "report", "description": ""}]"#;
+    discord.respond(Method::Get, GUILD, MockResponse::json(200, both));
+    assert!(commands.remove(CommandKind::User, "report").await.unwrap());
+    let gone = discord.calls_to(Method::Delete, ONE);
+    assert!(gone[1].path_and_query.ends_with("/22"));
 
     // An empty list is meant here, without a guard.
     commands.replace(&[]).await.unwrap();

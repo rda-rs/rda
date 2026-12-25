@@ -7,8 +7,8 @@ pub use crate::generated::automod::*;
 use crate::id::{AutoModerationRuleId, ChannelId, GuildId, RoleId, UserId};
 
 /// What every rule has, whatever it checks for. An `Option` is `None` only for
-/// a rule of a kind this version of RDA does not know whose raw object does
-/// not carry the field.
+/// a rule of a kind this version of RDA does not know: when its raw object
+/// does not carry the field, and always for the lists.
 ///
 /// # Examples
 ///
@@ -107,42 +107,44 @@ impl AutoModerationRule {
         }
     }
 
-    /// What happens when the rule triggers; empty for a rule of an unknown
+    /// What happens when the rule triggers; `None` for a rule of an unknown
     /// kind, whose raw object has them.
-    pub fn actions(&self) -> &[AutoModerationAction] {
+    pub fn actions(&self) -> Option<&[AutoModerationAction]> {
         match self {
-            Self::DefaultKeywordList(rule) => &rule.actions,
-            Self::Keyword(rule) => &rule.actions,
-            Self::MlSpam(rule) => &rule.actions,
-            Self::MentionSpam(rule) => &rule.actions,
-            Self::UserProfile(rule) => &rule.actions,
-            Self::Unknown { .. } => &[],
+            Self::DefaultKeywordList(rule) => Some(&rule.actions),
+            Self::Keyword(rule) => Some(&rule.actions),
+            Self::MlSpam(rule) => Some(&rule.actions),
+            Self::MentionSpam(rule) => Some(&rule.actions),
+            Self::UserProfile(rule) => Some(&rule.actions),
+            Self::Unknown { .. } => None,
         }
     }
 
-    /// The roles whose members the rule ignores; empty for a rule of an unknown
-    /// kind, whose raw object has them.
-    pub fn exempt_roles(&self) -> &[RoleId] {
+    /// The roles whose members the rule ignores; `None` for a rule of an
+    /// unknown kind, whose raw object has them. An edit replaces the whole
+    /// list, so do not take `None` for an empty one.
+    pub fn exempt_roles(&self) -> Option<&[RoleId]> {
         match self {
-            Self::DefaultKeywordList(rule) => &rule.exempt_roles,
-            Self::Keyword(rule) => &rule.exempt_roles,
-            Self::MlSpam(rule) => &rule.exempt_roles,
-            Self::MentionSpam(rule) => &rule.exempt_roles,
-            Self::UserProfile(rule) => &rule.exempt_roles,
-            Self::Unknown { .. } => &[],
+            Self::DefaultKeywordList(rule) => Some(&rule.exempt_roles),
+            Self::Keyword(rule) => Some(&rule.exempt_roles),
+            Self::MlSpam(rule) => Some(&rule.exempt_roles),
+            Self::MentionSpam(rule) => Some(&rule.exempt_roles),
+            Self::UserProfile(rule) => Some(&rule.exempt_roles),
+            Self::Unknown { .. } => None,
         }
     }
 
-    /// The channels the rule ignores; empty for a rule of an unknown kind,
-    /// whose raw object has them.
-    pub fn exempt_channels(&self) -> &[ChannelId] {
+    /// The channels the rule ignores; `None` for a rule of an unknown kind,
+    /// whose raw object has them. An edit replaces the whole list, so do not
+    /// take `None` for an empty one.
+    pub fn exempt_channels(&self) -> Option<&[ChannelId]> {
         match self {
-            Self::DefaultKeywordList(rule) => &rule.exempt_channels,
-            Self::Keyword(rule) => &rule.exempt_channels,
-            Self::MlSpam(rule) => &rule.exempt_channels,
-            Self::MentionSpam(rule) => &rule.exempt_channels,
-            Self::UserProfile(rule) => &rule.exempt_channels,
-            Self::Unknown { .. } => &[],
+            Self::DefaultKeywordList(rule) => Some(&rule.exempt_channels),
+            Self::Keyword(rule) => Some(&rule.exempt_channels),
+            Self::MlSpam(rule) => Some(&rule.exempt_channels),
+            Self::MentionSpam(rule) => Some(&rule.exempt_channels),
+            Self::UserProfile(rule) => Some(&rule.exempt_channels),
+            Self::Unknown { .. } => None,
         }
     }
 }
@@ -169,7 +171,11 @@ mod tests {
                 rule.trigger_type(),
                 Some(AutomodTriggerType::from_value(kind))
             );
-            assert_eq!(rule.exempt_roles().len(), usize::from(kind != 99));
+            // Unknown is not the same as none.
+            let known = kind != 99;
+            assert_eq!(rule.exempt_roles().map(<[_]>::len), known.then_some(1));
+            assert_eq!(rule.exempt_channels().map(<[_]>::len), known.then_some(0));
+            assert_eq!(rule.actions().map(<[_]>::len), known.then_some(0));
         }
     }
 }

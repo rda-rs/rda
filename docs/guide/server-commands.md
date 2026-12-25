@@ -39,8 +39,8 @@ async fn main() -> Result {
 
 - `set` creates the command, or replaces the one with that name. Members see it
   at once.
-- `remove("rules")` deletes it, `list()` shows what the server has, and
-  `replace(&[..])` makes the list exactly yours.
+- `remove(CommandKind::Slash, "rules")` deletes it, `list()` shows what the
+  server has, and `replace(&[..])` makes the list exactly yours.
 - Options work too: add them to the `CommandSpec` and read them with
   `ctx.option::<String>("who")?`.
 - Discord allows 100 slash commands per server and 200 new ones per day.

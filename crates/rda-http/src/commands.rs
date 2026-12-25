@@ -29,7 +29,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use rda_model::command::{CommandError, CommandSpec, NormalizedCommand};
+use rda_model::command::{CommandError, CommandKind, CommandSpec, NormalizedCommand};
 use rda_model::id::{ApplicationId, CommandId, GuildId};
 use serde_json::Value;
 
@@ -523,7 +523,7 @@ impl Http {
 /// # Examples
 ///
 /// ```no_run
-/// use rda_model::command::{CommandOption, CommandSpec};
+/// use rda_model::command::{CommandKind, CommandOption, CommandSpec};
 /// use rda_model::id::{ApplicationId, GuildId};
 ///
 /// # async fn run(http: rda_http::client::Http, application: ApplicationId, guild: GuildId)
@@ -535,7 +535,7 @@ impl Http {
 /// for command in commands.list().await? {
 ///     println!("{} is {}", command.name, command.id.get());
 /// }
-/// commands.remove("rules").await?;
+/// commands.remove(CommandKind::Slash, "rules").await?;
 /// # Ok(()) }
 /// ```
 #[derive(Clone, Copy, Debug)]
@@ -580,18 +580,20 @@ impl GuildCommands<'_> {
         Ok(registered_command(&Remote::read(created)?))
     }
 
-    /// Removes the slash command `name`; `false` when the server has none.
+    /// Removes the command `name` of the type `kind`; `false` when the server
+    /// has none. The type is needed because a slash command and a menu command
+    /// may share a name.
     ///
     /// # Errors
     ///
     /// As [`list`](Self::list), which it calls to find the command's ID. When
     /// the ID is known, `delete_guild_application_command` of
     /// [`Http::api`] needs one request less.
-    pub async fn remove(&self, name: &str) -> Result<bool, SyncError> {
+    pub async fn remove(&self, kind: CommandKind, name: &str) -> Result<bool, SyncError> {
         let all = self.list().await?;
         let Some(command) = all
             .iter()
-            .find(|command| command.kind == 1 && command.name == name)
+            .find(|command| command.kind == u64::from(kind.value()) && command.name == name)
         else {
             return Ok(false);
         };
