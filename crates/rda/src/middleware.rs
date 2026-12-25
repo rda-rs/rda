@@ -47,6 +47,7 @@
 //! | [`point::Component`] | [`component`] | [`ComponentCtx`] | a routed component click |
 //! | [`point::Modal`] | [`modal`] | [`ModalCtx`] | a routed modal submission |
 //! | [`point::Autocomplete`] | [`autocomplete`] | [`AutocompleteCtx`] | a routed autocomplete request |
+//! | [`point::Interaction`] | [`interaction`] | [`Ctx`] | everything a user does with the bot: all of the four above, and what Views and waiting handlers take |
 //! | [`point::Outgoing`] | [`outgoing`] | [`Reply`] | each message the bot sends or edits, before it is sent |
 //!
 //! # Order
@@ -55,7 +56,8 @@
 //! registered is the outermost, so it sees the input first and the result
 //! last. Command middleware run outside the command's own checks,
 //! cooldown and concurrency limit, so they also see the uses those
-//! reject.
+//! reject. Interaction middleware run outside the ones of the four other
+//! kinds of use.
 //!
 //! Middleware can also be registered on one command, group or plugin;
 //! they then run only for the interactions it owns, inside the global
@@ -207,7 +209,8 @@ pub mod point {
     /// output: nothing.
     ///
     /// Clicks taken by a [`View`](crate::interaction::view) or by a
-    /// handler waiting for them do not pass through it.
+    /// handler waiting for them do not pass through it; they pass through
+    /// [`Interaction`].
     #[derive(Debug)]
     pub enum Component {}
 
@@ -218,7 +221,8 @@ pub mod point {
     ///
     /// Submissions taken by a handler waiting for them
     /// ([`Ctx::show_modal`](crate::interaction::ctx::Ctx::show_modal) and
-    /// its result) do not pass through it.
+    /// its result) do not pass through it; they pass through
+    /// [`Interaction`].
     #[derive(Debug)]
     pub enum Modal {}
 
@@ -236,6 +240,53 @@ pub mod point {
     /// answer is dropped.
     #[derive(Debug)]
     pub enum Autocomplete {}
+
+    /// Around everything a user does with the bot: each interaction, before
+    /// it is known who takes it, and each prefix command from a message.
+    /// Input: its [`Ctx`](crate::interaction::ctx::Ctx); output: nothing.
+    ///
+    /// It is the place for a rule that must hold everywhere, such as a list
+    /// of blocked users or a maintenance mode. The other points leave out
+    /// what does not reach a route of theirs; this one also sees the clicks
+    /// and forms taken by a [`View`](crate::interaction::view), by a
+    /// confirmation or paginator, or by a handler waiting for them
+    /// ([`Ctx::wait_for_component`],
+    /// [`Ctx::show_modal`](crate::interaction::ctx::Ctx::show_modal)).
+    ///
+    /// Runs outside the middleware of the other points, for the whole bot:
+    /// it cannot be limited to a plugin or a command.
+    ///
+    /// - [`Next::run`](super::Next::run) comes back when the handler has
+    ///   ended, or at once when a waiting handler took the interaction. The
+    ///   handler's error is handled by then, so for an interaction the
+    ///   result is `Ok`; for a prefix command it is the handler's result.
+    /// - An `Err` of the middleware goes to the bot's error handler, or is
+    ///   shown to the user like any error.
+    /// - Stopping an interaction without an answer gives the user the same
+    ///   short note as a handler that did not answer. A prefix command is
+    ///   then ignored without a word.
+    /// - `Ctx::extension` values stored here reach the handler, also one
+    ///   that waited for the click.
+    ///
+    /// Discord gives an interaction three seconds for the first answer, and
+    /// the time this middleware takes counts. The automatic defer runs
+    /// meanwhile, so a command is not lost, but a deferred command can no
+    /// longer open a form, and an autocomplete request cannot be deferred.
+    /// Read from memory or a cache. Autocomplete requests can only be
+    /// answered with choices: `ctx.interaction()` tells the kind.
+    ///
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`Ctx::wait_for_component`]: crate::interaction::ctx::Ctx::wait_for_component"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`Ctx::wait_for_component`]: crate#feature-flags"
+    )]
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Responding to an Interaction": the first answer is due in 3 seconds.
+    #[derive(Debug)]
+    pub enum Interaction {}
 
     /// Around each message the bot sends or edits, before it is checked
     /// against Discord's limits and sent. Input and output: the
@@ -308,6 +359,9 @@ mod sealed {
         type Context = ();
     }
     impl Sealed for super::point::Autocomplete {
+        type Context = ();
+    }
+    impl Sealed for super::point::Interaction {
         type Context = ();
     }
     impl Sealed for super::point::Outgoing {
@@ -399,6 +453,11 @@ impl Invocation for point::Autocomplete {
     type Output = ();
 }
 
+impl Invocation for point::Interaction {
+    type Input = Ctx;
+    type Output = ();
+}
+
 impl Invocation for point::Outgoing {
     type Input = Reply;
     type Output = Reply;
@@ -407,8 +466,8 @@ impl Invocation for point::Outgoing {
 /// A point whose middleware can be limited to one command, group or
 /// plugin (see [`Scope`](crate::interaction::scope::Scope)):
 /// [`point::Command`], [`point::Component`], [`point::Modal`],
-/// [`point::Autocomplete`] and [`point::Outgoing`]. Event middleware
-/// always apply to the whole bot.
+/// [`point::Autocomplete`] and [`point::Outgoing`]. Event and interaction
+/// middleware always apply to the whole bot.
 pub trait ScopedInvocation: Invocation {}
 
 impl ScopedInvocation for point::Command {}
@@ -955,6 +1014,49 @@ where
         &self,
         ctx: AutocompleteCtx,
         next: Next<point::Autocomplete>,
+    ) -> impl Future<Output = Result> + MaybeSend {
+        (self.f)(ctx, next)
+    }
+}
+
+/// An interaction middleware from an async closure taking the [`Ctx`] of
+/// the use and the [`Next`]: it runs around every command (slash, context
+/// menu and prefix), click, form and autocomplete request, whoever takes it;
+/// see [`point::Interaction`].
+///
+/// ```
+/// use rda::interaction::ctx::{Ctx, State};
+/// use rda::middleware;
+///
+/// struct Blocked(Vec<u64>);
+///
+/// // Blocked users can use nothing of the bot, not even an open menu.
+/// let blocklist = middleware::interaction(async |ctx: Ctx, next| {
+///     let State(blocked) = ctx.state::<Blocked>()?;
+///     if blocked.0.contains(&ctx.user_id().get()) {
+///         return Err(rda::Error::user("You can't use this bot."));
+///     }
+///     next.run(ctx).await
+/// });
+/// # let _ = blocklist;
+/// ```
+pub fn interaction<F, Fut>(f: F) -> FromFn<point::Interaction, F>
+where
+    F: Fn(Ctx, Next<point::Interaction>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
+{
+    from_fn(f)
+}
+
+impl<F, Fut> Middleware<point::Interaction> for FromFn<point::Interaction, F>
+where
+    F: Fn(Ctx, Next<point::Interaction>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
+{
+    fn call(
+        &self,
+        ctx: Ctx,
+        next: Next<point::Interaction>,
     ) -> impl Future<Output = Result> + MaybeSend {
         (self.f)(ctx, next)
     }

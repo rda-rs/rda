@@ -878,14 +878,24 @@ impl App<'_> {
     /// from every plugin. That a plugin added one is logged at INFO. Use
     /// [`event_middleware`](Self::event_middleware) for this plugin's
     /// handlers only.
+    ///
+    /// An [interaction](crate::middleware::point::Interaction) middleware
+    /// runs around every interaction of the bot too, since it runs before it
+    /// is known whose command or button was used.
     pub fn middleware<I: Invocation>(&mut self, middleware: impl Middleware<I>) -> &mut Self {
-        if TypeId::of::<I>() == TypeId::of::<point::Event>() {
-            tracing::info!(
-                "the plugin `{}` adds an event middleware with `App::middleware`, which runs \
-                 around the event handlers of the whole bot; `App::event_middleware` is for its \
-                 own",
-                self.name()
-            );
+        let everywhere = [
+            TypeId::of::<point::Event>(),
+            TypeId::of::<point::Interaction>(),
+        ];
+        if everywhere.contains(&TypeId::of::<I>()) {
+            if TypeId::of::<I>() == TypeId::of::<point::Event>() {
+                tracing::info!(
+                    "the plugin `{}` adds an event middleware with `App::middleware`, which \
+                     runs around the event handlers of the whole bot; `App::event_middleware` is \
+                     for its own",
+                    self.name()
+                );
+            }
             self.builder.add_middleware(middleware);
         } else {
             self.builder

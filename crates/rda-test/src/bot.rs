@@ -27,10 +27,11 @@
 //! # }
 //! ```
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
+use rda::__private::Onward;
 use rda::interaction::command::ResponseSettings;
 use rda::interaction::router::Router;
 use rda::interaction::{IncomingInteraction, InteractionHandler, InteractionWorker, WorkerConfig};
@@ -149,6 +150,29 @@ impl InteractionHandler for Tracked {
         Box::pin(async move {
             killed.run_until_cancelled(work).await;
             drop(notify);
+        })
+    }
+
+    fn has_interaction_middleware(&self) -> bool {
+        self.router.has_interaction_middleware()
+    }
+
+    fn enter(&self, interaction: IncomingInteraction, onward: Onward) -> BoxFuture<'static, ()> {
+        // A middleware that stops the interaction runs no handler, whose
+        // end would be reported.
+        let stopped = Arc::new(AtomicBool::new(true));
+        let flag = Arc::clone(&stopped);
+        let onward = Onward::new(move |interaction| {
+            flag.store(false, Ordering::Relaxed);
+            onward.run(interaction)
+        });
+        let work = self.router.enter(interaction, onward);
+        let done = self.done.clone();
+        Box::pin(async move {
+            work.await;
+            if stopped.load(Ordering::Relaxed) {
+                let _ = done.send(());
+            }
         })
     }
 }

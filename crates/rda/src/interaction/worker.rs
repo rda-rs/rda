@@ -43,6 +43,7 @@ use super::resolved::Member;
 use super::responder::{InteractionKind, InteractionTarget, Responder};
 use super::view::Views;
 use crate::skew::ClockSkewTracker;
+use crate::sync::SendFnOnce;
 use crate::unwind::CatchUnwind;
 
 /// The default limit of interaction handlers running at once. Interactions
@@ -413,6 +414,9 @@ pub(crate) struct Invoker {
     /// The cooldowns this use of a command was counted against, for
     /// [`Ctx::reset_cooldowns`](super::ctx::Ctx::reset_cooldowns).
     pub(crate) cooldowns: std::sync::Mutex<Vec<Arc<super::cooldown::Cooldown>>>,
+    /// The values middleware, checks and handlers stored for this use;
+    /// here because every context of the use shares its invoker.
+    pub(crate) extensions: super::extension::Extensions,
     /// How many confirmations and paginators were shown, to tell their
     /// buttons apart.
     #[cfg(feature = "gateway")]
@@ -492,6 +496,7 @@ fn read_invoker(
             user,
             member,
             cooldowns: std::sync::Mutex::default(),
+            extensions: super::extension::Extensions::default(),
             #[cfg(feature = "gateway")]
             prompts: std::sync::atomic::AtomicU32::default(),
         })),
@@ -582,6 +587,32 @@ fn router_states(handler: &dyn std::any::Any) -> Option<States> {
         .map(Router::states)
 }
 
+/// What comes after the interaction middleware: a wait for the interaction,
+/// a View or the handler. For handlers that wrap a
+/// [`Router`](super::router::Router).
+#[doc(hidden)]
+pub struct Onward(Box<dyn SendFnOnce<IncomingInteraction, BoxFuture<'static, ()>>>);
+
+impl Onward {
+    /// Runs `work` for the interaction.
+    pub fn new(
+        work: impl FnOnce(IncomingInteraction) -> BoxFuture<'static, ()> + MaybeSend + 'static,
+    ) -> Self {
+        Self(Box::new(work))
+    }
+
+    /// Goes on with `interaction`.
+    pub fn run(self, interaction: IncomingInteraction) -> BoxFuture<'static, ()> {
+        (self.0)(interaction)
+    }
+}
+
+impl fmt::Debug for Onward {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Onward").finish_non_exhaustive()
+    }
+}
+
 /// Runs the handler for one interaction.
 pub trait InteractionHandler: MaybeSend + MaybeSync + 'static {
     /// The work for `interaction`.
@@ -615,6 +646,19 @@ pub trait InteractionHandler: MaybeSend + MaybeSync + 'static {
             }
         })
     }
+
+    /// Whether [`enter`](Self::enter) does anything; asked once.
+    #[doc(hidden)]
+    fn has_interaction_middleware(&self) -> bool {
+        false
+    }
+
+    /// Runs `onward` for `interaction` inside the interaction middleware
+    /// ([`point::Interaction`](crate::middleware::point::Interaction)).
+    #[doc(hidden)]
+    fn enter(&self, interaction: IncomingInteraction, onward: Onward) -> BoxFuture<'static, ()> {
+        onward.run(interaction)
+    }
 }
 
 impl<F, Fut> InteractionHandler for F
@@ -642,6 +686,14 @@ impl<H: InteractionHandler> InteractionHandler for Arc<H> {
         views: Views,
     ) -> BoxFuture<'static, ()> {
         (**self).handle_view(interaction, views)
+    }
+
+    fn has_interaction_middleware(&self) -> bool {
+        (**self).has_interaction_middleware()
+    }
+
+    fn enter(&self, interaction: IncomingInteraction, onward: Onward) -> BoxFuture<'static, ()> {
+        (**self).enter(interaction, onward)
     }
 }
 
@@ -712,15 +764,34 @@ impl std::fmt::Debug for Watch {
     }
 }
 
-/// Reports the end of a handler to a [`Watch`], however it ends.
+/// Reports the end of a handler to a [`Watch`], however it ends: when the
+/// last clone of its `Arc` goes.
 #[cfg(feature = "gateway")]
-struct Watched(Option<Watch>, InteractionId);
+struct Watched {
+    watch: Option<Watch>,
+    id: InteractionId,
+    /// Whether a waiting handler took the interaction, which is reported at
+    /// once.
+    claimed: AtomicBool,
+}
+
+#[cfg(feature = "gateway")]
+impl Watched {
+    fn claim(&self) {
+        self.claimed.store(true, Ordering::Relaxed);
+        if let Some(watch) = &self.watch {
+            (watch.0)(self.id, true);
+        }
+    }
+}
 
 #[cfg(feature = "gateway")]
 impl Drop for Watched {
     fn drop(&mut self) {
-        if let Some(watch) = &self.0 {
-            (watch.0)(self.1, false);
+        if let Some(watch) = &self.watch
+            && !self.claimed.load(Ordering::Relaxed)
+        {
+            (watch.0)(self.id, false);
         }
     }
 }
@@ -798,6 +869,16 @@ impl WeakWorker {
     }
 }
 
+/// What the worker knows about an interaction it started.
+struct Started {
+    /// The trace the source carried.
+    trace: Option<TraceContext>,
+    /// When the work is cancelled.
+    cutoff: Mono,
+    #[cfg(feature = "gateway")]
+    watched: Arc<Watched>,
+}
+
 struct Inner {
     http: Http,
     handler: Arc<dyn InteractionHandler>,
@@ -812,6 +893,8 @@ struct Inner {
     config: WorkerConfig,
     /// When the log last said that the pool is full.
     full_pool_warned: std::sync::Mutex<Option<Mono>>,
+    /// Whether the handler has interaction middleware.
+    entered: bool,
     handled: AtomicU64,
     claimed: AtomicU64,
     malformed: AtomicU64,
@@ -920,6 +1003,7 @@ impl InteractionWorker {
                 defer_registry,
                 http,
                 states,
+                entered: handler.has_interaction_middleware(),
                 handler: Arc::new(handler),
                 clock,
                 permits: Arc::new(Semaphore::new(config.max_concurrent.get())),
@@ -1225,10 +1309,68 @@ impl InteractionWorker {
             Some(Defer::Reply) => interaction.responder.arm_auto_defer_reply(ephemeral),
             _ => {}
         }
+        #[cfg(feature = "gateway")]
+        let watched = Arc::new(Watched {
+            watch: inner.config.watch.clone(),
+            id: interaction.core.id,
+            claimed: AtomicBool::new(false),
+        });
+        let start = Started {
+            trace,
+            cutoff,
+            #[cfg(feature = "gateway")]
+            watched,
+        };
+        if !inner.entered {
+            if let Some(work) = self.go_on(interaction, start) {
+                drop(self.tracker.spawn(work));
+            }
+            return body;
+        }
+        let worker = self.clone();
+        drop(self.tracker.spawn(async move {
+            // Held to the end: the interaction is over after the answer to
+            // one a middleware stopped, too.
+            #[cfg(feature = "gateway")]
+            let _watched = Arc::clone(&start.watched);
+            let inner = Arc::clone(&worker.inner);
+            let responder = interaction.responder.clone();
+            let translator =
+                crate::texts::Translator::new(&interaction.states, &interaction.payload);
+            let onward = Onward::new(move |interaction| {
+                worker
+                    .go_on(interaction, start)
+                    .unwrap_or_else(|| Box::pin(async {}))
+            });
+            let work = CatchUnwind(inner.handler.enter(interaction, onward));
+            // The handler has a limit of its own, which ends first; this one
+            // is for the middleware.
+            let limit = inner.clock.sleep_until(cutoff.saturating_add(ERROR_GRACE));
+            match first(work, limit).await {
+                Either::Left(Ok(())) => {}
+                Either::Left(Err(())) => {
+                    inner.panics.fetch_add(1, Ordering::Relaxed);
+                    responder.answer_failure(&translator).await;
+                }
+                Either::Right(()) => {
+                    inner.timeouts.fetch_add(1, Ordering::Relaxed);
+                    responder.answer_failure(&translator).await;
+                }
+            }
+        }));
+        body
+    }
+
+    /// Hands `interaction` to the handler that waits for it (`None` then),
+    /// or gives the work of its View or its handler, to run in a task.
+    fn go_on(
+        &self,
+        interaction: IncomingInteraction,
+        start: Started,
+    ) -> Option<BoxFuture<'static, ()>> {
+        let inner = &self.inner;
         // Waiters first: a handler waiting for this click must get it even
         // if the pool is busy with handlers.
-        #[cfg(feature = "gateway")]
-        let id = interaction.core.id;
         #[cfg(feature = "gateway")]
         let interaction = match &inner.config.waiters {
             Some(waiters) if !waiters.is_empty() => {
@@ -1245,10 +1387,8 @@ impl InteractionWorker {
                 match waiters.feed_exclusive(&keys, interaction) {
                     Ok(()) => {
                         inner.claimed.fetch_add(1, Ordering::Relaxed);
-                        if let Some(watch) = &inner.config.watch {
-                            (watch.0)(id, true);
-                        }
-                        return body;
+                        start.watched.claim();
+                        return None;
                     }
                     Err(interaction) => interaction,
                 }
@@ -1256,14 +1396,15 @@ impl InteractionWorker {
             _ => interaction,
         };
         inner.handled.fetch_add(1, Ordering::Relaxed);
-        let task = Arc::clone(inner);
+        let inner = Arc::clone(inner);
         let cancel = self.tracker.cancellation().clone();
-        #[cfg(feature = "gateway")]
-        let watched = Watched(inner.config.watch.clone(), id);
-        drop(self.tracker.spawn(async move {
-            #[cfg(feature = "gateway")]
-            let _watched = watched;
-            let inner = task;
+        Some(Box::pin(async move {
+            let Started {
+                trace,
+                cutoff,
+                #[cfg(feature = "gateway")]
+                    watched: _watched,
+            } = start;
             let responder = interaction.responder.clone();
             let translator =
                 crate::texts::Translator::new(&interaction.states, &interaction.payload);
@@ -1322,8 +1463,7 @@ impl InteractionWorker {
             if failed {
                 responder.answer_failure(&translator).await;
             }
-        }));
-        body
+        }))
     }
 }
 

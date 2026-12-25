@@ -1430,6 +1430,7 @@ macro_rules! __test_runtime {
 #[doc(hidden)]
 #[cfg(feature = "framework")]
 pub mod __private {
+    pub use crate::interaction::worker::Onward;
     pub use rda_base::rt::BoxFuture;
 
     #[cfg(any(feature = "test-util", not(target_arch = "wasm32")))]

@@ -385,3 +385,143 @@ async fn autocomplete_middleware_can_withhold_suggestions() {
     assert!(out.suggestions().is_empty());
     assert_eq!(entries(&log), ["middleware"], "no handler outside servers");
 }
+
+/// An interaction middleware that blocks user 666 and logs the rest.
+fn doorkeeper(log: &Log) -> impl Middleware<point::Interaction> {
+    let log = Arc::clone(log);
+    middleware::interaction(move |ctx: Ctx, next: Next<point::Interaction>| {
+        let log = Arc::clone(&log);
+        async move {
+            if ctx.user_id().get() == 666 {
+                return Err(Error::user("You can't use this bot."));
+            }
+            log.lock().unwrap().push("enter".to_owned());
+            let result = next.run(ctx).await;
+            log.lock().unwrap().push("leave".to_owned());
+            result
+        }
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn interaction_middleware_run_around_everything() {
+    let log = Log::default();
+    let bot = TestBot::new(|router| {
+        router
+            .middleware(doorkeeper(&log))
+            .middleware(around(&log, "command"))
+            .command("ping", answer(&log, "Pong!"))
+            .component("vote:", answer(&log, "Vote counted"))
+    });
+
+    let out = bot.slash("ping").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Pong!"));
+    assert_eq!(
+        entries(&log),
+        [
+            "enter",
+            "command before",
+            "handler",
+            "command after",
+            "leave"
+        ]
+    );
+    log.lock().unwrap().clear();
+    let out = bot.click("vote:yes", 77).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Vote counted"));
+    assert_eq!(entries(&log), ["enter", "handler", "leave"]);
+
+    log.lock().unwrap().clear();
+    for out in [
+        bot.slash("ping").user(666).send().await,
+        bot.click("vote:yes", 77).user(666).send().await,
+    ] {
+        assert_eq!(
+            out.reply().unwrap().content(),
+            Some("❌ You can't use this bot.")
+        );
+    }
+    assert!(entries(&log).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interaction_middleware_that_stops_or_fails_leaves_an_answer() {
+    let log = Log::default();
+    let seen = Arc::clone(&log);
+    let bot = TestBot::new(|router| {
+        router
+            .middleware(middleware::interaction(async |ctx: Ctx, next| {
+                match ctx.command_name() {
+                    Some("silent") => Ok(()),
+                    Some("broken") => panic!("a middleware panics"),
+                    Some("late") => {
+                        next.run(ctx).await?;
+                        Err(Error::internal("after the answer"))
+                    }
+                    _ => next.run(ctx).await,
+                }
+            }))
+            .on_error(move |ctx: ErrorCtx| {
+                seen.lock().unwrap().push(ctx.error().to_string());
+                async move { ctx.propagate() }
+            })
+            .command("late", answer(&log, "Done"))
+    });
+    // The note a handler without an answer gets.
+    assert_eq!(bot.slash("silent").send().await.responses().len(), 1);
+    // A panic is shown like any internal error.
+    assert!(
+        bot.slash("broken")
+            .send()
+            .await
+            .reply()
+            .unwrap()
+            .content()
+            .is_some()
+    );
+    assert_eq!(entries(&log).len(), 1, "{:?}", entries(&log));
+    // Too late to answer again.
+    let late = bot.slash("late").send().await;
+    assert_eq!(late.reply().unwrap().content(), Some("Done"));
+    assert_eq!(entries(&log)[1..], ["handler"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_value_a_middleware_stores_reaches_the_handler() {
+    use rda::interaction::ctx::Extension;
+
+    #[derive(Debug)]
+    struct Account(u32);
+
+    async fn has_account(ctx: Ctx) -> Result {
+        let account = ctx.extension::<Account>()?;
+        ctx.insert_extension(Account(account.0.0 + 1));
+        Ok(())
+    }
+
+    /// Shows the coins
+    #[rda::command(check = has_account)]
+    async fn coins(
+        ctx: Ctx,
+        account: Extension<Account>,
+        other: Option<Extension<String>>,
+    ) -> Result {
+        ctx.reply(format!("{} {}", account.0.0, other.is_some()))
+            .await?;
+        Ok(())
+    }
+
+    let bot = TestBot::new(|router| {
+        router
+            .register(coins)
+            .middleware(middleware::command(async |ctx: Ctx, next| {
+                assert!(ctx.extension::<Account>().is_err(), "each use starts empty");
+                ctx.insert_extension(Account(4));
+                next.run(ctx).await
+            }))
+    });
+    for _ in 0..2 {
+        let out = bot.slash("coins").send().await;
+        assert_eq!(out.reply().unwrap().content(), Some("5 false"));
+    }
+}

@@ -159,3 +159,61 @@ async fn toggle_role(ctx: ComponentCtx, role: RoleId) -> Result {
     Ok(())
 }
 ```
+
+## A rule for everything
+
+A check belongs to a command. For a rule that must hold everywhere, such
+as a list of blocked users, add an interaction middleware to the client.
+It runs around every command, click, form and autocomplete request, also
+the clicks a menu or a waiting command takes:
+
+```rust
+# /// Rolls a die
+# #[command]
+# async fn roll(ctx: Ctx) -> Result { Ok(()) }
+use rda::middleware;
+
+struct Blocked(Vec<UserId>);
+
+Client::from_env()?
+    .commands(roll)
+    .state(Blocked(vec![]))
+    .middleware(middleware::interaction(async |ctx: Ctx, next| {
+        let State(blocked) = ctx.state::<Blocked>()?;
+        rda::ensure!(!blocked.0.contains(&ctx.user_id()), "You can't use this bot.");
+        next.run(ctx).await
+    }))
+```
+
+Discord gives a bot three seconds for the first answer, and this code
+runs before it: read from memory, not from a slow database.
+
+## Hand a value to the command
+
+A check or middleware often reads what the command needs too. Store it
+for this one use with `insert_extension`, and take it as an
+`Extension<T>` parameter:
+
+```rust
+use rda::interaction::ctx::Extension;
+
+struct Account { coins: u64 }
+
+# async fn load_account(_: UserId) -> Result<Account> { Ok(Account { coins: 1 }) }
+async fn has_coins(ctx: Ctx) -> Result {
+    let account = load_account(ctx.user_id()).await?;
+    rda::ensure!(account.coins > 0, "You have no coins left.");
+    ctx.insert_extension(account);
+    Ok(())
+}
+
+/// Shows your coins
+#[command(check = has_coins)]
+async fn coins(ctx: Ctx, account: Extension<Account>) -> Result {
+    ctx.reply(format!("You have {} coins.", account.coins)).await?;
+    Ok(())
+}
+```
+
+There is one value per type, and the next use starts without any. `State`
+is for values the whole bot shares.

@@ -167,6 +167,8 @@ impl<T: ?Sized + fmt::Debug> fmt::Debug for State<T> {
     }
 }
 
+pub use super::extension::Extension;
+
 /// Where a command use came from: see [`Ctx::origin`].
 ///
 /// A command registered with `#[command(prefix)]` runs both as a slash
@@ -308,6 +310,7 @@ impl Ctx {
             user: message.author.clone(),
             member,
             cooldowns: std::sync::Mutex::default(),
+            extensions: super::extension::Extensions::default(),
             #[cfg(feature = "gateway")]
             prompts: std::sync::atomic::AtomicU32::default(),
         });
@@ -394,6 +397,11 @@ impl Ctx {
             Source::Interaction(interaction) => &interaction.states,
             Source::Message(source) => &source.states,
         }
+    }
+
+    /// The values stored for this use.
+    pub(crate) fn extensions(&self) -> &super::extension::Extensions {
+        &self.invoker.extensions
     }
 
     /// The tracker for tasks this use spawns: the interaction's worker's,

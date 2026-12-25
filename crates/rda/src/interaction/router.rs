@@ -24,6 +24,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
@@ -1804,7 +1805,8 @@ impl Router {
     /// [`middleware::command`](crate::middleware::command),
     /// [`component`](crate::middleware::component),
     /// [`modal`](crate::middleware::modal),
-    /// [`autocomplete`](crate::middleware::autocomplete) or
+    /// [`autocomplete`](crate::middleware::autocomplete),
+    /// [`interaction`](crate::middleware::interaction) or
     /// [`outgoing`](crate::middleware::outgoing) one, or your own
     /// [`Middleware`] type. See the [`middleware`](crate::middleware)
     /// module for the order and how a middleware stops a call.
@@ -2186,6 +2188,71 @@ impl InteractionHandler for Router {
             };
             if let Some(error) =
                 run_error_handlers(&error_handlers, error, &source, &translator).await
+            {
+                present(&responder, &error, &translator).await;
+            }
+        })
+    }
+
+    fn has_interaction_middleware(&self) -> bool {
+        !self.middlewares.chain::<point::Interaction>().is_empty()
+    }
+
+    fn enter(
+        &self,
+        mut interaction: IncomingInteraction,
+        onward: super::worker::Onward,
+    ) -> BoxFuture<'static, ()> {
+        interaction.states = self.states.clone();
+        let chain = self.middlewares.chain::<point::Interaction>();
+        let ctx = match Ctx::new(interaction.clone()) {
+            Ok(ctx) => ctx,
+            // Without a user or a channel there is no context; the handler
+            // reports it.
+            Err(_) => return onward.run(interaction),
+        };
+        // It has no route yet, so only the global error handler applies.
+        let error_handlers = self.error_handlers(&[]);
+        let translator = Translator::new(&interaction.states, &interaction.payload);
+        let autocomplete = interaction.core.kind == InteractionType::ApplicationCommandAutocomplete;
+        let source = ErrorSource::Interaction {
+            core: interaction.core.clone(),
+            responder: interaction.responder.clone(),
+            states: interaction.states.clone(),
+        };
+        let responder = interaction.responder;
+        Box::pin(async move {
+            let went_on = Arc::new(AtomicBool::new(false));
+            let flag = Arc::clone(&went_on);
+            let work = chain.run(ctx, move |ctx: Ctx| match take_interaction(ctx) {
+                Ok(interaction) => {
+                    flag.store(true, Ordering::Relaxed);
+                    let work = onward.run(interaction);
+                    Box::pin(async move {
+                        work.await;
+                        Ok(())
+                    })
+                }
+                Err(error) => Box::pin(async move { Err(error) }),
+            });
+            let result = CatchUnwind(work)
+                .await
+                .unwrap_or_else(|()| Err(Error::internal("an interaction middleware panicked")));
+            // What went on is answered by whoever got it, maybe later.
+            let went_on = went_on.load(Ordering::Relaxed);
+            let error = match result {
+                Ok(()) if went_on => return,
+                Ok(()) => return responder.answer_missing(&translator).await,
+                Err(error) => error,
+            };
+            crate::observe::handler_error(responder.http(), "middleware", &error);
+            log_handler_error(Some("interaction middleware"), &error);
+            if went_on {
+                return;
+            }
+            if let Some(error) =
+                run_error_handlers(&error_handlers, error, &source, &translator).await
+                && !autocomplete
             {
                 present(&responder, &error, &translator).await;
             }
