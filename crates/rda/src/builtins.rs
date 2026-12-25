@@ -737,7 +737,7 @@ mod tests {
         assert!(commands[2].options[0].required);
         assert_eq!(commands[3].description, "Lists the tags");
         assert_eq!(commands[0].mention(), "`Show Avatar`");
-        assert_eq!(commands[2].mention(), "`/tag add`");
+        assert_eq!(commands[2].mention(), "`/tag neu`", "as the user sees it");
     }
 
     #[test]

@@ -130,7 +130,8 @@ async fn a_failed_name_lookup_is_counted() {
     // network of the machine answers.
     let host = format!("{}.invalid", "a".repeat(64));
     let registry = metrics_of_a_failed_request(&format!("http://{host}/api")).await;
-    assert_eq!(registry.value(metrics::DNS_FAILURES_TOTAL, &[]), Some(1.0));
+    // Nothing was sent, so even a `POST` is tried three times.
+    assert_eq!(registry.value(metrics::DNS_FAILURES_TOTAL, &[]), Some(3.0));
 }
 
 #[tokio::test]

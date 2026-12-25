@@ -430,7 +430,11 @@ mod tests {
         );
         assert!(output.contains(". jitter (secs (5))"), "{output}");
         assert!(output.contains("Overlap :: Queue1"), "{output}");
-        assert!(output.contains("ctx . state :: < Db > ()"), "{output}");
+        assert!(
+            output
+                .contains("< State < Db > as :: rda :: __private :: FromContext > :: from_context"),
+            "{output}"
+        );
         assert!(
             output.contains("const NAME : & 'static str = \"cleanup\""),
             "{output}"
@@ -553,6 +557,9 @@ mod tests {
             }
         );
         let output = expand(quote!(every = secs(1)), extra).to_string();
-        assert!(output.contains("shared values"), "{output}");
+        assert!(
+            output.contains("< u32 as :: rda :: __private :: FromContext >"),
+            "the compiler says what is wrong with the type: {output}"
+        );
     }
 }

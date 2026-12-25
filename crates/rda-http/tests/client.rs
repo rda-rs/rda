@@ -271,7 +271,10 @@ async fn a_post_that_is_safe_to_repeat_is_retried() {
     };
     post(&http).idempotent().await.unwrap();
     assert_eq!(script.seen.lock().unwrap().len(), 3);
-    script.replies.lock().unwrap().push_back(failed());
+    // A request that never left is repeated in any case, so this one timed
+    // out.
+    let timed_out = Err(TransportError::new(TransportErrorKind::Timeout, None));
+    script.replies.lock().unwrap().push_back(timed_out);
     let error = post(&http).idempotent().idempotent_if(false).await;
     assert!(matches!(error, Err(HttpError::Transport { .. })));
     assert_eq!(script.seen.lock().unwrap().len(), 4, "sent once");

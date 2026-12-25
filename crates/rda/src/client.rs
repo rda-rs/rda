@@ -6415,7 +6415,7 @@ mod tests {
         let own = cluster_tasks("clean-up");
         let jobs = Jobs::new(store.clone()).register(own.occurrences());
         let plugin = |app: &mut App| {
-            let tasks = cluster_tasks("clean-up").merge(cluster_tasks("charts"));
+            let tasks = cluster_tasks("thumbnails").merge(cluster_tasks("charts"));
             app.jobs(tasks.occurrences()).tasks(tasks);
             Ok(())
         };

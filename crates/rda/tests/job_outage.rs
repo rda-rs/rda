@@ -54,7 +54,8 @@ fn setup() -> Setup {
         .unwrap();
     let jobs = Jobs::new(Store::memory(Arc::new(clock.clone())))
         .register(remind)
-        .register(clean);
+        .register(clean)
+        .register(notify);
     Setup {
         clock,
         discord,
@@ -89,7 +90,12 @@ fn refused() -> MockResponse {
 fn created() -> MockResponse {
     MockResponse::json(
         200,
-        r#"{"id": "9", "channel_id": "5", "content": "Reminder!", "type": 0}"#,
+        r#"{"id": "9", "channel_id": "5", "type": 0, "content": "Reminder!",
+            "author": {"id": "1", "username": "bot", "discriminator": "0", "avatar": null},
+            "mentions": [], "mention_roles": [], "attachments": [], "embeds": [],
+            "pinned": false, "mention_everyone": false, "tts": false, "flags": 0,
+            "timestamp": "2026-01-02T03:04:05.678+00:00", "edited_timestamp": null,
+            "components": []}"#,
     )
 }
 

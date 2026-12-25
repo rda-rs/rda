@@ -584,12 +584,9 @@ fn threads_follow_their_events_and_private_ones_need_membership() {
         r#"{{"id":"{private}","guild_id":"{GUILD}","member_count":0,"removed_member_ids":["{BOT}"]}}"#
     )));
     assert!(!guild.joined_thread(ChannelId::new(private).unwrap()));
-    assert_eq!(
-        guild
-            .thread(ChannelId::new(private).unwrap())
-            .unwrap()
-            .member_count,
-        0
+    assert!(
+        guild.thread(ChannelId::new(private).unwrap()).is_none(),
+        "the bot learns nothing more of a private thread it is not in"
     );
 
     // A sync of the parent replaces its active threads.
@@ -1333,19 +1330,21 @@ fn sweeps_remove_only_what_still_qualifies_when_the_writer_runs() {
 
 #[test]
 fn the_member_sweeper_applies_policy_changes_events_cannot() {
-    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::owner()));
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let wanted = Arc::new(AtomicBool::new(true));
+    let filter = Arc::clone(&wanted);
+    let policy = MemberPolicy::filter(move |_| filter.load(Ordering::Relaxed));
+    let cache = Cache::with_policy(CachePolicy::default().members(policy));
     // The bot is someone else, whose member the policy would always keep.
     cache.apply(&event(EventKind::Ready, &ready_json(7)));
     cache.apply(&event(EventKind::GuildCreate, FIXTURE));
     let guild = cache.guild(guild_id()).unwrap();
     let owner = UserId::new(BOT).unwrap();
-    assert!(
-        guild.member(owner).is_some(),
-        "the fixture's member owns it"
-    );
-    // The guild changes owner; no member event says so.
-    let update = FIXTURE.replace(r#""owner_id": "80351110224678912""#, r#""owner_id": "1""#);
-    cache.apply(&event(EventKind::GuildUpdate, &update));
+    assert!(guild.member(owner).is_some(), "the fixture's member");
+    // The filter's answer changes; no event says so.
+    wanted.store(false, Ordering::Relaxed);
     assert_eq!(cache.sweep(Sweeper::Members, far_future()), 1);
     cache.run_commands(0);
     assert!(guild.member(owner).is_none());
@@ -2587,6 +2586,7 @@ fn leaving_or_banned_members_lose_their_presence_and_thread_memberships() {
         &thread_members_json(61, &[7, 8], &[]),
     ));
     for user in [7, 8] {
+        cache.apply(&member_add(GUILD, user, "null"));
         cache.apply(&event(
             EventKind::PresenceUpdate,
             &presence_json(&format!(r#"{{"id":"{user}"}}"#), "online"),
