@@ -1558,7 +1558,7 @@ impl Http {
         stats: &mut RateLimitStats,
     ) -> Result<RawResponse, HttpError> {
         if let Some(answers) = self.0.local.find(route) {
-            let request = crate::local::LocalRequest::new(route, body.as_ref());
+            let request = crate::local::LocalRequest::read(route, body.as_ref());
             return self.local_response(route, answers.answer(request));
         }
         // Only a body-less GET is safe to share: it has no effect on Discord's

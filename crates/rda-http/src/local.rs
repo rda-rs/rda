@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 
 use bytes::Bytes;
 use rda_base::rt::{MaybeSend, MaybeSync};
@@ -20,6 +20,7 @@ use serde_json::Value;
 
 use crate::builders::upload::{self, Upload};
 use crate::client::{Body, Http, WeakHttp};
+use crate::request::segment;
 use crate::route::{Method, Route, RouteKind};
 
 /// A request with a local token (see [`Http::answer_locally`]).
@@ -35,18 +36,68 @@ pub struct LocalRequest {
     pub body: Value,
     /// The files sent with it.
     pub files: Vec<Upload>,
-    path: String,
+    message: Option<String>,
 }
 
 impl LocalRequest {
-    pub(crate) fn new(route: &Route, body: Option<&Body>) -> Self {
-        let (body, files) = body.map_or((Value::Null, Vec::new()), upload::read);
+    /// A request without a body, to call a [`LocalHandler`] of your own in a
+    /// test. The requests of a client are made by it.
+    ///
+    /// `template` is one of Discord's path templates, as in the field
+    /// [`template`](Self::template). Set the fields `body` and `files` when
+    /// the handler reads them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::local::{LocalRequest, LocalResponse};
+    /// use rda_http::route::Method;
+    /// use serde_json::json;
+    ///
+    /// fn answer(request: LocalRequest) -> LocalResponse {
+    ///     match request.message() {
+    ///         Some(_) => LocalResponse::no_content(),
+    ///         None => LocalResponse::json(200, &request.body),
+    ///     }
+    /// }
+    ///
+    /// let mut sent = LocalRequest::new(Method::Post, "/webhooks/{webhook_id}/{webhook_token}");
+    /// sent.body = json!({"content": "Hello"});
+    /// assert_eq!(answer(sent).body(), r#"{"content":"Hello"}"#);
+    ///
+    /// let delete = LocalRequest::new(
+    ///     Method::Delete,
+    ///     "/webhooks/{webhook_id}/{webhook_token}/messages/@original",
+    /// );
+    /// assert_eq!(answer(delete.with_message("@original")).status(), 204);
+    /// ```
+    pub fn new(method: Method, template: &'static str) -> Self {
         Self {
-            method: route.method(),
-            template: route.template(),
+            method,
+            template,
+            body: Value::Null,
+            files: Vec::new(),
+            message: None,
+        }
+    }
+
+    /// Makes [`message`](Self::message) return `message`: an ID or
+    /// `@original`.
+    #[must_use]
+    pub fn with_message(mut self, message: impl Into<String>) -> Self {
+        self.message = Some(message.into());
+        self
+    }
+
+    pub(crate) fn read(route: &Route, body: Option<&Body>) -> Self {
+        let (body, files) = body.map_or((Value::Null, Vec::new()), upload::read);
+        let mut rest = route.path().split('/').skip(4);
+        let message = (rest.next() == Some("messages")).then(|| rest.next());
+        Self {
             body,
             files,
-            path: route.path().to_owned(),
+            message: message.flatten().map(str::to_owned),
+            ..Self::new(route.method(), route.template())
         }
     }
 
@@ -54,14 +105,13 @@ impl LocalRequest {
     /// `/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}`
     /// (`@original` or an ID); `None` for a path that names none.
     pub fn message(&self) -> Option<&str> {
-        let mut rest = self.path.split('/').skip(4);
-        (rest.next()? == "messages").then(|| rest.next())?
+        self.message.as_deref()
     }
 }
 
 impl fmt::Debug for LocalRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Not the path: it holds the token.
+        // Not the body: it is what a person wrote.
         f.debug_struct("LocalRequest")
             .field("method", &self.method)
             .field("template", &self.template)
@@ -96,6 +146,16 @@ impl LocalResponse {
             body: Bytes::new(),
         }
     }
+
+    /// The HTTP status.
+    pub fn status(&self) -> u16 {
+        self.status
+    }
+
+    /// The body, as JSON text; empty for [`no_content`](Self::no_content).
+    pub fn body(&self) -> &Bytes {
+        &self.body
+    }
 }
 
 /// What answers the requests of a token.
@@ -116,7 +176,7 @@ where
     }
 }
 
-/// The local tokens of a client.
+/// The local tokens of a client, as they are written in a path.
 #[derive(Default)]
 pub(crate) struct LocalTokens(RwLock<HashMap<String, Arc<dyn LocalHandler>>>);
 
@@ -142,7 +202,10 @@ impl LocalTokens {
 #[must_use = "the token is local only while this value lives"]
 pub struct LocalToken {
     http: WeakHttp,
+    /// As it is written in a path.
     token: String,
+    /// What this value stands for; a later call may have replaced it.
+    answers: Weak<dyn LocalHandler>,
 }
 
 impl fmt::Debug for LocalToken {
@@ -154,12 +217,16 @@ impl fmt::Debug for LocalToken {
 impl Drop for LocalToken {
     fn drop(&mut self) {
         if let Some(http) = self.http.upgrade() {
-            let tokens = http.local_tokens();
-            let answers = tokens
+            let mut tokens = http
+                .local_tokens()
                 .0
                 .write()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&self.token);
+                .unwrap_or_else(PoisonError::into_inner);
+            let ours = tokens
+                .get(&self.token)
+                .is_some_and(|now| std::ptr::addr_eq(Arc::as_ptr(now), self.answers.as_ptr()));
+            let answers = ours.then(|| tokens.remove(&self.token));
+            drop(tokens);
             // Dropped after the lock was released: it may hold anything.
             drop(answers);
         }
@@ -172,8 +239,9 @@ impl Http {
     /// [`LocalToken`] lives. Such a request never reaches Discord and passes
     /// no rate limit, retry, dry run or metric.
     ///
-    /// `token` must be made up by the program and not hold a `/`; a second
-    /// call with the same token replaces the first.
+    /// `token` must be made up by the program and not be empty. A second call
+    /// with the same token replaces the first, whose [`LocalToken`] then does
+    /// nothing when it is dropped.
     ///
     /// # Examples
     ///
@@ -197,18 +265,23 @@ impl Http {
         token: impl Into<String>,
         answers: impl LocalHandler,
     ) -> LocalToken {
-        let token = token.into();
+        let token = segment(&token.into());
         // On wasm32 the answers need not be `Send`: there is one thread.
         #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
         let answers: Arc<dyn LocalHandler> = Arc::new(answers);
-        self.local_tokens()
+        let kept = LocalToken {
+            http: self.downgrade(),
+            token: token.clone(),
+            answers: Arc::downgrade(&answers),
+        };
+        let replaced = self
+            .local_tokens()
             .0
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(token.clone(), answers);
-        LocalToken {
-            http: self.downgrade(),
-            token,
-        }
+            .insert(token, answers);
+        // Dropped after the lock was released: it may hold anything.
+        drop(replaced);
+        kept
     }
 }

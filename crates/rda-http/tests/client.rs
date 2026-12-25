@@ -9,8 +9,10 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall, secs};
 use rda_http::client::{Body, Http};
 use rda_http::error::HttpError;
+use rda_http::local::{LocalRequest, LocalResponse};
 use rda_http::route::{Major, Method, Route, RouteKind};
 use rda_http::transport::{Transport, TransportError, TransportErrorKind};
+use rda_model::id::ApplicationId;
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -1008,6 +1010,40 @@ async fn a_sublimit_on_another_route_holds_the_whole_route() {
     .unwrap();
     assert_eq!(clock.mono() - start, secs(30), "waited for the reset first");
     assert_eq!(script.seen.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_local_token_is_answered_by_its_newest_handler_while_it_lives() {
+    let script = Script::new([]);
+    let (http, _clock) = client(&script);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let says = |name: &'static str| {
+        let asked = asked.clone();
+        move |_: LocalRequest| {
+            asked.lock().unwrap().push(name);
+            LocalResponse::no_content()
+        }
+    };
+    let delete = async |token: &str| {
+        http.api()
+            .delete_original_interaction_response(ApplicationId::new(1).unwrap(), token)
+            .await
+            .unwrap();
+        asked.lock().unwrap().pop()
+    };
+    let old = http.answer_locally("web", says("old"));
+    let new = http.answer_locally("web", says("new"));
+    // Dropping the replaced one leaves its replacement alone.
+    drop(old);
+    assert_eq!(delete("web").await, Some("new"));
+    drop(new);
+    // Tokens that are written in another way in a path.
+    for token in ["web:42", "a/b", "gr\u{fc}n"] {
+        let kept = http.answer_locally(token, says("here"));
+        assert_eq!(delete(token).await, Some("here"), "{token}");
+        drop(kept);
+    }
+    assert!(script.seen.lock().unwrap().is_empty());
 }
 
 #[tokio::test(start_paused = true)]
