@@ -60,6 +60,7 @@ the most surprises:
 | `EmbedBuilder`, `AttachmentBuilder` | `Embed`, `Upload` ([Messages](messages.md)) |
 | `channel.send(..)`, `message.edit(..)`, `message.react(..)` | `channel.send(&ctx, ..)`, `message.edit(&ctx, ..)`, `message.react(&ctx, ..)` ([Messages](messages.md)) |
 | `client.on(Events.GuildMemberAdd, member => ..)` | `.on(async \|member: GuildMemberAdd\| ..)`: the parameter's type selects the event ([Events](events.md)) |
+| `Events.GuildCreate` for a new server; `Events.ClientReady` | `GuildJoined` (`GuildCreate` also comes for every server at each start); `AllShardsReady` ([Events](events.md#the-connection)) |
 | `client.guilds.cache`, `guild.members.cache` (a `Collection`) | The cache: an `Arc<Cache>` handler parameter ([The cache](cache.md)) |
 | `guild.members.fetch(id)`, `guild.channels.fetch(id)` (cache first, then the API) | `ctx.resolve().member(guild, id)`, `.channel(id)`: the cache first, then Discord ([Cache first, then Discord](cache.md#cache-first-then-discord)) |
 | `Partials` for uncached messages, reactions and members | Not needed: events always carry Discord's data and IDs; the cached value before a change or deletion is the `old` field, `None` when the cache did not have it ([Handlers](events.md#handlers)) |
@@ -82,6 +83,7 @@ the most surprises:
 | `ctx.send(..)` | `ctx.reply(..)` |
 | `commands.Cog`, `bot.add_cog(..)`, `load_extension(..)` | A `Plugin`: its `build` registers commands, components, handlers, tasks and state on an `App`; add it with `.plugin(..)` ([Plugins](plugins.md#plugins)) |
 | `@commands.Cog.listener()`, `@bot.event` | `.on(async \|event: MessageCreate\| ..)` on the client or a plugin's `App` ([Events](events.md)) |
+| `on_guild_join`; `on_ready`, `on_shard_connect`, `on_shard_resumed`, `on_shard_disconnect` | `GuildJoined`; `AllShardsReady` (once per start), `ShardConnected`, `ShardResumed`, `ShardDisconnected` ([Events](events.md#the-connection)) |
 | `@commands.check(predicate)` | `#[command(check = predicate)]`, where the check is an `async fn(Ctx) -> Result` that rejects with a user error instead of returning `False` ([Checks and cooldowns](checks.md)) |
 | `@commands.has_permissions(..)`, `@commands.bot_has_permissions(..)` | `user_permissions = ..`, `bot_permissions = ..` ([Required permissions](command-permissions.md#required-permissions)) |
 | `@commands.is_owner()`, `@commands.guild_only()` | `owners_only`, `guild_only` |
@@ -127,6 +129,7 @@ the most surprises:
 | Serenity | RDA |
 |---|---|
 | `impl EventHandler` with `async fn message(&self, ctx, msg)` | `.on(async \|message: MessageCreate\| ..)`, one closure or function per event ([Events](events.md)) |
+| `guild_create` with `is_new`; `shards_ready`, `resume`, `shard_stage_update` | `GuildJoined`; `AllShardsReady`, `ShardResumed`, `ShardConnected` and `ShardDisconnected` ([Events](events.md#the-connection)) |
 | `GatewayIntents` passed to `Client::builder` | Worked out from your handlers; add Message Content with `.intents(..)` ([Intents](intents.md)) |
 | `Context` with `ctx.http` and `ctx.cache` | Handler parameters: `Http`, `Arc<Cache>`, `EventCtx`, `State<T>` |
 | `ctx.data` (a `TypeMap` behind a lock) | `.state(value)` on the builder and a `State<T>` parameter, with no lock or key type ([Shared state](commands.md#shared-state)) |

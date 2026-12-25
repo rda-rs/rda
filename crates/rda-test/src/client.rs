@@ -324,7 +324,8 @@ impl TestClient {
     }
 
     /// Adds the bot to a server while it runs, and waits until its handlers
-    /// ([`GuildCreate`](rda::event::GuildCreate)) are done with that.
+    /// ([`GuildJoined`](rda::event::GuildJoined) and
+    /// [`GuildCreate`](rda::event::GuildCreate)) are done with that.
     ///
     /// # Panics
     ///

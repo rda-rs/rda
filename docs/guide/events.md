@@ -119,6 +119,22 @@ tie):
 })
 ```
 
+`GuildCreate` comes for every server each time the bot starts, so it is
+the wrong place for "Thanks for adding me!". Use `GuildJoined`, which comes
+only when the bot was just added to a server:
+
+```rust
+# Client::from_env()?
+.on(async |joined: GuildJoined, ctx: EventCtx| {
+    if let Some(channel) = joined.system_channel_id {
+        channel.send(&ctx, "Thanks for adding me! Try `/help`.").await?;
+    }
+    Ok(())
+})
+```
+
+A server that added the bot while it was offline is not reported.
+
 The bot's own messages never reach `MessageCreate` handlers, so a bot that
 answers messages cannot answer itself in a loop. Turn this off with
 `.include_own_messages()` if you need them.
@@ -162,8 +178,8 @@ for its own handlers, which hears of their errors first.
 
 ## Lifecycle events
 
-Two events come from the client itself rather than from Discord, and are
-handled like any other:
+Some events come from the client itself rather than from Discord, and are
+handled like any other. Two are about the whole bot:
 
 ```rust
 # struct Db;
@@ -205,6 +221,35 @@ seconds:
 Events that still wait for their turn when the shutdown begins are left
 out, and the log says how many. With
 [saved sessions](put-online.md) the next start gets them again.
+
+### The connection
+
+Each shard (one connection to Discord; a small bot has one) tells how it
+is doing. Most bots only need the first of these:
+
+```rust
+# Client::from_env()?
+.on(async |ready: AllShardsReady| {
+    println!("Online with {} shard(s)", ready.shards);
+    Ok(())
+})
+.on(async |lost: ShardDisconnected| {
+    println!("Shard {} is offline", lost.shard);
+    Ok(())
+})
+```
+
+- `AllShardsReady`: the bot is fully started, and its servers are in the
+  cache. It comes once per start.
+- `ShardConnected`: a shard started a new session. Its servers follow.
+- `ShardDisconnected`: a shard lost its connection. This is normal, and
+  RDA reconnects by itself.
+- `ShardResumed`: the shard is back and missed nothing.
+- `SessionInvalidated`: the shard cannot continue where it was. Events
+  from the time it was offline are lost, and `ShardConnected` follows.
+
+Workers behind the gateway proxy get only `ShardConnected` and
+`ShardResumed`, because the proxy holds the connections.
 
 ## Order and parallelism
 

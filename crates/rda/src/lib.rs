@@ -174,6 +174,8 @@ mod manifest;
     all(feature = "worker-09", target_arch = "wasm32")
 ))]
 pub mod jobs;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+mod joins;
 pub mod linked_roles;
 #[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 mod main_entry;

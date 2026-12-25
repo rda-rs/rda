@@ -8,8 +8,7 @@ use rda_model::id::GuildId;
 
 use super::owned::Registered;
 use super::{
-    Erased, ErasedPayload, ErasedSignal, Event, EventCtx, EventFn, EventImpl, Handlers,
-    OversizedEvent,
+    Erased, ErasedSignal, Event, EventCtx, EventFn, EventImpl, Handlers, OversizedEvent,
 };
 use crate::error::Result;
 use crate::setup::Owner;
@@ -35,17 +34,8 @@ impl Handlers {
         }
         self.any
             .extend(added.any.into_iter().map(|handler| gated(handler, gate)));
-        for Registered { call, source } in added.other {
-            let gate = Arc::clone(gate);
-            let gated: ErasedPayload = Arc::new(move |payload, ctx| {
-                let work = call(payload, ctx.clone())?;
-                Some(run(&gate, ctx, guild_of(payload), work))
-            });
-            self.other.push(Registered {
-                call: gated,
-                source,
-            });
-        }
+        self.other
+            .extend(added.other.into_iter().map(|handler| gated(handler, gate)));
         for Registered { call, source } in added.signals {
             let gate = Arc::clone(gate);
             let gated: ErasedSignal = Arc::new(move |signal, ctx| {

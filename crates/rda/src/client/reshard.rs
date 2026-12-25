@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use rda_base::metrics::MetricsSink as _;
-use rda_gateway::dispatch::{Dispatch, Envelope, Overflow};
+use rda_gateway::dispatch::{Dispatch, Envelope, Lifecycle, Overflow, Payload};
 pub(super) use rda_gateway::persist::generation::ReadyWatch;
 use rda_gateway::persist::generation::{GENERATION_EPOCHS, next_total};
 use rda_gateway::pipeline::process;
@@ -92,6 +92,8 @@ pub(super) struct Launcher {
     pub(super) overlap: Overlap,
     /// The session start count every generation's shards share.
     pub(super) starts: Option<Arc<SessionStartGate>>,
+    /// The guilds the bot is in, to tell a new one from a loaded one.
+    pub(super) guilds: Arc<crate::joins::KnownGuilds>,
     /// The generation the health monitor follows.
     pub(super) current: Arc<AtomicU64>,
     pub(super) exits: mpsc::UnboundedSender<Exit>,
@@ -202,6 +204,8 @@ impl Launcher {
     /// set.
     fn observed(&self, number: u64, hold: Option<Arc<ReadyWatch>>) -> Option<Arc<dyn Dispatch>> {
         self.executor.clone().map(|dispatch| -> Arc<dyn Dispatch> {
+            let watch = hold.clone();
+            let held = Box::new(move || watch.as_ref().is_some_and(|watch| watch.is_held()));
             let inner: Arc<dyn Dispatch> = match hold {
                 Some(watch) => Arc::new(Held {
                     inner: dispatch,
@@ -209,6 +213,12 @@ impl Launcher {
                 }),
                 None => dispatch,
             };
+            let inner = Arc::new(crate::joins::Observed {
+                guilds: Arc::clone(&self.guilds),
+                generation: number,
+                held,
+                inner,
+            });
             Arc::new(crate::health::Observed {
                 monitor: Arc::clone(&self.inner.health),
                 inner,
@@ -331,6 +341,31 @@ impl Launcher {
                     () = stop.cancelled() => {}
                 }
             });
+        }
+    }
+
+    /// Tells the handlers that shard `shard` of the serving generation
+    /// lost its connection and its session, for a shard that was stopped:
+    /// a shard says so itself only while it goes on. Nothing is told when
+    /// the shard was offline already.
+    pub(super) fn announce_stopped(&self, shard: u32) {
+        if !self.inner.health.told_down(shard) {
+            return;
+        }
+        if let Some(executor) = &self.executor {
+            let now = self.inner.clock.mono();
+            for notice in [
+                Lifecycle::Disconnected {
+                    code: None,
+                    will_reconnect: true,
+                },
+                Lifecycle::SessionInvalidated,
+            ] {
+                // A full dispatcher loses the notice; the shard comes back
+                // either way.
+                let _ =
+                    executor.try_dispatch(Envelope::new(shard, now, Payload::Lifecycle(notice)));
+            }
         }
     }
 

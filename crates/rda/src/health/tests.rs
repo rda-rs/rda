@@ -349,3 +349,119 @@ async fn open_rest_circuit_breakers_report_gateway_only() {
         .unwrap();
     assert_eq!(monitor.snapshot().state(), &HealthState::Ready);
 }
+
+/// A dispatcher that records the lifecycle notices and refuses the first
+/// `full` envelopes.
+#[derive(Default)]
+struct Handlers {
+    notices: Mutex<Vec<Lifecycle>>,
+    full: std::sync::atomic::AtomicUsize,
+}
+
+impl Dispatch for Handlers {
+    fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
+        let left = self.full.load(Ordering::Relaxed);
+        if left > 0 {
+            self.full.store(left - 1, Ordering::Relaxed);
+            return Err(Overflow(envelope));
+        }
+        if let Payload::Lifecycle(notice) = envelope.payload {
+            self.notices.lock().unwrap().push(notice);
+        }
+        Ok(())
+    }
+
+    fn abandon_heaviest_key(&self) -> usize {
+        0
+    }
+}
+
+fn lost(will_reconnect: bool) -> Lifecycle {
+    Lifecycle::Disconnected {
+        code: None,
+        will_reconnect,
+    }
+}
+
+#[test]
+fn a_lost_connection_is_handed_on_once_and_only_by_the_serving_generation() {
+    let (monitor, _) = monitor();
+    let monitor = Arc::new(monitor);
+    let handlers = Arc::new(Handlers::default());
+    let current = Arc::new(AtomicU64::new(1));
+    let generation = |number| Observed {
+        monitor: Arc::clone(&monitor),
+        inner: Arc::clone(&handlers) as Arc<dyn Dispatch>,
+        generation: Some((number, Arc::clone(&current))),
+    };
+    let (serving, other) = (generation(1), generation(2));
+    let send = |from: &Observed, notice| {
+        from.try_dispatch(Envelope::new(0, Mono::ZERO, Payload::Lifecycle(notice)))
+    };
+    let told = || std::mem::take(&mut *handlers.notices.lock().unwrap());
+    monitor.begin();
+    monitor.set_shards(0..1, false);
+
+    // The first connection never comes up.
+    assert!(send(&serving, lost(true)).is_ok());
+    assert_eq!(told(), []);
+
+    monitor.ready(0, []);
+    // A full dispatcher gets the news again.
+    handlers.full.store(1, Ordering::Relaxed);
+    assert!(send(&serving, lost(true)).is_err());
+    assert!(send(&serving, lost(true)).is_ok());
+    assert_eq!(told(), [lost(true)]);
+    assert!(send(&serving, lost(true)).is_ok());
+    assert_eq!(told(), [], "an attempt that failed");
+    assert_eq!(monitor.snapshot().shards()[0], ShardReadiness::Resuming);
+    assert!(send(&serving, Lifecycle::SessionInvalidated).is_ok());
+    assert_eq!(told(), [Lifecycle::SessionInvalidated]);
+
+    // A generation that does not serve yet has no news for the handlers.
+    monitor.resumed(0);
+    assert!(send(&other, lost(true)).is_ok());
+    assert!(send(&other, Lifecycle::SessionInvalidated).is_ok());
+    assert_eq!(told(), []);
+
+    // The end of a shard is always told.
+    assert!(send(&serving, lost(true)).is_ok());
+    assert!(send(&serving, lost(false)).is_ok());
+    assert_eq!(told(), [lost(true), lost(false)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn all_shards_are_ready_when_the_last_one_was_once() {
+    let (monitor, clock) = monitor();
+    let monitor = Arc::new(monitor);
+    monitor.begin();
+    monitor.set_shards(4..6, true);
+    let waiting = tokio::spawn({
+        let monitor = Arc::clone(&monitor);
+        async move { monitor.all_ready().await }
+    });
+    let settle = async || {
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+    };
+    settle().await;
+    monitor.ready(4, []);
+    monitor.handed_on(4);
+    // Shard 4 drops out again; it was ready.
+    monitor.disconnected(4, true);
+    monitor.ready(5, [guild(1), guild(2)]);
+    settle().await;
+    assert!(!waiting.is_finished());
+    monitor.handed_on(5);
+    monitor.guild_arrived(5, guild(1));
+    monitor.handed_on(5);
+    settle().await;
+    assert!(!waiting.is_finished(), "guild 2 is missing");
+
+    // Nothing arrives any more: the wait for the guild ends by itself.
+    clock.advance(GUILD_WAIT).await;
+    settle().await;
+    assert!(waiting.is_finished());
+    assert_eq!(waiting.await.unwrap(), 2);
+}

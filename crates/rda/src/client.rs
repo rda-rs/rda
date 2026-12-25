@@ -58,6 +58,7 @@ use crate::interaction::mention::CommandIds;
 
 use rda_base::metrics::MetricsSink as _;
 use rda_base::time::Clock;
+use rda_gateway::dispatch::{Envelope, Lifecycle, Payload};
 use rda_gateway::persist::fatal;
 use rda_gateway::pipeline::parse_pool::ParsePool;
 use rda_gateway::pipeline::process::Stages;
@@ -4298,7 +4299,28 @@ impl Client {
             Arc::clone(&inner.clock),
             rda_gateway::shard::overlap::DEFAULT_OVERLAP_WINDOW,
         );
+        // Tells the handlers once that every shard is ready. A worker runs
+        // no shards.
+        if source.is_none()
+            && let Some(dispatch) = unobserved.clone()
+        {
+            let (health, clock) = (Arc::clone(&inner.health), Arc::clone(&inner.clock));
+            let (first, stop) = (range.start(), cancel.clone());
+            // Tracked, and it ends with the cancellation: it holds the
+            // executor, and so the REST client shutdown waits for.
+            let _ = tracker.spawn(async move {
+                let shards = tokio::select! {
+                    shards = health.all_ready() => shards,
+                    () = stop.cancelled() => return,
+                };
+                tracing::info!(shards, "every shard is ready");
+                let notice = Payload::Lifecycle(Lifecycle::AllShardsReady { shards });
+                let _ = dispatch.try_dispatch(Envelope::new(first, clock.mono(), notice));
+            });
+        }
+        let guilds = Arc::new(crate::joins::KnownGuilds::default());
         let launcher = Arc::new(reshard::Launcher {
+            guilds: Arc::clone(&guilds),
             inner: Arc::clone(inner),
             executor: unobserved,
             queue,
@@ -4345,6 +4367,14 @@ impl Client {
                     if let Some((_, started)) = &mut persisted {
                         let index = (number - range.start()) as usize;
                         options.resume = started.resume[index].take();
+                        // Discord does not list the guilds of a resumed
+                        // session; the restored cache knows them.
+                        #[cfg(feature = "cache")]
+                        if options.resume.is_some()
+                            && let Some(cache) = &inner.cache
+                        {
+                            guilds.restore(first_generation, number, cache.guild_ids());
+                        }
                         options.park = Some(started.parks[index].clone());
                     }
                     let _ = (number, options);
@@ -4599,6 +4629,7 @@ impl Client {
                     // Stopped because its session lease was lost: started
                     // again once the lease is back.
                     Some((generation, shard, ShardExit::Stopped { epoch })) if generation == current => {
+                        launcher.announce_stopped(shard);
                         inner.health.disconnected(shard, true);
                         #[cfg(feature = "persist")]
                         if let Some((persister, started)) = &persisted {

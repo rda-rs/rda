@@ -70,12 +70,36 @@ intents and shard count, saved at most two minutes ago) and resumes from
 the watermark. Discord then sends everything after it: the events that
 arrived while the bot was down **and** the ones that were still unhandled
 at shutdown, so nothing is lost. An event that was already applied to the
-cache before the shutdown is not applied twice, but a handler that had not
-finished it receives it again, so make handlers that change things safe to
-run twice for the same event (check before you create, use IDs you can
-recognize).
+cache before the shutdown is not applied twice, but handlers receive it
+again, also some they had finished: see
+[Do things once](#do-things-once).
 
-Things to know:
+### Do things once
+
+A handler that gives out points or sends a message should not do it again
+for a repeated event. Wrap that part in `ctx.once`, with a name for it:
+
+```rust
+# async fn add_points(_: UserId, _: u32) -> Result { Ok(()) }
+# Client::from_env()?
+.on(async |message: MessageCreate, ctx: EventCtx| {
+    let author = message.author.id;
+    ctx.once("points", async || add_points(author, 5).await).await?;
+    Ok(())
+})
+```
+
+The bot's store remembers for a day what was done. If the work fails, it is
+not remembered. Each use asks the store, so keep it for things that must
+not happen twice.
+
+- `ctx.is_replay()` is `true` when the event may have been handled before.
+  Use it to skip what is only useful at once, like answering `!ping`.
+- `ctx.dedup_key()` is a text that is the same each time the event comes.
+  Save it in your own database, in the same transaction as the change, when
+  not even a crash may repeat it.
+
+### Things to know
 
 - **Stop the old process before starting the new one.** A `LocalStore`
   file can be open in one process only, and each shard's session can be

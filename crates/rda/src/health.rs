@@ -454,6 +454,12 @@ struct Slot {
     /// When the shard stopped being ready; `None` while it is ready or
     /// before it first was.
     down_since: Option<Mono>,
+    /// Whether the connection is up as far as the handlers were told: a
+    /// session started or resumed, and its loss was not announced yet.
+    up: bool,
+    /// Whether the handlers were given an event of a session that started
+    /// in this run: `AllShardsReady` comes after it.
+    announced: bool,
 }
 
 impl Slot {
@@ -464,6 +470,8 @@ impl Slot {
             last_guild: now,
             ever_ready: false,
             down_since: None,
+            up: false,
+            announced: false,
         }
     }
 
@@ -532,6 +540,12 @@ struct Monitor {
 }
 
 impl Monitor {
+    /// What is known about shard `shard`, if this process runs it.
+    fn slot(&mut self, shard: u32) -> Option<&mut Slot> {
+        let index = usize::try_from(shard.checked_sub(self.first)?).ok()?;
+        self.shards.get_mut(index)
+    }
+
     fn settle(&mut self, now: Mono) {
         for slot in &mut self.shards {
             slot.settle(now);
@@ -557,6 +571,9 @@ pub(crate) struct HealthMonitor {
     /// [`DegradedReasons::GATEWAY_ONLY`]. Weak, so the health server never
     /// keeps a stopped client's REST client alive.
     rest: Mutex<Option<WeakHttp>>,
+    /// Told when a shard changed while the client still starts, for
+    /// [`all_ready`](HealthMonitor::all_ready).
+    starting: tokio::sync::Notify,
 }
 
 impl fmt::Debug for HealthMonitor {
@@ -583,6 +600,7 @@ impl HealthMonitor {
             presences: PresenceTraffic::default(),
             read_only: std::sync::atomic::AtomicBool::new(false),
             rest: Mutex::new(None),
+            starting: tokio::sync::Notify::new(),
         }
     }
 
@@ -617,12 +635,7 @@ impl HealthMonitor {
         let now = self.clock.mono();
         let mut monitor = self.lock();
         let wait_for_guilds = monitor.wait_for_guilds;
-        let first = monitor.first;
-        if let Some(slot) = shard
-            .checked_sub(first)
-            .and_then(|index| usize::try_from(index).ok())
-            .and_then(|index| monitor.shards.get_mut(index))
-        {
+        if let Some(slot) = monitor.slot(shard) {
             slot.settle(now);
             change(slot, wait_for_guilds, now);
         }
@@ -660,10 +673,79 @@ impl HealthMonitor {
                 let mut slot = Slot::new(now);
                 slot.stage = Stage::Ready;
                 slot.ever_ready = true;
+                slot.up = true;
+                slot.announced = true;
                 slot
             })
             .collect();
         monitor.settle(now);
+        drop(monitor);
+        self.starting.notify_waiters();
+    }
+
+    /// Completes once every shard was ready at least once in this run and
+    /// its events were handed on; returns the number of shards. The wait
+    /// for guilds that never arrive ends on time, without an event.
+    ///
+    /// Only for a client that runs shards; a worker's never completes.
+    pub(crate) async fn all_ready(&self) -> u32 {
+        loop {
+            let changed = self.starting.notified();
+            tokio::pin!(changed);
+            // Registered before the look at the shards, so no change
+            // between the two is missed.
+            changed.as_mut().enable();
+            let guild_wait_ends = {
+                let now = self.clock.mono();
+                let mut monitor = self.lock();
+                monitor.settle(now);
+                if monitor.started
+                    && !monitor.shards.is_empty()
+                    && monitor.shards.iter().all(|slot| slot.announced)
+                {
+                    return u32::try_from(monitor.shards.len()).unwrap_or(u32::MAX);
+                }
+                monitor
+                    .shards
+                    .iter()
+                    .filter(|slot| slot.stage == Stage::Loading)
+                    .map(|slot| slot.last_guild.saturating_add(GUILD_WAIT))
+                    .min()
+            };
+            match guild_wait_ends {
+                Some(deadline) => tokio::select! {
+                    () = changed => {}
+                    () = self.clock.sleep_until(deadline) => {}
+                },
+                None => changed.await,
+            }
+        }
+    }
+
+    /// Whether the handlers of `shard` believe its connection is up.
+    fn is_up(&self, shard: u32) -> bool {
+        self.lock().slot(shard).is_some_and(|slot| slot.up)
+    }
+
+    /// Records that the handlers were told that `shard` lost its
+    /// connection; returns whether they believed it was up.
+    pub(crate) fn told_down(&self, shard: u32) -> bool {
+        self.lock()
+            .slot(shard)
+            .is_some_and(|slot| std::mem::take(&mut slot.up))
+    }
+
+    /// `envelope`'s shard handed an event on to the handlers.
+    fn handed_on(&self, shard: u32) {
+        let mut monitor = self.lock();
+        if let Some(slot) = monitor.slot(shard)
+            && !slot.announced
+            && slot.up
+        {
+            slot.announced = true;
+        }
+        drop(monitor);
+        self.starting.notify_waiters();
     }
 
     /// The client is a worker: it runs no shards and serves as soon as it
@@ -678,6 +760,7 @@ impl HealthMonitor {
     pub(crate) fn ready(&self, shard: u32, guilds: impl IntoIterator<Item = GuildId>) {
         self.shard(shard, |slot, wait_for_guilds, now| {
             slot.leave(Stage::Loading, now);
+            slot.up = true;
             slot.pending = if wait_for_guilds {
                 guilds.into_iter().collect()
             } else {
@@ -691,6 +774,7 @@ impl HealthMonitor {
     pub(crate) fn resumed(&self, shard: u32) {
         self.shard(shard, |slot, _, now| {
             slot.stage = Stage::Loading;
+            slot.up = true;
             slot.last_guild = now;
         });
     }
@@ -914,6 +998,12 @@ impl PresenceTraffic {
 
 /// A [`Dispatch`] that updates a [`HealthMonitor`] from each event before
 /// handing it on.
+///
+/// It also keeps the news about a shard's connection true for what comes
+/// after it: a loss is handed on once per connection that was up, not for
+/// each attempt that fails to bring it back, and never for a shard of a
+/// generation that does not serve. A shard that stops for good is always
+/// handed on, since the voice backend must know.
 pub(crate) struct Observed {
     pub(crate) monitor: Arc<HealthMonitor>,
     pub(crate) inner: Arc<dyn Dispatch>,
@@ -934,10 +1024,49 @@ impl Dispatch for Observed {
             .is_none_or(|(generation, current)| {
                 current.load(std::sync::atomic::Ordering::Acquire) == *generation
             });
+        let shard = envelope.shard;
+        let mut lost = false;
+        match &envelope.payload {
+            Payload::Lifecycle(Lifecycle::Disconnected {
+                will_reconnect: true,
+                ..
+            }) => {
+                let news = followed && self.monitor.is_up(shard);
+                if !news {
+                    if followed {
+                        self.monitor.observe(&envelope);
+                    }
+                    return Ok(());
+                }
+                lost = true;
+            }
+            Payload::Lifecycle(Lifecycle::Disconnected { .. }) => lost = followed,
+            Payload::Lifecycle(Lifecycle::SessionInvalidated) if !followed => return Ok(()),
+            _ => {}
+        }
         if followed {
             self.monitor.observe(&envelope);
         }
-        self.inner.try_dispatch(envelope)
+        // Whether the event can complete the start of the client.
+        let starts = followed
+            && matches!(
+                &envelope.payload,
+                Payload::Event(
+                    DispatchEvent::Ready(_)
+                        | DispatchEvent::Resumed
+                        | DispatchEvent::GuildCreate(_)
+                        | DispatchEvent::GuildDelete(_)
+                ) | Payload::ParseError(_)
+                    | Payload::Lifecycle(_)
+            );
+        self.inner.try_dispatch(envelope)?;
+        if lost {
+            self.monitor.told_down(shard);
+        }
+        if starts {
+            self.monitor.handed_on(shard);
+        }
+        Ok(())
     }
 
     fn abandon_heaviest_key(&self) -> usize {

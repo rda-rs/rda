@@ -204,6 +204,27 @@ All crates in the workspace share one version and one changelog.
   handlers.
 - The `handler` span of an interaction has a `command` field with the whole
   command, subcommands included.
+- `GuildJoined`: an event for the bot being added to a server. `GuildCreate`
+  also comes for every server at every start, so a "thanks for adding me"
+  message belongs here. It is only sent when RDA is sure; a server that added
+  the bot while it was offline is not reported.
+- Events about the bot's connection, handled with `.on(..)` like any other:
+  `AllShardsReady` (once per start, when every shard has its servers),
+  `ShardConnected`, `ShardResumed`, `ShardDisconnected` (with Discord's close
+  code and `will_reconnect`; once per lost connection, not per failed attempt)
+  and `SessionInvalidated` (the events of the time offline are lost).
+- `EventCtx::once("name", async || ..)`: does something once for an event,
+  even if the event arrives again after a restart that resumed the session or
+  in another worker. It keeps a record in the bot's store for 24 hours.
+- `EventCtx::is_replay()`: whether the event may have been handled before the
+  restart, or by another worker.
+- `EventCtx::dedup_key()` and `rda::model::gateway::DedupKey`: a key that is
+  the same each time an event arrives, to save next to its effect in a
+  database of your own.
+- `rda-gateway`: `ShardEvent::SessionInvalidated`,
+  `Lifecycle::SessionInvalidated`, `Lifecycle::AllShardsReady`,
+  `SeqToken::session` and `SeqToken::is_replay`, `StoredSession::received_seq`
+  and `Envelope::joined`.
 
 ### Changed
 

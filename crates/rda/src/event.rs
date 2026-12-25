@@ -54,9 +54,12 @@ mod cached;
 mod delete;
 mod expressions;
 pub(crate) mod gated;
+mod joined;
+mod once;
 pub(crate) mod owned;
 mod poll;
 mod run;
+mod shard;
 
 pub use self::cached::{GuildBanAdd, ReactionRemove, ReactionRemoveAll, ReactionRemoveEmoji};
 pub use self::delete::{
@@ -65,10 +68,15 @@ pub use self::delete::{
     InviteDelete, MessageDelete, MessageDeleteBulk, StageInstanceDelete, SubscriptionDelete,
     ThreadDelete,
 };
+pub use self::joined::GuildJoined;
+pub use self::once::ONCE_WINDOW;
 pub use self::owned::EventErrorCtx;
 use self::owned::{Registered, Source, Surroundings, Work};
 pub use self::poll::{PollEnded, PollWinner};
 pub(crate) use self::run::Limits;
+pub use self::shard::{
+    AllShardsReady, SessionInvalidated, ShardConnected, ShardDisconnected, ShardResumed,
+};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -82,7 +90,7 @@ use rda_base::time::Clock;
 use rda_gateway::dispatch::{Envelope, Lifecycle, Payload, Shared};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
-use rda_model::gateway::{DispatchEvent, EventKind, Intents};
+use rda_model::gateway::{DedupKey, DispatchEvent, EventKind, Intents};
 use rda_model::id::UserId;
 use std::time::Duration;
 use tracing::Instrument as _;
@@ -99,8 +107,10 @@ pub(crate) use self::sealed::{ClientSignal, EventImpl};
 ///
 /// Every event in this module implements it: the typed gateway events
 /// ([`MessageCreate`], [`GuildCreate`], ...), the events RDA makes itself
-/// ([`Shutdown`], [`Reload`], [`PollEnded`], the cache's
-/// `ChannelHidden`/`ChannelRevealed`), [`UnknownEvent`],
+/// ([`Shutdown`], [`Reload`], [`PollEnded`], [`GuildJoined`], the cache's
+/// `ChannelHidden`/`ChannelRevealed`), the state of the bot's shards
+/// ([`ShardConnected`], [`ShardResumed`], [`ShardDisconnected`],
+/// [`SessionInvalidated`], [`AllShardsReady`]), [`UnknownEvent`],
 /// [`EventParseError`], [`OversizedEvent`] and [`AnyEvent`]. Use it as a bound to write code
 /// that works with any event, for example a helper that registers the
 /// same logging handler for several event types.
@@ -179,7 +189,8 @@ pub(crate) mod sealed {
             Self::from_dispatch(dispatch)
         }
 
-        /// The event of `envelope`, sharing its payload.
+        /// The event in `envelope`, sharing its payload; also for events
+        /// that need more of it than the payload.
         fn from_envelope(envelope: &Envelope) -> Option<Self>
         where
             Self: Event,
@@ -1081,6 +1092,10 @@ events! {
     /// A reaction was added to a message (`MESSAGE_REACTION_ADD`).
     ReactionAdd => MessageReactionAdd(rda_model::gateway::MessageReactionAdd);
     /// A guild became available, or the bot joined one (`GUILD_CREATE`).
+    ///
+    /// It comes for **every** guild each time the bot starts a session, and
+    /// again after an outage. For the bot being added to a guild, use
+    /// [`GuildJoined`].
     GuildCreate => GuildCreate(rda_model::gateway::GuildCreate);
     /// A user joined a guild (`GUILD_MEMBER_ADD`; privileged intent
     /// `GUILD_MEMBERS`).
@@ -1505,6 +1520,10 @@ pub struct EventCtx {
     own_message: bool,
     /// The event the handler runs for.
     event: audit::EventMark,
+    /// Whether the event may have been handled before.
+    replay: bool,
+    /// The event's own key, for one of a gateway session.
+    dedup: Option<DedupKey>,
 }
 
 impl EventCtx {
@@ -1561,6 +1580,36 @@ impl EventCtx {
     /// The shard that received the event.
     pub fn shard(&self) -> u32 {
         self.shard
+    }
+
+    /// Whether this event may have been handled before: it arrived again
+    /// after a restart that resumed the session (see `rda::persist`), or,
+    /// for a worker behind a broker, it was handed out before to a worker
+    /// that did not finish it.
+    ///
+    /// After such a restart Discord repeats every event from the oldest
+    /// one that was unfinished at the shutdown, so most repeated events
+    /// *were* handled and some were not: `true` says "look before you do it
+    /// again", not "skip this". The events that arrived while the bot was
+    /// down come after them and are not repeats. Use
+    /// [`once`](Self::once) to do something once in either case, and this
+    /// method to skip what is only useful at the time, such as a greeting.
+    ///
+    /// Always `false` without saved sessions, and for the events the client
+    /// makes itself, such as [`Shutdown`] and [`ShardDisconnected`]. A
+    /// connection that breaks and resumes while the bot runs repeats
+    /// nothing.
+    ///
+    /// ```ignore
+    /// .on(async |message: MessageCreate, ctx: EventCtx| {
+    ///     if message.content == "!ping" && !ctx.is_replay() {
+    ///         message.reply("Pong").await?;
+    ///     }
+    ///     Ok(())
+    /// })
+    /// ```
+    pub fn is_replay(&self) -> bool {
+        self.replay
     }
 
     /// The cached custom model `M` of member `user` in guild `guild`: a
@@ -1831,6 +1880,15 @@ event_fn!(A, B, C, D);
 event_fn!(A, B, C, D, G);
 event_fn!(A, B, C, D, G, H);
 
+/// The `E` in `envelope`, if it holds one, with the client's parts.
+fn event_in<E: Event>(
+    envelope: &Envelope,
+    http: &Http,
+    outgoing: &Chain<point::Outgoing>,
+) -> Option<E> {
+    Some(E::from_envelope(envelope)?.with_http(http, outgoing))
+}
+
 type Erased = Arc<dyn Fn(&Envelope, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
 
 /// What happens to an error an event handler returns.
@@ -1843,7 +1901,7 @@ pub(crate) struct Handlers {
     any: Vec<Registered<Erased>>,
     /// Handlers of events made from other payloads (cache events,
     /// unknown dispatches).
-    other: Vec<Registered<ErasedPayload>>,
+    other: Vec<Registered<Erased>>,
     /// Handlers of the client's own signals.
     signals: Vec<Registered<ErasedSignal>>,
     intents: Intents,
@@ -1858,9 +1916,6 @@ pub(crate) struct Handlers {
 
 type ErasedSignal =
     Arc<dyn Fn(ClientSignal, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
-
-type ErasedPayload =
-    Arc<dyn Fn(&Payload, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
 
 impl Handlers {
     /// Whether there are none.
@@ -1898,8 +1953,8 @@ impl Handlers {
                 Some(Arc::clone(&for_signals).call(event, ctx))
             });
             self.signals.push(Registered { call, source });
-            let call: ErasedPayload = Arc::new(move |payload, ctx| {
-                let event = E::from_payload(payload)?.with_http(&ctx.http, &ctx.outgoing);
+            let call: Erased = Arc::new(move |envelope, ctx| {
+                let event = event_in::<E>(envelope, &ctx.http, &ctx.outgoing)?;
                 Some(Arc::clone(&handler).call(event, ctx))
             });
             self.other.push(Registered { call, source });
@@ -2087,8 +2142,7 @@ impl Dispatcher {
                 return false;
             }
             if (!own || E::OWN_MESSAGES)
-                && let Some(event) =
-                    E::from_envelope(envelope).map(|event| event.with_http(http, outgoing))
+                && let Some(event) = event_in::<E>(envelope, http, outgoing)
                 && sender.try_send(event).is_err()
             {
                 // Full: the reader is behind; the event is dropped.
@@ -2120,6 +2174,8 @@ impl Dispatcher {
                 seq: None,
                 received_at: http.clock().mono(),
             },
+            replay: false,
+            dedup: None,
         };
         let work: Vec<_> = self
             .handlers
@@ -2160,10 +2216,47 @@ impl Dispatcher {
             .clear();
     }
 
+    /// The context for the handlers of `envelope`.
+    fn ctx(&self, envelope: &Envelope, http: &Http) -> EventCtx {
+        let token = envelope.seq_token.as_ref();
+        EventCtx {
+            http: http.clone(),
+            states: self.states.clone(),
+            shard: envelope.shard,
+            outgoing: self.outgoing.clone(),
+            bot: self.own.bot(),
+            own_message: self.own.leaves_out(&envelope.payload),
+            event: audit::EventMark {
+                shard: envelope.shard,
+                seq: envelope.seq,
+                received_at: envelope.received_at,
+            },
+            replay: token.is_some_and(|token| token.is_replay()),
+            dedup: token.and_then(|token| {
+                Some(DedupKey::Seq {
+                    shard: envelope.shard,
+                    session: token.session()?,
+                    seq: token.seq(),
+                })
+            }),
+        }
+    }
+
+    /// The futures of the handlers of events that are not one parsed
+    /// dispatch.
+    fn other_work(&self, envelope: &Envelope, ctx: &EventCtx) -> Vec<Work> {
+        self.handlers
+            .other
+            .iter()
+            .filter_map(|handler| handler.work((handler.call)(envelope, ctx.clone())))
+            .collect()
+    }
+
     /// Offers `envelope` to every open stream: parsed dispatches, unknown
-    /// dispatches, parse failures and the cache's events alike, so streams
-    /// of [`UnknownEvent`], [`EventParseError`], [`OversizedEvent`],
-    /// [`ChannelHidden`] and [`ChannelRevealed`] work.
+    /// dispatches, parse failures, the cache's events and the state of the
+    /// shards alike, so streams of [`UnknownEvent`], [`EventParseError`],
+    /// [`OversizedEvent`], [`ChannelHidden`], [`ChannelRevealed`] and
+    /// [`ShardDisconnected`] work.
     fn feed_streams(&self, envelope: &Envelope, own: bool, http: &Http) {
         let mut streams = self
             .streams
@@ -2227,38 +2320,22 @@ impl EventHandler for Dispatcher {
                 self.parse_failures.fetch_add(1, Ordering::Relaxed);
                 Some(failed.kind.name().into())
             }
-            // The other lifecycle notices are for the client itself, not
-            // for handlers.
             Payload::Lifecycle(Lifecycle::Oversized(dropped)) => Some(
                 dropped
                     .event
                     .map_or("oversized message", EventKind::name)
                     .into(),
             ),
+            // The other lifecycle notices are for the client itself, not
+            // for handlers.
+            Payload::Lifecycle(notice) => shard::notice_name(notice).map(Cow::Borrowed),
             _ => None,
         };
         if let (Some(name), Some(http)) = (name, &self.http) {
+            let ctx = self.ctx(&envelope, http);
             self.feed_streams(&envelope, false, http);
-            let ctx = EventCtx {
-                http: http.clone(),
-                states: self.states.clone(),
-                shard: envelope.shard,
-                outgoing: self.outgoing.clone(),
-                bot: self.own.bot(),
-                own_message: false,
-                event: audit::EventMark {
-                    shard: envelope.shard,
-                    seq: envelope.seq,
-                    received_at: envelope.received_at,
-                },
-            };
-            let work: Vec<_> = self
-                .handlers
-                .other
-                .iter()
-                .filter_map(|handler| handler.work((handler.call)(&envelope.payload, ctx.clone())))
-                .collect();
-            return self.run(work, name, envelope, ctx, None);
+            let work = self.other_work(&envelope, &ctx);
+            return self.run(work, Vec::new(), name, envelope, ctx, None);
         }
         let (Payload::Event(dispatch), Some(http)) = (&envelope.payload, &self.http) else {
             return Box::pin(async {});
@@ -2267,20 +2344,21 @@ impl EventHandler for Dispatcher {
             self.own.bot.store(ready.user.id.get(), Ordering::Relaxed);
         }
         let kind = dispatch.kind();
-        let ctx = EventCtx {
-            http: http.clone(),
-            states: self.states.clone(),
-            shard: envelope.shard,
-            outgoing: self.outgoing.clone(),
-            bot: self.own.bot(),
-            own_message: self.own.leaves_out(&envelope.payload),
-            event: audit::EventMark {
-                shard: envelope.shard,
-                seq: envelope.seq,
-                received_at: envelope.received_at,
-            },
-        };
+        let ctx = self.ctx(&envelope, http);
         self.feed_streams(&envelope, ctx.own_message, http);
+        // A new or resumed session is also an event about the shard, and a
+        // `GUILD_CREATE` may mean that the bot was added to a guild. The
+        // handlers of these run first and, like those of every event the
+        // client makes itself, outside the event middleware.
+        let also = match dispatch {
+            DispatchEvent::Ready(_) | DispatchEvent::Resumed => true,
+            _ => envelope.joined,
+        };
+        let before = if also {
+            self.other_work(&envelope, &ctx)
+        } else {
+            Vec::new()
+        };
         let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
         let mut work: Vec<Work> = handlers
             .chain(&self.handlers.any)
@@ -2298,16 +2376,17 @@ impl EventHandler for Dispatcher {
                 .map(|work| surroundings.wrap(work, input))
                 .collect();
         }
-        self.run(work, kind.name().into(), envelope, ctx, input)
+        self.run(before, work, kind.name().into(), envelope, ctx, input)
     }
 }
 
 impl Dispatcher {
-    /// Runs the handlers' `work` in order, inside the event middleware
-    /// when `input` is set, then completes the event of `envelope`. Its
-    /// payload is freed at once: the handlers have their own.
+    /// Runs `before` in order, then the handlers' `work` in order, inside the
+    /// event middleware when `input` is set, then completes the event of
+    /// `envelope`. Its payload is freed at once: the handlers have their own.
     fn run(
         &self,
+        before: Vec<Work>,
         work: Vec<Work>,
         name: Cow<'static, str>,
         envelope: Envelope,
@@ -2326,6 +2405,9 @@ impl Dispatcher {
             on_error: self.on_error.clone(),
         };
         Box::pin(async move {
+            for handler in before {
+                run_handler(handler, &report).await;
+            }
             let handlers = {
                 let report = report.clone();
                 async move {
@@ -2544,7 +2626,7 @@ impl Offer<'_> {
         if self.own && !E::OWN_MESSAGES {
             return None;
         }
-        E::from_envelope(self.envelope).map(|event| event.with_http(self.http, self.outgoing))
+        event_in(self.envelope, self.http, self.outgoing)
     }
 }
 
@@ -3847,6 +3929,8 @@ mod tests {
                 seq: None,
                 received_at: rda_base::time::Mono::ZERO,
             },
+            replay: false,
+            dedup: None,
         };
         let (guild, user) = (GuildId::new(1).unwrap(), UserId::new(5).unwrap());
         let model = ctx.member_model::<MemberId>(guild, user).unwrap();
@@ -3883,6 +3967,8 @@ mod tests {
                 seq: None,
                 received_at: rda_base::time::Mono::ZERO,
             },
+            replay: false,
+            dedup: None,
         };
         let guild = rda_model::id::GuildId::new(1).unwrap();
         let error = ctx(States::default())
