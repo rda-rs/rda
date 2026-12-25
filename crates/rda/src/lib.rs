@@ -233,6 +233,8 @@ mod sync;
 pub mod tasks;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
+#[cfg(all(test, any(feature = "framework", feature = "telemetry")))]
+mod test_logs;
 #[cfg(all(test, feature = "redis", not(target_arch = "wasm32")))]
 mod test_redis;
 pub mod texts;

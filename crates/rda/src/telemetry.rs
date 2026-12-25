@@ -649,7 +649,7 @@ mod tests {
     fn log_with(telemetry: &Telemetry) -> String {
         let buffer = Buffer::default();
         let subscriber = telemetry.build(buffer.clone(), Vec::new()).unwrap();
-        tracing::subscriber::with_default(subscriber, || {
+        crate::test_logs::with_default(subscriber, || {
             let span = tracing::info_span!("handler", name = "ping");
             let _entered = span.enter();
             tracing::info!(target: "rda::test", shard = 3, "handled");

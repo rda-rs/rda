@@ -243,7 +243,7 @@ mod tests {
         let pipeline = Pipeline::start(&settings).unwrap().unwrap();
         let layer = pipeline.layer(EnvFilter::new("info")).unwrap();
         let subscriber = tracing_subscriber::registry().with(layer);
-        tracing::subscriber::with_default(subscriber, || {
+        crate::test_logs::with_default(subscriber, || {
             let _span = tracing::info_span!("handler", name = "ping").entered();
             tracing::debug_span!("filtered.out").in_scope(|| {});
         });
@@ -292,7 +292,7 @@ mod tests {
         let pipeline = Pipeline::start(&settings).unwrap().unwrap();
         let layer = pipeline.layer(EnvFilter::new("info")).unwrap();
         let subscriber = tracing_subscriber::registry().with(layer);
-        let stored = tracing::subscriber::with_default(subscriber, || {
+        let stored = crate::test_logs::with_default(subscriber, || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -351,7 +351,7 @@ mod tests {
         let pipeline = Pipeline::start(&settings).unwrap().unwrap();
         let layer = pipeline.log_layer(EnvFilter::new("warn")).unwrap();
         let subscriber = tracing_subscriber::registry().with(layer);
-        tracing::subscriber::with_default(subscriber, || {
+        crate::test_logs::with_default(subscriber, || {
             tracing::warn!(shard = 3_u64, "the shard is resuming");
             tracing::info!("filtered out");
         });

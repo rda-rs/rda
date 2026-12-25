@@ -208,7 +208,7 @@ mod tests {
     #[test]
     fn the_third_loss_in_a_row_is_an_error_counted_once() {
         let levels = Levels::default();
-        let _guard = tracing::subscriber::set_default(levels.clone());
+        let _guard = crate::test_logs::set_default(levels.clone());
         let registry = Registry::new();
         let counted = || registry.value(metrics::GATEWAY_GUILD_OVERSIZED_REPEATED_TOTAL, &["2"]);
         let lost = LostGuildCreates::default();

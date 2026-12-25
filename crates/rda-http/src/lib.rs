@@ -90,6 +90,8 @@ pub mod request;
 mod retry_budget;
 pub mod route;
 mod sync;
+#[cfg(all(test, feature = "otel-033", not(target_arch = "wasm32")))]
+mod test_logs;
 pub mod transport;
 pub mod uploads;
 pub mod webhook;

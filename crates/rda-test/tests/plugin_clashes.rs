@@ -4,6 +4,9 @@
 
 #![cfg(all(feature = "gateway", feature = "cache"))]
 
+#[path = "support/logs.rs"]
+mod logs;
+
 use std::sync::{Arc, Mutex};
 
 use rda::client::{BuildError, Client, ClientBuilder};
@@ -228,7 +231,7 @@ struct Limits(u32);
 #[test]
 fn replacing_the_state_of_another_plugin_is_logged() {
     let log = Log::default();
-    let _guard = tracing::subscriber::set_default(log.clone());
+    let _guard = logs::set_default(log.clone());
     let levels = || {
         named("levels", |app: &mut App<'_>| {
             app.state(Limits(1));
@@ -360,7 +363,7 @@ async fn a_broken_subcommand_does_not_close_its_group() {
 #[rda::test]
 async fn logs_name_the_whole_command() {
     let log = Log::default();
-    let _guard = tracing::subscriber::set_default(log.clone());
+    let _guard = logs::set_default(log.clone());
     let bot = TestClient::start(|client| client.commands(staff)).await;
     bot.subcommand("staff", &["broken"]).send().await;
     assert!(
@@ -410,7 +413,7 @@ async fn a_plugins_tasks_keep_their_error_handler() {
 #[test]
 fn a_shared_grace_of_a_plugin_is_logged() {
     let log = Log::default();
-    let _guard = tracing::subscriber::set_default(log.clone());
+    let _guard = logs::set_default(log.clone());
     let client = builder()
         .tasks(Tasks::new())
         .plugin(named("backup", |app| {

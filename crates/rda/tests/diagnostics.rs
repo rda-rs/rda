@@ -1,6 +1,8 @@
 //! What the log says when an interaction goes wrong: which lines there
 //! are, at which level, and how often.
 
+mod logs;
+
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -79,7 +81,7 @@ struct Setup {
 /// A worker whose first answers Discord answers with `callback`.
 fn setup(callback: MockResponse, router: impl FnOnce(Router) -> Router) -> Setup {
     let log = Log::default();
-    let logging = tracing::subscriber::set_default(log.clone());
+    let logging = logs::set_default(log.clone());
     let discord = MockDiscord::new();
     discord.respond_always(Method::Post, CALLBACK, callback);
     let tracker = TaskTracker::new();
@@ -376,7 +378,7 @@ mod missing_states {
     #[test]
     fn a_state_that_nothing_provides_is_a_warning_at_build() {
         let log = Log::default();
-        let _logging = tracing::subscriber::set_default(log.clone());
+        let _logging = crate::logs::set_default(log.clone());
         let _client = Client::builder(token())
             .commands((panel, staff))
             .components(page)
@@ -404,7 +406,7 @@ mod missing_states {
     #[test]
     fn a_bot_over_http_warns_too() {
         let log = Log::default();
-        let _logging = tracing::subscriber::set_default(log.clone());
+        let _logging = crate::logs::set_default(log.clone());
         let key = rda_rt::crypto::PublicKey::from_hex(&"ab".repeat(32)).unwrap();
         let _bot = rda::http_mode::HttpBot::builder(key)
             .commands(panel)
@@ -420,7 +422,7 @@ mod missing_states {
     #[test]
     fn a_state_that_a_later_plugin_provides_is_no_warning() {
         let log = Log::default();
-        let _logging = tracing::subscriber::set_default(log.clone());
+        let _logging = crate::logs::set_default(log.clone());
         let _client = Client::builder(token())
             .commands((panel, staff))
             .components(page)

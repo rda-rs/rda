@@ -293,7 +293,7 @@ mod tests {
         let subscriber = Lines::new(filter("info"), move |level: &Level, line: &str| {
             written.lock().unwrap().push((*level, line.to_owned()));
         });
-        tracing::subscriber::with_default(subscriber, || {
+        crate::test_logs::with_default(subscriber, || {
             let span = tracing::info_span!(
                 target: "bot",
                 "handler",

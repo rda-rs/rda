@@ -80,4 +80,6 @@ pub mod rest;
 pub mod shard;
 #[cfg(feature = "unstable-event-source")]
 pub mod source;
+#[cfg(test)]
+mod test_logs;
 pub mod waiter;

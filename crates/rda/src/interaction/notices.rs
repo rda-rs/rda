@@ -241,7 +241,7 @@ mod tests {
 
         let loud = Loud::default();
         let count = std::sync::Arc::clone(&loud.0);
-        tracing::subscriber::with_default(loud, || {
+        crate::test_logs::with_default(loud, || {
             log_handler_error(Some("report"), &Error::timed_out("no answer"));
             assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 0);
             log_handler_error(Some("report"), &Error::internal("bug"));

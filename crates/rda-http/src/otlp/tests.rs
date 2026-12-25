@@ -84,7 +84,7 @@ fn spans_are_posted_to_the_collector() {
         .logs(false);
     let pipeline = OtlpPipeline::start(&config).unwrap();
     let subscriber = tracing_subscriber::registry().with(pipeline.layer("test"));
-    tracing::subscriber::with_default(subscriber, || {
+    crate::test_logs::with_default(subscriber, || {
         let _span = tracing::info_span!("handler", name = "ping").entered();
     });
     pipeline.flush();
@@ -209,7 +209,7 @@ fn adopted_spans_continue_the_carried_trace() {
         TraceContext::from_traceparent("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
             .unwrap();
     let (subscriber, exporter, _provider) = recording(Sampler::default());
-    let (child, root) = tracing::subscriber::with_default(subscriber, || {
+    let (child, root) = crate::test_logs::with_default(subscriber, || {
         let span = tracing::info_span!("work");
         let child = adopt_span(&span, Some(parent)).unwrap();
         let other = tracing::info_span!("work");
@@ -244,7 +244,7 @@ fn linked_spans_start_a_trace_of_their_own_that_points_back() {
         TraceContext::from_traceparent("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
             .unwrap();
     let (subscriber, exporter, _provider) = recording(Sampler::default());
-    let run = tracing::subscriber::with_default(subscriber, || {
+    let run = crate::test_logs::with_default(subscriber, || {
         let span = tracing::info_span!(parent: None, "job.run");
         link_span(&span, enqueuer);
         adopt_span(&span, None).unwrap()
@@ -277,7 +277,7 @@ fn the_sampler_decides_for_new_traces_and_parents_for_the_rest() {
         TraceContext::from_traceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00")
             .unwrap();
     let (subscriber, exporter, _provider) = recording(Sampler::parent_based_always_off());
-    let (root, followed, dropped) = tracing::subscriber::with_default(subscriber, || {
+    let (root, followed, dropped) = crate::test_logs::with_default(subscriber, || {
         let root = adopt_span(&tracing::info_span!("root"), None).unwrap();
         let followed = adopt_span(&tracing::info_span!("followed"), Some(sampled)).unwrap();
         let dropped = adopt_span(&tracing::info_span!("dropped"), Some(unsampled)).unwrap();
@@ -307,7 +307,7 @@ fn log_records_are_posted_on_shutdown() {
     let pipeline = OtlpPipeline::start(&config).unwrap();
     assert!(pipeline.logger_provider().is_some());
     let subscriber = tracing_subscriber::registry().with(pipeline.log_layer());
-    tracing::subscriber::with_default(subscriber, || {
+    crate::test_logs::with_default(subscriber, || {
         tracing::warn!(guild = 42_u64, "the shard reconnected");
     });
     // No flush: shutting down sends what the batch still holds.
@@ -329,7 +329,7 @@ fn the_logs_endpoint_is_used_as_it_is() {
         .logs_endpoint(format!(" {endpoint}/ingest/logs "));
     let pipeline = OtlpPipeline::start(&config).unwrap();
     let subscriber = tracing_subscriber::registry().with(pipeline.log_layer());
-    tracing::subscriber::with_default(subscriber, || tracing::info!("hello"));
+    crate::test_logs::with_default(subscriber, || tracing::info!("hello"));
     pipeline.flush();
     let (line, _, body) = received.recv_timeout(Duration::from_secs(20)).unwrap();
     assert_eq!(line, "POST /ingest/logs HTTP/1.1");
@@ -410,7 +410,7 @@ fn log_records_carry_the_ids_of_the_enclosing_span() {
     let parent =
         TraceContext::from_traceparent("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
             .unwrap();
-    let context = tracing::subscriber::with_default(subscriber, || {
+    let context = crate::test_logs::with_default(subscriber, || {
         tracing::info!("outside");
         let span = tracing::info_span!("handler");
         let context = adopt_span(&span, Some(parent)).unwrap();

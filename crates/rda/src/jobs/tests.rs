@@ -2459,7 +2459,7 @@ mod tracing_spans {
 
         let spans = Spans::default();
         let subscriber = tracing_subscriber::registry().with(Capture(Arc::clone(&spans)));
-        tracing::subscriber::with_default(subscriber, || {
+        crate::test_logs::with_default(subscriber, || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .start_paused(true)
