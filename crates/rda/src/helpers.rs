@@ -3,7 +3,7 @@
 //! [permission overwrite edits](overwrites) and, with the `cache` feature,
 //! refreshing a cached guild over REST, the [permission preflight], the
 //! [moderation predicates] (`bannable`, `kickable`, ...), a
-//! [lasting typing indicator] and `content_safe`, which writes mentions
+//! [lasting typing indicator], [edits at a steady pace] and `content_safe`, which writes mentions
 //! in text as cached names.
 //!
 #![cfg_attr(feature = "cache", doc = "[permission preflight]: preflight")]
@@ -20,6 +20,11 @@
     doc = "[moderation predicates]: crate#feature-flags"
 )]
 #![cfg_attr(feature = "framework", doc = "[lasting typing indicator]: typing")]
+#![cfg_attr(feature = "framework", doc = "[edits at a steady pace]: refresher")]
+#![cfg_attr(
+    not(feature = "framework"),
+    doc = "[edits at a steady pace]: crate#feature-flags"
+)]
 #![cfg_attr(
     not(feature = "framework"),
     doc = "[lasting typing indicator]: crate#feature-flags"
@@ -35,6 +40,8 @@ pub mod overwrites;
 pub mod positions;
 #[cfg(feature = "cache")]
 pub mod preflight;
+#[cfg(feature = "framework")]
+pub mod refresher;
 #[cfg(all(feature = "cache", feature = "framework"))]
 pub mod roles;
 #[cfg(feature = "framework")]

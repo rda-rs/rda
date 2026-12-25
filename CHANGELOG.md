@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `TestBot::shut_down` stops the bot of a test as `Ctrl+C` does and tells
+  whether the work started with `ctx.spawn` ended in time.
+- `helpers::refresher::Refresher` keeps a busy message, such as a poll or a
+  sign-up list, up to date with at most one edit per interval; the last
+  change is always shown.
 - `ClientBuilder::on_stopped` and `App::on_stopped` run when the last
   handler has ended, to save what the bot collected in memory.
 - `ClientBuilder::without_intents` leaves out intents that handlers or

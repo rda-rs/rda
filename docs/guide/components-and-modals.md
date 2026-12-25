@@ -122,6 +122,21 @@ A poll that shows live counts updates its own message:
 ctx.update(poll_message(number, &question, counts)).await?;
 ```
 
+When many people click at once, an edit for every click runs into Discord's
+rate limit. Give the client `.state(Refresher::new(secs(5)))` and let it edit
+the message at most once in that time, always with the newest counts:
+
+```rust
+use rda::helpers::refresher::Refresher;
+# fn poll_message(number: u64, question: &str, counts: (u32, u32)) -> Reply { Reply::new() }
+# async fn load(number: u64) -> Result<(String, (u32, u32))> { Ok(Default::default()) }
+# let (ctx, number, message, messages): (ComponentCtx, u64, Message, State<Refresher>) = any();
+messages.refresh(&ctx, &message, async move {
+    let (question, counts) = load(number).await?;
+    Ok(poll_message(number, &question, counts))
+})?;
+```
+
 See the [`buttons_poll`](../../examples/examples/buttons_poll.rs) example
 for the complete bot. State kept only in memory is gone after a restart;
 keep long-lived data in a database and only its key in the custom ID.

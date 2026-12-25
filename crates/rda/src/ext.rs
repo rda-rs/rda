@@ -725,7 +725,7 @@ impl Gate {
 }
 
 /// The outgoing middleware of `via`, owned, for a helper's future.
-fn outgoing_of(via: &impl AsHttp) -> Option<Chain<point::Outgoing>> {
+pub(crate) fn outgoing_of(via: &impl AsHttp) -> Option<Chain<point::Outgoing>> {
     via.outgoing_middleware()
         .filter(|chain| !chain.is_empty())
         .cloned()
@@ -2948,7 +2948,7 @@ fn forward_body(channel: ChannelId, message: MessageId) -> MessageCreateRequest 
     MessageCreateRequest::new().message_reference(reference)
 }
 
-fn edit_message(
+pub(crate) fn edit_message(
     http: Http,
     outgoing: Option<Chain<point::Outgoing>>,
     channel: ChannelId,

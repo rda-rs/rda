@@ -96,6 +96,8 @@ pub struct TestBot {
     entitlements: Granted,
     answers: Answers,
     killed: Cancellation,
+    /// The handlers and what they spawned.
+    tracker: TaskTracker,
 }
 
 /// Entitlements granted to test users, in the order granted (so by ID).
@@ -188,7 +190,9 @@ impl TestBot {
         let discord = MockDiscord::new();
         let answers = answer_interactions(&discord);
         let tracker = TaskTracker::new();
-        let runtime = TokioRuntime::new(tracker.clone());
+        // The REST client keeps its own tasks as long as it lives, so they
+        // are none that a shutdown of the bot waits for.
+        let runtime = TokioRuntime::new(TaskTracker::new());
         let (http, _task) = Http::builder(Token::new("test.token").expect("a valid test token"))
             .transport(discord.transport())
             .build(
@@ -204,12 +208,18 @@ impl TestBot {
             done: sender,
             killed: killed.clone(),
         };
-        let worker = InteractionWorker::new(http.clone(), handler, Arc::clone(&clock), tracker, {
-            let mut config = WorkerConfig::default();
-            // Collectors and awaited modals need the registry.
-            config.waiters = Some(rda_gateway::waiter::Registry::new(Arc::clone(&clock)));
-            config
-        });
+        let worker = InteractionWorker::new(
+            http.clone(),
+            handler,
+            Arc::clone(&clock),
+            tracker.clone(),
+            {
+                let mut config = WorkerConfig::default();
+                // Collectors and awaited modals need the registry.
+                config.waiters = Some(rda_gateway::waiter::Registry::new(Arc::clone(&clock)));
+                config
+            },
+        );
         let entitlements = Granted::default();
         serve_entitlements(&discord, &entitlements);
         Self {
@@ -222,6 +232,7 @@ impl TestBot {
             entitlements,
             answers,
             killed,
+            tracker,
         }
     }
 
@@ -333,6 +344,27 @@ impl TestBot {
     /// that runs outside handlers, such as a job worker.
     pub fn http(&self) -> &Http {
         &self.http
+    }
+
+    /// Shuts the bot down as `Ctrl+C` does: `ctx.cancelled()` completes, and
+    /// the handlers and the work they started with `ctx.spawn` get ten
+    /// seconds to finish. Returns whether all of them did.
+    ///
+    /// Use it to test that work in the background stops in time and leaves
+    /// nothing half done. Handlers answer nothing more after it.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) {
+    /// bot.slash("backup").send().await;
+    /// assert!(bot.shut_down().await, "the backup did not stop");
+    /// # }
+    /// ```
+    #[must_use = "tells whether all work ended in time"]
+    pub async fn shut_down(&self) -> bool {
+        let allowance = std::time::Duration::from_secs(10);
+        self.tracker.shutdown(&*self.clock, allowance).await.is_ok()
     }
 
     /// The interaction worker's counters: handled, claimed, malformed and
