@@ -56,7 +56,7 @@ fn the_standard_template_has_every_file() {
     assert!(
         manifest.contains(&format!(
             "[dependencies]\n\
-             rda = {{ version = \"{requirement}\", features = [\"persist\", \"local-store\"] }}\n\n\
+             rda = {{ version = \"{requirement}\", features = [\"persist\", \"local-store\", \"telemetry\"] }}\n\n\
              [lints.rust]"
         )),
         "{manifest}"
@@ -146,7 +146,7 @@ fn a_local_checkout_becomes_path_dependencies() {
     let rda = root.join("crates").join("rda");
     assert!(
         manifest.contains(&format!(
-            "rda = {{ path = '{}', features = [\"persist\", \"local-store\"] }}\n",
+            "rda = {{ path = '{}', features = [\"persist\", \"local-store\", \"telemetry\"] }}\n",
             rda.display()
         )),
         "{manifest}"
@@ -383,11 +383,32 @@ fn the_community_template_has_one_file_per_feature() {
 }
 
 #[test]
+fn every_native_bot_shows_its_log() {
+    for template in [
+        Template::Minimal,
+        Template::Standard,
+        Template::Moderation,
+        Template::Community,
+        Template::Music,
+        Template::Production,
+    ] {
+        let files = render(template, "bot", &Source::Registry).unwrap();
+        let main = file(&files, "src/main.rs");
+        assert!(main.contains("    rda::telemetry::init()?;\n"), "{main}");
+        let manifest = file(&files, "Cargo.toml");
+        assert!(manifest.contains("\"telemetry\""), "{manifest}");
+    }
+}
+
+#[test]
 fn the_music_template_plays_from_a_folder() {
     let files = render(Template::Music, "jukebox", &Source::Registry).unwrap();
     assert_eq!(file(&files, "music/.gitkeep"), "");
     let manifest = file(&files, "Cargo.toml");
-    assert!(manifest.contains("features = [\"voice\"]"), "{manifest}");
+    assert!(
+        manifest.contains("features = [\"voice\", \"telemetry\"]"),
+        "{manifest}"
+    );
     let player = file(&files, "src/player.rs");
     assert!(player.contains("const FOLDER: &str = \"music\";"));
     assert!(file(&files, "src/main.rs").contains(".plugin_fn(player::plugin)"));

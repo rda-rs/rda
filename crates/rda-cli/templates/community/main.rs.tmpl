@@ -12,6 +12,10 @@ use rda::prelude::*;
 // code that says whether the setup is wrong (78) or a retry may work (75).
 #[rda::main]
 async fn main() -> Result {
+    // Shows the bot's log in the terminal: warnings, errors and what it does.
+    // `RUST_LOG` chooses how much.
+    rda::telemetry::init()?;
+
     // Reads the token from `DISCORD_TOKEN` (or `RDA_TOKEN`) and the test
     // server from `RDA_DEV_GUILD`, if set; the error message says which
     // variable to set or fix.

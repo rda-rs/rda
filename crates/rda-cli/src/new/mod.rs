@@ -580,17 +580,27 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
     // `#[rda::main]` starts the runtime, so the bot needs no `tokio`
     // dependency of its own.
     Ok(match template {
-        Template::Minimal | Template::Moderation | Template::Plugin => {
-            dependency(source, "rda", true, &[])?
+        Template::Plugin => dependency(source, "rda", true, &[])?,
+        Template::Minimal | Template::Moderation => {
+            dependency(source, "rda", true, &["telemetry"])?
         }
-        Template::Standard => dependency(source, "rda", true, &["persist", "local-store"])?,
+        Template::Standard => dependency(
+            source,
+            "rda",
+            true,
+            &["persist", "local-store", "telemetry"],
+        )?,
         Template::Community => {
-            dependency(source, "rda", true, &["persist", "local-store"])?
-                + "fastrand = \"2\"\n"
+            dependency(
+                source,
+                "rda",
+                true,
+                &["persist", "local-store", "telemetry"],
+            )? + "fastrand = \"2\"\n"
                 + "serde = { version = \"1\", features = [\"derive\"] }\n"
                 + "\n[dev-dependencies]\nserde_json = \"1\"\n"
         }
-        Template::Music => dependency(source, "rda", true, &["voice"])?,
+        Template::Music => dependency(source, "rda", true, &["voice", "telemetry"])?,
         Template::Production => {
             dependency(source, "rda", true, &["persist", "redis", "telemetry"])?
         }
