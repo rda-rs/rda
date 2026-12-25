@@ -42,11 +42,25 @@ pub(crate) enum Next {
     Send {
         payload: Bytes,
         reply: Option<Reply>,
+        /// What to put back if the write fails.
+        kept: Kept,
     },
     /// Nothing can go before this time.
     WaitUntil(Mono),
     /// Nothing waits, or the session is not connected.
     Idle,
+}
+
+/// What of a payload that could not be written waits for the next
+/// connection; see [`Outbox::put_back`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kept {
+    /// Nothing: its sender is told that it did not go out.
+    No,
+    /// The presence.
+    Presence,
+    /// The voice state of a guild, and whether it is a leave.
+    Voice(GuildId, bool),
 }
 
 /// A command waiting for its turn.
@@ -124,6 +138,28 @@ impl Outbox {
         self.presence = None;
     }
 
+    /// Takes back a payload whose write failed, so the next connection
+    /// sends it: a presence unless a newer one waits, a voice state in
+    /// front of the others (only a join can wait behind a leave of the same
+    /// guild, and it belongs there). A voice state's `reply` is answered
+    /// when it goes out; any other command is told that it did not.
+    pub(crate) fn put_back(&mut self, payload: Bytes, reply: Option<Reply>, kept: Kept) {
+        match (kept, reply) {
+            (Kept::Presence, _) => {
+                self.presence.get_or_insert(payload);
+            }
+            (Kept::Voice(guild, leaves), Some(reply)) => self.queue.push_front(Queued {
+                payload,
+                reply,
+                voice: Some((guild, leaves)),
+            }),
+            (_, Some(reply)) => {
+                let _ = reply.send(Err(GatewayCommandError::SessionInactive));
+            }
+            (_, None) => {}
+        }
+    }
+
     /// Fails the queued commands, for when the connection ended. The
     /// presence slot and the voice states are kept for the next
     /// connection.
@@ -151,6 +187,7 @@ impl Outbox {
                         return Next::Send {
                             payload: self.presence.take().unwrap_or_default(),
                             reply: None,
+                            kept: Kept::Presence,
                         };
                     }
                     Err(GatewayCommandError::RateLimited { retry_at }) => {
@@ -168,6 +205,9 @@ impl Outbox {
                         return Next::Send {
                             payload: queued.payload,
                             reply: Some(queued.reply),
+                            kept: queued
+                                .voice
+                                .map_or(Kept::No, |(guild, leaves)| Kept::Voice(guild, leaves)),
                         };
                     }
                 }
@@ -231,7 +271,7 @@ mod tests {
 
     fn sent(next: Next) -> (Bytes, Option<Reply>) {
         match next {
-            Next::Send { payload, reply } => (payload, reply),
+            Next::Send { payload, reply, .. } => (payload, reply),
             other => panic!("expected a send, got {other:?}"),
         }
     }
@@ -369,5 +409,48 @@ mod tests {
         outbox.set_presence(Bytes::from_static(b"carried"));
         outbox.clear_presence();
         assert!(matches!(outbox.next(at(90_000), &mut session), Next::Idle));
+    }
+
+    #[test]
+    fn what_a_failed_write_carried_goes_out_on_the_next_connection() {
+        let guild = GuildId::new(1).unwrap();
+        let join = VoiceStateRequest::join(guild, rda_model::id::ChannelId::new(5).unwrap());
+        let payload = join.payload().unwrap();
+        let mut outbox = Outbox::default();
+        let mut session = connected();
+        let fail = |outbox: &mut Outbox, session: &mut Session| match outbox.next(at(1), session) {
+            Next::Send {
+                payload,
+                reply,
+                kept,
+            } => outbox.put_back(payload, reply, kept),
+            other => panic!("expected a send, got {other:?}"),
+        };
+        outbox.set_presence(Bytes::from_static(b"presence"));
+        fail(&mut outbox, &mut session);
+        let mut session = connected();
+        assert_eq!(&sent(outbox.next(at(1), &mut session)).0[..], b"presence");
+
+        let (reply, mut joined) = oneshot::channel();
+        outbox.push_voice(&join, payload.clone(), reply);
+        let leave = VoiceStateRequest::leave(GuildId::new(2).unwrap());
+        outbox.push_voice(&leave, leave.payload().unwrap(), oneshot::channel().0);
+        fail(&mut outbox, &mut session);
+        outbox.fail_queued();
+        assert!(joined.try_recv().is_err(), "not answered yet");
+        let mut session = connected();
+        let (sent_payload, reply) = sent(outbox.next(at(1), &mut session));
+        assert_eq!(sent_payload, payload, "in front, as before");
+        reply.unwrap().send(Ok(())).unwrap();
+        sent(outbox.next(at(1), &mut session));
+
+        let (reply, mut command) = oneshot::channel();
+        outbox.push(Bytes::from_static(b"members"), reply);
+        fail(&mut outbox, &mut session);
+        assert_eq!(
+            command.try_recv().unwrap(),
+            Err(GatewayCommandError::SessionInactive)
+        );
+        assert!(matches!(outbox.next(at(1), &mut session), Next::Idle));
     }
 }

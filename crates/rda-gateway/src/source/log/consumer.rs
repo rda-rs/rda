@@ -492,6 +492,36 @@ impl Run {
         !leaving && !part.lost.load(Ordering::Acquire) && now < fence_at
     }
 
+    /// Waits until `part` may be read (see [`live`](Self::live)), which a
+    /// renewal that succeeds again brings about; `false` once its reader
+    /// is cancelled or the pipeline stopped.
+    async fn wait_live(&self, part: &Part, deliveries: &Deliveries) -> bool {
+        while !self.live(part, self.clock.mono()) {
+            if deliveries.is_closed() {
+                return false;
+            }
+            if !part.fenced.swap(true, Ordering::AcqRel)
+                && part
+                    .leaving
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .is_none()
+                && !part.lost.load(Ordering::Acquire)
+            {
+                tracing::warn!(
+                    partition = part.partition,
+                    "a broker partition's lease was not renewed in time; not reading it until it is"
+                );
+                self.config.stats.fenced.fetch_add(1, Ordering::Relaxed);
+            }
+            tokio::select! {
+                () = part.cancel.cancelled() => return false,
+                () = self.clock.sleep(SETTLE) => {}
+            }
+        }
+        true
+    }
+
     /// The membership and lease loop; spawns a reader per partition taken.
     async fn assign(self: Arc<Self>, deliveries: Deliveries, cancel: &Cancellation) {
         let every = self.config.lease_ttl / 3;
@@ -926,26 +956,8 @@ impl Run {
             if part.cancel.is_cancelled() || deliveries.is_closed() {
                 return;
             }
-            let now = self.clock.mono();
-            if !self.live(&part, now) {
-                if !part.fenced.swap(true, Ordering::AcqRel)
-                    && part
-                        .leaving
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .is_none()
-                    && !part.lost.load(Ordering::Acquire)
-                {
-                    tracing::warn!(
-                        partition = part.partition,
-                        "a broker partition's lease was not renewed in time; not reading it until it is"
-                    );
-                    self.config.stats.fenced.fetch_add(1, Ordering::Relaxed);
-                }
-                tokio::select! {
-                    () = part.cancel.cancelled() => return,
-                    () = self.clock.sleep(SETTLE) => continue,
-                }
+            if !self.wait_live(&part, &deliveries).await {
+                return;
             }
             let open = match reader.take() {
                 Some(open) => Ok(open),
@@ -1005,8 +1017,9 @@ impl Run {
             }
             for entry in entries {
                 // A partition being given up stops between two events; the
-                // rest of the batch goes to the next owner.
-                if part.cancel.is_cancelled() {
+                // rest of the batch goes to the next owner. One whose lease
+                // may have run out since the batch was read waits here.
+                if part.cancel.is_cancelled() || !self.wait_live(&part, &deliveries).await {
                     return;
                 }
                 let attempt = if entry.offset < delivered_to {
@@ -1142,13 +1155,24 @@ impl Run {
         }
         // Wait for room before the token exists: a reader stopped while it
         // waits drops nothing that could acknowledge the record.
-        let permit = tokio::select! {
-            biased;
-            () = part.cancel.cancelled() => return false,
-            permit = deliveries.reserve() => permit,
-        };
-        let Some(permit) = permit else {
-            return false;
+        let permit = loop {
+            let permit = tokio::select! {
+                biased;
+                () = part.cancel.cancelled() => return false,
+                permit = deliveries.reserve() => permit,
+            };
+            let Some(permit) = permit else {
+                return false;
+            };
+            // The wait may have outlasted the lease: another member may
+            // have the partition by now.
+            if self.live(part, self.clock.mono()) {
+                break permit;
+            }
+            drop(permit);
+            if !self.wait_live(part, deliveries).await {
+                return false;
+            }
         };
         if attempt > 0 {
             self.config

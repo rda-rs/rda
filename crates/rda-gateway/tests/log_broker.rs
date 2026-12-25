@@ -4,6 +4,7 @@
 #![cfg(feature = "unstable-conformance")]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
@@ -14,7 +15,7 @@ use rda_gateway::source::conformance::{
 use rda_gateway::source::log::{LogBroker, MemoryLog, Topic};
 use rda_gateway::source::{Deliveries, Delivery, EventSource};
 use rda_rt::tokio::{Cancellation, RealClock};
-use rda_store::Memory;
+use rda_store::{Lease, LeaseStore, Memory, StoreError};
 use tokio::sync::mpsc;
 
 fn clock() -> Arc<dyn Clock> {
@@ -192,4 +193,82 @@ async fn a_deleted_log_is_read_from_its_beginning() {
     let broker = on(MemoryLog::new());
     broker.publish(&events(9..=10)).await.unwrap();
     assert_eq!(handle(&broker, 2).await, [9, 10]);
+}
+
+/// Leases in memory that cannot be renewed while `down` is set.
+struct Flaky {
+    inner: Memory,
+    down: AtomicBool,
+}
+
+impl LeaseStore for Flaky {
+    fn acquire<'a>(
+        &'a self,
+        key: &'a str,
+        owner: &'a str,
+        ttl: Duration,
+    ) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
+        self.inner.acquire(key, owner, ttl)
+    }
+
+    fn renew<'a>(
+        &'a self,
+        lease: &'a Lease,
+        ttl: Duration,
+    ) -> BoxFuture<'a, Result<Lease, StoreError>> {
+        if self.down.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(StoreError::unavailable("down")) });
+        }
+        self.inner.renew(lease, ttl)
+    }
+
+    fn release<'a>(&'a self, lease: &'a Lease) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.inner.release(lease)
+    }
+
+    fn current<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
+        self.inner.current(key)
+    }
+}
+
+/// A batch read while the lease was good is not handed out any further
+/// once the lease may have run out: another member could have it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lapsed_lease_stops_the_rest_of_a_batch() {
+    let clock = clock();
+    let store = Memory::new(Arc::clone(&clock));
+    let leases = Arc::new(Flaky {
+        inner: store.clone(),
+        down: AtomicBool::new(false),
+    });
+    let broker = LogBroker::new(Arc::new(MemoryLog::new()), Arc::new(store), leases.clone())
+        .partitions(PARTITIONS)
+        .clock(Arc::clone(&clock));
+    let events: Vec<_> = (1..=10).map(|seq| conformance::envelope(seq, 1)).collect();
+    broker.publish(&events).await.expect("published");
+    let consumer = broker
+        .consumer("bot")
+        .name("a")
+        .lease_ttl(Duration::from_secs(1));
+    let (sender, mut receiver) = Deliveries::channel(1);
+    let cancel = Cancellation::new();
+    let task = tokio::spawn(Box::new(consumer).run(sender, cancel.clone()));
+
+    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 1);
+    // Event 2 is in the full pipeline and event 3 waits for room.
+    leases.down.store(true, Ordering::SeqCst);
+    clock.sleep(Duration::from_millis(1_100)).await;
+    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 2);
+    tokio::select! {
+        delivery = receiver.recv() => panic!(
+            "event {:?} was handed out without a lease",
+            delivery.map(|delivery| delivery.envelope.seq)
+        ),
+        () = clock.sleep(Duration::from_millis(300)) => {}
+    }
+    leases.down.store(false, Ordering::SeqCst);
+    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 3);
+    cancel.cancel();
+    drop(receiver);
+    let _ = task.await;
 }

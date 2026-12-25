@@ -12,7 +12,7 @@ Every cached guild has a state, `cache.guild(id)?.state()`:
 | `Loading` | listed in `READY`; its `GUILD_CREATE` has not arrived yet |
 | `Ready` | complete and current |
 | `Stale` | from an earlier session; the new session's `GUILD_CREATE` replaces it |
-| `Suspect` | applying an event to it failed, or an event for it did not parse, so its data may be torn or behind |
+| `Suspect` | applying an event to it failed, or an event that changes it did not parse, so its data may be torn or behind |
 | `Unavailable` | Discord cannot send it right now (an outage) |
 | `Partial` | restored over REST: structure, active threads and the bot's own member and voice state are current; other members, other users' voice states, presences, stage instances and scheduled events are unknown |
 
@@ -25,10 +25,13 @@ for both. In every other state, permission checks against the cache
 answer `Unknown` and the resolver fetches instead.
 
 An event that RDA knows but cannot parse (Discord changed its shape)
-never reaches the cache, so the cache misses what it changed. Its guild,
-read from the payload's `guild_id` (or `id` for `GUILD_CREATE`,
-`GUILD_UPDATE` and `GUILD_DELETE`), is marked `Suspect`; the
-`EventParseError` event reports it as `guild_id()`. When the lost event
+never reaches the cache, so the cache misses what it changed. If that can
+be the guild's structure, its members or its voice states, the guild, read
+from the payload's `guild_id` (or `id` for `GUILD_CREATE`, `GUILD_UPDATE`
+and `GUILD_DELETE`), is marked `Suspect`. A lost message, reaction,
+typing or presence event leaves the guild as it is. The `EventParseError`
+event reports every one of them, with the guild as `guild_id()`. When the
+lost event
 is a guild's `GUILD_CREATE`, the guild is marked `Suspect` even if the
 cache did not know it yet, so a guild the bot just joined is fetched as
 well. REST has no list of voice states, no presences and no member list

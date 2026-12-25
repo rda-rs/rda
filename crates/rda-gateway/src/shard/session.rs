@@ -285,6 +285,11 @@ impl Session {
         url
     }
 
+    /// The presence the next IDENTIFY carries.
+    pub(crate) fn presence(&self) -> Option<&BotPresence> {
+        self.config.presence.as_ref()
+    }
+
     /// Replaces the presence the next IDENTIFY carries.
     pub fn set_presence(&mut self, presence: Option<BotPresence>) {
         self.config.presence = presence;

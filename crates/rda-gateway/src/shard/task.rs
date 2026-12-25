@@ -27,6 +27,7 @@ use tokio::sync::mpsc;
 use tokio_websockets::{CloseCode, Message};
 
 use super::close::{CloseAction, FatalReason};
+use super::command::BotPresence;
 #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
 use super::compress::{Decompressor, Inflated, Scheme};
 use super::connect::{ConnectError, Socket, connect, proxy_of};
@@ -422,6 +423,17 @@ pub async fn run(
             shard
                 .session
                 .restore(stored.session_id, stored.resume_url, stored.seq);
+            // Only IDENTIFY carries a presence, and the session has the one
+            // of the process that started it: send this one's after RESUMED.
+            match shard.session.presence().map(BotPresence::payload) {
+                Some(Ok(payload)) => shard.outbox.set_presence(payload),
+                Some(Err(error)) => tracing::warn!(
+                    shard = shard.number,
+                    %error,
+                    "cannot send the configured presence on the resumed session"
+                ),
+                None => {}
+            }
         } else {
             // A resume would send the token there. Identifying instead
             // still continues the stored epoch, so the cache does not take
@@ -1154,17 +1166,18 @@ impl Shard {
             // Send what the outgoing limit allows now.
             loop {
                 match self.outbox.next(self.clock.mono(), &mut self.session) {
-                    Next::Send { payload, reply } => {
-                        let sent = send(&*self.clock, &mut socket, Message::text(payload)).await;
-                        if let Some(reply) = reply {
-                            let _ = reply.send(if sent {
-                                Ok(())
-                            } else {
-                                Err(GatewayCommandError::SessionInactive)
-                            });
-                        }
-                        if !sent {
+                    Next::Send {
+                        payload,
+                        reply,
+                        kept,
+                    } => {
+                        let message = Message::text(payload.clone());
+                        if !send(&*self.clock, &mut socket, message).await {
+                            self.outbox.put_back(payload, reply, kept);
                             return Ok((Failure::Zombie, None));
+                        }
+                        if let Some(reply) = reply {
+                            let _ = reply.send(Ok(()));
                         }
                     }
                     Next::WaitUntil(at) => {

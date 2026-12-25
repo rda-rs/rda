@@ -129,8 +129,10 @@ impl Stages {
     /// client's readiness) counts it as arrived.
     ///
     /// A known event that does not parse never reaches the cache, so the
-    /// cache misses whatever it changed. Its guild
-    /// ([`DispatchParseError::guild_id`]) is marked `Suspect` as well; for a
+    /// cache misses whatever it changed. If that can be the structure, the
+    /// members or the voice states of its guild
+    /// ([`DispatchParseError::guild_id`]), the guild is marked `Suspect` as
+    /// well (a lost message or presence leaves it as it is); for a
     /// `GUILD_CREATE`, which was to fill the guild, with
     /// [`Cache::mark_for_refetch`](rda_cache::Cache::mark_for_refetch), so
     /// even a guild the cache did not know yet is fetched over REST.
@@ -421,14 +423,20 @@ fn announcement(
 }
 
 /// Marks the guild of the event `failed`, which did not parse, for a
-/// repair: the cache missed whatever the event changed. A `GUILD_CREATE`
-/// was to replace the guild's data whole, so its guild is fetched even if
-/// the cache did not know it.
+/// repair, if the cache may have missed a change to the guild's structure,
+/// its members or its voice states. A `GUILD_CREATE` was to replace the
+/// guild's data whole, so its guild is fetched even if the cache did not
+/// know it. Other events (messages, reactions, typing, presences, audit
+/// log entries) say nothing about that data: a lost one leaves the guild
+/// as it is.
 #[cfg(feature = "cache")]
 pub fn mark_unparsed(cache: &rda_cache::Cache, failed: &DispatchParseError) {
     let Some(guild) = failed.guild_id() else {
         return;
     };
+    if !changes_guild(failed.kind) {
+        return;
+    }
     // The parse error itself is reported where it is dispatched.
     tracing::debug!(
         guild = guild.get(),
@@ -440,6 +448,45 @@ pub fn mark_unparsed(cache: &rda_cache::Cache, failed: &DispatchParseError) {
     } else {
         cache.mark_suspect(guild);
     }
+}
+
+/// Whether a lost event of `kind` can leave the cached structure, members
+/// or voice states of its guild wrong. Soundboard sounds, auto moderation
+/// rules and integrations are left out: they are cached only on request,
+/// permissions do not depend on them, and a refresh does not bring them.
+#[cfg(feature = "cache")]
+fn changes_guild(kind: EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::GuildCreate
+            | EventKind::GuildUpdate
+            | EventKind::GuildDelete
+            | EventKind::ChannelCreate
+            | EventKind::ChannelUpdate
+            | EventKind::ChannelDelete
+            | EventKind::GuildRoleCreate
+            | EventKind::GuildRoleUpdate
+            | EventKind::GuildRoleDelete
+            | EventKind::GuildEmojisUpdate
+            | EventKind::GuildStickersUpdate
+            | EventKind::ThreadCreate
+            | EventKind::ThreadUpdate
+            | EventKind::ThreadDelete
+            | EventKind::ThreadListSync
+            | EventKind::ThreadMemberUpdate
+            | EventKind::ThreadMembersUpdate
+            | EventKind::StageInstanceCreate
+            | EventKind::StageInstanceUpdate
+            | EventKind::StageInstanceDelete
+            | EventKind::GuildScheduledEventCreate
+            | EventKind::GuildScheduledEventUpdate
+            | EventKind::GuildScheduledEventDelete
+            | EventKind::GuildMemberAdd
+            | EventKind::GuildMemberUpdate
+            | EventKind::GuildMemberRemove
+            | EventKind::GuildMembersChunk
+            | EventKind::VoiceStateUpdate
+    )
 }
 
 /// The value an update replaced or a delete removed: carried only with
@@ -1620,6 +1667,17 @@ mod tests {
             None,
         );
         assert_eq!(state(1), Some(GuildCacheState::Unavailable));
+        // Events that say nothing about the guild's own data leave it alone.
+        for (kind, data) in [
+            ("MESSAGE_CREATE", r#"{"id":"2","guild_id":"1","content":7}"#),
+            ("TYPING_START", r#"{"guild_id":"1","timestamp":"now"}"#),
+            ("PRESENCE_UPDATE", r#"{"guild_id":"1","user":7}"#),
+        ] {
+            let (payload, _) = stages.run(parse(frame(kind, data)), None);
+            assert!(matches!(payload, Payload::ParseError(_)), "{kind}");
+        }
+        assert_eq!(state(1), Some(GuildCacheState::Unavailable));
+        assert_eq!(cache.suspect_marks(), 0);
         // A channel with a type of the wrong kind: the event is lost, so
         // the guild's channels may be out of date.
         let (payload, _) = stages.run(

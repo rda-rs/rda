@@ -504,6 +504,34 @@ async fn commands_go_out_on_a_connected_session_and_the_presence_survives_reconn
 }
 
 #[tokio::test]
+async fn a_session_of_an_earlier_process_gets_the_configured_presence() {
+    use rda_gateway::persist::StoredSession;
+    use rda_gateway::shard::command::BotPresence;
+
+    let harness = start_with(|options| {
+        options.session.presence = Some(BotPresence::online().playing("chess"));
+        options.resume = Some(StoredSession::new("abc", None, 5, 1));
+    })
+    .await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    let resume = receive_skipping_heartbeats(&mut server).await;
+    assert!(resume.contains(r#""op":6"#), "{resume}");
+    send(
+        &mut server,
+        Message::text(r#"{"op":0,"s":6,"t":"RESUMED","d":{}}"#),
+    )
+    .await;
+    let presence = receive_skipping_heartbeats(&mut server).await;
+    assert!(
+        presence.contains(r#""op":3"#) && presence.contains("chess"),
+        "{presence}"
+    );
+    harness.cancel.cancel();
+    timeout(LIMIT, harness.shard).await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn an_open_overlap_drops_repeated_dispatches_and_epochs_start_at_the_base() {
     let overlap = rda_gateway::shard::overlap::Overlap::new(
         Arc::new(RealClock::new()),

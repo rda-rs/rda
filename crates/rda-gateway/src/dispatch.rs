@@ -61,8 +61,9 @@ impl DispatchParseError {
     /// valid JSON or the ID itself is malformed.
     ///
     /// With the cache (feature `cache`), the pipeline uses it to mark the
-    /// guild `Suspect`, so the update the cache missed is repaired (see
-    /// `Stages::cache`).
+    /// guild `Suspect` when the event can have changed the guild's
+    /// structure, members or voice states, so the update the cache missed
+    /// is repaired (see `Stages::cache`).
     pub fn guild_id(&self) -> Option<rda_model::id::GuildId> {
         crate::shard::peek::guild_id(&self.raw).and_then(rda_model::id::GuildId::new)
     }
