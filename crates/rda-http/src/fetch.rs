@@ -47,8 +47,8 @@ use rda_rt::tokio::RealClock;
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{
-    CONTENT_TYPE, ETAG, HeaderMap, HeaderName, HeaderValue, IF_MODIFIED_SINCE, IF_NONE_MATCH,
-    LAST_MODIFIED, LOCATION, RETRY_AFTER,
+    ACCEPT, CONTENT_TYPE, ETAG, HeaderMap, HeaderName, HeaderValue, IF_MODIFIED_SINCE,
+    IF_NONE_MATCH, LAST_MODIFIED, LOCATION, RETRY_AFTER,
 };
 
 use crate::transport::{TransportError, TransportErrorKind};
@@ -98,7 +98,8 @@ impl FetchPolicy {
     }
 
     /// Only these hosts. `example.com` allows that host alone,
-    /// `*.example.com` every host below it.
+    /// `*.example.com` every host below it. A name with letters beyond ASCII
+    /// may be given as people write it or in its `xn--` form.
     pub fn hosts<I>(hosts: I) -> Self
     where
         I: IntoIterator,
@@ -106,7 +107,7 @@ impl FetchPolicy {
     {
         let hosts = hosts
             .into_iter()
-            .map(|host| host.as_ref().to_ascii_lowercase())
+            .map(|host| written_as_in_links(host.as_ref()))
             .collect();
         Self::new(Some(hosts))
     }
@@ -185,6 +186,20 @@ impl FetchPolicy {
             return Err(FetchError::PrivateAddress);
         }
         Ok(())
+    }
+}
+
+/// The host `name`, or `*.name`, as a parsed link has it: in lower case, and
+/// in Punycode for letters beyond ASCII.
+fn written_as_in_links(name: &str) -> String {
+    let (below, host) = match name.strip_prefix("*.") {
+        Some(host) => ("*.", host),
+        None => ("", name),
+    };
+    let link = (!host.is_ascii()).then(|| Url::parse(&format!("https://{host}")).ok());
+    match link.flatten().as_ref().and_then(Url::host_str) {
+        Some(host) => format!("{below}{host}"),
+        None => name.to_ascii_lowercase(),
     }
 }
 
@@ -304,6 +319,42 @@ pub struct WebRequest {
 }
 
 impl WebRequest {
+    /// A request for `url` without headers, to call a [`FetchAnswers`] of your
+    /// own in a test. Requests of a [`Fetcher`] are made by it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::fetch::{WebRequest, WebResponse};
+    ///
+    /// fn answer(request: &WebRequest) -> WebResponse {
+    ///     match request.header("If-None-Match") {
+    ///         Some("\"v1\"") => WebResponse::new(304, ""),
+    ///         _ => WebResponse::new(200, "the feed").header("ETag", "\"v1\""),
+    ///     }
+    /// }
+    ///
+    /// let request = WebRequest::new("https://example.com/feed");
+    /// assert_eq!(answer(&request).status(), 200);
+    /// let again = request.with_header("If-None-Match", "\"v1\"");
+    /// assert_eq!(answer(&again).status(), 304);
+    /// ```
+    #[must_use]
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            headers: Vec::new(),
+        }
+    }
+
+    /// Adds a header; its name is kept in lower case.
+    #[must_use]
+    pub fn with_header(mut self, name: &str, value: impl Into<String>) -> Self {
+        let name = name.to_ascii_lowercase();
+        self.headers.push((name, value.into()));
+        self
+    }
+
     /// The header `name`, in any case.
     #[must_use]
     pub fn header(&self, name: &str) -> Option<&str> {
@@ -357,6 +408,8 @@ pub struct WebResponse {
     status: u16,
     headers: HeaderMap,
     body: Bytes,
+    /// There is no answer: the connection failed.
+    failure: Option<TransportErrorKind>,
 }
 
 impl WebResponse {
@@ -366,7 +419,31 @@ impl WebResponse {
             status,
             headers: HeaderMap::new(),
             body: body.into(),
+            failure: None,
         }
+    }
+
+    /// No answer: the connection fails, as when the server is down
+    /// ([`Connect`](TransportErrorKind::Connect)) or says nothing for too long
+    /// ([`Timeout`](TransportErrorKind::Timeout)). The download then ends at
+    /// once with [`FetchError::Transport`].
+    pub fn failed(kind: TransportErrorKind) -> Self {
+        Self {
+            failure: Some(kind),
+            ..Self::new(0, "")
+        }
+    }
+
+    /// The HTTP status; 0 for a [failed](Self::failed) connection.
+    #[must_use]
+    pub fn status(&self) -> u16 {
+        self.status
+    }
+
+    /// The body.
+    #[must_use]
+    pub fn body(&self) -> &Bytes {
+        &self.body
     }
 
     /// Adds a header.
@@ -507,9 +584,12 @@ impl Fetcher {
     /// or takes too long. Its text can be shown to the user who gave the
     /// link.
     pub async fn get(&self, url: &str) -> Result<Bytes, FetchError> {
-        let done = self.request(url).send().await?;
-        match done.status {
-            200 => Ok(done.body),
+        let deadline = self.clock.mono() + self.policy.timeout;
+        let mut opened = self.follow(url, &HeaderMap::new(), Some(deadline)).await?;
+        // The page that comes with an error is not read: it may be larger
+        // than the file was allowed to be.
+        match opened.status() {
+            200 => self.body(&mut opened).await,
             status => Err(FetchError::Status(status)),
         }
     }
@@ -620,9 +700,14 @@ impl Fetcher {
                 .and_then(|location| location.to_str().ok())
                 .and_then(|location| url.join(location).ok())
                 .ok_or(FetchError::InvalidUrl("it redirects to nowhere"))?;
-            // A key is meant for the server it was given for.
+            // A key is meant for the server it was given for. What asks for a
+            // form or a version of the file goes along: the version is the
+            // one that the last server named.
             if next.host_str() != url.host_str() {
-                headers.clear();
+                headers = [ACCEPT, IF_NONE_MATCH, IF_MODIFIED_SINCE]
+                    .into_iter()
+                    .filter_map(|name| Some((name.clone(), headers.get(&name)?.clone())))
+                    .collect();
             }
             url = next;
         }
@@ -654,7 +739,11 @@ impl Fetcher {
                         .map(|(name, value)| (name.as_str().to_owned(), text(value)))
                         .collect(),
                 };
-                Ok(Opened::Made(url.clone(), answers.answer(&request)))
+                let answer = answers.answer(&request);
+                match answer.failure {
+                    Some(kind) => Err(FetchError::Transport(TransportError::new(kind, None))),
+                    None => Ok(Opened::Made(url.clone(), answer)),
+                }
             }
         }
     }
@@ -686,8 +775,8 @@ pub struct FetchRequest<'a> {
     fetcher: &'a Fetcher,
     url: String,
     headers: HeaderMap,
-    /// A header that cannot be sent.
-    problem: Option<&'static str>,
+    /// A header that cannot be sent, as in [`FetchError::InvalidHeader`].
+    problem: Option<Option<String>>,
 }
 
 impl fmt::Debug for FetchRequest<'_> {
@@ -706,18 +795,30 @@ fn without_query(url: &str) -> &str {
 
 impl FetchRequest<'_> {
     /// Sets the header `name`, such as `Accept` or a key the service gave
-    /// you. The headers are left out when the link redirects to another
-    /// host.
+    /// you. When the link redirects to another host, only `Accept`,
+    /// `If-None-Match` and `If-Modified-Since` go along, so a key stays with
+    /// its server.
     ///
-    /// Do not set headers from what a user typed.
+    /// A name or value that cannot be in a header, such as one with a line
+    /// break, makes [`send`](Self::send) fail with
+    /// [`FetchError::InvalidHeader`]. Do not set headers from what a user
+    /// typed.
     pub fn header(mut self, name: &str, value: &str) -> Self {
-        match (HeaderName::try_from(name), HeaderValue::try_from(value)) {
-            (Ok(name), Ok(mut value)) => {
+        let Ok(name) = HeaderName::try_from(name) else {
+            // Not named: name and value may have been swapped, and the value
+            // may be a key.
+            self.problem.get_or_insert(None);
+            return self;
+        };
+        match HeaderValue::try_from(value) {
+            Ok(mut value) => {
                 // Kept out of the debug output: it may be a key.
                 value.set_sensitive(true);
                 self.headers.insert(name, value);
             }
-            _ => self.problem = Some("a header of the request is not valid"),
+            Err(_) => {
+                self.problem.get_or_insert(Some(name.as_str().to_owned()));
+            }
         }
         self
     }
@@ -747,7 +848,8 @@ impl FetchRequest<'_> {
     /// # Errors
     ///
     /// As [`Fetcher::get`], except that a status other than 200 is an answer
-    /// too, and [`FetchError::InvalidUrl`] for a header that cannot be sent.
+    /// too, and [`FetchError::InvalidHeader`] for a header that cannot be
+    /// sent.
     pub async fn send(self) -> Result<FetchResponse, FetchError> {
         let Self {
             fetcher,
@@ -755,8 +857,8 @@ impl FetchRequest<'_> {
             headers,
             problem,
         } = self;
-        if let Some(problem) = problem {
-            return Err(FetchError::InvalidUrl(problem));
+        if let Some(name) = problem {
+            return Err(FetchError::InvalidHeader { name });
         }
         let deadline = fetcher.clock.mono() + fetcher.policy.timeout;
         let mut opened = fetcher.follow(&url, &headers, Some(deadline)).await?;
@@ -928,6 +1030,13 @@ fn failed(error: reqwest::Error) -> FetchError {
 pub enum FetchError {
     /// The link cannot be opened; the text says why.
     InvalidUrl(&'static str),
+    /// A header set with [`FetchRequest::header`] cannot be sent, and neither
+    /// was the request: a mistake in the program, not in the link.
+    InvalidHeader {
+        /// The header whose value is not valid, in lower case; `None` when it
+        /// is the name that is not valid.
+        name: Option<String>,
+    },
     /// The policy does not allow this host.
     HostNotAllowed {
         /// The host of the link, or of a redirect.
@@ -952,6 +1061,15 @@ impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidUrl(why) => write!(f, "the link cannot be opened: {why}"),
+            Self::InvalidHeader { name: Some(name) } => write!(
+                f,
+                "the request was not sent: the value of its header `{name}` is not valid; \
+                 remove line breaks and other control characters"
+            ),
+            Self::InvalidHeader { name: None } => f.write_str(
+                "the request was not sent: a header has a name that is not valid; \
+                 use letters, digits and hyphens",
+            ),
             Self::HostNotAllowed { host } => {
                 write!(f, "links to {host} are not allowed")
             }

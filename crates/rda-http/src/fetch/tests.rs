@@ -308,8 +308,26 @@ async fn an_error_status_is_an_answer_with_its_headers() {
         fetcher.open(link).await,
         Err(FetchError::Status(503))
     ));
-    let bad = fetcher.request(link).header("X-Key", "two\nlines").send();
-    assert!(matches!(bad.await, Err(FetchError::InvalidUrl(_))));
+    let send =
+        async |name: &str, value: &str| fetcher.request(link).header(name, value).send().await;
+    let bad = send("X-Key", "two\nlines").await.unwrap_err();
+    assert!(
+        matches!(&bad, FetchError::InvalidHeader { name: Some(name) } if name == "x-key"),
+        "{bad:?}"
+    );
+    let swapped = send("Bearer secret", "Authorization").await.unwrap_err();
+    assert!(matches!(swapped, FetchError::InvalidHeader { name: None }));
+    assert!(!format!("{swapped} {swapped:?}").contains("secret"));
+}
+
+#[tokio::test]
+async fn a_made_connection_can_fail() {
+    let fetcher = made(|_: &WebRequest| WebResponse::failed(TransportErrorKind::Timeout));
+    let error = fetcher.get("https://example.com/").await.unwrap_err();
+    assert!(
+        matches!(&error, FetchError::Transport(error) if error.kind() == TransportErrorKind::Timeout),
+        "{error:?}"
+    );
 }
 
 #[tokio::test]
@@ -368,4 +386,52 @@ async fn the_debug_output_of_a_download_has_no_contents() {
     ] {
         assert!(!shown.contains(hidden), "{hidden}: {shown}");
     }
+}
+
+#[tokio::test]
+async fn a_moved_file_still_answers_whether_it_has_changed() {
+    let fetcher = made(|request: &WebRequest| {
+        if request.url.starts_with("https://example.com/") {
+            return WebResponse::new(302, "").header("Location", "https://other.test/feed");
+        }
+        assert_eq!(request.header("accept"), Some("text/xml"));
+        assert_eq!(request.header("authorization"), None);
+        match (
+            request.header("if-none-match"),
+            request.header("if-modified-since"),
+        ) {
+            (Some("\"v2\""), Some("Thu, 01 Jan 2026 00:00:00 GMT")) => WebResponse::new(304, ""),
+            _ => WebResponse::new(200, "the feed"),
+        }
+    });
+    let answer = fetcher
+        .request("https://example.com/feed")
+        .if_none_match(Some("\"v2\""))
+        .if_modified_since(Some("Thu, 01 Jan 2026 00:00:00 GMT"))
+        .header("Accept", "text/xml")
+        .header("Authorization", "secret")
+        .send()
+        .await
+        .unwrap();
+    assert!(answer.is_not_modified(), "{}", answer.status());
+}
+
+#[tokio::test]
+async fn get_names_the_status_of_a_large_error_page() {
+    let fetcher = made(|_: &WebRequest| WebResponse::new(404, vec![b'x'; 21]));
+    let error = fetcher.get("https://example.com/gone").await.unwrap_err();
+    assert!(matches!(error, FetchError::Status(404)), "{error:?}");
+}
+
+#[test]
+fn hosts_may_be_written_with_letters_beyond_ascii() {
+    let policy = FetchPolicy::hosts(["M\u{fc}ller.example", "*.b\u{fc}cher.example"]);
+    for url in [
+        "https://m\u{fc}ller.example/",
+        "https://xn--mller-kva.example/",
+        "https://neu.b\u{fc}cher.example/",
+    ] {
+        assert!(check(&policy, url).is_ok(), "{url}");
+    }
+    assert!(check(&policy, "https://muller.example/").is_err());
 }

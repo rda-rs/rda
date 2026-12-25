@@ -96,7 +96,8 @@ let fetcher = web.fetcher(FetchPolicy::hosts(["facts.example.com"]));
 # let _ = fetcher;
 ```
 
-`web.requests()` lists what the bot asked for.
+`web.requests()` lists what the bot asked for. `WebResponse::failed` stands
+for a server that is down or does not answer.
 
 ## Voice channels
 
