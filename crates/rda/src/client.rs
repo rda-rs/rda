@@ -285,7 +285,7 @@ impl ClientBuilder {
     /// with an [`unknown_command`](Self::unknown_command) handler, which has
     /// such commands, leaves the others alone and never removes any. As with
     /// the global commands, removing many at once needs
-    /// [`allow_mass_delete`](Self::allow_mass_delete). A server the sync fails
+    /// [`allow_command_mass_delete_if`](Self::allow_command_mass_delete_if). A server the sync fails
     /// for, for example because it removed the bot, is logged as a warning,
     /// and the bot starts all the same.
     ///
@@ -1911,7 +1911,7 @@ impl ClientBuilder {
     ///
     /// Persisted sessions work with automatic sharding too: after the
     /// cut-over the sessions of the new shards are the ones saved at
-    /// shutdown (see [`persist`](crate::persist#shard-generations)).
+    /// shutdown (see the `persist` module).
     ///
     /// With a shard range and no shared store, 4011 stays fatal:
     /// [`Client::run`] returns an error, and the processes must be

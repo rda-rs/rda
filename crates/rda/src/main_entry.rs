@@ -80,7 +80,7 @@ where
 }
 
 /// Runs the future that `main` makes, as [`run_main`] does, on a thread of
-/// its own with a stack of [`MAIN_STACK`]. A panic goes on in the caller.
+/// its own with a stack of 8 MiB. A panic goes on in the caller.
 pub fn run_main_fn<F>(main: impl FnOnce() -> F + Send + 'static) -> ExitCode
 where
     F: Future,

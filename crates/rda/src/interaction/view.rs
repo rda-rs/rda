@@ -217,10 +217,10 @@ pub trait View: MaybeSend + Sized + 'static {
     /// before. An action that works for long holds the others back
     /// meanwhile. One that waits for somebody blocks the View for as long:
     ///
-    /// - A form (with [`Ctx::modal`](super::ctx::Ctx::modal)) ends with the
+    /// - A form (with `ctx.modal(..)`) ends with the
     ///   next click of the user who got it, because they must have closed
     ///   it. The wait then gives
-    ///   [`ErrorKind::WaitTimedOut`](crate::error::ErrorKind::WaitTimedOut).
+    ///   [`ErrorKind::WaitTimedOut`].
     ///   Other users who click while a form is open are told to try again.
     /// - While it waits for a click or a message (a prompt such as
     ///   `Confirm`), clicks on the View are told to try again after about

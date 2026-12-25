@@ -266,7 +266,7 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`StoreError`](rda_store::StoreError) with `Unavailable` when the
+    /// [`StoreError`] with `Unavailable` when the
     /// file is already open, in this or another process, or cannot be
     /// created or read, and with `Corrupt` when it is not a store file,
     /// is damaged, or was written by a newer version of RDA. A file
@@ -311,7 +311,7 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`StoreError`](rda_store::StoreError) (`Unavailable`) when the URL
+    /// [`StoreError`] (`Unavailable`) when the URL
     /// is invalid or the server cannot be reached. The message never
     /// contains the URL.
     ///
@@ -374,7 +374,7 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`StoreError`](rda_store::StoreError) (`Unavailable`) when the URL
+    /// [`StoreError`] (`Unavailable`) when the URL
     /// is invalid, the server cannot be reached or the tables cannot be
     /// created. The message never contains the password.
     ///
@@ -549,7 +549,7 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`StoreError`](rda_store::StoreError) with `Unavailable` when the
+    /// [`StoreError`] with `Unavailable` when the
     /// directory cannot be created or written to.
     ///
     /// # Examples
@@ -600,7 +600,7 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`StoreError`](rda_store::StoreError) with `Invalid` when the store
+    /// [`StoreError`] with `Invalid` when the store
     /// has no place for blobs.
     ///
     /// # Examples

@@ -1,6 +1,8 @@
 //! Commands that belong to certain servers only
 //! (`ClientBuilder::guild_commands`).
 
+#![cfg(feature = "gateway")]
+
 use rda::client::{Client, ClientBuilder};
 use rda::interaction::commands::CommandInfo;
 use rda::prelude::*;

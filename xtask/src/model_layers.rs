@@ -73,6 +73,9 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("gateway", Layer::Events),
     // The flag types of objects of every area, gateway events included.
     ("flags", Layer::Events),
+    // Likewise the colors and times that Discord sends as numbers.
+    ("color_fields", Layer::Events),
+    ("gateway_times", Layer::Events),
     // The generated part of `gateway`: events, intents and keys.
     ("gateway_events", Layer::Events),
     // `gateway::voice`, the voice backend traits (they carry voice states
@@ -82,6 +85,8 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("gateway_activity", Layer::Events),
     // `gateway::RateLimitMetadata`, the metadata of `RATE_LIMITED`.
     ("gateway_rate_limit", Layer::Events),
+    // `gateway::DedupKey`, the key of a repeated event.
+    ("gateway_dedup", Layer::Events),
     ("invite", Layer::Glue),
 ];
 

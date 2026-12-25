@@ -467,7 +467,7 @@ impl CanUpdate for ModalCtx {
 /// payload: a value made from the context alone.
 ///
 /// Implemented for [`State<T>`](State), the REST client [`Http`] and, with
-/// the `cache` feature, `Arc<Cache>` and [`Resolver`](crate::resolve::Resolver).
+/// the `cache` feature, `Arc<Cache>` and `Resolver`.
 /// Implement it for a type of your own to give several tasks the same few
 /// values at once. Commands have [`Extract`](crate::interaction::ctx::Extract)
 /// and events `FromEventCtx` for the same purpose; those can wait for a

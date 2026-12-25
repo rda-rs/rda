@@ -532,9 +532,9 @@ impl RecentEntries {
         Self::expire(&mut entries, now);
         let kept = entries.iter_mut().rev().find(|kept| {
             let age = event.received_at.saturating_duration_since(kept.at);
-            !(lookup.filter.recent && age > AUDIT_WAIT)
-                && !(lookup.filter.once && kept.taken.is_some_and(|by| by != *event))
-                && lookup.accepts(&kept.entry)
+            let too_old = lookup.filter.recent && age > AUDIT_WAIT;
+            let is_taken = lookup.filter.once && kept.taken.is_some_and(|by| by != *event);
+            !too_old && !is_taken && lookup.accepts(&kept.entry)
         })?;
         if lookup.filter.once {
             kept.taken = Some(*event);
