@@ -422,6 +422,23 @@ jobs:
           path: target/bench-gate/current.json
           if-no-files-found: ignore
 
+  loom:
+    name: Every order of the threads
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The code that shares data between threads without waiting: loom runs
+    # each test once for every order in which its threads can take turns.
+    env:
+      RUSTFLAGS: --cfg rda_loom
+      LOOM_MAX_PREEMPTIONS: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo +stable test -p rda-http -p rda-gateway -p rda --lib loom_tests
+
   layers:
     name: Crate layering and generated code
     runs-on: ubuntu-latest

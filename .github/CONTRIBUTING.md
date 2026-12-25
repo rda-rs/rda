@@ -25,6 +25,17 @@ cargo test --workspace
 
 and build with the minimum supported Rust version (`cargo +1.95 build --workspace`).
 
+### Code shared between threads
+
+Queues and counters that threads share without waiting have tests in modules
+named `loom_tests`. [loom](https://docs.rs/loom) runs each of them once for
+every order in which the threads can take turns:
+
+```sh
+RUSTFLAGS="--cfg rda_loom" LOOM_MAX_PREEMPTIONS=3 \
+  cargo test -p rda-http -p rda-gateway -p rda --lib loom_tests
+```
+
 ### Performance gate
 
 CI counts the instructions of the gateway and cache hot paths (peek,

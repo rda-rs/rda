@@ -24,9 +24,13 @@
 //! the same byte budget that bounds the events.
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::Ordering;
+#[cfg(not(all(test, rda_loom)))]
+use std::sync::{Arc, Mutex, atomic::AtomicU64};
 use std::time::Duration;
+
+#[cfg(all(test, rda_loom))]
+use loom::sync::{Arc, Mutex, atomic::AtomicU64};
 
 use rda_base::time::Mono;
 use rda_model::gateway::SessionHash;
@@ -166,7 +170,7 @@ impl SeqToken {
 
     /// Names the session an [external](Self::external) token's event
     /// belongs to and says whether the source handed it out before.
-    #[cfg(any(test, feature = "unstable-event-source"))]
+    #[cfg(feature = "unstable-event-source")]
     pub(crate) fn delivered(mut self, session: SessionHash, again: bool) -> Self {
         self.session = Some(session);
         self.replay = again;
@@ -278,9 +282,9 @@ impl Drop for SeqToken {
         match &*self.ring {
             Ring::Slots { horizon, late, .. } => {
                 if let Some(slot) = self.ring.slot(self.value & SEQ_MASK) {
-                    // Sequentially consistent with the watermark's side:
-                    // either it sees this completion in the slot, or this
-                    // token sees the raised horizon and reports in `late`.
+                    // Together with `Watermark::pass`: either that sees this
+                    // completion in the slot, or this token sees the raised
+                    // horizon and reports in `late`.
                     slot.fetch_max(self.value, Ordering::SeqCst);
                 }
                 if self.value <= horizon.load(Ordering::SeqCst) {
@@ -362,7 +366,11 @@ impl Watermark {
     /// A watermark with `slots` ring slots (rounded up to a power of two,
     /// at least 64).
     pub fn new(slots: usize) -> Self {
-        let slots = slots.max(64).next_power_of_two();
+        Self::with_ring(slots.max(64).next_power_of_two())
+    }
+
+    /// A watermark with a ring of `slots`, a power of two.
+    fn with_ring(slots: usize) -> Self {
         Self {
             ring: Arc::new(Ring::Slots {
                 slots: (0..slots).map(|_| AtomicU64::new(0)).collect(),
@@ -485,11 +493,7 @@ impl Watermark {
                 self.abandoned += to - self.done;
                 self.done = to;
             } else {
-                if let Ring::Slots { horizon, .. } = &*self.ring {
-                    // Raised before the slot is read; see `SeqToken::drop`.
-                    horizon.fetch_max(encode(self.epoch, next), Ordering::SeqCst);
-                }
-                if !self.is_complete(next) {
+                if !self.pass(next) {
                     self.stuck.insert(next);
                 }
                 self.done = next;
@@ -565,6 +569,21 @@ impl Watermark {
         }
     }
 
+    /// Raises the horizon over the event `seq`, so its token reports late,
+    /// and returns whether the event is done already.
+    fn pass(&self, seq: u64) -> bool {
+        let value = encode(self.epoch, seq);
+        if let Ring::Slots { horizon, .. } = &*self.ring {
+            horizon.fetch_max(value, Ordering::SeqCst);
+        }
+        // A read that also writes (nothing new) takes its turn with the one
+        // of the token: whichever comes second sees what the first one's
+        // thread did before, so a completion is never missed by both.
+        self.ring
+            .slot(seq)
+            .is_some_and(|slot| slot.fetch_max(0, Ordering::SeqCst) == value)
+    }
+
     fn is_complete(&self, seq: u64) -> bool {
         seq <= self.issued
             && self
@@ -574,7 +593,7 @@ impl Watermark {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(rda_loom)))]
 mod tests {
     use super::*;
 
@@ -820,5 +839,79 @@ mod tests {
         let epoch = own.epoch();
         assert_eq!(own.cache_position(), Some((epoch, 1)));
         assert_eq!(own.ordered_at(9, 9).cache_position(), Some((epoch, 1)));
+    }
+}
+
+/// Tries every order in which the threads can run.
+#[cfg(all(test, rda_loom))]
+mod loom_tests {
+    use loom::sync::atomic::AtomicBool;
+    use loom::thread;
+
+    use super::*;
+
+    const NOW: Mono = Mono::ZERO;
+
+    /// Drops `token` on another thread, which says so first.
+    fn finish(token: SeqToken) -> (Arc<AtomicBool>, thread::JoinHandle<()>) {
+        let finishing = Arc::new(AtomicBool::new(false));
+        let said = Arc::clone(&finishing);
+        let thread = thread::spawn(move || {
+            said.store(true, Ordering::SeqCst);
+            drop(token);
+        });
+        (finishing, thread)
+    }
+
+    #[test]
+    fn an_event_finished_while_the_ring_moves_past_it_is_neither_lost_nor_early() {
+        loom::model(|| {
+            let mut watermark = Watermark::with_ring(2);
+            let first = watermark.issue(1, NOW).unwrap();
+            let second = watermark.issue(2, NOW).unwrap();
+            let (finishing, thread) = finish(first);
+            // More events than slots: the ring moves past the first one.
+            let third = watermark.issue(3, NOW).unwrap();
+            if watermark.advance(NOW) >= 1 {
+                assert!(finishing.load(Ordering::SeqCst), "passed unfinished work");
+            }
+            thread.join().unwrap();
+            assert_eq!(watermark.advance(NOW), 1);
+            drop((second, third));
+            assert_eq!(watermark.advance(NOW), 3);
+        });
+    }
+
+    #[test]
+    fn events_finished_out_of_order_are_all_counted() {
+        loom::model(|| {
+            let mut watermark = Watermark::with_ring(4);
+            let first = watermark.issue(1, NOW).unwrap();
+            let second = watermark.issue(2, NOW).unwrap();
+            let (finishing, one) = finish(first);
+            let (_, two) = finish(second);
+            if watermark.advance(NOW) >= 1 {
+                assert!(finishing.load(Ordering::SeqCst), "passed unfinished work");
+            }
+            one.join().unwrap();
+            two.join().unwrap();
+            assert_eq!(watermark.advance(NOW), 2);
+        });
+    }
+
+    #[test]
+    fn an_event_of_an_old_session_does_not_finish_a_new_one() {
+        loom::model(|| {
+            let mut watermark = Watermark::with_ring(2);
+            let old = watermark.issue(1, NOW).unwrap();
+            watermark.new_session();
+            let new = watermark.issue(1, NOW).unwrap();
+            let (_, thread) = finish(old);
+            assert_eq!(watermark.advance(NOW), 0);
+            thread.join().unwrap();
+            assert_eq!(watermark.advance(NOW), 0);
+            drop(new);
+            assert_eq!(watermark.advance(NOW), 1);
+        });
     }
 }

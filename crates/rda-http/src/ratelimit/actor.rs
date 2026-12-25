@@ -292,13 +292,13 @@ impl Actor {
                 if let Poll::Ready(message) = self.mailbox.poll_recv(cx) {
                     return Poll::Ready(Some(message));
                 }
-                if self.mailbox.is_last() {
+                if self.mailbox.is_finished() {
                     return Poll::Ready(None);
                 }
                 Pin::new(&mut sleep).poll(cx).map(|()| None)
             })
             .await;
-            if message.is_none() && self.mailbox.is_last() {
+            if message.is_none() && self.mailbox.is_finished() {
                 // No handle or permit is left: stop, failing whoever still waits.
                 self.mailbox.close();
                 return;

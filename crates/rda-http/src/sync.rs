@@ -7,8 +7,13 @@
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::PoisonError;
+#[cfg(not(all(test, rda_loom)))]
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
+
+#[cfg(all(test, rda_loom))]
+use loom::sync::{Arc, Mutex, MutexGuard};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // Every update under these locks is a single assignment or push, so a panic
@@ -97,6 +102,11 @@ struct Queue<T> {
     items: VecDeque<T>,
     waker: Option<Waker>,
     closed: bool,
+    /// How many [`Mailbox`]es share the queue. Counted here and not by the
+    /// `Arc`, whose count goes down only after the last code of a handle
+    /// ran: a consumer woken by that code could still see the handle, and
+    /// nothing would wake it again.
+    handles: usize,
 }
 
 /// An unbounded multi-producer, single-consumer queue. Cloning gives another
@@ -105,15 +115,21 @@ pub(crate) struct Mailbox<T>(Arc<Mutex<Queue<T>>>);
 
 impl<T> Clone for Mailbox<T> {
     fn clone(&self) -> Self {
+        lock(&self.0).handles += 1;
         Self(Arc::clone(&self.0))
     }
 }
 
 /// Wakes the consumer when a handle goes away, so it can notice that it holds
-/// the last one ([`Mailbox::is_last`]).
+/// the last one ([`Mailbox::is_finished`]).
 impl<T> Drop for Mailbox<T> {
     fn drop(&mut self) {
-        if let Some(waker) = lock(&self.0).waker.take() {
+        let waker = {
+            let mut queue = lock(&self.0);
+            queue.handles -= 1;
+            queue.waker.take()
+        };
+        if let Some(waker) = waker {
             waker.wake();
         }
     }
@@ -126,6 +142,7 @@ impl<T> Mailbox<T> {
             items: VecDeque::new(),
             waker: None,
             closed: false,
+            handles: 1,
         })))
     }
 
@@ -154,9 +171,12 @@ impl<T> Mailbox<T> {
         }
     }
 
-    /// Whether this is the only handle left, so no one else can push.
-    pub(crate) fn is_last(&self) -> bool {
-        Arc::strong_count(&self.0) == 1
+    /// Whether nothing is queued and nobody else can push: this is the only
+    /// handle left. Both at once, as the last other handle may push after
+    /// the consumer found the queue empty.
+    pub(crate) fn is_finished(&self) -> bool {
+        let queue = lock(&self.0);
+        queue.handles == 1 && queue.items.is_empty()
     }
 
     /// Closes the mailbox and returns what was still queued. Later pushes fail.
@@ -167,7 +187,7 @@ impl<T> Mailbox<T> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(rda_loom)))]
 mod tests {
     use super::*;
 
@@ -202,5 +222,101 @@ mod tests {
         assert_eq!(mailbox.poll_recv(cx), Poll::Ready(1));
         assert_eq!(mailbox.close(), vec![2]);
         assert_eq!(mailbox.push(3), Err(3));
+    }
+}
+
+/// Tries every order in which the threads can run.
+#[cfg(all(test, rda_loom))]
+mod loom_tests {
+    use std::future::poll_fn;
+
+    use loom::future::block_on;
+    use loom::thread;
+
+    use super::*;
+
+    /// Receives like the rate limiter task: until no other handle is left.
+    async fn drain(mailbox: Mailbox<u8>) -> Vec<u8> {
+        let mut got = Vec::new();
+        loop {
+            let item = poll_fn(|cx| {
+                if let Poll::Ready(item) = mailbox.poll_recv(cx) {
+                    return Poll::Ready(Some(item));
+                }
+                if mailbox.is_finished() {
+                    return Poll::Ready(None);
+                }
+                Poll::Pending
+            })
+            .await;
+            match item {
+                Some(item) => got.push(item),
+                None => return got,
+            }
+        }
+    }
+
+    #[test]
+    fn the_consumer_ends_after_the_last_handle_and_misses_nothing() {
+        loom::model(|| {
+            let mailbox = Mailbox::new();
+            let producers: Vec<_> = [1, 2]
+                .into_iter()
+                .map(|item| {
+                    let mailbox = mailbox.clone();
+                    thread::spawn(move || mailbox.push(item).unwrap())
+                })
+                .collect();
+            let mut got = block_on(drain(mailbox));
+            got.sort_unstable();
+            assert_eq!(got, [1, 2]);
+            for producer in producers {
+                producer.join().unwrap();
+            }
+        });
+    }
+
+    #[test]
+    fn an_item_is_handled_or_given_back_when_the_mailbox_closes() {
+        loom::model(|| {
+            let mailbox = Mailbox::new();
+            let producer = {
+                let mailbox = mailbox.clone();
+                thread::spawn(move || mailbox.push(1).is_ok())
+            };
+            let left = mailbox.close();
+            let queued = producer.join().unwrap();
+            assert_eq!(left.len(), usize::from(queued));
+        });
+    }
+
+    #[test]
+    fn a_reply_arrives_or_comes_back_to_the_sender() {
+        loom::model(|| {
+            let (sender, receiver) = oneshot();
+            let answering = thread::spawn(move || sender.send(5));
+            assert_eq!(block_on(receiver), Some(5));
+            assert_eq!(answering.join().unwrap(), Ok(()));
+        });
+        loom::model(|| {
+            // The value is dropped exactly once, whoever holds it last.
+            let value = Arc::new(());
+            let (sender, receiver) = oneshot();
+            let sent = Arc::clone(&value);
+            let answering = thread::spawn(move || drop(sender.send(sent)));
+            drop(receiver);
+            answering.join().unwrap();
+            assert_eq!(Arc::strong_count(&value), 1);
+        });
+    }
+
+    #[test]
+    fn a_receiver_learns_that_nobody_will_answer() {
+        loom::model(|| {
+            let (sender, receiver) = oneshot::<u8>();
+            let gone = thread::spawn(move || drop(sender));
+            assert_eq!(block_on(receiver), None);
+            gone.join().unwrap();
+        });
     }
 }

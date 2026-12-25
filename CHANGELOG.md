@@ -710,6 +710,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The rate limiter of a dropped REST client could stay in memory: its task
+  was woken just before the last handle was gone, and then slept for good.
 - Rate limits: a slow request that reaches Discord when the next window has
   begun counts in that window. Until now one request too many could follow, and
   Discord answered it with a 429.

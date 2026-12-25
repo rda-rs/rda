@@ -273,6 +273,9 @@ redis = { workspace = true }
 [lints]
 workspace = true
 
+[target.'cfg(rda_loom)'.dev-dependencies]
+loom = { workspace = true }
+
 [package.metadata.docs.rs]
 # Document every optional API; docs.rs builds with all features enabled.
 all-features = true

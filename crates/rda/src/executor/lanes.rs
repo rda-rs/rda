@@ -16,7 +16,12 @@
 use std::collections::VecDeque;
 use std::collections::hash_map::{Entry, HashMap};
 use std::hash::{BuildHasher, Hash, RandomState};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::PoisonError;
+#[cfg(not(all(test, rda_loom)))]
+use std::sync::{Mutex, MutexGuard};
+
+#[cfg(all(test, rda_loom))]
+use loom::sync::{Mutex, MutexGuard};
 
 /// The size of a queued item, for the per-key byte cap.
 pub(crate) trait Weigh {
@@ -57,7 +62,9 @@ impl<K: Hash + Eq + Clone, E: Weigh> Lanes<K, E> {
     /// Lanes over `shards` locks (at least one).
     pub(crate) fn new(shards: usize) -> Self {
         Self {
-            shards: (0..shards.max(1)).map(|_| Mutex::default()).collect(),
+            shards: (0..shards.max(1))
+                .map(|_| Mutex::new(HashMap::new()))
+                .collect(),
             hasher: RandomState::new(),
         }
     }
@@ -184,7 +191,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(rda_loom)))]
 mod tests {
     use super::*;
 
@@ -252,5 +259,67 @@ mod tests {
         assert_eq!(lanes.pop_or_retire(&2), None);
         assert_eq!(lanes.abandon_heaviest(), [Event(1, 10)]);
         assert_eq!(lanes.abandon_heaviest(), []);
+    }
+}
+
+/// Tries every order in which the threads can run.
+#[cfg(all(test, rda_loom))]
+mod loom_tests {
+    use loom::sync::Arc;
+    use loom::thread;
+
+    use super::*;
+
+    impl Weigh for u32 {
+        fn weight(&self) -> usize {
+            1
+        }
+    }
+
+    /// What a drain task does: runs the events of its key until none is left.
+    fn drain(lanes: &Lanes<u8, u32>, ran: &Mutex<Vec<u32>>) {
+        while let Some(event) = lanes.pop_or_retire(&1) {
+            lock(ran).push(event);
+        }
+    }
+
+    #[test]
+    fn every_event_runs_once_and_in_order_while_lanes_retire() {
+        loom::model(|| {
+            let lanes = Arc::new(Lanes::new(1));
+            let ran = Arc::new(Mutex::new(Vec::new()));
+            let mut tasks = Vec::new();
+            for event in 0..3 {
+                if lanes.enqueue(1, event, 100).start {
+                    let (lanes, ran) = (Arc::clone(&lanes), Arc::clone(&ran));
+                    tasks.push(thread::spawn(move || drain(&lanes, &ran)));
+                }
+            }
+            for task in tasks {
+                task.join().unwrap();
+            }
+            assert_eq!(*lock(&ran), [0, 1, 2]);
+            assert_eq!(lanes.active_keys(), 0);
+        });
+    }
+
+    #[test]
+    fn an_abandoned_event_does_not_run_and_the_others_do() {
+        loom::model(|| {
+            let lanes = Arc::new(Lanes::new(1));
+            let ran = Arc::new(Mutex::new(Vec::new()));
+            let started = lanes.enqueue(1, 0, 100).start && !lanes.enqueue(1, 1, 100).start;
+            assert!(started);
+            let task = {
+                let (lanes, ran) = (Arc::clone(&lanes), Arc::clone(&ran));
+                thread::spawn(move || drain(&lanes, &ran))
+            };
+            let mut seen = lanes.abandon_heaviest();
+            task.join().unwrap();
+            seen.extend(lock(&ran).iter());
+            seen.sort_unstable();
+            assert_eq!(seen, [0, 1]);
+            assert_eq!(lanes.active_keys(), 0);
+        });
     }
 }

@@ -84,6 +84,9 @@ rda-rt = { path = "../rda-rt", features = ["test-util"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "macros", "test-util"] }
 opentelemetry_sdk = { workspace = true, features = ["trace", "metrics", "logs", "testing"] }
 
+[target.'cfg(rda_loom)'.dev-dependencies]
+loom = { workspace = true }
+
 [lints]
 workspace = true
 

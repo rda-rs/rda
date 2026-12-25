@@ -93,6 +93,7 @@ arc-swap = { version = "1.9.5", default-features = false }
 papaya = { version = "0.2.5", default-features = false }
 hashbrown = { version = "0.17.2", default-features = false, features = ["default-hasher", "inline-more"] }
 parking_lot = "0.13.0"
+loom = { version = "0.7.2", features = ["futures"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 quick_cache = { version = "0.8.0", default-features = false }
 # Block format only: no frame format, so no xxhash dependency.
@@ -174,8 +175,9 @@ unsafe_code = "forbid"
 missing_docs = "warn"
 unused_must_use = "deny"
 unreachable_pub = "warn"
-# Set by cargo-fuzz.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+# `fuzzing` is set by cargo-fuzz, `rda_loom` by hand for the tests that try
+# every order of the threads (see CONTRIBUTING.md).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(rda_loom)"] }
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
