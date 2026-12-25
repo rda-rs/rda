@@ -161,6 +161,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
     };
     let private = private(&krate);
     let (vis, ident) = (function.vis.clone(), function.sig.ident.clone());
+    let own_name_taken = crate::own_name::is_taken(&function.sig);
     // `id` is known only once the parameters are read.
     let broken = |error: &syn::Error, id: &TokenStream| {
         let imp = quote! {
@@ -179,6 +180,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
                 }
             }
         };
+        let imp = crate::own_name::free(&ident, own_name_taken, imp);
         stub(error, &vis, &ident, &imp)
     };
     let Some(template_literal) = template else {
@@ -382,12 +384,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
     function.sig.ident = format_ident!("run", span = ident.span());
     function.vis = syn::parse_quote!(pub);
 
-    quote! {
-        #(#docs)*
-        #[allow(non_camel_case_types)]
-        #[derive(Clone, Copy, Debug)]
-        #vis struct #ident;
-
+    let imp = quote! {
         impl #ident {
             /// The custom ID for a component that this handler answers.
             pub fn id(#(#id_params),*) -> #private::ComponentId {
@@ -423,11 +420,21 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
                     #check_guild
                     #prepare
                     let __entry = <#entry_ty as #private::EntryImpl>::from_ctx(__ctx)?;
-                    let result = #ident::run(__entry, #(#bindings),*).await;
-                    result.map_err(::core::convert::Into::<#private::Error>::into)
+                    let __result = #ident::run(__entry, #(#bindings),*).await;
+                    __result.map_err(::core::convert::Into::<#private::Error>::into)
                 })
             }
         }
+    };
+    let imp = crate::own_name::free(&ident, own_name_taken, imp);
+
+    quote! {
+        #(#docs)*
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug)]
+        #vis struct #ident;
+
+        #imp
     }
 }
 

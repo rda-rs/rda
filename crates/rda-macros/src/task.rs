@@ -137,6 +137,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
 fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStream {
     let ident = function.sig.ident.clone();
+    let own_name_taken = crate::own_name::is_taken(&function.sig);
     if function.sig.asyncness.is_none() {
         errors.at(function.sig.span(), "a `#[task]` must be an `async fn`");
     }
@@ -311,12 +312,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     let state_values = state_values(&states);
     let state_bindings = state_bindings(&states, &private);
 
-    quote! {
-        #(#docs)*
-        #[allow(non_camel_case_types)]
-        #[derive(Clone, Copy, Debug)]
-        #vis struct #ident;
-
+    let imp = quote! {
         impl #ident {
             #function
         }
@@ -342,6 +338,16 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
                 })
             }
         }
+    };
+    let imp = crate::own_name::free(&ident, own_name_taken, imp);
+
+    quote! {
+        #(#docs)*
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug)]
+        #vis struct #ident;
+
+        #imp
     }
 }
 

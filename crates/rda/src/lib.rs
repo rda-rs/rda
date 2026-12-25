@@ -585,10 +585,11 @@ pub use rda_base::metrics;
 /// # let _ = search;
 /// ```
 ///
-/// The command becomes a unit struct of the function's name, so in the
-/// same module no variable or parameter can share that name: Rust reads
-/// such a binding as a pattern matching the struct (a type mismatch error
-/// mentioning the struct). Name parameters differently from commands and
+/// The command becomes a unit struct of the function's name. A parameter
+/// of the command itself may share that name (`color` with an option
+/// `color`). Other variables and parameters in the same module cannot: Rust
+/// reads such a binding as a pattern matching the struct (a type mismatch
+/// error mentioning the struct). Name them differently from commands and
 /// groups.
 ///
 /// Without `name`, the command is called like the function: `level_roles`

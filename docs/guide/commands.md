@@ -47,9 +47,10 @@ Client::from_env()?
     .commands((ping, roll, greet))
 ```
 
-The function also becomes a unit struct of the same name, so no variable
-or parameter in that module may be called like a command (`ping`, `roll`,
-...). The compiler reports such a clash as a
+The function also becomes a unit struct of the same name. A parameter may be
+called like its own command (`color` with an option `color`), but no other
+variable or parameter in that module may be called like a command. The
+compiler reports such a clash as a
 [type mismatch](troubleshooting.md#a-variable-is-called-like-a-handler).
 
 ## Names of two words

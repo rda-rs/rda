@@ -549,6 +549,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     }
     check_returns_result(sig, "a command", errors);
     let ident = sig.ident.clone();
+    let own_name_taken = crate::own_name::is_taken(sig);
     let krate = &args.krate;
 
     // Parameters: the interaction first, options after.
@@ -890,14 +891,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     let interaction_ty = interaction_ty.unwrap_or_else(|| syn::parse_quote!(()));
     let settings_const = args.top.spec_settings_const();
 
-    quote! {
-        #(#docs)*
-        #[allow(non_camel_case_types)]
-        #[derive(Clone, Copy, Debug)]
-        #vis struct #ident;
-
-        #name_source
-
+    let imp = quote! {
         impl #ident {
             #settings_const
 
@@ -917,8 +911,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                     let __ctx = #krate::__private::Ctx::new(interaction)?;
                     #prepare
                     let __entry = <#interaction_ty as #krate::__private::EntryImpl>::from_ctx(__ctx)?;
-                    let result = #ident::run(__entry, #(#bindings),*).await;
-                    result.map_err(::core::convert::Into::<#krate::__private::Error>::into)
+                    let __result = #ident::run(__entry, #(#bindings),*).await;
+                    __result.map_err(::core::convert::Into::<#krate::__private::Error>::into)
                 })
             }
 
@@ -938,6 +932,18 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
 
             #prefix
         }
+    };
+    let imp = crate::own_name::free(&ident, own_name_taken, imp);
+
+    quote! {
+        #(#docs)*
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug)]
+        #vis struct #ident;
+
+        #name_source
+
+        #imp
     }
 }
 
@@ -1106,8 +1112,8 @@ fn prefix_methods(
                 #prepare
                 #private::prefix_started(&__ctx);
                 #typing
-                let result = Self::#ident(__ctx, #(#bindings),*).await;
-                result.map_err(::core::convert::Into::<#private::Error>::into)
+                let __result = Self::#ident(__ctx, #(#bindings),*).await;
+                __result.map_err(::core::convert::Into::<#private::Error>::into)
             })
         }
     })

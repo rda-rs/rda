@@ -20,6 +20,7 @@ mod job;
 mod main_fn;
 mod modal;
 mod naming;
+mod own_name;
 mod role_metadata;
 mod settings;
 mod skus;

@@ -160,8 +160,9 @@ client.on(move |message: MessageCreate| {
 `#[command]`, `#[component]` and `#[modal]` make a unit struct of the
 function's name. In the same module, `let channel = ..` or a parameter
 `channel` then compares with that struct instead of making a variable, and
-the error stands there, not at the handler. Give the handler another name; a
-verb such as `choose_channel` rarely clashes.
+the error stands there, not at the handler. Only the parameters of the
+handler itself may have its name. Give the handler another name; a verb such
+as `choose_channel` rarely clashes.
 
 ### "future cannot be sent between threads safely"
 
