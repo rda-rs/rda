@@ -194,9 +194,13 @@ pub(crate) fn check_commands(specs: &[CommandSpec], problems: &mut Vec<String>) 
     }
 }
 
+/// The start of the custom IDs of RDA's own components.
+const OWN_PREFIX: &str = "rda:";
+
 /// Refuses component and modal routes whose prefix starts with
 /// [`VIEW_PREFIX`]: the worker hands every such custom ID to the
-/// in-memory Views, so the route would never be reached.
+/// in-memory Views, so the route would never be reached. Warns about those
+/// that start with [`OWN_PREFIX`].
 pub(crate) fn check_view_prefixes(router: &Router, problems: &mut Vec<String>) {
     for (what, prefix) in router.custom_id_prefixes() {
         if prefix.starts_with(VIEW_PREFIX) {
@@ -205,6 +209,12 @@ pub(crate) fn check_view_prefixes(router: &Router, problems: &mut Vec<String>) {
                  custom IDs of in-memory Views, so it would never receive a click; give it \
                  another prefix"
             ));
+        } else if prefix.starts_with(OWN_PREFIX) {
+            tracing::warn!(
+                "the {what} prefix `{prefix}` starts with `{OWN_PREFIX}`, which RDA uses for the \
+                 buttons of its prompts and of `/help`, so the handler can get their clicks; give \
+                 it another prefix (a later version of RDA will refuse this one)"
+            );
         }
     }
 }

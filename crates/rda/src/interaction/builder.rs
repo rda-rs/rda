@@ -89,7 +89,8 @@ struct Completion {
 }
 
 /// What runs before a built handler, in the built-in order: checks, then
-/// the cooldown, then the concurrency limit.
+/// the concurrency limit, then the cooldown, so that a use refused because
+/// others are running costs nothing.
 #[derive(Clone, Default)]
 struct Guards {
     checks: Vec<CheckFn>,
@@ -120,16 +121,15 @@ impl Guards {
     /// Runs the guards on `ctx`; the permit, if any, must be kept while
     /// the handler runs.
     async fn run(&self, ctx: &Ctx) -> Result<Option<ConcurrencyPermit>> {
-        for check in &self.checks {
-            check(ctx.clone()).await?;
-        }
+        self.run_checks(ctx).await?;
+        let permit = match &self.concurrency {
+            Some(limit) => Some(ctx.acquire(limit).await?),
+            None => None,
+        };
         if let Some(cooldown) = &self.cooldown {
             ctx.count_use(cooldown).await?;
         }
-        match &self.concurrency {
-            Some(limit) => Ok(Some(ctx.acquire(limit).await?)),
-            None => Ok(None),
-        }
+        Ok(permit)
     }
 }
 
@@ -622,20 +622,130 @@ impl ComponentBuilder {
         Self { prefix }
     }
 
-    /// Finishes the handler.
+    /// Finishes the handler. What limits its use is set on the result, such
+    /// as [`BuiltComponent::cooldown`].
     pub fn handler<M: 'static>(self, handler: impl CtxHandler<M>) -> BuiltComponent {
         BuiltComponent {
             prefix: self.prefix,
             handler: Arc::new(Erase(Arc::new(handler), std::marker::PhantomData)),
+            settings: ResponseSettings::new(),
+            permissions: RequiredPermissions::new(),
+            guards: Guards::default(),
         }
     }
 }
 
 /// A component or modal handler made by [`ComponentBuilder::handler`].
+///
+/// Its methods say who may use it and how often, like the keys of
+/// `#[component]` and `#[modal]`. They run in the same order: permissions,
+/// checks, concurrency, cooldown, then the handler.
+///
+/// ```
+/// use rda::interaction::builder::ComponentBuilder;
+/// use rda::interaction::component::ComponentCtx;
+/// use rda::interaction::cooldown::Cooldown;
+/// use rda::model::permissions::Permissions;
+/// use std::time::Duration;
+///
+/// let close = ComponentBuilder::new("ticket-close:")
+///     .handler(async |ctx: ComponentCtx| {
+///         ctx.update("Closed.").await?;
+///         Ok(())
+///     })
+///     .user_permissions(Permissions::MANAGE_THREADS)
+///     .cooldown(Cooldown::per_user(Duration::from_secs(10)));
+/// # let _ = close;
+/// ```
 #[derive(Clone)]
 pub struct BuiltComponent {
     prefix: &'static str,
     handler: Arc<dyn Run>,
+    settings: ResponseSettings,
+    permissions: RequiredPermissions,
+    guards: Guards,
+}
+
+impl BuiltComponent {
+    /// Sets when an unanswered use is deferred (the `defer` key). A handler
+    /// that opens a modal after slow work needs [`Defer::Off`]: a deferred
+    /// use can no longer open one.
+    #[must_use]
+    pub fn defer(mut self, defer: Defer) -> Self {
+        self.settings = self.settings.defer(defer);
+        self
+    }
+
+    /// Requires the invoking user to have `permissions` in the channel (the
+    /// `user_permissions` key); a use by anyone else is refused with a text
+    /// that names what is missing. Skipped outside servers. Calling it again
+    /// adds to the set. See [`RequiredPermissions::check`].
+    #[must_use]
+    pub fn user_permissions(mut self, permissions: Permissions) -> Self {
+        self.permissions = self.permissions.user(permissions);
+        self
+    }
+
+    /// Requires the bot to have `permissions` in the channel (the
+    /// `bot_permissions` key). Calling it again adds to the set.
+    #[must_use]
+    pub fn bot_permissions(mut self, permissions: Permissions) -> Self {
+        self.permissions = self.permissions.bot(permissions);
+        self
+    }
+
+    /// Allows only the application's owners (the `owners_only` key); see
+    /// [`Owners`](super::command::Owners).
+    #[must_use]
+    pub fn owners_only(mut self) -> Self {
+        self.permissions = self.permissions.owners_only_if(true);
+        self
+    }
+
+    /// Adds a check: an `async fn(Ctx) -> Result` that must pass before the
+    /// handler runs (the `check` key). Checks run in the order added; the
+    /// first rejection is shown to the user.
+    #[must_use]
+    pub fn check<F, Fut>(mut self, check: F) -> Self
+    where
+        F: Fn(Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future<Output = Result> + MaybeSend + 'static,
+    {
+        self.guards
+            .checks
+            .push(Arc::new(move |ctx: Ctx| -> BoxFuture<'static, Result> {
+                Box::pin(check(ctx))
+            }));
+        self
+    }
+
+    /// Lets only members with the role `role` use it (the
+    /// `check = requires_role(..)` key); see [`checks`](super::checks).
+    #[must_use]
+    pub fn requires_role(self, role: rda_model::id::RoleId) -> Self {
+        self.check(super::checks::requires_role(role).into_fn())
+    }
+
+    /// Lets only members with at least one of `roles` use it (the
+    /// `check = any_role(..)` key); see [`checks`](super::checks).
+    #[must_use]
+    pub fn any_role(self, roles: impl IntoIterator<Item = rda_model::id::RoleId>) -> Self {
+        self.check(super::checks::any_role(roles).into_fn())
+    }
+
+    /// Limits how often it may be used (the `cooldown` key).
+    #[must_use]
+    pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
+        self.guards.cooldown = Some(Arc::new(cooldown));
+        self
+    }
+
+    /// Limits how many uses run at once (the `concurrency` key).
+    #[must_use]
+    pub fn concurrency(mut self, limit: Concurrency) -> Self {
+        self.guards.concurrency = Some(Arc::new(limit));
+        self
+    }
 }
 
 impl fmt::Debug for BuiltComponent {
@@ -653,7 +763,18 @@ impl Component for BuiltComponent {
 
     fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         let handler = Arc::clone(&self.handler);
-        Box::pin(async move { handler.run(Ctx::new(interaction)?).await })
+        let permissions = self.permissions;
+        let guards = self.guards.clone();
+        Box::pin(async move {
+            permissions.check(&interaction)?;
+            let ctx = Ctx::new(interaction)?;
+            let _permit = guards.run(&ctx).await?;
+            handler.run(ctx).await
+        })
+    }
+
+    fn settings(&self) -> ResponseSettings {
+        self.settings
     }
 }
 

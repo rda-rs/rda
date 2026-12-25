@@ -13,7 +13,7 @@ use quote::{format_ident, quote};
 use syn::spanned::Spanned;
 use syn::{Attribute, FnArg, Ident, ItemFn, LitStr, Pat, Path, Type};
 
-use crate::command::{Errors, Seen};
+use crate::command::{Errors, Seen, private, stub};
 use crate::limits::CUSTOM_ID;
 use crate::settings::{ROUTED_KEYS, TopLevel};
 
@@ -159,10 +159,32 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
         Ok(function) => function,
         Err(error) => return error.to_compile_error(),
     };
+    let private = private(&krate);
+    let (vis, ident) = (function.vis.clone(), function.sig.ident.clone());
+    // `id` is known only once the parameters are read.
+    let broken = |error: &syn::Error, id: &TokenStream| {
+        let imp = quote! {
+            #id
+
+            impl #private::Component for #ident {
+                fn prefix(&self) -> &'static str {
+                    ::core::unimplemented!()
+                }
+
+                fn call(
+                    &self,
+                    _: #private::IncomingInteraction,
+                ) -> #private::BoxFuture<'static, #private::Result> {
+                    ::core::unimplemented!()
+                }
+            }
+        };
+        stub(error, &vis, &ident, &imp)
+    };
     let Some(template_literal) = template else {
         return errors
             .0
-            .map(|error| error.to_compile_error())
+            .map(|error| broken(&error, &TokenStream::new()))
             .unwrap_or_default();
     };
     let template_text = template_literal.value();
@@ -172,7 +194,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
             errors.at(template_literal.span(), message);
             return errors
                 .0
-                .map(|error| error.to_compile_error())
+                .map(|error| broken(&error, &TokenStream::new()))
                 .unwrap_or_default();
         }
     };
@@ -261,11 +283,18 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
         );
     }
     if let Some(error) = errors.0 {
-        return error.to_compile_error();
+        let id_params = slots.iter().map(|(_, ident, ty)| quote!(#ident: #ty));
+        let id = quote! {
+            impl #ident {
+                #[allow(dead_code, unused_variables, missing_docs)]
+                pub fn id(#(#id_params),*) -> #private::ComponentId {
+                    ::core::unimplemented!()
+                }
+            }
+        };
+        return broken(&error, &id);
     }
 
-    let private = quote!(#krate::__private);
-    let ident = function.sig.ident.clone();
     let literals = &template.literals;
     let prefix = &template.literals[0];
     let settings_fn = defer.as_ref().map(|mode| {
@@ -324,13 +353,25 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
                 }
             },
         );
-    let bindings = params.iter().map(|(name, _, _)| name);
+    let bindings: Vec<_> = params.iter().map(|(name, _, _)| name).collect();
 
     let check_permissions = top.check_permissions(&private);
     let check_guild = top.check_guild();
-    let run_checks = top.run_checks(&private);
+    let prepare = top.checks_around(
+        &private,
+        &quote! {
+            let __custom_id = #private::require_interaction(&__ctx)?
+                .core
+                .custom_id
+                .clone()
+                .unwrap_or_default();
+            let __segments = #private::split_custom_id(&__custom_id, &[#(#literals),*])?;
+            let _ = &__segments;
+            #(#reads)*
+        },
+        &bindings,
+    );
 
-    let vis = function.vis.clone();
     let docs: Vec<&Attribute> = function
         .attrs
         .iter()
@@ -379,15 +420,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
                     #check_permissions
                     let __ctx = #private::Ctx::new(interaction)?;
                     #check_guild
-                    #run_checks
-                    let __custom_id = #private::require_interaction(&__ctx)?
-                        .core
-                        .custom_id
-                        .clone()
-                        .unwrap_or_default();
-                    let __segments = #private::split_custom_id(&__custom_id, &[#(#literals),*])?;
-                    let _ = &__segments;
-                    #(#reads)*
+                    #prepare
                     let __entry = <#entry_ty as #private::EntryImpl>::from_ctx(__ctx)?;
                     let result = #ident::run(__entry, #(#bindings),*).await;
                     result.map_err(::core::convert::Into::<#private::Error>::into)

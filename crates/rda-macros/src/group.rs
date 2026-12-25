@@ -10,7 +10,9 @@ use quote::quote;
 use syn::punctuated::Punctuated;
 use syn::{Fields, ItemStruct, LitStr, Path, Token};
 
-use crate::command::{Errors, check_description, check_slash_name, doc_description};
+use crate::command::{
+    Errors, Seen, check_description, check_slash_name, command_stub, doc_description, stub,
+};
 use crate::limits::COMMAND_OPTIONS;
 use crate::settings::{KEYS, TopLevel};
 
@@ -24,7 +26,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut prefix = false;
     let mut prefix_only = false;
     let mut aliases: Vec<LitStr> = Vec::new();
+    let mut seen = Seen::default();
     let parser = syn::meta::parser(|meta| {
+        seen.check(&meta)?;
         let key = meta
             .path
             .get_ident()
@@ -119,11 +123,11 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             errors.at(alias.span(), "an alias is one word without whitespace");
         }
     }
+    let private = quote!(#krate::__private);
     if let Some(error) = errors.0 {
-        return error.to_compile_error();
+        return stub(&error, &item.vis, ident, &command_stub(&private, ident));
     }
 
-    let private = quote!(#krate::__private);
     let top_level = top.tokens(&private);
     let run_checks = top.run_checks(&private);
     let held = top.held_permit();
@@ -470,5 +474,40 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             #user_permissions
             #prefix_methods
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_given_twice_is_refused_and_leaves_a_stub() {
+        let output = expand(
+            quote!(
+                desc = "Moderation",
+                user_permissions = BAN_MEMBERS,
+                subcommands(ban),
+                user_permissions = KICK_MEMBERS
+            ),
+            quote!(
+                pub struct moderation;
+            ),
+        )
+        .to_string();
+        assert!(
+            output.contains("`user_permissions` is given twice"),
+            "{output}"
+        );
+        assert!(output.contains("pub struct moderation ;"), "{output}");
+        assert!(output.contains("Command for moderation"), "{output}");
+        let output = expand(
+            quote!(desc = "Tags", subcommands(add), subcommands(list)),
+            quote!(
+                struct tag;
+            ),
+        )
+        .to_string();
+        assert!(!output.contains("compile_error"), "lists add up: {output}");
     }
 }

@@ -23,8 +23,9 @@
 //! #[rda::component("roles:clear", concurrency = per_member(1).queue().named("roles"))]
 //! ```
 //!
-//! The slot is held until the handler returns. Checks and the cooldown run
-//! first.
+//! The slot is held until the handler returns. Checks run first, and the
+//! cooldown is counted once the slot is taken: a use refused because others
+//! are running costs the user nothing.
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;

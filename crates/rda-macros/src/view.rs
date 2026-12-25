@@ -24,7 +24,7 @@ use syn::{
 };
 
 use crate::choice::snake_case;
-use crate::command::Errors;
+use crate::command::{Errors, Seen};
 
 /// The arguments of `#[view(..)]`.
 struct Args {
@@ -51,7 +51,9 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
         disable_on_timeout: None,
         krate: syn::parse_quote!(::rda),
     };
+    let mut seen = Seen::default();
     let parser = syn::meta::parser(|meta| {
+        seen.check(&meta)?;
         if meta.path.is_ident("persistent") {
             args.persistent = true;
         } else if meta.path.is_ident("name") {
@@ -585,6 +587,18 @@ mod tests {
         assert_eq!(pascal_case("inc"), "Inc");
         assert_eq!(pascal_case("inc_by_two"), "IncByTwo");
         assert_eq!(pascal_case("_private"), "Private");
+    }
+
+    #[test]
+    fn a_key_given_twice_is_refused() {
+        let output = expand(
+            quote!(timeout = mins(1), timeout = mins(5)),
+            quote!(
+                impl Counter {}
+            ),
+        )
+        .to_string();
+        assert!(output.contains("`timeout` is given twice"), "{output}");
     }
 
     #[test]

@@ -325,11 +325,47 @@ impl TopLevel {
     }
 
     /// Statements running the checks on `__ctx`, stopping at the first
-    /// failure, then recording a use against the cooldown (after the
-    /// checks, so a rejected use costs nothing). Used inside an `impl` of
-    /// the command, where `Self` names it.
+    /// failure, then the [limits](Self::limits). Used inside an `impl` of the
+    /// command, where `Self` names it.
     pub(crate) fn run_checks(&self, private: &TokenStream) -> TokenStream {
+        self.checks_around(private, &TokenStream::new(), &[])
+    }
+
+    /// Like [`run_checks`](Self::run_checks), with `reads`, which define
+    /// `bindings`, between the checks and the limits: a use whose arguments
+    /// cannot be read costs nothing.
+    pub(crate) fn checks_around(
+        &self,
+        private: &TokenStream,
+        reads: &TokenStream,
+        bindings: &[&syn::Ident],
+    ) -> TokenStream {
         let checks = self.checks.iter().map(|check| check.tokens(private));
+        let checks = quote!(#( #checks?; )*);
+        if self.cooldown.is_none() && self.concurrency.is_none() {
+            return quote!(#checks #reads);
+        }
+        let limits = self.limits(private);
+        if bindings.is_empty() {
+            return quote!(#checks #reads #limits);
+        }
+        // The arguments get their names after the limits, whose expressions
+        // could mean something else by one of them.
+        quote! {
+            #checks
+            let __arguments = {
+                #reads
+                (#(#bindings,)*)
+            };
+            #limits
+            let (#(#bindings,)*) = __arguments;
+        }
+    }
+
+    /// Statements that take a slot of the concurrency limit, then record a
+    /// use against the cooldown: a use refused because others are running
+    /// costs nothing.
+    fn limits(&self, private: &TokenStream) -> TokenStream {
         let cooldown = self.cooldown.as_ref().map(|expr| {
             quote! {
                 #private::command_cooldown(
@@ -354,7 +390,7 @@ impl TopLevel {
                 .await?;
             }
         });
-        quote!(#( #checks?; )* #cooldown #concurrency)
+        quote!(#concurrency #cooldown)
     }
 
     /// An expression for the concurrency permit `run_checks` took (`()`

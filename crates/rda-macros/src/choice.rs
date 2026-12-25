@@ -108,13 +108,12 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
         let mut parsed = Variant {
             name: variant.ident.to_string(),
             value: snake_case(&variant.ident.to_string()),
+            // `syn::Lit` reads `-1` as well, which is an expression with a
+            // minus sign otherwise.
             number: variant
                 .discriminant
                 .as_ref()
-                .and_then(|(_, expr)| match expr {
-                    syn::Expr::Lit(lit) => Some(lit.lit.clone()),
-                    _ => None,
-                }),
+                .and_then(|(_, expr)| syn::parse2(quote!(#expr)).ok()),
             ident: variant.ident.clone(),
             span: variant.ident.span(),
         };
@@ -296,7 +295,9 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
 fn number_value(kind: Kind, value: Option<&syn::Lit>) -> Result<String, String> {
     let Some(value) = value else {
         return Err(if kind == Kind::Integer {
-            "an integer choice needs a value: `Small = 1` or `#[choice(value = 1)]`".to_owned()
+            "an integer choice needs a value written as a number: `Small = 1` or \
+             `#[choice(value = 1)]`"
+                .to_owned()
         } else {
             "a number choice needs a value: `#[choice(value = 1.5)]`".to_owned()
         });
@@ -426,6 +427,16 @@ mod tests {
         );
         assert!(number_value(Kind::Integer, Some(&int("9007199254740992"))).is_err());
         assert!(number_value(Kind::Integer, Some(&int("-9007199254740992"))).is_err());
+    }
+
+    #[test]
+    fn a_discriminant_can_be_negative() {
+        let output = expand(quote! {
+            #[choice(integer)]
+            enum Step { Down = -1, Up = 1 }
+        })
+        .to_string();
+        assert!(!output.contains("compile_error"), "{output}");
     }
 
     #[test]

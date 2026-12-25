@@ -7,7 +7,7 @@ use quote::{format_ident, quote};
 use syn::spanned::Spanned;
 use syn::{Expr, FnArg, ItemFn, LitInt, LitStr, Path};
 
-use crate::command::Errors;
+use crate::command::{Errors, Seen, private, stub};
 
 /// The parsed `#[flow(..)]` keys.
 struct Args {
@@ -31,7 +31,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         shared: false,
         krate: syn::parse_quote!(::rda),
     };
+    let mut seen = Seen::default();
     let parser = syn::meta::parser(|meta| {
+        seen.check(&meta)?;
         let key = meta.path.get_ident().map(ToString::to_string);
         match key.as_deref() {
             Some("name") => args.name = Some(meta.value()?.parse()?),
@@ -51,9 +53,20 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         Ok(function) => function,
         Err(error) => return error.to_compile_error(),
     };
+    let (vis, ident) = (function.vis.clone(), function.sig.ident.clone());
     let output = generate(&args, function, &mut errors);
     match errors.0 {
-        Some(error) => error.to_compile_error(),
+        Some(error) => {
+            let private = private(&args.krate);
+            let imp = quote! {
+                impl #private::IntoFlow for #ident {
+                    fn into_flow(self) -> #private::FlowDef {
+                        ::core::unimplemented!()
+                    }
+                }
+            };
+            stub(&error, &vis, &ident, &imp)
+        }
         None => output,
     }
 }
@@ -119,7 +132,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     };
 
     let krate = &args.krate;
-    let private = quote!(#krate::__private);
+    let private = private(krate);
     let mut builder = quote!(#private::FlowBuilder::new(#name, #version));
     if let Some(idle) = &args.idle {
         builder = quote!(#builder.idle(#idle));
@@ -197,6 +210,10 @@ mod tests {
             (quote!(version = 0), "from 1"),
             (quote!(name = "a b"), "flow name"),
             (quote!(timeout = secs(1)), "unknown `#[flow]` key"),
+            (
+                quote!(shared, idle = mins(1), idle = mins(2)),
+                "`idle` is given twice",
+            ),
         ] {
             let output = expand(attr, item.clone()).to_string();
             assert!(output.contains(message), "{output}");
@@ -211,5 +228,8 @@ mod tests {
         )
         .to_string();
         assert!(output.contains("must be an `async fn`"), "{output}");
+        // Its uses elsewhere are no errors of their own.
+        assert!(output.contains("struct plain ;"), "{output}");
+        assert!(output.contains("IntoFlow for plain"), "{output}");
     }
 }

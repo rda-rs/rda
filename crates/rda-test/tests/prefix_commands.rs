@@ -2081,3 +2081,25 @@ async fn prefix_help_shows_how_each_parameter_is_typed() {
     );
     running.stop_within(LIMIT).await;
 }
+
+/// Feeds the pet
+#[command(prefix, cooldown = per_user(hours(1)))]
+async fn feed(ctx: Ctx, times: u8) -> Result {
+    ctx.reply(format!("fed {times}")).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_typo_in_the_arguments_costs_no_cooldown() {
+    let config = PrefixConfig::new().prefix("!");
+    let mut running = start_client(builder(config).commands(feed).build().unwrap()).await;
+    send(&mut running, 100, 40, "!feed twice", "").await;
+    send(&mut running, 101, 40, "!feed 2", "").await;
+    send(&mut running, 102, 40, "!feed 3", "").await;
+    let bodies = posted(&running, 3).await;
+    let text = |index: usize| bodies[index]["content"].as_str().unwrap();
+    assert!(text(0).contains("Argument 1"), "{}", text(0));
+    assert_eq!(text(1), "fed 2");
+    assert!(text(2).contains("Slow down"), "{}", text(2));
+    running.stop_within(LIMIT).await;
+}

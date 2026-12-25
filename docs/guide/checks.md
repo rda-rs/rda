@@ -72,6 +72,9 @@ told how long to wait:
 # async fn stats(ctx: Ctx) -> Result { Ok(()) }
 ```
 
+Checks run first, then the options are read, then `concurrency` and the
+cooldown: a refused use, or one with a typo, costs nothing.
+
 Scopes: `per_user`, `per_member` (per user per server), `per_channel`,
 `per_guild` and `global`. On a group, one count covers all its
 subcommands.

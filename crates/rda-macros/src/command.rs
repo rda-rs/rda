@@ -396,10 +396,62 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         Ok(function) => function,
         Err(error) => return error.to_compile_error(),
     };
+    let private = private(&args.krate);
+    let (vis, ident) = (function.vis.clone(), function.sig.ident.clone());
     let output = generate(args, function, &mut errors);
     match errors.0 {
-        Some(error) => error.to_compile_error(),
+        Some(error) => stub(&error, &vis, &ident, &command_stub(&private, &ident)),
         None => output,
+    }
+}
+
+/// The path of what the generated code uses.
+pub(crate) fn private(krate: &Path) -> TokenStream {
+    quote!(#krate::__private)
+}
+
+/// What a macro makes of an item with an `error`: the error, and beside it
+/// the struct the item would have become, so that its uses elsewhere are not
+/// errors too. `imp` is its trait impl, whose methods never run.
+pub(crate) fn stub(
+    error: &syn::Error,
+    vis: &syn::Visibility,
+    ident: &syn::Ident,
+    imp: &TokenStream,
+) -> TokenStream {
+    let error = error.to_compile_error();
+    quote! {
+        #error
+
+        #[allow(non_camel_case_types, dead_code, missing_docs)]
+        #[derive(Clone, Copy, Debug)]
+        #vis struct #ident;
+
+        #imp
+    }
+}
+
+/// The impl of a command for [`stub`].
+pub(crate) fn command_stub(private: &TokenStream, ident: &syn::Ident) -> TokenStream {
+    quote! {
+        impl #ident {
+            #[doc(hidden)]
+            #[allow(dead_code)]
+            pub const __RDA_TOP_LEVEL_SETTINGS: bool = false;
+        }
+
+        impl #private::Command for #ident {
+            fn spec(&self) -> #private::CommandSpec {
+                ::core::unimplemented!()
+            }
+
+            fn call(
+                &self,
+                _: #private::IncomingInteraction,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                ::core::unimplemented!()
+            }
+        }
     }
 }
 
@@ -753,7 +805,6 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         #autocomplete_checks_at
     };
     let top_level = args.top.tokens(&quote!(#krate::__private));
-    let run_checks = args.top.run_checks(&quote!(#krate::__private));
     let response_settings = args.top.response_settings(&quote!(#krate::__private));
     let permissions = args
         .top
@@ -790,6 +841,10 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             }
         }
     });
+
+    let prepare =
+        args.top
+            .checks_around(&quote!(#krate::__private), &quote!(#(#reads)*), &bindings);
 
     let prefix = prefix_methods(&args, &name, interaction_ty.as_deref(), &options, errors);
 
@@ -835,8 +890,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
                 ::std::boxed::Box::pin(async move {
                     let __ctx = #krate::__private::Ctx::new(interaction)?;
-                    #run_checks
-                    #(#reads)*
+                    #prepare
                     let __entry = <#interaction_ty as #krate::__private::EntryImpl>::from_ctx(__ctx)?;
                     let result = #ident::run(__entry, #(#bindings),*).await;
                     result.map_err(::core::convert::Into::<#krate::__private::Error>::into)
@@ -953,7 +1007,6 @@ fn prefix_methods(
         .filter(|option| !option.extractor_only)
         .map(|option| prefix_arg(option, &private));
     let rules = args.top.prefix_rules(&private);
-    let run_checks = args.top.run_checks(&private);
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {
         let OptionParam { binding, .. } = option;
@@ -982,6 +1035,18 @@ fn prefix_methods(
         let fill = option.fill_default();
         quote!(let #binding: #ty = #read; #bounds #fill)
     });
+    let prepare = args.top.checks_around(
+        &private,
+        &quote! {
+            let __text = #private::prefix_text(&__ctx)?;
+            #take_flags
+            #[allow(unused_mut)]
+            let mut __args = #private::prefix_args(&__text)?;
+            #(#reads)*
+            #private::prefix_finish(&__args)?;
+        },
+        &bindings,
+    );
     let ident = format_ident!("run");
     // Started once the options are read: a use refused for its text
     // answers at once. The guard lives until the handler returns.
@@ -1012,13 +1077,7 @@ fn prefix_methods(
             __ctx: #private::Ctx,
         ) -> #private::BoxFuture<'static, #private::Result> {
             ::std::boxed::Box::pin(async move {
-                #run_checks
-                let __text = #private::prefix_text(&__ctx)?;
-                #take_flags
-                #[allow(unused_mut)]
-                let mut __args = #private::prefix_args(&__text)?;
-                #(#reads)*
-                #private::prefix_finish(&__args)?;
+                #prepare
                 #typing
                 let result = Self::#ident(__ctx, #(#bindings),*).await;
                 result.map_err(::core::convert::Into::<#private::Error>::into)
@@ -1363,7 +1422,7 @@ impl Seen {
             return Ok(());
         };
         // These add up, or refuse a second use themselves.
-        if ["check", "middleware", "aliases", "on_error"].contains(&key.as_str()) {
+        if ["check", "middleware", "aliases", "on_error", "subcommands"].contains(&key.as_str()) {
             return Ok(());
         }
         if self.0.contains(&key) {
