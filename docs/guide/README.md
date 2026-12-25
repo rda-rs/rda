@@ -40,13 +40,17 @@ RDA is before 1.0; [Versions and stability](stability.md) says what that
 means in practice. Questions and problems go to the
 [issues](https://github.com/rda-rs/rda/issues).
 
+Reading this on GitHub? The files of the `main` branch also describe what is
+not released yet; [rda.rs/guide](https://rda.rs/guide/) is the guide of the
+latest release.
+
 ## Examples
 
 Every example is a small bot with a comment at the top saying how to run
 it. Run one with:
 
 ```sh
-git clone https://github.com/rda-rs/rda
+git clone --branch v0.1.1 https://github.com/rda-rs/rda
 cd rda
 export RDA_TOKEN=your-token        # PowerShell: $env:RDA_TOKEN = "your-token"
 cargo run -p rda-examples --example hello

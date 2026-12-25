@@ -16,8 +16,10 @@ cp .env.example .env   # then fill in the bot token and your test server
 rda dev
 ```
 
-- `rda new` creates a project from a template: a minimal bot, moderation,
-  community features, music, or a bot that runs on HTTP interactions.
+- `rda new` creates a project from a template: a small bot, moderation,
+  community features, music, a bot that runs on HTTP interactions
+  (Cloudflare Workers), one for production with several processes, or a
+  plugin to share.
 - `rda dev` runs the bot and restarts it when a file changes.
 - `rda commands` compares the bot's commands with Discord's and syncs them.
 - More commands handle permissions and invite links, translations, test

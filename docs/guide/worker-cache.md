@@ -72,7 +72,7 @@ Presences are not projected. Failed
 writes are counted in `rda_proxy_gateway_projection_failures_total`.
 Give the projection to a worker's client, and `ctx.resolve()` in its
 handlers looks values up along the chain local cache, projection,
-REST:
+REST (feature `redis`, which `broker` includes):
 
 ```rust,ignore
 use rda::redis::{RedisCacheProjection, RedisStore};

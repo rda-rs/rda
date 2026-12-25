@@ -5,7 +5,8 @@ Code: `handler-timeout` · `ErrorKind::HandlerTimeout { limit }` · the user see
 ## What happens
 
 An interaction handler ran longer than its time limit (`limit`) and was
-cancelled. The limit keeps a handler that hangs (a lost connection, a
+cancelled. The limit is 14 minutes, a little less than the 15 minutes in
+which Discord accepts answers. It keeps a handler that hangs (a lost connection, a
 deadlock) from holding resources forever.
 
 ## What to do
@@ -15,7 +16,9 @@ deadlock) from holding resources forever.
 - Work that really takes long belongs in a [task](../tasks.md) or a
   [job](../jobs.md): answer first ("Working on it..."), then edit the
   answer when the work is done.
-- The limit is configurable with `WorkerConfig::timeout`.
+- A bot that receives its [interactions over
+  HTTP](../http-interactions.md) can change the limit with
+  `HttpBot::builder(..).handler_timeout(..)`.
 
 Not to be confused with [wait timed out](wait-timed-out.md), where the
 user did not answer in time.

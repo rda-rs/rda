@@ -19,6 +19,8 @@ requests wait up to 10 seconds, background and bulk work up to 60.
 - For work that can wait, raise the request's limit with `.max_wait(..)`.
 - `error.retry_class()` is `RetryClass::After(retry_after)`, so a job
   retries at the right time.
+- To answer differently, look for it in your bot's [error
+  handler](../command-errors.md) (a client has only one):
 
 ```rust
 use rda::error::ErrorKind;

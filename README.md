@@ -6,7 +6,7 @@
 
 An easy, reliable Discord library for Rust.
 
-**[Website](https://rda.rs)** · **[Guide](https://rda.rs/guide/)** · **[API reference](https://docs.rs/rda)** · **[Examples](https://github.com/rda-rs/rda/tree/main/examples/examples)**
+**[Website](https://rda.rs)** · **[Guide](https://rda.rs/guide/)** · **[API reference](https://docs.rs/rda)** · **[Examples](https://github.com/rda-rs/rda/tree/v0.1.1/examples/examples)**
 
 RDA aims to pair a developer experience close to discord.js with a core built
 for production: correct rate limiting, careful gateway session handling,
@@ -124,8 +124,9 @@ project for you (`cargo install rda-cli`).
   method, with examples.
 - [Coming from another library](https://rda.rs/guide/coming-from.html): discord.js,
   discord.py, Serenity and Poise concepts mapped to RDA's.
-- [Examples](https://github.com/rda-rs/rda/tree/main/examples/examples): small bots, one topic each. To run one, clone the
-  repository, set `RDA_TOKEN` and use `cargo run -p rda-examples --example hello`.
+- [Examples](https://github.com/rda-rs/rda/tree/v0.1.1/examples/examples): small bots, one topic each. To run one, get the
+  repository of the release (`git clone --branch v0.1.1 https://github.com/rda-rs/rda`),
+  set `RDA_TOKEN` and use `cargo run -p rda-examples --example hello`.
 - [The `rda` tool](https://rda.rs/guide/cli.html): `rda new` creates a bot project,
   `rda dev` rebuilds and restarts the bot on every change (resuming its
   gateway sessions), `rda commands diff|sync` previews and applies

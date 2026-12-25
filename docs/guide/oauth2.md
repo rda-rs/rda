@@ -166,7 +166,6 @@ Store the tokens, the scopes and
 shortly before the expiry:
 
 ```rust
-use rda_base::time::secs;
 use rda::http::oauth::TokenError;
 # let (http, oauth): (Http, rda::http::oauth::OAuth) = any();
 # let mut grant: rda::http::oauth::TokenGrant = any();

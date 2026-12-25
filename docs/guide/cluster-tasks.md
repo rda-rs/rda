@@ -44,7 +44,8 @@ process. So:
 ## Once per occurrence: cluster tasks
 
 A weekly report or an hourly sync should run once per occurrence across
-all processes, in whichever of them is free. That is a **cluster task**:
+all processes, in whichever of them is free. That is a **cluster task**
+(`cron = ..` needs the `cron` feature):
 
 ```rust
 # async fn send_report<T>(at: T) -> Result { Ok(()) }

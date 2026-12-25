@@ -8,8 +8,8 @@ never stops it, or because it has more shards than one machine should
 run) when they share one store. With the `redis` feature the store lives
 on a Redis server (6.2 or later) or Valkey:
 
-```toml
-rda = { version = "0.1", features = ["redis"] }
+```sh
+cargo add rda --features redis
 ```
 
 ```rust
@@ -36,8 +36,8 @@ let store = Store::from_redis(redis, clock.clone());
 With the `postgres` feature the store lives in a PostgreSQL database
 (13 or later) instead:
 
-```toml
-rda = { version = "0.1", features = ["postgres"] }
+```sh
+cargo add rda --features postgres
 ```
 
 ```rust

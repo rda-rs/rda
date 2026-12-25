@@ -64,6 +64,7 @@ Fields Discord adds later do not break parsing.
 | `http-mode` | no | `rda::http_mode::HttpBot`: receive interactions on an Interactions Endpoint URL with the same commands, components and modals. Implies `framework`, not `gateway`: an HTTP-only bot builds without the gateway stack; enable both for a bot that runs either way. |
 | `worker-09` | no | `rda::workers`: answer interactions from a Cloudflare Worker's `fetch` handler, on the `worker` 0.9 crate (`wasm32` only; adds nothing elsewhere). Implies `http-mode`. See [Serverless and Cloudflare Workers](workers.md). |
 | `webhook-events` | no | `rda::webhook_events`: receive webhook events (app authorizations, entitlements and more) over HTTP. |
+| `oauth` | no | `rda::oauth`: users sign in with Discord, and their tokens are kept encrypted in the store and refreshed (native targets). See [OAuth2](oauth2.md). |
 | `flows` | no | `rda::flow`: one `async fn` that spans several interactions and is resumed after a restart by replaying its recorded steps. Implies `gateway`. See [Flows](flows.md). |
 | `config-file` | no | `Config::load` also reads `rda.toml`, with typed sections of your own that are read again on a reload. Implies `gateway`. See [Configuration](configuration.md). |
 | `persist` | no | `rda::persist`: zero-downtime deploys that save the gateway sessions on shutdown and resume them at the next start. Implies `gateway`. See [Zero-downtime deploys](updating.md#zero-downtime-deploys). |

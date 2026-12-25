@@ -44,7 +44,7 @@ Client::from_env()?
   `user_changed()` (a new username, global name or avatar),
   `timeout_started(now)` and `timeout_ended(now)`; `VoiceStateUpdate`
   with `joined()`, `left()` and `moved()`. A handler whose `old` the
-  cache policy never keeps gets a warning when the client is built.
+  cache policy never keeps is named in the log at start (level `INFO`).
 - Delete events (`MessageDelete`, `GuildMemberRemove`, `ChannelDelete`,
   `GuildRoleDelete`, ...) always have the IDs from Discord, and `old`:
   the deleted value as the cache last had it, or `None` when the cache
@@ -221,7 +221,7 @@ seconds:
 
 Events that still wait for their turn when the shutdown begins are left
 out, and the log says how many. With
-[saved sessions](put-online.md) the next start gets them again.
+[saved sessions](updating.md#zero-downtime-deploys) the next start gets them again.
 
 ### The connection
 
@@ -256,5 +256,6 @@ Workers behind the gateway proxy get only `ShardConnected` and
 
 Handlers run in parallel across channels, servers and members, but the
 events of one channel (or server, or member) run in the order Discord sent
-them. A handler should finish quickly; spawn long work (`tokio::spawn`)
-instead of holding up the next event of the same channel.
+them. A handler should finish quickly, since it holds up the next event of the
+same channel. Start long work with `ctx.spawn(async move { .. })`: the handler
+ends, the work goes on, and the bot waits for it when it stops.

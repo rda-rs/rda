@@ -1,6 +1,6 @@
 # A queue that survives a restart
 
-The [queue](voice-queue.md) lives in memory: after an update of the bot it is
+The [queue](voice-queue.md) of the `voice` feature lives in memory: after an update of the bot it is
 empty. This page keeps it, in a file or in your database.
 
 Give every song a **key**, a text from which you can make the song again: its

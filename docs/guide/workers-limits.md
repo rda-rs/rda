@@ -1,6 +1,7 @@
 # Rate limits and replays on Workers
 
-A Worker forgets everything between two requests. This is how it shares
+A Worker (feature `worker-09`, see [Cloudflare Workers](workers.md)) forgets
+everything between two requests. This is how it shares
 rate limits and notices a repeated request.
 
 ## Shared rate limits

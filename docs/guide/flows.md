@@ -10,9 +10,9 @@ between two steps.
 Flows need the `flows` feature of `rda`, a [store](settings.md#a-store)
 and a custom ID signer:
 
-```toml
-rda = { version = "0.1", features = ["flows"] }
-serde = { version = "1", features = ["derive"] }
+```sh
+cargo add rda --features flows
+cargo add serde --features derive
 ```
 
 ## A flow

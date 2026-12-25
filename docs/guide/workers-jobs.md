@@ -1,6 +1,7 @@
 # Jobs and schedules on Workers
 
-You need: a bot from [Serverless and Cloudflare Workers](workers.md).
+You need: a bot from [Serverless and Cloudflare Workers](workers.md)
+(feature `worker-09`).
 
 ## Cron Triggers
 

@@ -1,6 +1,6 @@
 # Test your commands
 
-`rda-test` (a dev-dependency) runs commands without Discord: `TestBot`
+`rda-test` (run `cargo add --dev rda-test`) runs commands without Discord: `TestBot`
 sends a fake interaction through the same router and records what the
 bot answered. `#[rda::test]` runs an async test on a paused clock, so
 cooldowns and timeouts finish at once:
@@ -124,7 +124,8 @@ makes every run with the same seed identical. `Sim::new(seed)` bundles a
 `TestClock`, a seeded random number generator (`SimRng`, not
 cryptographic), a `MockDiscord` behind a transport that injects latency,
 `429`s with `retry_after`, `5xx` responses and transport errors, and a
-trace of every request, fault and gateway step:
+trace of every request, fault and gateway step. It runs on tokio:
+`cargo add --dev tokio --features full,test-util`.
 
 ```rust
 use rda_test::sim::{Faults, Sim};

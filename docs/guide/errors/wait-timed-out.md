@@ -26,5 +26,7 @@ Client::from_env()?
     })
 ```
 
+A client has one error handler; if yours exists already, add the `if` to it.
+
 Not to be confused with [handler timeout](handler-timeout.md), where the
 bot's own handler ran too long.

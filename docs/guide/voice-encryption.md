@@ -44,9 +44,9 @@ Members can check the encryption the same way they check other members:
   identity key each time it joins a call's group, so the code changes
   after a reconnect.
 
-The DAVE implementation adds a pure-Rust MLS stack to the build. Without
-the `dave` feature (`default-features = false`) the bot announces no DAVE
-support, so channels that require it refuse the connection with close
+The DAVE implementation adds a pure-Rust MLS stack to the build. A program
+that uses the `rda-voice` crate on its own can leave it out (its `dave`
+feature). It then announces no DAVE support, so channels that require it refuse the connection with close
 code 4017: `join` fails with `DisconnectReason::DaveRequired` and the bot
 leaves the channel.
 

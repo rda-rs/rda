@@ -8,8 +8,8 @@ few of its nodes, separated by commas, in a `redis+cluster://` URL
 (`rediss+cluster://` for TLS); the store learns the rest of the cluster
 from them and follows it when slots move or a replica takes over:
 
-```toml
-rda = { version = "0.1", features = ["redis-cluster"] }
+```sh
+cargo add rda --features redis-cluster
 ```
 
 ```rust

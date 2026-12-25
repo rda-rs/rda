@@ -15,7 +15,7 @@ with error 10062 (unknown interaction), and the user sees Discord's own
 
 ## What to do
 
-Defer early in handlers that may take long; deferring gives you the 15
+Leave the automatic defer on (no `defer = off`): it gives you the 15
 minutes. Never block the async runtime (use
 `tokio::task::spawn_blocking` for blocking work), and make sure only one
 process answers each interaction.

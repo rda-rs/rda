@@ -32,7 +32,7 @@ Styles: `Button::primary`, `secondary`, `success`, `danger`, and
 and price). Add `.emoji("👍")`, `.custom_emoji(emoji_id, "party", false)`
 for a server's own emoji, or `.disabled()` as needed. `emoji(..)` also takes
 what a user wrote: ask for it with an option or form field of the type
-[`AnyEmoji`](https://docs.rs/rda/latest/rda/model/utils/args/enum.AnyEmoji.html),
+`AnyEmoji` (in `rda::model::utils::args`),
 which refuses text that is no emoji.
 
 ## Handling clicks

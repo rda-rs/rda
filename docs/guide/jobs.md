@@ -47,7 +47,6 @@ Give the bot a store and its jobs. The client saves the jobs in the
 store and starts a worker with the shards:
 
 ```rust
-# let url = "redis://127.0.0.1/";
 # #[job]
 # async fn remind(ctx: JobCtx, Job(text): Job<String>) -> Result { Ok(()) }
 # #[job]
@@ -57,12 +56,17 @@ store and starts a worker with the shards:
 # async fn remindme(ctx: Ctx) -> Result { Ok(()) }
 use rda::store::Store;
 
-let client = Client::from_env()?
-    .store(Store::redis(url).await?)
+Client::from_env()?
+    .store(Store::local("data/bot.redb")?)
     .jobs((remind, cleanup))
     .commands(remindme)
-    .build()?;
+    .run()
+    .await?;
 ```
+
+`Store::local` keeps the jobs in a file and needs
+`cargo add rda --features local-store`. [Choose a store](stores.md) has the
+others.
 
 `.jobs(..)` takes one job function, a tuple of them or a `Jobs`
 registry, and adds to the jobs given before, so plugins can register
@@ -243,7 +247,7 @@ time, or to run fewer of them at once, use `Jobs::configure_workers`.
 
 Jobs live in the store: with `Store::in_memory` they are gone when the
 bot restarts. Use `Store::local("data/bot.redb")?` (feature
-`local-store`) to keep them on disk, or use `Store::redis` or `Store::postgres` to share them between
+`local-store`) to keep them on disk, or use `Store::redis` or `Store::postgres` (features `redis` and `postgres`) to share them between
 [several processes](several-processes.md); with those, a job
 enqueued in one process wakes the workers of the others at once. A job's claim is renewed while it runs, so a long job is not
 taken over; if the bot dies, its jobs run again once their claims lapse

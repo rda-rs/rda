@@ -11,13 +11,13 @@ build on it. Music bots that search for songs or play from video sites use
 
 Enable the feature:
 
-```toml
-[dependencies]
-rda = { version = "0.1", features = ["voice"] }
+```sh
+cargo add rda --features voice
 ```
 
 The voice client lives in `rda::voice` (it is the `rda-voice` crate). It
-builds libopus from source, so besides the C toolchain it needs CMake.
+builds libopus from source, so besides a C compiler (on Windows, Visual
+Studio's C++ tools) it needs CMake.
 
 ## Connecting the voice manager
 
@@ -118,11 +118,7 @@ music.set_volume(1.0);
   [the call's queue](voice-queue.md).
 - A single Opus track at volume 1.0 is sent as it is, without decoding:
   the cheapest way to play. Anything else is decoded, mixed, clipped and
-  encoded again with libopus. Mixing needs the `mixer` feature (on by
-  default), which builds libopus from source: the build needs CMake and
-  a C compiler (on Windows, Visual Studio's C++ tools). Without the
-  feature, only Opus input plays, one track at a time, and the volume is
-  ignored.
+  encoded again with libopus.
 
 ## Bass and treble
 
@@ -189,8 +185,8 @@ Next: [Songs from links](voice-queue.md#songs-from-links) and
 | MP3 and AAC radio streams, also HLS (`.m3u8`) | Works |
 | Other formats and filters | Works with [FFmpeg](voice-ffmpeg.md) installed |
 | Video sites, searching for songs | No: use [Lavalink](music.md) |
-| Several tracks at once, volume, pause, seek | Works (`mixer` feature) |
+| Several tracks at once, volume, pause, seek | Works |
 | End-to-end encryption (DAVE), sending | Works (protocol version 1) |
-| Voice privacy codes and member verification | Works (`dave` feature) |
+| Voice privacy codes and member verification | Works |
 | Receiving and recording audio, with consent | Works (`voice-receive` feature) |
 | Saving recordings to files (Ogg Opus, WAV) | Works (`receive::writer`) |

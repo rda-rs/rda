@@ -7,7 +7,7 @@ and the edge cases worth knowing. Every recipe is also an example in
 the rest of the project, so the code of every recipe builds. To run one, get the repository first:
 
 ```sh
-git clone https://github.com/rda-rs/rda
+git clone --branch v0.1.1 https://github.com/rda-rs/rda
 cd rda
 export RDA_TOKEN=your-token        # PowerShell: $env:RDA_TOKEN = "your-token"
 cargo run -p rda-examples --example cookbook_welcome

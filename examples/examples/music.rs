@@ -11,9 +11,12 @@
 //! LAVALINK_PASSWORD=youshallnotpass RDA_TOKEN=... cargo run -p rda-examples --example music
 //! ```
 //!
-//! Then join a voice channel and type `/play query:<a URL or search>`.
+//! Then join a voice channel and type `/play query:<a link or search>`.
 //! Searches like `ytsearch:...` work only with a source plugin on the
-//! server; a plain HTTP URL to an audio file always works.
+//! server. A plain URL to an audio file needs Lavalink's `http` source.
+//! Turn that source off (`LAVALINK_SERVER_SOURCES_HTTP=false`) before
+//! members you do not know use the bot: it opens every address the server
+//! can reach, also those inside your network.
 
 use rda::cache::CachePolicy;
 use rda::lavalink::model::LoadResult;
@@ -34,7 +37,7 @@ fn player(ctx: &Ctx, lavalink: &Lavalink) -> Result<Player> {
 async fn play(
     ctx: Ctx,
     State(lavalink): State<Lavalink>,
-    #[option(desc = "A URL, or a search such as ytsearch:...")] query: String,
+    #[option(desc = "A link, or a search such as ytsearch:...")] query: String,
 ) -> Result {
     // Answers "You are not in a voice channel." for users who are not.
     let channel = ctx.voice_channel().await?;

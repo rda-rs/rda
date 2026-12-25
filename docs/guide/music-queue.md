@@ -1,6 +1,8 @@
 # The music queue
 
-What happens after the first song: the queue, its events and filters.
+What happens after the first song: the queue, its events and filters. You
+need the `lavalink` feature and the server from [Music with
+Lavalink](music.md).
 
 ## The queue
 

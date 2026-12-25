@@ -1,6 +1,7 @@
 # Playing through FFmpeg
 
-The voice client plays the usual audio files by itself. For everything else
+[The voice client](voice.md) (feature `voice`) plays the usual audio files by
+itself. For everything else
 there is [FFmpeg](https://ffmpeg.org): other formats, the sound of videos,
 devices, and filters that change the speed or even out the loudness. It is a
 program of its own, which you install on the machine the bot runs on.

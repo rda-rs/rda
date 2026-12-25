@@ -4,7 +4,8 @@ You need this when you run several processes without the gateway proxy.
 
 A bot with many shards can split them: each process runs a *shard range*
 and the processes together run all shards. Give every process the same
-total and its own part:
+total and its own part (here with the `redis` feature, for the shared
+[store](several-processes.md)):
 
 ```rust
 # let (url, ordinal): (String, u32) = any();

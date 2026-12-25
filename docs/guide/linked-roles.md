@@ -40,8 +40,8 @@ five records, keys of `a-z`, `0-9` and `_`, name and description lengths)
 and sends nothing if one is broken.
 
 **2. Set the verification URL** (`role_connections_verification_url`) in
-the Developer Portal to a page of your server that starts the authorization flow above with the
-`role_connections.write` scope (and `identify`, to know who the user is).
+the Developer Portal to a page of your server that starts the
+[authorization flow](oauth2.md) with the `role_connections.write` scope (and `identify`, to know who the user is).
 
 **3. Store each user's values** after the code exchange, and again
 whenever they change:

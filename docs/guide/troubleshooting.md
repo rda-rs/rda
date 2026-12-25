@@ -16,7 +16,8 @@ places:
 - **`run`'s error.** When the bot cannot start (an invalid token, a
   privileged intent that is not enabled, a [wrong setup](errors/setup.md)),
   the message comes with the link.
-- **In code.** `error.code()` and `error.docs_url()` on any `rda::Error`:
+- **In code.** `error.code()` and `error.docs_url()` on any `rda::Error`, for
+  example in your bot's one [error handler](command-errors.md):
 
 (`tracing::..` writes to the log and needs `cargo add tracing`.)
 

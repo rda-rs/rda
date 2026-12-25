@@ -83,10 +83,13 @@ async fn config_set(ctx: Ctx, key: String, #[option(rest)] value: String) -> Res
     ctx.reply(format!("{key} = {value}")).await?;
     Ok(())
 }
-#
-# /// Shows a setting
-# #[command(name = "get", prefix)]
-# async fn config_get(ctx: Ctx, key: String) -> Result { Ok(()) }
+
+/// Shows a setting
+#[command(name = "get", prefix)]
+async fn config_get(ctx: Ctx, key: String) -> Result {
+    ctx.reply(format!("The value of {key}")).await?;
+    Ok(())
+}
 
 /// Changes the settings
 #[group(name = "config", prefix, aliases = ["cfg"], subcommands(config_set, config_get))]

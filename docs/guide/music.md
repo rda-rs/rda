@@ -15,10 +15,14 @@ Lavalink is a Java program (Java 17 or newer). The easiest way to run it is
 its Docker image:
 
 ```sh
-docker run -d --name lavalink -p 2333:2333 \
+docker run -d --name lavalink -p 127.0.0.1:2333:2333 \
   -e LAVALINK_SERVER_PASSWORD=change-me \
+  -e LAVALINK_SERVER_SOURCES_HTTP=false \
   ghcr.io/lavalink-devs/lavalink:4
 ```
+
+Choose a password of your own. `127.0.0.1` lets only this machine reach the
+server: anyone who can reach it and knows the password can use it.
 
 Or download `Lavalink.jar` from the Lavalink releases and start it next to
 an `application.yml`:
@@ -26,16 +30,22 @@ an `application.yml`:
 ```yaml
 server:
   port: 2333
+  address: 127.0.0.1
 lavalink:
   server:
     password: "change-me"
+    sources:
+      http: false
 ```
 
 RDA speaks the Lavalink **v4** protocol; Lavalink 3 servers do not work.
 
 Which sources a server can play depends on its configuration and plugins.
-HTTP URLs to audio files always work. Searches such as `ytsearch:` or
-`scsearch:` need the matching source or plugin on the server. Only play
+Searches such as `ytsearch:` or `scsearch:` need the matching source or
+plugin on the server. The `http` source plays any URL to an audio file.
+**Leave it off when members choose what to play:** a member could make the
+server open addresses inside your network, such as
+`http://localhost:8080`. Only play
 content you have the rights to, and follow the terms of the services you
 load from.
 
@@ -43,9 +53,8 @@ load from.
 
 Enable the `lavalink` feature:
 
-```toml
-[dependencies]
-rda = { version = "0.1", features = ["lavalink"] }
+```sh
+cargo add rda --features lavalink
 ```
 
 Build a `Lavalink` client with your nodes and give it to the client
@@ -99,7 +108,7 @@ use rda::lavalink::{Enqueued, Lavalink};
 async fn play(
     ctx: Ctx,
     State(lavalink): State<Lavalink>,
-    #[option(desc = "A URL or a search")] query: String,
+    #[option(desc = "A link or a search")] query: String,
 ) -> Result {
     let channel = ctx.voice_channel().await?;
     ctx.defer().await?;
@@ -198,5 +207,5 @@ async fn skip_ahead<P: PlaybackControl>(player: &P, by: Duration) -> Result<Stri
 |---|---|
 | `no Lavalink node is connected` | The server is not running, the address is wrong, or the password differs from `application.yml`. Nodes connect only after the bot's first shard is ready |
 | `Discord sent no voice connection ... in time` | The bot cannot join the channel: check its Connect permission and the channel's user limit |
-| `Nothing was found.` for searches | The server has no source for that search prefix; add the plugin, or play a direct URL |
+| `Nothing was found.` for searches | The server has no source for that search prefix; add the plugin |
 | The bot joins but stays silent | The Lavalink server cannot reach Discord's voice servers (UDP); check its firewall |

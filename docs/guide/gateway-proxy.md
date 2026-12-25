@@ -15,6 +15,12 @@ RDA_TOKEN_FILE=/run/secrets/bot-token rda-proxy gateway \
     --redis redis://redis:6379 --intents 37377 --shards 0..16/16
 ```
 
+`--intents` is the sum of the intents your handlers need. 37377 is Guilds
+(1), Guild Messages (512), Direct Messages (4096) and Message Content
+(32768). The last one is privileged: without it in the Developer Portal the
+proxy stops, so use 4609 if you do not need it. In the bot,
+`client.intents().bits()` is the number.
+
 A worker is an ordinary client with an event source instead of shards
 (feature `broker` of `rda` for Redis, `nats` for NATS JetStream, `kafka`
 for Kafka). The worker API (`rda::broker`, `ClientBuilder::source`) follows

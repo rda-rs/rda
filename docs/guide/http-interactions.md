@@ -42,9 +42,8 @@ So, in production:
 
 Enable the `http-mode` feature:
 
-```toml
-[dependencies]
-rda = { version = "0.1", features = ["http-mode"] }
+```sh
+cargo add rda --features http-mode
 ```
 
 The default features still include the gateway. A bot that only receives
@@ -216,8 +215,8 @@ not synced at start-up; run `rda commands sync` when you deploy.
 
 Each bot refuses a replayed request it received before. With several
 replicas behind a load balancer, a replay could reach another one within
-the signature window; give every replica the same store to refuse it
-there too:
+the signature window; give every replica the same store (here with
+the `redis` feature) to refuse it there too:
 
 ```rust
 # use rda::http_mode::HttpBot;

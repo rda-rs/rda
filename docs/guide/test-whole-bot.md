@@ -5,7 +5,8 @@ event handlers, plugins, cache and tasks, connected to a fake Discord. Tell it
 what happened, and look at what the bot did.
 
 Let the function that sets up your bot take a `ClientBuilder`, so that the test
-runs the same bot as `main`:
+runs the same bot as `main`. The test needs two crates:
+`cargo add --dev rda-test serde_json`.
 
 ```rust
 use rda::client::ClientBuilder;

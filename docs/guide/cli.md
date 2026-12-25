@@ -84,8 +84,8 @@ file, `.env` or `rda.toml`, it builds again and restarts the bot:
   changes show at once.
 
 To make restarts take about a second without starting new gateway
-sessions, enable session persistence in the bot. The `standard` template
-does this:
+sessions, enable session persistence in the bot (features `persist` and
+`local-store`). The `standard` template does this:
 
 ```rust
 # use rda::persist::Persistence;
@@ -199,7 +199,7 @@ rda linked-roles sync                 # dry run: show what would change
 rda linked-roles sync --apply         # register the records
 ```
 
-Registers the records a bot with [linked roles](oauth2.md) provides,
+Registers the records a bot with [linked roles](linked-roles.md) provides,
 from `linked-roles.json` (or `--file <FILE>`): a JSON array in the form
 Discord takes, at most five records.
 
@@ -304,7 +304,9 @@ it asks for exactly the permissions the bot's commands declare with
 `bot_permissions` (the same as `Permissions::from_commands`), read from
 the bot like `rda commands` does. A command's `default_permissions` is
 not added: it says which members can see the command, not what the bot
-needs. `--permissions` asks for more, and `--guild` preselects a server.
+needs. Work outside of commands declares nothing: add what your event
+handlers, tasks and jobs need, such as Manage Roles for a role that new
+members get, with `--permissions`. `--guild` preselects a server.
 
 ## `rda jobs`: background jobs
 

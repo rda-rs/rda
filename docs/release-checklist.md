@@ -78,6 +78,9 @@ reports anything that is missing.
       `docs/guide/compatibility.md`: Rust version, Tokio, Discord API version,
       compression modes, platforms and wasm32 crates, features.
 - [ ] **README status** matches the release.
+- [ ] **Links to the examples** in `README.md` and the `git clone` lines of
+      the guide name the tag of the new version. The tests of
+      `rda-guide-check` fail until they do.
 - [ ] **Local checks pass**:
 
       ```sh

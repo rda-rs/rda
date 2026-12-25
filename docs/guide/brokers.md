@@ -20,7 +20,7 @@ The NATS and Kafka brokers still need a shared store for coordination: partition
 leases, each group's progress, the member list, the shard count and the
 last presence of each shard. The proxy keeps them in its Redis (with its
 sessions and identify queue); give workers a `Store` on the same Redis
-and prefix:
+and prefix (feature `redis`):
 
 ```rust,ignore
 use rda::broker::Broker;
@@ -38,6 +38,8 @@ Client::from_env()?
 rda-proxy gateway --redis redis://redis:6379 \
     --broker nats://nats:4222 --intents 37377 --shards 0..16/16
 ```
+
+(`--intents` is [the sum of the bot's intents](gateway-proxy.md).)
 
 The streams are created on first connect (file storage, one replica;
 create them yourself with more replicas, or use
