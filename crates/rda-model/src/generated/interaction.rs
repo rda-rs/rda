@@ -38,6 +38,16 @@ impl ApplicationCommandHandler {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::AppHandler => Some("APP_HANDLER"),
+            Self::DiscordLaunchActivity => Some("DISCORD_LAUNCH_ACTIVITY"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ApplicationCommandHandler {
     fn serialize<S: serde_core::Serializer>(
@@ -156,6 +166,25 @@ impl ApplicationCommandOptionType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::SubCommand => Some("SUB_COMMAND"),
+            Self::SubCommandGroup => Some("SUB_COMMAND_GROUP"),
+            Self::String => Some("STRING"),
+            Self::Integer => Some("INTEGER"),
+            Self::Boolean => Some("BOOLEAN"),
+            Self::User => Some("USER"),
+            Self::Channel => Some("CHANNEL"),
+            Self::Role => Some("ROLE"),
+            Self::Mentionable => Some("MENTIONABLE"),
+            Self::Number => Some("NUMBER"),
+            Self::Attachment => Some("ATTACHMENT"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ApplicationCommandOptionType {
     fn serialize<S: serde_core::Serializer>(
@@ -224,6 +253,17 @@ impl ApplicationCommandPermissionType {
             2 => Self::User,
             3 => Self::Channel,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Role => Some("ROLE"),
+            Self::User => Some("USER"),
+            Self::Channel => Some("CHANNEL"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -300,6 +340,18 @@ impl ApplicationCommandType {
             3 => Self::Message,
             4 => Self::PrimaryEntryPoint,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Chat => Some("CHAT"),
+            Self::User => Some("USER"),
+            Self::Message => Some("MESSAGE"),
+            Self::PrimaryEntryPoint => Some("PRIMARY_ENTRY_POINT"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -410,6 +462,29 @@ impl InteractionCallbackType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Pong => Some("PONG"),
+            Self::ChannelMessageWithSource => Some("CHANNEL_MESSAGE_WITH_SOURCE"),
+            Self::DeferredChannelMessageWithSource => {
+                Some("DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE")
+            }
+            Self::DeferredUpdateMessage => Some("DEFERRED_UPDATE_MESSAGE"),
+            Self::UpdateMessage => Some("UPDATE_MESSAGE"),
+            Self::ApplicationCommandAutocompleteResult => {
+                Some("APPLICATION_COMMAND_AUTOCOMPLETE_RESULT")
+            }
+            Self::Modal => Some("MODAL"),
+            Self::LaunchActivity => Some("LAUNCH_ACTIVITY"),
+            Self::SocialLayerSkuPurchaseEligibility => {
+                Some("SOCIAL_LAYER_SKU_PURCHASE_ELIGIBILITY")
+            }
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for InteractionCallbackType {
     fn serialize<S: serde_core::Serializer>(
@@ -478,6 +553,17 @@ impl InteractionContextType {
             1 => Self::BotDm,
             2 => Self::PrivateChannel,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Guild => Some("GUILD"),
+            Self::BotDm => Some("BOT_DM"),
+            Self::PrivateChannel => Some("PRIVATE_CHANNEL"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -566,6 +652,24 @@ impl InteractionType {
             5 => Self::ModalSubmit,
             6 => Self::SocialLayerSkuPurchaseEligibility,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Ping => Some("PING"),
+            Self::ApplicationCommand => Some("APPLICATION_COMMAND"),
+            Self::MessageComponent => Some("MESSAGE_COMPONENT"),
+            Self::ApplicationCommandAutocomplete => {
+                Some("APPLICATION_COMMAND_AUTOCOMPLETE")
+            }
+            Self::ModalSubmit => Some("MODAL_SUBMIT"),
+            Self::SocialLayerSkuPurchaseEligibility => {
+                Some("SOCIAL_LAYER_SKU_PURCHASE_ELIGIBILITY")
+            }
+            Self::Unknown(_) => None,
         }
     }
 }

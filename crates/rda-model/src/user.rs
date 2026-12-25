@@ -23,6 +23,7 @@ impl Locale {
     // discord: developers/reference.mdx, "Locales" (names as in the table).
     pub const fn language_name(&self) -> Option<&'static str> {
         Some(match self {
+            Self::Ar => "Arabic",
             Self::Id => "Indonesian",
             Self::Da => "Danish",
             Self::De => "German",
@@ -49,6 +50,7 @@ impl Locale {
             Self::Bg => "Bulgarian",
             Self::Ru => "Russian",
             Self::Uk => "Ukrainian",
+            Self::He => "Hebrew",
             Self::Hi => "Hindi",
             Self::Th => "Thai",
             Self::ZhCn => "Chinese, China",

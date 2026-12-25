@@ -45,6 +45,17 @@ impl ApplicationEventWebhooksStatus {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Disabled => Some("DISABLED"),
+            Self::Enabled => Some("ENABLED"),
+            Self::DisabledByDiscord => Some("DISABLED_BY_DISCORD"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ApplicationEventWebhooksStatus {
     fn serialize<S: serde_core::Serializer>(
@@ -107,6 +118,16 @@ impl ApplicationExplicitContentFilterType {
             0 => Self::Inherit,
             1 => Self::Always,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Inherit => Some("INHERIT"),
+            Self::Always => Some("ALWAYS"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -179,6 +200,17 @@ impl ApplicationIdentityProfileFieldType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::String => Some("STRING"),
+            Self::Number => Some("NUMBER"),
+            Self::Media => Some("MEDIA"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ApplicationIdentityProfileFieldType {
     fn serialize<S: serde_core::Serializer>(
@@ -246,6 +278,10 @@ pub enum ApplicationIdentityProviderAuthType {
     ///
     /// Discord value: `"PLAYSTATION_NETWORK_ID_TOKEN"`.
     PlaystationNetworkIdToken,
+    /// No account: the identity only holds game data. Discord sends it; it is not a way to sign in (source: discord-api-docs developers/resources/application-identity-profile.mdx, Update Application Identity Profile).
+    ///
+    /// Discord value: `"NONE"`.
+    None,
     /// A value this version of RDA does not know.
     Unknown(UnknownValue<Str>),
 }
@@ -261,6 +297,7 @@ impl ApplicationIdentityProviderAuthType {
             Self::DiscordBotIssuedAccessToken => "DISCORD_BOT_ISSUED_ACCESS_TOKEN",
             Self::AppleIdToken => "APPLE_ID_TOKEN",
             Self::PlaystationNetworkIdToken => "PLAYSTATION_NETWORK_ID_TOKEN",
+            Self::None => "NONE",
             Self::Unknown(value) => value.get(),
         }
     }
@@ -276,6 +313,7 @@ impl ApplicationIdentityProviderAuthType {
             "DISCORD_BOT_ISSUED_ACCESS_TOKEN" => Self::DiscordBotIssuedAccessToken,
             "APPLE_ID_TOKEN" => Self::AppleIdToken,
             "PLAYSTATION_NETWORK_ID_TOKEN" => Self::PlaystationNetworkIdToken,
+            "NONE" => Self::None,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
     }
@@ -343,6 +381,16 @@ impl ApplicationIntegrationType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::GuildInstall => Some("GUILD_INSTALL"),
+            Self::UserInstall => Some("USER_INSTALL"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ApplicationIntegrationType {
     fn serialize<S: serde_core::Serializer>(
@@ -399,6 +447,15 @@ impl ApplicationType {
         match value {
             4 => Self::GuildRoleSubscriptions,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::GuildRoleSubscriptions => Some("GUILD_ROLE_SUBSCRIPTIONS"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -1101,6 +1158,22 @@ impl MetadataItemType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::IntegerLessThanEqual => Some("INTEGER_LESS_THAN_EQUAL"),
+            Self::IntegerGreaterThanEqual => Some("INTEGER_GREATER_THAN_EQUAL"),
+            Self::IntegerEqual => Some("INTEGER_EQUAL"),
+            Self::IntegerNotEqual => Some("INTEGER_NOT_EQUAL"),
+            Self::DatetimeLessThanEqual => Some("DATETIME_LESS_THAN_EQUAL"),
+            Self::DatetimeGreaterThanEqual => Some("DATETIME_GREATER_THAN_EQUAL"),
+            Self::BooleanEqual => Some("BOOLEAN_EQUAL"),
+            Self::BooleanNotEqual => Some("BOOLEAN_NOT_EQUAL"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for MetadataItemType {
     fn serialize<S: serde_core::Serializer>(
@@ -1499,6 +1572,16 @@ impl TeamMembershipState {
             1 => Self::Invited,
             2 => Self::Accepted,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Invited => Some("INVITED"),
+            Self::Accepted => Some("ACCEPTED"),
+            Self::Unknown(_) => None,
         }
     }
 }

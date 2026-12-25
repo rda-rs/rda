@@ -44,6 +44,17 @@ impl WebhookType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::GuildIncoming => Some("GUILD_INCOMING"),
+            Self::ChannelFollower => Some("CHANNEL_FOLLOWER"),
+            Self::ApplicationIncoming => Some("APPLICATION_INCOMING"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for WebhookType {
     fn serialize<S: serde_core::Serializer>(

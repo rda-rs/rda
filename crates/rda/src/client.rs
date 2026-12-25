@@ -5912,7 +5912,10 @@ mod tests {
         use rda_cache::{CachePolicy, MemberPolicy};
 
         let warned = |members: MemberPolicy| {
-            own_member_warning(Some(&CachePolicy::default().members(members))).is_some()
+            // The setter would add the bot's own member.
+            let mut policy = CachePolicy::default();
+            policy.members = members;
+            own_member_warning(Some(&policy)).is_some()
         };
         assert!(warned(MemberPolicy::voice().or(MemberPolicy::owner())));
         assert!(!warned(MemberPolicy::own().or(MemberPolicy::voice())));

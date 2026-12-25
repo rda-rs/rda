@@ -44,6 +44,17 @@ impl InviteTargetType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Stream => Some("STREAM"),
+            Self::EmbeddedApplication => Some("EMBEDDED_APPLICATION"),
+            Self::RoleSubscriptionsPurchase => Some("ROLE_SUBSCRIPTIONS_PURCHASE"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for InviteTargetType {
     fn serialize<S: serde_core::Serializer>(
@@ -112,6 +123,17 @@ impl InviteType {
             1 => Self::GroupDm,
             2 => Self::Friend,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Guild => Some("GUILD"),
+            Self::GroupDm => Some("GROUP_DM"),
+            Self::Friend => Some("FRIEND"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -188,6 +210,18 @@ impl TargetUsersJobStatusType {
             2 => Self::Completed,
             3 => Self::Failed,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Unspecified => Some("UNSPECIFIED"),
+            Self::Processing => Some("PROCESSING"),
+            Self::Completed => Some("COMPLETED"),
+            Self::Failed => Some("FAILED"),
+            Self::Unknown(_) => None,
         }
     }
 }

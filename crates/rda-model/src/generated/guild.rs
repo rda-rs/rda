@@ -57,6 +57,19 @@ impl AfkTimeout {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::OneMinute => Some("ONE_MINUTE"),
+            Self::FiveMinutes => Some("FIVE_MINUTES"),
+            Self::FifteenMinutes => Some("FIFTEEN_MINUTES"),
+            Self::ThirtyMinutes => Some("THIRTY_MINUTES"),
+            Self::OneHour => Some("ONE_HOUR"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for AfkTimeout {
     fn serialize<S: serde_core::Serializer>(
@@ -125,6 +138,17 @@ impl GuildExplicitContentFilterType {
             1 => Self::MembersWithoutRoles,
             2 => Self::AllMembers,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Disabled => Some("DISABLED"),
+            Self::MembersWithoutRoles => Some("MEMBERS_WITHOUT_ROLES"),
+            Self::AllMembers => Some("ALL_MEMBERS"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -603,6 +627,16 @@ impl GuildMfaLevel {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::None => Some("NONE"),
+            Self::Elevated => Some("ELEVATED"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for GuildMfaLevel {
     fn serialize<S: serde_core::Serializer>(
@@ -679,6 +713,18 @@ impl GuildNsfwLevel {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Default => Some("DEFAULT"),
+            Self::Explicit => Some("EXPLICIT"),
+            Self::Safe => Some("SAFE"),
+            Self::AgeRestricted => Some("AGE_RESTRICTED"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for GuildNsfwLevel {
     fn serialize<S: serde_core::Serializer>(
@@ -743,6 +789,16 @@ impl GuildOnboardingMode {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::OnboardingDefault => Some("ONBOARDING_DEFAULT"),
+            Self::OnboardingAdvanced => Some("ONBOARDING_ADVANCED"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for GuildOnboardingMode {
     fn serialize<S: serde_core::Serializer>(
@@ -805,6 +861,16 @@ impl IntegrationExpireBehaviorType {
             0 => Self::RemoveRole,
             1 => Self::Kick,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::RemoveRole => Some("REMOVE_ROLE"),
+            Self::Kick => Some("KICK"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -887,6 +953,19 @@ impl IntegrationExpireGracePeriodType {
             14 => Self::FourteenDays,
             30 => Self::ThirtyDays,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::OneDay => Some("ONE_DAY"),
+            Self::ThreeDays => Some("THREE_DAYS"),
+            Self::SevenDays => Some("SEVEN_DAYS"),
+            Self::FourteenDays => Some("FOURTEEN_DAYS"),
+            Self::ThirtyDays => Some("THIRTY_DAYS"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -1029,6 +1108,16 @@ impl NewMemberActionType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::View => Some("VIEW"),
+            Self::Talk => Some("TALK"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for NewMemberActionType {
     fn serialize<S: serde_core::Serializer>(
@@ -1091,6 +1180,16 @@ impl OnboardingPromptType {
             0 => Self::MultipleChoice,
             1 => Self::Dropdown,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::MultipleChoice => Some("MULTIPLE_CHOICE"),
+            Self::Dropdown => Some("DROPDOWN"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -1173,6 +1272,19 @@ impl VerificationLevel {
             3 => Self::High,
             4 => Self::VeryHigh,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::None => Some("NONE"),
+            Self::Low => Some("LOW"),
+            Self::Medium => Some("MEDIUM"),
+            Self::High => Some("HIGH"),
+            Self::VeryHigh => Some("VERY_HIGH"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -1626,7 +1738,7 @@ impl BasicGuildMember {
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
-                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = crate::de::next(&mut map, cx)?,
                         8u16 => field_8 = crate::de::next(&mut map, cx)?,
@@ -1642,10 +1754,7 @@ impl BasicGuildMember {
                         banner: field_2,
                         collectibles: field_3,
                         communication_disabled_until: field_4,
-                        flags: field_5
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "flags",
-                            ))?,
+                        flags: field_5.unwrap_or(0),
                         joined_at: field_6,
                         nick: field_7,
                         pending: field_8,
@@ -6386,7 +6495,7 @@ impl GuildTemplateChannel {
                         12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
                         13u16 => field_13 = crate::de::next(&mut map, cx)?,
                         14u16 => field_14 = Some(crate::de::next(&mut map, cx)?),
-                        15u16 => field_15 = Some(crate::de::next(&mut map, cx)?),
+                        15u16 => field_15 = crate::de::next(&mut map, cx)?,
                         16u16 => field_16 = crate::de::next(&mut map, cx)?,
                         17u16 => field_17 = crate::de::next(&mut map, cx)?,
                         18u16 => field_18 = Some(crate::de::next(&mut map, cx)?),
@@ -6423,10 +6532,7 @@ impl GuildTemplateChannel {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "rate_limit_per_user",
                             ))?,
-                        template: field_15
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "template",
-                            ))?,
+                        template: field_15.unwrap_or_default(),
                         theme_color: field_16,
                         topic: field_17,
                         kind: field_18
@@ -8258,7 +8364,15 @@ impl ListGuildSoundboardSounds {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => {
+                            field_0 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::SoundboardSound>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -10343,6 +10457,9 @@ impl<'de> serde_core::Deserialize<'de> for SoundboardSound {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for SoundboardSound {
+    const NAME: &'static str = "SoundboardSound";
+}
 impl<'de> crate::de::Decode<'de> for SoundboardSound {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -11876,7 +11993,9 @@ impl ActivityLocation {
 /// An integration of a guild, chosen by its `type`: a Discord application
 /// ([`Discord`](Self::Discord)), a Twitch or YouTube connection
 /// ([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
-/// ([`GuildSubscription`](Self::GuildSubscription)).
+/// ([`GuildSubscription`](Self::GuildSubscription)). An old Twitch or YouTube
+/// connection may have no user; it is an [`Unknown`](Self::Unknown) of that
+/// type, with the whole object in `raw`.
 ///
 /// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
@@ -12087,7 +12206,10 @@ impl Integration {
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
                 Ok(
                     O::wrap(
-                        match variant_of(&tag) {
+                        match match variant_of(&tag) {
+                            1u16 if field_7.is_none() => u16::MAX,
+                            index => index,
+                        } {
                             0u16 => {
                                 Integration::Discord(crate::guild::DiscordIntegration {
                                     account: field_0
@@ -12213,6 +12335,20 @@ impl Integration {
                                         ));
                                 }
                                 if let Some(value) = &field_3 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_3_0 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_3_1 {
                                     entries
                                         .push((
                                             crate::str::Str::new("id"),

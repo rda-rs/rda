@@ -38,6 +38,16 @@ impl EntitlementOwnerType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Guild => Some("GUILD"),
+            Self::User => Some("USER"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for EntitlementOwnerType {
     fn serialize<S: serde_core::Serializer>(
@@ -138,6 +148,22 @@ impl EntitlementTenantFulfillmentStatus {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Unspecified => Some("UNKNOWN"),
+            Self::FulfillmentNotNeeded => Some("FULFILLMENT_NOT_NEEDED"),
+            Self::FulfillmentNeeded => Some("FULFILLMENT_NEEDED"),
+            Self::Fulfilled => Some("FULFILLED"),
+            Self::FulfillmentFailed => Some("FULFILLMENT_FAILED"),
+            Self::UnfulfillmentNeeded => Some("UNFULFILLMENT_NEEDED"),
+            Self::Unfulfilled => Some("UNFULFILLED"),
+            Self::UnfulfillmentFailed => Some("UNFULFILLMENT_FAILED"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for EntitlementTenantFulfillmentStatus {
     fn serialize<S: serde_core::Serializer>(
@@ -181,6 +207,34 @@ pub enum EntitlementType {
     ///
     /// Discord value: `10`.
     QuestReward,
+    /// Bought by the user (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    ///
+    /// Discord value: `1`.
+    Purchase,
+    /// Part of a Discord Nitro subscription (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    ///
+    /// Discord value: `2`.
+    PremiumSubscription,
+    /// A gift from the developer of the application (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    ///
+    /// Discord value: `3`.
+    DeveloperGift,
+    /// Bought by a developer in the application's test mode, without paying (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    ///
+    /// Discord value: `4`.
+    TestModePurchase,
+    /// Granted while the SKU was free (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    ///
+    /// Discord value: `5`.
+    FreePurchase,
+    /// A gift from another user (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    ///
+    /// Discord value: `6`.
+    UserGift,
+    /// Claimed for free by a Nitro subscriber (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    ///
+    /// Discord value: `7`.
+    PremiumPurchase,
     /// A value this version of RDA does not know.
     Unknown(UnknownValue<i64>),
 }
@@ -190,6 +244,13 @@ impl EntitlementType {
         match self {
             Self::ApplicationSubscription => 8,
             Self::QuestReward => 10,
+            Self::Purchase => 1,
+            Self::PremiumSubscription => 2,
+            Self::DeveloperGift => 3,
+            Self::TestModePurchase => 4,
+            Self::FreePurchase => 5,
+            Self::UserGift => 6,
+            Self::PremiumPurchase => 7,
             Self::Unknown(value) => *value.get(),
         }
     }
@@ -199,7 +260,31 @@ impl EntitlementType {
         match value {
             8 => Self::ApplicationSubscription,
             10 => Self::QuestReward,
+            1 => Self::Purchase,
+            2 => Self::PremiumSubscription,
+            3 => Self::DeveloperGift,
+            4 => Self::TestModePurchase,
+            5 => Self::FreePurchase,
+            6 => Self::UserGift,
+            7 => Self::PremiumPurchase,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::ApplicationSubscription => Some("APPLICATION_SUBSCRIPTION"),
+            Self::QuestReward => Some("QUEST_REWARD"),
+            Self::Purchase => Some("PURCHASE"),
+            Self::PremiumSubscription => Some("PREMIUM_SUBSCRIPTION"),
+            Self::DeveloperGift => Some("DEVELOPER_GIFT"),
+            Self::TestModePurchase => Some("TEST_MODE_PURCHASE"),
+            Self::FreePurchase => Some("FREE_PURCHASE"),
+            Self::UserGift => Some("USER_GIFT"),
+            Self::PremiumPurchase => Some("PREMIUM_PURCHASE"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -272,6 +357,17 @@ impl SkuIneligibilityReason {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Other => Some("OTHER"),
+            Self::OwnsSkuOrBundleComponent => Some("OWNS_SKU_OR_BUNDLE_COMPONENT"),
+            Self::PlatformRestriction => Some("PLATFORM_RESTRICTION"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for SkuIneligibilityReason {
     fn serialize<S: serde_core::Serializer>(
@@ -340,6 +436,17 @@ impl SubscriptionResponseStatusType {
             1 => Self::Inactive,
             2 => Self::Ending,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Active => Some("ACTIVE"),
+            Self::Inactive => Some("INACTIVE"),
+            Self::Ending => Some("ENDING"),
+            Self::Unknown(_) => None,
         }
     }
 }

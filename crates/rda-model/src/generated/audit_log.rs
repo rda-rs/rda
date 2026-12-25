@@ -494,6 +494,106 @@ impl AuditLogActionType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::GuildUpdate => Some("GUILD_UPDATE"),
+            Self::ChannelCreate => Some("CHANNEL_CREATE"),
+            Self::ChannelUpdate => Some("CHANNEL_UPDATE"),
+            Self::ChannelDelete => Some("CHANNEL_DELETE"),
+            Self::ChannelOverwriteCreate => Some("CHANNEL_OVERWRITE_CREATE"),
+            Self::ChannelOverwriteUpdate => Some("CHANNEL_OVERWRITE_UPDATE"),
+            Self::ChannelOverwriteDelete => Some("CHANNEL_OVERWRITE_DELETE"),
+            Self::ChannelPositionUpdate => Some("CHANNEL_POSITION_UPDATE"),
+            Self::MemberKick => Some("MEMBER_KICK"),
+            Self::MemberPrune => Some("MEMBER_PRUNE"),
+            Self::MemberBanAdd => Some("MEMBER_BAN_ADD"),
+            Self::MemberBanRemove => Some("MEMBER_BAN_REMOVE"),
+            Self::MemberUpdate => Some("MEMBER_UPDATE"),
+            Self::MemberRoleUpdate => Some("MEMBER_ROLE_UPDATE"),
+            Self::MemberMove => Some("MEMBER_MOVE"),
+            Self::MemberDisconnect => Some("MEMBER_DISCONNECT"),
+            Self::BotAdd => Some("BOT_ADD"),
+            Self::RoleCreate => Some("ROLE_CREATE"),
+            Self::RoleUpdate => Some("ROLE_UPDATE"),
+            Self::RoleDelete => Some("ROLE_DELETE"),
+            Self::RolePositionUpdate => Some("ROLE_POSITION_UPDATE"),
+            Self::InviteCreate => Some("INVITE_CREATE"),
+            Self::InviteUpdate => Some("INVITE_UPDATE"),
+            Self::InviteDelete => Some("INVITE_DELETE"),
+            Self::WebhookCreate => Some("WEBHOOK_CREATE"),
+            Self::WebhookUpdate => Some("WEBHOOK_UPDATE"),
+            Self::WebhookDelete => Some("WEBHOOK_DELETE"),
+            Self::EmojiCreate => Some("EMOJI_CREATE"),
+            Self::EmojiUpdate => Some("EMOJI_UPDATE"),
+            Self::EmojiDelete => Some("EMOJI_DELETE"),
+            Self::MessageDelete => Some("MESSAGE_DELETE"),
+            Self::MessageBulkDelete => Some("MESSAGE_BULK_DELETE"),
+            Self::MessagePin => Some("MESSAGE_PIN"),
+            Self::MessageUnpin => Some("MESSAGE_UNPIN"),
+            Self::IntegrationCreate => Some("INTEGRATION_CREATE"),
+            Self::IntegrationUpdate => Some("INTEGRATION_UPDATE"),
+            Self::IntegrationDelete => Some("INTEGRATION_DELETE"),
+            Self::StageInstanceCreate => Some("STAGE_INSTANCE_CREATE"),
+            Self::StageInstanceUpdate => Some("STAGE_INSTANCE_UPDATE"),
+            Self::StageInstanceDelete => Some("STAGE_INSTANCE_DELETE"),
+            Self::StickerCreate => Some("STICKER_CREATE"),
+            Self::StickerUpdate => Some("STICKER_UPDATE"),
+            Self::StickerDelete => Some("STICKER_DELETE"),
+            Self::GuildScheduledEventCreate => Some("GUILD_SCHEDULED_EVENT_CREATE"),
+            Self::GuildScheduledEventUpdate => Some("GUILD_SCHEDULED_EVENT_UPDATE"),
+            Self::GuildScheduledEventDelete => Some("GUILD_SCHEDULED_EVENT_DELETE"),
+            Self::ThreadCreate => Some("THREAD_CREATE"),
+            Self::ThreadUpdate => Some("THREAD_UPDATE"),
+            Self::ThreadDelete => Some("THREAD_DELETE"),
+            Self::ApplicationCommandPermissionUpdate => {
+                Some("APPLICATION_COMMAND_PERMISSION_UPDATE")
+            }
+            Self::SoundboardSoundCreate => Some("SOUNDBOARD_SOUND_CREATE"),
+            Self::SoundboardSoundUpdate => Some("SOUNDBOARD_SOUND_UPDATE"),
+            Self::SoundboardSoundDelete => Some("SOUNDBOARD_SOUND_DELETE"),
+            Self::AutoModerationRuleCreate => Some("AUTO_MODERATION_RULE_CREATE"),
+            Self::AutoModerationRuleUpdate => Some("AUTO_MODERATION_RULE_UPDATE"),
+            Self::AutoModerationRuleDelete => Some("AUTO_MODERATION_RULE_DELETE"),
+            Self::AutoModerationBlockMessage => Some("AUTO_MODERATION_BLOCK_MESSAGE"),
+            Self::AutoModerationFlagToChannel => Some("AUTO_MODERATION_FLAG_TO_CHANNEL"),
+            Self::AutoModerationUserCommDisabled => {
+                Some("AUTO_MODERATION_USER_COMM_DISABLED")
+            }
+            Self::AutoModerationQuarantineUser => Some("AUTO_MODERATION_QUARANTINE_USER"),
+            Self::CreatorMonetizationRequestCreated => {
+                Some("CREATOR_MONETIZATION_REQUEST_CREATED")
+            }
+            Self::CreatorMonetizationTermsAccepted => {
+                Some("CREATOR_MONETIZATION_TERMS_ACCEPTED")
+            }
+            Self::OnboardingPromptCreate => Some("ONBOARDING_PROMPT_CREATE"),
+            Self::OnboardingPromptUpdate => Some("ONBOARDING_PROMPT_UPDATE"),
+            Self::OnboardingPromptDelete => Some("ONBOARDING_PROMPT_DELETE"),
+            Self::OnboardingCreate => Some("ONBOARDING_CREATE"),
+            Self::OnboardingUpdate => Some("ONBOARDING_UPDATE"),
+            Self::GuildHomeFeatureItem => Some("GUILD_HOME_FEATURE_ITEM"),
+            Self::GuildHomeRemoveItem => Some("GUILD_HOME_REMOVE_ITEM"),
+            Self::HarmfulLinksBlockedMessage => Some("HARMFUL_LINKS_BLOCKED_MESSAGE"),
+            Self::HomeSettingsCreate => Some("HOME_SETTINGS_CREATE"),
+            Self::HomeSettingsUpdate => Some("HOME_SETTINGS_UPDATE"),
+            Self::VoiceChannelStatusCreate => Some("VOICE_CHANNEL_STATUS_CREATE"),
+            Self::VoiceChannelStatusDelete => Some("VOICE_CHANNEL_STATUS_DELETE"),
+            Self::GuildScheduledEventExceptionCreate => {
+                Some("GUILD_SCHEDULED_EVENT_EXCEPTION_CREATE")
+            }
+            Self::GuildScheduledEventExceptionUpdate => {
+                Some("GUILD_SCHEDULED_EVENT_EXCEPTION_UPDATE")
+            }
+            Self::GuildScheduledEventExceptionDelete => {
+                Some("GUILD_SCHEDULED_EVENT_EXCEPTION_DELETE")
+            }
+            Self::GuildProfileUpdate => Some("GUILD_PROFILE_UPDATE"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for AuditLogActionType {
     fn serialize<S: serde_core::Serializer>(
@@ -962,7 +1062,17 @@ impl GuildAuditLog {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => {
+                            field_3 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<
+                                        crate::scheduled_event::AnyScheduledEvent,
+                                    >,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
                         5u16 => {
                             field_5 = Some(

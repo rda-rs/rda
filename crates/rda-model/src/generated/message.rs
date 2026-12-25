@@ -57,6 +57,19 @@ impl ActivityActionType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Join => Some("JOIN"),
+            Self::Spectate => Some("SPECTATE"),
+            Self::Listen => Some("LISTEN"),
+            Self::JoinRequest => Some("JOIN_REQUEST"),
+            Self::StreamRequest => Some("STREAM_REQUEST"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ActivityActionType {
     fn serialize<S: serde_core::Serializer>(
@@ -243,6 +256,112 @@ impl<'de> crate::de::Decode<'de> for AuthorType {
         Ok(value)
     }
 }
+/// What an embed shows. Bots and webhooks send `rich` embeds; Discord makes the others.
+///
+/// Values this version of RDA does not know are kept in
+/// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum EmbedType {
+    /// A normal embed with a title, a text, fields and so on.
+    ///
+    /// Discord value: `"rich"`.
+    Rich,
+    /// An image.
+    ///
+    /// Discord value: `"image"`.
+    Image,
+    /// A video.
+    ///
+    /// Discord value: `"video"`.
+    Video,
+    /// Audio, shown with a player.
+    ///
+    /// Discord value: `"audio"`.
+    Audio,
+    /// An animated GIF shown as a video.
+    ///
+    /// Discord value: `"gifv"`.
+    Gifv,
+    /// An article.
+    ///
+    /// Discord value: `"article"`.
+    Article,
+    /// A link.
+    ///
+    /// Discord value: `"link"`.
+    Link,
+    /// The result of a poll that ended.
+    ///
+    /// Discord value: `"poll_result"`.
+    PollResult,
+    /// A link preview built from message components.
+    ///
+    /// Discord value: `"components"`.
+    Components,
+    /// A value this version of RDA does not know.
+    Unknown(UnknownValue<Str>),
+}
+impl EmbedType {
+    /// The raw value Discord uses for this variant.
+    pub fn value(&self) -> &str {
+        match self {
+            Self::Rich => "rich",
+            Self::Image => "image",
+            Self::Video => "video",
+            Self::Audio => "audio",
+            Self::Gifv => "gifv",
+            Self::Article => "article",
+            Self::Link => "link",
+            Self::PollResult => "poll_result",
+            Self::Components => "components",
+            Self::Unknown(value) => value.get(),
+        }
+    }
+    /// The variant for a raw value; unknown values become
+    /// [`Unknown`](Self::Unknown).
+    pub fn from_value(value: &str) -> Self {
+        match value {
+            "rich" => Self::Rich,
+            "image" => Self::Image,
+            "video" => Self::Video,
+            "audio" => Self::Audio,
+            "gifv" => Self::Gifv,
+            "article" => Self::Article,
+            "link" => Self::Link,
+            "poll_result" => Self::PollResult,
+            "components" => Self::Components,
+            other => Self::Unknown(UnknownValue::new(Str::new(other))),
+        }
+    }
+}
+impl serde_core::Serialize for EmbedType {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.value())
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for EmbedType {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        crate::de::string(deserializer, Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for EmbedType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "EmbedType");
+        }
+        Ok(value)
+    }
+}
 /// How a message reference is used: a plain reference such as a reply, or a forward.
 ///
 /// Values this version of RDA does not know are kept in
@@ -277,6 +396,16 @@ impl MessageReferenceType {
             0 => Self::Default,
             1 => Self::Forward,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Default => Some("DEFAULT"),
+            Self::Forward => Some("FORWARD"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -359,6 +488,19 @@ impl MessageShareCustomUserThemeBaseTheme {
             3 => Self::Darker,
             4 => Self::Midnight,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Unset => Some("UNSET"),
+            Self::Dark => Some("DARK"),
+            Self::Light => Some("LIGHT"),
+            Self::Darker => Some("DARKER"),
+            Self::Midnight => Some("MIDNIGHT"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -641,6 +783,64 @@ impl MessageType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Default => Some("DEFAULT"),
+            Self::RecipientAdd => Some("RECIPIENT_ADD"),
+            Self::RecipientRemove => Some("RECIPIENT_REMOVE"),
+            Self::Call => Some("CALL"),
+            Self::ChannelNameChange => Some("CHANNEL_NAME_CHANGE"),
+            Self::ChannelIconChange => Some("CHANNEL_ICON_CHANGE"),
+            Self::ChannelPinnedMessage => Some("CHANNEL_PINNED_MESSAGE"),
+            Self::UserJoin => Some("USER_JOIN"),
+            Self::GuildBoost => Some("GUILD_BOOST"),
+            Self::GuildBoostTier1 => Some("GUILD_BOOST_TIER_1"),
+            Self::GuildBoostTier2 => Some("GUILD_BOOST_TIER_2"),
+            Self::GuildBoostTier3 => Some("GUILD_BOOST_TIER_3"),
+            Self::ChannelFollowAdd => Some("CHANNEL_FOLLOW_ADD"),
+            Self::GuildDiscoveryDisqualified => Some("GUILD_DISCOVERY_DISQUALIFIED"),
+            Self::GuildDiscoveryRequalified => Some("GUILD_DISCOVERY_REQUALIFIED"),
+            Self::GuildDiscoveryGracePeriodInitialWarning => {
+                Some("GUILD_DISCOVERY_GRACE_PERIOD_INITIAL_WARNING")
+            }
+            Self::GuildDiscoveryGracePeriodFinalWarning => {
+                Some("GUILD_DISCOVERY_GRACE_PERIOD_FINAL_WARNING")
+            }
+            Self::ThreadCreated => Some("THREAD_CREATED"),
+            Self::Reply => Some("REPLY"),
+            Self::ChatInputCommand => Some("CHAT_INPUT_COMMAND"),
+            Self::ThreadStarterMessage => Some("THREAD_STARTER_MESSAGE"),
+            Self::GuildInviteReminder => Some("GUILD_INVITE_REMINDER"),
+            Self::ContextMenuCommand => Some("CONTEXT_MENU_COMMAND"),
+            Self::AutoModerationAction => Some("AUTO_MODERATION_ACTION"),
+            Self::RoleSubscriptionPurchase => Some("ROLE_SUBSCRIPTION_PURCHASE"),
+            Self::InteractionPremiumUpsell => Some("INTERACTION_PREMIUM_UPSELL"),
+            Self::StageStart => Some("STAGE_START"),
+            Self::StageEnd => Some("STAGE_END"),
+            Self::StageSpeaker => Some("STAGE_SPEAKER"),
+            Self::StageTopic => Some("STAGE_TOPIC"),
+            Self::GuildApplicationPremiumSubscription => {
+                Some("GUILD_APPLICATION_PREMIUM_SUBSCRIPTION")
+            }
+            Self::GuildIncidentAlertModeEnabled => {
+                Some("GUILD_INCIDENT_ALERT_MODE_ENABLED")
+            }
+            Self::GuildIncidentAlertModeDisabled => {
+                Some("GUILD_INCIDENT_ALERT_MODE_DISABLED")
+            }
+            Self::GuildIncidentReportRaid => Some("GUILD_INCIDENT_REPORT_RAID"),
+            Self::GuildIncidentReportFalseAlarm => {
+                Some("GUILD_INCIDENT_REPORT_FALSE_ALARM")
+            }
+            Self::PollResult => Some("POLL_RESULT"),
+            Self::HdStreamingUpgraded => Some("HD_STREAMING_UPGRADED"),
+            Self::PurchaseNotification => Some("PURCHASE_NOTIFICATION"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for MessageType {
     fn serialize<S: serde_core::Serializer>(
@@ -699,6 +899,15 @@ impl PollLayoutType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Default => Some("DEFAULT"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for PollLayoutType {
     fn serialize<S: serde_core::Serializer>(
@@ -755,6 +964,15 @@ impl PurchaseType {
         match value {
             0 => Self::GuildProduct,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::GuildProduct => Some("GUILD_PRODUCT"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -819,6 +1037,16 @@ impl ReactionType {
             0 => Self::Normal,
             1 => Self::Burst,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Normal => Some("NORMAL"),
+            Self::Burst => Some("BURST"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -1267,6 +1495,18 @@ impl StickerFormatType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Png => Some("PNG"),
+            Self::Apng => Some("APNG"),
+            Self::Lottie => Some("LOTTIE"),
+            Self::Gif => Some("GIF"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for StickerFormatType {
     fn serialize<S: serde_core::Serializer>(
@@ -1329,6 +1569,16 @@ impl StickerType {
             1 => Self::Standard,
             2 => Self::Guild,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Standard => Some("STANDARD"),
+            Self::Guild => Some("GUILD"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -2029,7 +2279,15 @@ impl BasicMessage {
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
-                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => {
+                            field_8 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::component::MessageComponent>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
                         11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
@@ -2293,7 +2551,8 @@ impl ContentScanMetadata {
 pub struct CustomClientTheme {
     /// How strongly the theme's colors are mixed in (0 to 100).
     pub base_mix: i64,
-    /// The light or dark mode the theme is built on.
+    /// The light or dark mode the theme is built on; also `Unset` when Discord
+    /// leaves it out.
     pub base_theme: crate::message::MessageShareCustomUserThemeBaseTheme,
     /// The colors of the theme as hexadecimal strings without `#` (at most five).
     pub colors: Vec<crate::str::Str>,
@@ -2390,7 +2649,7 @@ impl CustomClientTheme {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
@@ -2403,9 +2662,9 @@ impl CustomClientTheme {
                                 "base_mix",
                             ))?,
                         base_theme: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "base_theme",
-                            ))?,
+                            .unwrap_or(
+                                crate::message::MessageShareCustomUserThemeBaseTheme::Unset,
+                            ),
                         colors: field_2
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "colors",
@@ -2828,7 +3087,15 @@ impl Message {
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
-                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => {
+                            field_8 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::component::MessageComponent>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
                         11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
@@ -6031,6 +6298,9 @@ impl<'de> serde_core::Deserialize<'de> for MinimalContentMessage {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for MinimalContentMessage {
+    const NAME: &'static str = "MinimalContentMessage";
+}
 impl<'de> crate::de::Decode<'de> for MinimalContentMessage {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6104,7 +6374,15 @@ impl MinimalContentMessage {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => {
+                            field_1 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::component::MessageComponent>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
@@ -6134,35 +6412,49 @@ impl MinimalContentMessage {
                 }
                 Ok(
                     O::wrap(MinimalContentMessage {
-                        attachments: field_0
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "attachments",
-                            ))?,
-                        components: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "components",
-                            ))?,
-                        content: field_2
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "content",
-                            ))?,
+                        attachments: crate::de::or_default(
+                            field_0,
+                            cx,
+                            "MinimalContentMessage",
+                            "attachments",
+                        ),
+                        components: crate::de::or_default(
+                            field_1,
+                            cx,
+                            "MinimalContentMessage",
+                            "components",
+                        ),
+                        content: crate::de::or_default(
+                            field_2,
+                            cx,
+                            "MinimalContentMessage",
+                            "content",
+                        ),
                         edited_timestamp: field_3,
-                        embeds: field_4
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "embeds",
-                            ))?,
-                        flags: field_5
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "flags",
-                            ))?,
-                        mention_roles: field_6
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "mention_roles",
-                            ))?,
-                        mentions: field_7
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "mentions",
-                            ))?,
+                        embeds: crate::de::or_default(
+                            field_4,
+                            cx,
+                            "MinimalContentMessage",
+                            "embeds",
+                        ),
+                        flags: crate::de::or_default(
+                            field_5,
+                            cx,
+                            "MinimalContentMessage",
+                            "flags",
+                        ),
+                        mention_roles: crate::de::or_default(
+                            field_6,
+                            cx,
+                            "MinimalContentMessage",
+                            "mention_roles",
+                        ),
+                        mentions: crate::de::or_default(
+                            field_7,
+                            cx,
+                            "MinimalContentMessage",
+                            "mentions",
+                        ),
                         sticker_items: field_8,
                         stickers: field_9,
                         timestamp: field_10
@@ -7659,6 +7951,9 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for SearchMessage {
+    const NAME: &'static str = "SearchMessage";
+}
 impl<'de> crate::de::Decode<'de> for SearchMessage {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -7816,7 +8111,15 @@ impl SearchMessage {
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = crate::de::next(&mut map, cx)?,
                         8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
-                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => {
+                            field_9 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::component::MessageComponent>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
                         11u16 => field_11 = crate::de::next(&mut map, cx)?,
                         12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
@@ -7875,10 +8178,12 @@ impl SearchMessage {
                         actor: field_1,
                         application: field_2,
                         application_id: field_3,
-                        attachments: field_4
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "attachments",
-                            ))?,
+                        attachments: crate::de::or_default(
+                            field_4,
+                            cx,
+                            "SearchMessage",
+                            "attachments",
+                        ),
                         author: field_5
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "author",
@@ -7889,51 +8194,66 @@ impl SearchMessage {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "channel_id",
                             ))?,
-                        components: field_9
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "components",
-                            ))?,
-                        content: field_10
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "content",
-                            ))?,
+                        components: crate::de::or_default(
+                            field_9,
+                            cx,
+                            "SearchMessage",
+                            "components",
+                        ),
+                        content: crate::de::or_default(
+                            field_10,
+                            cx,
+                            "SearchMessage",
+                            "content",
+                        ),
                         edited_timestamp: field_11,
-                        embeds: field_12
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "embeds",
-                            ))?,
-                        flags: field_13
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "flags",
-                            ))?,
+                        embeds: crate::de::or_default(
+                            field_12,
+                            cx,
+                            "SearchMessage",
+                            "embeds",
+                        ),
+                        flags: crate::de::or_default(
+                            field_13,
+                            cx,
+                            "SearchMessage",
+                            "flags",
+                        ),
                         forward_source_author_id: field_14,
-                        hit: field_15
-                            .ok_or_else(|| serde_core::de::Error::missing_field("hit"))?,
+                        hit: crate::de::or_default(field_15, cx, "SearchMessage", "hit"),
                         id: field_16
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                         interaction: field_17,
                         interaction_metadata: field_18,
                         lobby_member: field_19,
                         mention_channels: field_20,
-                        mention_everyone: field_21
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "mention_everyone",
-                            ))?,
-                        mention_roles: field_22
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "mention_roles",
-                            ))?,
-                        mentions: field_23
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "mentions",
-                            ))?,
+                        mention_everyone: crate::de::or_default(
+                            field_21,
+                            cx,
+                            "SearchMessage",
+                            "mention_everyone",
+                        ),
+                        mention_roles: crate::de::or_default(
+                            field_22,
+                            cx,
+                            "SearchMessage",
+                            "mention_roles",
+                        ),
+                        mentions: crate::de::or_default(
+                            field_23,
+                            cx,
+                            "SearchMessage",
+                            "mentions",
+                        ),
                         message_reference: field_24,
                         message_snapshots: field_25,
                         nonce: field_26,
-                        pinned: field_27
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "pinned",
-                            ))?,
+                        pinned: crate::de::or_default(
+                            field_27,
+                            cx,
+                            "SearchMessage",
+                            "pinned",
+                        ),
                         poll: field_28,
                         position: field_29,
                         purchase_notification: field_30,
@@ -7951,8 +8271,7 @@ impl SearchMessage {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "timestamp",
                             ))?,
-                        tts: field_42
-                            .ok_or_else(|| serde_core::de::Error::missing_field("tts"))?,
+                        tts: crate::de::or_default(field_42, cx, "SearchMessage", "tts"),
                         kind: field_43
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",

@@ -227,6 +227,9 @@ impl<'de> serde_core::Deserialize<'de> for VoiceState {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for VoiceState {
+    const NAME: &'static str = "VoiceState";
+}
 impl<'de> crate::de::Decode<'de> for VoiceState {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,

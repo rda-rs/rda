@@ -63,6 +63,20 @@ impl ButtonStyleType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Primary => Some("PRIMARY"),
+            Self::Secondary => Some("SECONDARY"),
+            Self::Success => Some("SUCCESS"),
+            Self::Danger => Some("DANGER"),
+            Self::Link => Some("LINK"),
+            Self::Premium => Some("PREMIUM"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ButtonStyleType {
     fn serialize<S: serde_core::Serializer>(
@@ -133,6 +147,17 @@ impl MenuActionItemStyle {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Default => Some("DEFAULT"),
+            Self::Danger => Some("DANGER"),
+            Self::Link => Some("LINK"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for MenuActionItemStyle {
     fn serialize<S: serde_core::Serializer>(
@@ -195,6 +220,16 @@ impl MessageComponentSeparatorSpacingSize {
             1 => Self::Small,
             2 => Self::Large,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Small => Some("SMALL"),
+            Self::Large => Some("LARGE"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -393,6 +428,38 @@ impl MessageComponentType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::ActionRow => Some("ACTION_ROW"),
+            Self::Button => Some("BUTTON"),
+            Self::StringSelect => Some("STRING_SELECT"),
+            Self::TextInput => Some("TEXT_INPUT"),
+            Self::UserSelect => Some("USER_SELECT"),
+            Self::RoleSelect => Some("ROLE_SELECT"),
+            Self::MentionableSelect => Some("MENTIONABLE_SELECT"),
+            Self::ChannelSelect => Some("CHANNEL_SELECT"),
+            Self::Section => Some("SECTION"),
+            Self::TextDisplay => Some("TEXT_DISPLAY"),
+            Self::Thumbnail => Some("THUMBNAIL"),
+            Self::MediaGallery => Some("MEDIA_GALLERY"),
+            Self::File => Some("FILE"),
+            Self::Separator => Some("SEPARATOR"),
+            Self::Container => Some("CONTAINER"),
+            Self::Label => Some("LABEL"),
+            Self::FileUpload => Some("FILE_UPLOAD"),
+            Self::RadioGroup => Some("RADIO_GROUP"),
+            Self::CheckboxGroup => Some("CHECKBOX_GROUP"),
+            Self::Checkbox => Some("CHECKBOX"),
+            Self::Collapsible => Some("COLLAPSIBLE"),
+            Self::OverflowMenu => Some("OVERFLOW_MENU"),
+            Self::MenuActionItem => Some("MENU_ACTION_ITEM"),
+            Self::ColorPicker => Some("COLOR_PICKER"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for MessageComponentType {
     fn serialize<S: serde_core::Serializer>(
@@ -527,6 +594,16 @@ impl TextInputStyleType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Short => Some("SHORT"),
+            Self::Paragraph => Some("PARAGRAPH"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for TextInputStyleType {
     fn serialize<S: serde_core::Serializer>(
@@ -610,6 +687,19 @@ impl ThumbnailSize {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::LargeResponsive => Some("LARGE_RESPONSIVE"),
+            Self::Large => Some("LARGE"),
+            Self::MediumResponsive => Some("MEDIUM_RESPONSIVE"),
+            Self::Medium => Some("MEDIUM"),
+            Self::Small => Some("SMALL"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ThumbnailSize {
     fn serialize<S: serde_core::Serializer>(
@@ -645,7 +735,8 @@ pub struct ActionRowComponent {
     /// The components in the row: up to five buttons or a single select menu.
     pub components: Vec<crate::component::ActionRowChild>,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The component type; always the action row (1).
     pub kind: crate::component::MessageComponentType,
@@ -735,7 +826,7 @@ impl ActionRowComponent {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -746,8 +837,7 @@ impl ActionRowComponent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "components",
                             ))?,
-                        id: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_1.unwrap_or(0),
                         kind: field_2
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -773,7 +863,8 @@ pub struct ButtonComponent {
     /// The emoji on the button; `None` when it has none. Premium buttons have neither label nor emoji.
     pub emoji: Option<crate::component::ComponentEmoji>,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The text on the button (at most 80 characters); `None` when it has none.
     pub label: Option<crate::str::Str>,
@@ -904,7 +995,7 @@ impl ButtonComponent {
                         0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
@@ -918,8 +1009,7 @@ impl ButtonComponent {
                         custom_id: field_0,
                         disabled: field_1,
                         emoji: field_2,
-                        id: field_3
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_3.unwrap_or(0),
                         label: field_4,
                         sku_id: field_5,
                         style: field_6
@@ -944,7 +1034,8 @@ impl ButtonComponent {
 #[non_exhaustive]
 pub struct CollapsibleComponent {
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The items users can expand (1 to 10).
     pub items: Vec<crate::component::CollapsibleItem>,
@@ -1035,7 +1126,7 @@ impl CollapsibleComponent {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
@@ -1043,8 +1134,7 @@ impl CollapsibleComponent {
                 }
                 Ok(
                     O::wrap(CollapsibleComponent {
-                        id: field_0
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_0.unwrap_or(0),
                         items: field_1
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "items",
@@ -1325,7 +1415,8 @@ pub struct ContainerComponent {
     /// sections, media galleries, separators and files.
     pub components: Vec<crate::component::ContainerChild>,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// Whether the container's content is blurred until the user reveals it.
     pub spoiler: bool,
@@ -1425,9 +1516,17 @@ impl ContainerComponent {
                 {
                     match key {
                         0u16 => field_0 = crate::de::next(&mut map, cx)?,
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
-                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => {
+                            field_1 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::component::ContainerChild>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -1439,12 +1538,8 @@ impl ContainerComponent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "components",
                             ))?,
-                        id: field_2
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                        spoiler: field_3
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "spoiler",
-                            ))?,
+                        id: field_2.unwrap_or(0),
+                        spoiler: field_3.unwrap_or(false),
                         kind: field_4
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -1465,7 +1560,8 @@ pub struct FileComponent {
     /// `attachment://` URL when sending), never to an external URL.
     pub file: crate::component::UnfurledMedia,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The name of the file, filled in by Discord; `None` when Discord does not know it.
     pub name: Option<crate::str::Str>,
@@ -1574,10 +1670,10 @@ impl FileComponent {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
-                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -1588,14 +1684,10 @@ impl FileComponent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "file",
                             ))?,
-                        id: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_1.unwrap_or(0),
                         name: field_2,
                         size: field_3,
-                        spoiler: field_4
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "spoiler",
-                            ))?,
+                        spoiler: field_4.unwrap_or(false),
                         kind: field_5
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -1613,7 +1705,8 @@ impl FileComponent {
 #[non_exhaustive]
 pub struct MediaGalleryComponent {
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The media shown in the gallery (1 to 10 items).
     pub items: Vec<crate::component::MediaGalleryItem>,
@@ -1704,16 +1797,23 @@ impl MediaGalleryComponent {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => {
+                            field_1 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::component::MediaGalleryItem>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(
                     O::wrap(MediaGalleryComponent {
-                        id: field_0
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_0.unwrap_or(0),
                         items: field_1
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "items",
@@ -1775,6 +1875,9 @@ impl<'de> serde_core::Deserialize<'de> for MediaGalleryItem {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for MediaGalleryItem {
+    const NAME: &'static str = "MediaGalleryItem";
+}
 impl<'de> crate::de::Decode<'de> for MediaGalleryItem {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1829,7 +1932,7 @@ impl MediaGalleryItem {
                     match key {
                         0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
-                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1840,10 +1943,7 @@ impl MediaGalleryItem {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "media",
                             ))?,
-                        spoiler: field_2
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "spoiler",
-                            ))?,
+                        spoiler: field_2.unwrap_or(false),
                         extra: extra.finish(),
                     }),
                 )
@@ -1864,7 +1964,8 @@ pub struct MentionableSelectComponent {
     /// Whether the select menu is disabled; `None` means it is not.
     pub disabled: Option<bool>,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The most users or roles that can be chosen (1 to 25).
     pub max_values: i64,
@@ -1987,9 +2088,9 @@ impl MentionableSelectComponent {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
-                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
-                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
@@ -2003,16 +2104,9 @@ impl MentionableSelectComponent {
                             ))?,
                         default_values: field_1,
                         disabled: field_2,
-                        id: field_3
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                        max_values: field_4
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "max_values",
-                            ))?,
-                        min_values: field_5
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "min_values",
-                            ))?,
+                        id: field_3.unwrap_or(0),
+                        max_values: field_4.unwrap_or(1),
+                        min_values: field_5.unwrap_or(1),
                         placeholder: field_6,
                         kind: field_7
                             .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -2039,7 +2133,8 @@ pub struct MenuActionItemComponent {
     /// The emoji next to the label; `None` when it has none.
     pub emoji: Option<crate::component::ComponentEmoji>,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The text of the item (at most 80 characters).
     pub label: crate::str::Str,
@@ -2379,7 +2474,8 @@ pub struct OverflowMenuComponent {
     /// The groups of the menu (1 to 8, with at most 8 items in all).
     pub groups: Vec<crate::component::OverflowMenuGroup>,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The component type; always the overflow menu (25).
     pub kind: crate::component::MessageComponentType,
@@ -2469,7 +2565,7 @@ impl OverflowMenuComponent {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -2480,8 +2576,7 @@ impl OverflowMenuComponent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "groups",
                             ))?,
-                        id: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_1.unwrap_or(0),
                         kind: field_2
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -2620,7 +2715,8 @@ pub struct RoleSelectComponent {
     /// Whether the select menu is disabled; `None` means it is not.
     pub disabled: Option<bool>,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The most roles that can be chosen (1 to 25).
     pub max_values: i64,
@@ -2739,9 +2835,9 @@ impl RoleSelectComponent {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
-                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
-                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
@@ -2755,16 +2851,9 @@ impl RoleSelectComponent {
                             ))?,
                         default_values: field_1,
                         disabled: field_2,
-                        id: field_3
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                        max_values: field_4
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "max_values",
-                            ))?,
-                        min_values: field_5
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "min_values",
-                            ))?,
+                        id: field_3.unwrap_or(0),
+                        max_values: field_4.unwrap_or(1),
+                        min_values: field_5.unwrap_or(1),
                         placeholder: field_6,
                         kind: field_7
                             .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -2905,7 +2994,8 @@ pub struct SectionComponent {
     /// may allow other kinds of components here later.
     pub components: Vec<crate::component::TextDisplayComponent>,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The component type; always the section (9).
     pub kind: crate::component::MessageComponentType,
@@ -2999,7 +3089,7 @@ impl SectionComponent {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
-                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -3014,8 +3104,7 @@ impl SectionComponent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "components",
                             ))?,
-                        id: field_2
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_2.unwrap_or(0),
                         kind: field_3
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -3035,7 +3124,8 @@ pub struct SeparatorComponent {
     /// Whether a dividing line is drawn; without it the separator only adds space.
     pub divider: bool,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// How much vertical space the separator adds: small or large.
     pub spacing: crate::component::MessageComponentSeparatorSpacingSize,
@@ -3131,25 +3221,21 @@ impl SeparatorComponent {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
-                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(
                     O::wrap(SeparatorComponent {
-                        divider: field_0
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "divider",
-                            ))?,
-                        id: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        divider: field_0.unwrap_or(true),
+                        id: field_1.unwrap_or(0),
                         spacing: field_2
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "spacing",
-                            ))?,
+                            .unwrap_or(
+                                crate::component::MessageComponentSeparatorSpacingSize::Small,
+                            ),
                         kind: field_3
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -3172,7 +3258,8 @@ pub struct StringSelectComponent {
     /// Whether the select menu is disabled; `None` means it is not.
     pub disabled: Option<bool>,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The most options that can be chosen (1 to 25).
     pub max_values: i64,
@@ -3290,9 +3377,9 @@ impl StringSelectComponent {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
-                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
@@ -3306,16 +3393,9 @@ impl StringSelectComponent {
                                 "custom_id",
                             ))?,
                         disabled: field_1,
-                        id: field_2
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                        max_values: field_3
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "max_values",
-                            ))?,
-                        min_values: field_4
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "min_values",
-                            ))?,
+                        id: field_2.unwrap_or(0),
+                        max_values: field_3.unwrap_or(1),
+                        min_values: field_4.unwrap_or(1),
                         options: field_5
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "options",
@@ -3481,7 +3561,8 @@ pub struct TextDisplayComponent {
     /// characters; all text displays of a message share that limit).
     pub content: crate::str::Str,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The component type; always the text display (10).
     pub kind: crate::component::MessageComponentType,
@@ -3571,7 +3652,7 @@ impl TextDisplayComponent {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -3582,8 +3663,7 @@ impl TextDisplayComponent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "content",
                             ))?,
-                        id: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_1.unwrap_or(0),
                         kind: field_2
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -3604,7 +3684,8 @@ pub struct TextInputComponent {
     /// with the modal submission.
     pub custom_id: crate::str::Str,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The label shown above the input; `None` when it has none. Inputs placed
     /// in a label component take their label from there instead.
@@ -3742,7 +3823,7 @@ impl TextInputComponent {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
@@ -3760,8 +3841,7 @@ impl TextInputComponent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "custom_id",
                             ))?,
-                        id: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_1.unwrap_or(0),
                         label: field_2,
                         max_length: field_3,
                         min_length: field_4,
@@ -3941,7 +4021,8 @@ pub struct ThumbnailComponent {
     /// The alt text of the image (at most 1024 characters); `None` when there is none.
     pub description: Option<crate::str::Str>,
     /// The numeric identifier of the component, unique within the message or
-    /// modal. Discord numbers components in order when the sender gave none.
+    /// modal. Discord numbers components in order when the sender gave none; 0
+    /// when Discord leaves it out.
     pub id: i64,
     /// The image shown: an uploaded attachment or an external URL. Videos are not supported.
     pub media: crate::component::UnfurledMedia,
@@ -4050,9 +4131,9 @@ impl ThumbnailComponent {
                 {
                     match key {
                         0u16 => field_0 = crate::de::next(&mut map, cx)?,
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
@@ -4061,16 +4142,12 @@ impl ThumbnailComponent {
                 Ok(
                     O::wrap(ThumbnailComponent {
                         description: field_0,
-                        id: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_1.unwrap_or(0),
                         media: field_2
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "media",
                             ))?,
-                        spoiler: field_3
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "spoiler",
-                            ))?,
+                        spoiler: field_3.unwrap_or(false),
                         kind: field_4
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -4559,8 +4636,7 @@ impl ActionRowChild {
                                     custom_id: field_0,
                                     disabled: field_1,
                                     emoji: field_2,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_3.unwrap_or(0),
                                     label: field_4,
                                     sku_id: field_5,
                                     style: match field_6_0 {
@@ -4597,16 +4673,9 @@ impl ActionRowChild {
                                         }
                                     },
                                     disabled: field_1,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                    max_values: field_11
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "max_values",
-                                        ))?,
-                                    min_values: field_12
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "min_values",
-                                        ))?,
+                                    id: field_3.unwrap_or(0),
+                                    max_values: field_11.unwrap_or(1),
+                                    min_values: field_12.unwrap_or(1),
                                     placeholder: field_13,
                                     kind: tag,
                                     extra: crate::de::extra(other),
@@ -4628,16 +4697,9 @@ impl ActionRowChild {
                                         }
                                     },
                                     disabled: field_1,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                    max_values: field_11
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "max_values",
-                                        ))?,
-                                    min_values: field_12
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "min_values",
-                                        ))?,
+                                    id: field_3.unwrap_or(0),
+                                    max_values: field_11.unwrap_or(1),
+                                    min_values: field_12.unwrap_or(1),
                                     placeholder: field_13,
                                     kind: tag,
                                     extra: crate::de::extra(other),
@@ -4649,8 +4711,7 @@ impl ActionRowChild {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "groups",
                                         ))?,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_3.unwrap_or(0),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -4671,16 +4732,9 @@ impl ActionRowChild {
                                         }
                                     },
                                     disabled: field_1,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                    max_values: field_11
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "max_values",
-                                        ))?,
-                                    min_values: field_12
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "min_values",
-                                        ))?,
+                                    id: field_3.unwrap_or(0),
+                                    max_values: field_11.unwrap_or(1),
+                                    min_values: field_12.unwrap_or(1),
                                     placeholder: field_13,
                                     kind: tag,
                                     extra: crate::de::extra(other),
@@ -4693,16 +4747,9 @@ impl ActionRowChild {
                                             "custom_id",
                                         ))?,
                                     disabled: field_1,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                    max_values: field_11
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "max_values",
-                                        ))?,
-                                    min_values: field_12
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "min_values",
-                                        ))?,
+                                    id: field_3.unwrap_or(0),
+                                    max_values: field_11.unwrap_or(1),
+                                    min_values: field_12.unwrap_or(1),
                                     options: field_15
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "options",
@@ -4718,8 +4765,7 @@ impl ActionRowChild {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "custom_id",
                                         ))?,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_3.unwrap_or(0),
                                     label: field_4,
                                     max_length: field_16,
                                     min_length: field_17,
@@ -4758,16 +4804,9 @@ impl ActionRowChild {
                                         }
                                     },
                                     disabled: field_1,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                    max_values: field_11
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "max_values",
-                                        ))?,
-                                    min_values: field_12
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "min_values",
-                                        ))?,
+                                    id: field_3.unwrap_or(0),
+                                    max_values: field_11.unwrap_or(1),
+                                    min_values: field_12.unwrap_or(1),
                                     placeholder: field_13,
                                     kind: tag,
                                     extra: crate::de::extra(other),
@@ -5105,7 +5144,13 @@ impl CollapsibleChild {
                             field_6 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(7u16) => {
-                            field_7 = crate::de::next(&mut map, cx)?;
+                            field_7 = crate::de::next::<
+                                Option<
+                                    crate::de::Tolerant<crate::component::MediaGalleryItem>,
+                                >,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
                         }
                         crate::de::UnionKey::Field(8u16) => {
                             field_8 = crate::de::next(&mut map, cx)?;
@@ -5146,8 +5191,7 @@ impl CollapsibleChild {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "components",
                                         ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -5158,22 +5202,17 @@ impl CollapsibleChild {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "file",
                                         ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     name: field_4,
                                     size: field_5,
-                                    spoiler: field_6
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "spoiler",
-                                        ))?,
+                                    spoiler: field_6.unwrap_or(false),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
                             }
                             2u16 => {
                                 CollapsibleChild::MediaGallery(crate::component::MediaGalleryComponent {
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     items: field_7
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "items",
@@ -5200,24 +5239,19 @@ impl CollapsibleChild {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "components",
                                         ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
                             }
                             4u16 => {
                                 CollapsibleChild::Separator(crate::component::SeparatorComponent {
-                                    divider: field_9
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "divider",
-                                        ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    divider: field_9.unwrap_or(true),
+                                    id: field_1.unwrap_or(0),
                                     spacing: field_10
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "spacing",
-                                        ))?,
+                                        .unwrap_or(
+                                            crate::component::MessageComponentSeparatorSpacingSize::Small,
+                                        ),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -5228,8 +5262,7 @@ impl CollapsibleChild {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "content",
                                         ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -5391,6 +5424,9 @@ impl<'de> serde_core::Deserialize<'de> for ContainerChild {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for ContainerChild {
+    const NAME: &'static str = "ContainerChild";
+}
 impl<'de> crate::de::Decode<'de> for ContainerChild {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -5506,7 +5542,15 @@ impl ContainerChild {
                         crate::de::UnionKey::Field(3u16) => {
                             match variant {
                                 Some(1) => field_3_0 = crate::de::next(&mut map, cx)?,
-                                Some(3) => field_3_1 = crate::de::next(&mut map, cx)?,
+                                Some(3) => {
+                                    field_3_1 = crate::de::next::<
+                                        Option<
+                                            crate::de::Tolerant<crate::component::MediaGalleryItem>,
+                                        >,
+                                        _,
+                                    >(&mut map, cx)?
+                                        .map(|list| list.0);
+                                }
                                 None | Some(u16::MAX) => {
                                     field_3 = map.next_value::<Option<crate::raw::RawValue>>()?;
                                 }
@@ -5566,16 +5610,14 @@ impl ContainerChild {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "components",
                                         ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
                             }
                             1u16 => {
                                 ContainerChild::Collapsible(crate::component::CollapsibleComponent {
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     items: match field_3_0 {
                                         Some(value) => Some(value),
                                         None => {
@@ -5599,14 +5641,10 @@ impl ContainerChild {
                                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                                 "file",
                                             ))?,
-                                        id: field_1
-                                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                        id: field_1.unwrap_or(0),
                                         name: field_5,
                                         size: field_6,
-                                        spoiler: field_7
-                                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                                "spoiler",
-                                            ))?,
+                                        spoiler: field_7.unwrap_or(false),
                                         kind: tag,
                                         extra: crate::de::extra(other),
                                     }),
@@ -5614,15 +5652,15 @@ impl ContainerChild {
                             }
                             3u16 => {
                                 ContainerChild::MediaGallery(crate::component::MediaGalleryComponent {
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     items: match field_3_1 {
                                         Some(value) => Some(value),
                                         None => {
                                             crate::de::from_raw_in::<
-                                                Vec<crate::component::MediaGalleryItem>,
+                                                crate::de::Tolerant<crate::component::MediaGalleryItem>,
                                                 A::Error,
                                             >(field_3, cx)?
+                                                .map(|list| list.0)
                                         }
                                     }
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -5651,8 +5689,7 @@ impl ContainerChild {
                                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                                 "components",
                                             ))?,
-                                        id: field_1
-                                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                        id: field_1.unwrap_or(0),
                                         kind: tag,
                                         extra: crate::de::extra(other),
                                     }),
@@ -5660,16 +5697,12 @@ impl ContainerChild {
                             }
                             5u16 => {
                                 ContainerChild::Separator(crate::component::SeparatorComponent {
-                                    divider: field_9
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "divider",
-                                        ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    divider: field_9.unwrap_or(true),
+                                    id: field_1.unwrap_or(0),
                                     spacing: field_10
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "spacing",
-                                        ))?,
+                                        .unwrap_or(
+                                            crate::component::MessageComponentSeparatorSpacingSize::Small,
+                                        ),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -5680,8 +5713,7 @@ impl ContainerChild {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "content",
                                         ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -6022,6 +6054,9 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponent {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for MessageComponent {
+    const NAME: &'static str = "MessageComponent";
+}
 impl<'de> crate::de::Decode<'de> for MessageComponent {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6119,7 +6154,15 @@ impl MessageComponent {
                         crate::de::UnionKey::Field(0u16) => {
                             match variant {
                                 Some(0) => field_0_0 = crate::de::next(&mut map, cx)?,
-                                Some(2) => field_0_1 = crate::de::next(&mut map, cx)?,
+                                Some(2) => {
+                                    field_0_1 = crate::de::next::<
+                                        Option<
+                                            crate::de::Tolerant<crate::component::ContainerChild>,
+                                        >,
+                                        _,
+                                    >(&mut map, cx)?
+                                        .map(|list| list.0);
+                                }
                                 Some(5) => field_0_2 = crate::de::next(&mut map, cx)?,
                                 None | Some(u16::MAX) => {
                                     field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
@@ -6142,7 +6185,15 @@ impl MessageComponent {
                         crate::de::UnionKey::Field(3u16) => {
                             match variant {
                                 Some(1) => field_3_0 = crate::de::next(&mut map, cx)?,
-                                Some(4) => field_3_1 = crate::de::next(&mut map, cx)?,
+                                Some(4) => {
+                                    field_3_1 = crate::de::next::<
+                                        Option<
+                                            crate::de::Tolerant<crate::component::MediaGalleryItem>,
+                                        >,
+                                        _,
+                                    >(&mut map, cx)?
+                                        .map(|list| list.0);
+                                }
                                 None | Some(u16::MAX) => {
                                     field_3 = map.next_value::<Option<crate::raw::RawValue>>()?;
                                 }
@@ -6205,16 +6256,14 @@ impl MessageComponent {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "components",
                                         ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
                             }
                             1u16 => {
                                 MessageComponent::Collapsible(crate::component::CollapsibleComponent {
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     items: match field_3_0 {
                                         Some(value) => Some(value),
                                         None => {
@@ -6238,20 +6287,17 @@ impl MessageComponent {
                                         Some(value) => Some(value),
                                         None => {
                                             crate::de::from_raw_in::<
-                                                Vec<crate::component::ContainerChild>,
+                                                crate::de::Tolerant<crate::component::ContainerChild>,
                                                 A::Error,
                                             >(field_0, cx)?
+                                                .map(|list| list.0)
                                         }
                                     }
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "components",
                                         ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                    spoiler: field_5
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "spoiler",
-                                        ))?,
+                                    id: field_1.unwrap_or(0),
+                                    spoiler: field_5.unwrap_or(false),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -6263,14 +6309,10 @@ impl MessageComponent {
                                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                                 "file",
                                             ))?,
-                                        id: field_1
-                                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                        id: field_1.unwrap_or(0),
                                         name: field_7,
                                         size: field_8,
-                                        spoiler: field_5
-                                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                                "spoiler",
-                                            ))?,
+                                        spoiler: field_5.unwrap_or(false),
                                         kind: tag,
                                         extra: crate::de::extra(other),
                                     }),
@@ -6278,15 +6320,15 @@ impl MessageComponent {
                             }
                             4u16 => {
                                 MessageComponent::MediaGallery(crate::component::MediaGalleryComponent {
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     items: match field_3_1 {
                                         Some(value) => Some(value),
                                         None => {
                                             crate::de::from_raw_in::<
-                                                Vec<crate::component::MediaGalleryItem>,
+                                                crate::de::Tolerant<crate::component::MediaGalleryItem>,
                                                 A::Error,
                                             >(field_3, cx)?
+                                                .map(|list| list.0)
                                         }
                                     }
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -6315,8 +6357,7 @@ impl MessageComponent {
                                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                                 "components",
                                             ))?,
-                                        id: field_1
-                                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                        id: field_1.unwrap_or(0),
                                         kind: tag,
                                         extra: crate::de::extra(other),
                                     }),
@@ -6324,16 +6365,12 @@ impl MessageComponent {
                             }
                             6u16 => {
                                 MessageComponent::Separator(crate::component::SeparatorComponent {
-                                    divider: field_10
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "divider",
-                                        ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    divider: field_10.unwrap_or(true),
+                                    id: field_1.unwrap_or(0),
                                     spacing: field_11
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "spacing",
-                                        ))?,
+                                        .unwrap_or(
+                                            crate::component::MessageComponentSeparatorSpacingSize::Small,
+                                        ),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -6344,8 +6381,7 @@ impl MessageComponent {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "content",
                                         ))?,
-                                    id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_1.unwrap_or(0),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -6650,8 +6686,7 @@ impl SectionAccessory {
                                     custom_id: field_0,
                                     disabled: field_1,
                                     emoji: field_2,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_3.unwrap_or(0),
                                     label: field_4,
                                     sku_id: field_5,
                                     style: field_6
@@ -6669,8 +6704,7 @@ impl SectionAccessory {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "groups",
                                         ))?,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_3.unwrap_or(0),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -6678,16 +6712,12 @@ impl SectionAccessory {
                             2u16 => {
                                 SectionAccessory::Thumbnail(crate::component::ThumbnailComponent {
                                     description: field_10,
-                                    id: field_3
-                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    id: field_3.unwrap_or(0),
                                     media: field_11
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "media",
                                         ))?,
-                                    spoiler: field_12
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "spoiler",
-                                        ))?,
+                                    spoiler: field_12.unwrap_or(false),
                                     kind: tag,
                                     size: field_13,
                                     extra: crate::de::extra(other),

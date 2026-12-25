@@ -63,6 +63,20 @@ impl ActivityType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Playing => Some("PLAYING"),
+            Self::Streaming => Some("STREAMING"),
+            Self::Listening => Some("LISTENING"),
+            Self::Watching => Some("WATCHING"),
+            Self::Custom => Some("CUSTOM"),
+            Self::Competing => Some("COMPETING"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ActivityType {
     fn serialize<S: serde_core::Serializer>(
@@ -169,6 +183,161 @@ impl<'de> crate::de::Decode<'de> for PresenceStatus {
         let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
         if let Self::Unknown(_) = &value {
             crate::de::unknown_value(cx, "PresenceStatus");
+        }
+        Ok(value)
+    }
+}
+/// Which text of an activity clients show in the member list.
+///
+/// Values this version of RDA does not know are kept in
+/// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum StatusDisplayType {
+    /// The activity's name, as in "Listening to Spotify".
+    ///
+    /// Discord value: `0`.
+    Name,
+    /// The activity's state, as in "Listening to Rick Astley".
+    ///
+    /// Discord value: `1`.
+    State,
+    /// The activity's details, as in "Listening to Never Gonna Give You Up".
+    ///
+    /// Discord value: `2`.
+    Details,
+    /// A value this version of RDA does not know.
+    Unknown(UnknownValue<i64>),
+}
+impl StatusDisplayType {
+    /// The raw value Discord uses for this variant.
+    pub const fn value(self) -> i64 {
+        match self {
+            Self::Name => 0,
+            Self::State => 1,
+            Self::Details => 2,
+            Self::Unknown(value) => *value.get(),
+        }
+    }
+    /// The variant for a raw value; unknown values become
+    /// [`Unknown`](Self::Unknown).
+    pub fn from_value(value: i64) -> Self {
+        match value {
+            0 => Self::Name,
+            1 => Self::State,
+            2 => Self::Details,
+            other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Name => Some("NAME"),
+            Self::State => Some("STATE"),
+            Self::Details => Some("DETAILS"),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+impl serde_core::Serialize for StatusDisplayType {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_i64(self.value())
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for StatusDisplayType {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for StatusDisplayType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "StatusDisplayType");
+        }
+        Ok(value)
+    }
+}
+/// How the emoji of a voice channel effect is animated.
+///
+/// Values this version of RDA does not know are kept in
+/// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum VoiceChannelEffectAnimationType {
+    /// A fun animation, sent by a Nitro subscriber.
+    ///
+    /// Discord value: `0`.
+    Premium,
+    /// The standard animation.
+    ///
+    /// Discord value: `1`.
+    Basic,
+    /// A value this version of RDA does not know.
+    Unknown(UnknownValue<i64>),
+}
+impl VoiceChannelEffectAnimationType {
+    /// The raw value Discord uses for this variant.
+    pub const fn value(self) -> i64 {
+        match self {
+            Self::Premium => 0,
+            Self::Basic => 1,
+            Self::Unknown(value) => *value.get(),
+        }
+    }
+    /// The variant for a raw value; unknown values become
+    /// [`Unknown`](Self::Unknown).
+    pub fn from_value(value: i64) -> Self {
+        match value {
+            0 => Self::Premium,
+            1 => Self::Basic,
+            other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Premium => Some("PREMIUM"),
+            Self::Basic => Some("BASIC"),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+impl serde_core::Serialize for VoiceChannelEffectAnimationType {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_i64(self.value())
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for VoiceChannelEffectAnimationType {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for VoiceChannelEffectAnimationType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "VoiceChannelEffectAnimationType");
         }
         Ok(value)
     }
@@ -321,6 +490,9 @@ impl<'de> serde_core::Deserialize<'de> for Activity {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for Activity {
+    const NAME: &'static str = "Activity";
+}
 impl<'de> crate::de::Decode<'de> for Activity {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -413,7 +585,7 @@ impl Activity {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        0u16 => field_0 = map.next_value::<crate::de::ZeroableId<_>>()?.0,
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
@@ -1851,7 +2023,17 @@ impl AvailableGuild {
                                     .0,
                             );
                         }
-                        36u16 => field_36 = Some(crate::de::next(&mut map, cx)?),
+                        36u16 => {
+                            field_36 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<
+                                        crate::scheduled_event::AnyScheduledEvent,
+                                    >,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         37u16 => field_37 = Some(crate::de::next(&mut map, cx)?),
                         38u16 => field_38 = Some(crate::de::next(&mut map, cx)?),
                         39u16 => field_39 = crate::de::next(&mut map, cx)?,
@@ -1868,10 +2050,34 @@ impl AvailableGuild {
                             );
                         }
                         44u16 => field_44 = crate::de::next(&mut map, cx)?,
-                        45u16 => field_45 = Some(crate::de::next(&mut map, cx)?),
+                        45u16 => {
+                            field_45 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::gateway::Presence>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         46u16 => field_46 = crate::de::next(&mut map, cx)?,
-                        47u16 => field_47 = Some(crate::de::next(&mut map, cx)?),
-                        48u16 => field_48 = Some(crate::de::next(&mut map, cx)?),
+                        47u16 => {
+                            field_47 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::SoundboardSound>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
+                        48u16 => {
+                            field_48 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::channel::StageInstance>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         49u16 => {
                             field_49 = Some(
                                 crate::de::next::<
@@ -1882,7 +2088,15 @@ impl AvailableGuild {
                             );
                         }
                         50u16 => field_50 = crate::de::next(&mut map, cx)?,
-                        51u16 => field_51 = Some(crate::de::next(&mut map, cx)?),
+                        51u16 => {
+                            field_51 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::voice::VoiceState>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         52u16 => field_52 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
@@ -4777,7 +4991,13 @@ impl GuildMembersChunk {
                         }
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
-                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        6u16 => {
+                            field_6 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::gateway::Presence>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5375,7 +5595,15 @@ impl GuildSoundboardSounds {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => {
+                            field_1 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::SoundboardSound>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -6430,7 +6658,15 @@ impl MessageCreate {
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
-                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => {
+                            field_8 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::component::MessageComponent>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
                         11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
@@ -8174,6 +8410,9 @@ impl<'de> serde_core::Deserialize<'de> for Presence {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for Presence {
+    const NAME: &'static str = "Presence";
+}
 impl<'de> crate::de::Decode<'de> for Presence {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -8230,7 +8469,13 @@ impl Presence {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::gateway::Activity>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,

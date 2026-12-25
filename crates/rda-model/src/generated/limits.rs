@@ -9,6 +9,66 @@ pub const ACTION_ROW_COMPONENTS: usize = 5;
 ///
 /// Source: OpenAPI `MessageCreateRequest.attachments` `maxItems`.
 pub const ATTACHMENTS_PER_MESSAGE: usize = 10;
+/// Characters in a reason for the audit log.
+///
+/// Source: discord-api-docs resources/audit-log.mdx (Audit Log Entry Structure).
+pub const AUDIT_LOG_REASON: usize = 512;
+/// Actions of one AutoMod rule.
+///
+/// Source: OpenAPI `KeywordUpsertRequest.actions` `maxItems`.
+pub const AUTOMOD_ACTIONS: usize = 5;
+/// Characters in the text that AutoMod shows a member whose message it blocked.
+///
+/// Source: discord-api-docs resources/auto-moderation.mdx (Action Metadata). Provisional: the spec allows 300; a contract test settles it.
+pub const AUTOMOD_CUSTOM_MESSAGE: usize = 150;
+/// Channels that one AutoMod rule leaves alone.
+///
+/// Source: OpenAPI `KeywordUpsertRequest.exempt_channels` `maxItems`.
+pub const AUTOMOD_EXEMPT_CHANNELS: usize = 50;
+/// Roles that one AutoMod rule leaves alone.
+///
+/// Source: OpenAPI `KeywordUpsertRequest.exempt_roles` `maxItems`.
+pub const AUTOMOD_EXEMPT_ROLES: usize = 20;
+/// Characters in one keyword or allowed text of an AutoMod rule.
+///
+/// Source: discord-api-docs resources/auto-moderation.mdx (Trigger Metadata Field Limits).
+pub const AUTOMOD_KEYWORD: usize = 60;
+/// Keywords of one AutoMod rule.
+///
+/// Source: OpenAPI `KeywordTriggerMetadata.keyword_filter` `maxItems`.
+pub const AUTOMOD_KEYWORDS: usize = 1000;
+/// The highest number of mentions per message that an AutoMod rule can allow.
+///
+/// Source: OpenAPI `MentionSpamTriggerMetadata.mention_total_limit` `maximum`.
+pub const AUTOMOD_MENTIONS: usize = 50;
+/// Characters in one regular expression of an AutoMod rule.
+///
+/// Source: discord-api-docs resources/auto-moderation.mdx (Trigger Metadata Field Limits).
+pub const AUTOMOD_REGEX_PATTERN: usize = 260;
+/// Regular expressions of one AutoMod rule.
+///
+/// Source: OpenAPI `KeywordTriggerMetadata.regex_patterns` `maxItems`.
+pub const AUTOMOD_REGEX_PATTERNS: usize = 10;
+/// Characters in the name of an AutoMod rule.
+///
+/// Source: OpenAPI `KeywordUpsertRequest.name` `maxLength`.
+pub const AUTOMOD_RULE_NAME: usize = 100;
+/// Seconds back from now for which a ban can delete the messages of the user (7 days).
+///
+/// Source: OpenAPI `BanUserFromGuildRequest.delete_message_seconds` `maximum`.
+pub const BAN_DELETE_MESSAGE_SECONDS: usize = 604800;
+/// Users in one bulk ban.
+///
+/// Source: OpenAPI `BulkBanUsersRequest.user_ids` `maxItems`.
+pub const BULK_BAN_USERS: usize = 200;
+/// Days after which a message cannot be deleted in bulk any more, only one at a time.
+///
+/// Source: discord-api-docs resources/message.mdx (Bulk Delete Messages: not older than 2 weeks).
+pub const BULK_DELETE_AGE_DAYS: usize = 14;
+/// Messages in one bulk delete (at least 2).
+///
+/// Source: discord-api-docs resources/message.mdx (Bulk Delete Messages).
+pub const BULK_DELETE_MESSAGES: usize = 100;
 /// Characters in a button label.
 ///
 /// Source: OpenAPI `ButtonComponentForMessageRequest.label` `maxLength`.
@@ -17,6 +77,18 @@ pub const BUTTON_LABEL: usize = 80;
 ///
 /// Source: OpenAPI `ButtonComponentForMessageRequest.url` `maxLength`.
 pub const BUTTON_URL: usize = 512;
+/// Channels of one server.
+///
+/// Source: discord-api-docs topics/opcodes-and-status-codes.mdx (JSON error code 30013).
+pub const CHANNELS_PER_GUILD: usize = 500;
+/// Characters in the name of a channel or thread.
+///
+/// Source: OpenAPI `CreateGuildChannelRequest.name` `maxLength`.
+pub const CHANNEL_NAME: usize = 100;
+/// Characters in the topic of a channel that is not a forum or media channel.
+///
+/// Source: discord-api-docs resources/channel.mdx (Channel Structure).
+pub const CHANNEL_TOPIC: usize = 1024;
 /// Characters in a choice name.
 ///
 /// Source: OpenAPI `ApplicationCommandOptionStringChoice.name` `maxLength`.
@@ -97,10 +169,42 @@ pub const EMBED_TOTAL: usize = 6000;
 ///
 /// Source: OpenAPI `RichEmbed.url` `maxLength`.
 pub const EMBED_URL: usize = 2048;
+/// Bytes in the image of a custom emoji.
+///
+/// Source: discord-api-docs resources/emoji.mdx (Create Guild Emoji: 256 KiB).
+pub const EMOJI_FILE_BYTES: usize = 262144;
+/// Characters in the name of a custom emoji (at least 2).
+///
+/// Source: discord-api-spec openapi.json (POST /guilds/{guild_id}/emojis).
+pub const EMOJI_NAME: usize = 32;
+/// Tags that a forum or media channel offers.
+///
+/// Source: OpenAPI `CreateGuildChannelRequest.available_tags` `maxItems`.
+pub const FORUM_TAGS: usize = 20;
+/// Characters in the name of a forum tag.
+///
+/// Source: discord-api-docs resources/channel.mdx (Forum Tag Structure). Provisional: the spec allows 50; a contract test settles it.
+pub const FORUM_TAG_NAME: usize = 20;
+/// Characters in the topic (the guidelines) of a forum or media channel.
+///
+/// Source: OpenAPI `CreateGuildChannelRequest.topic` `maxLength`.
+pub const FORUM_TOPIC: usize = 4096;
 /// Global slash commands of one application.
 ///
 /// Source: discord-api-docs interactions/application-commands.mdx (Registering a Command).
 pub const GLOBAL_CHAT_COMMANDS: usize = 100;
+/// Characters in the description of a server.
+///
+/// Source: OpenAPI `GuildPatchRequestPartial.description` `maxLength`.
+pub const GUILD_DESCRIPTION: usize = 300;
+/// Characters in the name of a server (at least 2).
+///
+/// Source: OpenAPI `GuildPatchRequestPartial.name` `maxLength`.
+pub const GUILD_NAME: usize = 100;
+/// Uses after which an invite can be made to end.
+///
+/// Source: OpenAPI `CreateGuildInviteRequest.max_uses` `maximum`.
+pub const INVITE_USES: usize = 100;
 /// Characters in a label (and in a text input label).
 ///
 /// Source: OpenAPI `LabelComponentForModalRequest.label` `maxLength`.
@@ -125,10 +229,46 @@ pub const MODAL_COMPONENTS: usize = 5;
 ///
 /// Source: OpenAPI `ModalInteractionCallbackRequestData.title` `maxLength`.
 pub const MODAL_TITLE: usize = 45;
+/// Characters in the nickname of a member.
+///
+/// Source: OpenAPI `BotAddGuildMemberRequest.nick` `maxLength`.
+pub const NICKNAME: usize = 32;
 /// Characters in a string nonce.
 ///
 /// Source: OpenAPI `MessageCreateRequest.nonce` `maxLength`.
 pub const NONCE: usize = 25;
+/// Pinned messages of one channel.
+///
+/// Source: discord-api-docs topics/opcodes-and-status-codes.mdx (JSON error code 30003).
+pub const PINS_PER_CHANNEL: usize = 250;
+/// Characters in one answer of a poll.
+///
+/// Source: discord-api-docs resources/poll.mdx (Poll Media Object).
+pub const POLL_ANSWER: usize = 55;
+/// Answers of one poll.
+///
+/// Source: OpenAPI `PollCreateRequest.answers` `maxItems`.
+pub const POLL_ANSWERS: usize = 10;
+/// Hours a poll can stay open.
+///
+/// Source: OpenAPI `PollCreateRequest.duration` `maximum`.
+pub const POLL_DURATION_HOURS: usize = 768;
+/// Characters in the question of a poll.
+///
+/// Source: OpenAPI `PollMediaCreateRequest.text` `maxLength`.
+pub const POLL_QUESTION: usize = 300;
+/// Tags on one post of a forum or media channel.
+///
+/// Source: OpenAPI `CreateForumThreadRequest.applied_tags` `maxItems`.
+pub const POST_TAGS: usize = 5;
+/// Different reactions on one message.
+///
+/// Source: discord-api-docs topics/opcodes-and-status-codes.mdx (JSON error code 30010).
+pub const REACTIONS_PER_MESSAGE: usize = 20;
+/// Roles of one server.
+///
+/// Source: discord-api-docs topics/opcodes-and-status-codes.mdx (JSON error code 30005).
+pub const ROLES_PER_GUILD: usize = 250;
 /// Characters in a role connection metadata description or one of its translations (at least 1).
 ///
 /// Source: OpenAPI `ApplicationRoleConnectionsMetadataItemRequest.description` `maxLength`.
@@ -157,6 +297,22 @@ pub const ROLE_CONNECTION_PLATFORM_NAME: usize = 50;
 ///
 /// Source: OpenAPI `UpdateApplicationUserRoleConnectionRequest.platform_username` `maxLength`.
 pub const ROLE_CONNECTION_PLATFORM_USERNAME: usize = 100;
+/// Characters in the name of a role.
+///
+/// Source: OpenAPI `CreateRoleRequest.name` `maxLength`.
+pub const ROLE_NAME: usize = 100;
+/// Characters in the description of a scheduled event.
+///
+/// Source: OpenAPI `ExternalScheduledEventCreateRequest.description` `maxLength`.
+pub const SCHEDULED_EVENT_DESCRIPTION: usize = 1000;
+/// Characters in the location of a scheduled event outside Discord.
+///
+/// Source: OpenAPI `EntityMetadataExternal.location` `maxLength`.
+pub const SCHEDULED_EVENT_LOCATION: usize = 100;
+/// Characters in the name of a scheduled event.
+///
+/// Source: OpenAPI `ExternalScheduledEventCreateRequest.name` `maxLength`.
+pub const SCHEDULED_EVENT_NAME: usize = 100;
 /// Text displays in one section.
 ///
 /// Source: OpenAPI `SectionComponentForMessageRequest.components` `maxItems`.
@@ -181,10 +337,50 @@ pub const SELECT_OPTION_VALUE: usize = 100;
 ///
 /// Source: OpenAPI `StringSelectComponentForMessageRequest.placeholder` `maxLength`.
 pub const SELECT_PLACEHOLDER: usize = 150;
+/// Seconds of slowmode in a channel or thread (6 hours).
+///
+/// Source: OpenAPI `CreateGuildChannelRequest.rate_limit_per_user` `maximum`.
+pub const SLOWMODE_SECONDS: usize = 21600;
+/// Bytes in the file of a soundboard sound, which also may not be longer than 5.2 seconds.
+///
+/// Source: discord-api-docs resources/soundboard.mdx (Create Guild Soundboard Sound: 512 KiB).
+pub const SOUNDBOARD_SOUND_BYTES: usize = 524288;
+/// Characters in the name of a soundboard sound (at least 2).
+///
+/// Source: OpenAPI `SoundboardCreateRequest.name` `maxLength`.
+pub const SOUNDBOARD_SOUND_NAME: usize = 32;
+/// Characters in the topic of a stage.
+///
+/// Source: discord-api-docs resources/stage-instance.mdx (Stage Instance Structure).
+pub const STAGE_TOPIC: usize = 120;
 /// Stickers in one message.
 ///
 /// Source: OpenAPI `MessageCreateRequest.sticker_ids` `maxItems`.
 pub const STICKERS_PER_MESSAGE: usize = 3;
+/// Characters in the description of a sticker (none, or at least 2).
+///
+/// Source: discord-api-docs resources/sticker.mdx (Create Guild Sticker).
+pub const STICKER_DESCRIPTION: usize = 100;
+/// Bytes in the file of a sticker.
+///
+/// Source: discord-api-docs resources/sticker.mdx (Create Guild Sticker: 512 KiB).
+pub const STICKER_FILE_BYTES: usize = 524288;
+/// Characters in the name of a sticker (at least 2).
+///
+/// Source: discord-api-docs resources/sticker.mdx (Create Guild Sticker).
+pub const STICKER_NAME: usize = 30;
+/// Characters in the tags of a sticker together.
+///
+/// Source: discord-api-docs resources/sticker.mdx (Create Guild Sticker).
+pub const STICKER_TAGS: usize = 200;
+/// Characters in the description of a server template.
+///
+/// Source: discord-api-docs resources/guild-template.mdx (Create Guild Template).
+pub const TEMPLATE_DESCRIPTION: usize = 120;
+/// Characters in the name of a server template.
+///
+/// Source: discord-api-docs resources/guild-template.mdx (Create Guild Template).
+pub const TEMPLATE_NAME: usize = 100;
 /// Characters in a text display (and in all text displays of a message together).
 ///
 /// Source: OpenAPI `TextDisplayComponentForMessageRequest.content` `maxLength`.
@@ -197,11 +393,35 @@ pub const TEXT_INPUT_PLACEHOLDER: usize = 100;
 ///
 /// Source: OpenAPI `TextInputComponentForModalRequest.value` `maxLength`.
 pub const TEXT_INPUT_VALUE: usize = 4000;
+/// Days a member can be timed out for.
+///
+/// Source: discord-api-docs resources/guild.mdx (Modify Guild Member).
+pub const TIMEOUT_DAYS: usize = 28;
+/// Followup messages for one interaction when only the user installed the app, not the server.
+///
+/// Source: discord-api-docs interactions/receiving-and-responding.mdx (Create Followup Message).
+pub const USER_INSTALL_FOLLOWUPS: usize = 5;
 /// Characters in the content of a webhook message or an interaction response.
 ///
 /// Source: OpenAPI `IncomingWebhookRequestPartial.content` `maxLength`.
 pub const WEBHOOK_CONTENT: usize = 2000;
+/// Characters in the name of a webhook.
+///
+/// Source: discord-api-docs resources/webhook.mdx (Create Webhook).
+pub const WEBHOOK_NAME: usize = 80;
 /// Characters in a webhook message's username override.
 ///
 /// Source: OpenAPI `IncomingWebhookRequestPartial.username` `maxLength`.
 pub const WEBHOOK_USERNAME: usize = 80;
+/// Channels on the welcome screen.
+///
+/// Source: OpenAPI `WelcomeScreenPatchRequestPartial.welcome_channels` `maxItems`.
+pub const WELCOME_CHANNELS: usize = 5;
+/// Characters in the description of one channel on the welcome screen.
+///
+/// Source: OpenAPI `GuildWelcomeChannel.description` `maxLength`.
+pub const WELCOME_CHANNEL_DESCRIPTION: usize = 50;
+/// Characters in the server description on the welcome screen.
+///
+/// Source: OpenAPI `WelcomeScreenPatchRequestPartial.description` `maxLength`.
+pub const WELCOME_DESCRIPTION: usize = 140;

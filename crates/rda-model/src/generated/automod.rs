@@ -50,6 +50,18 @@ impl AutomodActionType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::BlockMessage => Some("BLOCK_MESSAGE"),
+            Self::FlagToChannel => Some("FLAG_TO_CHANNEL"),
+            Self::UserCommunicationDisabled => Some("USER_COMMUNICATION_DISABLED"),
+            Self::QuarantineUser => Some("QUARANTINE_USER"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for AutomodActionType {
     fn serialize<S: serde_core::Serializer>(
@@ -112,6 +124,16 @@ impl AutomodEventType {
             1 => Self::MessageSend,
             2 => Self::GuildMemberJoinOrUpdate,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::MessageSend => Some("MESSAGE_SEND"),
+            Self::GuildMemberJoinOrUpdate => Some("GUILD_MEMBER_JOIN_OR_UPDATE"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -182,6 +204,17 @@ impl AutomodKeywordPresetType {
             2 => Self::SexualContent,
             3 => Self::Slurs,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Profanity => Some("PROFANITY"),
+            Self::SexualContent => Some("SEXUAL_CONTENT"),
+            Self::Slurs => Some("SLURS"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -264,6 +297,19 @@ impl AutomodTriggerType {
             5 => Self::MentionSpam,
             6 => Self::UserProfile,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Keyword => Some("KEYWORD"),
+            Self::MlSpam => Some("ML_SPAM"),
+            Self::DefaultKeywordList => Some("DEFAULT_KEYWORD_LIST"),
+            Self::MentionSpam => Some("MENTION_SPAM"),
+            Self::UserProfile => Some("USER_PROFILE"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -384,7 +430,7 @@ impl BlockMessageAction {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -392,9 +438,10 @@ impl BlockMessageAction {
                 Ok(
                     O::wrap(BlockMessageAction {
                         metadata: field_0
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "metadata",
-                            ))?,
+                            .unwrap_or(crate::automod::BlockMessageActionMetadata {
+                                custom_message: None,
+                                extra: None,
+                            }),
                         kind: field_1
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -2105,7 +2152,7 @@ impl QuarantineUserAction {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -2113,9 +2160,9 @@ impl QuarantineUserAction {
                 Ok(
                     O::wrap(QuarantineUserAction {
                         metadata: field_0
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "metadata",
-                            ))?,
+                            .unwrap_or(crate::automod::QuarantineUserActionMetadata {
+                                extra: None,
+                            }),
                         kind: field_1
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -2708,9 +2755,10 @@ impl AutoModerationAction {
                                             >(field_0, cx)?
                                         }
                                     }
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "metadata",
-                                        ))?,
+                                        .unwrap_or(crate::automod::BlockMessageActionMetadata {
+                                            custom_message: None,
+                                            extra: None,
+                                        }),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })
@@ -2744,9 +2792,9 @@ impl AutoModerationAction {
                                             >(field_0, cx)?
                                         }
                                     }
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "metadata",
-                                        ))?,
+                                        .unwrap_or(crate::automod::QuarantineUserActionMetadata {
+                                            extra: None,
+                                        }),
                                     kind: tag,
                                     extra: crate::de::extra(other),
                                 })

@@ -1613,16 +1613,18 @@ impl crate::json::FromJson for crate::guild::SoundboardSound {
 impl crate::json::FromJson for Vec<crate::guild::SoundboardSound> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
         crate::json::decode::<
-            Vec<crate::guild::SoundboardSound>,
+            crate::de::Tolerant<crate::guild::SoundboardSound>,
         >(json, "list of SoundboardSound")
+            .map(|list| list.0)
     }
     fn from_json_reported(
         json: &[u8],
         report: &mut crate::decode::DecodeReport,
     ) -> Result<Self, crate::json::JsonError> {
         crate::json::decode_reported::<
-            Vec<crate::guild::SoundboardSound>,
+            crate::de::Tolerant<crate::guild::SoundboardSound>,
         >(json, "list of SoundboardSound", report)
+            .map(|list| list.0)
     }
 }
 impl crate::json::FromJson for crate::guild::Sticker {
@@ -2179,16 +2181,18 @@ impl crate::json::FromJson for crate::scheduled_event::AnyScheduledEvent {
 impl crate::json::FromJson for Vec<crate::scheduled_event::AnyScheduledEvent> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
         crate::json::decode::<
-            Vec<crate::scheduled_event::AnyScheduledEvent>,
+            crate::de::Tolerant<crate::scheduled_event::AnyScheduledEvent>,
         >(json, "list of AnyScheduledEvent")
+            .map(|list| list.0)
     }
     fn from_json_reported(
         json: &[u8],
         report: &mut crate::decode::DecodeReport,
     ) -> Result<Self, crate::json::JsonError> {
         crate::json::decode_reported::<
-            Vec<crate::scheduled_event::AnyScheduledEvent>,
+            crate::de::Tolerant<crate::scheduled_event::AnyScheduledEvent>,
         >(json, "list of AnyScheduledEvent", report)
+            .map(|list| list.0)
     }
 }
 impl crate::json::FromJson for crate::scheduled_event::GuildScheduledEventException {

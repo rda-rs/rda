@@ -130,7 +130,7 @@ impl Lobby {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
@@ -145,10 +145,7 @@ impl Lobby {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "application_id",
                             ))?,
-                        flags: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "flags",
-                            ))?,
+                        flags: field_1.unwrap_or(0),
                         id: field_2
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                         linked_channel: field_3,

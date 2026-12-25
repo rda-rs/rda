@@ -253,6 +253,16 @@ impl ConnectedAccountVisibility {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::None => Some("NONE"),
+            Self::Everyone => Some("EVERYONE"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ConnectedAccountVisibility {
     fn serialize<S: serde_core::Serializer>(
@@ -709,6 +719,18 @@ impl PremiumGuildTier {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::None => Some("NONE"),
+            Self::Tier1 => Some("TIER_1"),
+            Self::Tier2 => Some("TIER_2"),
+            Self::Tier3 => Some("TIER_3"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for PremiumGuildTier {
     fn serialize<S: serde_core::Serializer>(
@@ -785,6 +807,18 @@ impl PremiumType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::None => Some("NONE"),
+            Self::Tier1 => Some("TIER_1"),
+            Self::Tier2 => Some("TIER_2"),
+            Self::Tier0 => Some("TIER_0"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for PremiumType {
     fn serialize<S: serde_core::Serializer>(
@@ -847,6 +881,16 @@ impl UserNotificationSettings {
             0 => Self::AllMessages,
             1 => Self::OnlyMentions,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::AllMessages => Some("ALL_MESSAGES"),
+            Self::OnlyMentions => Some("ONLY_MENTIONS"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -2408,8 +2452,8 @@ impl UserPii {
                         8u16 => field_8 = crate::de::next(&mut map, cx)?,
                         9u16 => field_9 = crate::de::next(&mut map, cx)?,
                         10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
-                        11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
-                        12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
+                        11u16 => field_11 = crate::de::next(&mut map, cx)?,
+                        12u16 => field_12 = crate::de::next(&mut map, cx)?,
                         13u16 => field_13 = crate::de::next(&mut map, cx)?,
                         14u16 => field_14 = crate::de::next(&mut map, cx)?,
                         15u16 => field_15 = crate::de::next(&mut map, cx)?,
@@ -2842,9 +2886,9 @@ impl UserSelectComponent {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
-                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
-                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
@@ -2858,16 +2902,9 @@ impl UserSelectComponent {
                             ))?,
                         default_values: field_1,
                         disabled: field_2,
-                        id: field_3
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                        max_values: field_4
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "max_values",
-                            ))?,
-                        min_values: field_5
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "min_values",
-                            ))?,
+                        id: field_3.unwrap_or(0),
+                        max_values: field_4.unwrap_or(1),
+                        min_values: field_5.unwrap_or(1),
                         placeholder: field_6,
                         kind: field_7
                             .ok_or_else(|| serde_core::de::Error::missing_field(

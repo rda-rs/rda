@@ -50,6 +50,18 @@ impl GuildScheduledEventEntityType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::None => Some("NONE"),
+            Self::StageInstance => Some("STAGE_INSTANCE"),
+            Self::Voice => Some("VOICE"),
+            Self::External => Some("EXTERNAL"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for GuildScheduledEventEntityType {
     fn serialize<S: serde_core::Serializer>(
@@ -106,6 +118,15 @@ impl GuildScheduledEventPrivacyLevel {
         match value {
             2 => Self::GuildOnly,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::GuildOnly => Some("GUILD_ONLY"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -185,6 +206,18 @@ impl GuildScheduledEventStatus {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Scheduled => Some("SCHEDULED"),
+            Self::Active => Some("ACTIVE"),
+            Self::Completed => Some("COMPLETED"),
+            Self::Canceled => Some("CANCELED"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for GuildScheduledEventStatus {
     fn serialize<S: serde_core::Serializer>(
@@ -247,6 +280,16 @@ impl GuildScheduledEventUserResponse {
             0 => Self::Uninterested,
             1 => Self::Interested,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Uninterested => Some("UNINTERESTED"),
+            Self::Interested => Some("INTERESTED"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -323,6 +366,18 @@ impl RecurrenceRuleFrequency {
             1 => Self::Monthly,
             0 => Self::Yearly,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Daily => Some("DAILY"),
+            Self::Weekly => Some("WEEKLY"),
+            Self::Monthly => Some("MONTHLY"),
+            Self::Yearly => Some("YEARLY"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -449,6 +504,26 @@ impl RecurrenceRuleMonth {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::January => Some("JANUARY"),
+            Self::February => Some("FEBRUARY"),
+            Self::March => Some("MARCH"),
+            Self::April => Some("APRIL"),
+            Self::May => Some("MAY"),
+            Self::June => Some("JUNE"),
+            Self::July => Some("JULY"),
+            Self::August => Some("AUGUST"),
+            Self::September => Some("SEPTEMBER"),
+            Self::October => Some("OCTOBER"),
+            Self::November => Some("NOVEMBER"),
+            Self::December => Some("DECEMBER"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for RecurrenceRuleMonth {
     fn serialize<S: serde_core::Serializer>(
@@ -541,6 +616,21 @@ impl RecurrenceRuleWeekday {
             5 => Self::Saturday,
             6 => Self::Sunday,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Monday => Some("MONDAY"),
+            Self::Tuesday => Some("TUESDAY"),
+            Self::Wednesday => Some("WEDNESDAY"),
+            Self::Thursday => Some("THURSDAY"),
+            Self::Friday => Some("FRIDAY"),
+            Self::Saturday => Some("SATURDAY"),
+            Self::Sunday => Some("SUNDAY"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -1196,7 +1286,7 @@ impl ExternalScheduledEvent {
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
-                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
                         9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
                         11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
@@ -1229,10 +1319,7 @@ impl ExternalScheduledEvent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "guild_id",
                             ))?,
-                        guild_scheduled_event_exceptions: field_8
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "guild_scheduled_event_exceptions",
-                            ))?,
+                        guild_scheduled_event_exceptions: field_8.unwrap_or_default(),
                         id: field_9
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                         image: field_10,
@@ -1837,7 +1924,7 @@ impl ScheduledEvent {
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
-                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = crate::de::next(&mut map, cx)?,
                         8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
                         9u16 => field_9 = crate::de::next(&mut map, cx)?,
                         10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
@@ -1866,10 +1953,7 @@ impl ScheduledEvent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "guild_id",
                             ))?,
-                        guild_scheduled_event_exceptions: field_7
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "guild_scheduled_event_exceptions",
-                            ))?,
+                        guild_scheduled_event_exceptions: field_7.unwrap_or_default(),
                         id: field_8
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                         image: field_9,
@@ -2429,7 +2513,7 @@ impl StageScheduledEvent {
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
-                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
                         9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
                         11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
@@ -2459,10 +2543,7 @@ impl StageScheduledEvent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "guild_id",
                             ))?,
-                        guild_scheduled_event_exceptions: field_8
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "guild_scheduled_event_exceptions",
-                            ))?,
+                        guild_scheduled_event_exceptions: field_8.unwrap_or_default(),
                         id: field_9
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                         image: field_10,
@@ -2727,7 +2808,7 @@ impl VoiceScheduledEvent {
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
-                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
                         9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
                         11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
@@ -2757,10 +2838,7 @@ impl VoiceScheduledEvent {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "guild_id",
                             ))?,
-                        guild_scheduled_event_exceptions: field_8
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "guild_scheduled_event_exceptions",
-                            ))?,
+                        guild_scheduled_event_exceptions: field_8.unwrap_or_default(),
                         id: field_9
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                         image: field_10,
@@ -2838,6 +2916,9 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
             'de,
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
+}
+impl crate::de::Named for AnyScheduledEvent {
+    const NAME: &'static str = "AnyScheduledEvent";
 }
 impl<'de> crate::de::Decode<'de> for AnyScheduledEvent {
     fn decode<D: serde_core::Deserializer<'de>>(
@@ -3067,9 +3148,7 @@ impl AnyScheduledEvent {
                                             "guild_id",
                                         ))?,
                                     guild_scheduled_event_exceptions: field_8
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "guild_scheduled_event_exceptions",
-                                        ))?,
+                                        .unwrap_or_default(),
                                     id: field_9
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     image: field_10,
@@ -3118,9 +3197,7 @@ impl AnyScheduledEvent {
                                             "guild_id",
                                         ))?,
                                     guild_scheduled_event_exceptions: field_8
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "guild_scheduled_event_exceptions",
-                                        ))?,
+                                        .unwrap_or_default(),
                                     id: field_9
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     image: field_10,
@@ -3169,9 +3246,7 @@ impl AnyScheduledEvent {
                                             "guild_id",
                                         ))?,
                                     guild_scheduled_event_exceptions: field_8
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "guild_scheduled_event_exceptions",
-                                        ))?,
+                                        .unwrap_or_default(),
                                     id: field_9
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     image: field_10,

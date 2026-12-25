@@ -8550,6 +8550,20 @@ impl<'a> GetEntitlements<'a> {
         self.0 = self.0.query("sku_ids", sku_ids);
         self
     }
+    /// Sets the `sku_ids` query parameter to a list of IDs, in place of what [`sku_ids`](Self::sku_ids)
+    /// set. An empty list changes nothing.
+    pub fn with_sku_ids(
+        mut self,
+        sku_ids: impl IntoIterator<
+            Item = rda_model::id::Id<rda_model::id::marker::SkuMarker>,
+        >,
+    ) -> Self {
+        let list = crate::request::id_list(sku_ids);
+        if !list.is_empty() {
+            self.0 = self.0.replace_query("sku_ids", list);
+        }
+        self
+    }
     /// Sets the `guild_id` query parameter.
     pub fn guild_id<M>(mut self, guild_id: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("guild_id", guild_id.get());
@@ -10433,6 +10447,20 @@ impl<'a> PreviewPruneGuild<'a> {
     /// Sets the `include_roles` query parameter.
     pub fn include_roles(mut self, include_roles: &str) -> Self {
         self.0 = self.0.query("include_roles", include_roles);
+        self
+    }
+    /// Sets the `include_roles` query parameter to a list of IDs, in place of what [`include_roles`](Self::include_roles)
+    /// set. An empty list changes nothing.
+    pub fn with_include_roles(
+        mut self,
+        include_roles: impl IntoIterator<
+            Item = rda_model::id::Id<rda_model::id::marker::RoleMarker>,
+        >,
+    ) -> Self {
+        let list = crate::request::id_list(include_roles);
+        if !list.is_empty() {
+            self.0 = self.0.replace_query("include_roles", list);
+        }
         self
     }
     /// Fails with

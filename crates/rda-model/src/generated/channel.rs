@@ -105,6 +105,27 @@ impl ChannelType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Dm => Some("DM"),
+            Self::GroupDm => Some("GROUP_DM"),
+            Self::GuildText => Some("GUILD_TEXT"),
+            Self::GuildVoice => Some("GUILD_VOICE"),
+            Self::GuildCategory => Some("GUILD_CATEGORY"),
+            Self::GuildAnnouncement => Some("GUILD_ANNOUNCEMENT"),
+            Self::AnnouncementThread => Some("ANNOUNCEMENT_THREAD"),
+            Self::PublicThread => Some("PUBLIC_THREAD"),
+            Self::PrivateThread => Some("PRIVATE_THREAD"),
+            Self::GuildStageVoice => Some("GUILD_STAGE_VOICE"),
+            Self::GuildDirectory => Some("GUILD_DIRECTORY"),
+            Self::GuildForum => Some("GUILD_FORUM"),
+            Self::GuildMedia => Some("GUILD_MEDIA"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ChannelType {
     fn serialize<S: serde_core::Serializer>(
@@ -175,6 +196,17 @@ impl ForumLayout {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Default => Some("DEFAULT"),
+            Self::List => Some("LIST"),
+            Self::Grid => Some("GRID"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for ForumLayout {
     fn serialize<S: serde_core::Serializer>(
@@ -239,6 +271,16 @@ impl PermissionOverwriteType {
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Role => Some("ROLE"),
+            Self::Member => Some("MEMBER"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 impl serde_core::Serialize for PermissionOverwriteType {
     fn serialize<S: serde_core::Serializer>(
@@ -301,6 +343,16 @@ impl StageInstancePrivacyLevel {
             1 => Self::Public,
             2 => Self::GuildOnly,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Public => Some("PUBLIC"),
+            Self::GuildOnly => Some("GUILD_ONLY"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -377,6 +429,18 @@ impl ThreadAutoArchiveDuration {
             4320 => Self::ThreeDay,
             10080 => Self::SevenDay,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::OneHour => Some("ONE_HOUR"),
+            Self::OneDay => Some("ONE_DAY"),
+            Self::ThreeDay => Some("THREE_DAY"),
+            Self::SevenDay => Some("SEVEN_DAY"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -505,6 +569,16 @@ impl ThreadSortOrder {
             0 => Self::LatestActivity,
             1 => Self::CreationDate,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::LatestActivity => Some("LATEST_ACTIVITY"),
+            Self::CreationDate => Some("CREATION_DATE"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -645,6 +719,16 @@ impl VideoQualityMode {
             1 => Self::Auto,
             2 => Self::Full,
             other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Auto => Some("AUTO"),
+            Self::Full => Some("FULL"),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -1068,9 +1152,9 @@ impl ChannelSelectComponent {
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
-                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
-                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
-                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = crate::de::next(&mut map, cx)?,
                         8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
@@ -1085,16 +1169,9 @@ impl ChannelSelectComponent {
                             ))?,
                         default_values: field_2,
                         disabled: field_3,
-                        id: field_4
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                        max_values: field_5
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "max_values",
-                            ))?,
-                        min_values: field_6
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "min_values",
-                            ))?,
+                        id: field_4.unwrap_or(0),
+                        max_values: field_5.unwrap_or(1),
+                        min_values: field_6.unwrap_or(1),
                         placeholder: field_7,
                         kind: field_8
                             .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -1358,6 +1435,9 @@ impl<'de> serde_core::Deserialize<'de> for CreatedThread {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for CreatedThread {
+    const NAME: &'static str = "CreatedThread";
+}
 impl<'de> crate::de::Decode<'de> for CreatedThread {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1482,10 +1562,12 @@ impl CreatedThread {
                     O::wrap(CreatedThread {
                         applied_tags: field_0,
                         bitrate: field_1,
-                        flags: field_2
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "flags",
-                            ))?,
+                        flags: crate::de::or_default(
+                            field_2,
+                            cx,
+                            "CreatedThread",
+                            "flags",
+                        ),
                         guild_id: field_3
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "guild_id",
@@ -1495,18 +1577,24 @@ impl CreatedThread {
                         last_message_id: field_5,
                         last_pin_timestamp: field_6,
                         member: field_7,
-                        member_count: field_8
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "member_count",
-                            ))?,
-                        message_count: field_9
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "message_count",
-                            ))?,
-                        name: field_10
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "name",
-                            ))?,
+                        member_count: crate::de::or_default(
+                            field_8,
+                            cx,
+                            "CreatedThread",
+                            "member_count",
+                        ),
+                        message_count: crate::de::or_default(
+                            field_9,
+                            cx,
+                            "CreatedThread",
+                            "message_count",
+                        ),
+                        name: crate::de::or_default(
+                            field_10,
+                            cx,
+                            "CreatedThread",
+                            "name",
+                        ),
                         owner_id: field_11
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "owner_id",
@@ -1519,10 +1607,12 @@ impl CreatedThread {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "thread_metadata",
                             ))?,
-                        total_message_sent: field_17
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "total_message_sent",
-                            ))?,
+                        total_message_sent: crate::de::or_default(
+                            field_17,
+                            cx,
+                            "CreatedThread",
+                            "total_message_sent",
+                        ),
                         kind: field_18
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
@@ -2358,6 +2448,9 @@ impl<'de> serde_core::Deserialize<'de> for StageInstance {
             'de,
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
+}
+impl crate::de::Named for StageInstance {
+    const NAME: &'static str = "StageInstance";
 }
 impl<'de> crate::de::Decode<'de> for StageInstance {
     fn decode<D: serde_core::Deserializer<'de>>(
