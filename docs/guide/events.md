@@ -267,5 +267,9 @@ them. A handler should finish quickly, since it holds up the next event of the
 same channel. Start long work with `ctx.spawn(async move { .. })`: the handler
 ends, the work goes on, and the bot waits for it when it stops.
 
+A handler can [wait for a click](waiting.md#waiting-for-a-click) on a message
+it sent, or send a [persistent View](persistent-views.md) for buttons that
+work for days.
+
 To learn who banned a member or deleted a channel, see
 [Find out who did it](audit-log.md).

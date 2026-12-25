@@ -105,6 +105,9 @@ let tasks = Tasks::new().register(sync_shop).on_error(move |error, ctx| async mo
 let client = Client::from_env()?.tasks(tasks).build()?;
 ```
 
+A task that asks people something sends buttons and ends: see
+[Asking from a job, a task or an event](waiting.md#asking-from-a-job-a-task-or-an-event).
+
 ## Controlling a task while the bot runs
 
 `ctx.tasks()` in any handler (and `client.tasks()`) gives the bot's

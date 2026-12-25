@@ -85,6 +85,9 @@ let jobs = Jobs::new(store).register(remind).global_limit("default", 4);
 let client = Client::from_env()?.jobs(jobs).build()?;
 ```
 
+A job that needs an answer from a person sends buttons and ends: see
+[Asking from a job, a task or an event](waiting.md#asking-from-a-job-a-task-or-an-event).
+
 ## Enqueueing
 
 Any handler can enqueue with a `State<Jobs>` parameter:

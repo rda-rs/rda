@@ -217,8 +217,10 @@ pub fn type_tag<T: PersistentView>() -> String {
 /// Renders persistent Views with signed custom IDs, and edits their
 /// messages. Cheap to clone.
 ///
-/// In a handler, get one from [`Ctx::persistent_views`]; elsewhere (a
-/// task, an event handler) build it from the client's signer.
+/// In a handler, get one from [`Ctx::persistent_views`], in an event
+/// handler from
+/// [`EventCtx::persistent_views`](crate::event::EventCtx::persistent_views);
+/// elsewhere (a task, a job) build it from the client's signer.
 #[derive(Clone, Debug)]
 pub struct PersistentViews {
     signer: CustomIdSigner,
@@ -276,7 +278,7 @@ impl PersistentViews {
     }
 
     /// The renderer for `application`'s Views in `guild` (`None`: a DM).
-    fn from_parts(
+    pub(crate) fn from_parts(
         states: &States,
         application: rda_model::id::ApplicationId,
         guild: Option<rda_model::id::GuildId>,

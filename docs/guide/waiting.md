@@ -131,13 +131,51 @@ an event handler, so say with `user` who may click:
 
 In a command, wait through the [answer's handle](replying.md) instead.
 
-- The wait is gone when the bot restarts. Buttons that must work for days
-  need a [`#[component]` handler](components-and-modals.md#handling-clicks).
+- The wait is gone when the bot restarts. For buttons that must work for
+  days, see [the next section](#asking-from-a-job-a-task-or-an-event).
 - A wait on a message ends when the message is deleted, if the bot
   receives message events. `clicks.end_reason()` of a `collect_components`
   stream then says `Deleted`.
 - `clicks.restart(secs(30))` on such a stream starts its time again, for a
   game that gives each move 30 seconds.
+
+## Asking from a job, a task or an event
+
+A job or a task should not wait for a click: it would hold its place for
+as long, and a restart runs it again. Send the buttons and finish. A
+`#[component]` handler takes the click, also days later, and finds what it
+is about in the custom ID:
+
+```rust
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct Order { channel: ChannelId, number: u32 }
+/// Asks the team whether an order may go out
+#[job]
+async fn check_order(ctx: JobCtx, Job(order): Job<Order>) -> Result {
+    let buttons = [
+        Button::success("Send it", decide_order::id(order.number, true)),
+        Button::danger("Cancel it", decide_order::id(order.number, false)),
+    ];
+    order
+        .channel
+        .send(&ctx, format!("Order {} is ready.", order.number))
+        .component(Component::row(buttons))
+        .await?;
+    Ok(())
+}
+
+#[component("order:{number}:{send}")]
+async fn decide_order(ctx: ComponentCtx, number: u32, send: bool) -> Result {
+    let decision = if send { "goes out" } else { "is cancelled" };
+    ctx.update(format!("Order {number} {decision}.")).clear_components().await?;
+    Ok(())
+}
+```
+
+Give both to the client, with `.jobs(..)` and `.components(decide_order)`.
+Anyone who sees the message can click, so check permissions in the handler.
+When the buttons change a state, an event handler can also send a
+[persistent View](persistent-views.md) with `ctx.persistent_views(guild)?`.
 
 ## Event streams
 

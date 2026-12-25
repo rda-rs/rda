@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda::client::Client;
+use rda::event::{EventCtx, MessageCreate};
+use rda::ext::ChannelIdExt;
 use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::persistent::PersistentView;
@@ -20,6 +22,7 @@ use rda_model::secret::Token;
 use rda_rt::crypto::{CustomIdSigner, SigningKey};
 use rda_rt::test::TestClock;
 use rda_test::bot::{TestBot, TestOutcome};
+use rda_test::client::{TestClient, TestGuild};
 use rda_test::mock::MockResponse;
 use serde::{Deserialize, Serialize};
 
@@ -440,4 +443,32 @@ async fn an_expiry_that_fails_is_tried_again() {
     assert!(edits() > 3, "{} edits: the job did not run again", edits());
     let _ = stop.send(());
     worker.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_event_handler_sends_a_persistent_view() {
+    const GUILD: u64 = 500;
+    let signer = Setup::new().signer('A');
+    let guild = TestGuild::new(GUILD).channel(20, "general");
+    let bot = TestClient::start_in([guild], |client| {
+        client.custom_id_signer(signer).view::<Counter>().on(
+            async |message: MessageCreate, ctx: EventCtx| {
+                let views = ctx.persistent_views(message.guild_id)?;
+                let reply = views.render(&Counter { count: 4 }, None).await?;
+                message.channel_id.send(&ctx, reply).await?;
+                Ok(())
+            },
+        )
+    })
+    .await;
+    bot.say(GUILD, 20, 7, "Start the count").await;
+    bot.idle().await;
+    let sent = bot.discord().sent_messages();
+    let id = sent[0].button("+1").unwrap().custom_id.clone().unwrap();
+    // Anyone in that server may click, whatever the event was about.
+    let clicked = bot.click(&id, MESSAGE).guild(GUILD).user(8).send().await;
+    assert_eq!(clicked.reply().unwrap().content(), Some("Count: 5"));
+    let elsewhere = bot.click(&id, MESSAGE).guild(GUILD + 1).send().await;
+    assert!(elsewhere.reply().unwrap().ephemeral());
+    bot.stop().await;
 }

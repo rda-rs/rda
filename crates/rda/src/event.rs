@@ -1572,6 +1572,8 @@ pub struct EventCtx {
     outgoing: Chain<point::Outgoing>,
     /// The bot's user ID, from `READY`.
     bot: Option<UserId>,
+    /// The bot's application, from `READY`.
+    application: Option<rda_model::id::ApplicationId>,
     /// Whether the event is a message of the bot itself that the client
     /// leaves out.
     own_message: bool,
@@ -1823,6 +1825,82 @@ impl EventCtx {
             &self.states,
             source.into(),
         ))
+    }
+
+    /// The renderer of persistent Views for `guild`, the server the message
+    /// is sent to (`None` for a direct message), with the client's signer,
+    /// store and jobs:
+    /// [`Ctx::persistent_views`](crate::interaction::ctx::Ctx::persistent_views)
+    /// for event handlers. Use it for buttons that an event sends and that
+    /// must work for hours or after a restart, when
+    /// [`wait_for_component`](Self::wait_for_component) is too short-lived.
+    ///
+    /// Clicks go to the View type, which the client needs to know
+    /// (`ClientBuilder::view`). They only work in `guild`, as the signed
+    /// custom IDs name it.
+    ///
+    /// A View that takes its buttons away when it expires
+    /// ([`REMOVE_ON_EXPIRY`](crate::interaction::persistent::PersistentView::REMOVE_ON_EXPIRY))
+    /// also needs a call of
+    /// [`expire_later`](crate::interaction::persistent::PersistentViews::expire_later)
+    /// with the sent message.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    /// use serde::{Deserialize, Serialize};
+    ///
+    /// #[derive(Serialize, Deserialize)]
+    /// struct Welcome {
+    ///     waves: u32,
+    /// }
+    ///
+    /// #[view(persistent)]
+    /// impl Welcome {
+    ///     fn render(&self, ui: &mut Ui<Self>) {
+    ///         ui.content(format!("Somebody joined. Waves: {}", self.waves));
+    ///         ui.button("Wave", Self::wave);
+    ///     }
+    ///
+    ///     #[action]
+    ///     async fn wave(&mut self, _ctx: ComponentCtx) -> Result {
+    ///         self.waves += 1;
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// async fn greet(member: GuildMemberAdd, ctx: EventCtx) -> Result {
+    ///     let channel = ChannelId::new(80351110224678912).unwrap();
+    ///     let views = ctx.persistent_views(Some(member.guild_id))?;
+    ///     // `None`: anyone may click.
+    ///     let reply = views.render(&Welcome { waves: 0 }, None).await?;
+    ///     channel.send(&ctx, reply).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = Client::builder(Token::new("test.token").unwrap())
+    /// #     .view::<Welcome>()
+    /// #     .on(greet);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the client has no custom ID signer
+    /// ([`ClientBuilder::custom_id_signer`](crate::client::ClientBuilder::custom_id_signer)),
+    /// and before the first shard is ready, which gives the application ID;
+    /// no event of a gateway precedes that.
+    pub fn persistent_views(
+        &self,
+        guild: Option<rda_model::id::GuildId>,
+    ) -> Result<crate::interaction::persistent::PersistentViews> {
+        let application = self.application.ok_or_else(|| {
+            Error::internal("persistent Views need the application ID, which `READY` gives")
+        })?;
+        crate::interaction::persistent::PersistentViews::from_parts(
+            &self.states,
+            application,
+            guild,
+        )
     }
 
     /// Collects every event of type `E` that `filter` accepts until a limit
@@ -2222,6 +2300,7 @@ impl Dispatcher {
             own: OwnMessages {
                 included: include_own_messages,
                 bot: Arc::default(),
+                application: Arc::default(),
             },
             limits: None,
             middleware,
@@ -2337,6 +2416,7 @@ impl Dispatcher {
             shard: 0,
             outgoing: self.outgoing.clone(),
             bot: self.own.bot(),
+            application: self.own.application(),
             own_message: false,
             event: audit::EventMark {
                 shard: 0,
@@ -2394,6 +2474,7 @@ impl Dispatcher {
             shard: envelope.shard,
             outgoing: self.outgoing.clone(),
             bot: self.own.bot(),
+            application: self.own.application(),
             own_message: self.own.leaves_out(&envelope.payload),
             event: audit::EventMark {
                 shard: envelope.shard,
@@ -2444,9 +2525,15 @@ pub(crate) struct OwnMessages {
     included: bool,
     /// The bot's user ID, learned from `READY`; 0 until then.
     bot: Arc<AtomicU64>,
+    /// The bot's application ID, learned from `READY`; 0 until then.
+    application: Arc<AtomicU64>,
 }
 
 impl OwnMessages {
+    fn application(&self) -> Option<rda_model::id::ApplicationId> {
+        rda_model::id::ApplicationId::new(self.application.load(Ordering::Relaxed))
+    }
+
     fn bot(&self) -> Option<UserId> {
         UserId::new(self.bot.load(Ordering::Relaxed))
     }
@@ -2511,6 +2598,8 @@ impl EventHandler for Dispatcher {
         };
         if let DispatchEvent::Ready(ready) = dispatch {
             self.own.bot.store(ready.user.id.get(), Ordering::Relaxed);
+            let application = ready.application.id.get();
+            self.own.application.store(application, Ordering::Relaxed);
         }
         let kind = dispatch.kind();
         let ctx = self.ctx(&envelope, http);
@@ -3743,6 +3832,7 @@ mod tests {
             own: OwnMessages {
                 included: false,
                 bot: Arc::default(),
+                application: Arc::default(),
             },
             waiters,
             components: rda_gateway::waiter::Registry::new(clock),
@@ -4125,6 +4215,7 @@ mod tests {
             shard: 0,
             outgoing: Chain::default(),
             bot: None,
+            application: None,
             event: audit::EventMark {
                 shard: 0,
                 seq: None,
@@ -4163,6 +4254,7 @@ mod tests {
             shard: 0,
             outgoing: Chain::default(),
             bot: None,
+            application: None,
             event: audit::EventMark {
                 shard: 0,
                 seq: None,
