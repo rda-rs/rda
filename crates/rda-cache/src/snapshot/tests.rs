@@ -436,3 +436,108 @@ fn measure_a_large_snapshot() {
         bytes.len()
     );
 }
+
+/// The bodies of a snapshot of [`one_of_each`]: as RDA 0.1.1 wrote it, and
+/// as it is written today, with what the policy kept and the member count
+/// at the end of the guild's JSON.
+///
+/// A bot that is updated resumes its sessions with the snapshot of the
+/// version before, so the first file is never edited. When the second one
+/// no longer matches, keep it too if it was released, and see to it that
+/// both are read.
+const RELEASED: &[u8] = include_bytes!("fixtures/body-0.1.1.bin");
+const TODAY: &[u8] = include_bytes!("fixtures/body.bin");
+
+/// The fixture guild with one role, channel, thread, member and voice
+/// state: a map with one entry has only one order.
+fn one_of_each() -> Cache {
+    let start = FIXTURE
+        .find(",\n    {\"id\": \"41771983423143938\"")
+        .unwrap();
+    let end = start + FIXTURE[start..].find("\n  ],").unwrap();
+    let json = [&FIXTURE[..start], &FIXTURE[end..]].concat().replacen(
+        "\n  \"roles\": [],",
+        &format!("\n  \"roles\": [{}],", role(GUILD)),
+        1,
+    );
+    let cache = Cache::with_policy(policy());
+    cache.apply_at(
+        &event(EventKind::GuildCreate, &json),
+        EventPosition::new(1, 5),
+    );
+    cache
+}
+
+#[test]
+fn snapshots_of_the_released_version_are_restored() {
+    let expected = one_of_each();
+    let expected = expected.guild(GuildId::new(GUILD).unwrap()).unwrap();
+    for (body, members) in [(RELEASED, None), (TODAY, Some(1))] {
+        let bytes = format::seal(body, format::SCOPE_SHARD, 0, 1);
+        let restored = Cache::with_policy(policy());
+        let report = restored.restore(&bytes, 0, 1).unwrap();
+        assert_eq!((report.guilds, report.members), (1, 1));
+        assert_eq!(report.applied, Some(EventPosition::new(1, 5)));
+        let guild = restored.guild(GuildId::new(GUILD).unwrap()).unwrap();
+        assert_eq!(guild.state(), GuildCacheState::Ready);
+        assert_eq!(guild.member_count(), members);
+        let (before, after) = (expected.structure(), guild.structure());
+        assert_eq!(after.guild(), before.guild());
+        assert_eq!(after.roles().count(), 1);
+        let text = ChannelId::new(TEXT).unwrap();
+        assert_eq!(
+            after.channel(text).and_then(CachedChannel::visible),
+            before.channel(text).and_then(CachedChannel::visible)
+        );
+        assert!(guild.thread(ChannelId::new(THREAD).unwrap()).is_some());
+        let member = guild.member(UserId::new(MEMBER).unwrap()).unwrap();
+        assert_eq!(&*member.user().username, "nelly");
+        assert!(guild.voice_state(UserId::new(MEMBER).unwrap()).is_some());
+    }
+}
+
+#[test]
+fn a_snapshot_is_written_in_the_known_form() {
+    let bytes = one_of_each().snapshot(0, 1).encode();
+    let body = format::open(&bytes, format::SCOPE_SHARD, 0, 1).unwrap();
+    // As text first: a failure then shows what differs.
+    assert_eq!(
+        String::from_utf8_lossy(&body),
+        String::from_utf8_lossy(TODAY)
+    );
+    assert_eq!(body, TODAY);
+
+    // Nothing else changed since 0.1.1.
+    let mut old = one_of_each().snapshot(0, 1);
+    old.kept = None;
+    old.guilds[0].member_count = None;
+    let body = format::open(&old.encode(), format::SCOPE_SHARD, 0, 1).unwrap();
+    assert_eq!(body, RELEASED);
+}
+
+#[test]
+fn the_frame_of_a_snapshot_stays_the_same() {
+    // An empty snapshot of shard 1 of 4, as RDA 0.1.1 wrote it: header,
+    // checksum and an uncompressed body.
+    const EMPTY: &[u8] = b"\
+        RDACACHE\
+        \x01\0\0\0\
+        \x01\0\0\0\x04\0\0\0\
+        \x10\0\0\0\0\0\0\0\
+        ed\xff`\xb9\x1f \x88\
+        \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+    assert_eq!(Cache::new().snapshot(1, 4).encode(), EMPTY);
+    assert_eq!(Cache::new().restore(EMPTY, 1, 4).unwrap().guilds, 0);
+
+    // A compressed body is a plain LZ4 block. This one, `abc` two hundred
+    // times, was made with the reference implementation of LZ4.
+    const COMPRESSED: &[u8] = b"\
+        RDACACHE\
+        \x01\0\x01\0\
+        \x01\0\0\0\x04\0\0\0\
+        X\x02\0\0\0\0\0\x00\
+        1\xca'\x1f|\xb7\xe9\x9c\
+        ?abc\x03\0\xff\xff?Pbcabc";
+    let body = format::open(COMPRESSED, format::SCOPE_SHARD, 1, 4).unwrap();
+    assert_eq!(body, b"abc".repeat(200));
+}

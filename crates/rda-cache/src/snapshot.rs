@@ -534,8 +534,8 @@ fn json_list<'a, T: rda_model::json::Serialize + 'a>(
 }
 
 /// The keys that end a guild's JSON: what the cache's policy [`Kept`], and
-/// the member count, which 0.1.1 looks for at the very end. Versions of RDA
-/// that do not know a key skip it, so the format stays the same.
+/// the member count. RDA 0.1.1 writes neither and skips both as unknown
+/// keys, so the format stays the same.
 const KEPT: &str = ",\"kept\":";
 const MEMBER_COUNT: &str = ",\"member_count\":";
 
