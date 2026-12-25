@@ -36,6 +36,7 @@
 //! ```
 
 use std::collections::VecDeque;
+use std::hash::{BuildHasher, RandomState};
 
 use crate::model::message::TrackEndReason;
 use crate::model::track::Track;
@@ -90,6 +91,32 @@ impl Queue {
     /// Removes the track at `index` (0 is the next one).
     pub fn remove(&mut self, index: usize) -> Option<Track> {
         self.tracks.remove(index)
+    }
+
+    /// Puts `track` at `index` (0 is the next one), or at the end when there
+    /// are not that many.
+    pub fn insert(&mut self, index: usize, track: Track) {
+        self.tracks.insert(index.min(self.tracks.len()), track);
+    }
+
+    /// Moves the track at `from` so that it is at `to` afterwards (0 is the
+    /// next one), or at the end when there are not that many. Returns the
+    /// track, or `None` when there is none at `from`.
+    pub fn move_to(&mut self, from: usize, to: usize) -> Option<Track> {
+        let track = self.tracks.remove(from)?;
+        self.insert(to, track.clone());
+        Some(track)
+    }
+
+    /// Puts the upcoming tracks in a random order.
+    pub fn shuffle(&mut self) {
+        // Seeded by the operating system: a random sort key per place.
+        let random = RandomState::new();
+        let mut place = 0_u64;
+        self.tracks.make_contiguous().sort_by_cached_key(|_| {
+            place += 1;
+            random.hash_one(place)
+        });
     }
 
     /// Removes every upcoming track.
@@ -159,6 +186,28 @@ mod tests {
 
     fn titles(queue: &Queue) -> Vec<String> {
         queue.iter().map(|track| track.info.title.clone()).collect()
+    }
+
+    #[test]
+    fn tracks_are_inserted_moved_and_shuffled() {
+        let mut queue = Queue::new();
+        queue.extend([track("a"), track("b"), track("c")]);
+        queue.insert(1, track("x"));
+        queue.insert(99, track("last"));
+        assert_eq!(titles(&queue), ["a", "x", "b", "c", "last"]);
+        assert_eq!(queue.move_to(4, 0).unwrap().info.title, "last");
+        assert_eq!(queue.move_to(1, 99).unwrap().info.title, "a");
+        assert_eq!(titles(&queue), ["last", "x", "b", "c", "a"]);
+        assert!(queue.move_to(5, 0).is_none());
+
+        queue.clear();
+        queue.extend((10..60).map(|n| track(&n.to_string())));
+        let before = titles(&queue);
+        queue.shuffle();
+        let mut after = titles(&queue);
+        assert_ne!(after, before);
+        after.sort();
+        assert_eq!(after, before);
     }
 
     #[test]

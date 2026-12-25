@@ -133,7 +133,8 @@ async fn play(
   connection. It fails after 10 seconds when Discord does not answer, for
   example when the bot lacks the Connect permission or the channel is full.
   The bot joins deafened, as music bots do. Calling `join` again moves the
-  bot to the new channel, or keeps it where it is.
+  bot to the new channel; in the channel it is in already, `join` returns at
+  once. When Discord does not answer a move, the player goes on where it was.
 - `enqueue` plays the track when nothing plays, and otherwise puts it at
   the end of the server's [queue](music-queue.md).
 

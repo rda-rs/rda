@@ -16,7 +16,7 @@ finishes or fails to load:
 | `player.now_playing()` | The current track |
 | `player.queue()` | The queued tracks, next first |
 | `player.set_repeat(Repeat::Track)` | Repeats the current track; `Repeat::Queue` puts finished and skipped tracks back at the end |
-| `player.with_queue(\|queue\| queue.remove(2))` | Any other change, on the `Queue` itself |
+| `player.with_queue(\|queue\| queue.shuffle())` | Any other change, on the `Queue` itself: `move_to`, `insert`, `remove`, `clear` |
 
 The queue belongs to the player: it ends when the bot leaves the channel
 (or is disconnected), and moves with the player when its node goes down.
@@ -24,7 +24,8 @@ After `stop()`, a replacing `play()` or `skip()`, nothing starts by
 itself, so a command that changes the track never skips twice.
 
 To keep queues of your own instead (for example in a database), use
-`rda::lavalink::queue::Queue` directly and advance it when a track ends:
+`rda::lavalink::queue::Queue` directly and advance it when a track ends
+(`lavalink.players()` lists all players, to save theirs):
 
 ```rust
 # use rda::lavalink::LavalinkEvent;
@@ -56,7 +57,7 @@ by itself, so the two do not get in each other's way.
 | `Player(Event::TrackEnd { reason, .. })` | A track ended: finished, failed to load, stopped, replaced or cleaned up |
 | `Player(Event::TrackException { exception, .. })` | A track failed while playing; `exception.severity` says whether the message is meant for users |
 | `Player(Event::TrackStuck { .. })` | No audio arrived for a while |
-| `Player(Event::WebSocketClosed { code, .. })` | Discord closed the node's voice connection |
+| `Player(Event::WebSocketClosed { code, .. })` | Discord closed the node's voice connection. For 4006 and 4009 the player asks for a new one by itself |
 | `PlayerDisconnected { guild_id }` | The bot left voice (kicked, channel deleted); the player is gone |
 | `NodeReady`, `NodeDown`, `PlayerMoved` | Node connections and failover |
 

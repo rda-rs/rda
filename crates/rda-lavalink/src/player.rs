@@ -6,9 +6,10 @@ use std::time::Duration;
 use rda_model::id::{ChannelId, GuildId};
 use serde_json::Value;
 
-use crate::client::{Lavalink, Skipped};
+use crate::client::Lavalink;
 use crate::error::Error;
 use crate::model::filters::Filters;
+use crate::model::message::TrackEndReason;
 use crate::model::player::{PlayerInfo, PlayerUpdate, TrackUpdate};
 use crate::model::track::Track;
 use crate::queue::{Queue, Repeat};
@@ -100,6 +101,8 @@ impl Player {
 
     /// Plays `track` now, replacing the current one (which ends with
     /// [`Replaced`](crate::model::TrackEndReason::Replaced)), and unpauses.
+    /// Its [`user_data`](Track::user_data) is sent along. When this fails,
+    /// the current track plays on.
     ///
     /// # Errors
     ///
@@ -107,21 +110,41 @@ impl Player {
     /// [`Error::NoSession`] while its node reconnects, or the request's
     /// error.
     pub async fn play(&self, track: &Track) -> Result<PlayerInfo, Error> {
-        self.play_with(track, Value::Null).await
+        self.play_with(track, track.user_data.clone()).await
     }
 
     /// Plays `track` like [`play`](Self::play) with `user_data` attached,
     /// which comes back in the track's events (for example who asked for
-    /// it).
+    /// it), instead of the track's own.
     ///
     /// # Errors
     ///
     /// As [`play`](Self::play).
     pub async fn play_with(&self, track: &Track, user_data: Value) -> Result<PlayerInfo, Error> {
+        let mut track = track.clone();
+        track.user_data = user_data;
+        // The current track at once: the event that it has ended can
+        // overtake the node's answer.
+        let change = self
+            .client
+            .with_slot_mut(self.guild, |slot| slot.replace(track.clone()))
+            .ok_or(Error::NoPlayer { guild: self.guild })?;
+        let played = self.start(&track).await;
+        if played.is_ok() {
+            self.client
+                .with_slot_mut(self.guild, |slot| slot.replaced(change));
+        } else {
+            self.take_back(change, None);
+        }
+        played
+    }
+
+    /// Sends `track`, which is the current one already, to the node.
+    pub(crate) async fn start(&self, track: &Track) -> Result<PlayerInfo, Error> {
         self.send(PlayerUpdate {
             track: Some(TrackUpdate::Play {
                 encoded: track.encoded.clone(),
-                user_data,
+                user_data: track.user_data.clone(),
             }),
             paused: Some(false),
             ..PlayerUpdate::default()
@@ -206,8 +229,11 @@ impl Player {
         .await
     }
 
-    /// Plays `track` now when nothing plays, or puts it at the end of the
-    /// player's queue: the usual `/play` of a music bot.
+    /// Plays `track` now when nothing plays and nothing waits, or puts it at
+    /// the end of the player's queue: the usual `/play` of a music bot.
+    ///
+    /// When tracks wait although nothing plays, because the node could not
+    /// play the last one, the first of them starts.
     ///
     /// Every player has a built-in [`Queue`]. When a track finishes (or
     /// fails to load), the next queued track starts by itself, honouring
@@ -249,8 +275,8 @@ impl Player {
     }
 
     /// Adds `tracks` like [`enqueue`](Self::enqueue), in order, such as the
-    /// tracks of a playlist: the first starts when nothing plays, the rest
-    /// wait. The result describes the first track; nothing happens for no
+    /// tracks of a playlist: the first starts when nothing plays or waits, the
+    /// rest wait. The result describes the first track; nothing happens for no
     /// tracks (the result is then `Queued` at the place after the last).
     ///
     /// # Errors
@@ -263,6 +289,7 @@ impl Player {
     ) -> Result<Enqueued, Error> {
         let mut tracks = tracks.into_iter();
         let first = tracks.next();
+        let mut waiting = None;
         let (start, result) = self
             .client
             .with_slot_mut(self.guild, |slot| {
@@ -270,30 +297,34 @@ impl Player {
                     let position = slot.queue.len() + 1;
                     return (None, Enqueued::Queued { position });
                 };
-                if slot.track.is_none() {
+                if slot.track.is_none() && slot.queue.is_empty() {
                     // Held as the current track at once, so a track
                     // enqueued meanwhile waits behind it.
-                    slot.track = Some(first.clone());
+                    slot.set_track(Some(first.clone()));
                     slot.queue.extend(tracks);
                     (Some(first), Enqueued::Playing)
                 } else {
                     slot.queue.push(first);
+                    if slot.track.is_none() {
+                        // Those that waited longer come first.
+                        waiting = slot.queue.pop();
+                        slot.set_track(waiting.clone());
+                    }
                     let position = slot.queue.len();
                     slot.queue.extend(tracks);
                     (None, Enqueued::Queued { position })
                 }
             })
             .ok_or(Error::NoPlayer { guild: self.guild })?;
+        if let Some(track) = waiting {
+            self.client.play_next(self.guild, track);
+        }
         if let Some(track) = start
-            && let Err(error) = self.play_with(&track, track.user_data.clone()).await
+            && let Err(error) = self.start(&track).await
         {
             self.client.with_slot_mut(self.guild, |slot| {
-                if slot
-                    .track
-                    .as_ref()
-                    .is_some_and(|current| current.encoded == track.encoded)
-                {
-                    slot.track = None;
+                if slot.plays(&track) {
+                    slot.set_track(None);
                 }
             });
             return Err(error);
@@ -320,26 +351,19 @@ impl Player {
                 {
                     slot.queue.push(current);
                 }
-                let next = slot.queue.pop();
-                if next.is_some() {
-                    slot.skipped = slot.track.take().map(|track| Skipped {
-                        track,
-                        ended: false,
-                    });
-                    slot.track.clone_from(&next);
-                }
-                next
+                let next = slot.queue.pop()?;
+                let change = slot.replace(next.clone());
+                Some((next, change))
             })
             .ok_or(Error::NoPlayer { guild: self.guild })?;
         match next {
-            Some(track) => {
-                let played = self.play_with(&track, track.user_data.clone()).await;
-                if let Err(error) = played {
-                    self.take_back_skip(track);
+            Some((track, change)) => {
+                if let Err(error) = self.start(&track).await {
+                    self.take_back(change, Some(track));
                     return Err(error);
                 }
                 self.client
-                    .with_slot_mut(self.guild, |slot| slot.skipped = None);
+                    .with_slot_mut(self.guild, |slot| slot.replaced(change));
                 Ok(Some(track))
             }
             None => {
@@ -349,16 +373,17 @@ impl Player {
         }
     }
 
-    /// Undoes a skip to `next`, which the node did not take: the track
-    /// before it still plays, or has ended meanwhile.
-    fn take_back_skip(&self, next: Track) {
+    /// Undoes the replacement `change` of the current track, which the node
+    /// did not take: the track before it still plays, or has ended meanwhile.
+    /// `skipped_to` is the track of a skip; it goes back to the queue.
+    fn take_back(&self, change: u64, skipped_to: Option<Track>) {
         let start = self.client.with_slot_mut(self.guild, |slot| {
-            let skipped = slot.skipped.take();
-            if !slot.plays(&next) {
+            let skipped = slot.skipped.take_if(|skipped| skipped.change == change);
+            if slot.track_changes != change {
                 // Something else was played meanwhile.
                 return None;
             }
-            if let Some(skipped) = &skipped
+            if let (Some(_), Some(skipped)) = (&skipped_to, &skipped)
                 && slot.queue.repeat() == Repeat::Queue
                 && slot
                     .queue
@@ -368,16 +393,26 @@ impl Player {
             {
                 slot.queue.remove(slot.queue.len() - 1);
             }
-            match skipped {
-                Some(skipped) if !skipped.ended => {
-                    slot.track = Some(skipped.track);
-                    slot.queue.push_front(next);
+            match (skipped, skipped_to) {
+                (Some(skipped), next) if !skipped.ended => {
+                    slot.set_track(Some(skipped.track));
+                    if let Some(next) = next {
+                        slot.queue.push_front(next);
+                    }
                     None
                 }
-                Some(_) => Some(next),
-                None => {
-                    slot.track = None;
-                    slot.queue.push_front(next);
+                (Some(_), Some(next)) => Some(next),
+                (Some(skipped), None) => {
+                    let finished = TrackEndReason::Finished;
+                    let next = slot.queue.advance(Some(&skipped.track), &finished);
+                    slot.set_track(next.clone());
+                    next
+                }
+                (None, next) => {
+                    slot.set_track(None);
+                    if let Some(next) = next {
+                        slot.queue.push_front(next);
+                    }
                     None
                 }
             }

@@ -813,3 +813,241 @@ async fn a_replaced_track_does_not_stop_the_same_song() {
     })
     .await;
 }
+
+fn other_channel() -> ChannelId {
+    ChannelId::new(10).unwrap()
+}
+
+/// Asks to join `channel` and waits until the voice state was sent.
+async fn joining(
+    setup: &Setup,
+    channel: ChannelId,
+) -> tokio::task::JoinHandle<Result<crate::Player, Error>> {
+    let sent = setup.sender.sent().len();
+    let lavalink = setup.lavalink.clone();
+    let joining = tokio::spawn(async move { lavalink.join(guild(), channel).await });
+    until("the voice state", || setup.sender.sent().len() > sent).await;
+    joining
+}
+
+#[tokio::test]
+async fn a_move_without_an_answer_leaves_the_player_alone() {
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let player = join(&setup).await;
+    for title in ["A", "B"] {
+        player.enqueue(load(&setup, title).await).await.unwrap();
+    }
+    // It is there already.
+    setup.lavalink.join(guild(), channel()).await.unwrap();
+    assert_eq!(setup.sender.sent().len(), 1);
+
+    let refused = joining(&setup, other_channel()).await.await.unwrap();
+    assert!(matches!(refused, Err(Error::VoiceTimeout { .. })));
+    assert_eq!(setup.sender.sent().len(), 2, "no leave");
+    let snapshot = player.snapshot().unwrap();
+    assert_eq!(snapshot.channel_id, Some(channel()));
+    assert_eq!(snapshot.track.unwrap().info.title, "A");
+    assert_eq!(player.queue().len(), 1);
+    assert_eq!(voice_sent(fake).len(), 1, "the connection is the same");
+
+    // Nobody waits for the join any more.
+    let gone = joining(&setup, other_channel()).await;
+    gone.abort();
+    assert!(gone.await.unwrap_err().is_cancelled());
+    until("the old channel", || {
+        player.snapshot().unwrap().channel_id == Some(channel())
+    })
+    .await;
+
+    // A move that is answered.
+    let moving = joining(&setup, other_channel()).await;
+    setup.lavalink.on_voice_state(&voice_state(Some("9")));
+    setup.lavalink.on_voice_state(&voice_state(Some("10")));
+    setup
+        .lavalink
+        .on_voice_server(&voice_server_with("token-2"));
+    moving.await.unwrap().unwrap();
+    assert_eq!(voice_sent(fake)[1]["channelId"], "10");
+    assert_eq!(setup.lavalink.players().len(), 1);
+    assert_eq!(setup.lavalink.players()[0].guild_id(), guild());
+}
+
+#[tokio::test]
+async fn the_timeout_of_an_old_join_does_not_end_a_newer_one() {
+    let setup = setup(1).await;
+    let first = joining(&setup, channel()).await;
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_secs(2))
+        .await;
+    let second = joining(&setup, other_channel()).await;
+    assert!(first.await.unwrap().is_err());
+    setup.lavalink.on_voice_state(&voice_state(Some("10")));
+    setup.lavalink.on_voice_server(&voice_server());
+    second.await.unwrap().unwrap();
+    assert!(setup.lavalink.player(guild()).is_some());
+    assert!(setup.sender.sent().iter().all(|(_, to, _)| to.is_some()));
+}
+
+#[tokio::test]
+async fn a_node_that_hangs_does_not_hold_up_the_others() {
+    let setup = setup(2).await;
+    let _first = join(&setup).await;
+    let other = GuildId::new(8).unwrap();
+    let joining = tokio::spawn({
+        let lavalink = setup.lavalink.clone();
+        async move { lavalink.join(other, channel()).await }
+    });
+    until("the second join", || setup.sender.sent().len() == 2).await;
+    let (mut state, mut server) = (voice_state(Some("9")), voice_server());
+    state.guild_id = Some(other);
+    server.guild_id = other;
+    setup.lavalink.on_voice_state(&state);
+    setup.lavalink.on_voice_server(&server);
+    let player = joining.await.unwrap().unwrap();
+    assert_eq!(player.snapshot().unwrap().node, "node-1");
+    for title in ["A", "B"] {
+        player.enqueue(load(&setup, title).await).await.unwrap();
+    }
+
+    // The first node restarts and does not answer the restore.
+    let hangs = Duration::from_secs(4);
+    setup.nodes[0].state().voice_delays.push_back(hangs);
+    setup.nodes[0].kill();
+    setup.nodes[0].state().down = false;
+    until("the restore", || setup.nodes[0].state().voice_held == 1).await;
+    let mut end = track_end("A", "finished");
+    end["guildId"] = json!("8");
+    setup.nodes[1].push(&end);
+    let playing = || setup.nodes[1].state().players["8"]["track"]["encoded"] == "enc-B";
+    for _ in 0..10 {
+        pause_briefly().await;
+        if playing() {
+            return;
+        }
+    }
+    panic!("the next track waits for the other node");
+}
+
+#[tokio::test]
+async fn a_move_by_someone_else_waits_for_the_new_server() {
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let _player = join(&setup).await;
+    setup.lavalink.on_voice_state(&voice_state(Some("10")));
+    pause_briefly().await;
+    assert_eq!(voice_sent(fake).len(), 1, "not with the old token");
+    setup
+        .lavalink
+        .on_voice_server(&voice_server_with("token-2"));
+    until("the voice connection", || voice_sent(fake).len() == 2).await;
+    assert_eq!(voice_sent(fake)[1]["token"], "token-2");
+    assert_eq!(voice_sent(fake)[1]["channelId"], "10");
+
+    // No new server comes: the known one is tried after all.
+    setup.lavalink.on_voice_state(&voice_state(Some("11")));
+    until("the fallback", || voice_sent(fake).len() == 3).await;
+    assert_eq!(voice_sent(fake)[2]["token"], "token-2");
+}
+
+#[tokio::test]
+async fn a_late_leave_of_the_old_gateway_session_keeps_the_player() {
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let player = join(&setup).await;
+    let user_id = UserId::new(42).unwrap();
+    let new_session = ShardSessionChange::Reidentified { user_id };
+    setup.lavalink.on_shard_session(0, new_session);
+    setup.lavalink.on_voice_state(&voice_state(None));
+    let mut rejoined = voice_state(Some("9"));
+    rejoined.session_id = "voice-session-2".into();
+    setup.lavalink.on_voice_state(&rejoined);
+    setup
+        .lavalink
+        .on_voice_server(&voice_server_with("token-2"));
+    until("the voice connection", || voice_sent(fake).len() == 2).await;
+    // Past the time a rejoin may take.
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_millis(3_200))
+        .await;
+    assert!(player.snapshot().is_some());
+}
+
+#[tokio::test]
+async fn a_voice_connection_discord_closed_is_asked_for_again() {
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let _player = join(&setup).await;
+    let closed = |code: u16| {
+        fake.push(
+            &json!({"op": "event", "type": "WebSocketClosedEvent", "guildId": "7",
+            "code": code, "reason": "", "byRemote": true}),
+        );
+    };
+    closed(4014);
+    pause_briefly().await;
+    assert_eq!(setup.sender.sent().len(), 1);
+    for tries in 1..=3 {
+        closed(4006);
+        until("the voice state", || setup.sender.sent().len() == 1 + tries).await;
+        let token = format!("token-{tries}");
+        setup.lavalink.on_voice_server(&voice_server_with(&token));
+        until("the voice connection", || {
+            voice_sent(fake).len() == 1 + tries
+        })
+        .await;
+        pause_briefly().await;
+    }
+    closed(4006);
+    pause_briefly().await;
+    assert_eq!(setup.sender.sent().len(), 4, "not for ever");
+}
+
+#[tokio::test]
+async fn a_track_that_fails_before_the_answer_does_not_block_the_queue() {
+    use crate::player::Enqueued;
+
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let player = join(&setup).await;
+    fake.state().broken.push("enc-X".into());
+    let broken = load(&setup, "X").await;
+    player.enqueue(broken.clone()).await.unwrap();
+    assert_eq!(player.now_playing(), None);
+    player.play(&broken).await.unwrap();
+    assert_eq!(player.now_playing(), None);
+    let mut fine = load(&setup, "A").await;
+    fine.user_data = json!({"by": 5});
+    let added = player.enqueue(fine.clone()).await.unwrap();
+    assert_eq!(added, Enqueued::Playing);
+
+    // The track's own data is sent along.
+    player.play(&fine).await.unwrap();
+    assert_eq!(player_on(fake).unwrap()["track"]["userData"]["by"], 5);
+    assert_eq!(player.now_playing().unwrap().user_data["by"], 5);
+
+    // One the node refuses leaves the current one alone.
+    fake.state().refused.push("enc-B".into());
+    let refused = load(&setup, "B").await;
+    assert!(player.play(&refused).await.is_err());
+    assert_eq!(player.now_playing().unwrap().info.title, "A");
+}
+
+#[tokio::test]
+async fn tracks_that_waited_longer_start_first() {
+    use crate::player::Enqueued;
+
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let player = join(&setup).await;
+    fake.state().refused.push("enc-A".into());
+    let playlist = [load(&setup, "A").await, load(&setup, "B").await];
+    assert!(player.enqueue_all(playlist).await.is_err());
+    let added = player.enqueue(load(&setup, "C").await).await.unwrap();
+    assert_eq!(added, Enqueued::Queued { position: 1 });
+    until("the waiting track", || {
+        playing_on(fake).as_deref() == Some("enc-B")
+    })
+    .await;
+    assert_eq!(player.queue()[0].info.title, "C");
+}

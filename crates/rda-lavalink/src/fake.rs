@@ -48,6 +48,9 @@ pub(crate) struct State {
     /// How many of the next player updates that play a track fail with a
     /// 503, as from a proxy in front of a node that restarts.
     pub(crate) busy: usize,
+    /// These encoded tracks fail to load: the node says so with an event
+    /// before it answers the player update.
+    pub(crate) broken: Vec<String>,
     /// Sessions given out so far.
     pub(crate) sessions: u32,
     /// The headers of each websocket connection, in order.
@@ -132,6 +135,14 @@ impl FakeNode {
             }
             None => std::time::Duration::ZERO,
         }
+    }
+
+    /// Whether `request` plays one of the [`broken`](State::broken) tracks.
+    fn is_broken(&self, request: &Request<Bytes>) -> bool {
+        let body: Value = serde_json::from_slice(request.body()).unwrap_or(Value::Null);
+        let broken = &self.state().broken;
+        let mut broken = broken.iter();
+        broken.any(|track| body["track"]["encoded"] == track.as_str())
     }
 
     fn handle(&self, request: &Request<Bytes>) -> Result<(StatusCode, Value), TransportError> {
@@ -416,7 +427,21 @@ impl Transport for FakeNet {
                 use rda_base::time::Clock;
                 rda_rt::tokio::RealClock::new().sleep(delay).await;
             }
-            node.handle(&request).map(|(status, body)| {
+            let answer = node.handle(&request);
+            if node.is_broken(&request) {
+                use rda_base::time::Clock;
+                let path = request.uri().path();
+                let guild = path.rsplit('/').next().unwrap_or_default();
+                let player = node.state().players.get(guild).cloned();
+                node.push(
+                    &json!({"op": "event", "type": "TrackEndEvent", "guildId": guild,
+                    "track": player.unwrap_or_default()["track"], "reason": "loadFailed"}),
+                );
+                rda_rt::tokio::RealClock::new()
+                    .sleep(std::time::Duration::from_millis(200))
+                    .await;
+            }
+            answer.map(|(status, body)| {
                 let body = if body.is_null() {
                     Bytes::new()
                 } else {
