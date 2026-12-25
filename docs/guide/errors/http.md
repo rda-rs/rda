@@ -15,8 +15,8 @@ codes: [missing permissions](missing-permissions.md),
 ## What to do
 
 - Read the log line: it holds the status, Discord's JSON error code and
-  message, and the route. Discord lists its codes under "JSON Error Codes"
-  in its documentation.
+  message, and the route. `rda::http::error::codes` has a constant for each
+  code that Discord documents, with what it means.
 - A `400` usually means a value broke a Discord rule RDA could not check
   before sending; Discord's message names the field.
 - `5xx` and timeouts are on Discord's side. Reads are retried for you; if
