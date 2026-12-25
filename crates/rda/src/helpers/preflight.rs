@@ -43,6 +43,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rda_base::time::Clock;
 use rda_cache::Cache;
@@ -65,6 +66,10 @@ use crate::error::{Error, Result};
 pub struct Preflighter {
     cache: Arc<Cache>,
     clock: Arc<dyn Clock>,
+    /// Whether the cache hears of every change to a member. Shared with the
+    /// clones, since the client knows its intents only at the end of the
+    /// build.
+    member_updates: Arc<AtomicBool>,
 }
 
 impl fmt::Debug for Preflighter {
@@ -77,7 +82,38 @@ impl Preflighter {
     /// Checks against `cache`, with the current time from `clock` (which
     /// decides whether the bot's own timeout is over).
     pub fn new(cache: Arc<Cache>, clock: Arc<dyn Clock>) -> Self {
-        Self { cache, clock }
+        Self {
+            cache,
+            clock,
+            member_updates: Arc::default(),
+        }
+    }
+
+    /// Says whether the cache hears of every change to a member, which is so
+    /// when it gets the events of a connection with the privileged
+    /// `GUILD_MEMBERS` intent. The client sets it by itself; a new
+    /// `Preflighter` assumes it does not.
+    ///
+    /// Only then do helpers that send a member's whole role list, such as
+    /// [`add_roles`](crate::ext::GuildIdExt::add_roles), make it from the
+    /// cached roles; a list that is old would give back a role a moderator
+    /// has taken away.
+    ///
+    /// It applies to the clones too.
+    #[must_use]
+    pub fn member_updates(self, received: bool) -> Self {
+        self.set_member_updates(received);
+        self
+    }
+
+    pub(crate) fn set_member_updates(&self, received: bool) {
+        self.member_updates.store(received, Ordering::Relaxed);
+    }
+
+    /// Whether the cached members are kept current; see
+    /// [`member_updates`](Self::member_updates).
+    pub(crate) fn has_member_updates(&self) -> bool {
+        self.member_updates.load(Ordering::Relaxed)
     }
 
     /// The cache the checks read.

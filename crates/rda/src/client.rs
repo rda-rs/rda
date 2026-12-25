@@ -2217,6 +2217,13 @@ impl ClientBuilder {
         if let Ok(waiters) = router.states().get::<crate::event::EventWaiters>() {
             waiters.set_intents(intents);
         }
+        #[cfg(feature = "cache")]
+        if let Ok(preflighter) = router
+            .states()
+            .get::<crate::helpers::preflight::Preflighter>()
+        {
+            preflighter.set_member_updates(intents.contains(Intents::GUILD_MEMBERS));
+        }
         if let Ok(members) = router.states().get::<crate::members::MemberSource>() {
             let _ = members.intents.set(intents);
         }

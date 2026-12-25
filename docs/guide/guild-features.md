@@ -156,9 +156,10 @@ guild.set_roles(&ctx, user, [member_role]).await?;            // replaces all ro
 guild.add_roles(&ctx, user, [verified, member_role]).await?;  // keeps the others
 ```
 
-`add_roles` sends one request when the cache keeps the member (it
-computes the new list from the cached roles), otherwise one request per
-role.
+`add_roles` sends one request when the cache keeps the member and the bot has
+the `GUILD_MEMBERS` intent (it computes the new list from the cached roles),
+otherwise one request per role. Without the intent nobody tells the bot which
+roles a member has lost.
 
 To look someone or something up: `ctx.resolve().user(id)` answers from
 the cache when it can, `id.fetch(&ctx)` always asks Discord, and

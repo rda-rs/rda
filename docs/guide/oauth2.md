@@ -159,6 +159,26 @@ What the client does for you:
   with `HttpError::Reauthorize`, and so does every later request of that
   client, without being sent. The bot's own token is not affected.
 
+### Adding the user to your server
+
+With the `guilds.join` scope, the bot can take the user into a server it is in
+(it needs Create Invite there), right with their roles:
+
+```rust
+# let (ctx, guild, user, verified): (Ctx, GuildId, UserId, RoleId) = any();
+# let grant: rda::http::oauth::TokenGrant = any();
+let joined = guild
+    .add_member(&ctx, user, grant.access_token())
+    .roles([verified])
+    .await?;
+if joined.is_none() {
+    // The user was a member before, and nothing changed.
+    guild.add_roles(&ctx, user, [verified]).await?;
+}
+```
+
+A website has no `ctx`: pass the bot's `Http` client instead.
+
 ## Step 5: keeping tokens fresh
 
 Access tokens expire (`expires_in` in Discord's examples is a week).

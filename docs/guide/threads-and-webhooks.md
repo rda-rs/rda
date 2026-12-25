@@ -57,6 +57,10 @@ ticket.id.send(&ctx, "A moderator will be with you shortly.").await?;
 ticket.id.archive(&ctx).locked(true).reason("Ticket closed").await?;
 ```
 
+`message.create_thread(&ctx, "Discussion")` is `start_thread` with options:
+`auto_archive`, `slowmode` and `reason`. The other way round,
+`thread.id.starter_message(&ctx)` finds the message a thread began with.
+
 A thread is a channel, so `send`, `messages` and the other channel
 helpers work on its ID. `edit_thread(&ctx)` changes the name, slowmode,
 auto-archive time and a forum post's tags; `archive`, `lock` and

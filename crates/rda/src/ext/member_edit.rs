@@ -437,10 +437,12 @@ impl IntoFuture for EditMember {
 /// send.
 ///
 /// When the cache keeps the member (its member policy decides; by default
-/// it keeps only the bot's own membership), the new role list is computed
-/// from the cached roles and sent in one Modify Guild Member request, so
-/// the roles are added together or not at all; a member who already has
-/// every role costs no request. Otherwise each role is added with its own
+/// it keeps only the bot's own membership) and the bot has the privileged
+/// `GUILD_MEMBERS` intent, which tells it when a member's roles change, the
+/// new role list is computed from the cached roles and sent in one Modify
+/// Guild Member request, so the roles are added together or not at all; a
+/// member who already has every role costs no request. The bot's own roles
+/// need no intent for this. Otherwise each role is added with its own
 /// request (Add Guild Member Role), one after the other, which needs no
 /// knowledge of the member's roles; a failure then stops at the first
 /// role Discord refuses, and the roles before it stay added.
@@ -571,10 +573,10 @@ impl IntoFuture for AddRoles {
 /// [`GuildIdExt::remove_roles`](super::GuildIdExt::remove_roles); await it
 /// to take them.
 ///
-/// It works like [`AddRoles`]: with the member in the client's cache, one
-/// request sends the roles that stay; without it, one request per role
-/// (Remove Guild Member Role), one after the other. The same note about a
-/// role given a moment ago applies.
+/// It works like [`AddRoles`]: when the bot has the member's current roles
+/// in its cache, one request sends the roles that stay; otherwise one
+/// request per role (Remove Guild Member Role), one after the other. The
+/// same note about a role given a moment ago applies.
 #[must_use = "no role is taken until it is awaited"]
 pub struct RemoveRoles {
     http: Http,

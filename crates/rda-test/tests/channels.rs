@@ -4,16 +4,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda::ext::{ChannelIdExt as _, GuildIdExt as _};
+use rda::ext::{ChannelIdExt as _, GuildIdExt as _, MessageExt as _, MessageRef};
 use rda::model::permissions::Permissions;
 use rda_base::time::Wall;
+use rda_http::api::{CreateOrUpdateThreadTagRequest, UpdateDefaultReactionEmojiRequest};
 use rda_http::builders::poll::Poll;
 use rda_http::builders::upload::Upload;
 use rda_http::builders::{Embed, Reply};
 use rda_http::client::Http;
 use rda_http::route::Method;
-use rda_model::channel::ThreadAutoArchiveDuration;
-use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, TagId, UserId};
+use rda_model::channel::{ForumLayout, ThreadAutoArchiveDuration, ThreadSortOrder};
+use rda_model::id::{ApplicationId, ChannelId, GuildId, MessageId, RoleId, TagId, UserId};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -51,19 +52,33 @@ fn snowflake(hours_ago: i64) -> MessageId {
 }
 
 fn messages(ids: &[MessageId]) -> MockResponse {
-    let items: Vec<String> = ids
+    let page: Vec<_> = ids.iter().map(|id| (*id, 0)).collect();
+    messages_of(&page)
+}
+
+/// A page of messages, each with its type.
+fn messages_of(page: &[(MessageId, i64)]) -> MockResponse {
+    MockResponse::json(200, messages_json(page).to_string())
+}
+
+fn messages_json(page: &[(MessageId, i64)]) -> serde_json::Value {
+    let items: Vec<String> = page
         .iter()
-        .map(|id| {
+        .map(|(id, kind)| {
             format!(
                 r#"{{"id": "{id}", "channel_id": "10", "author": {{"id": "2", "username": "a",
                 "discriminator": "0"}}, "content": "", "timestamp": "2026-01-01T00:00:00Z",
                 "edited_timestamp": null, "tts": false, "mention_everyone": false,
                 "mentions": [], "mention_roles": [], "attachments": [], "embeds": [],
-                "pinned": false, "type": 0}}"#
+                "pinned": false, "type": {kind}}}"#
             )
         })
         .collect();
-    MockResponse::json(200, format!("[{}]", items.join(",")))
+    serde_json::from_str(&format!("[{}]", items.join(","))).unwrap()
+}
+
+fn unknown_message() -> MockResponse {
+    MockResponse::json(404, r#"{"code": 10008, "message": "Unknown Message"}"#)
 }
 
 fn thread_json(archived: bool, locked: bool) -> String {
@@ -139,6 +154,51 @@ async fn a_purge_of_one_message_uses_the_normal_delete() {
         "nothing is fetched"
     );
     assert_eq!(discord.calls_to(Method::Get, MESSAGES).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_purge_leaves_messages_that_cannot_be_deleted() {
+    let discord = MockDiscord::new();
+    let ids = [snowflake(1), snowflake(2), snowflake(3)];
+    // 21: the message a thread starts with.
+    let page = messages_of(&[(ids[0], 0), (ids[1], 7), (ids[2], 21)]);
+    discord.respond(Method::Get, MESSAGES, page);
+    discord.respond_always(Method::Post, BULK, MockResponse::no_content());
+    let http = client(&discord);
+
+    let deleted = ChannelId::new(10).unwrap().purge(&http, 50).await.unwrap();
+    assert_eq!(deleted, 2);
+    let bulk = discord.calls_to(Method::Post, BULK);
+    let wanted: Vec<String> = ids[..2].iter().map(ToString::to_string).collect();
+    assert_eq!(body(&bulk[0])["messages"], json!(wanted));
+}
+
+#[tokio::test(start_paused = true)]
+async fn messages_deleted_by_someone_else_are_no_error() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, MESSAGES, messages(&[snowflake(1)]));
+    discord.respond_always(Method::Delete, ONE, unknown_message());
+    let http = client(&discord);
+    let channel = ChannelId::new(10).unwrap();
+
+    let deleted = channel.purge(&http, 5).await.unwrap();
+    assert_eq!(deleted, 0, "somebody else deleted it");
+    let old = [snowflake(24 * 20), snowflake(24 * 21)];
+    channel.bulk_delete(&http, old).await.unwrap();
+    assert_eq!(discord.calls_to(Method::Delete, ONE).len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_from_a_message_checks_its_name() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let message = MessageRef::new(ChannelId::new(10).unwrap(), snowflake(1));
+
+    for name in [String::new(), "x".repeat(101)] {
+        let error = message.start_thread(&http, &name).await.unwrap_err();
+        assert!(error.is_user(), "{error}");
+    }
+    assert!(discord.calls().is_empty(), "nothing was sent");
 }
 
 #[tokio::test(start_paused = true)]
@@ -566,4 +626,295 @@ async fn the_bot_joins_and_leaves_threads_and_lists_active_ones() {
             format!("GET {ACTIVE_THREADS}"),
         ]
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_purge_can_filter_and_returns_the_messages() {
+    let discord = MockDiscord::new();
+    let ids: Vec<MessageId> = (1..=6).map(snowflake).collect();
+    discord.respond(Method::Get, MESSAGES, messages(&ids));
+    discord.respond_always(Method::Post, BULK, MockResponse::no_content());
+    let http = client(&discord);
+
+    let skipped = ids[1];
+    let deleted = ChannelId::new(10)
+        .unwrap()
+        .purge(&http, 3)
+        .only(move |message| message.id != skipped)
+        .before(snowflake(0))
+        .after(snowflake(100))
+        .messages()
+        .await
+        .unwrap();
+
+    let wanted = [ids[0], ids[2], ids[3]];
+    let found: Vec<_> = deleted.iter().map(|message| message.id).collect();
+    assert_eq!(found, wanted, "three that pass, newest first");
+    let bulk = discord.calls_to(Method::Post, BULK);
+    assert_eq!(body(&bulk[0])["messages"], json!(wanted));
+    let fetch = &discord.calls_to(Method::Get, MESSAGES)[0].path_and_query;
+    assert!(
+        fetch.contains("limit=100") && fetch.contains(&format!("before={}", snowflake(0))),
+        "{fetch}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_purge_looks_at_no_more_than_it_should() {
+    let discord = MockDiscord::new();
+    // Recent messages without end.
+    let ids: Vec<MessageId> = (1..=100).map(snowflake).collect();
+    discord.respond_always(Method::Get, MESSAGES, messages(&ids));
+    let http = client(&discord);
+    let purge = || {
+        let purge = ChannelId::new(10).unwrap().purge(&http, 5);
+        purge.only(|_| false)
+    };
+
+    assert_eq!(purge().await.unwrap(), 0);
+    assert_eq!(discord.calls().len(), 10, "1000 messages");
+    assert_eq!(purge().scan(150).await.unwrap(), 0);
+    let fetches = discord.calls_to(Method::Get, MESSAGES);
+    assert_eq!(fetches.len(), 12);
+    assert!(fetches[11].path_and_query.contains("limit=50"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bulk_delete_takes_a_reason() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Delete, ONE, MockResponse::no_content());
+    discord.respond_always(Method::Post, BULK, MockResponse::no_content());
+    let http = client(&discord);
+
+    ChannelId::new(10)
+        .unwrap()
+        .bulk_delete_with_reason(
+            &http,
+            [snowflake(1), snowflake(2), snowflake(24 * 20)],
+            "Spam",
+        )
+        .await
+        .unwrap();
+    let calls = discord.calls();
+    assert_eq!(calls.len(), 2);
+    for call in calls {
+        assert_eq!(call.headers["x-audit-log-reason"], "Spam");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_from_a_message_takes_options() {
+    const FROM_MESSAGE: &str = "/channels/{channel_id}/messages/{message_id}/threads";
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Post,
+        FROM_MESSAGE,
+        MockResponse::json(201, thread_json(false, false)),
+    );
+    let http = client(&discord);
+    let message = MessageRef::new(ChannelId::new(10).unwrap(), snowflake(1));
+
+    message
+        .create_thread(&http, "Discussion")
+        .auto_archive(ThreadAutoArchiveDuration::SevenDay)
+        .slowmode(Duration::from_secs(10))
+        .reason("Idea")
+        .await
+        .unwrap();
+    let call = &discord.calls()[0];
+    assert_eq!(
+        body(call),
+        json!({"name": "Discussion", "auto_archive_duration": 10080, "rate_limit_per_user": 10})
+    );
+    assert_eq!(call.headers["x-audit-log-reason"], "Idea");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_forum_is_created_with_its_settings() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Post,
+        GUILD_CHANNELS,
+        MockResponse::json(201, text_channel_json()),
+    );
+    let http = client(&discord);
+
+    GuildId::new(9)
+        .unwrap()
+        .create_channel(&http, "support")
+        .forum()
+        .available_tags([
+            CreateOrUpdateThreadTagRequest::new("Question"),
+            CreateOrUpdateThreadTagRequest::new("Solved").moderated(true),
+        ])
+        .require_tag(true)
+        .default_reaction(UpdateDefaultReactionEmojiRequest::new().emoji_name("👍"))
+        .default_sort_order(ThreadSortOrder::CreationDate)
+        .default_layout(ForumLayout::ListView)
+        .default_auto_archive(ThreadAutoArchiveDuration::SevenDay)
+        .thread_slowmode(Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(
+        body(&discord.calls()[0]),
+        json!({
+            "name": "support", "type": 15, "flags": 16,
+            "available_tags": [{"name": "Question"}, {"name": "Solved", "moderated": true}],
+            "default_reaction_emoji": {"emoji_name": "👍"},
+            "default_sort_order": 1, "default_forum_layout": 1,
+            "default_auto_archive_duration": 10080, "default_thread_rate_limit_per_user": 5
+        })
+    );
+}
+
+/// The channel of [`text_channel_json`] with overwrites and flags.
+fn channel_with(overwrites: serde_json::Value, flags: i64) -> MockResponse {
+    let mut channel: serde_json::Value = serde_json::from_str(&text_channel_json()).unwrap();
+    channel["permission_overwrites"] = overwrites;
+    channel["flags"] = json!(flags);
+    MockResponse::json(200, channel.to_string())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_edit_merges_overwrites_and_flags_into_what_is_there() {
+    let discord = MockDiscord::new();
+    let present = json!([
+        {"id": "9", "type": 0, "allow": "2048", "deny": "0"},
+        {"id": "5", "type": 0, "allow": "1024", "deny": "0"},
+        {"id": "7", "type": 1, "allow": "1024", "deny": "0"},
+    ]);
+    let channel = channel_with(present, 1 << 15);
+    discord.respond_always(Method::Get, CHANNEL, channel.clone());
+    discord.respond_always(Method::Patch, CHANNEL, channel);
+    let http = client(&discord);
+    let id = ChannelId::new(40).unwrap();
+    let everyone = GuildId::new(9).unwrap().everyone_role();
+    let member = UserId::new(7).unwrap();
+
+    id.edit(&http)
+        .overwrite(everyone, |p| p.deny(Permissions::VIEW_CHANNEL))
+        // Nothing is left of this one.
+        .overwrite(member, |p| p.inherit(Permissions::VIEW_CHANNEL))
+        .overwrite(UserId::new(8).unwrap(), |p| {
+            p.allow(Permissions::VIEW_CHANNEL)
+        })
+        .require_tag(true)
+        .announcement()
+        .await
+        .unwrap();
+    id.edit(&http).clear_overwrites().await.unwrap();
+    id.edit(&http)
+        .clear_overwrites()
+        .overwrite(member, |p| p.deny(Permissions::VIEW_CHANNEL))
+        .await
+        .unwrap();
+
+    let edits = discord.calls_to(Method::Patch, CHANNEL);
+    assert_eq!(
+        body(&edits[0]),
+        json!({
+            "type": 5, "flags": 1 << 15 | 1 << 4,
+            "permission_overwrites": [
+                {"id": "5", "type": 0, "allow": "1024", "deny": "0"},
+                {"id": "9", "type": 0, "allow": "2048", "deny": "1024"},
+                {"id": "8", "type": 1, "allow": "1024", "deny": "0"},
+            ]
+        })
+    );
+    assert_eq!(body(&edits[1]), json!({"permission_overwrites": []}));
+    let denied = json!([{"id": "7", "type": 1, "allow": "0", "deny": "1024"}]);
+    assert_eq!(body(&edits[2]), json!({"permission_overwrites": denied}));
+    let fetches = discord.calls_to(Method::Get, CHANNEL);
+    assert_eq!(fetches.len(), 1, "only a merge needs the channel");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_invite_opens_an_activity_or_a_stream() {
+    const INVITES: &str = "/channels/{channel_id}/invites";
+    let discord = MockDiscord::new();
+    let invite = json!({
+        "code": "abc", "type": 0, "guild": null, "channel": null, "expires_at": null,
+    });
+    discord.respond_always(
+        Method::Post,
+        INVITES,
+        MockResponse::json(200, invite.to_string()),
+    );
+    let http = client(&discord);
+    let voice = ChannelId::new(10).unwrap();
+    let (activity, user) = (ApplicationId::new(77).unwrap(), UserId::new(7).unwrap());
+
+    // The answers do not matter here.
+    let _ = voice.create_invite(&http).activity(activity).await;
+    let _ = voice
+        .create_invite(&http)
+        .activity(activity)
+        .stream_of(user)
+        .await;
+    let calls = discord.calls();
+    assert_eq!(
+        body(&calls[0]),
+        json!({"target_type": 2, "target_application_id": "77"})
+    );
+    assert_eq!(
+        body(&calls[1]),
+        json!({"target_type": 1, "target_user_id": "7"})
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_starter_message_is_in_the_post_or_in_the_parent_channel() {
+    let one = |kind| {
+        let page = messages_json(&[(snowflake(1), kind)]);
+        MockResponse::json(200, page[0].to_string())
+    };
+    let thread = MockResponse::json(200, thread_json(false, false));
+    let id = ChannelId::new(30).unwrap();
+
+    // A post in a forum.
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, ONE, one(0));
+    let found = id.starter_message(&client(&discord)).await.unwrap();
+    assert!(found.is_some());
+    assert_eq!(discord.calls().len(), 1);
+
+    // A thread from a message of a text channel.
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, ONE, unknown_message());
+    discord.respond(Method::Get, ONE, one(0));
+    discord.respond(Method::Get, CHANNEL, thread.clone());
+    let found = id.starter_message(&client(&discord)).await.unwrap();
+    assert!(found.is_some());
+    let last = &discord.calls()[2].path_and_query;
+    assert!(last.ends_with("/channels/10/messages/30"), "{last}");
+
+    // A deleted one.
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, ONE, unknown_message());
+    discord.respond(Method::Get, CHANNEL, thread);
+    let found = id.starter_message(&client(&discord)).await.unwrap();
+    assert!(found.is_none());
+
+    // No thread at all.
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, ONE, unknown_message());
+    discord.respond(
+        Method::Get,
+        CHANNEL,
+        MockResponse::json(200, text_channel_json()),
+    );
+    let error = id.starter_message(&client(&discord)).await.unwrap_err();
+    assert!(error.is_user());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_invites_of_a_channel_are_fetched() {
+    let discord = MockDiscord::new();
+    let template = "/channels/{channel_id}/invites";
+    discord.respond(Method::Get, template, MockResponse::json(200, "[]"));
+    let invites = ChannelId::new(20)
+        .unwrap()
+        .fetch_invites(&client(&discord))
+        .await;
+    assert!(invites.unwrap().is_empty());
 }

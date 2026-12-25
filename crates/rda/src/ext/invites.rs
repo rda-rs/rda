@@ -9,8 +9,8 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_http::api::CreateGuildInviteRequest;
 use rda_http::client::Http;
-use rda_model::id::{ChannelId, Id, RoleId, ScheduledEventId, UserId};
-use rda_model::invite::{GuildInvite, Invite};
+use rda_model::id::{ApplicationId, ChannelId, Id, RoleId, ScheduledEventId, UserId};
+use rda_model::invite::{GuildInvite, Invite, InviteTargetType};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::raw::RawValue;
@@ -45,6 +45,7 @@ pub struct CreateInvite {
     unique: Option<bool>,
     users: Vec<UserId>,
     roles: Vec<RoleId>,
+    target: Option<Target>,
     reason: Option<String>,
 }
 
@@ -60,6 +61,7 @@ impl CreateInvite {
             unique: None,
             users: Vec::new(),
             roles: Vec::new(),
+            target: None,
             reason: None,
         }
     }
@@ -111,11 +113,48 @@ impl CreateInvite {
         self
     }
 
+    /// Makes an invite to a voice channel that opens the Activity
+    /// `application` there, for whoever accepts it. The application must be
+    /// an Activity. Overrides an earlier [`stream_of`](Self::stream_of).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, voice: rda::model::id::ChannelId, activity: rda::model::id::ApplicationId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let invite = voice.create_invite(&ctx).activity(activity).await?;
+    /// ctx.reply(format!("https://discord.gg/{}", invite.code)).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Create Channel Invite"
+    // (target_type 2 needs target_application_id, with the EMBEDDED flag;
+    // target_type 1 needs target_user_id, who must be streaming).
+    pub fn activity(mut self, application: ApplicationId) -> Self {
+        self.target = Some(Target::Activity(application));
+        self
+    }
+
+    /// Makes an invite to a voice channel that opens the stream of `user`,
+    /// who must be streaming in it. Overrides an earlier
+    /// [`activity`](Self::activity).
+    pub fn stream_of(mut self, user: UserId) -> Self {
+        self.target = Some(Target::Stream(user));
+        self
+    }
+
     /// The reason shown in the guild's audit log, up to 512 characters.
     pub fn reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
         self
     }
+}
+
+/// What an invite to a voice channel opens.
+#[derive(Clone, Copy, Debug)]
+enum Target {
+    Activity(ApplicationId),
+    Stream(UserId),
 }
 
 /// The IDs as a JSON array of strings.
@@ -134,6 +173,7 @@ impl fmt::Debug for CreateInvite {
             .field("unique", &self.unique)
             .field("users", &self.users.len())
             .field("roles", &self.roles)
+            .field("target", &self.target)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -200,6 +240,15 @@ impl IntoFuture for CreateInvite {
             if !self.roles.is_empty() {
                 body = body.role_ids(raw_ids(&self.roles));
             }
+            body = match self.target {
+                Some(Target::Activity(application)) => body
+                    .target_type(InviteTargetType::EmbeddedApplication)
+                    .target_application_id(application),
+                Some(Target::Stream(user)) => body
+                    .target_type(InviteTargetType::Stream)
+                    .target_user_id(user),
+                None => body,
+            };
             let mut request = self
                 .http
                 .api()

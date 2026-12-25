@@ -105,6 +105,15 @@ most the attachment's declared size unless `max_size` says otherwise, and
 a larger file is a user error. Attachment links expire, so download soon
 after receiving the file, or fetch the message again for a fresh link.
 
+To send a file on, `to_upload` downloads it and keeps its name, alt text and
+spoiler mark:
+
+```rust
+# let (ctx, file, log): (Ctx, Attachment, ChannelId) = any();
+let copy = file.to_upload(&ctx).await?;
+log.send(&ctx, Reply::new().content("Somebody deleted this:").file(copy)).await?;
+```
+
 ## Stickers and voice messages
 
 A message can carry up to three stickers, alone or next to text. Only

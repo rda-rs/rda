@@ -64,7 +64,7 @@ message names the bot, which works without the Message Content intent
 Some messages are notices of Discord itself, such as "Nelly pinned a
 message.", and arrive without a text. `message.system_text()` says in
 English what they mean, for logs and exports; it is `None` for messages
-somebody wrote.
+somebody wrote. `message.is_system()` tells the two apart.
 
 Deleting many messages:
 
@@ -78,6 +78,22 @@ channel.bulk_delete(&ctx, [first, second, third]).await?;         // chosen ones
 Discord's bulk delete skips messages older than two weeks. `purge` stops
 at the first message that old and returns how many it deleted;
 `bulk_delete` deletes such messages one request at a time.
+
+With `only`, `purge` deletes the messages you choose and leaves the ones
+between them. It looks at the last 1000 messages for them; `scan` changes
+that. `messages()` returns what was deleted, for a log:
+
+```rust
+# let (ctx, channel, user): (Ctx, ChannelId, UserId) = any();
+let deleted = channel
+    .purge(&ctx, 20)
+    .only(move |message| message.author.id == user)
+    .messages()
+    .await?;
+for message in &deleted {
+    println!("{}: {}", message.author.username, message.content);
+}
+```
 
 ## Searching messages
 

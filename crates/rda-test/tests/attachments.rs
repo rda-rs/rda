@@ -7,6 +7,7 @@ use bytes::Bytes;
 use rda::ext::AttachmentExt as _;
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
+use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_http::transport::{Transport, TransportError};
 use rda_model::message::{Attachment, MessageAttachment};
@@ -138,4 +139,25 @@ async fn a_saved_file_holds_the_bytes() {
         .await;
     assert!(refused.is_err());
     assert!(!path.exists(), "nothing is written for a refused download");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_upload_of_an_attachment_keeps_its_details() {
+    let cdn = Cdn::new(200, b"hello");
+    let http = client(&cdn);
+    // discord: developers/resources/message.mdx, "Attachment Flags"
+    // (IS_SPOILER, 1 << 3).
+    let mut json = br#"{"id": "2", "filename": "cat.png", "size": 5, "flags": 8,
+        "description": "A cat", "url": "https://cdn.discordapp.com/attachments/1/2/cat.png",
+        "proxy_url": "https://media.discordapp.net/attachments/1/2/cat.png"}"#
+        .to_vec();
+    let file: MessageAttachment = rda_model::json::from_slice(&mut json).unwrap();
+
+    let upload = file.to_upload(&http).await.unwrap();
+    let expected = Upload::bytes("cat.png", &b"hello"[..])
+        .description("A cat")
+        .spoiler();
+    assert_eq!(upload.name(), expected.name());
+    assert_eq!(upload.len(), 5);
+    assert_eq!(format!("{upload:?}"), format!("{expected:?}"));
 }

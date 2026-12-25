@@ -128,7 +128,16 @@ impl AsHttp for Checked {
 fn checked(discord: &MockDiscord, bot: Permissions) -> Checked {
     Checked {
         http: http(discord),
-        preflighter: Preflighter::new(cache(bot), clock()),
+        preflighter: Preflighter::new(cache(bot), clock()).member_updates(true),
+    }
+}
+
+/// [`checked`] on a client without the GUILD_MEMBERS intent.
+fn checked_without_updates(discord: &MockDiscord, bot: Permissions) -> Checked {
+    let checked = checked(discord, bot);
+    Checked {
+        preflighter: checked.preflighter.member_updates(false),
+        ..checked
     }
 }
 
@@ -435,4 +444,102 @@ async fn adding_roles_without_the_member_is_one_request_per_role() {
     );
     guild().add_roles(&http, target(), []).await.unwrap();
     assert_eq!(discord.calls().len(), 2, "no roles, no request");
+}
+
+/// Without the GUILD_MEMBERS intent nobody tells the bot that a member's
+/// roles changed, so the cached list can be hours old.
+#[tokio::test(start_paused = true)]
+async fn a_role_list_that_may_be_old_is_not_sent_back() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Put, MEMBER_ROLE, MockResponse::no_content());
+    discord.respond_always(Method::Delete, MEMBER_ROLE, MockResponse::no_content());
+    let via = checked_without_updates(&discord, Permissions::MANAGE_ROLES);
+
+    let roles = [role_id(HELPER)];
+    guild().add_roles(&via, target(), roles).await.unwrap();
+    // The cached list has no such role, but the member may.
+    guild().remove_roles(&via, target(), roles).await.unwrap();
+    assert!(discord.calls_to(Method::Patch, MEMBER).is_empty());
+    assert_eq!(discord.calls_to(Method::Put, MEMBER_ROLE).len(), 1);
+    assert_eq!(discord.calls_to(Method::Delete, MEMBER_ROLE).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn deleted_roles_are_left_out_of_the_list() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Patch, MEMBER, MockResponse::json(200, MEMBER_JSON));
+    let via = checked(&discord, Permissions::MANAGE_ROLES);
+    via.preflighter.cache().apply(&event(
+        EventKind::GuildRoleDelete,
+        &format!(r#"{{"guild_id":"{GUILD}","role_id":"{MOD}"}}"#),
+    ));
+
+    let roles = [role_id(HELPER)];
+    guild().add_roles(&via, target(), roles).await.unwrap();
+    let calls = discord.calls_to(Method::Patch, MEMBER);
+    assert_eq!(calls[0].json()["roles"], serde_json::json!(roles));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_user_joins_after_a_login() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Put, MEMBER, MockResponse::json(201, MEMBER_JSON));
+    discord.respond(Method::Put, MEMBER, MockResponse::no_content());
+    let via = checked(
+        &discord,
+        Permissions::CREATE_INSTANT_INVITE | Permissions::MANAGE_ROLES,
+    );
+    let token = rda_http::oauth::AccessToken::new("user-token");
+    let add = || guild().add_member(&via, target(), &token);
+
+    let request = add().roles([role_id(HELPER)]);
+    assert!(!format!("{request:?}").contains("user-token"));
+    assert_eq!(request.await.unwrap().unwrap().user.id, target());
+    assert!(add().await.unwrap().is_none(), "a member already");
+    let calls = discord.calls_to(Method::Put, MEMBER);
+    let body = serde_json::json!({"access_token": "user-token", "roles": [HELPER.to_string()]});
+    assert_eq!(calls[0].json(), body);
+
+    // Not sent: the preflight knows.
+    assert!(denied(&add().nick("Ada").await.unwrap_err()));
+    assert!(denied(&add().roles([role_id(MOD)]).await.unwrap_err()));
+    assert_eq!(discord.calls().len(), 2);
+}
+
+/// The client says by its intents whether the cached roles are current.
+#[tokio::test]
+async fn the_intents_decide_whether_a_cached_role_list_is_used() {
+    use rda::client::ClientBuilder;
+    use rda::event::{EventCtx, MessageCreate};
+    use rda_model::gateway::Intents;
+    use rda_test::client::{TestClient, TestGuild};
+
+    async fn promote(_: MessageCreate, ctx: EventCtx) -> rda::Result {
+        let guild = GuildId::new(100).unwrap();
+        guild.add_roles(&ctx, target(), [role_id(11)]).await
+    }
+    let used = async |intents: Intents| {
+        let server = TestGuild::new(100)
+            .channel(20, "general")
+            .role(11, "Helper", Permissions::empty())
+            .member(TARGET, &[]);
+        let setup = |client: ClientBuilder| {
+            client
+                .cache(CachePolicy::default().members(MemberPolicy::all()))
+                .intents(intents)
+                .on(promote)
+        };
+        let bot = TestClient::start_in([server], setup).await;
+        bot.discord()
+            .respond_always(Method::Put, MEMBER_ROLE, MockResponse::no_content());
+        bot.discord()
+            .respond_always(Method::Patch, MEMBER, MockResponse::json(200, MEMBER_JSON));
+        bot.say(100, 20, 1, "hi").await;
+        let lists = bot.discord().calls_to(Method::Patch, MEMBER).len();
+        let single = bot.discord().calls_to(Method::Put, MEMBER_ROLE).len();
+        bot.stop().await;
+        (lists, single)
+    };
+    assert_eq!(used(Intents::empty()).await, (0, 1));
+    assert_eq!(used(Intents::GUILD_MEMBERS).await, (1, 0));
 }

@@ -4,6 +4,7 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
+use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::transport::TransportErrorKind;
@@ -52,6 +53,46 @@ pub trait AttachmentExt {
     /// no file system.
     #[cfg(not(target_arch = "wasm32"))]
     fn save(&self, via: &impl AsHttp, path: impl AsRef<std::path::Path>) -> SaveAttachment;
+
+    /// Downloads the file and makes an [`Upload`] of it, to send it on: for
+    /// a message log, a transcript or a suggestion that shows the user's
+    /// picture. It keeps the name, the description (alt text) and the
+    /// spoiler mark.
+    ///
+    /// The file is in memory until it is sent. Sending it can fail where the
+    /// upload limit is lower than where the file came from.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`bytes`](Self::bytes).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, log: rda::model::id::ChannelId, message: rda::model::message::Message) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// for file in &message.attachments {
+    ///     let upload = file.to_upload(&ctx).await?;
+    ///     log.send(&ctx, Reply::new().content("A deleted file:").file(upload)).await?;
+    /// }
+    /// # Ok(()) }
+    /// ```
+    fn to_upload(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Upload>>
+    where
+        Self: Clone + Into<Attachment>,
+    {
+        let file: Attachment = self.clone().into();
+        let download = self.bytes(via);
+        Box::pin(async move {
+            let bytes = download.await?;
+            let upload = Upload::bytes(&file.filename, bytes).spoiler_if(file.is_spoiler());
+            Ok(match &file.description {
+                Some(description) => upload.description(description.as_str()),
+                None => upload,
+            })
+        })
+    }
 }
 
 /// The link and declared size of an attachment type.

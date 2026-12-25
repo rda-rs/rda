@@ -9,23 +9,26 @@ use std::fmt;
 use std::future::IntoFuture;
 use std::time::Duration;
 
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_http::api::{
     BaseCreateMessageCreateRequest, BulkDeleteMessagesRequest, ChannelPermissionOverwriteRequest,
-    CreateForumThreadRequest, CreateGuildChannelRequest, CreateTextThreadWithoutMessageRequest,
-    RichEmbed, UpdateDefaultReactionEmojiRequest, UpdateGuildChannelRequestPartial,
+    CreateForumThreadRequest, CreateGuildChannelRequest, CreateOrUpdateThreadTagRequest,
+    CreateTextThreadWithMessageRequest, CreateTextThreadWithoutMessageRequest, RichEmbed,
+    UpdateDefaultReactionEmojiRequest, UpdateGuildChannelRequestPartial,
     UpdateThreadRequestPartial, UpdateThreadTagRequest,
 };
 use rda_http::builders::Reply;
 use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_model::channel::{
-    Channel, ChannelType, CreatedThread, ForumLayout, ThreadAutoArchiveDuration, ThreadSortOrder,
-    VideoQualityMode,
+    Channel, ChannelType, CreatedThread, ForumLayout, Thread, ThreadAutoArchiveDuration,
+    ThreadSortOrder, VideoQualityMode,
 };
+use rda_model::flags::ChannelFlags;
 use rda_model::guild::GuildChannel;
 use rda_model::id::{ChannelId, GuildId, MessageId, TagId};
 use rda_model::limits;
+use rda_model::message::Message;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::str::Str;
@@ -89,15 +92,51 @@ fn slowmode_seconds(slowmode: Duration) -> Result<i64> {
     Ok(whole_seconds(slowmode))
 }
 
-/// Deletes the most recent messages of a channel, from
+/// Which messages [`Purge::only`] deletes.
+trait Filter: MaybeSend + MaybeSync {
+    fn takes(&self, message: &Message) -> bool;
+}
+
+impl<F: Fn(&Message) -> bool + MaybeSend + MaybeSync> Filter for F {
+    fn takes(&self, message: &Message) -> bool {
+        self(message)
+    }
+}
+
+/// How many messages a purge with a filter reads unless told otherwise.
+const PURGE_SCAN: usize = 1000;
+
+/// Deletes recent messages of a channel, from
 /// [`ChannelIdExt::purge`](super::ChannelIdExt::purge); await it for how
-/// many were deleted.
+/// many were deleted, or call [`messages`](Self::messages) for the messages
+/// themselves.
+///
+/// # Examples
+///
+/// Up to 50 of the last messages with a link:
+///
+/// ```no_run
+/// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+/// use rda::prelude::*;
+///
+/// let deleted = channel
+///     .purge(&ctx, 50)
+///     .only(|message| message.content.contains("https://"))
+///     .reason("Links are not allowed here")
+///     .await?;
+/// # let _ = deleted;
+/// # Ok(()) }
+/// ```
 #[must_use = "nothing is deleted until it is awaited"]
 pub struct Purge {
     http: Http,
     gate: Gate,
     channel: ChannelId,
     count: usize,
+    filter: Option<Box<dyn Filter>>,
+    before: Option<MessageId>,
+    after: Option<MessageId>,
+    scan: Option<usize>,
     reason: Option<String>,
 }
 
@@ -108,8 +147,59 @@ impl Purge {
             gate,
             channel,
             count,
+            filter: None,
+            before: None,
+            after: None,
+            scan: None,
             reason: None,
         }
+    }
+
+    /// Deletes only the messages `filter` returns true for, such as those of
+    /// one user or those with a file. The count is then how many of *them*
+    /// to delete, and the messages between them stay.
+    ///
+    /// At most 1000 messages are looked at for it, or as many as
+    /// [`scan`](Self::scan) says, so a filter that matches nothing does not
+    /// read the whole channel. A second call replaces the first filter.
+    ///
+    /// The text, embeds, files and components of messages of others are
+    /// empty here when the bot does not have the Message Content intent.
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId, user: rda::model::id::UserId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// channel.purge(&ctx, 20).only(move |message| message.author.id == user).await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn only(
+        mut self,
+        filter: impl Fn(&Message) -> bool + MaybeSend + MaybeSync + 'static,
+    ) -> Self {
+        self.filter = Some(Box::new(filter));
+        self
+    }
+
+    /// Starts with the messages sent before `message`, which itself stays,
+    /// instead of the newest.
+    pub fn before(mut self, message: MessageId) -> Self {
+        self.before = Some(message);
+        self
+    }
+
+    /// Stops at `message`: only newer ones are deleted, and it stays. With a
+    /// high count, this deletes "everything after this message".
+    pub fn after(mut self, message: MessageId) -> Self {
+        self.after = Some(message);
+        self
+    }
+
+    /// How many messages to look at, at most. A request reads up to 100.
+    /// Without it, 1000 with a filter, and no limit without one.
+    pub fn scan(mut self, messages: usize) -> Self {
+        self.scan = Some(messages);
+        self
     }
 
     /// The reason shown in the guild's audit log, up to 512 characters.
@@ -117,6 +207,138 @@ impl Purge {
         self.reason = Some(reason.into());
         self
     }
+
+    /// Deletes the messages like awaiting the builder does, and returns
+    /// them, newest first: to log what was deleted, or to count per author.
+    ///
+    /// # Errors
+    ///
+    /// Those of awaiting the [`Purge`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// for message in channel.purge(&ctx, 50).messages().await? {
+    ///     println!("{}: {}", message.author.username, message.content);
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn messages(self) -> BoxFuture<'static, Result<Vec<Message>>> {
+        Box::pin(self.run())
+    }
+
+    /// The messages to delete, newest first.
+    async fn find(&self) -> Result<Vec<Message>> {
+        let cutoff = bulk_delete_cutoff(&self.http);
+        // Without a filter nearly every message read is deleted.
+        let page = match self.filter {
+            Some(_) => BULK_DELETE_MAX,
+            None => self.count.min(BULK_DELETE_MAX),
+        };
+        let mut pages = self
+            .http
+            .channel_messages(self.channel)
+            .page_size(u16::try_from(page).unwrap_or(u16::MAX));
+        let scan = self
+            .scan
+            .or_else(|| self.filter.as_ref().map(|_| PURGE_SCAN));
+        if let Some(scan) = scan {
+            pages = pages.limit(scan);
+        }
+        if let Some(message) = self.before {
+            pages = pages.before(message);
+        }
+        if let Some(message) = self.after {
+            pages = pages.after(message);
+        }
+        let mut found: Vec<Message> = Vec::new();
+        while found.len() < self.count
+            && let Some(message) = pages.next().await
+        {
+            let message = message?;
+            // Newest first: every message after this one is older too.
+            if message.id.created_at().as_unix_millis() <= cutoff {
+                break;
+            }
+            let wanted = self
+                .filter
+                .as_ref()
+                .is_none_or(|filter| filter.takes(&message));
+            if wanted && message.kind.is_deletable() {
+                found.push(message);
+            }
+        }
+        Ok(found)
+    }
+
+    async fn run(self) -> Result<Vec<Message>> {
+        if self.count == 0 {
+            return Ok(Vec::new());
+        }
+        // discord: developers/resources/message.mdx, "Get Channel Messages"
+        // (READ_MESSAGE_HISTORY) and "Bulk Delete Messages"
+        // (MANAGE_MESSAGES).
+        let required = Permissions::MANAGE_MESSAGES | Permissions::READ_MESSAGE_HISTORY;
+        self.gate
+            .channel(self.channel, ChannelAction::Require(required))?;
+        let mut found = self.find().await?;
+        let ids: Vec<MessageId> = found.iter().map(|message| message.id).collect();
+        let reason = self.reason.as_deref();
+        let gone = delete_recent(&self.http, self.channel, &ids, reason).await?;
+        found.retain(|message| !gone.contains(&message.id));
+        Ok(found)
+    }
+}
+
+/// Deletes one message. Returns whether there was one to delete: false when
+/// somebody else deleted it first.
+pub(super) async fn delete_one(
+    http: &Http,
+    channel: ChannelId,
+    message: MessageId,
+    reason: Option<&str>,
+) -> Result<bool> {
+    let mut request = http.api().delete_message(channel, message);
+    if let Some(reason) = reason {
+        request = request.reason(reason);
+    }
+    match request.await {
+        Ok(_) => Ok(true),
+        // discord: developers/topics/opcodes-and-status-codes.mdx, 10008
+        // "Unknown message".
+        Err(error) if error.code() == Some(rda_http::error::codes::UNKNOWN_MESSAGE) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Deletes `messages`, none older than two weeks, 100 per request. Returns
+/// those that were gone already, as far as Discord tells: for a message
+/// deleted on its own, not in bulk.
+pub(super) async fn delete_recent(
+    http: &Http,
+    channel: ChannelId,
+    messages: &[MessageId],
+    reason: Option<&str>,
+) -> Result<Vec<MessageId>> {
+    let mut gone = Vec::new();
+    for batch in messages.chunks(BULK_DELETE_MAX) {
+        if let [single] = batch {
+            if !delete_one(http, channel, *single, reason).await? {
+                gone.push(*single);
+            }
+            continue;
+        }
+        let body = BulkDeleteMessagesRequest::new(batch.iter().copied());
+        let mut request = http.api().bulk_delete_messages(channel, body);
+        if let Some(reason) = reason {
+            request = request.reason(reason);
+        }
+        request.await?;
+    }
+    Ok(gone)
 }
 
 impl fmt::Debug for Purge {
@@ -124,6 +346,10 @@ impl fmt::Debug for Purge {
         f.debug_struct("Purge")
             .field("channel", &self.channel)
             .field("count", &self.count)
+            .field("filter", &self.filter.is_some())
+            .field("before", &self.before)
+            .field("after", &self.after)
+            .field("scan", &self.scan)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -135,64 +361,18 @@ impl IntoFuture for Purge {
 
     /// Fetches the messages newest first and deletes them, 100 per bulk
     /// request, stopping at the first message older than two weeks.
-    /// Returns how many messages were deleted.
+    /// Returns how many messages were deleted. The few system messages
+    /// Discord does not let anyone delete, such as the one a thread starts
+    /// with, are passed over.
     ///
     /// # Errors
     ///
     /// A `MissingPermissions` user error when the preflight knows the bot
     /// lacks Manage Messages or Read Message History in the channel;
     /// otherwise when a request fails (batches deleted before it stay
-    /// deleted).
+    /// deleted). A message somebody else deleted meanwhile is no error.
     fn into_future(self) -> Self::IntoFuture {
-        Box::pin(async move {
-            let Self {
-                http,
-                gate,
-                channel,
-                count,
-                reason,
-            } = self;
-            if count == 0 {
-                return Ok(0);
-            }
-            // discord: developers/resources/message.mdx, "Get Channel
-            // Messages" (READ_MESSAGE_HISTORY) and "Bulk Delete Messages"
-            // (MANAGE_MESSAGES).
-            let required = Permissions::MANAGE_MESSAGES | Permissions::READ_MESSAGE_HISTORY;
-            gate.channel(channel, ChannelAction::Require(required))?;
-            let cutoff = bulk_delete_cutoff(&http);
-            let mut recent: Vec<MessageId> = Vec::new();
-            let mut messages = http.channel_messages(channel).limit(count);
-            while let Some(message) = messages.next().await {
-                let id = message?.id;
-                // Newest first: every message after this one is older too.
-                if id.created_at().as_unix_millis() <= cutoff {
-                    break;
-                }
-                recent.push(id);
-            }
-            let reason = reason.as_deref();
-            for batch in recent.chunks(BULK_DELETE_MAX) {
-                match batch {
-                    [single] => {
-                        let mut request = http.api().delete_message(channel, *single);
-                        if let Some(reason) = reason {
-                            request = request.reason(reason);
-                        }
-                        request.await?;
-                    }
-                    _ => {
-                        let body = BulkDeleteMessagesRequest::new(batch.iter().copied());
-                        let mut request = http.api().bulk_delete_messages(channel, body);
-                        if let Some(reason) = reason {
-                            request = request.reason(reason);
-                        }
-                        request.await?;
-                    }
-                }
-            }
-            Ok(recent.len())
-        })
+        Box::pin(async move { Ok(self.run().await?.len()) })
     }
 }
 
@@ -337,6 +517,117 @@ impl IntoFuture for CreateThread {
 
 /// A new post in a forum or media channel: a thread with its first
 /// message, from [`ChannelIdExt::create_post`](super::ChannelIdExt::create_post);
+/// A new thread that starts from a message, from
+/// [`MessageExt::create_thread`](super::MessageExt::create_thread); await it
+/// for the thread.
+#[must_use = "no thread is created until it is awaited"]
+pub struct CreateMessageThread {
+    http: Http,
+    gate: Gate,
+    channel: ChannelId,
+    message: MessageId,
+    name: String,
+    auto_archive: Option<ThreadAutoArchiveDuration>,
+    slowmode: Option<Duration>,
+    reason: Option<String>,
+}
+
+impl CreateMessageThread {
+    pub(super) fn new(
+        http: Http,
+        gate: Gate,
+        channel: ChannelId,
+        message: MessageId,
+        name: String,
+    ) -> Self {
+        Self {
+            http,
+            gate,
+            channel,
+            message,
+            name,
+            auto_archive: None,
+            slowmode: None,
+            reason: None,
+        }
+    }
+
+    /// How long after the last message the thread archives itself (hides
+    /// from the channel list): one hour, one day, three days or a week.
+    /// Discord's default is the channel's default, else one day.
+    pub fn auto_archive(mut self, after: ThreadAutoArchiveDuration) -> Self {
+        self.auto_archive = Some(after);
+        self
+    }
+
+    /// How long members must wait between two messages in the thread, at
+    /// most 6 hours, in whole seconds.
+    pub fn slowmode(mut self, slowmode: Duration) -> Self {
+        self.slowmode = Some(slowmode);
+        self
+    }
+
+    /// The reason shown in the guild's audit log, up to 512 characters.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+}
+
+impl fmt::Debug for CreateMessageThread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CreateMessageThread")
+            .field("channel", &self.channel)
+            .field("message", &self.message)
+            .field("name", &self.name)
+            .field("auto_archive", &self.auto_archive)
+            .field("slowmode", &self.slowmode)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoFuture for CreateMessageThread {
+    type Output = Result<Thread>;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Creates the thread.
+    ///
+    /// # Errors
+    ///
+    /// A user error, before anything is sent, for a name that is empty or
+    /// longer than 100 characters or a slowmode of more than 6 hours; a
+    /// `MissingPermissions` user error when the preflight knows the bot
+    /// lacks Create Public Threads; otherwise when Discord rejects it, for
+    /// example because the message already has a thread.
+    // discord: developers/resources/channel.mdx, "Start Thread from Message".
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            check_name(&self.name)?;
+            let mut body = CreateTextThreadWithMessageRequest::new(self.name);
+            if let Some(after) = self.auto_archive {
+                body = body.auto_archive_duration(after);
+            }
+            if let Some(slowmode) = self.slowmode {
+                body = body.rate_limit_per_user(slowmode_seconds(slowmode)?);
+            }
+            // discord: developers/topics/permissions.mdx, "Bitwise
+            // Permission Flags" (CREATE_PUBLIC_THREADS: creating public and
+            // announcement threads)
+            let required = ChannelAction::Require(Permissions::CREATE_PUBLIC_THREADS);
+            self.gate.channel(self.channel, required)?;
+            let mut request =
+                self.http
+                    .api()
+                    .create_thread_from_message(self.channel, self.message, body);
+            if let Some(reason) = &self.reason {
+                request = request.reason(reason);
+            }
+            Ok(request.await?)
+        })
+    }
+}
+
 /// await it for the post's thread.
 #[must_use = "no post is created until it is awaited"]
 pub struct CreatePost {
@@ -714,6 +1005,19 @@ struct Settings {
     position: Option<u32>,
 }
 
+/// Adds `target` with what `edit` makes to `list`, or merges it into the
+/// entry `target` has there.
+fn add_overwrite(
+    list: &mut Vec<(OverwriteTarget, OverwriteEdit)>,
+    target: OverwriteTarget,
+    edit: impl FnOnce(OverwriteEdit) -> OverwriteEdit,
+) {
+    match list.iter_mut().find(|(other, _)| *other == target) {
+        Some((_, existing)) => *existing = edit(*existing),
+        None => list.push((target, edit(OverwriteEdit::new()))),
+    }
+}
+
 /// A new guild channel, from
 /// [`GuildIdExt::create_channel`](super::GuildIdExt::create_channel);
 /// await it for the channel. A text channel unless another kind is set.
@@ -725,8 +1029,10 @@ pub struct CreateChannel {
     name: String,
     kind: ChannelType,
     settings: Settings,
-    user_limit: Option<u32>,
-    bitrate: Option<u32>,
+    /// The settings only some channel types have.
+    body: CreateGuildChannelRequest,
+    /// The slowmode new threads start with.
+    thread_slowmode: Option<Duration>,
     overwrites: Vec<(OverwriteTarget, OverwriteEdit)>,
     reason: Option<String>,
 }
@@ -737,11 +1043,11 @@ impl CreateChannel {
             http,
             gate,
             guild,
+            body: CreateGuildChannelRequest::new(name.clone()),
             name,
             kind: ChannelType::GuildText,
             settings: Settings::default(),
-            user_limit: None,
-            bitrate: None,
+            thread_slowmode: None,
             overwrites: Vec::new(),
             reason: None,
         }
@@ -828,14 +1134,104 @@ impl CreateChannel {
 
     /// The most members a voice or stage channel holds; 0 for no limit.
     pub fn user_limit(mut self, limit: u32) -> Self {
-        self.user_limit = Some(limit);
+        self.body = self.body.user_limit(limit.into());
         self
     }
 
     /// The bitrate of a voice or stage channel, in bits per second (at
     /// least 8000; the maximum depends on the server's boost level).
     pub fn bitrate(mut self, bitrate: u32) -> Self {
-        self.bitrate = Some(bitrate);
+        self.body = self.body.bitrate(bitrate.into());
+        self
+    }
+
+    /// The video quality of a voice or stage channel.
+    // discord: developers/resources/guild.mdx, "Create Guild Channel", "JSON
+    // Params", for this and the setters below.
+    pub fn video_quality(mut self, quality: VideoQualityMode) -> Self {
+        self.body = self.body.video_quality_mode(quality);
+        self
+    }
+
+    /// The voice region of a voice or stage channel, by its ID; Discord
+    /// picks one by itself unless this is set.
+    pub fn rtc_region(mut self, region: impl Into<String>) -> Self {
+        self.body = self.body.rtc_region(region.into());
+        self
+    }
+
+    /// The tags of a [forum](Self::forum) or [media](Self::media) channel,
+    /// at most 20.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, guild: rda::model::id::GuildId) -> rda::Result {
+    /// use rda::http::api::CreateOrUpdateThreadTagRequest as Tag;
+    /// use rda::prelude::*;
+    ///
+    /// guild
+    ///     .create_channel(&ctx, "support")
+    ///     .forum()
+    ///     .available_tags([
+    ///         Tag::new("Question"),
+    ///         Tag::new("Solved").emoji_name("✅").moderated(true),
+    ///     ])
+    ///     .require_tag(true)
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn available_tags(
+        mut self,
+        tags: impl IntoIterator<Item = CreateOrUpdateThreadTagRequest>,
+    ) -> Self {
+        self.body = self.body.available_tags(tags.into_iter().map(Some));
+        self
+    }
+
+    /// Whether every post of a forum or media channel must have a tag.
+    // discord: developers/resources/channel.mdx, "Channel Flags"
+    // (REQUIRE_TAG).
+    pub fn require_tag(mut self, required: bool) -> Self {
+        let flags = if required {
+            ChannelFlags::REQUIRE_TAG
+        } else {
+            ChannelFlags::empty()
+        };
+        self.body = self.body.flags(flags.into());
+        self
+    }
+
+    /// The emoji on the reaction button of a forum or media channel's
+    /// posts.
+    pub fn default_reaction(mut self, emoji: UpdateDefaultReactionEmojiRequest) -> Self {
+        self.body = self.body.default_reaction_emoji(emoji);
+        self
+    }
+
+    /// How a forum or media channel orders its posts by default.
+    pub fn default_sort_order(mut self, order: ThreadSortOrder) -> Self {
+        self.body = self.body.default_sort_order(order);
+        self
+    }
+
+    /// How a forum channel shows its posts by default.
+    pub fn default_layout(mut self, layout: ForumLayout) -> Self {
+        self.body = self.body.default_forum_layout(layout);
+        self
+    }
+
+    /// After how much inactivity new threads in the channel archive
+    /// themselves, unless their creator picks another time.
+    pub fn default_auto_archive(mut self, after: ThreadAutoArchiveDuration) -> Self {
+        self.body = self.body.default_auto_archive_duration(after);
+        self
+    }
+
+    /// The [`slowmode`](Self::slowmode) new threads in the channel start
+    /// with, at most 6 hours.
+    pub fn thread_slowmode(mut self, slowmode: Duration) -> Self {
+        self.thread_slowmode = Some(slowmode);
         self
     }
 
@@ -851,15 +1247,7 @@ impl CreateChannel {
         target: impl Into<OverwriteTarget>,
         edit: impl FnOnce(OverwriteEdit) -> OverwriteEdit,
     ) -> Self {
-        let target = target.into();
-        match self
-            .overwrites
-            .iter_mut()
-            .find(|(other, _)| *other == target)
-        {
-            Some((_, existing)) => *existing = edit(*existing),
-            None => self.overwrites.push((target, edit(OverwriteEdit::new()))),
-        }
+        add_overwrite(&mut self.overwrites, target.into(), edit);
         self
     }
 
@@ -877,8 +1265,8 @@ impl fmt::Debug for CreateChannel {
             .field("name", &self.name)
             .field("kind", &self.kind)
             .field("settings", &self.settings)
-            .field("user_limit", &self.user_limit)
-            .field("bitrate", &self.bitrate)
+            .field("body", &self.body)
+            .field("thread_slowmode", &self.thread_slowmode)
             .field("overwrites", &self.overwrites)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
@@ -903,7 +1291,10 @@ impl IntoFuture for CreateChannel {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             check_name(&self.name)?;
-            let mut body = CreateGuildChannelRequest::new(self.name).kind(self.kind);
+            let mut body = self.body.kind(self.kind);
+            if let Some(slowmode) = self.thread_slowmode {
+                body = body.default_thread_rate_limit_per_user(slowmode_seconds(slowmode)?);
+            }
             let Settings {
                 topic,
                 nsfw,
@@ -933,12 +1324,6 @@ impl IntoFuture for CreateChannel {
             }
             if let Some(position) = position {
                 body = body.position(position.into());
-            }
-            if let Some(limit) = self.user_limit {
-                body = body.user_limit(limit.into());
-            }
-            if let Some(bitrate) = self.bitrate {
-                body = body.bitrate(bitrate.into());
             }
             if !self.overwrites.is_empty() {
                 body = body.permission_overwrites(self.overwrites.iter().map(|(target, edit)| {
@@ -974,6 +1359,10 @@ pub struct EditChannel {
     body: UpdateGuildChannelRequestPartial,
     /// The slowmode new threads start with.
     thread_slowmode: Option<Duration>,
+    require_tag: Option<bool>,
+    /// Start from no overwrites and not from those the channel has.
+    clear_overwrites: bool,
+    overwrites: Vec<(OverwriteTarget, OverwriteEdit)>,
     reason: Option<String>,
 }
 
@@ -988,6 +1377,9 @@ impl EditChannel {
             clear_parent: false,
             body: UpdateGuildChannelRequestPartial::new(),
             thread_slowmode: None,
+            require_tag: None,
+            clear_overwrites: false,
+            overwrites: Vec::new(),
             reason: None,
         }
     }
@@ -1150,6 +1542,122 @@ impl EditChannel {
         self
     }
 
+    /// Whether every new post of a forum or media channel must have a tag.
+    /// The channel is fetched first, to keep its other flags.
+    // discord: developers/resources/channel.mdx, "Channel Flags"
+    // (REQUIRE_TAG).
+    pub fn require_tag(mut self, required: bool) -> Self {
+        self.require_tag = Some(required);
+        self
+    }
+
+    /// Turns an announcement channel into a text channel.
+    pub fn text(mut self) -> Self {
+        self.body = self.body.kind(ChannelType::GuildText);
+        self
+    }
+
+    /// Turns a text channel into an announcement channel, whose messages
+    /// other servers can follow. Needs a Community server. These two are the
+    /// only types a channel can change between.
+    pub fn announcement(mut self) -> Self {
+        self.body = self.body.kind(ChannelType::GuildAnnouncement);
+        self
+    }
+
+    /// Changes `target`'s permission overwrite: `edit` gets an empty
+    /// [`OverwriteEdit`] and returns it with the permissions to allow, deny
+    /// and inherit; the ones it does not name stay as they are. Call it for
+    /// each role and member to change, and all go out in one request with
+    /// one audit log entry.
+    ///
+    /// The channel is fetched first, since Discord takes only the full list.
+    /// A change somebody else makes to the overwrites in between is lost; for
+    /// one role or member, [`edit_overwrite`] has a smaller window. Needs the
+    /// Manage Roles permission as well, and the bot can only allow or deny
+    /// permissions it has itself.
+    ///
+    /// [`edit_overwrite`]: super::ChannelIdExt::edit_overwrite
+    ///
+    /// # Examples
+    ///
+    /// Only staff and the ticket's owner see the channel:
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId, staff: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let everyone = ctx.guild_id()?.everyone_role();
+    /// channel
+    ///     .edit(&ctx)
+    ///     .overwrite(everyone, |edit| edit.deny(Permissions::VIEW_CHANNEL))
+    ///     .overwrite(staff, |edit| edit.allow(Permissions::VIEW_CHANNEL))
+    ///     .overwrite(ctx.user_id(), |edit| edit.allow(Permissions::VIEW_CHANNEL))
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn overwrite(
+        mut self,
+        target: impl Into<OverwriteTarget>,
+        edit: impl FnOnce(OverwriteEdit) -> OverwriteEdit,
+    ) -> Self {
+        add_overwrite(&mut self.overwrites, target.into(), edit);
+        self
+    }
+
+    /// Removes every permission overwrite the channel has, so it gives what
+    /// the roles give. The ones set with [`overwrite`](Self::overwrite),
+    /// before or after this, are the only ones it has then. Needs the Manage
+    /// Roles permission as well.
+    ///
+    /// To take over those of the category, use
+    /// [`sync_overwrites`](super::ChannelIdExt::sync_overwrites).
+    pub fn clear_overwrites(mut self) -> Self {
+        self.clear_overwrites = true;
+        self
+    }
+
+    /// The full list of overwrites to send, from the `current` ones.
+    fn merged_overwrites(
+        &self,
+        current: Option<&GuildChannel>,
+    ) -> Vec<ChannelPermissionOverwriteRequest> {
+        let request = |id, kind, allow, deny| {
+            ChannelPermissionOverwriteRequest::new(id)
+                .kind(kind)
+                .allow(allow)
+                .deny(deny)
+        };
+        let none = (Permissions::empty(), Permissions::empty());
+        let present = || {
+            let list = current.and_then(|channel| channel.permission_overwrites.as_ref());
+            list.into_iter().flatten()
+        };
+        let mut all: Vec<_> = present()
+            .filter(|old| {
+                let changed = |(target, _): &(OverwriteTarget, _)| {
+                    target.id() == old.id && target.kind() == old.kind
+                };
+                !self.overwrites.iter().any(changed)
+            })
+            .map(|old| request(old.id, old.kind, old.allow, old.deny))
+            .collect();
+        for (target, edit) in &self.overwrites {
+            let old = present().find(|old| old.id == target.id() && old.kind == target.kind());
+            let (allow, deny) = old.map_or(none, |old| (old.allow, old.deny));
+            let merged = edit.apply(allow, deny);
+            if !merged.is_empty() {
+                all.push(request(
+                    target.id(),
+                    target.kind(),
+                    merged.allow,
+                    merged.deny,
+                ));
+            }
+        }
+        all
+    }
+
     /// The reason shown in the guild's audit log, up to 512 characters.
     pub fn reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
@@ -1166,6 +1674,9 @@ impl fmt::Debug for EditChannel {
             .field("clear_parent", &self.clear_parent)
             .field("body", &self.body)
             .field("thread_slowmode", &self.thread_slowmode)
+            .field("require_tag", &self.require_tag)
+            .field("clear_overwrites", &self.clear_overwrites)
+            .field("overwrites", &self.overwrites)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -1182,13 +1693,14 @@ impl IntoFuture for EditChannel {
     /// A user error, before anything is sent, for a name that is empty or
     /// longer than 100 characters or a slowmode of more than 6 hours; a
     /// `MissingPermissions` user error when the preflight knows the bot
-    /// lacks Manage Channels in the channel; otherwise when Discord
-    /// rejects it, for example for a topic that is too long or a parent
-    /// that is not a category.
-    fn into_future(self) -> Self::IntoFuture {
+    /// lacks Manage Channels in the channel (or Manage Roles, when the
+    /// overwrites change); otherwise when Discord rejects a request, for
+    /// example for a topic that is too long or a parent that is not a
+    /// category.
+    fn into_future(mut self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut body = self.body;
-            if let Some(name) = self.name {
+            let mut body = self.body.clone();
+            if let Some(name) = self.name.take() {
                 check_name(&name)?;
                 body = body.name(name);
             }
@@ -1198,7 +1710,7 @@ impl IntoFuture for EditChannel {
                 slowmode,
                 parent,
                 position,
-            } = self.settings;
+            } = std::mem::take(&mut self.settings);
             if let Some(slowmode) = slowmode {
                 body = body.rate_limit_per_user(slowmode_seconds(slowmode)?);
             }
@@ -1206,9 +1718,38 @@ impl IntoFuture for EditChannel {
                 body = body.default_thread_rate_limit_per_user(slowmode_seconds(slowmode)?);
             }
             // discord: developers/resources/channel.mdx, "Modify Channel",
-            // "JSON Params (Guild channel)" (MANAGE_CHANNELS).
-            let required = ChannelAction::Require(Permissions::MANAGE_CHANNELS);
-            self.gate.channel(self.channel, required)?;
+            // "JSON Params (Guild channel)" (MANAGE_CHANNELS, and
+            // MANAGE_ROLES to change overwrites).
+            let new_overwrites = self.clear_overwrites || !self.overwrites.is_empty();
+            let mut required = Permissions::MANAGE_CHANNELS;
+            if new_overwrites {
+                required |= Permissions::MANAGE_ROLES;
+            }
+            self.gate
+                .channel(self.channel, ChannelAction::Require(required))?;
+            let merges = !self.clear_overwrites && !self.overwrites.is_empty();
+            let current = if merges || self.require_tag.is_some() {
+                match self.http.api().get_channel(self.channel).await? {
+                    Channel::Guild(channel) => Some(channel),
+                    _ => {
+                        return Err(Error::user(
+                            "Only a server's channel has overwrites and required tags, not a \
+                             thread or a direct message.",
+                        ));
+                    }
+                }
+            } else {
+                None
+            };
+            if new_overwrites {
+                let current = current.as_ref().filter(|_| merges);
+                body = body.permission_overwrites(self.merged_overwrites(current));
+            }
+            if let (Some(required), Some(current)) = (self.require_tag, &current) {
+                let mut flags = ChannelFlags::from(current.flags);
+                flags.set(ChannelFlags::REQUIRE_TAG, required);
+                body = body.flags(flags.into());
+            }
             if let Some(topic) = topic {
                 body = body.topic(topic);
             }
