@@ -45,8 +45,8 @@ Options:
   --events <TYPES>   The event types to receive (enable)
   -h, --help         Show this help
 
-Exit codes: 0 on success, 1 when Discord refused the change or events are
-disabled by Discord (status), 2 for usage or setup errors.";
+Exit codes: 0 on success, 1 when the change failed or events are disabled
+by Discord (status), 2 for usage or setup errors.";
 
 // discord: developers/events/webhook-events.mdx, "Event Types".
 /// The event types an application can receive as webhook events.
@@ -217,8 +217,10 @@ async fn execute(http: &Http, action: &Action, streams: &mut Streams<'_>) -> u8 
             EXIT_OK
         }
         Err(error) => {
-            let _ = writeln!(streams.err, "error: Discord refused the change: {error}");
-            if matches!(action, Action::Enable { .. }) {
+            let _ = writeln!(streams.err, "{}", rest::failure("the change", &error));
+            if matches!(action, Action::Enable { .. })
+                && !matches!(error, rda_http::error::HttpError::Transport { .. })
+            {
                 let _ = writeln!(
                     streams.err,
                     "Discord saves the URL only after the endpoint answered its signed PING: \

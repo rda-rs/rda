@@ -475,9 +475,19 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
             "bot"
         },
         dir.display(),
-        dir.display()
+        shell_path(dir)
     );
     EXIT_OK
+}
+
+/// `path` as it is typed in a shell: in quotes when it has a space.
+fn shell_path(path: &Path) -> String {
+    let path = path.display().to_string();
+    if path.contains(char::is_whitespace) {
+        format!("\"{path}\"")
+    } else {
+        path
+    }
 }
 
 /// Prints an error that is not a usage mistake; returns the input exit
@@ -677,12 +687,14 @@ fn dependency(
 ///
 /// # Errors
 ///
-/// A message when `dir` is a file or a folder that is not empty, or a file
-/// cannot be written. Files written before the failure stay.
+/// A message when `dir` is a file or a folder that is not empty (apart from
+/// a `.git`), or a file cannot be written. Files written before the failure
+/// stay.
 pub(crate) fn write_project(dir: &Path, files: &[(&str, String)]) -> Result<(), String> {
     match std::fs::read_dir(dir) {
         Ok(mut entries) => {
-            if entries.next().is_some() {
+            // A new repository cloned from its host holds only `.git`.
+            if entries.any(|entry| entry.is_ok_and(|entry| entry.file_name() != ".git")) {
                 return Err(format!(
                     "refusing to create the project in {}: the folder is not empty; \
                      pick a new name or an empty folder with --path",

@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use rda_model::command::NormalizedCommand;
 use rda_model::permissions::Permissions;
+use rda_model::secret::TOKEN_VARIABLES;
 use serde_json::Value;
 
 use crate::dev::build::{self, Target};
@@ -28,6 +29,10 @@ const EXPORT_COMMANDS: &str = "RDA_EXPORT_COMMANDS";
 /// a bot built with an RDA version that does not know the export stops at
 /// once instead of running.
 const STOP_ON_STDIN_EOF: &str = "RDA_STOP_ON_STDIN_EOF";
+
+/// The variable the guide and the templates read an HTTP bot's public key
+/// from.
+const PUBLIC_KEY: &str = "DISCORD_PUBLIC_KEY";
 
 /// The manifest format this tool reads.
 const FORMAT: u64 = 1;
@@ -122,17 +127,38 @@ pub(crate) fn export(target: &Target, vars: &[(String, String)]) -> Result<Manif
         .join(format!("{}.commands.json", executable.name));
     let _ = std::fs::remove_file(&path);
 
-    let finished = run_hooked(
-        &executable.path,
-        &[(EXPORT_COMMANDS, path.as_os_str())],
-        vars,
-    )?;
+    let mut hooks = vec![(EXPORT_COMMANDS, path.as_os_str())];
+    hooks.extend(placeholders(|name| {
+        let set = std::env::var(name).ok().or_else(|| {
+            let (_, value) = vars.iter().find(|(var, _)| var == name)?;
+            Some(value.clone())
+        });
+        set.is_some_and(|value| !value.trim().is_empty())
+    }));
+    let finished = run_hooked(&executable.path, &hooks, vars)?;
     let result = match std::fs::read_to_string(&path) {
         Ok(text) => parse(&text).map_err(|error| format!("the bot's command manifest: {error}")),
         Err(_) => Err(not_exported(&executable.name, !finished)),
     };
     let _ = std::fs::remove_file(&path);
     result
+}
+
+/// Values for the settings a bot reads before it writes its commands, for
+/// those that are not `set`: the token, and the public key of an HTTP bot.
+/// The bot exits without using them, so a CI job needs neither.
+fn placeholders(set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static OsStr)> {
+    let mut values = Vec::new();
+    if !TOKEN_VARIABLES.iter().any(|name| set(name)) {
+        values.push((TOKEN_VARIABLES[0], OsStr::new("not.a.token")));
+    }
+    if !set(PUBLIC_KEY) {
+        // It has to be a point of the curve: this one is from the test
+        // vectors of RFC 8032, section 7.1.
+        let key = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        values.push((PUBLIC_KEY, OsStr::new(key)));
+    }
+    values
 }
 
 /// Runs the bot at `executable` with the tooling variables `hooks` set
@@ -142,7 +168,8 @@ pub(crate) fn export(target: &Target, vars: &[(String, String)]) -> Result<Manif
 ///
 /// [`STOP_ON_STDIN_EOF`] is set too, with standard input closed, so a bot
 /// built with an RDA version that does not know a hook stops at once
-/// instead of running.
+/// instead of running. What the bot prints goes to standard error: the
+/// tool's own standard output may be JSON for another program.
 ///
 /// # Errors
 ///
@@ -153,14 +180,17 @@ pub(crate) fn run_hooked(
     vars: &[(String, String)],
 ) -> Result<bool, String> {
     let mut command = Command::new(executable);
-    command.env(STOP_ON_STDIN_EOF, "1").stdin(Stdio::null());
-    for (name, value) in hooks {
-        command.env(name, value);
-    }
+    command
+        .env(STOP_ON_STDIN_EOF, "1")
+        .stdin(Stdio::null())
+        .stdout(std::io::stderr());
     for (name, value) in vars {
         if std::env::var_os(name).is_none() {
             command.env(name, value);
         }
+    }
+    for (name, value) in hooks {
+        command.env(name, value);
     }
     let mut child = command
         .spawn()
@@ -189,8 +219,8 @@ fn not_exported(name: &str, timed_out: bool) -> String {
     };
     format!(
         "{what}. The commands are written when the bot calls `run` (or `run_until`, \
-         `run_with_http`) on its client, so the code before it must succeed: check the \
-         errors above (a store that a running `rda dev` holds is a common cause). \
+         `run_with_http`) on its client, or `serve` on an HTTP bot, so the code before it \
+         must succeed: check the errors above (a store that a running `rda dev` holds is a common cause). \
          Alternatively pass a saved manifest or commands.lock with --from"
     )
 }
@@ -210,6 +240,22 @@ pub(crate) fn load(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placeholders_stand_in_only_for_what_is_missing() {
+        let names = |set: &[&str]| -> Vec<&str> {
+            placeholders(|name| set.contains(&name))
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect()
+        };
+        assert_eq!(names(&[]), ["RDA_TOKEN", "DISCORD_PUBLIC_KEY"]);
+        assert_eq!(names(&["DISCORD_TOKEN"]), ["DISCORD_PUBLIC_KEY"]);
+        assert_eq!(names(&["RDA_TOKEN_FILE", "DISCORD_PUBLIC_KEY"]), [""; 0]);
+        // The bot must be able to read the token.
+        let (_, token) = placeholders(|_| false)[0];
+        rda_model::secret::Token::new(token.to_str().unwrap()).unwrap();
+    }
 
     #[test]
     fn a_bot_manifest() {

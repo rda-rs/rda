@@ -90,6 +90,15 @@ impl Args {
             .map(|(_, value)| value.as_str())
     }
 
+    /// Every value of the option `name`, in order, for an option that may
+    /// be repeated.
+    pub(crate) fn values(&self, name: &str) -> impl Iterator<Item = &str> {
+        self.options
+            .iter()
+            .filter(move |(option, _)| *option == name)
+            .map(|(_, value)| value.as_str())
+    }
+
     /// Fails when more than `max` positional arguments were given.
     ///
     /// # Errors
@@ -126,6 +135,7 @@ mod tests {
         assert!(args.flag("--apply"));
         assert!(!args.flag("--global"));
         assert_eq!(args.value("--bin"), Some("other"));
+        assert_eq!(args.values("--bin").collect::<Vec<_>>(), ["bot", "other"]);
         assert_eq!(args.value("--guild"), Some("5"));
         assert_eq!(args.positionals, ["diff"]);
         assert!(!args.help);

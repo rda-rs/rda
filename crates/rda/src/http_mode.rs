@@ -631,10 +631,10 @@ impl HttpBotBuilder {
             if let Ok(jobs) = states.get::<crate::jobs::Jobs>()
                 && !jobs.is_bound()
             {
-                match &store {
+                match states.get::<crate::store::Store>() {
                     Ok(store) => {
-                        let bound =
-                            crate::jobs::Jobs::clone(&jobs).bind(crate::store::Store::clone(store));
+                        let bound = crate::jobs::Jobs::clone(&jobs)
+                            .bind(crate::store::Store::clone(&store));
                         self.router = self.router.state(bound);
                     }
                     Err(_) => tracing::warn!(

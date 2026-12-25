@@ -177,3 +177,15 @@ fn generated_projects_build() {
         }
     }
 }
+
+#[test]
+fn the_clone_of_an_empty_repository_is_used() {
+    let dir = temp_path("new cloned");
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    let path = dir.to_str().unwrap();
+    let output = rda(&["new", "pinger", "--path", path]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(dir.join("src/main.rs").is_file());
+    let stdout = text(&output.stdout);
+    assert!(stdout.contains(&format!("cd \"{path}\"")), "{stdout}");
+}

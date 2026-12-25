@@ -41,7 +41,7 @@ Options:
   -h, --help      Show this help
 
 Exit codes: 0 when up to date or applied, 1 when a dry run found changes
-or Discord refused them, 2 for usage errors or an invalid file.";
+or the request failed, 2 for usage errors or an invalid file.";
 
 /// The default records file.
 const FILE: &str = "linked-roles.json";
@@ -162,7 +162,7 @@ async fn sync(
             EXIT_OK
         }
         Err(error) => {
-            let _ = writeln!(streams.err, "error: Discord refused the records: {error}");
+            let _ = writeln!(streams.err, "{}", rest::failure("the records", &error));
             EXIT_FAILED
         }
     }

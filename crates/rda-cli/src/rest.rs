@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rda_http::client::Http;
+use rda_http::error::HttpError;
 use rda_model::id::ApplicationId;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 
@@ -67,6 +68,16 @@ pub(crate) fn run<'s>(
         tasks.cancellation().cancel();
         code
     })
+}
+
+/// Says that a request failed with `error`: that Discord refused `what`
+/// (such as `the change`), or, when it got no answer, that Discord could
+/// not be reached.
+pub(crate) fn failure(what: &str, error: &HttpError) -> String {
+    match error {
+        HttpError::Transport { .. } => format!("error: could not reach Discord: {error}"),
+        _ => format!("error: Discord refused {what}: {error}"),
+    }
 }
 
 /// Prints `message` as an error; returns the usage exit code.

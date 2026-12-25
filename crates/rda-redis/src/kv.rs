@@ -243,8 +243,8 @@ mod tests {
             return;
         };
         let prefix = format!("rda-test-{}:", write_id("kv"));
-        let store = RedisStore::builder(url)
-            .prefix(prefix)
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
             .connect()
             .await
             .unwrap();

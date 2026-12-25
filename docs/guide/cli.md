@@ -104,18 +104,25 @@ against the daily limit. Details are in
 
 How the stop works: `rda dev` starts the bot with `RDA_STOP_ON_STDIN_EOF`
 set and stops it by closing its standard input, which `Client::run`
-treats like Ctrl-C. This works the same on Windows, where no `SIGTERM`
+treats like Ctrl-C, and so do `HttpBot::serve` and `WebhookEvents::serve`.
+This works the same on Windows, where no `SIGTERM`
 can be sent to another process. A bot that stops through its own signal
-future (`run_until`) needs to stop on that itself, or it is killed after
-the timeout and cannot resume. The bot runs from a copy of the binary
-(in `target/debug/rda-dev/`), so the next build can replace the original
-while the bot runs.
+future (`run_until`) needs to wait for `rda::shutdown_signal()` in it, or
+it is killed after the timeout and cannot resume. The bot runs from a copy
+of the binary (in `target/debug/rda-dev/`), so the next build can replace
+the original while the bot runs.
 
 Options: `--bin` and `--package` pick the binary in a project with
 several, `--release` builds with optimizations, `--dry-run` runs the bot
 as a [dry run](debugging.md#dry-runs) (it sets `RDA_MODE=dry-run`, and
 refuses to start if the environment or `.env` sets another mode), and
 arguments after `--` go to the bot.
+
+It watches Rust sources, TOML files, `Cargo.lock`, translations (`.ftl`),
+SQL files, `.env` and `.dev.vars`. For other files the bot embeds, such as
+one read with `include_str!`, add `--watch <PATH>`, a file or a folder,
+as often as needed; a change there always restarts the bot. Do not add a
+file the running bot writes: each write would restart it.
 
 ## `rda commands`: diff and sync
 
@@ -178,7 +185,10 @@ compares them with the lock and exits with `1` while they differ,
 listing the changes in four groups: breaking for users (a removed or
 renamed command or option, a changed option type, a new required
 option, ...), additions, settings and cosmetic. It needs no token and
-sends nothing to Discord, so it suits a CI job; `--lock <FILE>` checks
+sends nothing to Discord, so it suits a CI job: while the commands are
+read, a bot without a token (or, for HTTP bots, without
+`DISCORD_PUBLIC_KEY`) gets a placeholder. Everything else `main` needs
+before `run`, such as a Redis server, must be there. `--lock <FILE>` checks
 another file. The same comparison is available as a test with
 `rda_test::commands::assert_commands_lock`.
 

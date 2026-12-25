@@ -37,7 +37,7 @@ Options:
   --delete <ID>     Delete this test entitlement instead
   -h, --help        Show this help
 
-Exit codes: 0 on success, 1 when Discord refused the request, 2 for usage
+Exit codes: 0 on success, 1 when the request failed, 2 for usage
 or setup errors.";
 
 /// What to do.
@@ -165,7 +165,7 @@ async fn execute(
             EXIT_OK
         }
         Err(error) => {
-            let _ = writeln!(streams.err, "error: Discord refused the request: {error}");
+            let _ = writeln!(streams.err, "{}", rest::failure("the request", &error));
             EXIT_FAILED
         }
     }
@@ -189,6 +189,7 @@ mod tests {
     use std::sync::Arc;
 
     use rda_http::route::Method;
+    use rda_http::transport::TransportErrorKind;
     use rda_model::secret::Token;
     use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
     use rda_test::mock::{MockDiscord, MockResponse};
@@ -239,6 +240,20 @@ mod tests {
             String::from_utf8(out).unwrap(),
             String::from_utf8(err).unwrap(),
         )
+    }
+
+    #[test]
+    fn a_failed_connection_is_not_a_refusal() {
+        let discord = MockDiscord::new();
+        discord.respond_always(
+            Method::Delete,
+            ENTITLEMENT,
+            MockResponse::transport_error(TransportErrorKind::Connect),
+        );
+        let (code, _, err) = execute_against(&discord, &Action::Delete(55));
+        assert_eq!(code, EXIT_FAILED);
+        assert!(!err.contains("refused"), "{err}");
+        assert!(err.contains("could not reach Discord"), "{err}");
     }
 
     #[test]

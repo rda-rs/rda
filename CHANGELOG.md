@@ -326,6 +326,19 @@ All crates in the workspace share one version and one changelog.
 - The log has a warning when a handler blocks the async runtime for more than
   two seconds. `RealClock::watch_with` reports such stalls to your own code.
 - `Supervised::metrics` counts the restarts of a supervised task.
+- `rda::shutdown_signal()` completes on Ctrl-C, on `SIGTERM` and when `rda
+  dev` restarts the bot: pass it to `HttpBot::serve`, `WebhookEvents::serve`
+  or `Client::run_until`. A bot that waited only for `tokio::signal::ctrl_c()`
+  was killed in containers instead of stopping.
+- `HttpBotBuilder::health_path` and `WebhookEvents::health_path` answer the
+  health checks of load balancers and Kubernetes with `200`.
+- `rda::workers::init_logs` writes the log of a Cloudflare Worker to its
+  console, filtered by the variable `RUST_LOG`. Without it nothing was shown;
+  setup errors, such as a missing token, now always are.
+- `WebhookEvents::into_handler` gives a `WebhookEventHandler`, to receive
+  webhook events in an HTTP server of your own.
+- `rda dev --watch <PATH>` also restarts the bot when other files change, such
+  as those read with `include_str!`.
 
 ### Changed
 
@@ -471,6 +484,21 @@ All crates in the workspace share one version and one changelog.
   its `old` too.
 - A cache that keeps messages for a maximum age sweeps them as often as that
   age needs, also when `CachePolicy::sweep` says a longer interval or off.
+- The Helm chart needs `bot.image.tag` (and `workers.image.tag` with workers).
+  It used the version of the chart before, which no image of a bot has. The
+  images of the proxies keep that default.
+- HTTP bots and webhook event servers keep a connection that served a signed
+  request open for up to 130 seconds instead of 5. Reverse proxies reuse their
+  connections for 60 to 120 seconds and could lose an interaction on one that
+  was just closed.
+- HTTP bots log a warning when they refuse a signed request because of the
+  clock, and when no signature ever fits the public key.
+- `HttpBot::serve_listener` fails when `RDA_MODE` and the REST client given to
+  it disagree about the dry run, as `Client` does.
+- `rda dev` also watches SQL files and `.dev.vars`.
+- The image built from `deploy/docker/bot.Dockerfile` runs in `/home/nonroot`,
+  where the bot may write; mount a volume at `/home/nonroot/data` to keep a
+  store on disk. `bot.dockerignore` beside it keeps `.env` out of the build.
 
 ### Fixed
 
@@ -733,6 +761,25 @@ All crates in the workspace share one version and one changelog.
 - A lost chunk of a member request is logged, and `chunk_guilds` asks again.
 - A former owner leaves a cache that kept them for owning the guild, and a
   private thread the bot was removed from leaves the cache.
+- `RDA_MODE=dry-run` and `rda dev --dry-run` were ignored by HTTP bots, which
+  sent everything to Discord. They are dry runs now.
+- A Kubernetes Service with a name such as `rda-rest` stopped bots and proxies
+  from starting: the variables Kubernetes adds for it were refused as unknown
+  settings. The Helm chart and the StatefulSet of `rda new` also turn them
+  off.
+- `HttpBot::serve` and `WebhookEvents::serve` stop when `rda dev` restarts
+  them, instead of being killed after 30 seconds.
+- A webhook events path without a leading `/` is an error instead of a server
+  that answers every request with `404`.
+- `rda commands check` and the other commands that read the bot's commands no
+  longer need a token, or the public key of an HTTP bot, as documented.
+- What a bot prints no longer ends up in the output of `rda jobs --json` and
+  other commands that run the bot.
+- `rda new` accepts a folder that holds only `.git`, and puts a path with
+  spaces in quotes in the steps it prints.
+- `rda entitlements`, `rda linked-roles` and `rda webhooks` no longer say that
+  Discord refused a request that never reached it.
+- `rda::telemetry` no longer panics on wasm32.
 
 ## [0.1.1] - 2026-12-23
 

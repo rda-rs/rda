@@ -20,7 +20,7 @@ mod process;
 mod watch;
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::args::Args;
@@ -35,9 +35,9 @@ pub(crate) const USAGE: &str = "\
 Usage: rda dev [OPTIONS] [-- BOT_ARGS...]
 
 Builds the bot in the current folder, runs it, and rebuilds and restarts
-it whenever a source file, manifest, translation or .env changes. A failed
-build shows its errors and keeps the running bot. Variables from .env are
-passed to the bot (the environment wins).
+it whenever a source file, manifest, translation, SQL file or .env changes.
+A failed build shows its errors and keeps the running bot. Variables from
+.env are passed to the bot (the environment wins).
 
 The bot is stopped gracefully before each restart. With session
 persistence enabled (ClientBuilder::persist_sessions and a store on disk)
@@ -50,6 +50,8 @@ Options:
   --release               Build with optimizations
   --dry-run               Run the bot as a dry run (RDA_MODE=dry-run): it
                           reads from Discord but sends no changes
+  --watch <PATH>          Also restart when this file, or a file in this
+                          folder, changes; may be repeated
   --stop-timeout <SECS>   How long a stopping bot may take before it is
                           killed [default: 30]
   -h, --help              Show this help
@@ -136,6 +138,8 @@ struct Options {
     target: Target,
     /// Whether the bot runs as a dry run.
     dry_run: bool,
+    /// Files and folders to watch besides the usual ones.
+    watch: Vec<PathBuf>,
     stop_timeout: Duration,
     bot_args: Vec<OsString>,
 }
@@ -156,6 +160,14 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
             streams.err,
             "error: no Cargo.toml in the current folder; run rda dev in the bot's project \
              folder (create one with `rda new`)"
+        );
+        return EXIT_USAGE;
+    }
+    if let Some(missing) = options.watch.iter().find(|path| !path.exists()) {
+        let _ = writeln!(
+            streams.err,
+            "error: `--watch {}`: there is no such file or folder",
+            missing.display()
         );
         return EXIT_USAGE;
     }
@@ -190,7 +202,7 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
     let args = Args::parse(
         args,
         &["--release", "--dry-run"],
-        &["--bin", "--package", "--stop-timeout"],
+        &["--bin", "--package", "--stop-timeout", "--watch"],
     )?;
     if args.help {
         return Ok(None);
@@ -210,6 +222,7 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
             release: args.flag("--release"),
         },
         dry_run: args.flag("--dry-run"),
+        watch: args.values("--watch").map(PathBuf::from).collect(),
         stop_timeout,
         bot_args: args.rest.clone(),
     }))
@@ -250,10 +263,9 @@ fn supervise(
     } else {
         Vec::new()
     };
-    let env_file = root.join(".env");
     let mut bot: Option<Bot> = None;
     let mut generation = 0;
-    let mut snapshot = watch::scan(root);
+    let mut snapshot = watch::scan(root, &options.watch);
     // Stays set until a restart, so that a failed build does not lose it.
     let mut inputs_changed = false;
     let mut first = true;
@@ -267,14 +279,14 @@ fn supervise(
                     "[rda dev] the bot exited ({status}); waiting for changes"
                 );
             }
-            let mut current = watch::scan(root);
+            let mut current = watch::scan(root, &options.watch);
             if watch::changes(&snapshot, &current).is_empty() {
                 continue;
             }
             // Let a burst of saves settle into one build.
             loop {
                 pause(SETTLE);
-                let again = watch::scan(root);
+                let again = watch::scan(root, &options.watch);
                 if again == current {
                     break;
                 }
@@ -282,9 +294,10 @@ fn supervise(
             }
             let changed = watch::changes(&snapshot, &current);
             snapshot = current;
-            let env_changed = changed
-                .iter()
-                .any(|path| path.ends_with(".env") && path.parent() == Some(root));
+            let env_changed = changed.iter().any(|path| {
+                watch::ENV_FILES.iter().any(|name| path.ends_with(name))
+                    && path.parent() == Some(root)
+            });
             let _ = writeln!(
                 streams.err,
                 "[rda dev] changed: {}{}",
@@ -297,13 +310,20 @@ fn supervise(
                     n => format!(" and {} more", n - 1),
                 }
             );
-            inputs_changed |= changed.iter().any(|path| is_input(root, path));
+            // A file the user named may be read when the bot starts too.
+            inputs_changed |= env_changed
+                || changed.iter().any(|path| {
+                    is_input(root, path)
+                        || options
+                            .watch
+                            .iter()
+                            .any(|watched| path.starts_with(watched))
+                });
             if env_changed {
                 match Settings::load(root) {
                     Ok(reloaded) => settings = reloaded,
                     Err(message) => {
-                        let _ =
-                            writeln!(streams.err, "[rda dev] {}: {message}", env_file.display());
+                        let _ = writeln!(streams.err, "[rda dev] {message}");
                     }
                 }
             }
@@ -363,8 +383,9 @@ fn supervise(
                         let _ = writeln!(
                             streams.err,
                             "[rda dev] the bot did not stop within {}s and was killed; it \
-                             cannot resume. Does it call `run()` (which stops when rda dev \
-                             closes its input)?",
+                             cannot resume. `Client::run` and `HttpBot::serve` stop when \
+                             rda dev closes the bot's input; a bot with a shutdown future \
+                             of its own waits for `rda::shutdown_signal()` in it",
                             options.stop_timeout.as_secs()
                         );
                     }
@@ -462,6 +483,9 @@ mod tests {
         assert!(parse(&args(&["--dry-run"])).unwrap().unwrap().dry_run);
         let parsed = parse(&args(&["--stop-timeout", "5"])).unwrap().unwrap();
         assert_eq!(parsed.stop_timeout, Duration::from_secs(5));
+        let parsed = parse(&args(&["--watch", "words.json", "--watch=texts"]));
+        let watched = [PathBuf::from("words.json"), PathBuf::from("texts")];
+        assert_eq!(parsed.unwrap().unwrap().watch, watched);
         assert!(parse(&args(&["--help"])).unwrap().is_none());
         assert_eq!(
             parse(&args(&["--stop-timeout", "soon"])).err().unwrap(),
