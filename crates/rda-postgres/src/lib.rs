@@ -94,7 +94,7 @@
 //! RDA makes; make your own effects safe to repeat.
 //!
 //! Keys, owners, queue names and workers are `text`: they cannot contain
-//! NUL characters, and an operation with one fails with `Corrupt`.
+//! NUL characters, and an operation with one fails with `Invalid`.
 //!
 //! # Throughput
 //!
@@ -480,7 +480,7 @@ impl PostgresStoreBuilder {
     /// never contains the password.
     pub async fn connect(self) -> Result<PostgresStore, StoreError> {
         let mut config: tokio_postgres::Config = self.url.parse().map_err(|source| {
-            StoreError::unavailable(format!("postgres: the URL is invalid: {source}"))
+            StoreError::invalid(format!("postgres: the URL is invalid: {source}"))
         })?;
         if config.get_connect_timeout().is_none() {
             config.connect_timeout(Duration::from_secs(5));
@@ -496,7 +496,7 @@ impl PostgresStoreBuilder {
             statement_timeout(&mut config, timeout);
         }
         if names_prefer(&self.url) {
-            return Err(StoreError::unavailable(
+            return Err(StoreError::invalid(
                 "postgres: `sslmode=prefer` is not supported, as it would fall back to an \
                  unencrypted connection without saying so; use `sslmode=require` (feature `tls`) \
                  for TLS or `sslmode=disable` for a plain connection",
@@ -594,7 +594,7 @@ fn tls(config: &mut tokio_postgres::Config) -> Result<Tls, StoreError> {
     #[cfg(feature = "tls")]
     {
         let client = rda_rt::tls::client_config(&[]).map_err(|source| {
-            StoreError::unavailable(format!("postgres: cannot set up TLS: {source}"))
+            StoreError::invalid(format!("postgres: cannot set up TLS: {source}"))
                 .with_source(source)
         })?;
         Ok(Tls::Rustls(tokio_postgres_rustls::MakeRustlsConnect::new(
@@ -602,7 +602,7 @@ fn tls(config: &mut tokio_postgres::Config) -> Result<Tls, StoreError> {
         )))
     }
     #[cfg(not(feature = "tls"))]
-    Err(StoreError::unavailable(
+    Err(StoreError::invalid(
         "postgres: the URL asks for TLS (`sslmode=require`), which needs the feature `tls` of \
          rda-postgres",
     ))
@@ -616,7 +616,7 @@ fn describe(error: &tokio_postgres::Error) -> String {
     }
 }
 
-/// A Postgres error as a store error: `Corrupt` for data the server
+/// A Postgres error as a store error: `Invalid` for values the server
 /// rejects (SQLSTATE class 22, such as a NUL character in a key),
 /// `Unavailable` otherwise.
 fn error(source: tokio_postgres::Error) -> StoreError {
@@ -625,7 +625,7 @@ fn error(source: tokio_postgres::Error) -> StoreError {
         .code()
         .is_some_and(|code| code.code().starts_with("22"));
     if data {
-        StoreError::corrupt(message).with_source(source)
+        StoreError::invalid(message).with_source(source)
     } else {
         StoreError::unavailable(message).with_source(source)
     }
@@ -677,7 +677,7 @@ mod tests {
         let error = PostgresStore::connect("postgres://user:hunter2@localhost:notaport/db")
             .await
             .unwrap_err();
-        assert_eq!(error.kind(), rda_store::StoreErrorKind::Unavailable);
+        assert_eq!(error.kind(), rda_store::StoreErrorKind::Invalid);
         assert!(!error.to_string().contains("hunter2"), "{error}");
     }
 

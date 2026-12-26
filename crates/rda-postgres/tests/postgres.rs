@@ -381,7 +381,7 @@ async fn purges_expired_entries_and_rejects_nul_keys() {
     assert_eq!(store.purge_expired().await.unwrap(), 1);
     assert!(store.get("long").await.unwrap().is_some());
     let error = store.get("a\0b").await.unwrap_err();
-    assert_eq!(error.kind(), StoreErrorKind::Corrupt, "{error}");
+    assert_eq!(error.kind(), StoreErrorKind::Invalid, "{error}");
     drop_schema(&url, &schema).await;
 }
 

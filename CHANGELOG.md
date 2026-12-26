@@ -816,6 +816,10 @@ need none of it.
 - Clicks on a View whose action waits for a click or a message (such as
   `ctx.confirm(..)`) get a note to try again after two seconds. Before, they
   waited for minutes and then ran on a View that had changed.
+- The Redis and Postgres stores report a wrong URL, a missing TLS or cluster
+  feature and values the server refuses (a NUL in a key, a number above
+  `i64::MAX`) as `StoreErrorKind::Invalid`, not as `Unavailable` or
+  `Corrupt`: trying again does not help.
 
 ### Fixed
 

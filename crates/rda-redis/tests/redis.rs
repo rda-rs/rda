@@ -654,6 +654,8 @@ async fn shared_counter_errors_do_not_show_the_password() {
 #[cfg(feature = "tls")]
 #[tokio::test]
 async fn rediss_urls_connect_with_tls() {
+    // Built with both TLS backends, one has to be chosen first.
+    let _ = rda_rt::tls::TlsBackend::install_default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let closing = tokio::spawn(async move {

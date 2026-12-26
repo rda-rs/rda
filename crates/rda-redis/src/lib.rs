@@ -199,11 +199,11 @@ fn tls_provider_ready() -> Result<(), StoreError> {
         return Ok(());
     }
     match TlsBackend::selected() {
-        None => Err(StoreError::unavailable(
+        None => Err(StoreError::invalid(
             "redis: `rediss://` needs a TLS backend: enable the feature `tls-aws-lc` or \
              `tls-ring` of rda-redis",
         )),
-        Some(_) if TlsBackend::ambiguous() => Err(StoreError::unavailable(
+        Some(_) if TlsBackend::ambiguous() => Err(StoreError::invalid(
             "redis: `rediss://` uses rustls's process-wide crypto provider, which rustls \
              cannot choose with both `tls-aws-lc` and `tls-ring` enabled (the TLS of Kafka \
              also enables the second): call `TlsBackend::install_default()` of `rda::tls` or \
@@ -251,9 +251,9 @@ impl RedisStore {
     ///
     /// # Errors
     ///
-    /// [`StoreError`] (`Unavailable`) when the URL is invalid, the server
-    /// cannot be reached, or a plain URL names a node of a cluster;
-    /// (`Corrupt`) when the data under the prefix was written in a newer
+    /// [`StoreError`] (`Invalid`) when the URL is invalid, needs a feature
+    /// that is off, or is a plain one that names a node of a cluster;
+    /// (`Unavailable`) when the server cannot be reached; (`Corrupt`) when the data under the prefix was written in a newer
     /// format (see [`RedisStoreBuilder::connect`]).
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
         Self::builder(url).connect().await
@@ -433,15 +433,16 @@ impl RedisStoreBuilder {
     ///
     /// # Errors
     ///
-    /// [`StoreError`] (`Unavailable`) when the URL is invalid or the server
-    /// cannot be reached; (`Corrupt`) when the data under the prefix was
+    /// [`StoreError`] (`Invalid`) when the URL is invalid or needs a feature
+    /// that is off; (`Unavailable`) when the server cannot be reached;
+    /// (`Corrupt`) when the data under the prefix was
     /// written in a newer format by a later release of rda-redis (the
     /// message names it), or its format record is damaged.
     pub async fn connect(self) -> Result<RedisStore, StoreError> {
         let nodes = match &self.target {
             Target::Single(url) => std::slice::from_ref(url),
             Target::Cluster(nodes) => nodes.as_slice(),
-            Target::Invalid(error) => return Err(StoreError::unavailable(error.clone())),
+            Target::Invalid(error) => return Err(StoreError::invalid(error.clone())),
         };
         #[cfg(feature = "tls")]
         if nodes.iter().any(|url| {
@@ -454,7 +455,7 @@ impl RedisStoreBuilder {
             .iter()
             .map(|url| redis::Client::open(url.as_str()))
             .collect::<Result<Vec<_>, _>>()
-            .map_err(unavailable)?;
+            .map_err(invalid)?;
         let (opener, connection) = match self.target {
             Target::Single(_) => {
                 let client = pubsub
@@ -477,17 +478,17 @@ impl RedisStoreBuilder {
                     .retries(3)
                     .max_retry_wait(2_000)
                     .build()
-                    .map_err(unavailable)?;
+                    .map_err(invalid)?;
                 let connection = client.get_async_connection().await.map_err(unavailable)?;
                 (Opener::Cluster(client), Connection::Cluster(connection))
             }
             #[cfg(not(feature = "cluster"))]
             Target::Cluster(_) => {
-                return Err(StoreError::unavailable(
+                return Err(StoreError::invalid(
                     "redis: connecting to a Redis Cluster needs the feature `cluster` of rda-redis",
                 ));
             }
-            Target::Invalid(error) => return Err(StoreError::unavailable(error)),
+            Target::Invalid(error) => return Err(StoreError::invalid(error)),
         };
         let store = RedisStore {
             inner: Arc::new(Inner {
@@ -592,7 +593,7 @@ async fn refuse_cluster_node(connection: &mut Connection) -> Result<(), StoreErr
         .query_async(connection)
         .await;
     if info.is_ok_and(|info| info.contains("cluster_enabled:1")) {
-        return Err(StoreError::unavailable(
+        return Err(StoreError::invalid(
             "redis: the server is a node of a Redis Cluster; connect with \
              `redis+cluster://host:port,host:port` (feature `cluster` of rda-redis) or \
              `RedisStore::cluster`",
@@ -612,6 +613,10 @@ enum Opener {
 }
 
 /// A Redis error as a store error.
+fn invalid(error: redis::RedisError) -> StoreError {
+    StoreError::invalid(format!("redis: {error}")).with_source(error)
+}
+
 fn unavailable(error: redis::RedisError) -> StoreError {
     StoreError::unavailable(format!("redis: {error}")).with_source(error)
 }

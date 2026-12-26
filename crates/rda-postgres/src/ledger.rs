@@ -234,8 +234,8 @@ impl PostgresLedger {
     /// # Errors
     ///
     /// `Unavailable` when the server cannot be reached or a statement
-    /// fails; `Corrupt` for an ID above `i64::MAX` (no snowflake is) or a
-    /// row the store did not write.
+    /// fails; `Invalid` for an ID above `i64::MAX` (no snowflake is);
+    /// `Corrupt` for a row the store did not write.
     pub async fn begin_credit(
         &self,
         entitlement_id: u64,
@@ -373,7 +373,7 @@ impl PostgresLedger {
     ///
     /// # Errors
     ///
-    /// The errors of [`begin_credit`](Self::begin_credit); `Corrupt` for
+    /// The errors of [`begin_credit`](Self::begin_credit); `Invalid` for
     /// an amount above `i64::MAX`.
     pub async fn spend(
         &self,
@@ -426,7 +426,7 @@ impl LedgerCredit {
     ///
     /// # Errors
     ///
-    /// `Corrupt` for an owner or amount above `i64::MAX`, or a balance
+    /// `Invalid` for an owner or amount above `i64::MAX`, or a balance
     /// that would exceed it; `Unavailable` when the statement fails. After
     /// an error the transaction is aborted: [`commit`](Self::commit) then
     /// fails and nothing is credited.
@@ -566,7 +566,7 @@ fn entry(row: Option<&tokio_postgres::Row>) -> Result<LedgerEntry, StoreError> {
 /// An ID as a `bigint`.
 fn id(value: u64) -> Result<i64, StoreError> {
     i64::try_from(value).map_err(|_| {
-        StoreError::corrupt(format!(
+        StoreError::invalid(format!(
             "postgres: the ID {value} does not fit the ledger's bigint columns"
         ))
     })
@@ -575,7 +575,7 @@ fn id(value: u64) -> Result<i64, StoreError> {
 /// An amount as a `bigint`.
 fn amount(value: u64) -> Result<i64, StoreError> {
     i64::try_from(value).map_err(|_| {
-        StoreError::corrupt(format!(
+        StoreError::invalid(format!(
             "postgres: the amount {value} does not fit a balance (at most i64::MAX)"
         ))
     })
