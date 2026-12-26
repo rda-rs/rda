@@ -553,4 +553,15 @@ mod tests {
         let known = "/channels/{channel_id}/messages";
         assert!(MockDiscord::new().calls_to(Method::Post, known).is_empty());
     }
+
+    /// A website that signs people in asks for these; they are not in the
+    /// OpenAPI description.
+    #[test]
+    fn signing_in_can_be_answered() {
+        let discord = MockDiscord::new();
+        for path in ["/oauth2/token", "/oauth2/token/revoke"] {
+            discord.respond_always(Method::Post, path, MockResponse::json(200, "{}"));
+            assert!(discord.calls_to(Method::Post, path).is_empty());
+        }
+    }
 }

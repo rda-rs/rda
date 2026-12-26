@@ -251,14 +251,8 @@ impl Route {
             count += 1;
         }
         let split = &split[..count];
-        // The token endpoints are not in the OpenAPI document; they take
-        // the client credentials instead of the bot token.
-        // discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (Token URL,
-        // Token Revocation URL)
         if method == Method::Post
-            && let Some(&template) = [crate::oauth::TOKEN, crate::oauth::REVOKE]
-                .iter()
-                .find(|&&template| template == path)
+            && let Some(&template) = TOKEN_ENDPOINTS.iter().find(|&&template| template == path)
         {
             return Some(Self::new(
                 method,
@@ -331,6 +325,7 @@ impl Route {
             .iter()
             .chain(crate::monetization::ROUTES)
             .map(|&(method, template, _)| (method, template))
+            .chain(TOKEN_ENDPOINTS.map(|template| (Method::Post, template)))
     }
 
     /// The route of a raw request on `path`, for [`Http::raw`]: the route
@@ -443,6 +438,12 @@ fn segments(text: &str) -> impl Iterator<Item = &str> {
         }
     })
 }
+
+/// The token endpoints, which only take `POST`. They are not in the OpenAPI
+/// document, and take the client credentials instead of the bot token.
+// discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (Token URL, Token
+// Revocation URL)
+const TOKEN_ENDPOINTS: [&str; 2] = [crate::oauth::TOKEN, crate::oauth::REVOKE];
 
 /// The most segments a route template has; a test checks it.
 const MAX_SEGMENTS: usize = 8;
@@ -675,6 +676,8 @@ mod tests {
             let route = Route::recognize(Method::Post, path).unwrap();
             assert_eq!((route.template(), route.kind()), (path, RouteKind::OAuth));
             assert_eq!(route.major(), Major::None);
+            let listed = Route::templates().any(|known| known == (Method::Post, path));
+            assert!(listed, "{path} is recognized but not listed");
         }
         assert!(Route::recognize(Method::Get, "/oauth2/token").is_none());
         let raw = Route::raw(Method::Post, "/webhooks/4/secret").unwrap();
