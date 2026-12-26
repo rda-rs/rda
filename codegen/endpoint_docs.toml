@@ -817,7 +817,9 @@ Discord documents it for the bearer token of a member with the
 update_lobby_message_external_moderation_metadata = """
 Attaches what your own moderation decided to a message of a lobby.
 
-Game clients that use the Social SDK receive it as an update of the message."""
+`body` holds key-value pairs of your choice: at most 5, with keys of at most
+1024 and values of at most 2000 characters. Game clients that use the Social
+SDK receive it as an update of the message."""
 get_my_oauth2_authorization = """
 What an access token may do: its application, scopes, expiry and user.
 
@@ -836,7 +838,10 @@ It is meant for a bearer token with the `openid` scope: send it with
 this endpoint in its API reference."""
 update_user_message_external_moderation_metadata = """
 Attaches what your own moderation decided to a direct message between two
-users, for games that use the Social SDK."""
+users, for games that use the Social SDK.
+
+`body` holds key-value pairs of your choice: at most 5, with keys of at most
+1024 and values of at most 2000 characters."""
 partner_sdk_unmerge_provisional_account = """
 Separates a provisional account of the Social SDK from the Discord account
 it was merged with, using the client's credentials."""

@@ -50,9 +50,9 @@ pub struct RequestDef {
 pub enum BodyType {
     /// A generated request struct or a model type, as tokens.
     Typed(TokenStream),
-    /// An object with no properties: the endpoint takes no body, so none
-    /// is sent (Discord's spec declares such bodies, for example for
-    /// `unban_user_from_guild`).
+    /// An object with no properties and no free keys: the endpoint takes no
+    /// body, so none is sent (Discord's spec declares such bodies, for
+    /// example for `unban_user_from_guild`).
     Empty,
     /// Not supported yet, with the reason.
     Unsupported(String),
@@ -175,9 +175,11 @@ pub fn collect(
             Schema::Ref(name) => match locations.get(name) {
                 Some(location) => BodyType::Typed(type_path(location)),
                 None => match spec.schemas.get(name) {
-                    Some(Schema::Object { properties, .. }) if properties.is_empty() => {
-                        BodyType::Empty
-                    }
+                    Some(Schema::Object {
+                        properties,
+                        additional,
+                        ..
+                    }) if properties.is_empty() => map_body(additional.as_deref()),
                     _ => BodyType::Unsupported(format!("body schema `{name}` is not an object")),
                 },
             },
@@ -208,7 +210,11 @@ pub fn collect(
                 )?;
                 BodyType::Typed(path)
             }
-            Schema::Object { properties, .. } if properties.is_empty() => BodyType::Empty,
+            Schema::Object {
+                properties,
+                additional,
+                ..
+            } if properties.is_empty() => map_body(additional.as_deref()),
             other => match array_items(other) {
                 // A list of objects: bulk edits such as role positions.
                 Some(Schema::Ref(name)) => match locations.get(name) {
@@ -287,6 +293,22 @@ pub fn collect(
         unions,
         locations,
     })
+}
+
+/// The body of an endpoint whose schema names no properties: a map when the
+/// schema says what the values of its free keys are, otherwise none.
+fn map_body(values: Option<&Schema>) -> BodyType {
+    match values {
+        None => BodyType::Empty,
+        Some(Schema::Primitive { types, .. }) if types.iter().eq(["string"]) => {
+            BodyType::Typed(quote! {
+                std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>
+            })
+        }
+        Some(_) => {
+            BodyType::Unsupported("the body is a map of something else than text".to_owned())
+        }
+    }
 }
 
 /// Writes the summary of each request type without a description: the

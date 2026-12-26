@@ -2,7 +2,10 @@
 //!
 //! The types here are generated from Discord's OpenAPI schema.
 
+mod placeholder;
+
 pub use crate::generated::guild::*;
+pub use placeholder::PlaceholderId;
 
 use std::borrow::{Borrow, Cow};
 use std::fmt;

@@ -6324,16 +6324,16 @@ pub struct GuildTemplateChannel {
     /// The slowmode delay in seconds given to new threads; `None` when not set.
     pub default_thread_rate_limit_per_user: Option<i64>,
     /// The placeholder ID of the channel within the template.
-    pub id: Option<i64>,
+    pub id: Option<crate::guild::PlaceholderId>,
     /// The name of the channel.
     pub name: Option<crate::str::Str>,
     /// Whether the channel is age-restricted.
     pub nsfw: bool,
     /// The placeholder ID of the category the channel is in; `None` when it is in none.
-    pub parent_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    pub parent_id: Option<crate::guild::PlaceholderId>,
     /// The permission overwrites of the channel; role overwrites name roles by
     /// their placeholder IDs.
-    pub permission_overwrites: Vec<crate::channel::ChannelPermissionOverwrite>,
+    pub permission_overwrites: Vec<crate::guild::GuildTemplateOverwrite>,
     /// The sorting position of the channel in the channel list.
     pub position: Option<i64>,
     /// The slowmode delay in seconds; `0` when slowmode is off.
@@ -6499,15 +6499,11 @@ impl GuildTemplateChannel {
                 let mut field_5: Option<crate::channel::ThreadSortOrder> = None;
                 let mut field_6: Option<crate::channel::ThreadSearchTagSetting> = None;
                 let mut field_7: Option<i64> = None;
-                let mut field_8: Option<i64> = None;
+                let mut field_8: Option<crate::guild::PlaceholderId> = None;
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<bool> = None;
-                let mut field_11: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
-                let mut field_12: Option<
-                    Vec<crate::channel::ChannelPermissionOverwrite>,
-                > = None;
+                let mut field_11: Option<crate::guild::PlaceholderId> = None;
+                let mut field_12: Option<Vec<crate::guild::GuildTemplateOverwrite>> = None;
                 let mut field_13: Option<i64> = None;
                 let mut field_14: Option<i64> = None;
                 let mut field_15: Option<crate::str::Str> = None;
@@ -6739,6 +6735,139 @@ impl GuildTemplateChannelTags {
         deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
+/// Permissions granted and taken away for one role in a channel of a guild template.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildTemplateOverwrite {
+    /// The permissions the overwrite grants.
+    pub allow: crate::permissions::Permissions,
+    /// The permissions the overwrite takes away.
+    pub deny: crate::permissions::Permissions,
+    /// The placeholder ID of the role the overwrite applies to; `0` is the `@everyone` role.
+    pub id: crate::guild::PlaceholderId,
+    /// Whether the overwrite applies to a role or to a member.
+    pub kind: crate::channel::PermissionOverwriteType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for GuildTemplateOverwrite {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("allow", &self.allow)?;
+        state.serialize_entry("deny", &self.deny)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for GuildTemplateOverwrite {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for GuildTemplateOverwrite {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl GuildTemplateOverwrite {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "allow" => 0u16,
+                "deny" => 1u16,
+                "id" => 2u16,
+                "type" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<GuildTemplateOverwrite>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildTemplateOverwrite object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<crate::permissions::Permissions> = None;
+                let mut field_1: Option<crate::permissions::Permissions> = None;
+                let mut field_2: Option<crate::guild::PlaceholderId> = None;
+                let mut field_3: Option<crate::channel::PermissionOverwriteType> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(GuildTemplateOverwrite {
+                        allow: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "allow",
+                            ))?,
+                        deny: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "deny",
+                            ))?,
+                        id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        kind: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
 /// A role in a guild template snapshot, with a placeholder ID.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -6753,7 +6882,7 @@ pub struct GuildTemplateRole {
     /// The hash of the role's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
     /// The placeholder ID of the role within the template; `0` is the `@everyone` role.
-    pub id: i64,
+    pub id: crate::guild::PlaceholderId,
     /// Whether anyone can mention the role.
     pub mentionable: bool,
     /// The name of the role.
@@ -6865,7 +6994,7 @@ impl GuildTemplateRole {
                 let mut field_1: Option<crate::guild::GuildTemplateRoleColors> = None;
                 let mut field_2: Option<bool> = None;
                 let mut field_3: Option<crate::image_hash::ImageHash> = None;
-                let mut field_4: Option<i64> = None;
+                let mut field_4: Option<crate::guild::PlaceholderId> = None;
                 let mut field_5: Option<bool> = None;
                 let mut field_6: Option<crate::str::Str> = None;
                 let mut field_7: Option<crate::permissions::Permissions> = None;
@@ -7089,7 +7218,7 @@ impl GuildTemplateRoleColors {
 #[non_exhaustive]
 pub struct GuildTemplateSnapshot {
     /// The placeholder ID of the AFK channel in [`channels`](Self::channels); `None` when none is set.
-    pub afk_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    pub afk_channel_id: Option<crate::guild::PlaceholderId>,
     /// How long a member must be idle in voice, in seconds, before being moved to the AFK channel.
     pub afk_timeout: crate::guild::AfkTimeout,
     /// The guild's channels, with placeholder IDs.
@@ -7112,9 +7241,11 @@ pub struct GuildTemplateSnapshot {
     pub system_channel_flags: crate::flags::SystemChannelFlags,
     /// The placeholder ID of the system message channel in
     /// [`channels`](Self::channels); `None` when none is set.
-    pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    pub system_channel_id: Option<crate::guild::PlaceholderId>,
     /// What a member's account must meet before they can talk in the guild.
     pub verification_level: crate::guild::VerificationLevel,
+    /// The hash of the guild's icon; `None` when it has none (source: discord-api-docs developers/resources/guild.mdx, Guild Object (`icon_hash?`, returned when in the template object)).
+    pub icon_hash: Option<crate::image_hash::ImageHash>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -7153,6 +7284,9 @@ impl serde_core::Serialize for GuildTemplateSnapshot {
             state.serialize_entry("system_channel_id", value)?;
         }
         state.serialize_entry("verification_level", &self.verification_level)?;
+        if let Some(value) = &self.icon_hash {
+            state.serialize_entry("icon_hash", value)?;
+        }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
                 state.serialize_entry(key, value)?;
@@ -7206,6 +7340,7 @@ impl GuildTemplateSnapshot {
                 "system_channel_flags" => 10u16,
                 "system_channel_id" => 11u16,
                 "verification_level" => 12u16,
+                "icon_hash" => 13u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
@@ -7224,9 +7359,7 @@ impl GuildTemplateSnapshot {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
+                let mut field_0: Option<crate::guild::PlaceholderId> = None;
                 let mut field_1: Option<crate::guild::AfkTimeout> = None;
                 let mut field_2: Option<Vec<crate::guild::GuildTemplateChannel>> = None;
                 let mut field_3: Option<crate::user::UserNotificationSettings> = None;
@@ -7237,10 +7370,9 @@ impl GuildTemplateSnapshot {
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<Vec<crate::guild::GuildTemplateRole>> = None;
                 let mut field_10: Option<crate::flags::SystemChannelFlags> = None;
-                let mut field_11: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
+                let mut field_11: Option<crate::guild::PlaceholderId> = None;
                 let mut field_12: Option<crate::guild::VerificationLevel> = None;
+                let mut field_13: Option<crate::image_hash::ImageHash> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -7259,6 +7391,7 @@ impl GuildTemplateSnapshot {
                         10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
                         11u16 => field_11 = crate::de::next(&mut map, cx)?,
                         12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
+                        13u16 => field_13 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -7304,6 +7437,7 @@ impl GuildTemplateSnapshot {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "verification_level",
                             ))?,
+                        icon_hash: field_13,
                         extra: extra.finish(),
                     }),
                 )

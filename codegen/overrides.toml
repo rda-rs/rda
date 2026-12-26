@@ -16,6 +16,7 @@ secret = [
     "GuildIncomingWebhookResponse.token",
     "GuildIncomingWebhookResponse.url",
     "ProvisionalTokenResponse.access_token",
+    "ProvisionalTokenResponse.id_token",
     "ProvisionalTokenResponse.refresh_token",
     "VoiceServerUpdate.token",
 ]
@@ -535,6 +536,13 @@ The channel's flags, such as
 source = "discord-api-docs developers/resources/guild.mdx, Create Guild Channel"
 
 [[extra_field]]
+schema = "GuildTemplateSnapshotResponse"
+field = "icon_hash"
+type = "string | null"
+description = "The hash of the guild's icon; `None` when it has none"
+source = "discord-api-docs developers/resources/guild.mdx, Guild Object (`icon_hash?`, returned when in the template object)"
+
+[[extra_field]]
 schema = "SDKMessageRequest"
 field = "metadata"
 type = "map of string | null"
@@ -662,6 +670,15 @@ GuildChannelResponse = [16]
 # discord: discord-api-docs developers/interactions/receiving-and-responding.mdx
 # (a server installation used in a DM with the bot is "0", not an ID).
 authorizing_integration_owners = "interaction::AuthorizingIntegrationOwners"
+# discord: discord-api-docs developers/resources/guild-template.mdx, "Guild
+# Template Object" (`serialized_source_guild`: "placeholder IDs are given as
+# integers").
+"GuildTemplateRoleResponse.id" = "guild::PlaceholderId"
+"GuildTemplateChannelResponse.id" = "guild::PlaceholderId"
+"GuildTemplateChannelResponse.parent_id" = "guild::PlaceholderId"
+"GuildTemplateOverwriteResponse.id" = "guild::PlaceholderId"
+"GuildTemplateSnapshotResponse.afk_channel_id" = "guild::PlaceholderId"
+"GuildTemplateSnapshotResponse.system_channel_id" = "guild::PlaceholderId"
 # discord: discord-api-docs developers/resources/message.mdx (integer or string).
 nonce = "message::Nonce"
 # discord: discord-api-docs developers/events/gateway-events.mdx, "Activity
@@ -2190,6 +2207,10 @@ The role's color; `None` for a role without one. Superseded by
 "GuildTemplateChannelResponse.permission_overwrites" = """
 The permission overwrites of the channel; role overwrites name roles by
 their placeholder IDs."""
+"GuildTemplateOverwriteResponse.id" = "The placeholder ID of the role the overwrite applies to; `0` is the `@everyone` role."
+"GuildTemplateOverwriteResponse.type" = "Whether the overwrite applies to a role or to a member."
+"GuildTemplateOverwriteResponse.allow" = "The permissions the overwrite grants."
+"GuildTemplateOverwriteResponse.deny" = "The permissions the overwrite takes away."
 "GuildTemplateChannelResponse.available_tags" = "The tags of a forum or media channel; `None` for other channels."
 "GuildTemplateChannelResponse.default_auto_archive_duration" = "The inactivity time after which new threads archive themselves; `None` when not set."
 "GuildTemplateChannelResponse.default_thread_rate_limit_per_user" = "The slowmode delay in seconds given to new threads; `None` when not set."
@@ -3866,6 +3887,7 @@ GuildTemplateChannelResponse = "A channel in a guild template snapshot, with pla
 GuildTemplateChannelTags = "A forum or media channel tag in a guild template snapshot."
 GuildTemplateRoleResponse = "A role in a guild template snapshot, with a placeholder ID."
 GuildTemplateRoleColorsResponse = "The colors of a role in a guild template snapshot."
+GuildTemplateOverwriteResponse = "Permissions granted and taken away for one role in a channel of a guild template."
 GuildTemplateSnapshotResponse = "The guild a template holds: its settings, roles and channels."
 GuildWelcomeScreenResponse = "The welcome screen a Community guild shows to new members."
 GuildWelcomeScreenChannelResponse = "A channel shown on a guild's welcome screen."
@@ -4705,6 +4727,7 @@ default_member_permissions = "permissions"
 deny = "permissions"
 discovery_splash = "image_hash"
 icon = "image_hash"
+icon_hash = "image_hash"
 image = "image_hash"
 permissions = "permissions"
 splash = "image_hash"

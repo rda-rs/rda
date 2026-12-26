@@ -7289,32 +7289,36 @@ impl<'a> crate::client::Api<'a> {
     }
     /// Attaches what your own moderation decided to a message of a lobby.
     ///
-    /// Game clients that use the Social SDK receive it as an update of the message.
+    /// `body` holds key-value pairs of your choice: at most 5, with keys of at most
+    /// 1024 and values of at most 2000 characters. Game clients that use the Social
+    /// SDK receive it as an update of the message.
     ///
     /// `PUT /lobbies/{lobby_id}/messages/{message_id}/moderation-metadata` (`update_lobby_message_external_moderation_metadata`)
     pub fn update_lobby_message_external_moderation_metadata(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
+        body: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self.http,
-            crate::route::Route::new(
-                crate::route::Method::Put,
-                "/lobbies/{lobby_id}/messages/{message_id}/moderation-metadata",
-                crate::route::Major::None,
-                crate::route::RouteKind::Standard,
-                crate::request::join(
-                    &[
-                        &"/lobbies/",
-                        &lobby_id.get(),
-                        &"/messages/",
-                        &message_id.get(),
-                        &"/moderation-metadata",
-                    ],
+                self.http,
+                crate::route::Route::new(
+                    crate::route::Method::Put,
+                    "/lobbies/{lobby_id}/messages/{message_id}/moderation-metadata",
+                    crate::route::Major::None,
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[
+                            &"/lobbies/",
+                            &lobby_id.get(),
+                            &"/messages/",
+                            &message_id.get(),
+                            &"/moderation-metadata",
+                        ],
+                    ),
                 ),
-            ),
-        )
+            )
+            .json(&body)
     }
     /// What an access token may do: its application, scopes, expiry and user.
     ///
@@ -7395,33 +7399,38 @@ impl<'a> crate::client::Api<'a> {
     /// Attaches what your own moderation decided to a direct message between two
     /// users, for games that use the Social SDK.
     ///
+    /// `body` holds key-value pairs of your choice: at most 5, with keys of at most
+    /// 1024 and values of at most 2000 characters.
+    ///
     /// `PUT /partner-sdk/dms/{user_id_1}/{user_id_2}/messages/{message_id}/moderation-metadata` (`update_user_message_external_moderation_metadata`)
     pub fn update_user_message_external_moderation_metadata(
         self,
         user_id_1: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         user_id_2: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
+        body: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self.http,
-            crate::route::Route::new(
-                crate::route::Method::Put,
-                "/partner-sdk/dms/{user_id_1}/{user_id_2}/messages/{message_id}/moderation-metadata",
-                crate::route::Major::None,
-                crate::route::RouteKind::Standard,
-                crate::request::join(
-                    &[
-                        &"/partner-sdk/dms/",
-                        &user_id_1.get(),
-                        &"/",
-                        &user_id_2.get(),
-                        &"/messages/",
-                        &message_id.get(),
-                        &"/moderation-metadata",
-                    ],
+                self.http,
+                crate::route::Route::new(
+                    crate::route::Method::Put,
+                    "/partner-sdk/dms/{user_id_1}/{user_id_2}/messages/{message_id}/moderation-metadata",
+                    crate::route::Major::None,
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[
+                            &"/partner-sdk/dms/",
+                            &user_id_1.get(),
+                            &"/",
+                            &user_id_2.get(),
+                            &"/messages/",
+                            &message_id.get(),
+                            &"/moderation-metadata",
+                        ],
+                    ),
                 ),
-            ),
-        )
+            )
+            .json(&body)
     }
     /// Separates a provisional account of the Social SDK from the Discord account
     /// it was merged with, using the client's credentials.

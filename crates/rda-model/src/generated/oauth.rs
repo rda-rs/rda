@@ -571,7 +571,7 @@ impl core::fmt::Debug for ProvisionalToken {
             .field("access_token", &crate::de::Redacted)
             .field("expires_at_s", &self.expires_at_s)
             .field("expires_in", &self.expires_in)
-            .field("id_token", &self.id_token)
+            .field("id_token", &crate::de::Redacted)
             .field(
                 "refresh_token",
                 &self.refresh_token.as_ref().map(|_| crate::de::Redacted),

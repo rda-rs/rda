@@ -119,6 +119,13 @@ need none of it.
   `GuildInvite::guild_id`, `GuildChannelLocation::guild_id`. Old integrations
   of Twitch and YouTube without a user no longer make the list of all
   integrations fail.
+- `update_lobby_message_external_moderation_metadata` and
+  `update_user_message_external_moderation_metadata` take the metadata, a
+  `BTreeMap<Str, Str>`. They had no argument for it and sent nothing.
+- The roles and channels of a guild template have a `PlaceholderId` in place
+  of a number or a `ChannelId`, and their overwrites are
+  `GuildTemplateOverwrite`s. These IDs only mean something inside the
+  template.
 
 ### Added
 
@@ -1227,6 +1234,10 @@ need none of it.
   `autocomplete`, a choice's name or the order had changed. Every difference
   is now reported: a tighter limit as breaking, a looser one as a setting,
   names and order as cosmetic.
+- A guild template with a permission overwrite for `@everyone` could not be
+  read, because its placeholder ID is `0`. `GuildTemplateSnapshot` also has
+  the `icon_hash` of the guild.
+- The `Debug` output of a `ProvisionalToken` showed its `id_token`.
 
 ## [0.1.1] - 2026-12-23
 

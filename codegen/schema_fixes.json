@@ -477,5 +477,555 @@
         }
       ]
     }
+  },
+  {
+    "schema": "GuildTemplateChannelResponse",
+    "source": "discord-api-docs developers/resources/guild-template.mdx, \"Guild Template Object\" (placeholder IDs are given as integers)",
+    "published": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "type": {
+          "type": "integer",
+          "enum": [
+            0,
+            2,
+            4,
+            15
+          ],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/ChannelTypes"
+            }
+          ],
+          "format": "int32"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "topic": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bitrate": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "user_limit": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "nsfw": {
+          "type": "boolean"
+        },
+        "rate_limit_per_user": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "parent_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/SnowflakeType"
+            }
+          ]
+        },
+        "default_auto_archive_duration": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/ThreadAutoArchiveDuration"
+            }
+          ]
+        },
+        "permission_overwrites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ChannelPermissionOverwriteResponse"
+          }
+        },
+        "available_tags": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/components/schemas/GuildTemplateChannelTags"
+          }
+        },
+        "template": {
+          "type": "string"
+        },
+        "default_reaction_emoji": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/DefaultReactionEmojiResponse"
+            }
+          ]
+        },
+        "default_thread_rate_limit_per_user": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "default_sort_order": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/ThreadSortOrder"
+            }
+          ]
+        },
+        "default_forum_layout": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/ForumLayout"
+            }
+          ]
+        },
+        "default_tag_setting": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/ThreadSearchTagSetting"
+            }
+          ]
+        },
+        "theme_color": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "name",
+        "position",
+        "topic",
+        "bitrate",
+        "user_limit",
+        "nsfw",
+        "rate_limit_per_user",
+        "parent_id",
+        "default_auto_archive_duration",
+        "permission_overwrites",
+        "available_tags",
+        "template",
+        "default_reaction_emoji",
+        "default_thread_rate_limit_per_user",
+        "default_sort_order",
+        "default_forum_layout",
+        "default_tag_setting",
+        "theme_color"
+      ]
+    },
+    "replacement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "type": {
+          "type": "integer",
+          "enum": [
+            0,
+            2,
+            4,
+            15
+          ],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/ChannelTypes"
+            }
+          ],
+          "format": "int32"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "topic": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bitrate": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "user_limit": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "nsfw": {
+          "type": "boolean"
+        },
+        "rate_limit_per_user": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "parent_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "default_auto_archive_duration": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/ThreadAutoArchiveDuration"
+            }
+          ]
+        },
+        "permission_overwrites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/GuildTemplateOverwriteResponse"
+          }
+        },
+        "available_tags": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/components/schemas/GuildTemplateChannelTags"
+          }
+        },
+        "template": {
+          "type": "string"
+        },
+        "default_reaction_emoji": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/DefaultReactionEmojiResponse"
+            }
+          ]
+        },
+        "default_thread_rate_limit_per_user": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "default_sort_order": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/ThreadSortOrder"
+            }
+          ]
+        },
+        "default_forum_layout": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/ForumLayout"
+            }
+          ]
+        },
+        "default_tag_setting": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/ThreadSearchTagSetting"
+            }
+          ]
+        },
+        "theme_color": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "name",
+        "position",
+        "topic",
+        "bitrate",
+        "user_limit",
+        "nsfw",
+        "rate_limit_per_user",
+        "parent_id",
+        "default_auto_archive_duration",
+        "permission_overwrites",
+        "available_tags",
+        "template",
+        "default_reaction_emoji",
+        "default_thread_rate_limit_per_user",
+        "default_sort_order",
+        "default_forum_layout",
+        "default_tag_setting",
+        "theme_color"
+      ]
+    }
+  },
+  {
+    "schema": "GuildTemplateOverwriteResponse",
+    "source": "discord-api-docs developers/resources/guild-template.mdx, \"Guild Template Object\" (placeholder IDs are given as integers)",
+    "published": null,
+    "replacement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "$ref": "#/components/schemas/ChannelPermissionOverwrites"
+        },
+        "allow": {
+          "type": "string"
+        },
+        "deny": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "allow",
+        "deny"
+      ]
+    }
+  },
+  {
+    "schema": "GuildTemplateSnapshotResponse",
+    "source": "discord-api-docs developers/resources/guild-template.mdx, \"Guild Template Object\" (placeholder IDs are given as integers)",
+    "published": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "region": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verification_level": {
+          "$ref": "#/components/schemas/VerificationLevels"
+        },
+        "default_message_notifications": {
+          "$ref": "#/components/schemas/UserNotificationSettings"
+        },
+        "explicit_content_filter": {
+          "$ref": "#/components/schemas/GuildExplicitContentFilterTypes"
+        },
+        "preferred_locale": {
+          "$ref": "#/components/schemas/AvailableLocalesEnum"
+        },
+        "afk_channel_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/SnowflakeType"
+            }
+          ]
+        },
+        "afk_timeout": {
+          "$ref": "#/components/schemas/AfkTimeouts"
+        },
+        "system_channel_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/SnowflakeType"
+            }
+          ]
+        },
+        "system_channel_flags": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/GuildTemplateRoleResponse"
+          }
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/GuildTemplateChannelResponse"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "region",
+        "verification_level",
+        "default_message_notifications",
+        "explicit_content_filter",
+        "preferred_locale",
+        "afk_channel_id",
+        "afk_timeout",
+        "system_channel_id",
+        "system_channel_flags",
+        "roles",
+        "channels"
+      ]
+    },
+    "replacement": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "region": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verification_level": {
+          "$ref": "#/components/schemas/VerificationLevels"
+        },
+        "default_message_notifications": {
+          "$ref": "#/components/schemas/UserNotificationSettings"
+        },
+        "explicit_content_filter": {
+          "$ref": "#/components/schemas/GuildExplicitContentFilterTypes"
+        },
+        "preferred_locale": {
+          "$ref": "#/components/schemas/AvailableLocalesEnum"
+        },
+        "afk_channel_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "afk_timeout": {
+          "$ref": "#/components/schemas/AfkTimeouts"
+        },
+        "system_channel_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "system_channel_flags": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/GuildTemplateRoleResponse"
+          }
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/GuildTemplateChannelResponse"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "region",
+        "verification_level",
+        "default_message_notifications",
+        "explicit_content_filter",
+        "preferred_locale",
+        "afk_channel_id",
+        "afk_timeout",
+        "system_channel_id",
+        "system_channel_flags",
+        "roles",
+        "channels"
+      ]
+    }
   }
 ]
