@@ -10,6 +10,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The `rda` tool as a ready-made program for Linux, Windows and macOS, on the
+  GitHub page of each release from this one on.
 - TLS for Kafka: feature `kafka-tls` of `rda` (`tls` of `rda-kafka`) with
   `KafkaLogBuilder::tls`, `tls_roots` for a private authority and
   `tls_identity` for a client certificate. `rda-proxy gateway` takes

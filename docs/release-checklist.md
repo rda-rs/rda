@@ -114,12 +114,17 @@ All steps run from **Actions > Release > Run workflow** on `main`.
 3. **Publish** (mode `publish`). Approve the `crates-io` environment when
    asked. release-plz uploads every unpublished version in dependency order,
    runs cargo-semver-checks against the previous release, pushes the
-   `vX.Y.Z` tag and creates a draft GitHub release.
+   `vX.Y.Z` tag and creates a draft GitHub release. It then starts the
+   **Binaries** workflow, which builds the `rda` tool for Linux, Windows and
+   macOS and attaches the archives to that draft.
 
 ## After releasing
 
 - [ ] Every crate shows the new version on crates.io and its docs.rs build
       succeeded.
+- [ ] The draft release has the archives of the `rda` tool: five, each with
+      a `.sha256` file. When one is missing, run **Actions > Binaries** again
+      with the tag; it can also be done after publishing.
 - [ ] Paste the version's "Highlights" from CHANGELOG.md into the draft GitHub
       release (its generated body only links the changelog, since the full
       section is longer than GitHub allows) and publish it.

@@ -14,6 +14,12 @@ Install it from crates.io; the command it installs is `rda`:
 cargo install rda-cli
 ```
 
+That compiles it, which takes a few minutes. Releases after 0.1.1 also have it
+ready-made for Linux, Windows and macOS: download the archive for your
+system from the [releases page](https://github.com/rda-rs/rda/releases) and
+put the program into a folder of your `PATH`. `cargo binstall rda-cli` does
+the same.
+
 Every command prints its options with `--help`. Exit codes are the same
 everywhere: `0` for success, `1` when a check found problems (or a diff
 found changes), `2` for a usage mistake or a setup error.

@@ -1,0 +1,113 @@
+name: Binaries
+
+# Builds the `rda` command-line tool for the usual systems, so that nobody
+# has to compile it. The Release workflow starts this one with the tag it
+# made, and the archives go to that tag's GitHub release, also while it is
+# still a draft. Started by hand without a tag, it only builds and tries the
+# programs and keeps them as artifacts of the run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release to attach the programs to (vX.Y.Z); empty to only build
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: binaries-${{ inputs.tag || github.run_id }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write # attaches the archive to the release
+    strategy:
+      # A system whose machines are not free must not hold up the others.
+      fail-fast: false
+      matrix:
+        include:
+          # musl: one program for every Linux distribution.
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
+    env:
+      TARGET: ${{ matrix.target }}
+      TAG: ${{ inputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the tag
+        if: inputs.tag != ''
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::not a release tag"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target "$TARGET"
+      - name: Install the C compiler for musl
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends musl-tools
+      # No cache: what people download is built from nothing but the sources.
+      - run: cargo +stable build --release --locked -p rda-cli --target "$TARGET"
+      - name: Try it
+        run: |
+          rda="$PWD/target/$TARGET/release/rda"
+          "$rda" --version
+          if [ -n "$TAG" ] && [ "$("$rda" --version)" != "rda ${TAG#v}" ]; then
+            echo "::error::the program is not of version ${TAG#v}"
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          "$rda" new try-bot
+          test -f try-bot/Cargo.toml
+      - name: Pack it
+        run: |
+          mkdir -p out/pack
+          cp LICENSE-APACHE LICENSE-MIT out/pack/
+          cp crates/rda-cli/README.md out/pack/
+          cd out/pack
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "../../target/$TARGET/release/rda.exe" .
+            archive="rda-cli-$TARGET.zip"
+            7z a -bso0 "../$archive" .
+          else
+            cp "../../target/$TARGET/release/rda" .
+            archive="rda-cli-$TARGET.tar.gz"
+            tar -czf "../$archive" ./*
+          fi
+          cd ..
+          rm -r pack
+          if command -v sha256sum > /dev/null; then
+            sha256sum "$archive" > "$archive.sha256"
+          else
+            shasum -a 256 "$archive" > "$archive.sha256"
+          fi
+          cat "$archive.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rda-cli-${{ matrix.target }}
+          path: out/
+          if-no-files-found: error
+      - name: Attach it to the release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TAG" out/* --clobber --repo "$GITHUB_REPOSITORY"

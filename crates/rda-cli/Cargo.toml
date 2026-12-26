@@ -34,6 +34,15 @@ rda-test = { path = "../rda-test", default-features = false }
 [lints]
 workspace = true
 
+# `cargo binstall rda-cli` takes the archives of the GitHub release.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/rda-cli-{ target }{ archive-suffix }"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
 [package.metadata.docs.rs]
 # The binary has no library API; docs.rs shows the crate page only.
 all-features = true

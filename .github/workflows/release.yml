@@ -103,7 +103,7 @@ jobs:
       contents: write # the release tag and the draft GitHub release
       id-token: write # crates.io Trusted Publishing
       pull-requests: read
-      actions: write # starts the site build for the new tag
+      actions: write # starts the builds of the site and of the programs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,3 +129,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+      # The ready-made `rda` programs, attached to the draft release.
+      - name: Build the programs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(cargo +stable metadata --format-version 1 --no-deps \
+            | jq -r '.packages[] | select(.name == "rda") | .version')
+          gh workflow run binaries.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="v$version"
