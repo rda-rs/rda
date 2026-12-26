@@ -1256,6 +1256,8 @@ need none of it.
   is given twice; the last one won without a word. A mistake in a `#[job]` or
   `#[task]` no longer causes further errors where the function is used.
 - `#[view(timeout = mins(2))]` works without importing `mins`.
+- `rda-proxy gateway --intents` refuses a number with bits that are no intent.
+  It dropped them without a word, so a mistyped number went unnoticed.
 
 ## [0.1.1] - 2026-12-23
 

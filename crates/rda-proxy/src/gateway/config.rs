@@ -493,7 +493,13 @@ impl GatewayConfig {
             )));
         }
         let intents = match number("--intents")? {
-            Some(bits) => Intents::from_bits_truncate(bits),
+            Some(bits) => Intents::from_bits(bits).ok_or_else(|| {
+                let unknown = bits & !Intents::all().bits();
+                ConfigError::Invalid(format!(
+                    "`--intents {bits}` has bits that are no gateway intent ({unknown}); \
+                     `client.intents().bits()` in the bot is the number to use"
+                ))
+            })?,
             None => {
                 return Err(ConfigError::Invalid(
                     "set `--intents` (or RDA_PROXY_INTENTS) to the bot's gateway intents, as a \
@@ -1255,6 +1261,9 @@ mod tests {
             other => panic!("expected an invalid setting, got {other:?}"),
         };
         assert!(invalid(&[], &BASE[..2]).contains("--intents"));
+        // 1 << 40 is no intent.
+        let unknown = invalid(&["--intents", "1099511628289"], &BASE[..2]);
+        assert!(unknown.contains("(1099511627776)"), "{unknown}");
         assert!(invalid(&[], &[BASE[0], BASE[2]]).contains("needs Redis"));
         assert!(invalid(&["--shards", "4..4/8"], BASE).contains("START < END"));
         assert!(invalid(&["--shards", "0..9/8"], BASE).contains("START < END"));
