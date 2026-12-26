@@ -35,7 +35,7 @@ tracing = { workspace = true }
 [dev-dependencies]
 rda-gateway = { path = "../rda-gateway", default-features = false, features = ["unstable-conformance"] }
 rda-rt = { path = "../rda-rt", features = ["tls"] }
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util"] }
 
 [lints]
 workspace = true

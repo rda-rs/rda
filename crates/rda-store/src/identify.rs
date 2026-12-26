@@ -352,7 +352,7 @@ impl SessionStartLedger {
     ///
     /// # Errors
     ///
-    /// [`StoreError`](crate::StoreError) when the backend fails.
+    /// [`StoreError`] when the backend fails.
     pub async fn record(
         &self,
         remaining: u32,
@@ -381,7 +381,7 @@ impl SessionStartLedger {
     ///
     /// # Errors
     ///
-    /// [`StoreError`](crate::StoreError) when the backend fails or the
+    /// [`StoreError`] when the backend fails or the
     /// entry cannot be read.
     pub async fn load(&self) -> Result<Option<SessionStartCount>, crate::StoreError> {
         Ok(self.read().await?.map(|(count, _, _)| count))
@@ -393,7 +393,7 @@ impl SessionStartLedger {
     ///
     /// # Errors
     ///
-    /// [`StoreError`](crate::StoreError) when the backend fails, the entry
+    /// [`StoreError`] when the backend fails, the entry
     /// cannot be read, or other processes kept changing it (a
     /// [`Conflict`](crate::StoreErrorKind::Conflict) after several
     /// attempts).

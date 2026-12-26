@@ -173,6 +173,9 @@ pub use projection::{DEFAULT_PROJECTION_TTL, RedisCacheProjection};
 #[cfg(feature = "ratelimit")]
 pub use ratelimit::RedisSharedCounters;
 
+/// What to connect with TLS with; the same types as in `rda_rt::tls`.
+#[cfg(feature = "tls")]
+pub use rda_rt::tls::{Identity, TrustRoots};
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -267,6 +270,10 @@ impl RedisStore {
             target: Target::parse(url),
             prefix: "rda:".into(),
             clock: None,
+            #[cfg(feature = "tls")]
+            roots: None,
+            #[cfg(feature = "tls")]
+            identity: None,
         }
     }
 
@@ -296,6 +303,10 @@ impl RedisStore {
             target: Target::Cluster(nodes.into_iter().map(Into::into).collect()),
             prefix: "rda:".into(),
             clock: None,
+            #[cfg(feature = "tls")]
+            roots: None,
+            #[cfg(feature = "tls")]
+            identity: None,
         }
     }
 
@@ -394,6 +405,10 @@ pub struct RedisStoreBuilder {
     target: Target,
     prefix: Box<str>,
     clock: Option<Arc<dyn Clock>>,
+    #[cfg(feature = "tls")]
+    roots: Option<TrustRoots>,
+    #[cfg(feature = "tls")]
+    identity: Option<Identity>,
 }
 
 impl RedisStoreBuilder {
@@ -412,6 +427,25 @@ impl RedisStoreBuilder {
             "a Redis key prefix must not contain `{{` or `}}`; got `{prefix}`"
         );
         self.prefix = prefix.into();
+        self
+    }
+
+    /// Accepts only server certificates issued by `roots`, instead of those
+    /// the operating system trusts: for a server whose certificate comes from
+    /// a private authority, as with many managed databases. Needs
+    /// a `rediss://` URL.
+    #[cfg(feature = "tls")]
+    pub fn tls_roots(mut self, roots: TrustRoots) -> Self {
+        self.roots = Some(roots);
+        self
+    }
+
+    /// Shows a server that asks for one the client certificate `identity`
+    /// (mutual TLS). Needs
+    /// a `rediss://` URL.
+    #[cfg(feature = "tls")]
+    pub fn tls_identity(mut self, identity: Identity) -> Self {
+        self.identity = Some(identity);
         self
     }
 
@@ -446,15 +480,32 @@ impl RedisStoreBuilder {
             Target::Invalid(error) => return Err(StoreError::invalid(error.clone())),
         };
         #[cfg(feature = "tls")]
-        if nodes.iter().any(|url| {
-            url.get(..9)
-                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("rediss://"))
-        }) {
-            tls_provider_ready()?;
-        }
+        let certificates = {
+            let encrypted = |url: &String| {
+                url.get(..9)
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("rediss://"))
+            };
+            if nodes.iter().any(encrypted) {
+                tls_provider_ready()?;
+            }
+            let own = certificates(self.roots.as_ref(), self.identity.as_ref());
+            if own.is_some() && !nodes.iter().all(encrypted) {
+                return Err(StoreError::invalid(
+                    "redis: `tls_roots` and `tls_identity` need a URL that starts with `rediss://`",
+                ));
+            }
+            own
+        };
+        let open = |url: &String| {
+            #[cfg(feature = "tls")]
+            if let Some(certificates) = &certificates {
+                return redis::Client::build_with_tls(url.as_str(), certificates.clone());
+            }
+            redis::Client::open(url.as_str())
+        };
         let pubsub = nodes
             .iter()
-            .map(|url| redis::Client::open(url.as_str()))
+            .map(open)
             .collect::<Result<Vec<_>, _>>()
             .map_err(invalid)?;
         let (opener, connection) = match self.target {
@@ -473,13 +524,17 @@ impl RedisStoreBuilder {
             }
             #[cfg(feature = "cluster")]
             Target::Cluster(nodes) => {
-                let client = redis::cluster::ClusterClient::builder(nodes)
+                let builder = redis::cluster::ClusterClient::builder(nodes)
                     .connection_timeout(CONNECT_TIMEOUT)
                     .response_timeout(RESPONSE_TIMEOUT)
                     .retries(3)
-                    .max_retry_wait(2_000)
-                    .build()
-                    .map_err(invalid)?;
+                    .max_retry_wait(2_000);
+                #[cfg(feature = "tls")]
+                let builder = match certificates {
+                    Some(certificates) => builder.certs(certificates),
+                    None => builder,
+                };
+                let client = builder.build().map_err(invalid)?;
                 let connection = client.get_async_connection().await.map_err(unavailable)?;
                 (Opener::Cluster(client), Connection::Cluster(connection))
             }
@@ -513,6 +568,28 @@ impl fmt::Debug for RedisStoreBuilder {
             .field("prefix", &self.prefix)
             .finish_non_exhaustive()
     }
+}
+
+/// The authorities and the client certificate as the Redis client takes them;
+/// `None` for the operating system's authorities and no certificate.
+#[cfg(feature = "tls")]
+fn certificates(
+    roots: Option<&TrustRoots>,
+    identity: Option<&Identity>,
+) -> Option<redis::TlsCertificates> {
+    if roots.is_none() && identity.is_none() {
+        return None;
+    }
+    Some(redis::TlsCertificates {
+        client_tls: identity.map(|identity| {
+            let (chain, key) = identity.pem();
+            redis::ClientTlsConfig {
+                client_cert: chain.to_vec(),
+                client_key: key.to_vec(),
+            }
+        }),
+        root_cert: roots.map(|roots| roots.pem().to_vec()),
+    })
 }
 
 /// Where a builder connects to.
@@ -769,5 +846,76 @@ mod tests {
             Target::parse("redis+cluster://127.0.0.1:7000/15"),
             Target::Invalid(error) if error.contains("only database 0")
         ));
+    }
+}
+
+#[cfg(all(test, feature = "tls"))]
+mod tls_tests {
+    use rda_base::rt::BoxFuture;
+    use tokio::io::AsyncReadExt as _;
+
+    use super::*;
+
+    /// Connects to `localhost` with what `settings` adds.
+    fn connect(
+        settings: impl FnOnce(RedisStoreBuilder) -> RedisStoreBuilder,
+    ) -> impl FnOnce(u16) -> BoxFuture<'static, Result<RedisStore, StoreError>> {
+        move |port| {
+            let url = format!("rediss://localhost:{port}");
+            Box::pin(settings(RedisStore::builder(&url)).connect())
+        }
+    }
+
+    fn pem(name: &str) -> Vec<u8> {
+        std::fs::read(format!(
+            "{}/../rda-rt/tests/fixtures/tls/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    /// A server that asks for a client certificate and gets one byte after
+    /// the handshake from `client`; `None` when the handshake fails.
+    async fn first_byte<T>(client: impl FnOnce(u16) -> BoxFuture<'static, T>) -> Option<u8> {
+        let server = Identity::from_pem(&pem("server.pem"), &pem("server-key.pem")).unwrap();
+        let clients = TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+        let clients = rda_rt::tls::ClientCertificates::Required(&clients);
+        let acceptor = rda_rt::tls::acceptor(&server, clients, &[]).unwrap();
+        let listener = tokio::net::TcpListener::bind("localhost:0").await.unwrap();
+        let client = client(listener.local_addr().unwrap().port());
+        let server = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = acceptor.accept(stream).await.ok()?;
+            stream.read_u8().await.ok()
+        };
+        let (mut client, mut server) = (std::pin::pin!(client), std::pin::pin!(server));
+        tokio::select! {
+            first = &mut server => first,
+            _ = &mut client => server.await,
+        }
+    }
+
+    #[tokio::test]
+    async fn own_certificates_are_shown_and_checked() {
+        // Both backends are compiled in with every feature on.
+        let _ = rda_rt::tls::TlsBackend::install_default();
+        let ca = || TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+        let identity = || Identity::from_pem(&pem("client.pem"), &pem("client-key.pem")).unwrap();
+        let other = TrustRoots::from_pem(&pem("other-ca.pem")).unwrap();
+
+        let both = connect(move |store| store.tls_roots(ca()).tls_identity(identity()));
+        assert_eq!(first_byte(both).await, Some(b'*'));
+        let another = connect(move |store| store.tls_roots(other).tls_identity(identity()));
+        assert_eq!(first_byte(another).await, None, "another authority");
+        let anonymous = connect(move |store| store.tls_roots(ca()));
+        assert_eq!(first_byte(anonymous).await, None, "no client certificate");
+    }
+
+    #[tokio::test]
+    async fn own_certificates_need_a_tls_url() {
+        let roots = TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+        let store = RedisStore::builder("redis://localhost:1").tls_roots(roots);
+        let error = store.connect().await.unwrap_err();
+        assert!(error.to_string().contains("rediss://"), "{error}");
     }
 }

@@ -96,6 +96,8 @@
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+/// What to connect with TLS with; the same types as in `rda_rt::tls`.
+pub use rda_rt::tls::{Identity, TrustRoots};
 use std::fmt;
 use std::future::poll_fn;
 use std::path::PathBuf;
@@ -166,6 +168,8 @@ impl NatsLog {
             replicas: 1,
             duplicate_window: Duration::from_secs(120),
             credentials: None,
+            roots: None,
+            identity: None,
         }
     }
 
@@ -206,6 +210,8 @@ pub struct NatsLogBuilder {
     replicas: usize,
     duplicate_window: Duration,
     credentials: Option<PathBuf>,
+    roots: Option<TrustRoots>,
+    identity: Option<Identity>,
 }
 
 impl NatsLogBuilder {
@@ -277,6 +283,22 @@ impl NatsLogBuilder {
         self
     }
 
+    /// Accepts only server certificates issued by `roots`, instead of those
+    /// the operating system trusts: for a server whose certificate comes from
+    /// a private authority, as with many managed databases. The connection
+    /// uses TLS then, whatever the URL says.
+    pub fn tls_roots(mut self, roots: TrustRoots) -> Self {
+        self.roots = Some(roots);
+        self
+    }
+
+    /// Shows a server that asks for one the client certificate `identity`
+    /// (mutual TLS). The connection uses TLS then, whatever the URL says.
+    pub fn tls_identity(mut self, identity: Identity) -> Self {
+        self.identity = Some(identity);
+        self
+    }
+
     /// Connects and creates the streams that do not exist yet.
     ///
     /// # Errors
@@ -288,13 +310,20 @@ impl NatsLogBuilder {
         // TLS where a `tls://` or `wss://` URL or the server asks for it,
         // always with RDA's configuration (`rda_rt::tls`), never with
         // rustls's process-wide provider.
-        let tls = rda_rt::tls::client_config(&[]).map_err(|error| {
-            StoreError::unavailable("cannot set up TLS for NATS").with_source(error)
+        let (roots, identity) = (self.roots.as_ref(), self.identity.as_ref());
+        let own = roots.is_some() || identity.is_some();
+        let tls = rda_rt::tls::client_config_with(&[], roots, identity).map_err(|error| {
+            StoreError::invalid(format!("cannot set up TLS for NATS: {error}")).with_source(error)
         })?;
         let mut options = async_nats::ConnectOptions::new()
             .name("rda")
-            .tls_client_config(tls)
-            .tls_optional();
+            .tls_client_config(tls);
+        // Own certificates ask for TLS; otherwise the URL and the server decide.
+        options = if own {
+            options.require_tls(true)
+        } else {
+            options.tls_optional()
+        };
         if let Some(path) = &self.credentials {
             options = options.credentials_file(path).await.map_err(|error| {
                 StoreError::unavailable("cannot read the NATS credentials file").with_source(error)
@@ -587,5 +616,70 @@ mod tests {
     #[should_panic(expected = "stream name")]
     fn invalid_stream_names_are_refused() {
         let _ = NatsLog::builder("nats://127.0.0.1:4222").stream("a b");
+    }
+}
+
+#[cfg(test)]
+mod tls_tests {
+    use rda_base::rt::BoxFuture;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::*;
+
+    /// Connects to `localhost` with what `settings` adds.
+    fn connect(
+        settings: impl FnOnce(NatsLogBuilder) -> NatsLogBuilder,
+    ) -> impl FnOnce(u16) -> BoxFuture<'static, Result<NatsLog, StoreError>> {
+        move |port| {
+            let url = format!("nats://localhost:{port}");
+            Box::pin(settings(NatsLog::builder(&url)).connect())
+        }
+    }
+
+    fn pem(name: &str) -> Vec<u8> {
+        std::fs::read(format!(
+            "{}/../rda-rt/tests/fixtures/tls/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    /// A server that asks for a client certificate and gets one byte after
+    /// the handshake from `client`; `None` when the handshake fails.
+    async fn first_byte<T>(client: impl FnOnce(u16) -> BoxFuture<'static, T>) -> Option<u8> {
+        let server = Identity::from_pem(&pem("server.pem"), &pem("server-key.pem")).unwrap();
+        let clients = TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+        let clients = rda_rt::tls::ClientCertificates::Required(&clients);
+        let acceptor = rda_rt::tls::acceptor(&server, clients, &[]).unwrap();
+        let listener = tokio::net::TcpListener::bind("localhost:0").await.unwrap();
+        let client = client(listener.local_addr().unwrap().port());
+        let server = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let info = "INFO {\"server_id\":\"x\",\"version\":\"2.11.0\",\"proto\":1,\
+                        \"host\":\"localhost\",\"port\":4222,\"headers\":true,\
+                        \"max_payload\":1048576,\"tls_required\":true}\r\n";
+            stream.write_all(info.as_bytes()).await.unwrap();
+            let mut stream = acceptor.accept(stream).await.ok()?;
+            stream.read_u8().await.ok()
+        };
+        let (mut client, mut server) = (std::pin::pin!(client), std::pin::pin!(server));
+        tokio::select! {
+            first = &mut server => first,
+            _ = &mut client => server.await,
+        }
+    }
+
+    #[tokio::test]
+    async fn own_certificates_are_shown_and_checked() {
+        let ca = || TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+        let identity = || Identity::from_pem(&pem("client.pem"), &pem("client-key.pem")).unwrap();
+        let other = TrustRoots::from_pem(&pem("other-ca.pem")).unwrap();
+
+        let both = connect(move |store| store.tls_roots(ca()).tls_identity(identity()));
+        assert_eq!(first_byte(both).await, Some(b'C'));
+        let another = connect(move |store| store.tls_roots(other).tls_identity(identity()));
+        assert_eq!(first_byte(another).await, None, "another authority");
+        let anonymous = connect(move |store| store.tls_roots(ca()));
+        assert_eq!(first_byte(anonymous).await, None, "no client certificate");
     }
 }

@@ -152,6 +152,9 @@ pub use ledger::{
 };
 pub use transaction::TransactionalJob;
 
+/// What to connect with TLS with; the same types as in `rda_rt::tls`.
+#[cfg(feature = "tls")]
+pub use rda_rt::tls::{Identity, TrustRoots};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -235,6 +238,10 @@ impl PostgresStore {
             migrate: true,
             statement_timeout: Some(DEFAULT_STATEMENT_TIMEOUT),
             clock: None,
+            #[cfg(feature = "tls")]
+            roots: None,
+            #[cfg(feature = "tls")]
+            identity: None,
         }
     }
 
@@ -373,6 +380,10 @@ pub struct PostgresStoreBuilder {
     migrate: bool,
     statement_timeout: Option<Duration>,
     clock: Option<Arc<dyn Clock>>,
+    #[cfg(feature = "tls")]
+    roots: Option<TrustRoots>,
+    #[cfg(feature = "tls")]
+    identity: Option<Identity>,
 }
 
 impl PostgresStoreBuilder {
@@ -444,6 +455,25 @@ impl PostgresStoreBuilder {
         self
     }
 
+    /// Accepts only server certificates issued by `roots`, instead of those
+    /// the operating system trusts: for a server whose certificate comes from
+    /// a private authority, as with many managed databases. The connection
+    /// uses TLS then, as with `sslmode=require`.
+    #[cfg(feature = "tls")]
+    pub fn tls_roots(mut self, roots: TrustRoots) -> Self {
+        self.roots = Some(roots);
+        self
+    }
+
+    /// Shows a server that asks for one the client certificate `identity`
+    /// (mutual TLS). The connection
+    /// uses TLS then, as with `sslmode=require`.
+    #[cfg(feature = "tls")]
+    pub fn tls_identity(mut self, identity: Identity) -> Self {
+        self.identity = Some(identity);
+        self
+    }
+
     /// Takes the store's time from `clock` instead of the server's
     /// `now()`.
     ///
@@ -504,7 +534,21 @@ impl PostgresStoreBuilder {
                  for TLS or `sslmode=disable` for a plain connection",
             ));
         }
-        let tls = tls(&mut config)?;
+        #[cfg(feature = "tls")]
+        if self.roots.is_some() || self.identity.is_some() {
+            if config.get_ssl_mode() == SslMode::Disable {
+                return Err(StoreError::invalid(
+                    "postgres: the URL turns TLS off (`sslmode=disable`), but `tls_roots` or \
+                     `tls_identity` is set; remove one of the two",
+                ));
+            }
+            config.ssl_mode(SslMode::Require);
+        }
+        #[cfg(feature = "tls")]
+        let own = (self.roots.as_ref(), self.identity.as_ref());
+        #[cfg(not(feature = "tls"))]
+        let own = ();
+        let tls = tls(&mut config, own)?;
         let mut first = pool::connect(&config, &tls).await?;
         let quoted = format!("\"{}\"", self.schema);
         schema::migrate(&mut first, &self.schema, &quoted, self.migrate).await?;
@@ -584,9 +628,15 @@ fn names_prefer(url: &str) -> bool {
     compact.contains("sslmode=prefer")
 }
 
+/// The authorities and the client certificate the builder was given.
+#[cfg(feature = "tls")]
+type Own<'a> = (Option<&'a TrustRoots>, Option<&'a Identity>);
+#[cfg(not(feature = "tls"))]
+type Own<'a> = ();
+
 /// How to secure connections with `config`: TLS for `sslmode=require`
 /// (feature `tls`), else plain connections.
-fn tls(config: &mut tokio_postgres::Config) -> Result<Tls, StoreError> {
+fn tls(config: &mut tokio_postgres::Config, own: Own<'_>) -> Result<Tls, StoreError> {
     if config.get_ssl_mode() != SslMode::Require {
         // `prefer` would try TLS and fail on a certificate that cannot be
         // verified; only an explicit `require` asks for TLS.
@@ -595,7 +645,7 @@ fn tls(config: &mut tokio_postgres::Config) -> Result<Tls, StoreError> {
     }
     #[cfg(feature = "tls")]
     {
-        let client = rda_rt::tls::client_config(&[]).map_err(|source| {
+        let client = rda_rt::tls::client_config_with(&[], own.0, own.1).map_err(|source| {
             StoreError::invalid(format!("postgres: cannot set up TLS: {source}"))
                 .with_source(source)
         })?;
@@ -603,6 +653,8 @@ fn tls(config: &mut tokio_postgres::Config) -> Result<Tls, StoreError> {
             client,
         )))
     }
+    #[cfg(not(feature = "tls"))]
+    let () = own;
     #[cfg(not(feature = "tls"))]
     Err(StoreError::invalid(
         "postgres: the URL asks for TLS (`sslmode=require`), which needs the feature \
@@ -839,5 +891,78 @@ mod tests {
             error.to_string().contains("`tls-aws-lc` or `tls-ring`"),
             "{error}"
         );
+    }
+}
+
+#[cfg(all(test, feature = "tls"))]
+mod tls_tests {
+    use rda_base::rt::BoxFuture;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::*;
+
+    /// Connects to `localhost` with what `settings` adds.
+    fn connect(
+        settings: impl FnOnce(PostgresStoreBuilder) -> PostgresStoreBuilder,
+    ) -> impl FnOnce(u16) -> BoxFuture<'static, Result<PostgresStore, StoreError>> {
+        move |port| {
+            let url = format!("postgres://bot@localhost:{port}/db");
+            Box::pin(settings(PostgresStore::builder(&url)).connect())
+        }
+    }
+
+    fn pem(name: &str) -> Vec<u8> {
+        std::fs::read(format!(
+            "{}/../rda-rt/tests/fixtures/tls/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    /// A server that asks for a client certificate and gets one byte after
+    /// the handshake from `client`; `None` when the handshake fails.
+    async fn first_byte<T>(client: impl FnOnce(u16) -> BoxFuture<'static, T>) -> Option<u8> {
+        let server = Identity::from_pem(&pem("server.pem"), &pem("server-key.pem")).unwrap();
+        let clients = TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+        let clients = rda_rt::tls::ClientCertificates::Required(&clients);
+        let acceptor = rda_rt::tls::acceptor(&server, clients, &[]).unwrap();
+        let listener = tokio::net::TcpListener::bind("localhost:0").await.unwrap();
+        let client = client(listener.local_addr().unwrap().port());
+        let server = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            // The client asks for TLS in plain text first.
+            stream.read_exact(&mut [0; 8]).await.unwrap();
+            stream.write_all(b"S").await.unwrap();
+            let mut stream = acceptor.accept(stream).await.ok()?;
+            stream.read_u8().await.ok()
+        };
+        let (mut client, mut server) = (std::pin::pin!(client), std::pin::pin!(server));
+        tokio::select! {
+            first = &mut server => first,
+            _ = &mut client => server.await,
+        }
+    }
+
+    #[tokio::test]
+    async fn own_certificates_are_shown_and_checked() {
+        let ca = || TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+        let identity = || Identity::from_pem(&pem("client.pem"), &pem("client-key.pem")).unwrap();
+        let other = TrustRoots::from_pem(&pem("other-ca.pem")).unwrap();
+
+        let both = connect(move |store| store.tls_roots(ca()).tls_identity(identity()));
+        assert_eq!(first_byte(both).await, Some(0));
+        let another = connect(move |store| store.tls_roots(other).tls_identity(identity()));
+        assert_eq!(first_byte(another).await, None, "another authority");
+        let anonymous = connect(move |store| store.tls_roots(ca()));
+        assert_eq!(first_byte(anonymous).await, None, "no client certificate");
+    }
+
+    #[tokio::test]
+    async fn own_certificates_and_a_url_without_tls_contradict_each_other() {
+        let roots = TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+        let url = "postgres://localhost:1/db?sslmode=disable";
+        let store = PostgresStore::builder(url).tls_roots(roots);
+        let error = store.connect().await.unwrap_err();
+        assert!(error.to_string().contains("sslmode=disable"), "{error}");
     }
 }

@@ -337,6 +337,8 @@ pub fn failure_kind(error: &(dyn std::error::Error + 'static)) -> Option<&'stati
 pub struct Identity {
     chain: Vec<rustls::pki_types::CertificateDer<'static>>,
     key: rustls::pki_types::PrivateKeyDer<'static>,
+    /// What it was read from: the chain and the key.
+    pem: Arc<(Vec<u8>, Vec<u8>)>,
 }
 
 impl Identity {
@@ -356,6 +358,7 @@ impl Identity {
         use rustls::pki_types::pem::PemObject as _;
         use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
+        let pem = Arc::new((chain.to_vec(), key.to_vec()));
         let chain = CertificateDer::pem_slice_iter(chain)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| {
@@ -374,7 +377,15 @@ impl Identity {
                 Some(Box::new(error)),
             )
         })?;
-        Ok(Self { chain, key })
+        Ok(Self { chain, key, pem })
+    }
+
+    /// The PEM text of the chain and of the key, for a client library that
+    /// takes nothing else. For RDA's own crates.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn pem(&self) -> (&[u8], &[u8]) {
+        (&self.pem.0, &self.pem.1)
     }
 
     /// How many certificates the chain holds (at least one).
@@ -389,6 +400,7 @@ impl Clone for Identity {
         Self {
             chain: self.chain.clone(),
             key: self.key.clone_key(),
+            pem: Arc::clone(&self.pem),
         }
     }
 }
@@ -417,6 +429,8 @@ impl fmt::Debug for Identity {
 #[derive(Clone)]
 pub struct TrustRoots {
     certificates: Vec<rustls::pki_types::CertificateDer<'static>>,
+    /// What they were read from.
+    pem: Arc<[u8]>,
 }
 
 impl TrustRoots {
@@ -431,6 +445,7 @@ impl TrustRoots {
         use rustls::pki_types::CertificateDer;
         use rustls::pki_types::pem::PemObject as _;
 
+        let text = pem.into();
         let certificates = CertificateDer::pem_slice_iter(pem)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| TlsError::new("the CA PEM cannot be read", Some(Box::new(error))))?;
@@ -440,9 +455,20 @@ impl TrustRoots {
                 None,
             ));
         }
-        let roots = Self { certificates };
+        let roots = Self {
+            certificates,
+            pem: text,
+        };
         roots.store()?;
         Ok(roots)
+    }
+
+    /// The PEM text, for a client library that takes nothing else. For RDA's
+    /// own crates.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn pem(&self) -> &[u8] {
+        &self.pem
     }
 
     /// How many authorities there are (at least one).
