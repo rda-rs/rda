@@ -12,6 +12,8 @@ use std::time::Duration;
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono, Sleep};
 
+use crate::{StoreError, StoreErrorKind};
+
 /// How often one identify bucket may start a session.
 // discord: discord-api-docs developers/events/gateway.mdx, "Session Start
 // Limit" / max_concurrency: one IDENTIFY per bucket every 5 seconds.
@@ -42,16 +44,47 @@ pub trait IdentifyQueue: MaybeSend + MaybeSync + 'static {
 }
 
 /// An [`IdentifyQueue`] backend could not grant a permit.
+///
+/// A queue on a store turns its [`StoreError`] into one with `From`, which
+/// keeps [what went wrong](Self::kind) and whether a retry helps.
+///
+/// ```
+/// use rda_store::identify::IdentifyError;
+/// use rda_store::{StoreError, StoreErrorKind};
+///
+/// let error = IdentifyError::from(StoreError::corrupt("no ticket in the reply"));
+/// assert_eq!(error.kind(), StoreErrorKind::Corrupt);
+/// ```
 #[derive(Debug)]
 pub struct IdentifyError {
-    message: String,
+    message: Box<str>,
+    store: Option<StoreError>,
 }
 
 impl IdentifyError {
-    /// An error with a message saying what went wrong.
+    /// An error of an unavailable backend, with a message saying what went
+    /// wrong.
     pub fn new(message: impl Into<String>) -> Self {
         Self {
-            message: message.into(),
+            message: message.into().into(),
+            store: None,
+        }
+    }
+
+    /// What kind of failure this is:
+    /// [`Unavailable`](StoreErrorKind::Unavailable) unless a store said
+    /// something else.
+    pub fn kind(&self) -> StoreErrorKind {
+        let store = self.store.as_ref();
+        store.map_or(StoreErrorKind::Unavailable, StoreError::kind)
+    }
+}
+
+impl From<StoreError> for IdentifyError {
+    fn from(error: StoreError) -> Self {
+        Self {
+            message: error.to_string().into(),
+            store: Some(error),
         }
     }
 }
@@ -62,7 +95,12 @@ impl fmt::Display for IdentifyError {
     }
 }
 
-impl std::error::Error for IdentifyError {}
+impl std::error::Error for IdentifyError {
+    /// The cause of the store's error: the message has its text already.
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.store.as_ref()?.source()
+    }
+}
 
 /// The in-process [`IdentifyQueue`], for bots whose shards all run in one
 /// process.

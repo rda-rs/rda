@@ -97,16 +97,13 @@ impl RedisIdentifyQueue {
             .arg(millis(POLL))
             .invoke_async(&mut self.store.connection())
             .await
-            .map_err(|error| IdentifyError::new(unavailable(error).to_string()))?;
-        let fields =
-            reply::array(reply, what).map_err(|error| IdentifyError::new(error.to_string()))?;
+            .map_err(unavailable)?;
+        let fields = reply::array(reply, what)?;
         let parse = |value: &redis::Value| {
-            reply::int(value, what)
-                .and_then(|n| u64::try_from(n).map_err(|_| corrupt(what)))
-                .map_err(|error| IdentifyError::new(error.to_string()))
+            reply::int(value, what).and_then(|n| u64::try_from(n).map_err(|_| corrupt(what)))
         };
         let [ticket, wait] = fields.as_slice() else {
-            return Err(IdentifyError::new(corrupt(what).to_string()));
+            return Err(corrupt(what).into());
         };
         Ok((parse(ticket)?, Duration::from_millis(parse(wait)?)))
     }

@@ -755,8 +755,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// A Kafka failure as a store error. The client's errors hold broker
 /// addresses but never the SASL password.
-fn unavailable(error: impl fmt::Display) -> StoreError {
-    StoreError::unavailable(format!("kafka: {error}"))
+fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> StoreError {
+    StoreError::unavailable(format!("kafka: {error}")).with_source(error)
 }
 
 #[cfg(test)]

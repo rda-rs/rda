@@ -84,11 +84,9 @@ impl PostgresIdentifyQueue {
                     (&now, Type::INT8),
                 ],
             )
-            .await
-            .map_err(|error| IdentifyError::new(error.to_string()))?;
-        let fail = |error: rda_store::StoreError| IdentifyError::new(error.to_string());
-        let ticket: i64 = column(row.as_ref(), 0, "identify").map_err(fail)?;
-        let wait: i64 = column(row.as_ref(), 1, "identify").map_err(fail)?;
+            .await?;
+        let ticket: i64 = column(row.as_ref(), 0, "identify")?;
+        let wait: i64 = column(row.as_ref(), 1, "identify")?;
         let wait = Duration::from_millis(u64::try_from(wait).unwrap_or(0));
         Ok((ticket, wait))
     }

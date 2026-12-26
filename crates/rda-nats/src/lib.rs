@@ -522,7 +522,8 @@ fn publish_error(error: jetstream::context::PublishError) -> StoreError {
     unavailable(error)
 }
 
-/// A NATS failure as a store error that never shows the URL.
+/// A NATS failure as a store error that never shows the URL. The client's
+/// error is not attached as the source, because its causes may.
 fn unavailable(error: impl fmt::Display) -> StoreError {
     StoreError::unavailable(format!("nats: {error}"))
 }
