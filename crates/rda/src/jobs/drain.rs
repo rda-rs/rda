@@ -18,7 +18,7 @@ use rda_store::queue::ClaimedJob;
 use tracing::Instrument as _;
 
 use super::settle::{self, Finished, Outcome, Start};
-use super::{JobCtx, Jobs, random, span, store_time};
+use super::{JobCtx, Jobs, cap, random, span, store_time};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::States;
 use crate::sync::{Either, first};
@@ -63,6 +63,11 @@ const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
 /// Jobs of every queue of the registered job types are run, in queue
 /// order and by priority within a queue. A drain also deletes dead jobs
 /// older than the [`dead_retention`](Self::dead_retention).
+///
+/// A queue with a [global limit](super::Jobs::global_limit) is held to it
+/// together with the workers and drains of other processes: a drain that
+/// finds every slot taken leaves the queue's jobs, and reports them as due
+/// two seconds later.
 ///
 /// [`GiveUp`]: super::GiveUp
 #[must_use = "a drain does nothing until it is run"]
@@ -187,6 +192,8 @@ impl Drain {
         // not hold up the due jobs of the others (a worker runs every
         // queue at the same time); a queue with nothing due drops out.
         let mut active: Vec<&String> = store_queues.iter().collect();
+        // Queues whose global limit left no slot for this drain.
+        let mut full: Vec<&String> = Vec::new();
         'passes: while !active.is_empty() {
             let mut index = 0;
             while index < active.len() {
@@ -194,12 +201,28 @@ impl Drain {
                     stopped = true;
                     break 'passes;
                 }
+                let mut slot = self.slot(super::queues::job_queue(active[index]), &name);
+                if let Some(slot) = &mut slot {
+                    let start = random(clock.mono());
+                    slot.take(1, start, CLAIM_MARGIN)
+                        .await
+                        .map_err(Error::from)?;
+                    if slot.held() == 0 {
+                        full.push(active.remove(index));
+                        continue;
+                    }
+                }
                 let sent = clock.mono();
-                let claimed = queues
-                    .claim(active[index], &name, 1, CLAIM_MARGIN)
-                    .await
-                    .map_err(Error::from)?;
-                let Some(claim) = claimed.into_iter().next() else {
+                let claimed = queues.claim(active[index], &name, 1, CLAIM_MARGIN).await;
+                let claim = match claimed {
+                    Ok(claimed) => claimed.into_iter().next(),
+                    Err(error) => {
+                        give_back(slot).await;
+                        return Err(error.into());
+                    }
+                };
+                let Some(claim) = claim else {
+                    give_back(slot).await;
                     active.remove(index);
                     continue;
                 };
@@ -207,7 +230,8 @@ impl Drain {
                 let store_time = &self.jobs.shared.store_time;
                 store_time.observe_claim(&*clock, sent, &claim, CLAIM_MARGIN);
                 handled += 1;
-                self.handle(claim).await;
+                self.handle(claim, slot.as_mut()).await;
+                give_back(slot).await;
                 index += 1;
             }
         }
@@ -217,7 +241,10 @@ impl Drain {
             if let Err(error) = queues.purge_dead(queue, before).await {
                 tracing::warn!(%error, queue, "could not purge old dead jobs");
             }
-            if let Some(due) = queues.next_due(queue).await.map_err(Error::from)? {
+            if let Some(mut due) = queues.next_due(queue).await.map_err(Error::from)? {
+                if full.contains(&queue) {
+                    due = due.max(self.jobs.store_now().saturating_add(cap::RETRY));
+                }
                 next_due = Some(next_due.map_or(due, |next| next.min(due)));
             }
         }
@@ -229,6 +256,14 @@ impl Drain {
         })
     }
 
+    /// The slot a job of `queue` needs under the queue's global limit.
+    fn slot(&self, queue: &str, owner: &str) -> Option<cap::Slots> {
+        let limit = self.jobs.global_limit_of(queue)?;
+        let store = self.jobs.store();
+        let (leases, clock) = (Arc::clone(store.leases()), Arc::clone(store.clock()));
+        Some(cap::Slots::new(leases, clock, queue, limit, owner))
+    }
+
     /// The metrics sink of the REST client, else the one attached to the
     /// jobs ([`Jobs::attach_metrics`]).
     fn sink(&self) -> Option<&Arc<dyn MetricsSink>> {
@@ -236,7 +271,7 @@ impl Drain {
     }
 
     /// Runs or settles one claimed job.
-    async fn handle(&self, mut claim: ClaimedJob) {
+    async fn handle(&self, mut claim: ClaimedJob, slot: Option<&mut cap::Slots>) {
         let jobs = &self.jobs;
         let store = jobs.store();
         let clock = Arc::clone(store.clock());
@@ -256,12 +291,17 @@ impl Drain {
             }
         };
         let (name, options) = (ready.name, ready.options);
-        // The claim was made for a short time before the job's type was
-        // known; make it last the whole run.
-        match queues
-            .heartbeat(&claim, options.timeout.saturating_add(CLAIM_MARGIN))
-            .await
-        {
+        // The claim (and the slot) was made for a short time before the
+        // job's type was known; make it last the whole run.
+        let whole_run = options.timeout.saturating_add(CLAIM_MARGIN);
+        if let Some(slot) = slot {
+            slot.renew(whole_run, CLAIM_MARGIN).await;
+            if slot.held() == 0 {
+                tracing::warn!(job = %claim.id, name, "lost the queue's slot before the job ran; it runs again when its claim lapses");
+                return;
+            }
+        }
+        match queues.heartbeat(&claim, whole_run).await {
             Ok(until) => claim.locked_until = until,
             Err(error) if error.is_conflict() => {
                 tracing::debug!(job = %claim.id, name, "the job was cancelled before it ran");
@@ -319,5 +359,12 @@ impl Drain {
         let took = clock.mono().saturating_duration_since(started);
         settle::observe_run(self.sink(), name, claim.attempt, took, &write);
         settle::apply(jobs, queues, self.sink(), &claim, write).await;
+    }
+}
+
+/// Gives the slot of a job that ended back to the other processes.
+async fn give_back(slot: Option<cap::Slots>) {
+    if let Some(mut slot) = slot {
+        slot.trim(0).await;
     }
 }

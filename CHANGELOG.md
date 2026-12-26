@@ -1262,6 +1262,13 @@ need none of it.
 - `#[view(timeout = mins(2))]` works without importing `mins`.
 - `rda-proxy gateway --intents` refuses a number with bits that are no intent.
   It dropped them without a word, so a mistyped number went unnoticed.
+- `TaskCtx::guard` said a singleton still holds its lease between 60% and 67%
+  of the lease's time without a renewal, although the holder gives it up at
+  60%.
+- `Jobs::drain` keeps to the queue's `global_limit`. It ran jobs beside the
+  slots that workers take.
+- `EntitlementEvents::reconcile_every` with an interval of zero listed the
+  entitlements without a pause; the shortest interval is one second.
 
 ## [0.1.1] - 2026-12-23
 

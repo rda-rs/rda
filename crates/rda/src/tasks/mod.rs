@@ -65,9 +65,9 @@
 //! overlap in real time: a process that was frozen (a suspend, a long
 //! garbage-collection pause of the machine) may still be in the middle
 //! of a run when it wakes up after its lease passed to another process.
-//! Call [`TaskCtx::guard`] before each side effect; it checks the lease
-//! against the store when the clock jumped or the lease is close to
-//! expiring. Writes to your own storage can carry [`TaskCtx::fence`], a
+//! Call [`TaskCtx::guard`] before each side effect; it fails when the lease
+//! was not renewed for 60% of its time, and asks the store when the clock
+//! jumped. Writes to your own storage can carry [`TaskCtx::fence`], a
 //! number that grows with every new holder, so a write from an old
 //! holder can be recognised and rejected.
 //!

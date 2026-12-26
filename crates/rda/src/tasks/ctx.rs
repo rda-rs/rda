@@ -154,10 +154,10 @@ impl TaskCtx {
     /// # Ok(()) }
     /// ```
     ///
-    /// For a [singleton](super::TaskOptions::singleton) it also checks
-    /// the lease against the store when the clock jumped since the last
-    /// renewal or the lease is in its last third, so a process that was
-    /// frozen finds out it lost the lease before it acts.
+    /// For a [singleton](super::TaskOptions::singleton) it also fails once
+    /// the lease was not renewed for 60% of its time, and asks the store who
+    /// holds it when the clock jumped since the last renewal, so a process
+    /// that was frozen finds out it lost the lease before it acts.
     ///
     /// # Errors
     ///

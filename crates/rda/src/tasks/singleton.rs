@@ -89,8 +89,10 @@ impl Held {
         self.clock.boot().saturating_duration_since(self.state().at)
     }
 
-    /// Whether the lease is still held, asking the store when the clock
-    /// jumped since the last renewal or the lease is in its last third.
+    /// Whether the lease is still held. One that was not renewed for
+    /// [`SELF_FENCE`] of its time counts as lost; otherwise the store is
+    /// asked only when the clock jumped since the last renewal, since the
+    /// renewal loop asks it every third of that time anyway.
     pub(super) async fn check(&self) -> bool {
         if self.is_lost() {
             return false;
@@ -99,13 +101,12 @@ impl Held {
             let state = self.state();
             (state.lease.clone(), state.epoch)
         };
-        let fresh = self.since_renewal() < self.ttl * 2 / 3;
-        if fresh && epoch == self.clock.epoch() {
-            return true;
-        }
-        if self.since_renewal().as_secs_f64() >= self.ttl.as_secs_f64() * SELF_FENCE {
+        if self.since_renewal() >= self.ttl.mul_f64(SELF_FENCE) {
             self.lose(&lease.key, "the singleton lease was not renewed in time");
             return false;
+        }
+        if epoch == self.clock.epoch() {
+            return true;
         }
         match self.leases.current(&lease.key).await {
             Ok(Some(current)) if current.owner == lease.owner && current.fence == lease.fence => {
@@ -256,5 +257,41 @@ pub(super) async fn run(
             () = stop.cancelled() => {}
             () = clock.sleep(wait) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rda_base::time::Wall;
+    use rda_rt::test::TestClock;
+    use rda_store::Memory;
+
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lease_not_renewed_for_most_of_its_time_is_lost() {
+        let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+        let leases: Arc<dyn LeaseStore> = Arc::new(Memory::new(Arc::clone(&clock)));
+        let ttl = Duration::from_secs(30);
+        let lease = leases.acquire("task", "me", ttl).await.unwrap().unwrap();
+        let held = Held {
+            leases,
+            ttl,
+            state: Mutex::new(Renewed {
+                lease,
+                at: clock.boot(),
+                epoch: clock.epoch(),
+            }),
+            clock: Arc::clone(&clock),
+            stop: Cancellation::new(),
+            lost: AtomicBool::new(false),
+        };
+        clock.sleep(Duration::from_secs(17)).await;
+        assert!(held.check().await, "57% of the time");
+        // The store still names this process as the holder, but a write
+        // started now could end after another one took over.
+        clock.sleep(Duration::from_secs(1)).await;
+        assert!(!held.check().await, "60% of the time");
+        assert!(held.is_lost());
     }
 }

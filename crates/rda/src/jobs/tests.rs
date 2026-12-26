@@ -2243,6 +2243,28 @@ mod drain {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn waits_for_a_slot_of_the_queues_global_limit() {
+        let Setup { clock, jobs, log } = setup(Act::Succeed, fast());
+        let jobs = jobs.global_limit(DEFAULT_QUEUE, 1);
+        for n in 0..2 {
+            jobs.enqueue_as::<Probe>(n.to_string()).await.unwrap();
+        }
+        // Another process runs a job of the queue.
+        let leases = jobs.store().leases();
+        let slot = "rda:jobs:limit:default:0";
+        let taken = leases.acquire(slot, "other", mins(1)).await;
+        let report = jobs.drain(test_http()).run().await.unwrap();
+        assert_eq!((report.handled, report.more), (0, false));
+        assert_eq!(report.next_due, Some(clock.wall().saturating_add(secs(2))));
+
+        leases.release(&taken.unwrap().unwrap()).await.unwrap();
+        let report = jobs.drain(test_http()).run().await.unwrap();
+        assert_eq!((report.handled, report.next_due), (2, None));
+        assert_eq!(log.lock().unwrap().len(), 2);
+        assert!(leases.current(slot).await.unwrap().is_none(), "given back");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn stops_at_the_job_limit_and_says_more_are_due() {
         let Setup { jobs, log, .. } = setup(Act::Succeed, fast());
         for n in 0..3 {

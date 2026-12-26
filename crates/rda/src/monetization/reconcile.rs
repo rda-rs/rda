@@ -42,7 +42,8 @@ pub struct Reconciled {
 impl EntitlementEvents {
     /// Makes the client run [`run_reconciliation`](Self::run_reconciliation)
     /// every `interval` while it runs. The default is
-    /// [`DEFAULT_RECONCILE_INTERVAL`] (hourly).
+    /// [`DEFAULT_RECONCILE_INTERVAL`] (hourly); an interval below one second
+    /// counts as one second.
     ///
     /// Reconciliation is on by default because it is the only source
     /// that delivers a change again after its handlers failed: the
@@ -55,7 +56,7 @@ impl EntitlementEvents {
     /// [`run_reconciliation`](Self::run_reconciliation).
     #[must_use]
     pub fn reconcile_every(mut self, interval: Duration) -> Self {
-        self.reconcile_every = Some(interval);
+        self.reconcile_every = Some(interval.max(Duration::from_secs(1)));
         self
     }
 
