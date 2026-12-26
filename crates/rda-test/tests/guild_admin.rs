@@ -120,8 +120,6 @@ async fn one_occurrence_is_canceled_moved_and_restored() {
         .restore_event_occurrence(&http, event, change.event_exception_id)
         .await
         .unwrap();
-    let nothing = guild().edit_event_occurrence(&http, event, &change);
-    assert!(nothing.await.is_err());
     let backwards = guild()
         .edit_event_occurrence(&http, event, &change)
         .start(at(20))
@@ -353,10 +351,16 @@ async fn invites_and_direct_messages_are_paused_for_a_time() {
     let until: Timestamp = serde_json::from_value(sent["dms_disabled_until"].clone()).unwrap();
     assert_eq!(until.as_unix_millis(), 7_200_000);
 
-    assert!(change().await.is_err(), "nothing to do");
     assert!(change().pause_dms(hour * 25).await.is_err());
     assert!(change().pause_dms(Duration::ZERO).await.is_err());
     assert_eq!(discord.calls_to(Method::Put, ACTIONS).len(), 2);
+
+    // Naming neither keeps both.
+    change().await.unwrap();
+    let sent = discord.calls_to(Method::Put, ACTIONS)[2].json();
+    assert_eq!(sent.as_object().unwrap().len(), 2);
+    assert!(sent["dms_disabled_until"].is_string());
+    assert!(sent["invites_disabled_until"].is_string());
 }
 
 #[tokio::test(start_paused = true)]

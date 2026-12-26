@@ -271,9 +271,14 @@ async fn guilds_without_all_members_are_requested_automatically() {
     // Without the members intent the build fails.
     let error = Client::builder(Token::new("test.token").unwrap())
         .chunk_guilds(true)
+        .components(
+            rda::interaction::builder::ComponentBuilder::new("v:mine")
+                .handler(|_: rda::interaction::component::ComponentCtx| async { Ok(()) }),
+        )
         .build()
         .unwrap_err();
     assert!(error.to_string().contains("GUILD_MEMBERS"), "{error}");
+    assert_eq!(error.problems().len(), 2, "every problem at once: {error}");
 
     let client = Client::builder(Token::new("test.token").unwrap())
         .intents(Intents::GUILDS | Intents::GUILD_MEMBERS)

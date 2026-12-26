@@ -268,6 +268,11 @@ impl Telemetry {
     /// and then [`DEFAULT_FILTER`] as usual). The configuration already
     /// checked the format.
     ///
+    /// Nothing else is read: unlike [`from_env`](Self::from_env), this does
+    /// not look at the `OTEL_*` variables, so a program that exports to
+    /// OpenTelemetry sets the endpoint and the rest with the methods of this
+    /// type, or uses `from_env`.
+    ///
     /// # Examples
     ///
     /// ```no_run

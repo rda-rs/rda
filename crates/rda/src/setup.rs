@@ -51,7 +51,8 @@ impl<C: Command> IntoCommands for C {
 }
 
 /// Component handlers (or modal handlers) to register: one `#[component]`
-/// / `#[modal]` or a tuple of up to 64.
+/// / `#[modal]` or a tuple of up to 64. Tuples nest, so `((a, b), c)` works
+/// too, for larger sets.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a button, menu or form handler",
     label = "expected a `#[component]` or `#[modal]` function",
@@ -108,11 +109,14 @@ macro_rules! tuples {
             }
         }
 
-        impl<$first: Component, $($rest: Component),*> IntoComponents for ($first, $($rest,)*) {
+        impl<$first: IntoComponents, $($rest: IntoComponents),*> IntoComponents for ($first, $($rest,)*) {
             #[allow(non_snake_case)]
             fn into_components(self) -> Vec<Box<dyn Component>> {
                 let ($first, $($rest,)*) = self;
-                vec![Box::new($first) as Box<dyn Component>, $(Box::new($rest)),*]
+                #[allow(unused_mut)]
+                let mut components = $first.into_components();
+                $(components.extend($rest.into_components());)*
+                components
             }
         }
 
@@ -563,5 +567,11 @@ mod tests {
             assert_eq!(component.prefix(), "form");
             assert_eq!(Component::settings(&component), Form.settings());
         }
+    }
+
+    #[test]
+    fn tuples_of_components_nest() {
+        let components = ((Form, Form), Form, (Form, (Form,))).into_components();
+        assert_eq!(components.len(), 5);
     }
 }

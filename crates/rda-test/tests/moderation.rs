@@ -114,7 +114,7 @@ async fn invalid_settings_send_nothing() {
         .bulk_ban(&http, users(1..=1))
         .delete_messages(Duration::from_secs(8 * 24 * 3600))
         .await;
-    assert!(too_long.is_err());
+    assert!(too_long.unwrap_err().is_user());
     assert!(discord.calls().is_empty());
 }
 
@@ -289,7 +289,7 @@ async fn timeouts_beyond_28_days_are_refused_before_sending() {
         .delete_messages(Duration::from_secs(8 * 24 * 3600))
         .await
         .unwrap_err();
-    assert!(!error.is_user());
+    assert!(error.is_user(), "{error}");
     assert!(discord.calls().is_empty());
 }
 

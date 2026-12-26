@@ -255,18 +255,6 @@ impl EditMember {
             flags,
             reason,
         } = self;
-        if nick.is_none()
-            && roles.is_none()
-            && mute.is_none()
-            && deaf.is_none()
-            && channel.is_none()
-            && timeout.is_none()
-            && flags.is_none()
-        {
-            return Err(Error::internal(
-                "a member edit has nothing to change; set a field before awaiting it",
-            ));
-        }
         let mut body = UpdateGuildMemberRequest::new();
         if let Some(flags) = flags {
             // Discord accepts any of several permissions for it, so the

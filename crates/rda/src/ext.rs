@@ -5388,16 +5388,14 @@ impl IntoFuture for Ban {
     ///
     /// # Errors
     ///
-    /// An internal error, before anything is sent, when the message
-    /// deletion period is longer than 7 days; a `MissingPermissions` user
+    /// A user error, before anything is sent, when the message deletion
+    /// period is longer than 7 days; a `MissingPermissions` user
     /// error when the preflight knows the bot cannot ban the user;
     /// otherwise when Discord rejects the request.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             if self.delete_messages > DELETE_MESSAGES_MAX {
-                return Err(Error::internal(
-                    "a ban can delete at most 7 days of messages; shorten `delete_messages`",
-                ));
+                return Err(Error::user(DELETE_MESSAGES_TOO_LONG));
             }
             self.gate.member(self.guild, self.user, MemberAction::Ban)?;
             let mut body = BanUserFromGuildRequest::new();
@@ -5631,6 +5629,9 @@ async fn guard_mass_action(http: &Http, guild: GuildId, affected: u64, what: &st
 const BULK_BAN_MAX: usize = rda_model::limits::BULK_BAN_USERS;
 const DELETE_MESSAGES_MAX: Duration = Duration::from_secs(604_800);
 
+/// What the user reads when a ban should delete more than that.
+const DELETE_MESSAGES_TOO_LONG: &str = "A ban deletes messages of at most the last 7 days.";
+
 /// What a bulk operation did: the items it handled and those it could
 /// not. Returned by [`GuildIdExt::bulk_ban`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -5715,17 +5716,14 @@ impl IntoFuture for BulkBan {
     ///
     /// # Errors
     ///
-    /// An internal error, before anything is sent, when the message
-    /// deletion period is longer than 7 days; a user error, before any ban,
-    /// for an unconfirmed mass ban (see [`BulkBan::confirm`]); otherwise
+    /// A user error, before anything is sent, when the message deletion
+    /// period is longer than 7 days, and, before any ban, for an unconfirmed mass ban (see [`BulkBan::confirm`]); otherwise
     /// when Discord rejects a request (for example for missing
     /// permissions). Users of earlier batches stay banned then.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             if self.delete_messages > DELETE_MESSAGES_MAX {
-                return Err(Error::internal(
-                    "a bulk ban can delete at most 7 days of messages; shorten `delete_messages`",
-                ));
+                return Err(Error::user(DELETE_MESSAGES_TOO_LONG));
             }
             // discord: developers/resources/guild.mdx, "Bulk Guild Ban":
             // needs both Ban Members and Manage Guild.

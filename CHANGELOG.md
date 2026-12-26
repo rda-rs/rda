@@ -824,6 +824,11 @@ need none of it.
   feature and values the server refuses (a NUL in a key, a number above
   `i64::MAX`) as `StoreErrorKind::Invalid`, not as `Unavailable` or
   `Corrupt`: trying again does not help.
+- An edit without changes is no error for members, incident actions and event
+  occurrences either, so a command whose options are all optional needs no
+  check of its own.
+- A `ban` or `bulk_ban` that should delete more than 7 days of messages is a
+  user error, which the user reads, like the other limits.
 
 ### Fixed
 
@@ -1269,6 +1274,14 @@ need none of it.
   slots that workers take.
 - `EntitlementEvents::reconcile_every` with an interval of zero listed the
   entitlements without a pause; the shortest interval is one second.
+- `ClientBuilder::build` lists problems with prefix commands and with
+  `chunk_guilds` together with all others, not alone.
+- Tuples of components and modals nest, as the compiler's hint says:
+  `.components(((a, b), c))`.
+- The `features` label of `rda_build_info` names every feature that changes
+  what a bot does, such as `postgres`, `nats` and `kafka`.
+- Webhook events: the documentation of `shutdown` said that running handlers
+  are canceled. They are waited for, up to ten seconds.
 
 ## [0.1.1] - 2026-12-23
 

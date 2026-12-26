@@ -992,10 +992,12 @@ impl WebhookEventHandler {
         self.tracker.len()
     }
 
-    /// Cancels the running event handlers and waits up to ten seconds for
-    /// them to stop, like the built-in server does when it shuts down; call
-    /// it before the process exits, once your server takes no more
-    /// requests. The handlers of events received afterwards do not run.
+    /// Waits up to ten seconds for the running event handlers to finish,
+    /// like the built-in server does when it shuts down; call it before the
+    /// process exits, once your server takes no more requests. Handlers are
+    /// not interrupted: one that is still running afterwards goes on until
+    /// the tokio runtime ends, and an event received afterwards still starts
+    /// its handlers.
     pub async fn shutdown(&self) {
         if self
             .tracker

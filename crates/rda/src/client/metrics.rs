@@ -119,23 +119,34 @@ impl ClientMetrics {
 /// The enabled crate features that change what a bot does, sorted and
 /// comma-separated, for the `features` label of `rda_build_info`.
 fn features() -> String {
-    let features: [(&str, bool); 17] = [
+    let features: [(&str, bool); 28] = [
+        ("anyhow", cfg!(feature = "anyhow")),
+        ("broker", cfg!(feature = "broker")),
         ("cache", cfg!(feature = "cache")),
         ("compress-zlib", cfg!(feature = "compress-zlib")),
         ("compress-zstd", cfg!(feature = "compress-zstd")),
-        ("anyhow", cfg!(feature = "anyhow")),
         ("config-file", cfg!(feature = "config-file")),
         ("cron", cfg!(feature = "cron")),
         ("flows", cfg!(feature = "flows")),
         ("http-mode", cfg!(feature = "http-mode")),
         ("i18n", cfg!(feature = "i18n")),
+        ("kafka", cfg!(feature = "kafka")),
         ("lavalink", cfg!(feature = "lavalink")),
+        ("local-store", cfg!(feature = "local-store")),
+        ("metrics-025", cfg!(feature = "metrics-025")),
+        ("nats", cfg!(feature = "nats")),
+        ("oauth", cfg!(feature = "oauth")),
+        ("otel-033", cfg!(feature = "otel-033")),
         ("persist", cfg!(feature = "persist")),
+        ("postgres", cfg!(feature = "postgres")),
         ("record", cfg!(feature = "record")),
         ("redis", cfg!(feature = "redis")),
+        ("redis-cluster", cfg!(feature = "redis-cluster")),
+        ("telemetry", cfg!(feature = "telemetry")),
         ("tls-aws-lc", cfg!(feature = "tls-aws-lc")),
         ("tls-ring", cfg!(feature = "tls-ring")),
         ("voice", cfg!(feature = "voice")),
+        ("voice-receive", cfg!(feature = "voice-receive")),
         ("webhook-events", cfg!(feature = "webhook-events")),
     ];
     features
@@ -518,6 +529,15 @@ fn resource_label(resource: rda_cache::CacheResource) -> &'static str {
 #[cfg(test)]
 mod forward_tests {
     use super::*;
+
+    #[test]
+    fn the_features_are_named_in_order() {
+        let features = features();
+        let names: Vec<&str> = features.split(',').collect();
+        assert!(names.is_sorted(), "{features}");
+        #[cfg(feature = "postgres")]
+        assert!(names.contains(&"postgres"), "{features}");
+    }
 
     #[test]
     fn a_metrics_sink_receives_what_the_registry_records() {

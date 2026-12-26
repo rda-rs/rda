@@ -2173,9 +2173,6 @@ impl ClientBuilder {
                     .to_owned(),
             );
         }
-        if !problems.is_empty() {
-            return Err(BuildError::new(problems));
-        }
         #[cfg(feature = "gateway")]
         if let Ok(store) = self.router.states().get::<crate::store::Store>() {
             store.note_toggleable(self.router.toggleable_plugins());
@@ -2270,7 +2267,8 @@ impl ClientBuilder {
             self.prefix.take(),
             self.intents | self.listened,
             &router,
-        )?;
+            &mut problems,
+        );
         // Every plugin has added its values by now, and the client its own.
         for warning in router
             .missing_states()
@@ -2289,12 +2287,15 @@ impl ClientBuilder {
         intent_sources.extend(&self.listened_by);
         intent_sources.extend(self.events.intent_sources());
         if self.chunk_guilds && !intents.contains(Intents::GUILD_MEMBERS) {
-            return Err(BuildError::new(vec![
+            problems.push(
                 "`chunk_guilds` requests every guild's full member list, which needs the \
                  privileged GUILD_MEMBERS intent; add it with `intents(..)` (and enable it in \
                  the Developer Portal) or turn `chunk_guilds` off"
                     .to_owned(),
-            ]));
+            );
+        }
+        if !problems.is_empty() {
+            return Err(BuildError::new(problems));
         }
         if let Ok(waiters) = router.states().get::<crate::event::EventWaiters>() {
             waiters.set_intents(intents);
@@ -2622,21 +2623,22 @@ fn hidden_text_warning(wants_messages: bool, intents: Intents) -> Option<&'stati
 /// application's IDs (for mentions, to skip its own messages and to read
 /// command permission overwrites), and an
 /// `APPLICATION_COMMAND_PERMISSIONS_UPDATE` handler that drops stale
-/// overwrites.
+/// overwrites. What is wrong with the setup is added to `problems`.
 fn add_prefix_dispatch(
     events: &mut Handlers,
     config: Option<crate::interaction::prefix::PrefixConfig>,
     intents: Intents,
     router: &Router,
-) -> Result<(), BuildError> {
+    problems: &mut Vec<String>,
+) {
     if router.prefix_routes().is_empty() {
-        return Ok(());
+        return;
     }
     let config = config.unwrap_or_default();
-    let mut problems = Vec::new();
-    let dispatch = crate::interaction::prefix::PrefixDispatch::new(config, router, &mut problems);
-    if !problems.is_empty() {
-        return Err(BuildError::new(problems));
+    let known = problems.len();
+    let dispatch = crate::interaction::prefix::PrefixDispatch::new(config, router, problems);
+    if problems.len() > known {
+        return;
     }
     if dispatch.uses_prefixes() && !intents.contains(Intents::MESSAGE_CONTENT) {
         // discord: developers/events/gateway.mdx, "Message Content
@@ -2680,7 +2682,6 @@ fn add_prefix_dispatch(
             dispatch.handle(message, &ctx)
         },
     );
-    Ok(())
 }
 
 /// The warning about tasks that need a store in a bot without one: they

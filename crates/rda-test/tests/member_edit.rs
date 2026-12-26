@@ -216,6 +216,18 @@ async fn clearing_sends_nulls() {
     assert!(body.get("mute").is_none(), "unset fields are left out");
 }
 
+/// The options of a command that edits a member can all be left out.
+#[tokio::test(start_paused = true)]
+async fn an_edit_without_changes_is_no_error() {
+    let discord = MockDiscord::new();
+    let member = MockResponse::json(200, MEMBER_JSON);
+    discord.respond_always(Method::Patch, MEMBER, member);
+    let http = http(&discord);
+    guild().edit_member(&http, target()).await.unwrap();
+    let calls = discord.calls_to(Method::Patch, MEMBER);
+    assert_eq!(calls[0].json(), serde_json::json!({}));
+}
+
 #[tokio::test(start_paused = true)]
 async fn nick_is_short_for_nickname() {
     let discord = MockDiscord::new();
@@ -242,7 +254,6 @@ async fn invalid_changes_send_nothing() {
     let http = http(&discord);
     let edit = || guild().edit_member(&http, target());
 
-    assert!(edit().await.is_err(), "an edit without changes is refused");
     let long = edit().nickname("x".repeat(33)).await.unwrap_err();
     assert!(long.is_user());
     let late = Timestamp::from_unix_millis(29 * 24 * 3600 * 1000).unwrap();

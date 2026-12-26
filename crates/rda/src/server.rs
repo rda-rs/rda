@@ -114,8 +114,9 @@ impl Response {
 /// 2. Connections that are receiving or answering a request finish it
 ///    (Discord fails an interaction whose answer does not arrive within
 ///    three seconds), for up to [`DRAIN_ALLOWANCE`], and then close.
-/// 3. The tasks of `tracker` (handlers still running) are cancelled and
-///    get up to [`SHUTDOWN_ALLOWANCE`] to finish. Only now, so the
+/// 3. The `tracker` is cancelled, which tells the tasks that watch it, and
+///    its tasks (handlers still running) get up to
+///    [`SHUTDOWN_ALLOWANCE`] to finish. Only now, so the
 ///    automatic defers of the requests answered in step 2 still run.
 ///
 /// # Errors

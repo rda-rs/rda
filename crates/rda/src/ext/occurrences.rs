@@ -117,8 +117,7 @@ impl IntoFuture for EditOccurrence {
     ///
     /// # Errors
     ///
-    /// A user error when nothing is changed or the end is not after the
-    /// start; otherwise when Discord rejects it, for example because the
+    /// A user error when the end is not after the start; otherwise when Discord rejects it, for example because the
     /// event has no occurrence at that time.
     // discord: discord-api-spec openapi.json,
     // `create_guild_scheduled_event_exception` and
@@ -126,11 +125,6 @@ impl IntoFuture for EditOccurrence {
     // cover them and names no permission.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            if self.start.is_none() && self.end.is_none() && self.canceled.is_none() {
-                return Err(Error::user(
-                    "Nothing to change: set a start, an end or cancel the occurrence.",
-                ));
-            }
             if let (Some(start), Some(end)) = (self.start, self.end)
                 && end <= start
             {

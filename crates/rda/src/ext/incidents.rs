@@ -110,21 +110,17 @@ impl IntoFuture for EditIncidentActions {
     type IntoFuture = BoxFuture<'static, Self::Output>;
 
     /// Sends the change. Discord takes the state of both at once, so when
-    /// only one is named, the guild is fetched first to keep the other.
+    /// only one is named (or none), the guild is fetched first to keep what
+    /// is not named as it is.
     ///
     /// # Errors
     ///
-    /// A user error, before anything is sent, when nothing is to be changed
-    /// or a pause is zero or longer than 24 hours; a `MissingPermissions`
+    /// A user error, before anything is sent, when a pause is zero or longer
+    /// than 24 hours; a `MissingPermissions`
     /// user error when the preflight knows the bot lacks Manage Guild;
     /// otherwise when Discord rejects it.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            if self.invites.is_none() && self.dms.is_none() {
-                return Err(Error::user(
-                    "Say what to pause or resume: invites, direct messages or both.",
-                ));
-            }
             let invites = self.invites.map(|change| self.end(change)).transpose()?;
             let dms = self.dms.map(|change| self.end(change)).transpose()?;
             self.gate.guild(self.guild, Permissions::MANAGE_GUILD)?;
