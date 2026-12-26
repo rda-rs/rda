@@ -291,33 +291,51 @@ impl<'a> IntoFuture for ReplyBuilder<'a> {
     /// [`EphemeralFallback::Error`](super::prefix::EphemeralFallback::Error).
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let (responder, ctx) = match self.answer {
-                Answer::Responder(responder) => (responder, None),
-                Answer::Ctx(ctx) => match ctx.shared_interaction() {
-                    Some(interaction) => (&interaction.responder, Some(ctx)),
-                    None => {
-                        let handle = send_prefix(ctx, self.kind, self.reply).await?;
-                        if let Some(after) = self.delete_after {
-                            handle.delete_after(after)?;
-                        }
-                        return Ok(handle);
-                    }
-                },
+            // A View whose render this is learns its message, for its
+            // timeout.
+            let shown = match self.answer {
+                Answer::Ctx(ctx) => super::view::Views::shown_in(&self.reply)
+                    .and_then(|id| Some((ctx.views().ok()?, id))),
+                Answer::Responder(_) => None,
             };
-            let handle = match self.kind {
-                ReplyKind::Reply => responder.reply(self.reply).await?,
-                ReplyKind::Followup => responder.followup(self.reply).await?,
-                ReplyKind::Update => responder.update(self.reply).await?,
-            };
-            if let Some(ctx) = ctx {
-                // The handle is new, so nothing has set its context yet.
-                let _ = handle.inner.context.set(ctx.clone());
-            }
-            if let Some(after) = self.delete_after {
-                handle.delete_after(after)?;
+            let handle = self.send().await?;
+            if let Some((views, id)) = shown {
+                views.sent(id, &handle);
             }
             Ok(handle)
         })
+    }
+}
+
+impl ReplyBuilder<'_> {
+    /// Sends the answer.
+    async fn send(self) -> Result<ReplyHandle> {
+        let (responder, ctx) = match self.answer {
+            Answer::Responder(responder) => (responder, None),
+            Answer::Ctx(ctx) => match ctx.shared_interaction() {
+                Some(interaction) => (&interaction.responder, Some(ctx)),
+                None => {
+                    let handle = send_prefix(ctx, self.kind, self.reply).await?;
+                    if let Some(after) = self.delete_after {
+                        handle.delete_after(after)?;
+                    }
+                    return Ok(handle);
+                }
+            },
+        };
+        let handle = match self.kind {
+            ReplyKind::Reply => responder.reply(self.reply).await?,
+            ReplyKind::Followup => responder.followup(self.reply).await?,
+            ReplyKind::Update => responder.update(self.reply).await?,
+        };
+        if let Some(ctx) = ctx {
+            // The handle is new, so nothing has set its context yet.
+            let _ = handle.inner.context.set(ctx.clone());
+        }
+        if let Some(after) = self.delete_after {
+            handle.delete_after(after)?;
+        }
+        Ok(handle)
     }
 }
 

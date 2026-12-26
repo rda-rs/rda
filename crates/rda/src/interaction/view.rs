@@ -974,6 +974,13 @@ impl Views {
         }
     }
 
+    /// The ID of the View whose render `reply` is, if it is one.
+    pub(crate) fn shown_in(reply: &Reply) -> Option<u64> {
+        let ids = reply.custom_ids();
+        ids.into_iter()
+            .find_map(|id| parse_custom_id(id).map(|(id, _)| id))
+    }
+
     /// Whether `custom_id` belongs to a View (open or not).
     pub fn is_view_id(custom_id: &str) -> bool {
         custom_id.starts_with(VIEW_PREFIX)

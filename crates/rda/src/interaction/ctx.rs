@@ -1474,8 +1474,7 @@ impl Ctx {
             views.open_slot(view, Some(self.user_id()), Some(self.states().clone()))?;
         let sent = self.reply(reply).await;
         match &sent {
-            Ok(message) => {
-                views.sent(id, message);
+            Ok(_) => {
                 if let Some(run) = self.run() {
                     run.owns_view(views, id);
                 }

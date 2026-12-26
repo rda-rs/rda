@@ -386,3 +386,50 @@ async fn the_end_of_a_pagination_keeps_what_a_page_wrote() {
     assert_eq!(edits[0]["components"], json!([]));
     assert!(edits[0].get("content").is_none(), "{}", edits[0]);
 }
+
+struct Offer;
+
+#[view(timeout = secs(30), disable_on_timeout)]
+impl Offer {
+    fn render(&self, ui: &mut Ui<Self>) {
+        ui.content("Who wants it?").button("Me", Self::take);
+    }
+
+    #[action]
+    async fn take(&mut self, ctx: ComponentCtx) -> Result {
+        ctx.close_view()
+    }
+}
+
+/// Offers something to everybody
+#[command]
+async fn offer(ctx: Ctx, followup: bool) -> Result {
+    let shown = ctx.views()?.open(Offer, None)?;
+    if followup {
+        ctx.reply("Look:").await?;
+        ctx.followup(shown).await?;
+    } else {
+        ctx.reply(shown).await?;
+    }
+    Ok(())
+}
+
+/// The View knows its message although nobody clicked it.
+#[tokio::test(start_paused = true)]
+async fn a_view_nobody_clicks_is_grayed_out_as_well() {
+    let edited = async |followup: bool, route: &str| {
+        let bot = TestBot::new(|router| router.register(offer));
+        let opened = bot.slash("offer").option("followup", followup).send().await;
+        assert!(opened.reply().is_some());
+        assert!(bot.discord().calls_to(Method::Patch, route).is_empty());
+        sleep(Duration::from_secs(40)).await;
+        let edits = bot.discord().calls_to(Method::Patch, route);
+        assert_eq!(edits.len(), 1, "{:?}", bot.discord().calls());
+        let body = String::from_utf8(edits[0].body.to_vec()).unwrap();
+        assert!(body.contains(r#""disabled":true"#), "{body}");
+        assert!(body.contains("Who wants it?"), "{body}");
+    };
+    const MESSAGE: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/";
+    edited(false, &format!("{MESSAGE}@original")).await;
+    edited(true, &format!("{MESSAGE}{{message_id}}")).await;
+}
