@@ -81,6 +81,8 @@ channel.send(&ctx, Reply::new().content("The log:").file(log)).await?;
 - File names are cleaned to the characters Discord keeps (`error
   log.txt` becomes `error_log.txt`); use `upload.name()` for the
   `attachment://` reference so it matches.
+- To send a file from another website, download it with a
+  [`Fetcher`](web-requests.md) and give the bytes to `Upload::bytes`.
 - `description` is the alt text screen readers read.
 - A message holds up to 10 files and 25 MiB in all; a larger message is
   refused before sending. In an interaction, `ctx.details()` says the

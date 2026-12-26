@@ -98,9 +98,28 @@ workers and `--kafka-ca-file` for the proxy. If the workers' Redis also
 uses TLS (`rediss://`), call `rda::tls::TlsBackend::install_default()`
 first in `main`.
 
+NATS and Redis take their own certificates the same way:
+`NatsLog::builder(url).tls_roots(..)` and `RedisStore::builder(url).tls_roots(..)`
+in the workers, `--nats-ca-file` and `--redis-ca-file` for the proxy.
+`tls_identity` (`--nats-cert-file` with `--nats-key-file`, and the same for
+Redis) shows a certificate to a server that asks for one.
+
 The NATS and Kafka conformance tests run against a server when
 `RDA_TEST_NATS_URL` or `RDA_TEST_KAFKA_BROKERS` is set; without one they
 are skipped.
+
+## Events in quarantine
+
+An event that failed three deliveries, usually because it crashes the
+workers, is set aside, so the others go on. See what is there, and hand it out
+again once the bot is fixed. Give the commands the proxy's options or
+`RDA_PROXY_*` variables:
+
+```sh
+rda-proxy quarantine list --redis redis://redis:6379
+rda-proxy quarantine replay 12/1718000000000-3 --redis redis://redis:6379
+rda-proxy quarantine discard all --redis redis://redis:6379
+```
 
 ## Large events
 

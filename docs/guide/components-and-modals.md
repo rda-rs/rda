@@ -181,6 +181,8 @@ For user, role, channel and mentionable selects (`Select::users(id)`,
 `Select::roles(id)`, `Select::channels(id)`, `Select::mentionables(id)`),
 use `Selected<UserId>`, `Selected<RoleId>` and so on. When the user picks
 one, `SelectedOne(role): SelectedOne<RoleId>` gives it without a list.
+`User`, `Member`, `Role` and `ResolvedChannel` work in place of the ID and give
+the object itself, which Discord sends along.
 `.default_values([role_a, role_b])` shows items as already selected (for
 example the roles a member has), and `.channel_types([ChannelType::GuildText])`
 limits a channel select. RDA checks that the defaults fit the menu's kind

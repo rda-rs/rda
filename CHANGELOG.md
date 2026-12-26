@@ -236,6 +236,8 @@ need none of it.
   that was set can be taken away again (`Patch::Null`).
 - `rda-test`: `member_roles` of the test bot takes role IDs or numbers in
   anything that can be iterated: `[1, 2]` instead of `&[1, 2]`.
+- `Player::play` and `play_with` of `rda-lavalink` return a builder. Nothing
+  changes for `.await`; write `.into_future()` where a future is needed.
 
 ### Added
 
@@ -765,6 +767,58 @@ need none of it.
   the error has its cause as `source()`. So does the Kafka source.
 - `rda-test`: `TestGuild::member_role(user, role)` gives a role to a member of
   the test server.
+- **Views do more by themselves.** `ctx.start_view(view)` sends a View and
+  returns a `ViewHandle` that changes, reads and closes it from a task. An
+  `#[action(index)]` takes data that its button carries, and `#[check]` decides
+  who may click.
+- **Menus give objects.** `Selected<User>`, `<Member>`, `<GuildRole>` and
+  `<ResolvedChannel>` hold what Discord sent with the choice, without a
+  request; so do the fields of a form. `channel_types` limits a form's channel
+  field, and `CategoryChannel` is an option type.
+- **Shards and latency**: `shards()` and `latency()` of the client and of every
+  context, for a `/ping` of your own.
+- **SQL**: with the feature `sqlx-09`, IDs, `Timestamp` and `Permissions` are
+  bound and read by `sqlx` 0.9 directly. `Permissions::to_i64` and `from_i64`
+  do it by hand. The guide has a page about databases.
+- **Time zones** (feature `cron`): `TimeZone` finds the next 7:30 in Berlin,
+  reads `18:30` or `2027-01-31 18:30` as a user writes it, and is an option
+  that suggests names.
+- `Paginator::jump()` lets the user type a page number.
+  `Component::page_buttons` makes the buttons of a list that survives a
+  restart.
+- `Confirm::user` asks somebody else, `Confirm::in_dm` in their direct
+  messages.
+- Servers: `change_roles` swaps roles in one request, `move_members` moves many
+  people, `fetch` and `fetch_member` ask Discord instead of the cache, and
+  `set_invites_disabled` turns invites off without an end.
+- Channels: `Purge::newer_than` and `Purge::preview`, `EditThread::add_tag`,
+  `remove_tag` and `pinned`, and `GuildChannel::tag_named`.
+- Texts: `format::join_fitting` makes a list that ends in "and 5 more" when it
+  is too long; `format::fill` and `format::placeholders` read texts with
+  `{member}` that staff wrote.
+- `Reply::components_of(&message)` turns the components of a received message
+  into builders, and `Reply::change_button` changes one of them.
+- `ctx.has_sku(..)`, `ctx.application_id()`, `AnyMember::user` and `is_bot`,
+  `PollResults::votes(answer)`, and `IdList` for several IDs in a custom ID.
+- `#[command(help = "..")]`: a longer text for `/help`. `CommandInfo` tells the
+  kind, the choices and the limits of every option.
+- Activities: `rda::activity::ActivityProxy` checks that a request to your web
+  server comes from Discord and says who made it (proxy authentication, beta).
+- OAuth2: `device_code` and `wait_for_device` log a user in from a program
+  without a browser.
+- Lavalink: `player.play(&track)` takes `start_at`, `end_at` and `paused`.
+  `decode_track` reads saved tracks, every filter has a setter, the join can be
+  undeafened, and a `PlayerSnapshot` has the filters, the ping and the repeat
+  mode.
+- Postgres, Redis and NATS: `tls_roots` trusts the certificate authority of
+  your own server and `tls_identity` shows it a client certificate, as with
+  Kafka. The proxy has `--redis-ca-file`, `--nats-ca-file` and the options for
+  the certificate and its key.
+- `rda-proxy quarantine` lists the events that the workers could not finish,
+  hands them out again or discards them. `RedisSource` and `LogSource` set how
+  often an event is tried and how long copies are recognized.
+- `rda-test`: `react`, `unreact`, `member_join`, `member_leave` and `say_with`
+  of a `TestClient`.
 
 ### Changed
 
@@ -1455,6 +1509,8 @@ need none of it.
   leaves out.
 - A too long description or title of a file is an error before the message is
   sent, with the file's place in it.
+- Voice: the first words after a call became end-to-end encrypted were lost
+  when others still sent them unencrypted.
 
 ## [0.1.1] - 2026-12-23
 

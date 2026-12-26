@@ -117,7 +117,7 @@ is `None` when no file is left. A command written for both forms gets the
 file option in its slash form.
 
 Channels work the same way: `ResolvedChannel` (any channel or thread),
-`TextChannel`, `VoiceChannel`, `Thread` and `ForumChannel` (and
+`TextChannel`, `VoiceChannel`, `Thread`, `ForumChannel` and `CategoryChannel` (and
 `Option` of them). A mention (`<#id>`) or an ID is looked up in the
 cache, else fetched from Discord; a name (with or without `#`, compared
 without case) is searched among the server's cached channels and

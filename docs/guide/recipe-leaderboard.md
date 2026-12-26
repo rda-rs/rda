@@ -89,9 +89,11 @@ Notes:
   same.
 - `ctx.paginate(pages)` shows the first page with first, previous, next
   and last buttons. Only the user who ran the command can turn the pages,
-  and the buttons are removed after five minutes without clicks. With many
-  pages, `Paginator::lazy` makes each page only when it is shown. See
-  [Confirmations and pages](prompts.md).
+  and the buttons are removed after five minutes without clicks. See
+  [Confirmations and pages](prompts.md), also for pages that are read from
+  a [database](database.md) one at a time.
+- For a message that stays, such as a board in its own channel, use
+  [buttons that survive a restart](persistent-views.md).
 - Members who left the server still show, by their mention. Messages of
   other bots are not counted; the bot's own messages never reach its
   handlers.

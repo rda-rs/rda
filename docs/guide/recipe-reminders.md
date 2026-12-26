@@ -102,6 +102,9 @@ Notes:
   end of the [outage](job-failures.md), for up to a day.
 - The reminder pings the user on purpose (`Reply::ping`); without it the
   mention would only show the name.
+- For a time of day instead of a wait, take a `TimeZone` option (feature
+  `cron`): `zone.parse("18:30", ctx.now())` is the next half past six there,
+  and `jobs.enqueue(..).at(moment)` runs the job at that moment.
 - If the channel is deleted or the bot loses access, sending fails and the
   job is retried up to `max_attempts` times before it moves to the dead
   jobs.

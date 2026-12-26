@@ -45,6 +45,34 @@ real.
 
 It works while the bot runs. Before that, `interact` returns an error.
 
+## Run both in one program
+
+Start the web server beside the client, and stop it when `run` returns. With
+[axum](https://docs.rs/axum) (`cargo add axum tokio`):
+
+```rust,ignore
+use axum::Router;
+use axum::extract::State as Shared;
+use axum::routing::post;
+
+async fn welcome(Shared(bot): Shared<Interactor>) -> String {
+    // Find out who the visitor is, then call `page(&bot, visitor)`.
+    format!("ready: {bot:?}")
+}
+
+let client = Client::from_env()?.components(settings).build()?;
+let site = Router::new().route("/welcome", post(welcome)).with_state(client.interactor());
+let listener = tokio::net::TcpListener::bind("127.0.0.1:8080").await?;
+let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+let serving = axum::serve(listener, site).with_graceful_shutdown(async {
+    let _ = stopped.await; // when `stop` is dropped
+});
+let server = tokio::spawn(serving.into_future());
+client.run().await?; // until Ctrl+C
+drop(stop);
+server.await??;
+```
+
 ## Who is the visitor?
 
 Discord checks who clicks a button. On your website, **you** do:
@@ -106,3 +134,25 @@ channel or the message.
 
 An [in-memory view](views.md) that stays open keeps `answers` open too. Send your
 page after the first answer you can show, as above.
+
+## A website inside Discord
+
+An Activity is a website that people open in a voice channel or chat. Turn on
+proxy authentication for it in the Developer Portal: Discord then tells your
+server with every request who made it. `ActivityProxy` checks that the request
+really comes from Discord:
+
+```rust
+use rda::activity::{ActivityProxy, PAYLOAD_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER};
+# let (proxy, now): (ActivityProxy, Timestamp) = any();
+# let headers: std::collections::HashMap<String, String> = any();
+
+let header = |name: &str| headers.get(name).map(String::as_str).unwrap_or_default();
+let user = proxy.verify(
+    header(SIGNATURE_HEADER),
+    header(TIMESTAMP_HEADER),
+    header(PAYLOAD_HEADER),
+    now,
+)?; // an error: answer with status 401
+println!("{} asks", user.user_id);
+```

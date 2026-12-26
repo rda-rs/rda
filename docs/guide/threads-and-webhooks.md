@@ -85,11 +85,17 @@ forum's tags:
 
 ```rust
 # use rda::model::channel::ThreadAutoArchiveDuration;
-# let (ctx, forum, question_tag): (Ctx, ChannelId, rda::model::id::TagId) = any();
+use rda::model::guild::GuildChannel;
+# let (ctx, forum): (Ctx, GuildChannel) = any();
+
+// `forum` is the channel itself, from `ForumChannel` in a command, the cache
+// or `fetch`: it knows its tags.
+let question = forum.tag_named("Question").or_user("There is no such tag.")?.id;
 let post = forum
+    .id
     .create_post(&ctx, "Bot does not answer")
     .content("Since the update the bot ignores slash commands.")
-    .tag(question_tag)                 // a TagId from the channel's available tags
+    .tag(question)
     .auto_archive(ThreadAutoArchiveDuration::SevenDay)
     .await?;
 ctx.reply(format!("Posted: {}", post.id.mention())).ephemeral().await?;
@@ -99,6 +105,13 @@ The first message is required; set it with `content`, `embed`, `file`
 (the images of a media channel post go here), or a whole `Reply` with
 `message(..)` for components and allowed mentions. A post takes up to 5
 tags, and a forum that requires a tag refuses a post without one.
+
+`edit_thread` changes a post later, and leaves its other tags alone:
+
+```rust
+# let (ctx, post, open, solved): (Ctx, ChannelId, rda::model::id::TagId, rda::model::id::TagId) = any();
+post.edit_thread(&ctx).remove_tag(open).add_tag(solved).pinned(false).await?;
+```
 
 ## Webhooks
 

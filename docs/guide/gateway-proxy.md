@@ -118,7 +118,8 @@ More about the proxy:
   never saw, and how other services read them.
 - [Answer when workers are down](auto-defer.md): keep users from seeing
   "The application did not respond" during a deploy.
-- [Choose an event broker](brokers.md): Redis, NATS or Kafka.
+- [Choose an event broker](brokers.md): Redis, NATS or Kafka, and the events
+  that workers could not finish.
 
 What workers cannot do: their cache holds only what their partitions
 carry. Voice events go to the worker that holds the guild, so drive

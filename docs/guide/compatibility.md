@@ -77,12 +77,13 @@ Fields Discord adds later do not break parsing.
 | `redis` | no | `Store::redis` and `rda::redis`: Redis as the bot's store (state, leases, queues and identify pacing shared by several processes; `rediss://` URLs use TLS), and the Redis cache projection for `rda::resolve`. |
 | `postgres` | no | `Store::postgres` and `rda::postgres`: PostgreSQL as the bot's store (state, leases and queues shared by several processes; `sslmode=require` URLs use TLS). |
 | `tokio-postgres-07` | no | Adds a job inside a `tokio_postgres` 0.7 transaction of your own in one call (`TransactionalJob::execute`). Implies `postgres`. See [Jobs in your own Postgres transaction](jobs-postgres.md). |
+| `sqlx-09` | no | IDs, `Permissions` and `Timestamp` in the queries of sqlx 0.9, for tables of your own: `.bind(ctx.user_id())`. See [Use a database](database.md). |
 | `record` | no | `rda::record` and `ClientBuilder::record`: write a redacted recording of the bot's gateway dispatches and REST calls, for replay with the `replay` feature of `rda-test`. See [Recording, replay and dry runs](debugging.md). |
 | `broker`, `nats`, `kafka` | no | `rda::broker`, `ClientBuilder::source`: workers of a split deployment, fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`. See [The gateway proxy](gateway-proxy.md). |
 | `kafka-tls` | no | TLS connections to Kafka (`rda::kafka::KafkaLogBuilder::tls`). Compiles `ring` as well. |
 | `unstable-event-source` | no | `Broker::custom`, `Broker::log`: workers on an event source or log of your own (the gateway's event source API). Unstable: may change in a minor release. |
 | `anyhow` | no | Interop with `anyhow` 1.x: `rda::Error::downcast_ref` sees through an `anyhow::Error` to the error it was made from, and `From<rda::Error> for anyhow::Error` lets helpers returning `anyhow::Result` use `?` on RDA's results, keeping user errors user errors. An `anyhow::Error` converts into `rda::Error` with `?` without this feature. |
-| `full` | no | Every stable feature above with the preferred backends: everything except `tls-ring`, `compress-zstd`, `worker-09` (wasm32 only), the `unstable-*` features and `test-util`. Needs a C toolchain and CMake. |
+| `full` | no | Every stable feature above with the preferred backends: everything except `tls-ring`, `compress-zstd`, `sqlx-09`, `worker-09` (wasm32 only), the `unstable-*` features and `test-util`. Needs a C toolchain and CMake. |
 | `test-util` | no | Test helpers such as a controllable clock. Never enable it in production builds. |
 
 Features are additive: enabling one never removes or changes anything

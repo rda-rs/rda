@@ -43,6 +43,10 @@ Client::from_env()?
   would do. `servers` shows how many servers the bot is in and the
   largest ten.
 
+Discord shows at most 100 characters of a description. Write more with
+`#[command(help = "..")]`, or `.help(..)` on a builder: `/help command:roll`
+shows it above the options.
+
 Both help commands show commands with a `category`
 (`#[command(category = "Moderation")]`, the same key on a group, or
 `.category(..)` on a builder) below that heading, after the commands

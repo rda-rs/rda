@@ -14,7 +14,7 @@ what a user can enter, and `Option<T>` makes it optional:
 | `Role` | A role picker, read as the role |
 | `UserOrMember` | A user picker, read as the user and, when they are in the server, the member |
 | `ResolvedChannel` | A channel picker, read as the channel |
-| `TextChannel`, `VoiceChannel`, `Thread`, `ForumChannel` | A channel picker offering only that kind |
+| `TextChannel`, `VoiceChannel`, `Thread`, `ForumChannel`, `CategoryChannel` | A channel picker offering only that kind |
 | `Mentionable` | A user or role picker, read as a member, user or role |
 | `Attachment` | A file upload, read as the file's name, size, type and URL |
 | `UserId`, `ChannelId`, `RoleId` | A user, channel or role picker, read as the ID |
@@ -99,8 +99,8 @@ channel types in lowercase without `GUILD_`: `text`, `dm`, `voice`,
 `group_dm`, `category`, `announcement`, `announcement_thread`,
 `public_thread`, `private_thread`, `stage_voice` (or `stage`),
 `directory`, `forum`, `media`. `TextChannel` (text and announcement),
-`VoiceChannel` (voice and stage), `Thread` (all threads) and `ForumChannel`
-(forum and media) set it for you.
+`VoiceChannel` (voice and stage), `Thread` (all threads), `ForumChannel`
+(forum and media) and `CategoryChannel` set it for you.
 
 `types = ["image", ".zip"]` limits the files an `Attachment` option
 accepts: the groups `image`, `video` and `audio`, or extensions starting
@@ -123,6 +123,12 @@ async fn banner(
     Ok(())
 }
 ```
+
+## Time zones
+
+A `TimeZone` parameter (feature `cron`) takes a name such as `Europe/Berlin`
+and suggests names while the user types. `zone.next(7, 30, ctx.now())` is the
+next 7:30 there, `zone.parse(..)` reads a time a user wrote.
 
 ## Durations
 

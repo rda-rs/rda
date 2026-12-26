@@ -28,6 +28,30 @@ let pages = vec![
 ctx.paginate(pages).await?;
 ```
 
+A long list does not have to be read at once. `Paginator::lazy` makes each page
+when it is shown, and `jump()` lets the user type a page number:
+
+```rust
+use rda::interaction::prompt::Paginator;
+
+/// The members with the most points, ten from `skip` on
+async fn ranks(skip: usize) -> Result<Vec<String>> {
+    // SELECT .. ORDER BY points DESC LIMIT 10 OFFSET skip
+    Ok(vec![format!("Rank {}", skip + 1)])
+}
+
+# async fn run(ctx: Ctx, members: usize) -> Result {
+let pages = Paginator::lazy(members.div_ceil(10), |page| async move {
+    Ok(Embed::new().description(ranks(page * 10).await?.join("\n")))
+});
+ctx.paginate(pages.jump()).await?;
+# Ok(()) }
+```
+
+`confirm(..).user(other)` asks somebody else in the channel, such as the
+opponent of a game; with `.in_dm()` the question goes to their direct
+messages.
+
 Options go on the builders: `confirm(..).no(..).timeout(..).ephemeral()`,
 and `Paginator::new(pages)` with `timeout` (time without clicks),
 `only_invoker`, `start_at` and `ephemeral`. Both also take

@@ -47,7 +47,9 @@ let store = Store::postgres("postgres://bot:password@db.internal/bot").await?;
 The store's tables are created in the schema `rda` when it connects,
 and upgraded by later versions of RDA. Add `?sslmode=require` to the URL
 to connect with TLS; the server's certificate is checked with the
-operating system's verifier. For another schema or connection count,
+operating system's verifier. A database or Redis with its own certificate
+authority needs `.tls_roots(TrustRoots::from_pem(&pem)?)` (from `rda::tls`) on
+the builder below. For another schema or connection count,
 connect the `PostgresStore` yourself:
 
 ```rust

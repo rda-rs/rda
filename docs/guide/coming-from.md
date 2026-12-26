@@ -117,7 +117,7 @@ the most surprises:
 | `interaction.response.send_message(..)`, `response.defer()`, `followup.send(..)` | `ctx.reply(..)`, automatic defer (or `ctx.defer()`), `ctx.followup(..)` |
 | `@command.error`, `tree.on_error` | `on_error = handler` on the command, `.on_error(..)` on the client |
 | `discord.ui.View` with `@discord.ui.button` | `#[view]` on the state struct's impl block with `#[action]` methods, opened with `ctx.reply_view(..)` ([Views](views.md)); or a routed `#[component]` handler |
-| `View.on_error`, `View.interaction_check` | Action errors go to the usual error handlers; `ctx.reply_view` lets only the invoking user click |
+| `View.on_error`, `View.interaction_check` | Action errors go to the usual error handlers; `ctx.reply_view` lets only the invoking user click, and a `#[check]` method decides for a View opened with `ctx.start_view(view).anyone()` |
 | Persistent views (`timeout=None`, a fixed `custom_id`, `bot.add_view(..)`) | Routed `#[component]` handlers survive restarts by themselves; `#[view(persistent)]` keeps a whole state struct in signed custom IDs ([Views that survive a restart](persistent-views.md)) |
 | `discord.ui.Modal` | `#[derive(Modal)]` ([Modals](forms.md)) |
 | `discord.Embed`, `discord.File`, `discord.AllowedMentions` | `Embed`, `Upload`, `AllowedMentions` ([Messages](messages.md)) |

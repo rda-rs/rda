@@ -92,6 +92,8 @@ channel.bulk_delete(&ctx, [first, second, third]).await?;         // chosen ones
 Discord's bulk delete skips messages older than two weeks. `purge` stops
 at the first message that old and returns how many it deleted;
 `bulk_delete` deletes such messages one request at a time.
+`.newer_than(hours(1))` leaves everything older alone, and `.preview()` only
+returns what would be deleted, to ask first.
 
 With `only`, `purge` deletes the messages you choose and leaves the ones
 between them. It looks at the last 1000 messages for them; `scan` changes

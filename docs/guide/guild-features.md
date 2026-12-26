@@ -156,6 +156,17 @@ guild.set_roles(&ctx, user, [member_role]).await?;            // replaces all ro
 guild.add_roles(&ctx, user, [verified, member_role]).await?;  // keeps the others
 ```
 
+To move everybody in a channel, take them from the cache (which must keep
+[voice states](cache.md)):
+
+```rust
+# let (ctx, lobby, stage): (Ctx, ChannelId, ChannelId) = any();
+let guild = ctx.guild_id()?;
+let people = ctx.cache()?.guild(guild).map(|guild| guild.voice_channel_states(lobby));
+let users = people.unwrap_or_default().into_iter().map(|state| state.user_id);
+guild.move_members(&ctx, users, stage).await?;
+```
+
 `add_roles` sends one request when the cache keeps the member and the bot has
 the `GUILD_MEMBERS` intent (it computes the new list from the cached roles),
 otherwise one request per role. Without the intent nobody tells the bot which

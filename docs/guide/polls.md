@@ -23,6 +23,25 @@ while let Some(user) = voters.next().await {
 message.end_poll(&ctx).await?;
 ```
 
+`message.poll` holds the poll as Discord has it, with the votes so far.
+`MessagePollVoteAdd` and `MessagePollVoteRemove` tell of every vote. So this
+shows the result while people still vote:
+
+```rust
+use rda::event::MessagePollVoteAdd;
+
+async fn voted(vote: MessagePollVoteAdd, ctx: EventCtx) -> Result {
+    let message = vote.channel_id.message(&ctx, vote.message_id).await?;
+    let Some(poll) = &message.poll else { return Ok(()) };
+    let Some(results) = &poll.results else { return Ok(()) };
+    for answer in &poll.answers {
+        let text = answer.poll_media.text.as_deref().unwrap_or_default();
+        println!("{text}: {}", results.votes(answer.answer_id));
+    }
+    Ok(())
+}
+```
+
 The poll is checked before sending: a question of 1 to 300 characters,
 1 to 10 answers of 1 to 55 characters, and a duration of whole hours up
 to 32 days. A broken rule fails with an `InvalidMessage` error and

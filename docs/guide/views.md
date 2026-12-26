@@ -62,8 +62,11 @@ async fn counter(ctx: Ctx) -> Result {
   keeps its old render.
 - Clicks on one View run one at a time, so `&mut self` needs no lock.
   `ctx.reply_view` makes the View the invoking user's: others get "This
-  menu isn't yours.". `ctx.views()?.open(view, None)` opens one anyone
-  may click.
+  menu isn't yours.". `ctx.start_view(view).anyone().await?` opens one
+  anyone may click; a `#[check] fn(&self, ctx: &ComponentCtx) -> Result`
+  in the block then decides who may act.
+- `#[action(row)]` on `async fn pick(&mut self, ctx: ComponentCtx, row: u8)`
+  puts `row` on the button: `ui.button("3", CounterAction::Pick(3))`.
 - `ctx.close_view()` in an action ends the View: its buttons are grayed out
   after the action, or gone if the action deletes the message.
 - An action may open a form with `ctx.modal::<M>()`. While one is open, other
@@ -111,11 +114,31 @@ impl Offer {
 `ctx.message()` is the View's message, and `ctx.disable(self).await?` does
 what `disable_on_timeout` does. Neither runs when the bot shuts down.
 
+## Changing it without a click
+
+`ctx.start_view(view).await?` returns a handle, for a countdown or a panel
+that follows something:
+
+```rust
+# struct Counter { count: u32 }
+# #[view]
+# impl Counter {
+#     fn render(&self, ui: &mut Ui<Self>) { ui.content(self.count.to_string()); }
+#     #[action]
+#     async fn add(&mut self, _ctx: ComponentCtx) -> Result { Ok(()) }
+# }
+# let ctx: Ctx = any();
+let view = ctx.start_view(Counter { count: 0 }).anyone().await?;
+view.update(|counter| counter.count += 10).await?; // shows it as well
+view.closed().await;                               // or `view.close().await?`
+let count = view.read(|counter| counter.count).await?;
+```
+
 ## Without the macro
 
 Implement `View` yourself: `type Action` (an enum
-with `#[derive(ViewAction)]`, a type of your own that implements
-`ViewAction` for actions that carry data, or `String`), `render` and an
+with `#[derive(ViewAction)]`, whose variants may carry data, or `String`),
+`render` and an
 `async fn on_action(&mut self, ctx: ComponentCtx, action: Self::Action)
 -> Result` that matches on the action. `timeout` and `on_timeout` are
 optional functions of the trait.

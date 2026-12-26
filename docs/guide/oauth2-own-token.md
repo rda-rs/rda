@@ -1,7 +1,10 @@
-# Set command permissions with your own token
+# Log in without a website
 
-You need this page to choose from code who may use a command in a server. It
-uses the client of [OAuth2](oauth2.md).
+You need this page to choose from code who may use a command in a server, or
+to log a user in from a program without a browser. It uses the client of
+[OAuth2](oauth2.md).
+
+## Your own token
 
 `oauth.client_credentials(..)` gets a token of the application's owner
 without a browser, for scripts and tests. It needs the client secret and has
@@ -34,6 +37,24 @@ owner
 The owner needs Manage Server and Manage Roles there. An application that
 belongs to a team gets only `identify` and `applications.commands.update`
 this way: let a member authorize it with that scope instead.
+
+## Log in on another device
+
+A command line tool or a console game cannot receive the redirect of a
+website. It shows a code instead, which the user enters on a phone:
+
+```rust
+# use rda::model::application::OAuth2Scope;
+# let oauth: rda::http::oauth::OAuth = any();
+let code = oauth.device_code([OAuth2Scope::Identify]).await?;
+println!("Open {} and enter {}", code.verification_uri(), code.user_code());
+let grant = oauth.wait_for_device(&code).await?;
+```
+
+It returns once the user has accepted, or an error when they refuse or the code
+runs out.
+
+## Other endpoints
 
 For any other endpoint that wants a user's token, build the request as usual
 and pass it on: `user.send(http.api().leave_lobby(lobby)).await?`.

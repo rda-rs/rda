@@ -69,6 +69,23 @@ async fn count_words(ctx: Ctx, target: Target<Message>) -> Result {
 }
 ```
 
+To offer the same thing as a slash command, let one call the other: the function
+of a command `profile` is `profile::run`.
+
+```rust
+/// Shows somebody's profile
+#[command]
+async fn profile(ctx: Ctx, user: User) -> Result {
+    ctx.reply(format!("This is {}.", user.username)).await?;
+    Ok(())
+}
+
+#[command(user_menu = "Profile")]
+async fn profile_menu(ctx: Ctx, target: Target<User>) -> Result {
+    profile::run(ctx, target.0).await
+}
+```
+
 Register them with `.commands(..)` like slash commands. The text of a
 message target is included even without the Message Content intent. See
 the [`context_menu`](../../examples/examples/context_menu.rs) example.

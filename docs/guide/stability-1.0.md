@@ -152,7 +152,7 @@ publishes a new API version, RDA adds it behind an `unstable-api-v11`
   1.0 or later, such as Tokio 1.x and serde 1.x. `futures_core::Stream` is
   the one exception.
 - Integrations with crates that are still 0.x sit behind a feature named
-  after that crate's version, such as `worker-09` or `tokio-postgres-07`.
+  after that crate's version, such as `worker-09`, `sqlx-09` or `tokio-postgres-07`.
   A new major version of such a crate gets a new feature (`worker-10`);
   the old one stays until the next RDA major release.
 - Tokio 1.x is the supported async runtime.

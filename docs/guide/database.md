@@ -6,18 +6,18 @@ that needs the database takes it as a `State<PgPool>` parameter, the
 same way as any other shared value (see
 [Shared state](commands.md#shared-state)).
 
-This recipe uses [sqlx](https://crates.io/crates/sqlx), a crate of its
-own that RDA does not depend on, so the code here is not compiled with the
-project. It is written for sqlx 0.9. Any database client with a cloneable
-pool (sqlx with SQLite or MySQL, `deadpool-postgres`, `diesel-async`, ...)
-fits the same pattern. For a few settings per server you need no database:
-see [Per-guild settings](settings.md).
+This recipe uses [sqlx](https://crates.io/crates/sqlx) 0.9. Any database
+client with a cloneable pool (sqlx with SQLite or MySQL, `deadpool-postgres`,
+`diesel-async`, ...) fits the same pattern. For a few settings per server you
+need no database: see [Per-guild settings](settings.md).
 
 **Needs:** no intents. A PostgreSQL database whose URL is in
-`DATABASE_URL`, and sqlx:
+`DATABASE_URL`, sqlx, and RDA's `sqlx-09` feature, with which IDs go into
+queries as they are:
 
 ```sh
-cargo add sqlx --features runtime-tokio,postgres,migrate
+cargo add sqlx@0.9 --features runtime-tokio,postgres,migrate
+cargo add rda --features sqlx-09
 ```
 
 ## The tables
@@ -63,8 +63,8 @@ async fn points(ctx: Ctx, State(db): State<PgPool>) -> Result {
     let guild = ctx.guild_id()?;
     let points: Option<i64> =
         sqlx::query_scalar("SELECT points FROM points WHERE guild_id = $1 AND user_id = $2")
-            .bind(guild.to_i64())
-            .bind(ctx.user_id().to_i64())
+            .bind(guild)
+            .bind(ctx.user_id())
             .fetch_optional(&*db)
             .await?;
     ctx.reply(format!("You have {} points.", points.unwrap_or(0)))
@@ -87,8 +87,8 @@ async fn give(
          ON CONFLICT (guild_id, user_id) DO UPDATE SET points = points.points + $3
          RETURNING points",
     )
-    .bind(guild.to_i64())
-    .bind(member.to_i64())
+    .bind(guild)
+    .bind(member)
     .bind(amount)
     .fetch_one(&*db)
     .await?;
@@ -119,10 +119,21 @@ async fn main() -> Result {
 
 ## Notes
 
-- SQL has no unsigned 64-bit type, so IDs are stored as `BIGINT`:
-  `id.to_i64()` writes one, and `UserId::from_i64(number)` reads it back
-  (`None` for 0, which is no ID; `UserId::try_from(number)?` gives an error
-  instead).
+- With `sqlx-09` these types can be bound, and read from a column with
+  `query_scalar`, `query_as` or `row.get(..)`:
+
+  | In Rust | Column |
+  |---|---|
+  | `UserId`, `RoleId` and every other ID | `BIGINT` |
+  | `Permissions` | `BIGINT` |
+  | `Timestamp` | `TIMESTAMPTZ` (PostgreSQL only) |
+
+  A list goes in as an array: `WHERE user_id = ANY($1)` with
+  `.bind(vec_of_ids)`.
+- With another client, `id.to_i64()` writes an ID, and
+  `UserId::from_i64(number)` reads it back (`None` for 0, which is no ID;
+  `UserId::try_from(number)?` gives an error instead). A `Timestamp` is
+  `as_unix_millis()` and `from_unix_millis(..)`.
 - `State(db): State<PgPool>` gives an `Arc<PgPool>`; pass `&*db` where
   sqlx asks for an executor. The pool hands out connections and is safe
   to use from many handlers at once; there is one pool for the whole

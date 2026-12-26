@@ -5,14 +5,12 @@ event handlers, plugins, cache and tasks, connected to a fake Discord. Tell it
 what happened, and look at what the bot did.
 
 Let the function that sets up your bot take a `ClientBuilder`, so that the test
-runs the same bot as `main`. The test needs two crates:
-`cargo add --dev rda-test serde_json`.
+runs the same bot as `main`.
 
 ```rust
 use rda::client::ClientBuilder;
 use rda::event::{EventCtx, GuildMemberAdd};
 use rda_test::client::{TestClient, TestGuild};
-use serde_json::json;
 
 const GENERAL: ChannelId = ChannelId::new(20).unwrap();
 
@@ -30,26 +28,25 @@ async fn new_members_are_welcomed() {
     let server = TestGuild::new(100).channel(20, "general");
     let bot = TestClient::start_in([server], my_bot).await;
 
-    let ada = json!({"guild_id": "100", "roles": [], "joined_at": "2026-01-01T00:00:00Z",
-        "deaf": false, "mute": false, "flags": 0,
-        "user": {"id": "7", "username": "ada", "discriminator": "0"}});
-    bot.dispatch("GUILD_MEMBER_ADD", &ada).await;
+    bot.member_join(100, 7).await;
 
     let sent = bot.discord().sent_messages();
-    assert_eq!(sent[0].content.as_deref(), Some("Welcome, ada!"));
+    assert_eq!(sent[0].content.as_deref(), Some("Welcome, user-7!"));
     bot.stop().await;
 }
 ```
 
-`dispatch` returns when the handlers are over, so a test can also check that
-nothing was sent. The data of an event is what Discord's documentation shows
-for it.
+`member_join` returns when the handlers are over, so a test can also check that
+nothing was sent.
 
 ## What you can do
 
 | Call | What happens |
 |---|---|
-| `bot.say(guild, channel, user, "hi")` | A member writes a message |
+| `bot.say(guild, channel, user, "hi")` | A member writes a message; `say_with` changes its JSON, for an attachment or a reply |
+| `bot.react(guild, channel, message, user, "👍")`, `bot.unreact(..)` | A member adds or removes a reaction |
+| `bot.member_join(guild, user)`, `bot.member_leave(..)` | Somebody joins or leaves a server |
+| `bot.dispatch("CHANNEL_CREATE", &data)` | Any other event, with the JSON of Discord's documentation (`cargo add --dev serde_json`) |
 | `bot.slash("ping").guild(100).send()` | Commands, clicks and forms, as with [`TestBot`](testing.md) |
 | `bot.run_task("cleanup")` | A task runs now |
 | `bot.join(TestGuild::new(101))` | The bot is added to a server |
