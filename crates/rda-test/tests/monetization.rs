@@ -243,6 +243,15 @@ async fn handlers_read_and_consume_the_payload_entitlements() {
         "/api/v10/applications/3/entitlements/1100000000000000000/consume"
     );
 
+    // Each has its own ID.
+    bot.discord()
+        .respond_always(Method::Post, CONSUME, MockResponse::no_content());
+    let invocation = bot.slash("claim").entitlement(COINS).entitlement(COINS);
+    let out = invocation.user(7).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Claimed 2"));
+    let calls = bot.discord().calls_to(Method::Post, CONSUME);
+    assert_ne!(calls[1].path_and_query, calls[2].path_and_query);
+
     let none = bot.slash("claim").send().await;
     assert_eq!(none.reply().unwrap().content(), Some("Claimed 0"));
 }

@@ -739,17 +739,32 @@ impl<'a> Invocation<'a> {
         } else {
             self.payload["user"]["id"] = Value::from(user.to_string());
         }
+        if let Some(Value::Array(entitlements)) = self.payload.get_mut("entitlements") {
+            for entitlement in entitlements {
+                entitlement["user_id"] = Value::from(user.to_string());
+            }
+        }
         self
     }
 
     /// Adds an entitlement to `sku` to the payload's `entitlements`, as
     /// Discord sends for a user who bought it: active, not consumed and
-    /// without an end date. Call it again for several SKUs.
+    /// without an end date. It belongs to the user who sends the
+    /// interaction. Call it again for several SKUs; each entitlement has an
+    /// ID of its own.
     pub fn entitlement(mut self, sku: u64) -> Self {
         // discord: developers/resources/entitlement.mdx, "Entitlement
         // Structure"; type 1 is PURCHASE.
+        let given = self.payload["entitlements"].as_array().map_or(0, Vec::len) as u64;
+        let user = self
+            .payload
+            .pointer("/member/user/id")
+            .or_else(|| self.payload.pointer("/user/id"))
+            .cloned();
         let entry = serde_json::json!({
-            "id": "1100000000000000000",
+            "id": (1_100_000_000_000_000_000 + given).to_string(),
+            "user_id": user,
+            "consumed": false,
             "sku_id": sku.to_string(),
             "application_id": APPLICATION_ID.to_string(),
             "type": 1,

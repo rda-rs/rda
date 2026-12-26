@@ -144,9 +144,13 @@ fn merge(into: &mut Value, from: &Value) {
     }
 }
 
-/// Changes the item of `list` with the same ID as `item`, or adds it.
+/// Changes the item of `list` with the same ID as `item`, or adds it, also
+/// to a server the test described without that list.
 fn upsert(server: &mut Value, list: &str, id: &str, item: &Value) {
-    let Some(items) = server.get_mut(list).and_then(Value::as_array_mut) else {
+    if !server[list].is_array() {
+        server[list] = Value::Array(Vec::new());
+    }
+    let Some(items) = server[list].as_array_mut() else {
         return;
     };
     match items
@@ -265,5 +269,22 @@ impl GuildView for View {
             VisibleChannel::new(channel.kind, &channel.overwrites).locked(channel.locked);
         view.parent_id = channel.parent;
         Some(ChannelView::Visible(view))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_event_adds_to_a_list_the_server_was_described_without() {
+        let servers = Servers::default();
+        servers.apply("GUILD_CREATE", &json!({"id": "1"}));
+        let member = json!({"guild_id": "1", "user": {"id": "5"}, "roles": ["3"]});
+        servers.apply("GUILD_MEMBER_ADD", &member);
+        let known = servers.member(1, 5).expect("the member was added");
+        assert_eq!(known["roles"], json!(["3"]));
     }
 }

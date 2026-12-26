@@ -1282,6 +1282,9 @@ need none of it.
   what a bot does, such as `postgres`, `nats` and `kafka`.
 - Webhook events: the documentation of `shutdown` said that running handlers
   are canceled. They are waited for, up to ten seconds.
+- `rda-test`: a role, member, channel or thread event for a server that was
+  described without that list is kept instead of dropped, and each
+  `Invocation::entitlement` has its own ID and the user it belongs to.
 
 ## [0.1.1] - 2026-12-23
 
