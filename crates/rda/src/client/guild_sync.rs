@@ -61,7 +61,7 @@ pub(super) async fn run(
                     here.clone().any(|(home, spec)| {
                         home.all().count() == 1
                             && spec.name() == command.name
-                            && u64::from(spec.kind().value()) == command.kind
+                            && command.kind == spec.kind().into()
                     })
                 });
                 inner.command_ids.add_of_guild(&registered);

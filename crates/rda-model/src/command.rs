@@ -17,7 +17,10 @@ use serde_json::{Map, Value};
 
 use crate::application::ApplicationIntegrationType;
 use crate::channel::ChannelType;
-use crate::interaction::{ApplicationCommandHandler, InteractionContextType};
+use crate::interaction::{
+    ApplicationCommandHandler, ApplicationCommandOptionType, ApplicationCommandType,
+    InteractionContextType,
+};
 use crate::permissions::Permissions;
 use crate::user::Locale;
 
@@ -78,6 +81,37 @@ impl CommandKind {
     }
 }
 
+impl From<CommandKind> for ApplicationCommandType {
+    fn from(kind: CommandKind) -> Self {
+        Self::from_value(kind.value().into())
+    }
+}
+
+impl CommandKind {
+    /// The kind for a command type Discord sent; `None` for one this
+    /// version of RDA does not know.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::command::CommandKind;
+    /// use rda_model::interaction::ApplicationCommandType;
+    ///
+    /// let kind = CommandKind::from_type(ApplicationCommandType::User);
+    /// assert_eq!(kind, Some(CommandKind::User));
+    /// assert_eq!(ApplicationCommandType::from(CommandKind::User), ApplicationCommandType::User);
+    /// ```
+    pub fn from_type(kind: ApplicationCommandType) -> Option<Self> {
+        match kind {
+            ApplicationCommandType::Chat => Some(Self::Slash),
+            ApplicationCommandType::User => Some(Self::User),
+            ApplicationCommandType::Message => Some(Self::Message),
+            ApplicationCommandType::PrimaryEntryPoint => Some(Self::EntryPoint),
+            ApplicationCommandType::Unknown(_) => None,
+        }
+    }
+}
+
 /// The type of a [`CommandOption`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -114,6 +148,33 @@ impl OptionKind {
 
     fn is_subcommand(self) -> bool {
         matches!(self, Self::SubCommand | Self::SubCommandGroup)
+    }
+}
+
+impl From<OptionKind> for ApplicationCommandOptionType {
+    fn from(kind: OptionKind) -> Self {
+        Self::from_value(kind.value().into())
+    }
+}
+
+impl OptionKind {
+    /// The kind for an option type Discord sent; `None` for one this
+    /// version of RDA does not know.
+    pub fn from_type(kind: ApplicationCommandOptionType) -> Option<Self> {
+        Some(match kind {
+            ApplicationCommandOptionType::SubCommand => Self::SubCommand,
+            ApplicationCommandOptionType::SubCommandGroup => Self::SubCommandGroup,
+            ApplicationCommandOptionType::String => Self::String,
+            ApplicationCommandOptionType::Integer => Self::Integer,
+            ApplicationCommandOptionType::Boolean => Self::Boolean,
+            ApplicationCommandOptionType::User => Self::User,
+            ApplicationCommandOptionType::Channel => Self::Channel,
+            ApplicationCommandOptionType::Role => Self::Role,
+            ApplicationCommandOptionType::Mentionable => Self::Mentionable,
+            ApplicationCommandOptionType::Number => Self::Number,
+            ApplicationCommandOptionType::Attachment => Self::Attachment,
+            ApplicationCommandOptionType::Unknown(_) => return None,
+        })
     }
 }
 
@@ -1443,9 +1504,10 @@ impl NormalizedCommand {
         Self { value }
     }
 
-    /// The command type (1 slash, 2 user, 3 message, 4 entry point).
-    pub fn kind(&self) -> u64 {
-        self.value.get("type").and_then(Value::as_u64).unwrap_or(1)
+    /// The command's type.
+    pub fn kind(&self) -> ApplicationCommandType {
+        let kind = self.value.get("type").and_then(Value::as_i64);
+        ApplicationCommandType::from_value(kind.unwrap_or(1))
     }
 
     /// The command name.
@@ -1701,6 +1763,24 @@ mod tests {
     }
 
     #[test]
+    fn kinds_match_discords_types_both_ways() {
+        for value in 1..=4 {
+            let sent = ApplicationCommandType::from_value(value);
+            let kind = CommandKind::from_type(sent).unwrap();
+            assert_eq!(i64::from(kind.value()), value);
+            assert_eq!(ApplicationCommandType::from(kind), sent);
+        }
+        for value in 1..=11 {
+            let sent = ApplicationCommandOptionType::from_value(value);
+            let kind = OptionKind::from_type(sent).unwrap();
+            assert_eq!(i64::from(kind.value()), value);
+            assert_eq!(ApplicationCommandOptionType::from(kind), sent);
+        }
+        assert!(CommandKind::from_type(ApplicationCommandType::from_value(99)).is_none());
+        assert!(OptionKind::from_type(ApplicationCommandOptionType::from_value(99)).is_none());
+    }
+
+    #[test]
     fn flag_setters_with_a_condition_match_the_plain_ones() {
         let option = || CommandOption::new(OptionKind::String, "reason", "Why");
         assert_eq!(option().required_if(true), option().required());
@@ -1719,7 +1799,7 @@ mod tests {
         let launch = CommandSpec::entry_point("Launch", "Open the game");
         assert_eq!(launch.validate(), Ok(()));
         let value = launch.normalized();
-        assert_eq!(value.kind(), 4);
+        assert_eq!(value.kind(), ApplicationCommandType::PrimaryEntryPoint);
         assert_eq!(value.as_value()["handler"], 1);
         let by_discord = CommandSpec::entry_point("Launch", "Open the game")
             .handler(ApplicationCommandHandler::DiscordLaunchActivity);

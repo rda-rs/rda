@@ -451,7 +451,7 @@ impl AuthorizationUrl {
             .find(|scope| !is_scope_token(scope.value()))
         {
             return Err(AuthorizationUrlError::InvalidScope {
-                scope: scope.value().to_owned(),
+                scope: scope.clone(),
             });
         }
 
@@ -499,7 +499,7 @@ impl AuthorizationUrl {
             })
         {
             return Err(AuthorizationUrlError::MissingResponseType {
-                scope: scope.value().to_owned(),
+                scope: scope.clone(),
             });
         }
 
@@ -509,7 +509,7 @@ impl AuthorizationUrl {
             && self.has_scope(&OAuth2Scope::RoleConnectionsWrite)
         {
             return Err(AuthorizationUrlError::ScopeNotAllowedWithImplicitGrant {
-                scope: OAuth2Scope::RoleConnectionsWrite.value().to_owned(),
+                scope: OAuth2Scope::RoleConnectionsWrite,
             });
         }
 
@@ -561,7 +561,7 @@ pub enum AuthorizationUrlError {
     /// `OAuth2Scope::from_value`.
     InvalidScope {
         /// The rejected scope.
-        scope: String,
+        scope: OAuth2Scope,
     },
     /// A parameter that needs scopes was set, but no scope was added. Only a
     /// bare install link (client ID, permissions, server) works without
@@ -583,13 +583,13 @@ pub enum AuthorizationUrlError {
     /// a `response_type`.
     MissingResponseType {
         /// The first scope that needs a response type.
-        scope: String,
+        scope: OAuth2Scope,
     },
     /// A scope that Discord does not allow with the implicit grant
     /// ([`ResponseType::Token`]) was requested.
     ScopeNotAllowedWithImplicitGrant {
         /// The scope, such as `"role_connections.write"`.
-        scope: String,
+        scope: OAuth2Scope,
     },
     /// A PKCE code challenge was set without [`ResponseType::Code`].
     CodeChallengeWithoutCodeGrant,
@@ -603,8 +603,9 @@ impl fmt::Display for AuthorizationUrlError {
         match self {
             Self::InvalidScope { scope } => write!(
                 f,
-                "invalid OAuth2 scope {scope:?}: a scope cannot be empty or contain \
-                 spaces, quotes or backslashes"
+                "invalid OAuth2 scope {:?}: a scope cannot be empty or contain \
+                 spaces, quotes or backslashes",
+                scope.value()
             ),
             Self::NoScopes { parameter } => write!(
                 f,
@@ -626,13 +627,15 @@ impl fmt::Display for AuthorizationUrlError {
             ),
             Self::MissingResponseType { scope } => write!(
                 f,
-                "the `{scope}` scope needs a response type; use `AuthorizationUrl::code` \
-                 or set `response_type`"
+                "the `{}` scope needs a response type; use `AuthorizationUrl::code` \
+                 or set `response_type`",
+                scope.value()
             ),
             Self::ScopeNotAllowedWithImplicitGrant { scope } => write!(
                 f,
-                "Discord does not allow the `{scope}` scope with the implicit grant; \
-                 use `ResponseType::Code`"
+                "Discord does not allow the `{}` scope with the implicit grant; \
+                 use `ResponseType::Code`",
+                scope.value()
             ),
             Self::CodeChallengeWithoutCodeGrant => f.write_str(
                 "a PKCE code challenge only works with the authorization code grant; \

@@ -31,6 +31,7 @@ use std::fmt;
 
 use rda_model::command::{CommandError, CommandKind, CommandSpec, NormalizedCommand};
 use rda_model::id::{ApplicationId, CommandId, GuildId};
+use rda_model::interaction::ApplicationCommandType;
 use serde_json::Value;
 
 use crate::client::{Http, RawResponse};
@@ -39,8 +40,8 @@ use crate::request::{Request, join};
 use crate::route::{Major, Method, Route, RouteKind};
 
 // discord: developers/interactions/application-commands.mdx, "Application
-// Command Types" (PRIMARY_ENTRY_POINT is type 4).
-const ENTRY_POINT: u64 = 4;
+// Command Types".
+const ENTRY_POINT: ApplicationCommandType = ApplicationCommandType::PrimaryEntryPoint;
 
 /// Where and how to sync commands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,18 +167,22 @@ pub struct RegisteredCommand {
     pub id: CommandId,
     /// Its name.
     pub name: String,
-    /// Its type (1 slash, 2 user, 3 message, 4 entry point).
-    pub kind: u64,
+    /// Its type.
+    pub kind: ApplicationCommandType,
 }
 
 impl RegisteredCommand {
-    /// Command `id` named `name` of type `kind` (1 slash, 2 user,
-    /// 3 message, 4 entry point).
-    pub fn new(id: CommandId, name: impl Into<String>, kind: u64) -> Self {
+    /// Command `id` named `name` of type `kind`, which can also be a
+    /// [`CommandKind`].
+    pub fn new(
+        id: CommandId,
+        name: impl Into<String>,
+        kind: impl Into<ApplicationCommandType>,
+    ) -> Self {
         Self {
             id,
             name: name.into(),
-            kind,
+            kind: kind.into(),
         }
     }
 }
@@ -675,9 +680,10 @@ impl<'a> GuildCommands<'a> {
     /// [`Http::api`] needs one request less.
     pub async fn remove(&self, kind: CommandKind, name: &str) -> Result<bool, SyncError> {
         let all = self.list().await?;
+        let kind = ApplicationCommandType::from(kind);
         let Some(command) = all
             .iter()
-            .find(|command| command.kind == u64::from(kind.value()) && command.name == name)
+            .find(|command| command.kind == kind && command.name == name)
         else {
             return Ok(false);
         };

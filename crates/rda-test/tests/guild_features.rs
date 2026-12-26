@@ -841,14 +841,14 @@ async fn soundboard_sounds_are_listed_created_edited_and_deleted() {
         .unwrap();
     guild
         .create_soundboard_sound(&http, "horn", MP3)
-        .custom_emoji(EmojiId::new(7).unwrap())
+        .emoji(EmojiId::new(7).unwrap())
         .await
         .unwrap();
     guild
         .edit_soundboard_sound(&http, sound)
         .name("trumpet")
         .volume(0.5)
-        .custom_emoji(EmojiId::new(7).unwrap())
+        .emoji(EmojiId::new(7).unwrap())
         .reason("Quieter")
         .await
         .unwrap();
@@ -1098,7 +1098,7 @@ async fn the_welcome_screen_is_fetched_and_edited() {
         .channels([
             WelcomeChannel::new(rules, "Read the rules").emoji("📜"),
             WelcomeChannel::new(ChannelId::new(71).unwrap(), "Say hello")
-                .custom_emoji(EmojiId::new(7).unwrap(), "wave"),
+                .emoji((EmojiId::new(7).unwrap(), "wave")),
             WelcomeChannel::new(ChannelId::new(72).unwrap(), "Play")
                 .emoji("<:dice:392938283556143104>"),
         ])

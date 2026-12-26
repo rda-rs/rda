@@ -3549,7 +3549,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-        emoji_name: &str,
+        emoji_name: impl Into<rda_model::message::ReactionEmoji>,
     ) -> ListMessageReactionsByEmoji<'a> {
         ListMessageReactionsByEmoji(
             crate::request::Request::new(
@@ -3566,7 +3566,7 @@ impl<'a> crate::client::Api<'a> {
                             &"/messages/",
                             &message_id.get(),
                             &"/reactions/",
-                            &crate::request::segment(emoji_name),
+                            &crate::request::segment(&emoji_name.into().to_string()),
                         ],
                     ),
                 ),
@@ -3583,7 +3583,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-        emoji_name: &str,
+        emoji_name: impl Into<rda_model::message::ReactionEmoji>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
             self.http,
@@ -3599,7 +3599,7 @@ impl<'a> crate::client::Api<'a> {
                         &"/messages/",
                         &message_id.get(),
                         &"/reactions/",
-                        &crate::request::segment(emoji_name),
+                        &crate::request::segment(&emoji_name.into().to_string()),
                     ],
                 ),
             ),
@@ -3616,7 +3616,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-        emoji_name: &str,
+        emoji_name: impl Into<rda_model::message::ReactionEmoji>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
             self.http,
@@ -3632,7 +3632,7 @@ impl<'a> crate::client::Api<'a> {
                         &"/messages/",
                         &message_id.get(),
                         &"/reactions/",
-                        &crate::request::segment(emoji_name),
+                        &crate::request::segment(&emoji_name.into().to_string()),
                         &"/@me",
                     ],
                 ),
@@ -3647,7 +3647,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-        emoji_name: &str,
+        emoji_name: impl Into<rda_model::message::ReactionEmoji>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
             self.http,
@@ -3663,7 +3663,7 @@ impl<'a> crate::client::Api<'a> {
                         &"/messages/",
                         &message_id.get(),
                         &"/reactions/",
-                        &crate::request::segment(emoji_name),
+                        &crate::request::segment(&emoji_name.into().to_string()),
                         &"/@me",
                     ],
                 ),
@@ -3680,7 +3680,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-        emoji_name: &str,
+        emoji_name: impl Into<rda_model::message::ReactionEmoji>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
@@ -3697,7 +3697,7 @@ impl<'a> crate::client::Api<'a> {
                         &"/messages/",
                         &message_id.get(),
                         &"/reactions/",
-                        &crate::request::segment(emoji_name),
+                        &crate::request::segment(&emoji_name.into().to_string()),
                         &"/",
                         &user_id.get(),
                     ],
@@ -8547,7 +8547,10 @@ pub struct GetEntitlements<'a>(
 );
 impl<'a> GetEntitlements<'a> {
     /// Sets the `user_id` query parameter.
-    pub fn user_id<M>(mut self, user_id: rda_model::id::Id<M>) -> Self {
+    pub fn user_id(
+        mut self,
+        user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("user_id", user_id.get());
         self
     }
@@ -8566,17 +8569,26 @@ impl<'a> GetEntitlements<'a> {
         self
     }
     /// Sets the `guild_id` query parameter.
-    pub fn guild_id<M>(mut self, guild_id: rda_model::id::Id<M>) -> Self {
+    pub fn guild_id(
+        mut self,
+        guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+    ) -> Self {
         self.0 = self.0.query("guild_id", guild_id.get());
         self
     }
     /// Sets the `before` query parameter.
-    pub fn before<M>(mut self, before: rda_model::id::Id<M>) -> Self {
+    pub fn before(
+        mut self,
+        before: rda_model::id::Id<rda_model::id::marker::EntitlementMarker>,
+    ) -> Self {
         self.0 = self.0.query("before", before.get());
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::EntitlementMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -8755,17 +8767,26 @@ pub struct ListMessages<'a>(
 );
 impl<'a> ListMessages<'a> {
     /// Sets the `around` query parameter.
-    pub fn around<M>(mut self, around: rda_model::id::Id<M>) -> Self {
+    pub fn around(
+        mut self,
+        around: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
+    ) -> Self {
         self.0 = self.0.query("around", around.get());
         self
     }
     /// Sets the `before` query parameter.
-    pub fn before<M>(mut self, before: rda_model::id::Id<M>) -> Self {
+    pub fn before(
+        mut self,
+        before: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
+    ) -> Self {
         self.0 = self.0.query("before", before.get());
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -8923,7 +8944,10 @@ pub struct ListMessageReactionsByEmoji<'a>(
 );
 impl<'a> ListMessageReactionsByEmoji<'a> {
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -9158,7 +9182,10 @@ pub struct GetAnswerVoters<'a>(
 );
 impl<'a> GetAnswerVoters<'a> {
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -9248,7 +9275,10 @@ impl<'a> ListThreadMembers<'a> {
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -9568,18 +9598,31 @@ impl<'a> ThreadSearch<'a> {
         self
     }
     /// Sets the `min_id` query parameter.
-    pub fn min_id<M>(mut self, min_id: rda_model::id::Id<M>) -> Self {
+    pub fn min_id(
+        mut self,
+        min_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("min_id", min_id.get());
         self
     }
     /// Sets the `max_id` query parameter.
-    pub fn max_id<M>(mut self, max_id: rda_model::id::Id<M>) -> Self {
+    pub fn max_id(
+        mut self,
+        max_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("max_id", max_id.get());
         self
     }
-    /// Sets the `tag` query parameter.
-    pub fn tag(mut self, tag: &str) -> Self {
-        self.0 = self.0.query("tag", tag);
+    /// Adds values of the `tag` query parameter, which is sent once for each value.
+    pub fn tag(
+        mut self,
+        tag: impl IntoIterator<
+            Item = rda_model::id::Id<rda_model::id::marker::TagMarker>,
+        >,
+    ) -> Self {
+        for value in tag {
+            self.0 = self.0.query("tag", value.get());
+        }
         self
     }
     /// Sets the `tag_setting` query parameter.
@@ -9689,7 +9732,10 @@ pub struct ListMyPrivateArchivedThreads<'a>(
 );
 impl<'a> ListMyPrivateArchivedThreads<'a> {
     /// Sets the `before` query parameter.
-    pub fn before<M>(mut self, before: rda_model::id::Id<M>) -> Self {
+    pub fn before(
+        mut self,
+        before: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("before", before.get());
         self
     }
@@ -9842,7 +9888,10 @@ pub struct ListGuildAuditLogEntries<'a>(
 );
 impl<'a> ListGuildAuditLogEntries<'a> {
     /// Sets the `user_id` query parameter.
-    pub fn user_id<M>(mut self, user_id: rda_model::id::Id<M>) -> Self {
+    pub fn user_id(
+        mut self,
+        user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("user_id", user_id.get());
         self
     }
@@ -9860,12 +9909,18 @@ impl<'a> ListGuildAuditLogEntries<'a> {
         self
     }
     /// Sets the `before` query parameter.
-    pub fn before<M>(mut self, before: rda_model::id::Id<M>) -> Self {
+    pub fn before(
+        mut self,
+        before: rda_model::id::Id<rda_model::id::marker::AuditLogEntryMarker>,
+    ) -> Self {
         self.0 = self.0.query("before", before.get());
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::AuditLogEntryMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -9950,12 +10005,18 @@ impl<'a> ListGuildBans<'a> {
         self
     }
     /// Sets the `before` query parameter.
-    pub fn before<M>(mut self, before: rda_model::id::Id<M>) -> Self {
+    pub fn before(
+        mut self,
+        before: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("before", before.get());
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -10035,7 +10096,10 @@ impl<'a> ListGuildMembers<'a> {
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -10206,9 +10270,11 @@ impl<'a> GuildSearch<'a> {
         self
     }
     /// Adds values of the `author_id` query parameter, which is sent once for each value.
-    pub fn author_id<M>(
+    pub fn author_id(
         mut self,
-        author_id: impl IntoIterator<Item = rda_model::id::Id<M>>,
+        author_id: impl IntoIterator<
+            Item = rda_model::id::Id<rda_model::id::marker::UserMarker>,
+        >,
     ) -> Self {
         for value in author_id {
             self.0 = self.0.query("author_id", value.get());
@@ -10226,9 +10292,11 @@ impl<'a> GuildSearch<'a> {
         self
     }
     /// Adds values of the `mentions` query parameter, which is sent once for each value.
-    pub fn mentions<M>(
+    pub fn mentions(
         mut self,
-        mentions: impl IntoIterator<Item = rda_model::id::Id<M>>,
+        mentions: impl IntoIterator<
+            Item = rda_model::id::Id<rda_model::id::marker::UserMarker>,
+        >,
     ) -> Self {
         for value in mentions {
             self.0 = self.0.query("mentions", value.get());
@@ -10236,9 +10304,11 @@ impl<'a> GuildSearch<'a> {
         self
     }
     /// Adds values of the `mentions_role_id` query parameter, which is sent once for each value.
-    pub fn mentions_role_id<M>(
+    pub fn mentions_role_id(
         mut self,
-        mentions_role_id: impl IntoIterator<Item = rda_model::id::Id<M>>,
+        mentions_role_id: impl IntoIterator<
+            Item = rda_model::id::Id<rda_model::id::marker::RoleMarker>,
+        >,
     ) -> Self {
         for value in mentions_role_id {
             self.0 = self.0.query("mentions_role_id", value.get());
@@ -10246,9 +10316,11 @@ impl<'a> GuildSearch<'a> {
         self
     }
     /// Adds values of the `replied_to_user_id` query parameter, which is sent once for each value.
-    pub fn replied_to_user_id<M>(
+    pub fn replied_to_user_id(
         mut self,
-        replied_to_user_id: impl IntoIterator<Item = rda_model::id::Id<M>>,
+        replied_to_user_id: impl IntoIterator<
+            Item = rda_model::id::Id<rda_model::id::marker::UserMarker>,
+        >,
     ) -> Self {
         for value in replied_to_user_id {
             self.0 = self.0.query("replied_to_user_id", value.get());
@@ -10256,9 +10328,11 @@ impl<'a> GuildSearch<'a> {
         self
     }
     /// Adds values of the `replied_to_message_id` query parameter, which is sent once for each value.
-    pub fn replied_to_message_id<M>(
+    pub fn replied_to_message_id(
         mut self,
-        replied_to_message_id: impl IntoIterator<Item = rda_model::id::Id<M>>,
+        replied_to_message_id: impl IntoIterator<
+            Item = rda_model::id::Id<rda_model::id::marker::MessageMarker>,
+        >,
     ) -> Self {
         for value in replied_to_message_id {
             self.0 = self.0.query("replied_to_message_id", value.get());
@@ -10271,12 +10345,18 @@ impl<'a> GuildSearch<'a> {
         self
     }
     /// Sets the `min_id` query parameter.
-    pub fn min_id<M>(mut self, min_id: rda_model::id::Id<M>) -> Self {
+    pub fn min_id(
+        mut self,
+        min_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
+    ) -> Self {
         self.0 = self.0.query("min_id", min_id.get());
         self
     }
     /// Sets the `max_id` query parameter.
-    pub fn max_id<M>(mut self, max_id: rda_model::id::Id<M>) -> Self {
+    pub fn max_id(
+        mut self,
+        max_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
+    ) -> Self {
         self.0 = self.0.query("max_id", max_id.get());
         self
     }
@@ -10361,9 +10441,11 @@ impl<'a> GuildSearch<'a> {
         self
     }
     /// Adds values of the `channel_id` query parameter, which is sent once for each value.
-    pub fn channel_id<M>(
+    pub fn channel_id(
         mut self,
-        channel_id: impl IntoIterator<Item = rda_model::id::Id<M>>,
+        channel_id: impl IntoIterator<
+            Item = rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+        >,
     ) -> Self {
         for value in channel_id {
             self.0 = self.0.query("channel_id", value.get());
@@ -10543,12 +10625,18 @@ impl<'a> GetGuildJoinRequests<'a> {
         self
     }
     /// Sets the `before` query parameter.
-    pub fn before<M>(mut self, before: rda_model::id::Id<M>) -> Self {
+    pub fn before(
+        mut self,
+        before: rda_model::id::Id<rda_model::id::marker::JoinRequestMarker>,
+    ) -> Self {
         self.0 = self.0.query("before", before.get());
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::JoinRequestMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -10798,12 +10886,18 @@ impl<'a> ListGuildScheduledEventUsers<'a> {
         self
     }
     /// Sets the `before` query parameter.
-    pub fn before<M>(mut self, before: rda_model::id::Id<M>) -> Self {
+    pub fn before(
+        mut self,
+        before: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("before", before.get());
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -10884,10 +10978,12 @@ pub struct CountGuildScheduledEventUsers<'a>(
 );
 impl<'a> CountGuildScheduledEventUsers<'a> {
     /// Adds values of the `guild_scheduled_event_exception_ids` query parameter, which is sent once for each value.
-    pub fn guild_scheduled_event_exception_ids<M>(
+    pub fn guild_scheduled_event_exception_ids(
         mut self,
         guild_scheduled_event_exception_ids: impl IntoIterator<
-            Item = rda_model::id::Id<M>,
+            Item = rda_model::id::Id<
+                rda_model::id::marker::ScheduledEventExceptionMarker,
+            >,
         >,
     ) -> Self {
         for value in guild_scheduled_event_exception_ids {
@@ -10982,12 +11078,18 @@ impl<'a> ListGuildScheduledEventExceptionUsers<'a> {
         self
     }
     /// Sets the `before` query parameter.
-    pub fn before<M>(mut self, before: rda_model::id::Id<M>) -> Self {
+    pub fn before(
+        mut self,
+        before: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("before", before.get());
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -11146,9 +11248,11 @@ impl<'a> InviteResolve<'a> {
         self
     }
     /// Sets the `guild_scheduled_event_id` query parameter.
-    pub fn guild_scheduled_event_id<M>(
+    pub fn guild_scheduled_event_id(
         mut self,
-        guild_scheduled_event_id: rda_model::id::Id<M>,
+        guild_scheduled_event_id: rda_model::id::Id<
+            rda_model::id::marker::ScheduledEventMarker,
+        >,
     ) -> Self {
         self.0 = self
             .0
@@ -11156,17 +11260,17 @@ impl<'a> InviteResolve<'a> {
         self
     }
     /// Sets the `target_channel_id` query parameter.
-    pub fn target_channel_id<M>(
+    pub fn target_channel_id(
         mut self,
-        target_channel_id: rda_model::id::Id<M>,
+        target_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> Self {
         self.0 = self.0.query("target_channel_id", target_channel_id.get());
         self
     }
     /// Sets the `target_message_id` query parameter.
-    pub fn target_message_id<M>(
+    pub fn target_message_id(
         mut self,
-        target_message_id: rda_model::id::Id<M>,
+        target_message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
     ) -> Self {
         self.0 = self.0.query("target_message_id", target_message_id.get());
         self
@@ -11317,12 +11421,18 @@ pub struct GetSkuSubscriptions<'a>(
 );
 impl<'a> GetSkuSubscriptions<'a> {
     /// Sets the `before` query parameter.
-    pub fn before<M>(mut self, before: rda_model::id::Id<M>) -> Self {
+    pub fn before(
+        mut self,
+        before: rda_model::id::Id<rda_model::id::marker::SubscriptionMarker>,
+    ) -> Self {
         self.0 = self.0.query("before", before.get());
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::SubscriptionMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -11332,7 +11442,10 @@ impl<'a> GetSkuSubscriptions<'a> {
         self
     }
     /// Sets the `user_id` query parameter.
-    pub fn user_id<M>(mut self, user_id: rda_model::id::Id<M>) -> Self {
+    pub fn user_id(
+        mut self,
+        user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("user_id", user_id.get());
         self
     }
@@ -11410,7 +11523,10 @@ pub struct GetSkuSubscription<'a>(
 );
 impl<'a> GetSkuSubscription<'a> {
     /// Sets the `user_id` query parameter.
-    pub fn user_id<M>(mut self, user_id: rda_model::id::Id<M>) -> Self {
+    pub fn user_id(
+        mut self,
+        user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> Self {
         self.0 = self.0.query("user_id", user_id.get());
         self
     }
@@ -11483,12 +11599,18 @@ impl<'a> std::future::IntoFuture for GetSkuSubscription<'a> {
 pub struct ListMyGuilds<'a>(crate::request::Request<'a, Vec<rda_model::guild::MyGuild>>);
 impl<'a> ListMyGuilds<'a> {
     /// Sets the `before` query parameter.
-    pub fn before<M>(mut self, before: rda_model::id::Id<M>) -> Self {
+    pub fn before(
+        mut self,
+        before: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+    ) -> Self {
         self.0 = self.0.query("before", before.get());
         self
     }
     /// Sets the `after` query parameter.
-    pub fn after<M>(mut self, after: rda_model::id::Id<M>) -> Self {
+    pub fn after(
+        mut self,
+        after: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+    ) -> Self {
         self.0 = self.0.query("after", after.get());
         self
     }
@@ -11581,7 +11703,10 @@ impl<'a> ExecuteWebhook<'a> {
         self
     }
     /// Sets the `thread_id` query parameter.
-    pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
+    pub fn thread_id(
+        mut self,
+        thread_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }
@@ -11677,7 +11802,10 @@ impl<'a> ExecuteGithubCompatibleWebhook<'a> {
         self
     }
     /// Sets the `thread_id` query parameter.
-    pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
+    pub fn thread_id(
+        mut self,
+        thread_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }
@@ -11746,7 +11874,10 @@ pub struct GetOriginalWebhookMessage<'a>(
 );
 impl<'a> GetOriginalWebhookMessage<'a> {
     /// Sets the `thread_id` query parameter.
-    pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
+    pub fn thread_id(
+        mut self,
+        thread_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }
@@ -11819,7 +11950,10 @@ impl<'a> std::future::IntoFuture for GetOriginalWebhookMessage<'a> {
 pub struct DeleteOriginalWebhookMessage<'a>(crate::request::Request<'a, ()>);
 impl<'a> DeleteOriginalWebhookMessage<'a> {
     /// Sets the `thread_id` query parameter.
-    pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
+    pub fn thread_id(
+        mut self,
+        thread_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }
@@ -11888,7 +12022,10 @@ pub struct UpdateOriginalWebhookMessage<'a>(
 );
 impl<'a> UpdateOriginalWebhookMessage<'a> {
     /// Sets the `thread_id` query parameter.
-    pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
+    pub fn thread_id(
+        mut self,
+        thread_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }
@@ -11974,7 +12111,10 @@ pub struct GetWebhookMessage<'a>(
 );
 impl<'a> GetWebhookMessage<'a> {
     /// Sets the `thread_id` query parameter.
-    pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
+    pub fn thread_id(
+        mut self,
+        thread_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }
@@ -12047,7 +12187,10 @@ impl<'a> std::future::IntoFuture for GetWebhookMessage<'a> {
 pub struct DeleteWebhookMessage<'a>(crate::request::Request<'a, ()>);
 impl<'a> DeleteWebhookMessage<'a> {
     /// Sets the `thread_id` query parameter.
-    pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
+    pub fn thread_id(
+        mut self,
+        thread_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }
@@ -12116,7 +12259,10 @@ pub struct UpdateWebhookMessage<'a>(
 );
 impl<'a> UpdateWebhookMessage<'a> {
     /// Sets the `thread_id` query parameter.
-    pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
+    pub fn thread_id(
+        mut self,
+        thread_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }
@@ -12207,7 +12353,10 @@ impl<'a> ExecuteSlackCompatibleWebhook<'a> {
         self
     }
     /// Sets the `thread_id` query parameter.
-    pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
+    pub fn thread_id(
+        mut self,
+        thread_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    ) -> Self {
         self.0 = self.0.query("thread_id", thread_id.get());
         self
     }

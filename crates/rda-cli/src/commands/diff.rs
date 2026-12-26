@@ -16,11 +16,12 @@ use rda_http::request::Request;
 use rda_http::route::{Major, Method, Route, RouteKind};
 use rda_model::command::NormalizedCommand;
 use rda_model::id::{ApplicationId, GuildId};
+use rda_model::interaction::ApplicationCommandType;
 use serde_json::Value;
 
 // discord: developers/interactions/application-commands.mdx, "Application
-// Command Types" (PRIMARY_ENTRY_POINT is type 4; it can only be global).
-const ENTRY_POINT: u64 = 4;
+// Command Types" (PRIMARY_ENTRY_POINT can only be global).
+const ENTRY_POINT: ApplicationCommandType = ApplicationCommandType::PrimaryEntryPoint;
 
 /// How one command differs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,7 +72,7 @@ pub(crate) fn compare(
             changes.push((key(command), change));
         }
     }
-    changes.sort_by(|a, b| a.0.cmp(&b.0));
+    changes.sort_by_cached_key(|((kind, name), _)| (kind.value(), name.clone()));
     changes
         .into_iter()
         .map(|((kind, name), change)| (display_name(kind, &name), change))
@@ -94,13 +95,13 @@ fn changed_fields(local: &Value, remote: &Value) -> Vec<String> {
 }
 
 /// How a command is named in the output: `/name` for slash commands.
-pub(crate) fn display_name(kind: u64, name: &str) -> String {
+pub(crate) fn display_name(kind: ApplicationCommandType, name: &str) -> String {
     match kind {
-        1 => format!("/{name}"),
-        2 => format!("{name} (user menu)"),
-        3 => format!("{name} (message menu)"),
-        4 => format!("{name} (entry point)"),
-        _ => format!("{name} (type {kind})"),
+        ApplicationCommandType::Chat => format!("/{name}"),
+        ApplicationCommandType::User => format!("{name} (user menu)"),
+        ApplicationCommandType::Message => format!("{name} (message menu)"),
+        ApplicationCommandType::PrimaryEntryPoint => format!("{name} (entry point)"),
+        _ => format!("{name} (type {})", kind.value()),
     }
 }
 

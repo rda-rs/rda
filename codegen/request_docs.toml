@@ -849,8 +849,7 @@ characters. Required for voice messages."""
 Whether the file is blurred until clicked (the `IS_SPOILER` attachment
 flag). Can be changed on existing attachments when editing."""
 "CustomClientThemeShareRequest.colors" = """
-The theme's colors as six-digit hex strings without `#` (such as
-`5865F2`), 1 to 5 of them."""
+The theme's colors, 1 to 5 of them."""
 "CustomClientThemeShareRequest.gradient_angle" = """
 The direction of the color gradient in degrees, 0 to 360."""
 "CustomClientThemeShareRequest.base_mix" = """
@@ -1569,7 +1568,7 @@ default."""
 "ColorPickerComponentForModalRequest.required" = """
 Whether a color must be chosen to submit the modal. On by default."""
 "ColorPickerComponentForModalRequest.default" = """
-The color chosen when the modal opens, from `0x000000` to `0xFFFFFF`."""
+The color chosen when the modal opens."""
 "ThumbnailComponentForMessageRequest.size" = """
 How large the image is shown; large, and smaller on narrow screens, when
 unset."""

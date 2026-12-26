@@ -39,11 +39,11 @@ fn check_name(name: &str) -> Result {
 
 /// The roles without repeats, in the order first given, as the request
 /// bodies take them.
-fn unique_roles(roles: Vec<RoleId>) -> Vec<Option<RoleId>> {
-    let mut unique: Vec<Option<RoleId>> = Vec::with_capacity(roles.len());
+fn unique_roles(roles: Vec<RoleId>) -> Vec<RoleId> {
+    let mut unique = Vec::with_capacity(roles.len());
     for role in roles {
-        if !unique.contains(&Some(role)) {
-            unique.push(Some(role));
+        if !unique.contains(&role) {
+            unique.push(role);
         }
     }
     unique

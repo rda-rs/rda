@@ -93,6 +93,11 @@ pub struct Overrides {
     /// takes the IDs.
     #[serde(default)]
     pub query_ids: BTreeMap<String, String>,
+    /// What the ID a query parameter takes belongs to, by
+    /// `operation_id.parameter`, for a name that `[id_marker.field]` does
+    /// not decide, such as `before`.
+    #[serde(default, deserialize_with = "expanded_query_markers")]
+    pub query_marker: BTreeMap<String, String>,
     /// Values sent for a query parameter that was not set, by
     /// `operation_id.parameter`, where Discord's own default does not fit
     /// the method's return type.
@@ -208,6 +213,15 @@ where
 {
     let raw = BTreeMap::deserialize(deserializer)?;
     expand_fields("wire_type", "form", raw).map_err(serde::de::Error::custom)
+}
+
+/// Reads the `[query_marker]` table, expanding `{A,B}.parameter` keys.
+fn expanded_query_markers<'de, D>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = BTreeMap::deserialize(deserializer)?;
+    expand_fields("query_marker", "marker", raw).map_err(serde::de::Error::custom)
 }
 
 /// Reads a list of fields, expanding `{A,B}.field` entries.
@@ -499,6 +513,26 @@ impl Overrides {
     pub fn string_type(&self, owner: &str, json: &str) -> Option<FieldType> {
         let named = self.field_type.get(&format!("{owner}.{json}"));
         named.or_else(|| self.field_type.get(json)).copied()
+    }
+
+    /// The marker of the ID that the query parameter `name` of `operation`
+    /// takes; `None` for one that may be the ID of anything (listed in
+    /// [`IdMarkers::generic`]).
+    ///
+    /// # Errors
+    ///
+    /// An ID of an unknown kind.
+    pub fn query_marker(&self, operation: &str, name: &str) -> Result<Option<&str>, String> {
+        let key = format!("{operation}.{name}");
+        let named = self.query_marker.get(&key);
+        match named.or_else(|| self.id_marker.field.get(name)) {
+            Some(marker) => Ok(Some(marker)),
+            None if self.id_marker.generic.contains(&key) => Ok(None),
+            None => Err(format!(
+                "the query parameter `{key}` is an ID of an unknown kind; give it a marker \
+                 under [query_marker], or list it in `generic`"
+            )),
+        }
     }
 
     /// The type of the keys of the map field `json` of schema `owner`.

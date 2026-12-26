@@ -2992,12 +2992,12 @@ impl serde_core::Serialize for ApplicationOAuth2InstallParams {
 pub struct ApplicationRoleConnectionsMetadataItemRequest {
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::user::Locale, Option<rda_model::str::Str>>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     key: rda_model::str::Str,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::user::Locale, Option<rda_model::str::Str>>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     kind: rda_model::application::MetadataItemType,
 }
@@ -3035,7 +3035,7 @@ impl ApplicationRoleConnectionsMetadataItemRequest {
         mut self,
         description_localizations: std::collections::BTreeMap<
             rda_model::user::Locale,
-            Option<rda_model::str::Str>,
+            rda_model::str::Str,
         >,
     ) -> Self {
         self.description_localizations = Some(description_localizations);
@@ -3046,7 +3046,7 @@ impl ApplicationRoleConnectionsMetadataItemRequest {
         mut self,
         name_localizations: std::collections::BTreeMap<
             rda_model::user::Locale,
-            Option<rda_model::str::Str>,
+            rda_model::str::Str,
         >,
     ) -> Self {
         self.name_localizations = Some(name_localizations);
@@ -3096,7 +3096,7 @@ pub struct ApplicationUpdateFormPartial {
     integration_types_config: rda_model::patch::Patch<
         std::collections::BTreeMap<
             rda_model::application::ApplicationIntegrationType,
-            Option<crate::api::ApplicationIntegrationTypeConfiguration>,
+            crate::api::ApplicationIntegrationTypeConfiguration,
         >,
     >,
     interactions_endpoint_url: rda_model::patch::Patch<rda_model::str::Str>,
@@ -3280,7 +3280,7 @@ impl ApplicationUpdateFormPartial {
         mut self,
         integration_types_config: std::collections::BTreeMap<
             rda_model::application::ApplicationIntegrationType,
-            Option<crate::api::ApplicationIntegrationTypeConfiguration>,
+            crate::api::ApplicationIntegrationTypeConfiguration,
         >,
     ) -> Self {
         self.integration_types_config = rda_model::patch::Patch::Set(
@@ -5196,7 +5196,7 @@ impl serde_core::Serialize for CollapsibleItemRequest {
 #[must_use]
 pub struct ColorPickerComponentForModalRequest {
     custom_id: rda_model::str::Str,
-    default: Option<i64>,
+    default: Option<rda_model::color::Color>,
     id: Option<u32>,
     required: Option<bool>,
     kind: rda_model::component::MessageComponentType,
@@ -5222,9 +5222,9 @@ impl ColorPickerComponentForModalRequest {
             kind: rda_model::component::MessageComponentType::ColorPicker,
         }
     }
-    /// The color chosen when the modal opens, from `0x000000` to `0xFFFFFF`.
-    pub fn default(mut self, default: i64) -> Self {
-        self.default = Some(default);
+    /// The color chosen when the modal opens.
+    pub fn default(mut self, default: impl Into<rda_model::color::Color>) -> Self {
+        self.default = Some(default.into());
         self
     }
     /// A 32-bit number that identifies the component in interaction payloads.
@@ -5584,7 +5584,7 @@ impl serde_core::Serialize for CreateGroupDmInviteRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateGuildChannelRequest {
-    available_tags: Option<Vec<Option<crate::api::CreateOrUpdateThreadTagRequest>>>,
+    available_tags: Option<Vec<crate::api::CreateOrUpdateThreadTagRequest>>,
     bitrate: Option<i64>,
     default_auto_archive_duration: Option<rda_model::channel::ThreadAutoArchiveDuration>,
     default_forum_layout: Option<rda_model::channel::ForumLayout>,
@@ -5640,7 +5640,7 @@ impl CreateGuildChannelRequest {
     pub fn available_tags(
         mut self,
         available_tags: impl IntoIterator<
-            Item = Option<crate::api::CreateOrUpdateThreadTagRequest>,
+            Item = crate::api::CreateOrUpdateThreadTagRequest,
         >,
     ) -> Self {
         self.available_tags = Some(available_tags.into_iter().collect());
@@ -5867,7 +5867,7 @@ impl serde_core::Serialize for CreateGuildChannelRequest {
 pub struct CreateGuildEmojiRequest {
     image: rda_model::str::Str,
     name: rda_model::str::Str,
-    roles: Option<Vec<Option<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>>,
+    roles: Option<Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
 }
 impl CreateGuildEmojiRequest {
     /// A body with the required fields; set the others with the setters.
@@ -5894,7 +5894,7 @@ impl CreateGuildEmojiRequest {
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
-            Item = Option<rda_model::id::Id<rda_model::id::marker::RoleMarker>>,
+            Item = rda_model::id::Id<rda_model::id::marker::RoleMarker>,
         >,
     ) -> Self {
         self.roles = Some(roles.into_iter().collect());
@@ -6438,7 +6438,7 @@ pub struct CreatePrivateChannelRequest {
     nicks: Option<
         std::collections::BTreeMap<
             rda_model::id::Id<rda_model::id::marker::UserMarker>,
-            Option<rda_model::str::Str>,
+            rda_model::str::Str,
         >,
     >,
     recipient_id: Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
@@ -6477,7 +6477,7 @@ impl CreatePrivateChannelRequest {
         mut self,
         nicks: std::collections::BTreeMap<
             rda_model::id::Id<rda_model::id::marker::UserMarker>,
-            Option<rda_model::str::Str>,
+            rda_model::str::Str,
         >,
     ) -> Self {
         self.nicks = Some(nicks);
@@ -6558,8 +6558,8 @@ impl CreateRoleRequest {
     }
     /// The role's colors: one primary color, or a gradient when secondary and
     /// tertiary colors are set. A new role has no color when it is unset.
-    pub fn colors(mut self, colors: crate::api::RoleColors) -> Self {
-        self.colors = Some(colors);
+    pub fn colors(mut self, colors: impl Into<crate::api::RoleColors>) -> Self {
+        self.colors = Some(colors.into());
         self
     }
     /// Whether members with the role are listed in their own group in the member
@@ -6924,7 +6924,7 @@ impl serde_core::Serialize for CreateWebhookRequest {
 pub struct CustomClientThemeShareRequest {
     base_mix: i64,
     base_theme: Option<rda_model::message::BaseTheme>,
-    colors: Vec<rda_model::str::Str>,
+    colors: Vec<rda_model::color::Color>,
     gradient_angle: i64,
 }
 impl CustomClientThemeShareRequest {
@@ -6933,19 +6933,18 @@ impl CustomClientThemeShareRequest {
     /// # Arguments
     ///
     /// - `base_mix`: How strongly the colors are mixed into the base theme, 0 to 100.
-    /// - `colors`: The theme's colors as six-digit hex strings without `#` (such as
-    ///   `5865F2`), 1 to 5 of them.
+    /// - `colors`: The theme's colors, 1 to 5 of them.
     /// - `gradient_angle`: The direction of the color gradient in degrees, 0 to 360.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         base_mix: i64,
-        colors: impl IntoIterator<Item = rda_model::str::Str>,
+        colors: impl IntoIterator<Item = impl Into<rda_model::color::Color>>,
         gradient_angle: i64,
     ) -> Self {
         Self {
             base_mix,
             base_theme: None,
-            colors: colors.into_iter().collect(),
+            colors: colors.into_iter().map(Into::into).collect(),
             gradient_angle,
         }
     }
@@ -6967,7 +6966,7 @@ impl serde_core::Serialize for CustomClientThemeShareRequest {
         if let Some(value) = &self.base_theme {
             state.serialize_entry("base_theme", value)?;
         }
-        state.serialize_entry("colors", &self.colors)?;
+        state.serialize_entry("colors", &crate::request::bare_hex(&self.colors))?;
         state.serialize_entry("gradient_angle", &self.gradient_angle)?;
         state.end()
     }
@@ -9167,7 +9166,7 @@ pub struct GuildPatchRequestPartial {
     explicit_content_filter: rda_model::patch::Patch<
         rda_model::guild::GuildExplicitContentFilterType,
     >,
-    features: rda_model::patch::Patch<Vec<Option<rda_model::str::Str>>>,
+    features: rda_model::patch::Patch<Vec<rda_model::guild::GuildFeature>>,
     home_header: rda_model::patch::Patch<rda_model::str::Str>,
     icon: rda_model::patch::Patch<rda_model::str::Str>,
     name: Option<rda_model::str::Str>,
@@ -9328,7 +9327,7 @@ impl GuildPatchRequestPartial {
     /// include the ones it already has.
     pub fn features(
         mut self,
-        features: impl IntoIterator<Item = Option<rda_model::str::Str>>,
+        features: impl IntoIterator<Item = rda_model::guild::GuildFeature>,
     ) -> Self {
         self.features = rda_model::patch::Patch::Set(features.into_iter().collect());
         self
@@ -10461,7 +10460,7 @@ impl serde_core::Serialize for IncomingWebhookUpdateRequestPartial {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct InteractionApplicationCommandAutocompleteCallbackIntegerData {
-    choices: Option<Vec<Option<crate::api::ApplicationCommandOptionIntegerChoice>>>,
+    choices: Option<Vec<crate::api::ApplicationCommandOptionIntegerChoice>>,
 }
 impl InteractionApplicationCommandAutocompleteCallbackIntegerData {
     /// An empty body; set fields with the setters.
@@ -10473,7 +10472,7 @@ impl InteractionApplicationCommandAutocompleteCallbackIntegerData {
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
-            Item = Option<crate::api::ApplicationCommandOptionIntegerChoice>,
+            Item = crate::api::ApplicationCommandOptionIntegerChoice,
         >,
     ) -> Self {
         self.choices = Some(choices.into_iter().collect());
@@ -10503,7 +10502,7 @@ for InteractionApplicationCommandAutocompleteCallbackIntegerData {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct InteractionApplicationCommandAutocompleteCallbackNumberData {
-    choices: Option<Vec<Option<crate::api::ApplicationCommandOptionNumberChoice>>>,
+    choices: Option<Vec<crate::api::ApplicationCommandOptionNumberChoice>>,
 }
 impl InteractionApplicationCommandAutocompleteCallbackNumberData {
     /// An empty body; set fields with the setters.
@@ -10515,7 +10514,7 @@ impl InteractionApplicationCommandAutocompleteCallbackNumberData {
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
-            Item = Option<crate::api::ApplicationCommandOptionNumberChoice>,
+            Item = crate::api::ApplicationCommandOptionNumberChoice,
         >,
     ) -> Self {
         self.choices = Some(choices.into_iter().collect());
@@ -10545,7 +10544,7 @@ for InteractionApplicationCommandAutocompleteCallbackNumberData {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct InteractionApplicationCommandAutocompleteCallbackStringData {
-    choices: Option<Vec<Option<crate::api::ApplicationCommandOptionStringChoice>>>,
+    choices: Option<Vec<crate::api::ApplicationCommandOptionStringChoice>>,
 }
 impl InteractionApplicationCommandAutocompleteCallbackStringData {
     /// An empty body; set fields with the setters.
@@ -10557,7 +10556,7 @@ impl InteractionApplicationCommandAutocompleteCallbackStringData {
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
-            Item = Option<crate::api::ApplicationCommandOptionStringChoice>,
+            Item = crate::api::ApplicationCommandOptionStringChoice,
         >,
     ) -> Self {
         self.choices = Some(choices.into_iter().collect());
@@ -11832,10 +11831,10 @@ impl serde_core::Serialize for MenuActionItemComponentForMessageRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct MessageAllowedMentionsRequest {
-    parse: Option<Vec<Option<rda_model::message::AllowedMentionType>>>,
+    parse: Option<Vec<rda_model::message::AllowedMentionType>>,
     replied_user: Option<bool>,
-    roles: Option<Vec<Option<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>>,
-    users: Option<Vec<Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>>>,
+    roles: Option<Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
+    users: Option<Vec<rda_model::id::Id<rda_model::id::marker::UserMarker>>>,
 }
 impl MessageAllowedMentionsRequest {
     /// An empty body; set fields with the setters.
@@ -11855,7 +11854,7 @@ impl MessageAllowedMentionsRequest {
     /// Discord rejects a body that has both.
     pub fn parse(
         mut self,
-        parse: impl IntoIterator<Item = Option<rda_model::message::AllowedMentionType>>,
+        parse: impl IntoIterator<Item = rda_model::message::AllowedMentionType>,
     ) -> Self {
         self.parse = Some(parse.into_iter().collect());
         self
@@ -11871,7 +11870,7 @@ impl MessageAllowedMentionsRequest {
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
-            Item = Option<rda_model::id::Id<rda_model::id::marker::RoleMarker>>,
+            Item = rda_model::id::Id<rda_model::id::marker::RoleMarker>,
         >,
     ) -> Self {
         self.roles = Some(roles.into_iter().collect());
@@ -11882,7 +11881,7 @@ impl MessageAllowedMentionsRequest {
     pub fn users(
         mut self,
         users: impl IntoIterator<
-            Item = Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
+            Item = rda_model::id::Id<rda_model::id::marker::UserMarker>,
         >,
     ) -> Self {
         self.users = Some(users.into_iter().collect());
@@ -13909,7 +13908,7 @@ pub struct RichEmbed {
     thumbnail: Option<crate::api::RichEmbedThumbnail>,
     timestamp: Option<rda_model::timestamp::Timestamp>,
     title: Option<rda_model::str::Str>,
-    kind: Option<rda_model::str::Str>,
+    kind: Option<rda_model::message::EmbedType>,
     url: Option<rda_model::str::Str>,
     video: Option<crate::api::RichEmbedVideo>,
 }
@@ -13996,8 +13995,8 @@ impl RichEmbed {
     }
     /// The embed type. Embeds that apps send are always `rich`; Discord ignores
     /// other values.
-    pub fn kind(mut self, kind: impl Into<rda_model::str::Str>) -> Self {
-        self.kind = Some(kind.into());
+    pub fn kind(mut self, kind: rda_model::message::EmbedType) -> Self {
+        self.kind = Some(kind);
         self
     }
     /// The link the title points to. Embeds with the same URL in one message are
@@ -17453,7 +17452,7 @@ impl serde_core::Serialize for UpdateGuildChannelRequestPartial {
 pub struct UpdateGuildEmojiRequest {
     name: Option<rda_model::str::Str>,
     roles: rda_model::patch::Patch<
-        Vec<Option<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
+        Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>,
     >,
 }
 impl UpdateGuildEmojiRequest {
@@ -17475,7 +17474,7 @@ impl UpdateGuildEmojiRequest {
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
-            Item = Option<rda_model::id::Id<rda_model::id::marker::RoleMarker>>,
+            Item = rda_model::id::Id<rda_model::id::marker::RoleMarker>,
         >,
     ) -> Self {
         self.roles = rda_model::patch::Patch::Set(roles.into_iter().collect());
@@ -17524,7 +17523,7 @@ pub struct UpdateGuildMemberRequest {
     mute: rda_model::patch::Patch<bool>,
     nick: rda_model::patch::Patch<rda_model::str::Str>,
     roles: rda_model::patch::Patch<
-        Vec<Option<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
+        Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>,
     >,
 }
 impl UpdateGuildMemberRequest {
@@ -17633,7 +17632,7 @@ impl UpdateGuildMemberRequest {
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
-            Item = Option<rda_model::id::Id<rda_model::id::marker::RoleMarker>>,
+            Item = rda_model::id::Id<rda_model::id::marker::RoleMarker>,
         >,
     ) -> Self {
         self.roles = rda_model::patch::Patch::Set(roles.into_iter().collect());
@@ -18271,8 +18270,8 @@ impl UpdateRoleRequestPartial {
     }
     /// The role's colors: one primary color, or a gradient when secondary and
     /// tertiary colors are set. A new role has no color when it is unset.
-    pub fn colors(mut self, colors: crate::api::RoleColors) -> Self {
-        self.colors = rda_model::patch::Patch::Set(colors);
+    pub fn colors(mut self, colors: impl Into<crate::api::RoleColors>) -> Self {
+        self.colors = rda_model::patch::Patch::Set(colors.into());
         self
     }
     /// Sends `colors` as `null`, which clears it.

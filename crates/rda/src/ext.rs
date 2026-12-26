@@ -2880,7 +2880,7 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
     ) -> rda_http::paginate::ReactionUsers {
         let message = self.message_ref();
         via.as_http()
-            .reaction_users(message.channel_id, message.id, emoji.into().to_string())
+            .reaction_users(message.channel_id, message.id, emoji)
     }
 
     fn fetch_reference(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Option<Message>>> {

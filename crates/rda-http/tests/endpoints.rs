@@ -8,19 +8,21 @@ use rda_base::time::Wall;
 use rda_http::api::{
     ApplicationIdentityProfileDataRequest, ApplicationIdentityProfileNumberFieldRequest,
     ApplicationIdentityProfilePrimaryRequest, ApplicationIdentityProfileUpdateRequest,
-    BotAddGuildMemberRequest, CreateGuildInviteRequest, IncomingWebhookRequestPartial,
-    MessageCreateRequest, RoleColors, UpdateRoleRequestPartial,
+    BotAddGuildMemberRequest, CreateGuildInviteRequest, CustomClientThemeShareRequest,
+    IncomingWebhookRequestPartial, MessageCreateRequest, RoleColors, UpdateRoleRequestPartial,
 };
 use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::transport::{Transport, TransportError};
 use rda_model::application::ApplicationIdentityProfileField;
+use rda_model::color::Color;
 use rda_model::guild::GuildJoinRequestApplicationStatus;
 use rda_model::id::{
-    ApplicationId, ChannelId, GuildId, MessageId, RoleId, SkuId, UserId, WebhookId,
+    ApplicationId, AuditLogEntryId, ChannelId, EmojiId, GuildId, MessageId, RoleId, SkuId, TagId,
+    UserId, WebhookId,
 };
-use rda_model::message::{SearchHasOption, SearchSortingMode, SearchSortingOrder};
+use rda_model::message::{ReactionEmoji, SearchHasOption, SearchSortingMode, SearchSortingOrder};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -628,4 +630,71 @@ async fn identity_profiles_are_written_and_read() {
         matches!(&fields[0], ApplicationIdentityProfileField::String(field) if field.value == "Red"),
         "{fields:?}"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn query_ids_name_what_they_stand_for() {
+    let guild = GuildId::new(10).unwrap();
+    let (http, transport) = client(
+        200,
+        r#"{"threads": [], "members": [], "has_more": false, "total_results": 0}"#,
+    );
+    let _ = http
+        .api()
+        .thread_search(ChannelId::new(5).unwrap())
+        .tag([TagId::new(1).unwrap(), TagId::new(2).unwrap()])
+        .max_id(ChannelId::new(9).unwrap())
+        .await;
+    // The target of an audit log entry can be anything.
+    let _ = http
+        .api()
+        .list_guild_audit_log_entries(guild)
+        .target_id(RoleId::new(7).unwrap())
+        .before(AuditLogEntryId::new(8).unwrap())
+        .await;
+    let seen = transport.seen.lock().unwrap();
+    assert_eq!(
+        seen[0].1,
+        "https://discord.test/api/v10/channels/5/threads/search?tag=1&tag=2&max_id=9"
+    );
+    assert_eq!(
+        seen[1].1,
+        "https://discord.test/api/v10/guilds/10/audit-logs?target_id=7&before=8"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reaction_takes_an_emoji_in_any_form() {
+    let (channel, message) = (ChannelId::new(1).unwrap(), MessageId::new(2).unwrap());
+    let (http, transport) = client(204, "");
+    for emoji in [
+        ReactionEmoji::from("👍"),
+        ReactionEmoji::from("<:party:41>"),
+        ReactionEmoji::from("party:41"),
+        ReactionEmoji::from((EmojiId::new(41).unwrap(), "party")),
+    ] {
+        http.api()
+            .add_my_message_reaction(channel, message, emoji)
+            .await
+            .unwrap();
+    }
+    let paths: Vec<_> = transport
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, uri, _)| uri.rsplit('/').nth(1).unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        paths,
+        ["%F0%9F%91%8D", "party%3A41", "party%3A41", "party%3A41"]
+    );
+}
+
+#[test]
+fn a_shared_theme_writes_its_colors_without_the_hash() {
+    let theme =
+        CustomClientThemeShareRequest::new(50, [Color::new(0x5865F2), Color::new(0x00_00FF)], 90);
+    let sent = serde_json::to_value(&theme).unwrap();
+    assert_eq!(sent["colors"], serde_json::json!(["5865F2", "0000FF"]));
 }

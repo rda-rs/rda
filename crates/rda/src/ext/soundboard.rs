@@ -11,11 +11,11 @@ use rda_http::api::{
 };
 use rda_http::client::Http;
 use rda_model::guild::SoundboardSound;
-use rda_model::id::{ChannelId, EmojiId, GuildId, SoundboardSoundId};
+use rda_model::id::{ChannelId, GuildId, SoundboardSoundId};
 use rda_model::limits;
+use rda_model::message::ReactionEmoji;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
-use rda_model::utils::args::CustomEmoji;
 
 use super::image::sound_data_uri;
 use super::{AsHttp, Gate};
@@ -48,26 +48,6 @@ fn check_volume(volume: f64) -> Result {
     Ok(())
 }
 
-/// The emoji shown with a soundboard sound.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum SoundEmoji {
-    /// A standard emoji, as its Unicode character.
-    Unicode(String),
-    /// A custom emoji.
-    Custom(EmojiId),
-}
-
-impl SoundEmoji {
-    /// The emoji written as `text`: a custom one in its message form, else a
-    /// standard emoji, taken as it is.
-    fn written(text: String) -> Self {
-        match CustomEmoji::parse(&text) {
-            Some(emoji) => Self::Custom(emoji.id()),
-            None => Self::Unicode(text),
-        }
-    }
-}
-
 /// A new guild soundboard sound, from
 /// [`GuildIdExt::create_soundboard_sound`](super::GuildIdExt::create_soundboard_sound);
 /// await it for the sound.
@@ -79,7 +59,7 @@ pub struct CreateSoundboardSound {
     name: String,
     sound: Vec<u8>,
     volume: Option<f64>,
-    emoji: Option<SoundEmoji>,
+    emoji: Option<ReactionEmoji>,
     reason: Option<String>,
 }
 
@@ -109,18 +89,11 @@ impl CreateSoundboardSound {
         self
     }
 
-    /// A standard emoji (such as `"🎺"`) shown with the sound, or a custom one
-    /// written as in a message (`<:name:id>`, `<a:name:id>`). Overrides an
-    /// earlier [`custom_emoji`](Self::custom_emoji).
-    pub fn emoji(mut self, emoji: impl Into<String>) -> Self {
-        self.emoji = Some(SoundEmoji::written(emoji.into()));
-        self
-    }
-
-    /// A custom emoji shown with the sound. Overrides an earlier
-    /// [`emoji`](Self::emoji).
-    pub fn custom_emoji(mut self, emoji: EmojiId) -> Self {
-        self.emoji = Some(SoundEmoji::Custom(emoji));
+    /// The emoji shown with the sound: a standard one (such as `"🎺"`), or a
+    /// custom one as its [`EmojiId`](rda_model::id::EmojiId) or as text
+    /// (`<:name:id>`, `<a:name:id>`).
+    pub fn emoji(mut self, emoji: impl Into<ReactionEmoji>) -> Self {
+        self.emoji = Some(emoji.into());
         self
     }
 
@@ -173,10 +146,11 @@ impl IntoFuture for CreateSoundboardSound {
             if let Some(volume) = self.volume {
                 body = body.volume(volume);
             }
-            match self.emoji {
-                Some(SoundEmoji::Unicode(emoji)) => body = body.emoji_name(emoji),
-                Some(SoundEmoji::Custom(emoji)) => body = body.emoji_id(emoji),
-                None => {}
+            if let Some(emoji) = self.emoji {
+                body = match emoji.id() {
+                    Some(id) => body.emoji_id(id),
+                    None => body.emoji_name(emoji.to_string()),
+                };
             }
             let mut request = self
                 .http
@@ -203,7 +177,7 @@ pub struct EditSoundboardSound {
     name: Option<String>,
     volume: Option<f64>,
     /// `Some(None)` removes the emoji.
-    emoji: Option<Option<SoundEmoji>>,
+    emoji: Option<Option<ReactionEmoji>>,
     reason: Option<String>,
 }
 
@@ -233,17 +207,12 @@ impl EditSoundboardSound {
         self
     }
 
-    /// Shows a standard emoji (such as `"🎺"`) with the sound, or a custom one
-    /// written as in a message (`<:name:id>`, `<a:name:id>`), replacing any
-    /// emoji it had.
-    pub fn emoji(mut self, emoji: impl Into<String>) -> Self {
-        self.emoji = Some(Some(SoundEmoji::written(emoji.into())));
-        self
-    }
-
-    /// Shows a custom emoji with the sound, replacing any emoji it had.
-    pub fn custom_emoji(mut self, emoji: EmojiId) -> Self {
-        self.emoji = Some(Some(SoundEmoji::Custom(emoji)));
+    /// The emoji shown with the sound, in place of the one it had: a standard
+    /// one (such as `"🎺"`), or a custom one as its
+    /// [`EmojiId`](rda_model::id::EmojiId) or as text (`<:name:id>`,
+    /// `<a:name:id>`).
+    pub fn emoji(mut self, emoji: impl Into<ReactionEmoji>) -> Self {
+        self.emoji = Some(Some(emoji.into()));
         self
     }
 
@@ -300,11 +269,11 @@ impl IntoFuture for EditSoundboardSound {
             // The emoji is either a custom one or a standard one: setting
             // one clears the other.
             match self.emoji {
-                Some(Some(SoundEmoji::Unicode(emoji))) => {
-                    body = body.emoji_name(emoji).clear_emoji_id();
-                }
-                Some(Some(SoundEmoji::Custom(emoji))) => {
-                    body = body.emoji_id(emoji).clear_emoji_name();
+                Some(Some(emoji)) => {
+                    body = match emoji.id() {
+                        Some(id) => body.emoji_id(id).clear_emoji_name(),
+                        None => body.emoji_name(emoji.to_string()).clear_emoji_id(),
+                    };
                 }
                 Some(None) => body = body.clear_emoji_id().clear_emoji_name(),
                 None => {}

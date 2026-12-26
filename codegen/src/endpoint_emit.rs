@@ -170,8 +170,8 @@ pub fn emit(
     })
 }
 
-/// Fails for an entry of `endpoint_docs.toml`, `[query_default]` or
-/// `[query_ids]` that names nothing in the spec.
+/// Fails for an entry of `endpoint_docs.toml`, `[query_default]`,
+/// `[query_ids]` or `[query_marker]` that names nothing in the spec.
 fn check_docs(spec: &Spec, overrides: &Overrides) -> Result<(), String> {
     let find = |id: &str| spec.operations.iter().find(|operation| operation.id == id);
     if let Some(id) = overrides.endpoint_doc.keys().find(|id| find(id).is_none()) {
@@ -182,7 +182,9 @@ fn check_docs(spec: &Spec, overrides: &Overrides) -> Result<(), String> {
     }
     let defaults = overrides.query_default.keys().map(|k| ("query_default", k));
     let ids = overrides.query_ids.keys().map(|key| ("query_ids", key));
-    for (table, key) in defaults.chain(ids) {
+    let markers = overrides.query_marker.keys();
+    let markers = markers.map(|key| ("query_marker", key));
+    for (table, key) in defaults.chain(ids).chain(markers) {
         let known = key.split_once('.').is_some_and(|(id, name)| {
             find(id).is_some_and(|operation| {
                 operation
@@ -219,6 +221,12 @@ fn range_doc(param: &Param) -> String {
 fn path_param(param: &Param, overrides: &Overrides) -> Result<(TokenStream, TokenStream), String> {
     let name = format_ident!("{}", param.name);
     Ok(match &param.schema {
+        // discord: developers/resources/message.mdx, "Create Reaction": the
+        // emoji itself, or `name:id` for a custom one.
+        _ if param.name == "emoji_name" => (
+            quote! { impl Into<rda_model::message::ReactionEmoji> },
+            quote! { crate::request::segment(&#name.into().to_string()) },
+        ),
         Schema::Ref(target) if target == "SnowflakeType" => {
             let markers = &overrides.id_marker;
             let marker = match markers.field.get(&param.name) {
@@ -280,6 +288,30 @@ fn query_param(
     operation: &Operation,
     param: &Param,
     query: &Query<'_>,
+    overrides: &Overrides,
+) -> Result<QueryParam, String> {
+    let mut resolved = any_query_param(operation, param, query, overrides)?;
+    if resolved.generic
+        && let Some(marker) = overrides.query_marker(&operation.id, &param.name)?
+    {
+        let marker = format_ident!("{marker}Marker");
+        let id = quote! { rda_model::id::Id<rda_model::id::marker::#marker> };
+        resolved.ty = if resolved.list {
+            quote! { impl IntoIterator<Item = #id> }
+        } else {
+            id
+        };
+        resolved.generic = false;
+    }
+    Ok(resolved)
+}
+
+/// [`query_param`] with every ID as an `Id<M>`.
+fn any_query_param(
+    operation: &Operation,
+    param: &Param,
+    query: &Query<'_>,
+    overrides: &Overrides,
 ) -> Result<QueryParam, String> {
     let name = format_ident!("{}", naming::value_name(&param.name));
     let unsupported = || {
@@ -288,7 +320,16 @@ fn query_param(
             operation.id, param.name, param.schema
         )
     };
-    if let Schema::Array(element) = &param.schema {
+    // One text or a list of IDs, of which `[query_marker]` chooses the list.
+    let key = format!("{}.{}", operation.id, param.name);
+    let schema = match &param.schema {
+        Schema::OneOf(items) if overrides.query_marker.contains_key(&key) => items
+            .iter()
+            .find(|item| matches!(item, Schema::Array(_)))
+            .unwrap_or(&param.schema),
+        schema => schema,
+    };
+    if let Schema::Array(element) = schema {
         let one = format_ident!("value");
         let (ty, value, generic) = query_value(element, &one, query).ok_or_else(unsupported)?;
         let ty = if is_plain_string(element) {
@@ -477,7 +518,7 @@ fn endpoint(
             value,
             generic,
             list,
-        } = query_param(operation, param, query)?;
+        } = query_param(operation, param, query, overrides)?;
         let ident = format_ident!("{}", naming::value_name(&param.name));
         let key = &param.name;
         let generics = if generic {

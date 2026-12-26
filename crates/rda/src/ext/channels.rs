@@ -28,7 +28,7 @@ use rda_model::flags::ChannelFlags;
 use rda_model::guild::GuildChannel;
 use rda_model::id::{ChannelId, GuildId, MessageId, TagId};
 use rda_model::limits;
-use rda_model::message::Message;
+use rda_model::message::{Message, ReactionEmoji};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::str::Str;
@@ -76,6 +76,18 @@ fn unique_tags(tags: Vec<TagId>) -> Result<Vec<TagId>> {
         ));
     }
     Ok(unique)
+}
+
+/// `emoji` as the request body of a forum's default reaction, which has
+/// either the ID of a custom emoji or a standard one.
+// discord: developers/resources/channel.mdx, "Default Reaction Structure"
+// ("Exactly one of `emoji_id` and `emoji_name` must be set").
+pub(super) fn default_reaction(emoji: &ReactionEmoji) -> UpdateDefaultReactionEmojiRequest {
+    let request = UpdateDefaultReactionEmojiRequest::new();
+    match emoji.id() {
+        Some(id) => request.emoji_id(id),
+        None => request.emoji_name(emoji.to_string()),
+    }
 }
 
 /// The slowmode in whole seconds, as Discord takes it.
@@ -1185,7 +1197,7 @@ impl CreateChannel {
         mut self,
         tags: impl IntoIterator<Item = CreateOrUpdateThreadTagRequest>,
     ) -> Self {
-        self.body = self.body.available_tags(tags.into_iter().map(Some));
+        self.body = self.body.available_tags(tags);
         self
     }
 
@@ -1203,8 +1215,10 @@ impl CreateChannel {
     }
 
     /// The emoji on the reaction button of a forum or media channel's
-    /// posts.
-    pub fn default_reaction(mut self, emoji: UpdateDefaultReactionEmojiRequest) -> Self {
+    /// posts: a standard emoji (`"👍"`), or a custom one as its
+    /// [`EmojiId`](rda_model::id::EmojiId) or as text (`<:name:id>`).
+    pub fn default_reaction(mut self, emoji: impl Into<ReactionEmoji>) -> Self {
+        let emoji = default_reaction(&emoji.into());
         self.body = self.body.default_reaction_emoji(emoji);
         self
     }
@@ -1547,8 +1561,10 @@ impl EditChannel {
     }
 
     /// The emoji on the reaction button of a forum or media channel's
-    /// posts.
-    pub fn default_reaction(mut self, emoji: UpdateDefaultReactionEmojiRequest) -> Self {
+    /// posts: a standard emoji (`"👍"`), or a custom one as its
+    /// [`EmojiId`](rda_model::id::EmojiId) or as text (`<:name:id>`).
+    pub fn default_reaction(mut self, emoji: impl Into<ReactionEmoji>) -> Self {
+        let emoji = default_reaction(&emoji.into());
         self.body = self.body.default_reaction_emoji(emoji);
         self
     }

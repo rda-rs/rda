@@ -1327,16 +1327,8 @@ impl Reply {
             return mentions.clone().into();
         }
         let mut allowed = MessageAllowedMentionsRequest::new().parse([]);
-        let users: Vec<_> = self
-            .pings
-            .iter()
-            .filter_map(|ping| ping.user().map(Some))
-            .collect();
-        let roles: Vec<_> = self
-            .pings
-            .iter()
-            .filter_map(|ping| ping.role().map(Some))
-            .collect();
+        let users: Vec<_> = self.pings.iter().filter_map(|ping| ping.user()).collect();
+        let roles: Vec<_> = self.pings.iter().filter_map(|ping| ping.role()).collect();
         if !users.is_empty() {
             allowed = allowed.users(users);
         }

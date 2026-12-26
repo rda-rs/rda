@@ -756,6 +756,12 @@ pub(crate) fn id_list<M>(ids: impl IntoIterator<Item = rda_model::id::Id<M>>) ->
     list
 }
 
+/// `colors` as the `RRGGBB` texts of a shared client theme.
+pub(crate) fn bare_hex(colors: &[rda_model::color::Color]) -> Vec<String> {
+    let text = |color: &rda_model::color::Color| format!("{:06X}", color.get());
+    colors.iter().map(text).collect()
+}
+
 /// Percent-encodes `text` for a path segment or query component: everything
 /// except unreserved characters (RFC 3986).
 pub(crate) fn encode(out: &mut String, text: &str) {

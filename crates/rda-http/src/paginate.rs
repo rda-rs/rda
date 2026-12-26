@@ -25,7 +25,7 @@
 
 use rda_model::id::marker::UserMarker;
 use rda_model::id::{ChannelId, MessageId, UserId};
-use rda_model::message::{PinnedMessage, PinnedMessages, ReactionType};
+use rda_model::message::{PinnedMessage, PinnedMessages, ReactionEmoji, ReactionType};
 use rda_model::timestamp::Timestamp;
 use rda_model::user::User;
 
@@ -271,7 +271,7 @@ pub struct ReactionUsers {
     http: Http,
     channel: ChannelId,
     message: MessageId,
-    emoji: String,
+    emoji: ReactionEmoji,
     kind: Option<ReactionType>,
     pages: Paginator<User>,
 }
@@ -281,13 +281,14 @@ impl Http {
     /// `channel`, as a lazy [`ReactionUsers`] pager over
     /// [`list_message_reactions_by_emoji`](crate::client::Api::list_message_reactions_by_emoji).
     ///
-    /// `emoji` is a Unicode emoji (`"👍"`) or a custom emoji as
-    /// `name:id`; it is escaped for the URL.
+    /// `emoji` is a Unicode emoji (`"👍"`), a custom emoji's
+    /// [`EmojiId`](rda_model::id::EmojiId), or a custom emoji as text
+    /// (`name:id` or `<:name:id>`).
     pub fn reaction_users(
         &self,
         channel: ChannelId,
         message: MessageId,
-        emoji: impl Into<String>,
+        emoji: impl Into<ReactionEmoji>,
     ) -> ReactionUsers {
         ReactionUsers {
             http: self.clone(),

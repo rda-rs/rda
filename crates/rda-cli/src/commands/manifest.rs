@@ -278,7 +278,7 @@ mod tests {
     fn a_lock_file_has_no_permissions() {
         let manifest = parse(r#"[{"type": 2, "name": "Report"}]"#).unwrap();
         assert_eq!(manifest.bot_permissions, None);
-        assert_eq!(manifest.commands[0].kind(), 2);
+        assert_eq!(manifest.commands[0].kind().value(), 2);
     }
 
     #[test]

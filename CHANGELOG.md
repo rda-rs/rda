@@ -152,6 +152,28 @@ need none of it.
   `ProvisionalToken::expires_at` (`expires_at_s`). Reading a guild's
   onboarding gives a `GuildOnboarding`, like changing it; `UserGuildOnboarding`
   is gone.
+- `emoji(..)` of welcome channels and soundboard sounds takes
+  everything a reaction does: a standard emoji, an `EmojiId`, or a custom
+  emoji as text. It replaces `custom_emoji(..)`: write
+  `.emoji(emoji_id)` or `.emoji((emoji_id, "name"))`. So does
+  `default_reaction(..)` of a new or edited channel, which took a request
+  type.
+- `Http::reaction_users` and the reaction endpoints of
+  `Http::api` take `impl Into<ReactionEmoji>` in place of text in the form
+  `name:id`.
+- Query parameters that are IDs name what they stand for, as in
+  `list_messages(..).before(MessageId)`. They took the ID of anything.
+  `thread_search(..).tag(..)` takes `TagId`s.
+- Lists in request types take plain items instead of
+  `Some(item)`: `roles`, `users`, `parse`, `available_tags`, autocomplete
+  `choices` and others.
+- Request types: `features` takes `GuildFeature`, the default of
+  a `ColorPicker` a `Color`, the colors of a shared client theme a list of
+  `Color`, and `RichEmbed::kind` an `EmbedType`.
+- `RegisteredCommand::kind` and `NormalizedCommand::kind()` are
+  an `ApplicationCommandType` instead of a number.
+- The scopes in `HttpError::MissingScope` and
+  `AuthorizationUrlError` are `OAuth2Scope`s instead of text.
 
 ### Added
 
@@ -634,6 +656,10 @@ need none of it.
   `ClientBuilder`. Without owners, a bot over HTTP refused its `owners_only`
   commands to everybody; building it now warns when it has such commands and
   knows no owner. The translations also go into the command definitions.
+- `CommandKind::from_type` and `OptionKind::from_type` read Discord's types,
+  and both convert into them with `into()`.
+- `OAuth2Scope::SdkSocialLayer` and `SdkSocialLayerPresence`.
+- A `&ReactionEmoji` converts into a `ReactionEmoji`.
 
 ### Changed
 

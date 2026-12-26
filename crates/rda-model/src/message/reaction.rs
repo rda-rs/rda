@@ -247,6 +247,13 @@ impl From<Str> for ReactionEmoji {
     }
 }
 
+/// A copy, so that a list of emojis can be used one by one by reference.
+impl From<&ReactionEmoji> for ReactionEmoji {
+    fn from(emoji: &ReactionEmoji) -> Self {
+        emoji.clone()
+    }
+}
+
 impl From<EmojiId> for ReactionEmoji {
     /// The custom emoji with this ID, its name unknown.
     fn from(id: EmojiId) -> Self {

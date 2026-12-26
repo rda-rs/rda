@@ -8,6 +8,7 @@ use std::time::Duration;
 use rda_http::commands::RegisteredCommand;
 use rda_model::command::CommandSpec;
 use rda_model::id::{ApplicationId, GuildId};
+use rda_model::interaction::ApplicationCommandType;
 use rda_store::{Expect, StoreError};
 
 use crate::store::LeaderLease;
@@ -339,7 +340,7 @@ fn encode(fingerprint: &str, commands: &[RegisteredCommand]) -> Vec<u8> {
         text.push_str(&format!(
             "{} {} {}\n",
             command.id.get(),
-            command.kind,
+            command.kind.value(),
             command.name
         ));
     }
@@ -358,7 +359,7 @@ fn decode(bytes: &[u8], fingerprint: &str) -> Option<Vec<RegisteredCommand>> {
         .map(|line| {
             let mut parts = line.splitn(3, ' ');
             let id = parts.next()?.parse().ok()?;
-            let kind = parts.next()?.parse().ok()?;
+            let kind = ApplicationCommandType::from_value(parts.next()?.parse().ok()?);
             let name = parts.next()?;
             Some(RegisteredCommand::new(id, name, kind))
         })
@@ -383,7 +384,7 @@ fn fingerprint(commands: &[CommandSpec]) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use rda_model::command::CommandSpec;
+    use rda_model::command::{CommandKind, CommandSpec};
 
     use rda_http::commands::RegisteredCommand;
     use rda_model::id::CommandId;
@@ -393,8 +394,12 @@ mod tests {
     #[test]
     fn registry_round_trips() {
         let commands = vec![
-            RegisteredCommand::new(CommandId::new(77).unwrap(), "ping".to_owned(), 1),
-            RegisteredCommand::new(CommandId::new(78).unwrap(), "Show profile".to_owned(), 2),
+            RegisteredCommand::new(CommandId::new(77).unwrap(), "ping", CommandKind::Slash),
+            RegisteredCommand::new(
+                CommandId::new(78).unwrap(),
+                "Show profile",
+                CommandKind::User,
+            ),
         ];
         let bytes = encode("00ff", &commands);
         assert_eq!(decode(&bytes, "00ff"), Some(commands));
@@ -431,8 +436,12 @@ mod tests {
     #[test]
     fn a_registry_of_the_released_version_is_read_and_written() {
         let commands = vec![
-            RegisteredCommand::new(CommandId::new(77).unwrap(), "ping".to_owned(), 1),
-            RegisteredCommand::new(CommandId::new(78).unwrap(), "Show profile".to_owned(), 2),
+            RegisteredCommand::new(CommandId::new(77).unwrap(), "ping", CommandKind::Slash),
+            RegisteredCommand::new(
+                CommandId::new(78).unwrap(),
+                "Show profile",
+                CommandKind::User,
+            ),
         ];
         let specs = [
             CommandSpec::slash("ping", "Checks the latency"),

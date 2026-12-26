@@ -150,9 +150,6 @@ impl EditGuild {
     /// ```
     // discord: developers/resources/guild.mdx, "Mutable Guild Features".
     pub fn features(mut self, features: impl IntoIterator<Item = GuildFeature>) -> Self {
-        let features = features
-            .into_iter()
-            .map(|feature| Some(feature.value().into()));
         self.body = self.body.features(features);
         self
     }

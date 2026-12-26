@@ -19,6 +19,7 @@ use rda_model::id::{
     ChannelId, EmojiId, GuildId, OnboardingPromptId, OnboardingPromptOptionId, RoleId,
 };
 use rda_model::limits;
+use rda_model::message::ReactionEmoji;
 use rda_model::permissions::Permissions;
 use rda_model::utils::args::CustomEmoji;
 
@@ -484,7 +485,7 @@ impl IntoFuture for EditOnboarding {
 pub struct WelcomeChannel {
     channel: ChannelId,
     description: String,
-    emoji: Option<ShownEmoji>,
+    emoji: Option<ReactionEmoji>,
 }
 
 impl WelcomeChannel {
@@ -497,22 +498,11 @@ impl WelcomeChannel {
         }
     }
 
-    /// A standard emoji (such as `"📜"`) shown with the channel, or a custom
-    /// one written as in a message (`<:name:id>`, `<a:name:id>`). Overrides
-    /// an earlier [`custom_emoji`](Self::custom_emoji).
-    pub fn emoji(mut self, emoji: impl Into<String>) -> Self {
-        self.emoji = Some(ShownEmoji::written(emoji.into()));
-        self
-    }
-
-    /// A custom emoji `id` named `name` shown with the channel. Overrides
-    /// an earlier [`emoji`](Self::emoji).
-    pub fn custom_emoji(mut self, id: EmojiId, name: impl Into<String>) -> Self {
-        self.emoji = Some(ShownEmoji::Custom {
-            id,
-            name: name.into(),
-            animated: false,
-        });
+    /// The emoji shown with the channel: a standard one (such as `"📜"`), or a
+    /// custom one as its [`EmojiId`], as its ID and name, or as text
+    /// (`<:name:id>`, `<a:name:id>`).
+    pub fn emoji(mut self, emoji: impl Into<ReactionEmoji>) -> Self {
+        self.emoji = Some(emoji.into());
         self
     }
 
@@ -523,12 +513,13 @@ impl WelcomeChannel {
             "A welcome screen channel description",
         )?;
         let mut channel = GuildWelcomeChannel::new(self.channel, self.description);
-        match self.emoji {
-            Some(ShownEmoji::Unicode(emoji)) => channel = channel.emoji_name(emoji),
-            Some(ShownEmoji::Custom { id, name, .. }) => {
-                channel = channel.emoji_id(id).emoji_name(name);
+        if let Some(emoji) = self.emoji {
+            if let Some(id) = emoji.id() {
+                channel = channel.emoji_id(id);
             }
-            None => {}
+            if let Some(name) = emoji.name() {
+                channel = channel.emoji_name(name);
+            }
         }
         Ok(channel)
     }

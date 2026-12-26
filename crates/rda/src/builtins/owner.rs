@@ -431,9 +431,8 @@ fn foreign(ctx: &Ctx, registered: &[RegisteredCommand]) -> Vec<String> {
     registered
         .iter()
         .filter(|command| {
-            !own.iter().any(|spec| {
-                u64::from(spec.kind().value()) == command.kind && spec.name() == command.name
-            })
+            !own.iter()
+                .any(|spec| command.kind == spec.kind().into() && spec.name() == command.name)
         })
         .map(|command| format!("`{}`", command.name))
         .collect()

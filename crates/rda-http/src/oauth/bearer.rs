@@ -416,7 +416,7 @@ impl OAuthHttp {
                 "/lobbies/{lobby_id}/messages",
                 join(&[&"/lobbies/", &lobby_id.get(), &"/messages"]),
             )
-            .needs(OAuth2Scope::from_value("sdk.social_layer"));
+            .needs(OAuth2Scope::SdkSocialLayer);
         request.request = if (1..=LOBBY_MESSAGES_LIMIT).contains(&limit) {
             request.request.query("limit", limit)
         } else {
@@ -568,7 +568,7 @@ impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for BearerRequest<'a, T> {
             {
                 return Err(HttpError::MissingScope {
                     route,
-                    scope: scope.value().to_owned(),
+                    scope: scope.clone(),
                 });
             }
             match self.request.await {

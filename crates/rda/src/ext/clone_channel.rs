@@ -8,18 +8,19 @@ use std::future::IntoFuture;
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
     ChannelPermissionOverwriteRequest, CreateGuildChannelRequest, CreateOrUpdateThreadTagRequest,
-    UpdateDefaultReactionEmojiRequest, UpdateGuildChannelRequestPartial,
+    UpdateGuildChannelRequestPartial,
 };
 use rda_http::client::Http;
 use rda_model::channel::Channel;
 use rda_model::flags::ChannelFlags;
 use rda_model::guild::GuildChannel;
 use rda_model::id::ChannelId;
+use rda_model::message::ReactionEmoji;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 
 use super::Gate;
-use super::channels::check_name;
+use super::channels::{check_name, default_reaction};
 use crate::error::{Error, Result};
 
 /// A copy of a channel, from
@@ -134,14 +135,14 @@ fn copy_of(channel: &GuildChannel, name: String) -> CreateGuildChannelRequest {
         body = body.permission_overwrites(overwrites_of(channel));
     }
     if let Some(emoji) = &channel.default_reaction_emoji {
-        let mut request = UpdateDefaultReactionEmojiRequest::new();
-        // Only one of the two may be set.
-        if let Some(id) = emoji.emoji_id {
-            request = request.emoji_id(id);
-        } else if let Some(name) = &emoji.emoji_name {
-            request = request.emoji_name(name.clone());
+        let emoji = match (emoji.emoji_id, &emoji.emoji_name) {
+            (Some(id), _) => Some(ReactionEmoji::from(id)),
+            (None, Some(name)) => Some(ReactionEmoji::unicode(name.clone())),
+            (None, None) => None,
+        };
+        if let Some(emoji) = emoji {
+            body = body.default_reaction_emoji(default_reaction(&emoji));
         }
-        body = body.default_reaction_emoji(request);
     }
     if let Some(tags) = &channel.available_tags {
         body = body.available_tags(tags.iter().map(|tag| {
@@ -152,7 +153,7 @@ fn copy_of(channel: &GuildChannel, name: String) -> CreateGuildChannelRequest {
             } else if let Some(name) = &tag.emoji_name {
                 request = request.emoji_name(name.clone());
             }
-            Some(request)
+            request
         }));
     }
     body

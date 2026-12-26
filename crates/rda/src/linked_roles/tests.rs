@@ -3,6 +3,7 @@
 use rda_base::time::{Clock as _, secs};
 use rda_http::error::HttpError;
 use rda_http::oauth::{AccessToken, RefreshToken, ScopeSet, TokenGrant};
+use rda_model::application::OAuth2Scope;
 
 use super::*;
 use crate::oauth::OAuthManager;
@@ -117,7 +118,7 @@ async fn a_verification_without_the_scope_sends_no_push() {
     assert!(
         matches!(
             error.downcast_ref::<HttpError>(),
-            Some(HttpError::MissingScope { scope, .. }) if scope == "role_connections.write"
+            Some(HttpError::MissingScope { scope, .. }) if *scope == OAuth2Scope::RoleConnectionsWrite
         ),
         "{error:?}"
     );

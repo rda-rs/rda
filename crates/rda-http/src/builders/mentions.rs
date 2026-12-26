@@ -166,18 +166,18 @@ impl From<AllowedMentions> for MessageAllowedMentionsRequest {
         let mut request = Self::new();
         match mentions.users {
             Targets::None => {}
-            Targets::All => parse.push(Some(AllowedMentionType::Users)),
+            Targets::All => parse.push(AllowedMentionType::Users),
             Targets::Only(users) => {
-                request = request.users(users.into_iter().map(Some));
+                request = request.users(users);
             }
         }
         match mentions.roles {
             Targets::None => {}
-            Targets::All => parse.push(Some(AllowedMentionType::Roles)),
-            Targets::Only(roles) => request = request.roles(roles.into_iter().map(Some)),
+            Targets::All => parse.push(AllowedMentionType::Roles),
+            Targets::Only(roles) => request = request.roles(roles),
         }
         if mentions.everyone {
-            parse.push(Some(AllowedMentionType::Everyone));
+            parse.push(AllowedMentionType::Everyone);
         }
         if mentions.replied_user {
             request = request.replied_user(true);

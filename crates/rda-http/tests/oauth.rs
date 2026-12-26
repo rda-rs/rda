@@ -390,7 +390,7 @@ async fn missing_scopes_and_bad_limits_fail_without_sending() {
 
     let error = user.list_my_guilds().await.unwrap_err();
     assert!(
-        matches!(&error, HttpError::MissingScope { scope, .. } if scope == "guilds"),
+        matches!(&error, HttpError::MissingScope { scope, .. } if *scope == OAuth2Scope::Guilds),
         "{error}"
     );
     let error = user
@@ -398,7 +398,7 @@ async fn missing_scopes_and_bad_limits_fail_without_sending() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&error, HttpError::MissingScope { scope, .. } if scope == "role_connections.write"),
+        matches!(&error, HttpError::MissingScope { scope, .. } if *scope == OAuth2Scope::RoleConnectionsWrite),
         "{error}"
     );
     let unchecked = OAuthHttp::with_http(&bot(&script), &AccessToken::new("t"));
@@ -569,7 +569,7 @@ async fn command_permissions_are_set_with_the_user_token() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&error, HttpError::MissingScope { scope, .. } if scope == SCOPE),
+        matches!(&error, HttpError::MissingScope { scope, .. } if scope.value() == SCOPE),
         "{error}"
     );
     assert_eq!(script.seen().len(), 1, "neither was sent");

@@ -296,7 +296,7 @@ impl EditMember {
                     gate.role(guild, *role, RoleAction::Remove)?;
                 }
             }
-            body = body.roles(roles.iter().map(|role| Some(*role)));
+            body = body.roles(roles.iter().copied());
         }
 
         // The member's voice channel, when the cache has their voice
@@ -494,7 +494,7 @@ impl AddRoles {
             }
             let mut all = current;
             all.extend(missing);
-            let body = UpdateGuildMemberRequest::new().roles(all.into_iter().map(Some));
+            let body = UpdateGuildMemberRequest::new().roles(all);
             let mut request = http.api().update_guild_member(guild, user, body);
             if let Some(reason) = &reason {
                 request = request.reason(reason);
@@ -614,7 +614,7 @@ impl RemoveRoles {
         }
         if let Some(current) = current {
             let left = current.into_iter().filter(|role| !roles.contains(role));
-            let body = UpdateGuildMemberRequest::new().roles(left.map(Some));
+            let body = UpdateGuildMemberRequest::new().roles(left);
             let mut request = http.api().update_guild_member(guild, user, body);
             if let Some(reason) = &reason {
                 request = request.reason(reason);

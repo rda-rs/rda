@@ -150,7 +150,7 @@ fn invalid_scopes_are_rejected() {
         assert_eq!(
             error,
             AuthorizationUrlError::InvalidScope {
-                scope: value.to_owned()
+                scope: OAuth2Scope::from_value(value)
             }
         );
     }
@@ -236,7 +236,7 @@ fn user_scopes_need_a_response_type() {
     assert_eq!(
         error,
         AuthorizationUrlError::MissingResponseType {
-            scope: "identify".to_owned()
+            scope: OAuth2Scope::Identify
         }
     );
 }
@@ -251,7 +251,7 @@ fn role_connections_are_refused_with_the_implicit_grant() {
     assert_eq!(
         error,
         AuthorizationUrlError::ScopeNotAllowedWithImplicitGrant {
-            scope: "role_connections.write".to_owned()
+            scope: OAuth2Scope::RoleConnectionsWrite
         }
     );
 }
@@ -294,15 +294,15 @@ fn values_match_discord() {
 fn errors_explain_the_fix() {
     let errors = [
         AuthorizationUrlError::InvalidScope {
-            scope: "a b".into(),
+            scope: OAuth2Scope::from_value("a b"),
         },
         AuthorizationUrlError::NoScopes { parameter: "state" },
         AuthorizationUrlError::GuildSelectWithoutGuild,
         AuthorizationUrlError::MissingResponseType {
-            scope: "email".into(),
+            scope: OAuth2Scope::Email,
         },
         AuthorizationUrlError::ScopeNotAllowedWithImplicitGrant {
-            scope: "role_connections.write".into(),
+            scope: OAuth2Scope::RoleConnectionsWrite,
         },
         AuthorizationUrlError::CodeChallengeWithoutCodeGrant,
         AuthorizationUrlError::InvalidCodeChallenge,

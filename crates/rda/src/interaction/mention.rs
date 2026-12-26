@@ -27,6 +27,7 @@ use rda_http::commands::RegisteredCommand;
 use rda_model::command::{CommandKind, CommandSpec};
 use rda_model::format::command_mention;
 use rda_model::id::CommandId;
+use rda_model::interaction::ApplicationCommandType;
 
 use crate::error::{Error, Result};
 
@@ -41,7 +42,8 @@ use crate::error::{Error, Result};
 #[derive(Clone, Default)]
 pub struct CommandIds(Arc<RwLock<Registry>>);
 
-type Ids = HashMap<(u64, String), CommandId>;
+type Key = (ApplicationCommandType, String);
+type Ids = HashMap<Key, CommandId>;
 
 #[derive(Default)]
 struct Registry {
@@ -51,7 +53,7 @@ struct Registry {
     of_guilds: Ids,
 }
 
-fn by_name(commands: &[RegisteredCommand]) -> impl Iterator<Item = ((u64, String), CommandId)> {
+fn by_name(commands: &[RegisteredCommand]) -> impl Iterator<Item = (Key, CommandId)> {
     commands
         .iter()
         .map(|command| ((command.kind, command.name.clone()), command.id))
@@ -81,7 +83,7 @@ impl CommandIds {
     /// The ID of the command of `kind` named `name`, if it is registered.
     pub fn get(&self, kind: CommandKind, name: &str) -> Option<CommandId> {
         let registry = self.0.read().unwrap_or_else(PoisonError::into_inner);
-        let key = (u64::from(kind.value()), name.to_owned());
+        let key = (kind.into(), name.to_owned());
         let id = registry.synced.get(&key);
         id.or_else(|| registry.of_guilds.get(&key)).copied()
     }
@@ -129,7 +131,7 @@ impl fmt::Debug for CommandIds {
 mod tests {
     use super::*;
 
-    fn registered(id: u64, name: &str, kind: u64) -> RegisteredCommand {
+    fn registered(id: u64, name: &str, kind: CommandKind) -> RegisteredCommand {
         RegisteredCommand::new(CommandId::new(id).unwrap(), name.to_owned(), kind)
     }
 
@@ -138,7 +140,10 @@ mod tests {
         let ids = CommandIds::default();
         let tag = CommandSpec::slash("tag", "Manage tags");
         assert!(ids.mention(&tag, None).is_err(), "nothing synced yet");
-        ids.replace(&[registered(10, "tag", 1), registered(11, "Report user", 2)]);
+        ids.replace(&[
+            registered(10, "tag", CommandKind::Slash),
+            registered(11, "Report user", CommandKind::User),
+        ]);
         assert_eq!(ids.mention(&tag, None).unwrap(), "</tag:10>");
         assert_eq!(ids.mention(&tag, Some("add")).unwrap(), "</tag add:10>");
         assert_eq!(ids.mention(&tag, Some(" ")).unwrap(), "</tag:10>");

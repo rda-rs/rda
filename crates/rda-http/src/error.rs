@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rda_base::error::{Culprit, RetryClass};
+use rda_model::application::OAuth2Scope;
 use rda_model::raw::RawValue;
 
 use crate::circuit::CircuitClass;
@@ -334,7 +335,7 @@ pub enum HttpError {
         /// The route, as `METHOD /template`.
         route: String,
         /// The missing scope, such as `role_connections.write`.
-        scope: String,
+        scope: OAuth2Scope,
     },
     /// Discord rejected the user's access token (a 401): it expired or the
     /// user revoked the authorization. The
@@ -800,8 +801,9 @@ impl fmt::Display for HttpError {
             ),
             Self::MissingScope { route, scope } => write!(
                 f,
-                "{route} needs the OAuth2 scope `{scope}`, which the access token was not \
-                 granted; the request was not sent. Ask the user to authorize it"
+                "{route} needs the OAuth2 scope `{}`, which the access token was not \
+                 granted; the request was not sent. Ask the user to authorize it",
+                scope.value()
             ),
             Self::Reauthorize { route } => write!(
                 f,

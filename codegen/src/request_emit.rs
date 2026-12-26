@@ -582,7 +582,11 @@ fn emit_one(
                     inits.push(quote! { #field: #convert, });
                 }
             }
-            writes.push(quote! { state.serialize_entry(#json, &self.#field)?; });
+            let value = match ty {
+                RustType::Wire(_) => quote! { crate::request::bare_hex(&self.#field) },
+                _ => quote! { self.#field },
+            };
+            writes.push(quote! { state.serialize_entry(#json, &#value)?; });
         } else if def.patch && nullable {
             let clear = format_ident!("clear_{rust}");
             let clear_doc = docs(&format!(
@@ -836,12 +840,18 @@ fn request_type(
     overrides: &Overrides,
 ) -> Result<RustType, String> {
     if let Some(path) = overrides.custom_type(owner, json) {
-        let (module, name) = path
+        let list = path.strip_prefix('[').and_then(|p| p.strip_suffix(']'));
+        let (module, name) = list
+            .unwrap_or(path)
             .split_once("::")
             .ok_or_else(|| format!("[custom_type] {json}: write the type as `module::Type`"))?;
-        return Ok(RustType::Named {
+        let ty = RustType::Named {
             module: module.to_owned(),
             name: name.to_owned(),
+        };
+        return Ok(match list {
+            Some(_) => RustType::Vec(Box::new(ty)),
+            None => ty,
         });
     }
     if let Some((module, name)) = overrides.flags_type(owner, json)? {
@@ -854,9 +864,11 @@ fn request_type(
                 module: "color".to_owned(),
                 name: "Color".to_owned(),
             },
+            colors @ RustType::Wire(crate::wire::Form::BareHexColors) => colors,
             RustType::Wire(_) => {
                 return Err(format!(
-                    "[wire_type] {owner}.{json}: a request writes only `color` and `u32`"
+                    "[wire_type] {owner}.{json}: a request writes only `color`, \
+                     `bare_hex_colors` and `u32`"
                 ));
             }
             other => other,
@@ -870,8 +882,22 @@ fn request_type(
         RustType::ImageHash => RustType::Str,
         RustType::Presence => RustType::Raw,
         RustType::Int if permissions => RustType::Permissions,
+        // The schema lets lists and maps hold `null`, which means nothing.
+        RustType::Vec(inner) => RustType::Vec(Box::new(not_null(*inner))),
+        RustType::Map { key, value } => RustType::Map {
+            key,
+            value: Box::new(not_null(*value)),
+        },
         other => other,
     })
+}
+
+/// `T` for an `Option<T>`, and any other type as it is.
+fn not_null(ty: RustType) -> RustType {
+    match ty {
+        RustType::Option(inner) => *inner,
+        other => other,
+    }
 }
 
 /// Whether `ty` is a request union (generated or hand-written), whose
@@ -892,8 +918,15 @@ fn argument(
             quote! { impl Into<rda_model::str::Str> },
             quote! { #field.into() },
         ),
-        // Hand-written value types that convert from plain values.
-        RustType::Named { module, name } if module == "color" && name == "Color" => {
+        RustType::Wire(crate::wire::Form::BareHexColors) => (
+            quote! { impl IntoIterator<Item = impl Into<rda_model::color::Color>> },
+            quote! { #field.into_iter().map(Into::into).collect() },
+        ),
+        // Value types that something simpler converts into: a number, or the
+        // checked colors of `rda_model::guild::RoleColors`.
+        RustType::Named { module, name }
+            if module == "color" && name == "Color" || name == "RoleColors" =>
+        {
             let named = http_tokens(ty);
             (quote! { impl Into<#named> }, quote! { #field.into() })
         }
@@ -954,6 +987,9 @@ pub fn http_tokens(ty: &RustType) -> TokenStream {
         RustType::UInt32 => quote! { u32 },
         RustType::Float => quote! { f64 },
         RustType::Raw => quote! { rda_model::raw::RawValue },
+        RustType::Wire(crate::wire::Form::BareHexColors) => {
+            quote! { Vec<rda_model::color::Color> }
+        }
         RustType::Wire(form) => unreachable!("no request writes {form:?}"),
         RustType::Flags { module, name } => {
             let module = format_ident!("{module}");

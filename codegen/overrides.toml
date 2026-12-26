@@ -388,6 +388,20 @@ description = "Allows your app to read a user's Nitro subscription type as defin
 source = "discord-api-docs developers/topics/oauth2.mdx, OAuth2 Scopes"
 
 [[extra_variant]]
+schema = "OAuth2Scopes"
+title = "SDK_SOCIAL_LAYER"
+value = "sdk.social_layer"
+description = "Allows your app to use the Social SDK for a user: presence, friends, messages, lobbies and linked channels; includes `sdk.social_layer_presence`"
+source = "discord-api-docs developers/discord-social-sdk/core-concepts/oauth2-scopes.mdx, Default Communication Scopes"
+
+[[extra_variant]]
+schema = "OAuth2Scopes"
+title = "SDK_SOCIAL_LAYER_PRESENCE"
+value = "sdk.social_layer_presence"
+description = "Allows your app to use the basic features of the Social SDK for a user: account linking, the friends list and Rich Presence"
+source = "discord-api-docs developers/discord-social-sdk/core-concepts/oauth2-scopes.mdx, Default Presence Scopes"
+
+[[extra_variant]]
 schema = "GuildFeatures"
 title = "ENHANCED_ROLE_COLORS"
 value = "ENHANCED_ROLE_COLORS"
@@ -705,6 +719,9 @@ nonce = "message::Nonce"
 "RateLimited.meta" = "gateway::RateLimitMetadata"
 # discord: discord-api-docs developers/resources/message.mdx, "Embed Types".
 "MessageEmbedResponse.type" = "message::EmbedType"
+"RichEmbed.type" = "message::EmbedType"
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild Features".
+"GuildPatchRequestPartial.features" = "[guild::GuildFeature]"
 # discord: discord-api-docs developers/events/gateway-events.mdx, "Status
 # Display Types" and "Animation Types" (the events are listed in events.toml).
 "Activity.status_display_type" = "gateway::StatusDisplayType"
@@ -760,6 +777,47 @@ guild_role_member_counts = "a map with role IDs as keys"
 "get_entitlements.sku_ids" = "Sku"
 "preview_prune_guild.include_roles" = "Role"
 
+# What the ID of a query parameter belongs to, where its name alone does not say
+# so. Lists are walked by the ID of what they hold.
+# discord: discord-api-docs developers/resources/message.mdx, "Get Channel
+# Messages" and "Get Reactions"; poll.mdx, "Get Answer Voters"; channel.mdx,
+# "List Thread Members" and "List Joined Private Archived Threads";
+# audit-log.mdx, "Get Guild Audit Log"; guild.mdx, "Get Guild Bans" and "List
+# Guild Members"; guild-scheduled-event.mdx, "Get Guild Scheduled Event Users";
+# entitlement.mdx, "List Entitlements"; subscription.mdx, "List SKU
+# Subscriptions"; user.mdx, "Get Current User Guilds". The thread search and
+# the join requests are in the schema only.
+[query_marker]
+"get_entitlements.before" = "Entitlement"
+"get_entitlements.after" = "Entitlement"
+"get_guild_join_requests.before" = "JoinRequest"
+"get_guild_join_requests.after" = "JoinRequest"
+"get_sku_subscriptions.before" = "Subscription"
+"get_sku_subscriptions.after" = "Subscription"
+"guild_search.author_id" = "User"
+"guild_search.mentions" = "User"
+"guild_search.mentions_role_id" = "Role"
+"guild_search.replied_to_message_id" = "Message"
+"guild_search.replied_to_user_id" = "User"
+"guild_search.min_id" = "Message"
+"guild_search.max_id" = "Message"
+"list_guild_audit_log_entries.before" = "AuditLogEntry"
+"list_guild_audit_log_entries.after" = "AuditLogEntry"
+"{list_guild_bans,list_guild_scheduled_event_users,list_guild_scheduled_event_exception_users}.before" = "User"
+"{get_answer_voters,list_guild_bans,list_guild_members,list_guild_scheduled_event_users,list_guild_scheduled_event_exception_users,list_message_reactions_by_emoji,list_thread_members}.after" = "User"
+"count_guild_scheduled_event_users.guild_scheduled_event_exception_ids" = "ScheduledEventException"
+"invite_resolve.target_message_id" = "Message"
+"list_messages.around" = "Message"
+"list_messages.before" = "Message"
+"list_messages.after" = "Message"
+"list_my_guilds.before" = "Guild"
+"list_my_guilds.after" = "Guild"
+"list_my_private_archived_threads.before" = "Channel"
+"thread_search.min_id" = "Channel"
+"thread_search.max_id" = "Channel"
+"thread_search.tag" = "Tag"
+"{execute_webhook,execute_github_compatible_webhook,execute_slack_compatible_webhook,get_original_webhook_message,delete_original_webhook_message,update_original_webhook_message,get_webhook_message,delete_webhook_message,update_webhook_message}.thread_id" = "Channel"
+
 # Fields whose JSON does not suggest their type, by `Schema.field`, with the
 # form Discord sends: `color` (a number), `role_color` (a number, 0 for none),
 # `hex_colors` (`#rrggbb` texts), `bare_hex_colors` (`rrggbb` texts),
@@ -786,7 +844,9 @@ guild_role_member_counts = "a map with role IDs as keys"
 # Object"; developers/events/gateway-events.mdx, "Message Reaction Add"
 # ("Colors used for super-reaction animation in "#rrggbb" format").
 "{MessageReactionResponse,MessageReactionAdd}.burst_colors" = "hex_colors"
-"CustomClientThemeResponse.colors" = "bare_hex_colors"
+"{CustomClientThemeResponse,CustomClientThemeShareRequest}.colors" = "bare_hex_colors"
+# discord: discord-api-docs developers/components/reference.mdx, "Color Picker".
+"ColorPickerComponentForModalRequest.default" = "color"
 # discord: discord-api-docs developers/events/gateway-events.mdx, "Typing
 # Start" and "Voice Channel Start Time Update" (seconds), "Activity Structure"
 # and "Activity Timestamps" (milliseconds). `expires_at_s` is in the schema
@@ -4770,6 +4830,7 @@ splash = "image_hash"
 # audit log entry is about, or of something this library has no marker for.
 [id_marker]
 generic = [
+    "list_guild_audit_log_entries.target_id",
     "ApplicationCommandInteractionMetadataResponse.authorizing_integration_owners",
     "ApplicationCommandPermission.id",
     "ApplicationCommandResponse.version",

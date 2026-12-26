@@ -1349,6 +1349,14 @@ pub enum OAuth2Scope {
     ///
     /// Discord value: `"identify.premium"`.
     IdentifyPremium,
+    /// Allows your app to use the Social SDK for a user: presence, friends, messages, lobbies and linked channels; includes `sdk.social_layer_presence` (source: discord-api-docs developers/discord-social-sdk/core-concepts/oauth2-scopes.mdx, Default Communication Scopes).
+    ///
+    /// Discord value: `"sdk.social_layer"`.
+    SdkSocialLayer,
+    /// Allows your app to use the basic features of the Social SDK for a user: account linking, the friends list and Rich Presence (source: discord-api-docs developers/discord-social-sdk/core-concepts/oauth2-scopes.mdx, Default Presence Scopes).
+    ///
+    /// Discord value: `"sdk.social_layer_presence"`.
+    SdkSocialLayerPresence,
     /// A value this version of RDA does not know.
     Unknown(UnknownValue<Str>),
 }
@@ -1393,6 +1401,8 @@ impl OAuth2Scope {
             Self::RoleConnectionsWrite => "role_connections.write",
             Self::Openid => "openid",
             Self::IdentifyPremium => "identify.premium",
+            Self::SdkSocialLayer => "sdk.social_layer",
+            Self::SdkSocialLayerPresence => "sdk.social_layer_presence",
             Self::Unknown(value) => value.get(),
         }
     }
@@ -1437,6 +1447,8 @@ impl OAuth2Scope {
             "role_connections.write" => Self::RoleConnectionsWrite,
             "openid" => Self::Openid,
             "identify.premium" => Self::IdentifyPremium,
+            "sdk.social_layer" => Self::SdkSocialLayer,
+            "sdk.social_layer_presence" => Self::SdkSocialLayerPresence,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
     }

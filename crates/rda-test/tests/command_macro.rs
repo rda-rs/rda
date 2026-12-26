@@ -1074,7 +1074,7 @@ async fn an_entry_point_launches_the_activity() {
 
     let spec = launch.spec();
     let value = spec.normalized();
-    assert_eq!(value.kind(), 4);
+    assert_eq!(value.kind().value(), 4);
     assert_eq!(value.name(), "Launch");
     assert_eq!(value.as_value()["description"], "Open the game");
     assert_eq!(value.as_value()["handler"], 1, "the app answers it");

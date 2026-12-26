@@ -7,7 +7,7 @@ use std::time::Duration;
 use rda::ext::{ChannelIdExt as _, GuildIdExt as _, MessageExt as _, MessageRef};
 use rda::model::permissions::Permissions;
 use rda_base::time::Wall;
-use rda_http::api::{CreateOrUpdateThreadTagRequest, UpdateDefaultReactionEmojiRequest};
+use rda_http::api::CreateOrUpdateThreadTagRequest;
 use rda_http::builders::poll::Poll;
 use rda_http::builders::upload::Upload;
 use rda_http::builders::{Embed, Reply};
@@ -795,7 +795,7 @@ async fn a_forum_is_created_with_its_settings() {
             CreateOrUpdateThreadTagRequest::new("Solved").moderated(true),
         ])
         .require_tag(true)
-        .default_reaction(UpdateDefaultReactionEmojiRequest::new().emoji_name("👍"))
+        .default_reaction("👍")
         .default_sort_order(ThreadSortOrder::CreationDate)
         .default_layout(ForumLayout::List)
         .default_auto_archive(ThreadAutoArchiveDuration::SevenDay)
