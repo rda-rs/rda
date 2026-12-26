@@ -261,12 +261,18 @@ mod directory {
     async fn a_dropped_write_is_never_published_with_a_gap() {
         let dir = TempDir::new();
         let store = open(&dir);
-        let mut writer = store.create("a").await.unwrap();
-        let mut write = writer.write(vec![1; 1_000_000]);
         let mut cx = Context::from_waker(Waker::noop());
-        // The work is on its way to the blocking pool; the caller gives up.
-        let _ = write.as_mut().poll(&mut cx);
-        drop(write);
+        let mut writer = loop {
+            let mut writer = store.create("a").await.unwrap();
+            let mut write = writer.write(vec![1; 1_000_000]);
+            // The work is on its way to the blocking pool; the caller gives
+            // up. Now and then the pool is done before the first look.
+            let is_done = write.as_mut().poll(&mut cx).is_ready();
+            drop(write);
+            if !is_done {
+                break writer;
+            }
+        };
         let error = writer.write(vec![2]).await.unwrap_err();
         assert_eq!(error.kind(), StoreErrorKind::Invalid);
         let error = writer.finish().await.unwrap_err();
