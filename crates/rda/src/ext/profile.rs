@@ -12,7 +12,6 @@ use rda_model::guild::PrivateGuildMember;
 use rda_model::id::GuildId;
 use rda_model::permissions::Permissions;
 use rda_model::user::UserPii;
-use serde_json::{Map, Value};
 
 use super::image::{NO_LIMIT, data_uri};
 use super::{AsHttp, Gate};
@@ -134,32 +133,26 @@ impl IntoFuture for EditProfile {
     // (2 to 32 characters).
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            // The request type of the schema insists on a username, which
-            // the documentation does not; leaving it out keeps the name.
-            let mut body = Map::new();
+            let mut body = BotAccountPatchRequest::new();
             if let Some(username) = self.username {
                 if !(2..=32).contains(&username.chars().count()) {
                     return Err(Error::user(
                         "A username has 2 to 32 characters; choose another one.",
                     ));
                 }
-                body.insert("username".to_owned(), username.into());
+                body = body.username(username);
             }
-            for (key, image) in [("avatar", self.avatar), ("banner", self.banner)] {
-                if let Some(image) = image {
-                    let value = match image {
-                        Some(image) => data_uri(&image, NO_LIMIT, key)?.into(),
-                        None => Value::Null,
-                    };
-                    body.insert(key.to_owned(), value);
-                }
-            }
-            Ok(self
-                .http
-                .api()
-                .update_my_user(BotAccountPatchRequest::new(""))
-                .json(&body)
-                .await?)
+            body = match self.avatar {
+                Some(Some(image)) => body.avatar(data_uri(&image, NO_LIMIT, "avatar")?),
+                Some(None) => body.clear_avatar(),
+                None => body,
+            };
+            body = match self.banner {
+                Some(Some(image)) => body.banner(data_uri(&image, NO_LIMIT, "banner")?),
+                Some(None) => body.clear_banner(),
+                None => body,
+            };
+            Ok(self.http.api().update_my_user(body).await?)
         })
     }
 }

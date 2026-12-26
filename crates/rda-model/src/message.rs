@@ -155,6 +155,51 @@ impl serde_core::Serialize for Nonce {
     }
 }
 
+/// Which file an entry of a message's `attachments` is about: one that is
+/// sent with the request, or one the message has already.
+///
+/// Requests take anything that converts into it: the number of a new file or
+/// the [`AttachmentId`](crate::id::AttachmentId) of one that stays.
+///
+/// ```
+/// use rda_model::id::AttachmentId;
+/// use rda_model::message::AttachmentRef;
+///
+/// assert_eq!(AttachmentRef::from(0), AttachmentRef::New(0));
+/// let id = AttachmentId::new(900).unwrap();
+/// assert_eq!(AttachmentRef::from(id), AttachmentRef::Existing(id));
+/// ```
+// discord: developers/resources/message.mdx, "Attachment Request Structure":
+// "attachment id, for new attachments this must match the `n` in `files[n]`".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AttachmentRef {
+    /// The new file `n` of the upload, counted from 0.
+    New(u32),
+    /// A file of the message that is edited.
+    Existing(crate::id::AttachmentId),
+}
+
+impl From<u32> for AttachmentRef {
+    fn from(index: u32) -> Self {
+        Self::New(index)
+    }
+}
+
+impl From<crate::id::AttachmentId> for AttachmentRef {
+    fn from(id: crate::id::AttachmentId) -> Self {
+        Self::Existing(id)
+    }
+}
+
+impl serde_core::Serialize for AttachmentRef {
+    fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::New(index) => serializer.serialize_u32(*index),
+            Self::Existing(id) => id.serialize(serializer),
+        }
+    }
+}
+
 impl<'de> serde_core::Deserialize<'de> for Nonce {
     fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct NonceVisitor;

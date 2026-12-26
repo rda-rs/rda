@@ -24,8 +24,8 @@ pub(super) fn role_member_counts(
     guild: GuildId,
 ) -> BoxFuture<'static, Result<HashMap<RoleId, u64>>> {
     Box::pin(async move {
-        let response = http.api().guild_role_member_counts(guild).await?;
-        Ok(rda_model::json::from_slice(&mut response.bytes().to_vec())?)
+        let counts = http.api().guild_role_member_counts(guild).await?;
+        Ok(counts.into_iter().collect())
     })
 }
 

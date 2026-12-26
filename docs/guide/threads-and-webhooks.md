@@ -67,9 +67,9 @@ auto-archive time and a forum post's tags; `archive`, `lock` and
 `unarchive` are shortcuts for the common changes. Thread names are 1 to
 100 characters.
 
-The bot joins and leaves threads with `join_thread` and `leave_thread`
-(the thread must not be archived), and `guild.active_threads(&ctx)` lists
-a guild's active threads with the bot's memberships in them:
+The bot joins and leaves threads with `join_thread` and `leave_thread`,
+and `guild.active_threads(&ctx)` lists a guild's active threads with the
+bot's memberships in them:
 
 ```rust
 # let (ctx, guild): (Ctx, GuildId) = any();

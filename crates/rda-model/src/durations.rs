@@ -1,13 +1,16 @@
-//! Fields that are lengths of time, as a [`Duration`]: slowmode and how long
-//! an invite lasts.
+//! Fields that are lengths of time, as a [`Duration`]: slowmode, how long an
+//! invite or a token lasts, a timeout and how long to wait.
 
 use std::time::Duration;
 
 use crate::channel::{CreatedThread, Thread};
 use crate::gateway::{InviteCreate, ThreadCreate};
-use crate::guild::{GuildChannel, GuildTemplateChannel};
+use crate::guild::{GuildChannel, GuildTemplateChannel, IntegrationExpireGracePeriodType};
 use crate::interaction::ResolvedChannel;
 use crate::invite::{FriendInvite, GroupDmInvite, GuildInvite};
+use crate::message::SearchIndexNotReady;
+use crate::oauth::{ProvisionalToken, TokenResponse};
+use crate::user::UserCommunicationDisabledActionMetadata;
 
 /// `seconds` as a length of time; `None` for 0, which stands for no limit in
 /// all of these fields, and for a negative number.
@@ -86,6 +89,55 @@ impl InviteCreate {
     }
 }
 
+impl TokenResponse {
+    /// How long the access token works, counted from the response
+    /// ([`expires_in`](Self::expires_in)).
+    pub fn lifetime(&self) -> Duration {
+        Duration::from_secs(self.expires_in)
+    }
+}
+
+impl ProvisionalToken {
+    /// How long the access token works, counted from the response
+    /// ([`expires_in`](Self::expires_in)).
+    pub fn lifetime(&self) -> Duration {
+        Duration::from_secs(u64::try_from(self.expires_in).unwrap_or(0))
+    }
+}
+
+impl IntegrationExpireGracePeriodType {
+    /// How long a member keeps the subscriber role after their
+    /// subscription ended.
+    ///
+    /// ```
+    /// use rda_model::guild::IntegrationExpireGracePeriodType;
+    ///
+    /// let grace = IntegrationExpireGracePeriodType::ThreeDays.duration();
+    /// assert_eq!(grace.as_secs(), 3 * 24 * 60 * 60);
+    /// ```
+    pub fn duration(self) -> Duration {
+        let days = u64::try_from(self.value()).unwrap_or(0);
+        Duration::from_secs(days.saturating_mul(24 * 60 * 60))
+    }
+}
+
+impl UserCommunicationDisabledActionMetadata {
+    /// How long the member is timed out
+    /// ([`duration_seconds`](Self::duration_seconds)).
+    pub fn duration(&self) -> Duration {
+        Duration::from_secs(u64::try_from(self.duration_seconds).unwrap_or(0))
+    }
+}
+
+impl SearchIndexNotReady {
+    /// How long to wait before the next try
+    /// ([`retry_after`](Self::retry_after)); zero when Discord only asks for
+    /// a short pause.
+    pub fn wait(&self) -> Duration {
+        Duration::from_secs(u64::try_from(self.retry_after).unwrap_or(0))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -123,5 +175,22 @@ mod tests {
         };
         assert_eq!(invite(3600).lifetime(), Some(Duration::from_secs(3600)));
         assert_eq!(invite(0).lifetime(), None);
+    }
+
+    #[test]
+    fn tokens_timeouts_and_waits_are_lengths_of_time() {
+        let token: TokenResponse = serde_json::from_value(json!({
+            "access_token": "a", "token_type": "Bearer", "expires_in": 604_800, "scope": ""
+        }))
+        .unwrap();
+        assert_eq!(token.lifetime(), Duration::from_secs(604_800));
+        let timeout: UserCommunicationDisabledActionMetadata =
+            serde_json::from_value(json!({"duration_seconds": 60})).unwrap();
+        assert_eq!(timeout.duration(), Duration::from_secs(60));
+        let index: SearchIndexNotReady = serde_json::from_value(json!({
+            "code": 110_000, "documents_indexed": 0, "message": "", "retry_after": 2
+        }))
+        .unwrap();
+        assert_eq!(index.wait(), Duration::from_secs(2));
     }
 }

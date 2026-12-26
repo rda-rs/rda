@@ -17,7 +17,7 @@ use quote::{format_ident, quote};
 
 use crate::naming;
 use crate::openapi::{Operation, Param, Schema, Spec};
-use crate::overrides::Overrides;
+use crate::overrides::{EmptyAnswer, Overrides};
 
 /// Where the endpoint methods are written, relative to the workspace.
 pub const OUTPUT: &str = "crates/rda-http/src/generated/api/mod.rs";
@@ -101,6 +101,12 @@ pub fn emit(
         };
         let output = match &operation.success {
             None => quote! { () },
+            Some(_) if let Some(marker) = overrides.answer_counts.get(&operation.id) => {
+                let marker = format_ident!("{marker}Marker");
+                quote! {
+                    std::collections::BTreeMap<rda_model::id::Id<rda_model::id::marker::#marker>, u64>
+                }
+            }
             Some(schema) => match response_type(schema) {
                 Some(ty) => {
                     json_types.insert(ty.to_string());
@@ -111,6 +117,11 @@ pub fn emit(
                     quote! { crate::client::RawResponse }
                 }
             },
+        };
+        let empty = overrides.empty_answer.get(&operation.id);
+        let output = match empty {
+            Some(EmptyAnswer::Expected) => quote! { Option<#output> },
+            Some(EmptyAnswer::Never) | None => output,
         };
         let query = Query { spec, requests };
         let (method, builder) = endpoint(operation, overrides, &query, &output, body.as_ref())?;
@@ -180,6 +191,32 @@ fn check_docs(spec: &Spec, overrides: &Overrides) -> Result<(), String> {
             crate::overrides::ENDPOINT_DOCS
         ));
     }
+    let empty = overrides.empty_answer.keys();
+    if let Some(id) = empty
+        .into_iter()
+        .find(|id| find(id).is_none_or(|op| !op.may_be_empty))
+    {
+        return Err(format!(
+            "[empty_answer] `{id}` is no operation whose schema lists an answer without a body"
+        ));
+    }
+    if let Some(id) = overrides.answer_counts.keys().find(|id| find(id).is_none()) {
+        return Err(format!("[answer_counts] `{id}` is no operation ID"));
+    }
+    for key in overrides.path_type.keys() {
+        let known = key.split_once('.').is_some_and(|(id, name)| {
+            find(id).is_some_and(|op| {
+                op.params
+                    .iter()
+                    .any(|param| param.location == "path" && param.name == name)
+            })
+        });
+        if !known {
+            return Err(format!(
+                "[path_type] `{key}` is no path parameter of an operation"
+            ));
+        }
+    }
     let defaults = overrides.query_default.keys().map(|k| ("query_default", k));
     let ids = overrides.query_ids.keys().map(|key| ("query_ids", key));
     let markers = overrides.query_marker.keys();
@@ -219,8 +256,19 @@ fn range_doc(param: &Param) -> String {
 /// # Errors
 ///
 /// Fails for an ID of an unknown kind.
-fn path_param(param: &Param, overrides: &Overrides) -> Result<(TokenStream, TokenStream), String> {
+fn path_param(
+    operation: &Operation,
+    param: &Param,
+    overrides: &Overrides,
+) -> Result<(TokenStream, TokenStream), String> {
     let name = format_ident!("{}", param.name);
+    let key = format!("{}.{}", operation.id, param.name);
+    if let Some(path) = overrides.path_type.get(&key) {
+        let ty: TokenStream = format!("&rda_model::{path}")
+            .parse()
+            .map_err(|error| format!("[path_type] `{key}`: {error}"))?;
+        return Ok((ty, quote! { crate::request::segment(#name.value()) }));
+    }
     Ok(match &param.schema {
         // discord: developers/resources/message.mdx, "Create Reaction": the
         // emoji itself, or `name:id` for a custom one.
@@ -462,7 +510,7 @@ fn endpoint(
             .iter()
             .find(|p| p.location == "path" && p.name == name)
             .ok_or_else(|| format!("{}: path parameter `{name}` is not declared", operation.id))?;
-        let (ty, value) = path_param(param, overrides)?;
+        let (ty, value) = path_param(operation, param, overrides)?;
         let ident = format_ident!("{name}");
         arguments.push(quote! { #ident: #ty });
         pieces.push(quote! { &#value });
@@ -618,7 +666,8 @@ fn endpoint(
         let key = format!("{}.{}", operation.id, param.name);
         overrides.query_default.contains_key(&key)
     });
-    if operation.may_be_empty && !defaulted {
+    let settled = overrides.empty_answer.contains_key(&operation.id);
+    if operation.may_be_empty && !defaulted && !settled {
         let optional = if setters.is_empty() {
             "crate::request::Request::optional".to_owned()
         } else {
@@ -673,7 +722,7 @@ fn endpoint(
         };
         return Ok((method, None));
     }
-    let optional = operation.may_be_empty.then(|| {
+    let optional = (operation.may_be_empty && !settled).then(|| {
         quote! {
             /// Returns `None` when Discord answers without a body (see
             /// [`Request::optional`](crate::request::Request::optional)).

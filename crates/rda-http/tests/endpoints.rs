@@ -555,7 +555,6 @@ async fn adding_a_member_who_is_there_already_is_no_error() {
             UserId::new(2).unwrap(),
             BotAddGuildMemberRequest::new("access"),
         )
-        .optional()
         .await
         .unwrap();
     assert!(added.is_none());
@@ -597,7 +596,6 @@ async fn identity_profiles_are_written_and_read() {
             "a/b",
             ApplicationIdentityProfileUpdateRequest::new().data(data),
         )
-        .optional()
         .await
         .unwrap();
     assert!(stored.is_none());

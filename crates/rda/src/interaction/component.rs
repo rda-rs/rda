@@ -477,8 +477,14 @@ fn select_values<T: FromStr>(ctx: &Ctx) -> Result<Vec<T>> {
         .as_component()
         .filter(|data| data.is_select())
         .ok_or_else(|| Error::internal("the interaction is not from a select menu"))?;
-    data.values
-        .iter()
+    parse_values(data.values.iter().map(|text| &**text))
+}
+
+/// The values of a select menu as `T`.
+pub(crate) fn parse_values<'a, T: FromStr>(
+    values: impl Iterator<Item = &'a str>,
+) -> Result<Vec<T>> {
+    values
         .map(|text| {
             text.parse().map_err(|_| {
                 Error::internal(format!(

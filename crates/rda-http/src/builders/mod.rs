@@ -203,6 +203,61 @@ impl fmt::Display for ValidationError {
 
 impl std::error::Error for ValidationError {}
 
+/// A file of an edited message that stays, with what changes about it; see
+/// [`Reply::keep_file`]. An [`AttachmentId`] converts into one that stays as
+/// it is.
+// discord: developers/resources/message.mdx, "Attachment Request Structure":
+// "you can optionally update the `description` and `is_spoiler` fields of
+// existing attachments".
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct KeptFile {
+    id: AttachmentId,
+    description: Option<String>,
+    spoiler: Option<bool>,
+}
+
+impl KeptFile {
+    /// The file `id` of the message, from its `attachments`.
+    pub fn new(id: AttachmentId) -> Self {
+        Self {
+            id,
+            description: None,
+            spoiler: None,
+        }
+    }
+
+    /// Replaces the file's description (alt text), at most
+    /// [`MAX_DESCRIPTION_CHARS`](upload::MAX_DESCRIPTION_CHARS) characters.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Hides the file behind a spoiler, or shows it openly again.
+    pub fn spoiler(mut self, spoiler: bool) -> Self {
+        self.spoiler = Some(spoiler);
+        self
+    }
+
+    fn into_request(self) -> MessageAttachmentRequest {
+        let mut file = MessageAttachmentRequest::new(self.id);
+        if let Some(description) = self.description {
+            file = file.description(description);
+        }
+        if let Some(spoiler) = self.spoiler {
+            file = file.is_spoiler(spoiler);
+        }
+        file
+    }
+}
+
+impl From<AttachmentId> for KeptFile {
+    fn from(id: AttachmentId) -> Self {
+        Self::new(id)
+    }
+}
+
 /// A message to send in answer to an interaction: as the initial response,
 /// a followup, an edit of an earlier response, or an update of the message
 /// a component is on.
@@ -243,7 +298,7 @@ pub struct Reply {
     files: Vec<upload::Upload>,
     /// The files of the edited message that stay (set by `clear_files` and
     /// `keep_file`); `None` when the reply does not say.
-    kept_files: Option<Vec<AttachmentId>>,
+    kept_files: Option<Vec<KeptFile>>,
     poll: Option<poll::Poll>,
     stickers: Vec<StickerId>,
     nonce: Option<Str>,
@@ -338,10 +393,23 @@ impl Reply {
     ///         .file(Upload::bytes("screenshot.png", image))
     /// }
     /// ```
-    pub fn keep_file(mut self, id: AttachmentId) -> Self {
+    ///
+    /// A [`KeptFile`] changes a file that stays, for example to hide it:
+    ///
+    /// ```
+    /// use rda_http::builders::{KeptFile, Reply};
+    /// use rda_model::id::AttachmentId;
+    ///
+    /// fn hide(file: AttachmentId) -> Reply {
+    ///     Reply::new().keep_file(KeptFile::new(file).spoiler(true))
+    /// }
+    /// ```
+    pub fn keep_file(mut self, file: impl Into<KeptFile>) -> Self {
+        let file = file.into();
         let kept = self.kept_files.get_or_insert_default();
-        if !kept.contains(&id) {
-            kept.push(id);
+        match kept.iter_mut().find(|kept| kept.id == file.id) {
+            Some(kept) => *kept = file,
+            None => kept.push(file),
         }
         self
     }
@@ -351,11 +419,7 @@ impl Reply {
     /// body becomes a multipart one.
     fn take_kept_files(&mut self) -> Option<Vec<MessageAttachmentRequest>> {
         let kept = self.kept_files.take()?;
-        Some(
-            kept.into_iter()
-                .map(MessageAttachmentRequest::new)
-                .collect(),
-        )
+        Some(kept.into_iter().map(KeptFile::into_request).collect())
     }
 
     /// Attaches a poll to the message, replacing any poll set before. A
@@ -561,6 +625,31 @@ impl Reply {
             ));
         }
         Ok(())
+    }
+
+    /// The custom IDs of the message's buttons, select menus and menu items,
+    /// also of those inside rows and containers, in order. Raw components are
+    /// not looked into.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    /// use rda_http::builders::component::{Button, Component};
+    ///
+    /// let vote = Reply::new().content("Tea?").component(Component::row([
+    ///     Button::primary("Yes", "yes"),
+    ///     Button::link("Why?", "https://example.com"),
+    ///     Button::primary("No", "no"),
+    /// ]));
+    /// assert_eq!(vote.custom_ids(), ["yes", "no"]);
+    /// ```
+    pub fn custom_ids(&self) -> Vec<&str> {
+        let mut ids = Vec::new();
+        for component in &self.components {
+            component.collect_custom_ids(&mut ids);
+        }
+        ids
     }
 
     /// Whether the message has nothing to show: no text (or only empty
@@ -835,18 +924,23 @@ impl Reply {
                 ));
             }
         }
-        for (index, file) in self.files.iter().enumerate() {
-            // discord: discord-api-spec openapi.json,
-            // MessageAttachmentRequest: `description` has at most 1024
-            // characters.
-            let chars = file.description_text().map_or(0, |d| d.chars().count());
-            if chars > upload::MAX_DESCRIPTION_CHARS {
-                return Err(ValidationError::new(
-                    format!("attachments[{index}].description"),
-                    "characters",
-                    upload::MAX_DESCRIPTION_CHARS,
-                    chars,
-                ));
+        // discord: discord-api-spec openapi.json, MessageAttachmentRequest:
+        // `description` and `title` have at most 1024 characters each. The
+        // kept files come first in the list that is sent.
+        let kept = self.kept_files.iter().flatten();
+        let kept = kept.map(|file| (file.description.as_deref(), None));
+        let new = self.files.iter();
+        let new = new.map(|file| (file.description_text(), file.title_text()));
+        for (index, (description, title)) in kept.chain(new).enumerate() {
+            for (field, text, limit) in [
+                ("description", description, upload::MAX_DESCRIPTION_CHARS),
+                ("title", title, upload::MAX_TITLE_CHARS),
+            ] {
+                let chars = text.map_or(0, |text| text.chars().count());
+                if chars > limit {
+                    let path = format!("attachments[{index}].{field}");
+                    return Err(ValidationError::new(path, "characters", limit, chars));
+                }
             }
         }
         let total: usize = self.files.iter().map(upload::Upload::len).sum();
@@ -1615,6 +1709,27 @@ mod tests {
         assert!(message.get("attachments").is_none());
         let response = serde_json::to_value(IncomingWebhookInteractionRequest::from(reply));
         assert!(response.unwrap().get("attachments").is_none());
+    }
+
+    #[test]
+    fn a_kept_file_can_change() {
+        let (first, second) = (AttachmentId::new(8).unwrap(), AttachmentId::new(9).unwrap());
+        let reply = Reply::new()
+            .keep_file(first)
+            .keep_file(second)
+            .keep_file(KeptFile::new(first).description("A chart").spoiler(true));
+        for body in edits(&reply) {
+            assert_eq!(
+                body["attachments"],
+                serde_json::json!([
+                    {"id": "8", "description": "A chart", "is_spoiler": true},
+                    {"id": "9"}
+                ])
+            );
+        }
+        let long = KeptFile::new(first).description("x".repeat(1025));
+        let error = Reply::new().keep_file(long).validate().unwrap_err();
+        assert!(error.path.starts_with("attachments"), "{error}");
     }
 
     #[test]

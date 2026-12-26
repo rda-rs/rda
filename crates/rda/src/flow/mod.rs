@@ -135,6 +135,7 @@ mod timeout;
 mod turn;
 
 use std::fmt;
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -157,6 +158,7 @@ use self::turn::Turn;
 pub(crate) use self::turn::{check, route_of};
 use crate::error::{Error, Result};
 use crate::interaction::IncomingInteraction;
+use crate::interaction::component::parse_values;
 use crate::interaction::ctx::{GUILD_ONLY, State};
 use crate::interaction::modal::Modal;
 use crate::interaction::resolved::Member;
@@ -368,7 +370,31 @@ pub struct Answer {
     /// The action of the button or select that answered.
     pub action: String,
     /// The values chosen in a select menu; empty for a button.
+    /// [`values_as`](Self::values_as) reads them as IDs or as the options
+    /// of an enum.
     pub values: Vec<String>,
+}
+
+impl Answer {
+    /// The values chosen in a select menu, parsed as `T`: IDs for a user,
+    /// role, mentionable or channel select, and a `#[derive(Choice)]` enum
+    /// or a number for a string select. Empty for a button.
+    ///
+    /// ```
+    /// # use rda::flow::Answer;
+    /// # use rda::prelude::*;
+    /// fn chosen_roles(answer: &Answer) -> Result<Vec<RoleId>> {
+    ///     answer.values_as()
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when a value is not a `T`: the menu offers
+    /// something else than the code expects.
+    pub fn values_as<T: FromStr>(&self) -> Result<Vec<T>> {
+        parse_values(self.values.iter().map(String::as_str))
+    }
 }
 
 /// The handle a flow's body works through: its steps, its input and the

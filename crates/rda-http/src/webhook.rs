@@ -514,7 +514,8 @@ impl WebhookHttp {
     /// options on the returned request, then await it.
     ///
     /// Without [`wait`](SendWebhookMessage::wait), Discord answers before
-    /// the message is saved and the request returns nothing. The message
+    /// the message is saved and the request returns nothing, unless the
+    /// message has files: Discord saves those first. The message
     /// can carry content, embeds, components, files and allowed mentions; as
     /// with any [`Reply`], it pings nobody unless allowed. A message with
     /// components asks Discord to keep them (`with_components`); a webhook
@@ -791,7 +792,8 @@ pub struct SendWebhookMessage<'a, T> {
 impl<'a> SendWebhookMessage<'a, ()> {
     /// Waits until Discord has saved the message and returns it (the `wait`
     /// query parameter). Without it a message that fails to save after
-    /// Discord answered returns no error.
+    /// Discord answered returns no error; only for a message with files
+    /// Discord always waits.
     pub fn wait(self) -> SendWebhookMessage<'a, Message> {
         SendWebhookMessage {
             webhook: self.webhook,

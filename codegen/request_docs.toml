@@ -1049,8 +1049,11 @@ Whether the message is read out by text-to-speech."""
 "IncomingWebhookRequestPartial.embeds" = """
 Rich embeds to show, at most 10."""
 "IncomingWebhookRequestPartial.allowed_mentions" = """
-Which mentions in the content notify anyone. Unset means only user
-mentions notify (roles, `@everyone` and `@here` do not)."""
+Which mentions in the content notify anyone. **Unset, a webhook of a channel
+notifies everybody its message mentions, `@everyone`, `@here` and roles
+included**, without needing a permission for it: set this whenever the
+content holds text that somebody else wrote. Only through the token of an
+interaction does unset mean that user mentions alone notify."""
 "IncomingWebhookRequestPartial.components" = """
 Components to show, up to 40 in total. Webhooks owned by an application
 can always send them; other webhooks can only send non-interactive ones,

@@ -110,8 +110,7 @@ impl AddMember {
         }
         // Discord answers without a body when the user is a member already.
         let api = self.http.api();
-        let request = api.add_guild_member(self.guild, self.user, body);
-        Ok(request.optional().await?)
+        Ok(api.add_guild_member(self.guild, self.user, body).await?)
     }
 }
 

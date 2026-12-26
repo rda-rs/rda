@@ -795,6 +795,26 @@ impl TestGuild {
         self.edit(|guild| push(&mut guild["members"], member(user, roles)))
     }
 
+    /// Gives the member `user` the role `role` as well, for IDs that are
+    /// constants of the bot.
+    ///
+    /// # Panics
+    ///
+    /// When [`member`](Self::member) has not added `user`.
+    #[must_use]
+    pub fn member_role(self, user: impl ToId<UserMarker>, role: impl ToId<RoleMarker>) -> Self {
+        let (user, role) = (user.to_id().to_string(), role.to_id().to_string());
+        self.edit(|guild| {
+            let members = guild["members"].as_array_mut();
+            let member = members
+                .into_iter()
+                .flatten()
+                .find(|member| member["user"]["id"] == user.as_str())
+                .unwrap_or_else(|| panic!("add the member {user} with `member` first"));
+            push(&mut member["roles"], role.into());
+        })
+    }
+
     /// What the bot's role allows, instead of everything.
     #[must_use]
     pub fn bot_permissions(self, permissions: Permissions) -> Self {

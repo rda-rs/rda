@@ -648,6 +648,11 @@ fn check_entries(
         .keys()
         .filter(|key| key.contains('.'))
         .map(|key| ("custom_type", key));
+    let required = overrides
+        .request_required
+        .keys()
+        .map(|key| ("request_required", key));
+    let typed = typed.chain(required);
     for (list, entry) in docs.chain(flags).chain(wire).chain(typed).chain(custom) {
         if !is_field(entry) {
             return Err(format!(

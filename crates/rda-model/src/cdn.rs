@@ -366,8 +366,9 @@ pub fn default_avatar_index(user: UserId, discriminator: &str) -> u8 {
 ///
 /// # Defaults
 ///
-/// - **Format:** WebP for endpoints that serve it, otherwise PNG (stickers keep
-///   the format they were created with, avatar decorations come as PNG).
+/// - **Format:** WebP for endpoints that serve it, otherwise PNG. Stickers keep
+///   the format they were created with, and avatar decorations, which are
+///   animated as PNG, come as PNG unless another format is set.
 /// - **Animation:** an image with an animated version (a hash starting with
 ///   `a_`, or an animated emoji) is requested animated: WebP and AVIF get the
 ///   `animated=true` parameter, GIF is animated by nature.

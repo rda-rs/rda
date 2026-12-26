@@ -178,10 +178,13 @@ async fn application_owner(http: &Http) -> Result<UserId, String> {
         .get_my_application()
         .await
         .map_err(|error| format!("cannot read the application's owner: {error}"))?;
-    Ok(match application.team {
-        Some(team) => team.owner_user_id,
-        None => application.owner.id,
-    })
+    match (application.team, application.owner) {
+        (Some(team), _) => Ok(team.owner_user_id),
+        (None, Some(owner)) => Ok(owner.id),
+        (None, None) => Err(
+            "Discord did not say who owns the application; name the user with --user".to_owned(),
+        ),
+    }
 }
 
 #[cfg(test)]

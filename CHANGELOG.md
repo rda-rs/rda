@@ -214,6 +214,28 @@ need none of it.
   `PlaylistInfo::selected_track` an `Option<usize>`.
 - `ModalComponent::Text` holds a `TextDisplay`, like the text of a message
   and of a section. `Modal::text("..")` works as before.
+- **What Discord may leave out of your own application is an `Option`**:
+  `owner`, `redirect_uris` and the three approximate counts of
+  `PrivateApplication`. An answer without one of them failed to be read.
+- `add_guild_member` and `update_application_identity_profile` return an
+  `Option`: Discord sends nothing back when the user is already a member, or
+  the profile existed. They failed then, although the request had worked.
+  `get_guild_role_member_counts` returns a map of `RoleId`s to counts instead
+  of the raw answer.
+- `vibegrations_project_id` of an application is `conjure_project_id`, as
+  Discord renamed it.
+- The raw requests ask for what Discord requires: `kind` is an argument of the
+  body of `set_channel_permission_overwrite`, and the `username` of
+  `UpdateMyUserRequest` is a setter, so changing only the avatar needs no name.
+- `CreateEntitlementRequestData::new` takes the owner's `GenericId`. Use
+  `for_guild(guild, sku)` and `for_user(user, sku)`, which set the owner's type
+  too.
+- `provider_type` in the paths of the application identity endpoints is an
+  `ApplicationIdentityProviderAuthType`.
+- `rda-lavalink`: `PlayerUpdate::end_time` is a `Patch<Duration>`, so an end
+  that was set can be taken away again (`Patch::Null`).
+- `rda-test`: `member_roles` of the test bot takes role IDs or numbers in
+  anything that can be iterated: `[1, 2]` instead of `&[1, 2]`.
 
 ### Added
 
@@ -724,6 +746,25 @@ need none of it.
   `GuildFeature`, implement `Display` and `FromStr`.
 - `Entitlement::subscription_id` names the subscription an entitlement comes
   from.
+- `Reply::keep_file` takes a `KeptFile` too, which changes the description or
+  the spoiler of a file that stays on the message. `Upload::title` sets the
+  title of a file, and `AttachmentRef` names a new or an existing file in the
+  raw requests.
+- `Reply::custom_ids()` lists the custom IDs of the buttons, menus and fields
+  in a message.
+- The lengths Discord sends in seconds or days have a method that gives a
+  `Duration`: `TokenResponse::lifetime`, `ProvisionalToken::lifetime`,
+  `IntegrationExpireGracePeriodType::duration`,
+  `UserCommunicationDisabledActionMetadata::duration` and
+  `SearchIndexNotReady::wait`.
+- `Answer::values_as::<RoleId>()` reads the choices of a form's question as
+  the type they stand for.
+- `OAuth2Scope::ApplicationIdentitiesWrite` and the `reactions` of the
+  messages a search or a pin gives.
+- `IdentifyError::kind()` says whether a store failed for now or for good, and
+  the error has its cause as `source()`. So does the Kafka source.
+- `rda-test`: `TestGuild::member_role(user, role)` gives a role to a member of
+  the test server.
 
 ### Changed
 
@@ -1400,6 +1441,20 @@ need none of it.
   instead of doing both by hand.
 - `Recording::announce_again` posted its notice for a call that had already
   ended. It fails with `RecordError::CallEnded`.
+- **Linked roles could not log anyone in.** Discord refuses PKCE together with
+  the `role_connections.write` scope, and every link had it. Links with that
+  scope leave it out; without a client secret the link says so when it is made.
+- **A `View` nobody clicked stayed active forever**: its time only began with
+  the first click. It is grayed out after its timeout in any case.
+- Voice: a network that blocks UDP was reported as a timeout after many tries.
+  It is a `VoiceError::NoUdp`, which says what to open.
+- Lavalink: the position of a paused track ran on, and the players of a shard
+  that resumed or stopped for good were left in the wrong state.
+- `/shutdown` and the other owner commands, `Capabilities` and
+  `rda entitlements` handle an application whose owner or counts Discord
+  leaves out.
+- A too long description or title of a file is an error before the message is
+  sent, with the file's place in it.
 
 ## [0.1.1] - 2026-12-23
 

@@ -26,6 +26,8 @@ pub const MAX_FILES: usize = 10;
 // discord: discord-api-spec openapi.json, MessageAttachmentRequest.
 /// The longest description of a file, in characters.
 pub const MAX_DESCRIPTION_CHARS: usize = 1024;
+/// The longest title of a file, in characters.
+pub const MAX_TITLE_CHARS: usize = 1024;
 
 /// A file to send with a message, such as an image or a log.
 ///
@@ -50,6 +52,7 @@ pub const MAX_DESCRIPTION_CHARS: usize = 1024;
 pub struct Upload {
     name: String,
     data: Bytes,
+    title: Option<String>,
     description: Option<String>,
     spoiler: bool,
     /// Set for the recording of a voice message.
@@ -67,6 +70,7 @@ impl Upload {
         Self {
             name: clean_name(name.as_ref()),
             data: data.into(),
+            title: None,
             description: None,
             spoiler: false,
             voice: None,
@@ -87,6 +91,13 @@ impl Upload {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         Ok(Self::bytes(name, data))
+    }
+
+    /// Sets a title for the file, at most [`MAX_TITLE_CHARS`] characters.
+    /// The [name](Self::name) stays as it is.
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
     }
 
     /// Sets the file's description (alt text), read by screen readers; at
@@ -126,6 +137,11 @@ impl Upload {
         self.description.as_deref()
     }
 
+    /// The title, if one is set.
+    pub(crate) fn title_text(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
     /// The file name as sent, for `attachment://` references.
     pub fn name(&self) -> &str {
         &self.name
@@ -147,6 +163,7 @@ impl fmt::Debug for Upload {
         f.debug_struct("Upload")
             .field("name", &self.name)
             .field("len", &self.data.len())
+            .field("title", &self.title)
             .field("description", &self.description)
             .field("spoiler", &self.spoiler)
             .field("voice", &self.voice.is_some())
@@ -238,6 +255,9 @@ pub(crate) fn multipart(
         .enumerate()
         .map(|(index, file)| {
             let mut attachment = serde_json::json!({ "id": index, "filename": file.name });
+            if let Some(title) = &file.title {
+                attachment["title"] = title.as_str().into();
+            }
             if let Some(description) = &file.description {
                 attachment["description"] = description.as_str().into();
             }
@@ -609,5 +629,18 @@ mod tests {
             text.contains(r#"{"data":{"attachments":[{"filename":"chart.png","id":0}]},"type":7}"#)
         );
         assert!(multipart(br#"{"data":1}"#, &files, Some("data")).is_err());
+    }
+
+    #[test]
+    fn a_new_file_can_be_described_by_its_number() {
+        let entry = crate::api::MessageAttachmentRequest::new(0).title("A title");
+        assert_eq!(
+            serde_json::to_string(&entry).unwrap(),
+            r#"{"id":0,"title":"A title"}"#
+        );
+        let files = [Upload::bytes("a.txt", "a").title("The first")];
+        let body = multipart(br#"{}"#, &files, None).unwrap();
+        let text = String::from_utf8_lossy(&body.bytes).into_owned();
+        assert!(text.contains(r#""title":"The first""#), "{text}");
     }
 }

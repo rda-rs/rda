@@ -166,10 +166,9 @@ impl IntoFuture for EditOverwrite {
                 request.await?;
                 return Ok(None);
             }
-            let body = SetChannelPermissionOverwriteRequest::new()
+            let body = SetChannelPermissionOverwriteRequest::new(self.target.kind())
                 .allow(merged.allow)
-                .deny(merged.deny)
-                .kind(self.target.kind());
+                .deny(merged.deny);
             let mut request = self.http.api().set_channel_permission_overwrite(
                 self.channel,
                 self.target.id(),

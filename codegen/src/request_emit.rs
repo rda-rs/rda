@@ -549,7 +549,9 @@ fn emit_one(
         let doc = docs(text);
         let deprecated = overrides.deprecations.attribute(&item);
         let record = overrides.deprecations.record(&item, &http);
-        let required = def.required.iter().any(|r| r == json);
+        let fixed = overrides.request_required.get(&item).copied();
+        let required = fixed.unwrap_or_else(|| def.required.iter().any(|r| r == json));
+        let nullable = nullable && fixed != Some(true);
         let (arg, convert) = argument(&ty, &field, &requests.unions);
         if required {
             let full = if nullable {
@@ -922,10 +924,12 @@ fn argument(
             quote! { impl IntoIterator<Item = impl Into<rda_model::color::Color>> },
             quote! { #field.into_iter().map(Into::into).collect() },
         ),
-        // Value types that something simpler converts into: a number, or the
-        // checked colors of `rda_model::guild::RoleColors`.
+        // Value types that something simpler converts into: a number, the
+        // checked colors of `rda_model::guild::RoleColors`, or an ID.
         RustType::Named { module, name }
-            if module == "color" && name == "Color" || name == "RoleColors" =>
+            if module == "color" && name == "Color"
+                || name == "RoleColors"
+                || name == "AttachmentRef" =>
         {
             let named = http_tokens(ty);
             (quote! { impl Into<#named> }, quote! { #field.into() })

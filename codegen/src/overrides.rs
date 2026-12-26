@@ -103,6 +103,21 @@ pub struct Overrides {
     /// the method's return type.
     #[serde(default)]
     pub query_default: BTreeMap<String, String>,
+    /// The endpoints that answer with a count for each ID, by operation ID,
+    /// with the marker of the IDs.
+    #[serde(default)]
+    pub answer_counts: BTreeMap<String, String>,
+    /// The model enum a path parameter takes, by `operation_id.parameter`.
+    #[serde(default)]
+    pub path_type: BTreeMap<String, String>,
+    /// Request fields that are required although the schema says otherwise
+    /// (`true`), or the other way round.
+    #[serde(default)]
+    pub request_required: BTreeMap<String, bool>,
+    /// Whether an endpoint really answers without a body (204), by
+    /// operation ID, where its schema lists that next to an answer.
+    #[serde(default)]
+    pub empty_answer: BTreeMap<String, EmptyAnswer>,
     /// What each operation does, by operation ID: the docs of the
     /// generated methods, read from `endpoint_docs.toml`.
     #[serde(skip)]
@@ -435,6 +450,16 @@ pub const NAMES_LOCK: &str = "codegen/names.lock";
 struct NamesLock {
     #[serde(default)]
     types: BTreeMap<String, String>,
+}
+
+/// An entry of `[empty_answer]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmptyAnswer {
+    /// Discord answers either way: the method returns an `Option`.
+    Expected,
+    /// Discord documents that it does not, or the type reads it.
+    Never,
 }
 
 impl Overrides {

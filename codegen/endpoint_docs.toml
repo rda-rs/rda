@@ -284,18 +284,18 @@ All of them come at once unless `with_member` is set, which adds each one's
 server member and splits the list into pages. Needs the `GUILD_MEMBERS`
 intent."""
 join_thread = """
-Joins a thread, which must not be archived."""
+Joins a thread. An archived one stays archived."""
 leave_thread = """
-Leaves a thread, which must not be archived."""
+Leaves a thread. An archived one stays archived."""
 get_thread_member = """
 One member of a thread; fails with a 404 when the user is not in it."""
 add_thread_member = """
-Adds a user to a thread, which must not be archived.
+Adds a user to a thread. An archived one stays archived.
 
 The bot must be able to send messages there. Does nothing for someone who is
 in it already."""
 delete_thread_member = """
-Removes a user from a thread, which must not be archived.
+Removes a user from a thread. An archived one stays archived.
 
 Needs `MANAGE_THREADS`, or to have created the thread if it is private."""
 create_thread = """
@@ -943,7 +943,8 @@ It must have content, embeds, components, files or a poll; in a forum or
 media channel, also the thread to post in (`thread_id`) or the name of a new
 one. Attach files with [`files`](ExecuteWebhook::files). With
 [`wait(false)`](ExecuteWebhook::wait), Discord answers without the message,
-before it has checked it: await [`optional`](ExecuteWebhook::optional) then."""
+before it has checked it: await [`optional`](ExecuteWebhook::optional) then.
+A message with files is always waited for."""
 delete_webhook_by_token = """
 Deletes a webhook, authorized by its token instead of the bot's."""
 update_webhook_by_token = """
@@ -1228,7 +1229,8 @@ start limit. These are not the shards of the gateway."""
 "execute_webhook.wait" = """
 Whether Discord answers with the message once it is saved. With `false` it
 answers at once, without the message and without an error if it cannot be
-saved."""
+saved. A request with files, or with the token of an interaction, is always
+answered with the message."""
 "{execute_slack_compatible_webhook,execute_github_compatible_webhook}.wait" = """
 Whether Discord answers once the message is saved, as it does when unset.
 With `false` there is no error if it cannot be saved."""

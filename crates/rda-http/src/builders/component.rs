@@ -140,6 +140,39 @@ impl Component {
             _ => None,
         }
     }
+
+    /// Adds the custom IDs of this component and of those inside it.
+    pub(super) fn collect_custom_ids<'a>(&'a self, ids: &mut Vec<&'a str>) {
+        match self {
+            Self::Button(_) | Self::Select(_) => ids.extend(self.custom_id()),
+            Self::OverflowMenu(menu) => ids.extend(
+                menu.items("")
+                    .filter_map(|(_, item)| item.custom_id.as_deref()),
+            ),
+            Self::ActionRow(row) => {
+                for child in &row.components {
+                    child.collect_custom_ids(ids);
+                }
+            }
+            Self::Section(section) => section.accessory.collect_custom_ids(ids),
+            Self::Container(container) => {
+                for child in &container.children {
+                    child.collect_custom_ids(ids);
+                }
+            }
+            Self::Collapsible(collapsible) => {
+                for child in collapsible.items.iter().flat_map(|item| &item.children) {
+                    child.collect_custom_ids(ids);
+                }
+            }
+            Self::Raw(_)
+            | Self::TextDisplay(_)
+            | Self::Separator(_)
+            | Self::Thumbnail(_)
+            | Self::MediaGallery(_)
+            | Self::File(_) => {}
+        }
+    }
 }
 
 // discord: developers/components/reference.mdx, "Anatomy of a Component":

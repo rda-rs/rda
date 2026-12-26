@@ -83,7 +83,8 @@ pub struct Capabilities {
     pub embedded: bool,
     /// Whether verification is held because of unusual growth.
     pub verification_pending: bool,
-    /// About how many servers the app is in.
+    /// About how many servers the app is in; 0 when Discord leaves the
+    /// count out.
     pub guild_count: u64,
     /// All application flags, `flags_new` included.
     pub flags: ApplicationFlags,
@@ -106,7 +107,7 @@ pub struct Capabilities {
 fn owners_of(application: &PrivateApplication) -> Vec<UserId> {
     use rda_model::application::{TeamMemberRole, TeamMembershipState};
     let Some(team) = &application.team else {
-        return vec![application.owner.id];
+        return application.owner.iter().map(|owner| owner.id).collect();
     };
     let mut owners = vec![team.owner_user_id];
     owners.extend(
@@ -162,7 +163,10 @@ impl Capabilities {
                 }),
             embedded: flags.contains(Flag::EMBEDDED),
             verification_pending: flags.contains(Flag::VERIFICATION_PENDING_GUILD_LIMIT),
-            guild_count: u64::try_from(application.approximate_guild_count).unwrap_or(0),
+            guild_count: application
+                .approximate_guild_count
+                .and_then(|count| u64::try_from(count).ok())
+                .unwrap_or(0),
             flags,
             owners: owners_of(application),
         }

@@ -601,9 +601,10 @@ async fn known_total(ctx: &Ctx) -> Result<Total> {
         return Ok(Total::Exact(count(cache.guild_count())));
     }
     let application = ctx.http().api().get_my_application().await?;
-    Ok(Total::About(
-        u64::try_from(application.approximate_guild_count).unwrap_or(0),
-    ))
+    let count = application.approximate_guild_count.ok_or_else(|| {
+        crate::error::Error::internal("Discord did not say how many servers the application is in")
+    })?;
+    Ok(Total::About(u64::try_from(count).unwrap_or(0)))
 }
 
 /// The answer of `servers`: the total, then the largest servers, as many

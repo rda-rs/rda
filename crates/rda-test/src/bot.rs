@@ -900,9 +900,20 @@ impl<'a> Invocation<'a> {
     /// Sends it from a server member with the roles `roles`, which role
     /// checks read. Call it after [`guild`](Self::guild); outside a server
     /// it has no effect, as Discord sends no member there.
-    pub fn member_roles(mut self, roles: &[u64]) -> Self {
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) {
+    /// use rda_model::id::RoleId;
+    ///
+    /// const MODERATOR: RoleId = RoleId::new(30).unwrap();
+    ///
+    /// let out = bot.slash("warn").guild(1).member_roles([MODERATOR]).send().await;
+    /// # }
+    /// ```
+    pub fn member_roles<R: ToId<RoleMarker>>(mut self, roles: impl IntoIterator<Item = R>) -> Self {
         if let Some(member) = self.payload.get_mut("member") {
-            member["roles"] = roles.iter().map(ToString::to_string).collect();
+            let roles = roles.into_iter().map(|role| role.to_id().to_string());
+            member["roles"] = roles.collect();
             self.roles_given = true;
         }
         self

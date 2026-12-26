@@ -150,8 +150,15 @@ nullable = [
     "OnboardingPromptOptionResponse.emoji",
     "PollResponse.expiry",
     "PollResponse.results",
+    # discord: developers/resources/application.mdx, "Application Structure":
+    # each is marked optional.
+    "PrivateApplicationResponse.approximate_guild_count",
+    "PrivateApplicationResponse.approximate_user_authorization_count",
+    "PrivateApplicationResponse.approximate_user_install_count",
     "PrivateApplicationResponse.flags",
     "PrivateApplicationResponse.flags_new",
+    "PrivateApplicationResponse.owner",
+    "PrivateApplicationResponse.redirect_uris",
     "PrivateGuildMemberResponse.joined_at",
     "PrivateGuildMemberResponse.pending",
     "ThreadMemberResponse.id",
@@ -318,6 +325,11 @@ hand_written_endpoints = [
 # channel in a template, at all, and its example
 # of a resolved member has no `flags`.
 [missing_value]
+# discord: developers/resources/application.mdx, "Application Structure", and
+# developers/topics/teams.mdx, "Team Member Object", do not list these.
+"PrivateApplicationResponse.eligible_oauth2_scopes" = "Default::default()"
+"PrivateApplicationResponse.explicit_content_filter" = "crate::application::ApplicationExplicitContentFilterType::Inherit"
+"TeamMemberResponse.permissions" = "Default::default()"
 "BasicGuildMemberResponse.flags" = "Default::default()"
 "LobbyResponse.flags" = "0"
 "GuildTemplateChannelResponse.template" = "Default::default()"
@@ -392,6 +404,13 @@ title = "IDENTIFY_PREMIUM"
 value = "identify.premium"
 description = "Allows your app to read a user's Nitro subscription type as defined by premium_type on the User object; only available to approved partners"
 source = "discord-api-docs developers/topics/oauth2.mdx, OAuth2 Scopes"
+
+[[extra_variant]]
+schema = "OAuth2Scopes"
+title = "APPLICATION_IDENTITIES_WRITE"
+value = "application_identities.write"
+description = "Allows your app to link a user's identity in a game and to write the profile shown for it"
+source = "discord-api-docs developers/resources/application-identity-profile.mdx, Update Application Identity Profile"
 
 [[extra_variant]]
 schema = "OAuth2Scopes"
@@ -529,6 +548,13 @@ field = "flags_new"
 type = "string"
 description = "The application's full flag set as a decimal string, including bits above bit 30 that `flags` never carries; read both with [`all_flags`](Self::all_flags)"
 source = "discord-api-docs developers/events/gateway-events.mdx, Ready; developers/resources/application.mdx, Application Object"
+
+[[extra_field]]
+schema = "BasicMessageResponse"
+field = "reactions"
+type = "[MessageReactionResponse]"
+description = "The reactions on the message, one entry per emoji; `None` when there are none or Discord leaves them out"
+source = "discord-api-docs developers/resources/message.mdx, Message Structure (`referenced_message` is a message object)"
 
 [[extra_field]]
 schema = "ApplicationCommandCreateRequest"
@@ -727,6 +753,9 @@ authorizing_integration_owners = "interaction::AuthorizingIntegrationOwners"
 "GuildTemplateSnapshotResponse.system_channel_id" = "guild::PlaceholderId"
 # discord: discord-api-docs developers/resources/message.mdx (integer or string).
 nonce = "message::Nonce"
+# discord: discord-api-docs developers/resources/message.mdx, "Attachment
+# Request Structure" (`id`: snowflake or number).
+"MessageAttachmentRequest.id" = "message::AttachmentRef"
 # discord: discord-api-docs developers/events/gateway-events.mdx, "Activity
 # Buttons" (labels when received, label and url objects when sent).
 "Activity.buttons" = "[gateway::ActivityButton]"
@@ -767,7 +796,6 @@ nonce = "message::Nonce"
 execute_slack_compatible_webhook = "answers with the text `ok`"
 get_guild_widget_png = "an image"
 get_invite_target_users = "a CSV file"
-guild_role_member_counts = "a map with role IDs as keys"
 
 # Values sent for query parameters that were not set.
 [query_default]
@@ -775,6 +803,47 @@ guild_role_member_counts = "a map with role IDs as keys"
 # Webhook": without `wait`, Discord answers `204 No Content` instead of the
 # message the method returns.
 "execute_webhook.wait" = "true"
+
+# Endpoints that answer with an object whose keys are IDs, with the marker of
+# the IDs; the values are counts.
+# discord: discord-api-docs developers/resources/guild.mdx, "Get Guild Role
+# Member Counts" ("a map of role IDs to the number of members").
+[answer_counts]
+guild_role_member_counts = "Role"
+
+# The type of a path parameter that is one of an enum's values.
+# discord: discord-api-docs developers/resources/application-identity-profile.mdx
+# (the `provider_type` of a listed identity).
+[path_type]
+"delete_application_identity.provider_type" = "application::ApplicationIdentityProviderAuthType"
+"list_application_identities_by_external_id.provider_type" = "application::ApplicationIdentityProviderAuthType"
+
+# Request fields whose schema is wrong about whether they are required.
+# discord: discord-api-docs developers/resources/user.mdx, "Modify Current
+# User" ("All parameters to this endpoint are optional");
+# developers/resources/channel.mdx, "Edit Channel Permissions" (`type`).
+[request_required]
+"BotAccountPatchRequest.username" = false
+"set_channel_permission_overwrite.type" = true
+
+# Endpoints whose schema lists an answer without a body (204) next to one with
+# a body: `expected` for one where both happen, which returns an `Option`, and
+# `never` for one where Discord documents only the other. An endpoint in
+# neither, which Discord does not document, says in its docs what to do.
+[empty_answer]
+# discord: discord-api-docs developers/resources/guild.mdx, "Add Guild Member"
+# ("201 Created with the guild member", "204 No Content if the user is already
+# a member of the guild"), "Modify Guild Member" ("a 200 OK with the guild
+# member"); developers/resources/application-identity-profile.mdx ("201
+# Created on first write, 204 No Content on subsequent updates");
+# developers/resources/channel.mdx, "Create Channel Invite" ("Returns an
+# invite object"), "Trigger Typing Indicator" (always 204, which is read as
+# the empty object of the schema).
+add_guild_member = "expected"
+create_channel_invite = "never"
+trigger_typing_indicator = "never"
+update_application_identity_profile = "expected"
+update_guild_member = "never"
 
 # Request fields whose schema allows more than one JSON type: `ids:Marker` for
 # a list of IDs, `text` for a string.
@@ -3126,7 +3195,7 @@ for yearly events, together with [`by_month`](Self::by_month), one day."""
 # "Application Structure", "Application Flags", "Application Event
 # Webhook Status" and "Install Params Structure"; discord-api-spec for
 # the fields the docs leave out (max_participants, explicit_content_filter,
-# eligible_oauth2_scopes, conjure_project_id, vibegrations_project_id).
+# eligible_oauth2_scopes, conjure_project_id).
 "{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.id" = "The ID of the application, which is also its OAuth2 client ID."
 "{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.name" = "The name of the application."
 "{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.icon" = "The hash of the application's icon; `None` when it has none."
@@ -3146,10 +3215,7 @@ including those above 30 that [`flags`](Self::flags) cannot carry; `None`
 when Discord leaves them out."""
 "{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.bot" = "The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out."
 "{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.slug" = "The URL slug of the application's store page, for a game sold on Discord; `None` otherwise."
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.conjure_project_id" = """
-The ID of a project linked to the application; Discord does not document
-it. `None` when left out."""
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.vibegrations_project_id" = """
+"{ApplicationResponse,BasicApplicationResponseWithBot,IntegrationApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.conjure_project_id" = """
 The ID of a project linked to the application; Discord does not document
 it. `None` when left out."""
 "{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.guild_id" = "The ID of the guild linked to the application, such as its support server; `None` when there is none."
@@ -3177,15 +3243,15 @@ The application's public key, hex-encoded, used to check the Ed25519
 signature of interactions Discord sends to an interactions endpoint."""
 "{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.max_participants" = "The most participants the application's embedded Activity allows; `None` when not set."
 "{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.tags" = "Tags that describe the application's content and features (at most five, each at most 20 characters); `None` when it has none."
-"PrivateApplicationResponse.redirect_uris" = "The redirect URIs allowed in the application's OAuth2 flows."
+"PrivateApplicationResponse.redirect_uris" = "The redirect URIs allowed in the application's OAuth2 flows; `None` when Discord leaves them out."
 "PrivateApplicationResponse.interactions_endpoint_url" = """
 The URL Discord sends interactions to over HTTP; `None` when the
 application receives them over the gateway."""
 "PrivateApplicationResponse.role_connections_verification_url" = "The URL users visit to link their account for role connections; `None` when not set."
-"PrivateApplicationResponse.owner" = "The user who owns the application, as a partial user."
-"PrivateApplicationResponse.approximate_guild_count" = "About how many guilds the application has been added to."
-"PrivateApplicationResponse.approximate_user_install_count" = "About how many users have installed the application to their account."
-"PrivateApplicationResponse.approximate_user_authorization_count" = "About how many users have an OAuth2 authorization for the application."
+"PrivateApplicationResponse.owner" = "The user who owns the application, as a partial user; `None` when Discord leaves it out. For an application of a team this is not a person: see `team`."
+"PrivateApplicationResponse.approximate_guild_count" = "About how many guilds the application has been added to; `None` when Discord leaves it out."
+"PrivateApplicationResponse.approximate_user_install_count" = "About how many users have installed the application to their account; `None` when Discord leaves it out."
+"PrivateApplicationResponse.approximate_user_authorization_count" = "About how many users have an OAuth2 authorization for the application; `None` when Discord leaves it out."
 "PrivateApplicationResponse.event_webhooks_url" = "The URL Discord sends webhook events to; `None` when not set."
 "PrivateApplicationResponse.event_webhooks_status" = """
 Whether webhook events are turned on: disabled by the developer (the
@@ -4961,9 +5027,10 @@ generic = [
     "ApplicationCommandPermission.id",
     "ApplicationCommandResponse.version",
     "ApplicationResponse.conjure_project_id",
-    "ApplicationResponse.vibegrations_project_id",
     "AuditLogEntryResponse.target_id",
+    "BasicApplicationResponseWithBot.conjure_project_id",
     "ChannelPermissionOverwriteRequest.id",
+    "CreateEntitlementRequestData.owner_id",
     "ChannelPermissionOverwriteResponse.id",
     "CommandPermissionResponse.id",
     "CommandPermissionsResponse.id",
@@ -4972,13 +5039,12 @@ generic = [
     "GuildAuditLogEntryCreate.target_id",
     "GuildProductPurchaseResponse.listing_id",
     "GuildRoleTagsResponse.subscription_listing_id",
+    "IntegrationApplicationResponse.conjure_project_id",
     "InviteApplicationResponse.conjure_project_id",
-    "InviteApplicationResponse.vibegrations_project_id",
     "MessageComponentInteractionMetadataResponse.authorizing_integration_owners",
     "MessageRoleSubscriptionDataResponse.role_subscription_listing_id",
     "ModalSubmitInteractionMetadataResponse.authorizing_integration_owners",
     "PrivateApplicationResponse.conjure_project_id",
-    "PrivateApplicationResponse.vibegrations_project_id",
     "ScheduledEventResponse.entity_id",
     "StageScheduledEventResponse.entity_id",
     "StickerPackResponse.banner_asset_id",

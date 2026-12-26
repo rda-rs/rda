@@ -1,5 +1,6 @@
 //! [`Request`]: the awaitable builder every endpoint method returns.
 
+use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::future::IntoFuture;
 use std::marker::PhantomData;
@@ -8,6 +9,7 @@ use std::time::Duration;
 use http::HeaderValue;
 use rda_base::rt::{BoxFuture, MaybeSend};
 use rda_model::format::truncate;
+use rda_model::id::Id;
 use rda_model::limits;
 
 use crate::client::{Body, Condition, ExtraHeaders, Http, Priority, RawResponse, Response};
@@ -49,6 +51,18 @@ impl<T: FromResponse> FromResponse for Option<T> {
             return Ok(None);
         }
         T::from_response(route, response).map(Some)
+    }
+}
+
+/// A count for each ID, as JSON object.
+impl<Marker> FromResponse for BTreeMap<Id<Marker>, u64> {
+    fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError> {
+        let mut body = response.bytes().to_vec();
+        rda_model::json::from_slice(&mut body).map_err(|source| HttpError::Json {
+            route: route.to_string(),
+            source,
+            body: response.bytes().clone(),
+        })
     }
 }
 
@@ -617,21 +631,22 @@ impl<'a, T> Request<'a, T> {
 
     /// Makes the request return `None` when Discord answers without a body
     /// (`204 No Content`), instead of failing with [`HttpError::Json`]
-    /// because the typed body is missing. The endpoints where Discord
-    /// documents both say so.
+    /// because the typed body is missing.
+    ///
+    /// The endpoints where Discord documents both return an `Option`
+    /// already. This is for the others whose docs say that an empty answer
+    /// is possible, and for a request where a query parameter asks for one,
+    /// such as [`ExecuteWebhook::wait`](crate::api::ExecuteWebhook::wait).
     ///
     /// ```no_run
-    /// # use rda_http::{api::BotAddGuildMemberRequest, client::Http, error::HttpError};
-    /// # use rda_model::id::{GuildId, UserId};
-    /// # async fn run(http: Http, guild: GuildId, user: UserId, token: &str) -> Result<(), HttpError> {
-    /// let added = http
+    /// # use rda_http::{client::Http, error::HttpError};
+    /// # async fn run(http: Http, guild: rda_model::id::GuildId) -> Result<(), HttpError> {
+    /// let welcome = http
     ///     .api()
-    ///     .add_guild_member(guild, user, BotAddGuildMemberRequest::new(token))
+    ///     .get_guild_new_member_welcome(guild)
     ///     .optional()
     ///     .await?;
-    /// if added.is_none() {
-    ///     // The user was in the server already.
-    /// }
+    /// println!("set up: {}", welcome.is_some());
     /// # Ok(()) }
     /// ```
     pub fn optional(self) -> Request<'a, Option<T>> {
