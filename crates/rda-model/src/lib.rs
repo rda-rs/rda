@@ -77,6 +77,8 @@ pub mod raw;
 pub mod scheduled_event;
 pub mod secret;
 pub mod sku_lock;
+#[cfg(feature = "sqlx-09")]
+mod sqlx_09;
 pub mod str;
 pub mod timestamp;
 pub mod unknown;

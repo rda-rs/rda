@@ -37,7 +37,9 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 rda-rt = { path = "../rda-rt", features = ["test-util"] }
-tokio = { workspace = true, features = ["rt", "macros", "time", "net"] }
+rda-model = { workspace = true, features = ["sqlx-09"] }
+sqlx = { workspace = true, features = ["runtime-tokio"] }
+tokio = { workspace = true, features = ["rt", "macros", "time", "net", "io-util"] }
 
 [lints]
 workspace = true

@@ -310,6 +310,39 @@ bitflags::bitflags! {
 }
 
 impl Permissions {
+    /// The permissions as the 64 bits of an `i64`, for a `BIGINT` column of a
+    /// database. Read them back with [`from_i64`](Self::from_i64).
+    ///
+    /// `None` when one of them is above the 64th bit. Discord has no such
+    /// permission today, but sends permissions as text because there may be
+    /// one some day; the text (`permissions.bits().to_string()`) holds any.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::permissions::Permissions;
+    ///
+    /// let allowed = Permissions::VIEW_CHANNEL | Permissions::SEND_MESSAGES;
+    /// assert_eq!(allowed.to_i64(), Some(0xC00));
+    /// assert_eq!(Permissions::from_i64(0xC00), allowed);
+    /// ```
+    pub const fn to_i64(self) -> Option<i64> {
+        let bits = self.bits();
+        if bits >> 64 == 0 {
+            // The upper half is zero, so nothing is cut off.
+            #[expect(clippy::cast_possible_truncation)]
+            Some((bits as u64).cast_signed())
+        } else {
+            None
+        }
+    }
+
+    /// The permissions whose 64 bits are `value`, as [`to_i64`](Self::to_i64)
+    /// wrote them. Bits this version of RDA does not know are kept.
+    pub const fn from_i64(value: i64) -> Self {
+        Self::from_bits_retain(value.cast_unsigned() as u128)
+    }
+
     /// The permissions' names as Discord's client shows them, joined by
     /// commas, for messages to people: `Manage Roles, Pin Messages`.
     ///

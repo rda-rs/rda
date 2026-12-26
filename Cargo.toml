@@ -127,6 +127,9 @@ async-nats = { version = "0.53.0", default-features = false, features = ["jetstr
 # public API. No compression, which would pull in C code (zstd, lz4). Its
 # TLS always compiles ring, so it is behind a feature of rda-kafka.
 rskafka = { version = "0.6.0", default-features = false }
+# IDs, permissions and times in the queries of bots that use sqlx (feature
+# `sqlx-09` of rda-model): the traits only, without a runtime or TLS.
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres"] }
 # Postgres client of rda-postgres, kept out of its public API.
 tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime"] }
 # TLS for rda-postgres (feature `tls`): rustls streams for tokio-postgres,

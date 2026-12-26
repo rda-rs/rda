@@ -387,6 +387,39 @@ impl MessageAttachment {
     }
 }
 
+impl PollResults {
+    /// How many votes the answer has; 0 for one that nobody chose, which
+    /// Discord leaves out.
+    ///
+    /// Before the poll is finalized ([`is_finalized`](Self::is_finalized))
+    /// the numbers can be slightly off.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::message::Message;
+    ///
+    /// fn result(message: &Message) -> Option<String> {
+    ///     let poll = message.poll.as_ref()?;
+    ///     let results = poll.results.as_ref()?;
+    ///     let lines = poll.answers.iter().map(|answer| {
+    ///         let text = answer.poll_media.text.as_deref().unwrap_or_default();
+    ///         format!("{text}: {}", results.votes(answer.answer_id))
+    ///     });
+    ///     Some(lines.collect::<Vec<_>>().join("\n"))
+    /// }
+    /// # let _ = result;
+    /// ```
+    // discord: developers/resources/poll.mdx, "Poll Results Object": an answer
+    // without an entry has no votes; the counts are exact once finalized.
+    pub fn votes(&self, answer_id: u32) -> u64 {
+        self.answer_counts
+            .iter()
+            .find(|entry| entry.id == answer_id)
+            .map_or(0, |entry| u64::try_from(entry.count).unwrap_or(0))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::MessageFlags;

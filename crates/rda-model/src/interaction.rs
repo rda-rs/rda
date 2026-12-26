@@ -13,12 +13,14 @@ mod data;
 mod details;
 mod read;
 mod resolved;
+mod select;
 
 pub use self::data::{
     CommandData, CommandDataOption, ComponentData, InteractionData, ModalComponent, ModalSubmitData,
 };
 pub use self::details::{AuthorizingIntegrationOwners, InteractionDetails};
 pub use self::resolved::{Parsed, ResolvedChannel, ResolvedData, ResolvedMember};
+pub use self::select::{SelectValue, SelectValueError};
 use crate::format::{Mention, Mentionable};
 pub use crate::generated::interaction::*;
 

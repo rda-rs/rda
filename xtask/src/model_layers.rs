@@ -49,6 +49,8 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("secret", Layer::Core),
     ("str", Layer::Core),
     ("timestamp", Layer::Core),
+    // IDs, permissions and times in the queries of sqlx.
+    ("sqlx_09", Layer::Core),
     ("unknown", Layer::Core),
     ("utils", Layer::Core),
     ("wire", Layer::Core),

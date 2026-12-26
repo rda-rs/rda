@@ -197,6 +197,31 @@ impl Channel {
     }
 }
 
+impl crate::guild::GuildChannel {
+    /// The tag called `name` of a forum or media channel, to put on a post;
+    /// `None` when there is none, or for another channel. A tag with exactly
+    /// this name goes before one that differs in case.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::GuildChannel;
+    /// use rda_model::id::TagId;
+    ///
+    /// fn solved(forum: &GuildChannel) -> Option<TagId> {
+    ///     Some(forum.tag_named("solved")?.id)
+    /// }
+    /// # let _ = solved;
+    /// ```
+    pub fn tag_named(&self, name: &str) -> Option<&ForumTag> {
+        let tags = self.available_tags.as_deref()?;
+        let same = |tag: &&ForumTag| tag.name.to_lowercase() == name.to_lowercase();
+        tags.iter()
+            .find(|tag| &*tag.name == name)
+            .or_else(|| tags.iter().find(same))
+    }
+}
+
 impl Mentionable for Thread {
     fn to_mention(&self) -> Mention {
         self.mention()

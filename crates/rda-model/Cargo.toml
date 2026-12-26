@@ -20,6 +20,7 @@ serde_core = { workspace = true }
 serde_json = { workspace = true }
 simd-json = { workspace = true, optional = true }
 sonic-rs = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true }
 subtle = { workspace = true }
 zeroize = { workspace = true }
 
@@ -31,6 +32,10 @@ json-sonic = ["dep:sonic-rs"]
 # Keep object keys this version of RDA does not know in each response
 # struct's `extra` field (it is always present and `None` without this).
 retain-unknown = []
+# IDs, permissions and timestamps in the queries of sqlx 0.9: `.bind(user_id)`
+# and columns read as `UserId`. A new version of sqlx gets a feature of its
+# own.
+sqlx-09 = ["dep:sqlx"]
 
 [dev-dependencies]
 fastrand = { workspace = true }

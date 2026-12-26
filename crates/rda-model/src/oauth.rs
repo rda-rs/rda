@@ -1,8 +1,9 @@
 //! OAuth2: OAuth2 scopes, authorization data and token responses.
 //!
 //! Most types here are generated from Discord's OpenAPI schema. The token
-//! endpoints (`/oauth2/token`) are not in the schema, so [`TokenResponse`]
-//! is written by hand from Discord's OAuth2 documentation.
+//! endpoints (`/oauth2/token`, `/oauth2/device/authorize`) are not in the
+//! schema, so [`TokenResponse`] and [`DeviceAuthorizationResponse`] are
+//! written by hand from Discord's documentation.
 
 use std::fmt;
 
@@ -135,6 +136,100 @@ impl<'de> serde_core::de::Visitor<'de> for TokenResponseVisitor<'_> {
             scope: crate::de::or_default(scope, self.0, "TokenResponse", "scope"),
             webhook,
             guild,
+        })
+    }
+}
+
+/// The body of a successful response from Discord's device authorization
+/// endpoint (`POST /oauth2/device/authorize`): the codes of a login that the
+/// user completes on another device.
+///
+/// `Debug` hides both codes: together they are the login.
+// discord: developers/discord-social-sdk/development-guides/
+// account-linking-on-consoles.mdx, "Step 1: Request a Device Code from
+// Discord" (Example Response)
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DeviceAuthorizationResponse {
+    /// The code the program exchanges for a token once the user accepted.
+    pub device_code: Secret<String>,
+    /// The code the user enters.
+    pub user_code: Str,
+    /// The page to enter it on.
+    pub verification_uri: Str,
+    /// The page with the code filled in.
+    pub verification_uri_complete: Option<Str>,
+    /// Seconds until both codes expire, counted from the response.
+    pub expires_in: u64,
+    /// Seconds to wait between two token requests; 5 when the response has
+    /// none (RFC 8628, section 3.2).
+    pub interval: u64,
+}
+
+impl fmt::Debug for DeviceAuthorizationResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeviceAuthorizationResponse")
+            .field("verification_uri", &self.verification_uri)
+            .field("expires_in", &self.expires_in)
+            .field("interval", &self.interval)
+            .finish_non_exhaustive()
+    }
+}
+
+crate::de::from_json!(DeviceAuthorizationResponse => "DeviceAuthorizationResponse");
+crate::de::deserialize_via_decode!(DeviceAuthorizationResponse);
+
+impl<'de> crate::de::Decode<'de> for DeviceAuthorizationResponse {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        _: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(DeviceAuthorizationVisitor)
+    }
+}
+
+struct DeviceAuthorizationVisitor;
+
+impl<'de> serde_core::de::Visitor<'de> for DeviceAuthorizationVisitor {
+    type Value = DeviceAuthorizationResponse;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an OAuth2 device authorization response object")
+    }
+
+    fn visit_map<A: serde_core::de::MapAccess<'de>>(
+        self,
+        mut map: A,
+    ) -> Result<Self::Value, A::Error> {
+        use serde_core::de::Error as _;
+
+        let mut device_code = None;
+        let mut user_code = None;
+        let mut verification_uri = None;
+        let mut verification_uri_complete = None;
+        let mut expires_in = None;
+        let mut interval = None;
+        while let Some(key) = map.next_key::<Str>()? {
+            match &*key {
+                "device_code" => device_code = Some(map.next_value()?),
+                "user_code" => user_code = Some(map.next_value()?),
+                "verification_uri" => verification_uri = Some(map.next_value()?),
+                "verification_uri_complete" => verification_uri_complete = map.next_value()?,
+                "expires_in" => expires_in = Some(map.next_value()?),
+                "interval" => interval = map.next_value()?,
+                _ => {
+                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                }
+            }
+        }
+        let missing = A::Error::missing_field;
+        Ok(DeviceAuthorizationResponse {
+            device_code: device_code.ok_or_else(|| missing("device_code"))?,
+            user_code: user_code.ok_or_else(|| missing("user_code"))?,
+            verification_uri: verification_uri.ok_or_else(|| missing("verification_uri"))?,
+            verification_uri_complete,
+            expires_in: expires_in.ok_or_else(|| missing("expires_in"))?,
+            interval: interval.unwrap_or(5),
         })
     }
 }
