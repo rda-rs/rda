@@ -1046,3 +1046,76 @@ async fn tracks_that_waited_longer_start_first() {
     .await;
     assert_eq!(player.queue()[0].info.title, "C");
 }
+
+#[tokio::test]
+async fn a_pause_is_not_played_time() {
+    let setup = setup(1).await;
+    let player = join(&setup).await;
+    player.play(&load(&setup, "Song").await).await.unwrap();
+    player.seek(Duration::from_secs(30)).await.unwrap();
+    let wait = async |millis| {
+        rda_rt::tokio::RealClock::new()
+            .sleep(Duration::from_millis(millis))
+            .await;
+    };
+    let position = || player.snapshot().unwrap().position;
+    wait(300).await;
+    player.pause(true).await.unwrap();
+    let paused_at = position();
+    assert!(
+        paused_at >= Duration::from_millis(30_300),
+        "what played before the pause counts: {paused_at:?}"
+    );
+    wait(1200).await;
+    assert_eq!(position(), paused_at, "it stands still");
+    player.pause(false).await.unwrap();
+    let resumed_at = position();
+    assert!(
+        resumed_at < paused_at + Duration::from_millis(900),
+        "the pause is not skipped: {paused_at:?} then {resumed_at:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_join_lost_in_an_outage_is_sent_again() {
+    let setup = setup(1).await;
+    let waiting = joining(&setup, channel()).await;
+    setup
+        .lavalink
+        .on_shard_session(0, ShardSessionChange::Resumed);
+    let join = (guild(), Some(channel()), true);
+    assert_eq!(setup.sender.sent(), [join, join]);
+    setup.lavalink.on_voice_server(&voice_server());
+    setup.lavalink.on_voice_state(&voice_state(Some("9")));
+    waiting.await.unwrap().unwrap();
+
+    // Nothing is missing now, and another shard's outage changes nothing.
+    for shard in [0, 1] {
+        setup
+            .lavalink
+            .on_shard_session(shard, ShardSessionChange::Resumed);
+    }
+    assert_eq!(setup.sender.sent().len(), 2);
+}
+
+#[tokio::test]
+async fn a_shard_that_stops_ends_its_players() {
+    let setup = setup(1).await;
+    let mut events = setup.lavalink.events();
+    let _player = join(&setup).await;
+    setup
+        .lavalink
+        .on_shard_session(1, ShardSessionChange::Closed);
+    assert!(setup.lavalink.player(guild()).is_some(), "another shard");
+    setup
+        .lavalink
+        .on_shard_session(0, ShardSessionChange::Closed);
+    assert!(setup.lavalink.player(guild()).is_none());
+    loop {
+        if let LavalinkEvent::PlayerDisconnected { guild_id } = events.recv().await.unwrap() {
+            assert_eq!(guild_id, guild());
+            break;
+        }
+    }
+    assert!(player_on(&setup.nodes[0]).is_none());
+}

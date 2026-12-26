@@ -4,6 +4,7 @@ use std::fmt;
 use std::time::Duration;
 
 use rda_model::id::{ChannelId, GuildId};
+use rda_model::patch::Patch;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
@@ -127,8 +128,9 @@ pub struct PlayerUpdate {
     pub track: Option<TrackUpdate>,
     /// Where to seek to.
     pub position: Option<Duration>,
-    /// Where to stop the track.
-    pub end_time: Option<Duration>,
+    /// Where to stop the track; [`Patch::Null`] plays it to its end after
+    /// all.
+    pub end_time: Patch<Duration>,
     /// The volume, 0 to 1000.
     pub volume: Option<u16>,
     /// Whether to pause.
@@ -165,8 +167,10 @@ impl Serialize for PlayerUpdate {
         if let Some(position) = &self.position {
             map.serialize_entry("position", &millis(position))?;
         }
-        if let Some(end_time) = &self.end_time {
-            map.serialize_entry("endTime", &millis(end_time))?;
+        match &self.end_time {
+            Patch::Absent => {}
+            Patch::Null => map.serialize_entry("endTime", &None::<u64>)?,
+            Patch::Set(end_time) => map.serialize_entry("endTime", &millis(end_time))?,
         }
         if let Some(volume) = self.volume {
             map.serialize_entry("volume", &volume)?;
@@ -317,5 +321,18 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(info.version.major, 4);
+    }
+
+    #[test]
+    fn the_end_of_a_track_is_set_and_taken_back() {
+        let update = |end_time| PlayerUpdate {
+            end_time,
+            ..PlayerUpdate::default()
+        };
+        let body = |update: &PlayerUpdate| serde_json::to_value(update).unwrap();
+        assert_eq!(body(&update(Patch::Absent)), json!({}));
+        assert_eq!(body(&update(Patch::Null)), json!({"endTime": null}));
+        let end = Patch::Set(Duration::from_secs(90));
+        assert_eq!(body(&update(end)), json!({"endTime": 90_000}));
     }
 }

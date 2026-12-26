@@ -494,7 +494,7 @@ impl Slot {
     ///
     /// `track_changes` is what it was when the update was sent: the event
     /// that the track has ended can overtake the answer.
-    fn apply(&mut self, update: &PlayerUpdate, info: &PlayerInfo, track_changes: u64) {
+    fn apply(&mut self, update: &PlayerUpdate, info: &PlayerInfo, track_changes: u64, now: Mono) {
         if update.track.is_some() {
             if self.track_changes == track_changes {
                 self.track.clone_from(&info.track);
@@ -502,6 +502,10 @@ impl Slot {
             self.restores += 1;
         }
         if update.paused.is_some() {
+            // The estimate counts from here: a pause stops it where it is,
+            // and its time is not played time when the track goes on.
+            self.state.position = self.position(now);
+            self.state_at = Some(now);
             self.paused = info.paused;
         }
         if update.volume.is_some() {
@@ -850,7 +854,7 @@ impl Lavalink {
             .update_player(&session, guild, &update, false)
             .await?;
         if let Some(slot) = self.state().players.get_mut(&guild) {
-            slot.apply(&update, &info, track_changes);
+            slot.apply(&update, &info, track_changes, self.inner.clock.mono());
             if update.position.is_some() || matches!(update.track, Some(TrackUpdate::Play { .. })) {
                 slot.state.position = update.position.unwrap_or_default();
                 slot.state_at = Some(self.inner.clock.mono());
@@ -1482,6 +1486,54 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
 }
 
 impl Lavalink {
+    /// The shard `shard` resumed: sends the voice states again that Discord
+    /// has not answered. An answer from before the outage was replayed by
+    /// now, so they never reached Discord.
+    fn ask_again(&self, shard: u32) {
+        let (sender, joins) = {
+            let state = self.state();
+            let Some(sender) = state.sender.clone() else {
+                return;
+            };
+            let joins: Vec<(GuildId, ChannelId, bool)> = state
+                .players
+                .iter()
+                .filter(|(guild, _)| sender.shard_of(**guild).is_none_or(|of| of == shard))
+                .filter(|(_, slot)| slot.awaiting_channel || slot.rejoining)
+                .filter_map(|(guild, slot)| Some((*guild, slot.channel?, slot.self_deaf)))
+                .collect();
+            (sender, joins)
+        };
+        for (guild, channel, deaf) in joins {
+            if let Err(error) =
+                sender.update_voice_state(VoiceStateRequest::join(guild, channel).self_deaf(deaf))
+            {
+                tracing::warn!(%guild, %error, "could not ask to join voice again after an outage");
+            }
+        }
+    }
+
+    /// The shard `shard` stopped for good, and the voice connections of its
+    /// guilds with it: ends their players.
+    fn shard_closed(&self, shard: u32) {
+        let gone: Vec<(GuildId, usize)> = {
+            let mut state = self.state();
+            let sender = state.sender.clone();
+            state
+                .players
+                .extract_if(|guild, _| {
+                    let of = sender.as_ref().and_then(|sender| sender.shard_of(*guild));
+                    of.is_none_or(|of| of == shard)
+                })
+                .map(|(guild, slot)| (guild, slot.node))
+                .collect()
+        };
+        for (guild, node) in gone {
+            let client = self.clone();
+            tokio::spawn(async move { client.disconnected(node, guild).await });
+        }
+    }
+
     /// Destroys the player that `guild` had on `node`, and reports it.
     async fn disconnected(&self, node: usize, guild: GuildId) {
         self.destroy_on(node, guild).await;
@@ -1635,8 +1687,11 @@ impl VoiceConnector for Lavalink {
     }
 
     fn on_shard_session(&self, shard: u32, change: ShardSessionChange) {
-        let ShardSessionChange::Reidentified { user_id } = change else {
-            return;
+        let user_id = match change {
+            ShardSessionChange::Reidentified { user_id } => user_id,
+            ShardSessionChange::Resumed => return self.ask_again(shard),
+            ShardSessionChange::Closed => return self.shard_closed(shard),
+            _ => return,
         };
         let (sender, rejoin) = {
             let mut state = self.state();
