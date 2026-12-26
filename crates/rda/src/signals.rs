@@ -43,7 +43,7 @@ pub(crate) const STOP_ON_STDIN_EOF_ENV: &str = "RDA_STOP_ON_STDIN_EOF";
 ///
 /// ```no_run
 /// # #[cfg(feature = "webhook-events")]
-/// # async fn run(key: rda_rt::crypto::PublicKey) -> rda::Result {
+/// # async fn run(key: rda::crypto::PublicKey) -> rda::Result {
 /// use rda::webhook_events::WebhookEvents;
 ///
 /// WebhookEvents::new(key)

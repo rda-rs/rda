@@ -76,9 +76,8 @@ use crate::mock::MockResponse;
 /// 08:00 UTC.
 pub const START: Wall = Wall::from_unix_millis(1_800_000_000_000);
 
-/// The message ID the mock gives every message the bot sends, unless
-/// [`own_message_ids`](FlowHarness::own_message_ids) is on. The answers to a
-/// prompt name it as the message they were clicked on.
+/// The message ID the mock gives every message the bot sends. The answers to
+/// a prompt name it as the message they were clicked on.
 pub const PROMPT_MESSAGE: MessageId = match MessageId::new(900) {
     Some(id) => id,
     None => unreachable!(),

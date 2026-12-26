@@ -26,7 +26,7 @@ not from source code; error messages never show the URL. For another
 key prefix, connect the `RedisStore` yourself:
 
 ```rust
-# let (url, clock): (String, std::sync::Arc<dyn rda_base::time::Clock>) = any();
+# let (url, clock): (String, std::sync::Arc<dyn rda::time::Clock>) = any();
 use rda::redis::RedisStore;
 
 let redis = RedisStore::builder(&url).prefix("my-bot:").connect().await?;
@@ -51,7 +51,7 @@ operating system's verifier. For another schema or connection count,
 connect the `PostgresStore` yourself:
 
 ```rust
-# let (url, clock): (String, std::sync::Arc<dyn rda_base::time::Clock>) = any();
+# let (url, clock): (String, std::sync::Arc<dyn rda::time::Clock>) = any();
 use rda::postgres::PostgresStore;
 
 let postgres = PostgresStore::builder(&url)

@@ -55,6 +55,10 @@ use crate::sync::{SharedFn, SharedFn2};
 
 /// Builds a [`Command`] from a definition and a handler. See the
 /// [module documentation](self).
+///
+/// What it builds is an application command only. For one that also runs as
+/// a prefix command (`!roll 20`), whose options are read from the message's
+/// text, use `#[command(prefix)]`.
 #[derive(Clone)]
 #[must_use]
 pub struct CommandBuilder {
@@ -649,6 +653,7 @@ impl ComponentBuilder {
             handler: Arc::new(Erase(Arc::new(handler), std::marker::PhantomData)),
             settings: ResponseSettings::new(),
             permissions: RequiredPermissions::new(),
+            guild_only: false,
             guards: Guards::default(),
         }
     }
@@ -682,6 +687,7 @@ pub struct BuiltComponent {
     handler: Arc<dyn Run>,
     settings: ResponseSettings,
     permissions: RequiredPermissions,
+    guild_only: bool,
     guards: Guards,
 }
 
@@ -692,6 +698,36 @@ impl BuiltComponent {
     #[must_use]
     pub fn defer(mut self, defer: Defer) -> Self {
         self.settings = self.settings.defer(defer);
+        self
+    }
+
+    /// Refuses a use outside a server (the `guild_only` key), with the text
+    /// "This only works in a server.". Discord does this for commands, but a
+    /// button in a direct message can be clicked there.
+    #[must_use]
+    pub fn guild_only(mut self) -> Self {
+        self.guild_only = true;
+        self
+    }
+
+    /// Requires `permissions` of the user and of the bot (the `permissions`
+    /// key): [`user_permissions`](Self::user_permissions) and
+    /// [`bot_permissions`](Self::bot_permissions) in one.
+    #[must_use]
+    pub fn permissions(self, permissions: Permissions) -> Self {
+        self.user_permissions(permissions)
+            .bot_permissions(permissions)
+    }
+
+    /// Requires an entitlement to `sku` (the `requires_sku` key): users
+    /// without one get a premium button for it instead.
+    ///
+    /// # Panics
+    ///
+    /// When more than 8 distinct SKUs would be required.
+    #[must_use]
+    pub fn requires_sku(mut self, sku: rda_model::id::SkuId) -> Self {
+        self.permissions = self.permissions.requires_sku(sku);
         self
     }
 
@@ -787,10 +823,14 @@ impl Component for BuiltComponent {
     fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         let handler = Arc::clone(&self.handler);
         let permissions = self.permissions;
+        let guild_only = self.guild_only;
         let guards = self.guards.clone();
         Box::pin(async move {
             permissions.check(&interaction)?;
             let ctx = Ctx::new(interaction)?;
+            if guild_only {
+                ctx.guild_id()?;
+            }
             let _permit = guards.run(&ctx).await?;
             handler.run(ctx).await
         })

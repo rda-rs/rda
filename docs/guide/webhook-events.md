@@ -15,7 +15,7 @@ typed form:
 (`tracing::..` writes to the log and needs `cargo add tracing`.)
 
 ```rust
-# let key: rda_rt::crypto::PublicKey = any();
+# let key: rda::crypto::PublicKey = any();
 use rda::webhook_events::{ApplicationDeauthorized, EntitlementCreate, WebhookEvents};
 
 let events = WebhookEvents::new(key)

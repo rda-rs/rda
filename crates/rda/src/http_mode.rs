@@ -17,7 +17,7 @@
 //! ```no_run
 //! use rda::http_mode::HttpBot;
 //! use rda::prelude::*;
-//! use rda_rt::crypto::PublicKey;
+//! use rda::crypto::PublicKey;
 //!
 //! /// Answers with pong
 //! #[command]
@@ -284,6 +284,10 @@ impl HttpBotBuilder {
     /// Registers commands: one `#[command]` / `#[group]` or a tuple of
     /// them, exactly as for [`ClientBuilder::commands`].
     ///
+    /// The bot answers the uses of these commands and registers none at
+    /// Discord: `rda commands sync` does that, for every server or, with
+    /// `--guild`, for one.
+    ///
     #[cfg_attr(
         feature = "gateway",
         doc = "[`ClientBuilder::commands`]: crate::client::ClientBuilder::commands"
@@ -383,7 +387,7 @@ impl HttpBotBuilder {
     ///     }
     /// }
     ///
-    /// # fn setup(key: rda_rt::crypto::PublicKey) {
+    /// # fn setup(key: rda::crypto::PublicKey) {
     /// let bot = HttpBot::builder(key).plugin(Basics);
     /// # let _ = bot;
     /// # }
@@ -429,7 +433,7 @@ impl HttpBotBuilder {
     ///     Ok(())
     /// }
     ///
-    /// # fn run(key: rda_rt::crypto::PublicKey) -> Result<(), rda::client::BuildError> {
+    /// # fn run(key: rda::crypto::PublicKey) -> Result<(), rda::client::BuildError> {
     /// const ME: UserId = UserId::new(80351110224678912).unwrap();
     /// let bot = HttpBot::builder(key).commands(reload).owners([ME]).build()?;
     /// # let _ = bot;
@@ -495,7 +499,7 @@ impl HttpBotBuilder {
     /// use rda::http_mode::HttpBot;
     /// use rda::interaction::IncomingInteraction;
     ///
-    /// # fn setup(key: rda_rt::crypto::PublicKey) {
+    /// # fn setup(key: rda::crypto::PublicKey) {
     /// let bot = HttpBot::builder(key).router(|router| {
     ///     router.command("hello", |interaction: IncomingInteraction| async move {
     ///         interaction.responder.reply("Hello!".into()).await?;
@@ -545,7 +549,7 @@ impl HttpBotBuilder {
     /// ```no_run
     /// use rda::http_mode::HttpBot;
     ///
-    /// # async fn setup(key: rda_rt::crypto::PublicKey) -> Result<(), rda_store::StoreError> {
+    /// # async fn setup(key: rda::crypto::PublicKey) -> Result<(), rda_store::StoreError> {
     /// # #[cfg(feature = "redis")] {
     /// let store = rda::store::Store::redis("redis://cache.internal").await?;
     /// let bot = HttpBot::builder(key).replay_store(store);
@@ -599,7 +603,7 @@ impl HttpBotBuilder {
     /// # Examples
     ///
     /// ```
-    /// # fn setup(key: rda_rt::crypto::PublicKey) {
+    /// # fn setup(key: rda::crypto::PublicKey) {
     /// use rda::http_mode::HttpBot;
     ///
     /// let bot = HttpBot::builder(key).health_path("/healthz").build();

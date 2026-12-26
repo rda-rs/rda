@@ -533,6 +533,14 @@ mod tests {
     }
 
     #[test]
+    fn an_entitlement_names_its_subscription() {
+        let of_subscription = entitlement(r#","subscription_id": "1019653835926409216""#);
+        let id = of_subscription.subscription_id.unwrap();
+        assert_eq!(id.get(), 1_019_653_835_926_409_216);
+        assert_eq!(entitlement("").subscription_id, None);
+    }
+
+    #[test]
     fn test_and_guild_entitlements_are_told_apart() {
         let bought = entitlement(r#","user_id": "2", "starts_at": "2026-01-01T00:00:00Z""#);
         assert!(!bought.is_test() && !bought.is_guild_subscription());

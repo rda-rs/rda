@@ -212,6 +212,8 @@ need none of it.
 - `rda-lavalink`: the `channel_id` of `VoiceServer` is a
   `ChannelId`, `PlayerState::time` an `Option<Timestamp>` and
   `PlaylistInfo::selected_track` an `Option<usize>`.
+- `ModalComponent::Text` holds a `TextDisplay`, like the text of a message
+  and of a section. `Modal::text("..")` works as before.
 
 ### Added
 
@@ -688,6 +690,40 @@ need none of it.
   and both convert into them with `into()`.
 - `OAuth2Scope::SdkSocialLayer` and `SdkSocialLayerPresence`.
 - A `&ReactionEmoji` converts into a `ReactionEmoji`.
+- `rda::time` and `rda::crypto` have the clock and the keys that the
+  signatures of `rda` name (`RealClock`, `PublicKey`, `CustomIdSigner`,
+  `SigningKey` …). A bot no longer needs `rda-rt` for them, and
+  `rda new --template http-worker` does not add it.
+- Form fields of `#[derive(Modal)]` can be a `Timestamp`, an `EmojiId`, an
+  `InviteCode`, a `MessageLink`, or a `Vec` of a `#[derive(Choice)]` enum for
+  several choices (checkboxes, or a menu for more than ten).
+- `Flow` has `user()`, `member()`, `guild_id()`, `channel_id()`, `locale()`
+  and `guild_locale()`. Flows go in as a tuple of up to 16, and tuples nest.
+- Handlers made with `ComponentBuilder` take `guild_only()`,
+  `permissions(..)` and `requires_sku(..)`, like the macros.
+- `App::guild_commands` and `App::unknown_autocomplete` for plugins.
+- `CommandOption::choice_localized` gives a choice its translations in code.
+  Translated names that clash within a language, which Discord refuses, are
+  a build error.
+- `ShardDisconnected::close_code()` names why the gateway closed the
+  connection (`GatewayCloseCode`).
+- The parts of forms and sections can have an `id`, like other components:
+  inputs, labels, menu items and texts.
+- The answers of the raw API have the shortcuts of the other types:
+  `icon_url()`, `banner_url()` and `avatar_url()` of guild previews, invites,
+  applications and members; `id()`, `name()`, `user()` and more of `Webhook`,
+  `Integration` and `Invite`; `name()`, `kind()` and `parent_id()` of
+  `Channel`. The user of `GET /users/@me` turns into a `User`.
+- Times as a `Duration`: `RateLimited::wait()`,
+  `GatewayBotSessionStartLimit::resets_in()`, and `duration()` of
+  `ThreadAutoArchiveDuration` and `AfkTimeout`.
+- Lobby members: `clear_additional_name()` and `clear_metadata()` remove what
+  was set.
+- `JobState`, `FlowStatus` and the scope of a rate limit can be printed.
+- Enums whose values are texts, such as `Locale`, `OAuth2Scope` and
+  `GuildFeature`, implement `Display` and `FromStr`.
+- `Entitlement::subscription_id` names the subscription an entitlement comes
+  from.
 
 ### Changed
 
@@ -1362,6 +1398,8 @@ need none of it.
 - The guide shows `OAuthManager` for the login with Discord and
   `#[derive(RoleConnectionMetadata)]` with `LinkedRoles` for linked roles,
   instead of doing both by hand.
+- `Recording::announce_again` posted its notice for a call that had already
+  ended. It fails with `RecordError::CallEnded`.
 
 ## [0.1.1] - 2026-12-23
 

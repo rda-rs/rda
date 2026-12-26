@@ -49,14 +49,15 @@ use rda_base::rt::MaybeSend;
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Select, SelectOption};
 use rda_http::builders::modal::{
-    Checkbox, ChoiceOption, ColorPicker, FileUpload, Modal as Form, ModalInput, RadioGroup,
-    TextInput,
+    Checkbox, CheckboxGroup, ChoiceOption, ColorPicker, FileUpload, Modal as Form, ModalInput,
+    RadioGroup, TextInput,
 };
 use rda_model::color::Color;
-use rda_model::id::{ChannelId, RoleId, UserId};
+use rda_model::id::{ChannelId, EmojiId, RoleId, UserId};
 use rda_model::interaction::{ModalComponent, ModalSubmitData, Parsed};
 use rda_model::message::Attachment;
-use rda_model::utils::args::{AnyEmoji, FromArg};
+use rda_model::timestamp::Timestamp;
+use rda_model::utils::args::{AnyEmoji, FromArg, InviteCode, MessageLink};
 
 use super::IncomingInteraction;
 use super::component::ComponentId;
@@ -98,13 +99,18 @@ pub trait Modal: Sized {
 /// | `bool` | a checkbox |
 /// | integers and `f64` | a text box for a number |
 /// | `Duration` | a text box for a time such as `1h30m` |
+/// | [`Timestamp`] | a text box for a point in time, as `<t:..>` or RFC 3339 |
 /// | [`AnyEmoji`] | a text box for an emoji |
+/// | `EmojiId` | a text box for a server's own emoji, or its ID |
+/// | [`InviteCode`] | a text box for an invite, as a code or a link |
+/// | [`MessageLink`] | a text box for the link of a message |
 /// | `UserId`, `RoleId`, `ChannelId` | a menu to pick one |
 /// | `Vec<UserId>`, `Vec<RoleId>`, `Vec<ChannelId>` | a menu to pick up to 25, or none |
 /// | [`Attachment`] | an upload of one file |
 /// | `Vec<Attachment>` | an upload of up to 10 files, or none |
 /// | [`Color`] | a color picker |
 /// | a `#[derive(rda::Choice)]` enum of strings | radio buttons for 2 to 10 variants, else a menu |
+/// | `Vec` of such an enum | checkboxes for up to 10 variants, else a menu; any number of them, or none |
 /// | `Option` of any of these | the same input, which may be left empty |
 ///
 /// Implement it for your own type to give it an input.
@@ -144,9 +150,10 @@ pub trait Modal: Sized {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be a modal field",
     label = "not a modal field type",
-    note = "modal fields are `String`, `bool`, integers, `f64`, `Duration`, `UserId`, `RoleId`, `ChannelId`, `Attachment`, \
-            `Color`, a `#[derive(Choice)]` enum of strings, an `Option` of these, or a `Vec` of \
-            IDs or attachments"
+    note = "modal fields are `String`, `bool`, integers, `f64`, `Duration`, `Timestamp`, `Color`, \
+            `UserId`, `RoleId`, `ChannelId`, `Attachment`, `AnyEmoji`, `EmojiId`, `InviteCode`, \
+            `MessageLink`, a `#[derive(Choice)]` enum of strings, an `Option` of these, or a \
+            `Vec` of IDs, attachments or such enums"
 )]
 pub trait ModalField: Sized {
     /// The input to show, which sends `custom_id`; filled in with
@@ -295,6 +302,128 @@ impl ModalField for AnyEmoji {
                 vec![("option", Value::Text(label.to_owned()))],
             )
         })
+    }
+}
+
+/// A text box whose text is read with `FromArg`, as a command's option of the
+/// same type; the user error for anything else names the field.
+macro_rules! text_fields {
+    ($($(#[$doc:meta])* $type:ty {
+        placeholder: $placeholder:expr,
+        error: $key:expr, $words:literal $(,)?
+    })*) => {$(
+        $(#[$doc])*
+        impl ModalField for $type {
+            fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+                let input = TextInput::short(custom_id.to_owned())
+                    .placeholder($placeholder)
+                    .max_length(200);
+                match current {
+                    Some(value) => input.value(value.to_string()).into(),
+                    None => input.into(),
+                }
+            }
+
+            fn read(
+                submission: &ModalSubmitData,
+                custom_id: &str,
+                label: &str,
+            ) -> Result<Option<Self>> {
+                parsed(submission, custom_id, |_| {
+                    Error::user_text_with(
+                        $key,
+                        &format!("`{label}` {}", $words),
+                        vec![("option", Value::Text(label.to_owned()))],
+                    )
+                })
+            }
+        }
+    )*};
+}
+
+text_fields! {
+    /// A text box for a point in time: `<t:1766700000>`, or a time in RFC
+    /// 3339 with its offset, such as `2027-01-31T18:00:00Z`. For "in two
+    /// hours", take a `Duration`.
+    Timestamp {
+        placeholder: "2027-01-31T18:00:00Z",
+        error: texts::INVALID_TIME, "is not a time such as `<t:1766700000>`.",
+    }
+    /// A text box for a custom emoji (`<:name:id>`) or its ID. A Unicode
+    /// emoji has none: to take both, use [`AnyEmoji`].
+    EmojiId {
+        placeholder: "<:name:id>",
+        error: texts::INVALID_CUSTOM_EMOJI, "is not a server's own emoji.",
+    }
+    /// A text box for an invite: its code or its link. It says nothing about
+    /// whether the invite works.
+    InviteCode {
+        placeholder: "https://discord.gg/abc",
+        error: texts::INVALID_INVITE, "is not an invite such as `https://discord.gg/abc`.",
+    }
+    /// A text box for the link of a message, as "Copy Message Link" gives
+    /// it.
+    MessageLink {
+        placeholder: "https://discord.com/channels/123/456/789",
+        error: texts::OPTION_NOT_A_MESSAGE,
+        "is not a message link such as `https://discord.com/channels/123/456/789`.",
+    }
+}
+
+/// An enum of string choices, which `#[derive(Choice)]` makes. For
+/// `Vec<T>` as a form field; not a public API.
+#[doc(hidden)]
+pub trait StringChoice: Sized {
+    /// The name and value of each choice.
+    const OPTIONS: &'static [(&'static str, &'static str)];
+
+    /// The value of this choice.
+    fn value(&self) -> &'static str;
+
+    /// The choice with `value`.
+    fn from_value(value: &str) -> Option<Self>;
+}
+
+/// Checkboxes for the choices of a `#[derive(Choice)]` enum of up to 10
+/// variants, else a menu to pick several from; an empty list when the user
+/// picks none.
+impl<T: StringChoice> ModalField for Vec<T> {
+    fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+        let picked = |value: &str| {
+            current
+                .into_iter()
+                .flatten()
+                .any(|choice| choice.value() == value)
+        };
+        if T::OPTIONS.len() <= 10 {
+            let options = T::OPTIONS
+                .iter()
+                .map(|(name, value)| ChoiceOption::new(*name, *value).selected_if(picked(value)));
+            return CheckboxGroup::new(custom_id.to_owned(), options)
+                .min(0)
+                .optional()
+                .into();
+        }
+        let options = T::OPTIONS
+            .iter()
+            .map(|(name, value)| SelectOption::new(*name, *value).selected_if(picked(value)));
+        Select::string(custom_id.to_owned())
+            .options(options)
+            .min(0)
+            .max(u8::try_from(T::OPTIONS.len()).unwrap_or(25))
+            .optional()
+            .into()
+    }
+
+    fn read(submission: &ModalSubmitData, custom_id: &str, _: &str) -> Result<Option<Self>> {
+        let values = submission
+            .component(custom_id)
+            .map(ModalComponent::values)
+            .unwrap_or_default();
+        // A form opened by an earlier version of the bot may have a choice
+        // that is gone since.
+        let choices = values.iter().filter_map(|value| T::from_value(value));
+        Ok(Some(choices.collect()))
     }
 }
 

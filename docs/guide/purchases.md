@@ -35,7 +35,7 @@ runs its handlers once per change:
 
 ```rust
 use rda::webhook_events::WebhookEvents;
-# let (store, public_key): (Store, rda_rt::crypto::PublicKey) = any();
+# let (store, public_key): (Store, rda::crypto::PublicKey) = any();
 use rda::monetization::{EntitlementChange, EntitlementEvents};
 
 let entitlements = EntitlementEvents::new(store.clone()).on(async |event| {

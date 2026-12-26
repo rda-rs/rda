@@ -1,9 +1,9 @@
 //! The Worker: commands, a component and the `fetch` entry point.
 
+use rda::crypto::PublicKey;
 use rda::http_mode::HttpBot;
 use rda::jobs::Jobs;
 use rda::prelude::*;
-use rda_rt::crypto::PublicKey;
 use worker::{Context, Env, Request, Response, event};
 
 /// Answers with pong

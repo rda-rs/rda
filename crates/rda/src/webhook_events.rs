@@ -9,7 +9,7 @@
 //!
 //! ```no_run
 //! use rda::webhook_events::{ApplicationAuthorized, ApplicationDeauthorized, WebhookEvents};
-//! use rda_rt::crypto::PublicKey;
+//! use rda::crypto::PublicKey;
 //!
 //! # async fn run() -> rda::Result {
 //! let key: PublicKey = std::env::var("DISCORD_PUBLIC_KEY")?.parse()?;
@@ -596,7 +596,7 @@ impl WebhookEvents {
     /// ```
     /// use rda::webhook_events::{EntitlementCreate, WebhookEvent, WebhookEvents};
     ///
-    /// # fn setup(key: rda_rt::crypto::PublicKey) -> WebhookEvents {
+    /// # fn setup(key: rda::crypto::PublicKey) -> WebhookEvents {
     /// WebhookEvents::new(key)
     ///     .on(|event: EntitlementCreate| async move {
     ///         tracing::info!(sku = event.entitlement.sku_id.get(), "granted");
@@ -711,7 +711,7 @@ impl WebhookEvents {
     /// # Examples
     ///
     /// ```
-    /// # fn setup(key: rda_rt::crypto::PublicKey) {
+    /// # fn setup(key: rda::crypto::PublicKey) {
     /// use rda::webhook_events::WebhookEvents;
     ///
     /// let events = WebhookEvents::new(key)
@@ -793,7 +793,7 @@ impl WebhookEvents {
     /// ```
     /// use rda::webhook_events::{ApplicationAuthorized, WebhookEvents};
     ///
-    /// # fn setup(key: rda_rt::crypto::PublicKey) {
+    /// # fn setup(key: rda::crypto::PublicKey) {
     /// let handler = WebhookEvents::new(key)
     ///     .on(|event: ApplicationAuthorized| async move {
     ///         tracing::info!(user = event.user.id.get(), "installed");

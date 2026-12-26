@@ -265,6 +265,22 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
             }
         }
 
+        impl #private::StringChoice for #ident {
+            const OPTIONS: &'static [(&'static str, &'static str)] =
+                &[ #( (#names, #values) ),* ];
+
+            fn value(&self) -> &'static str {
+                self.choice_value()
+            }
+
+            fn from_value(value: &str) -> ::core::option::Option<Self> {
+                match value {
+                    #( #values => ::core::option::Option::Some(Self::#idents), )*
+                    _ => ::core::option::Option::None,
+                }
+            }
+        }
+
         impl #private::ModalField for #ident {
             fn input(
                 custom_id: &str,

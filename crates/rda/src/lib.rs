@@ -468,6 +468,60 @@ pub mod tls {
     pub use rda_rt::tls::{TlsBackend, TlsError};
 }
 
+/// The clock the bot's parts read the time from, and points in time.
+///
+/// A bot rarely needs more than the durations of the [`prelude`]
+/// (`secs(30)`, `days(7)`) and `ctx.now()`. The rest is for parts built by
+/// hand: a store, a `CustomIdSigner` or a task runner takes a
+/// [`Clock`](time::Clock), which is `RealClock` outside of tests.
+///
+/// ```
+/// # #[cfg(not(target_arch = "wasm32"))]
+/// # #[tokio::main(flavor = "current_thread")] async fn main() {
+/// use rda::prelude::*;
+/// use rda::time::RealClock;
+/// use std::sync::Arc;
+///
+/// let store = Store::memory(Arc::new(RealClock::new()));
+/// # let _ = store;
+/// # }
+/// ```
+pub mod time {
+    pub use rda_base::time::{Clock, Mono, Wall, days, hours, mins, ms, secs};
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use rda_rt::tokio::RealClock;
+    #[cfg(target_arch = "wasm32")]
+    pub use rda_rt::wasm::WasmClock;
+}
+
+/// The keys of a bot: the application's [`PublicKey`](crypto::PublicKey),
+/// which checks what Discord sends over HTTP, and the bot's own
+/// [`SigningKey`](crypto::SigningKey), which signs the custom IDs of
+/// persistent Views and flows.
+///
+/// ```
+/// use rda::crypto::PublicKey;
+///
+/// // "Public Key" on the General Information page of the Developer Portal.
+/// let key: PublicKey = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+///     .parse()?;
+/// # let _ = key;
+/// # Ok::<(), rda::crypto::PublicKeyError>(())
+/// ```
+#[cfg(any(
+    feature = "gateway",
+    feature = "http-mode",
+    feature = "webhook-events",
+    feature = "flows",
+    feature = "oauth"
+))]
+pub mod crypto {
+    pub use rda_rt::crypto::{
+        CustomIdSigner, MIN_SECRET_LEN, PublicKey, PublicKeyError, SignError, SignedIdError,
+        SigningKey, SigningKeyError,
+    };
+}
+
 /// Message, component, embed and modal builders (from `rda-http`).
 pub use rda_http::builders;
 
@@ -1593,7 +1647,7 @@ pub mod __private {
     pub use crate::interaction::component::{Component, ComponentCtx, ComponentId, IdSegment};
     pub use crate::interaction::ctx::sealed::EntryImpl;
     pub use crate::interaction::ctx::{Ctx, Entry, Extract, HybridExtract};
-    pub use crate::interaction::modal::{Modal, ModalField};
+    pub use crate::interaction::modal::{Modal, ModalField, StringChoice};
     pub use crate::interaction::needs::StateNeeds;
     #[cfg(feature = "gateway")]
     pub use crate::interaction::persistent::PersistentView;

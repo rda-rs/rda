@@ -19,8 +19,8 @@ pub fn commands() -> impl IntoCommands {
 /// The entry point, which exists only in the Worker.
 #[cfg(target_arch = "wasm32")]
 mod entry {
+    use rda::crypto::PublicKey;
     use rda::http_mode::HttpBot;
-    use rda_rt::crypto::PublicKey;
     use worker::{Context, Env, Request, Response, event};
 
     /// Every request to the Worker: Discord's interactions, signed with the

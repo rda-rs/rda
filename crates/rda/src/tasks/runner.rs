@@ -35,7 +35,7 @@ const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
 /// # Examples
 ///
 /// ```no_run
-/// # async fn demo(tasks: rda::tasks::Tasks, clock: std::sync::Arc<dyn rda_base::time::Clock>) {
+/// # async fn demo(tasks: rda::tasks::Tasks, clock: std::sync::Arc<dyn rda::time::Clock>) {
 /// let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
 /// # let http: rda::http::client::Http = unimplemented!();
 /// let runner = tokio::spawn(tasks.runner(clock, http).run(async move {

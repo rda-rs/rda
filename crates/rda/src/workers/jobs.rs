@@ -369,6 +369,7 @@ fn page(limit: usize) -> u32 {
 /// it and forward `fetch` and `alarm`:
 ///
 /// ```ignore
+/// use worker::wasm_bindgen; // `#[durable_object]` names it
 /// use worker::{DurableObject, Env, Request, Response, State, durable_object};
 ///
 /// #[durable_object]

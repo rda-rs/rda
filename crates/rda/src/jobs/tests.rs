@@ -2933,3 +2933,12 @@ fn bulk_progress_of_the_released_version_is_read_and_written() {
         assert_eq!((counts.done, counts.total), (30, total));
     }
 }
+
+#[test]
+fn a_job_state_reads_as_a_word() {
+    let states = [JobState::Scheduled, JobState::Due, JobState::Running];
+    assert_eq!(
+        states.map(|state| state.to_string()),
+        ["scheduled", "due", "running"]
+    );
+}

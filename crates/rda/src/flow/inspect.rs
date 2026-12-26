@@ -26,6 +26,18 @@ pub enum FlowStatus {
     Failed,
 }
 
+/// `running`, `finished`, `timed out` or `failed`.
+impl std::fmt::Display for FlowStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Running => "running",
+            Self::Finished => "finished",
+            Self::TimedOut => "timed out",
+            Self::Failed => "failed",
+        })
+    }
+}
+
 /// What the store holds for one flow instance, read with [`inspect`]:
 /// for tests that check where a flow stands after an interaction, a
 /// timeout or a restart.

@@ -1,6 +1,7 @@
 //! Looking into the queue and acting on it: listing and counting jobs,
 //! and retrying dead ones in bulk.
 
+use std::fmt;
 use std::future::Future;
 use std::time::Duration;
 
@@ -33,6 +34,17 @@ pub enum JobState {
     Due,
     /// Being run by a worker.
     Running,
+}
+
+/// `scheduled`, `due` or `running`: for a list of jobs or a log line.
+impl fmt::Display for JobState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Scheduled => "scheduled",
+            Self::Due => "due",
+            Self::Running => "running",
+        })
+    }
 }
 
 /// Which jobs [`Jobs::list`] and [`Jobs::list_dead`] return, and which

@@ -328,10 +328,7 @@ impl ClientBuilder {
         guilds: impl IntoIterator<Item = GuildId>,
         commands: impl IntoCommands,
     ) -> Self {
-        let guilds = guilds.into_iter().collect();
-        self.change_router(|router| {
-            router.in_guilds(guilds, |router| commands.register_into(router))
-        });
+        self.add_guild_commands(guilds, commands);
         self
     }
 
@@ -444,7 +441,7 @@ impl ClientBuilder {
         Fut: Future + Send + 'static,
         Fut::Output: crate::interaction::autocomplete::IntoSuggestions,
     {
-        self.change_router(|router| router.unknown_autocomplete(completer));
+        self.set_unknown_autocomplete(completer);
         self
     }
 
@@ -2030,7 +2027,7 @@ impl ClientBuilder {
     ///
     /// use rda::prelude::*;
     /// use rda_store::identify::MemoryIdentifyQueue;
-    /// use rda_rt::tokio::RealClock;
+    /// use rda::time::RealClock;
     ///
     /// # fn build(token: rda::model::secret::Token) {
     /// let client = Client::builder(token)
@@ -2842,6 +2839,32 @@ impl ClientBuilder {
         struct UnknownCommands;
         self.note_value::<UnknownCommands>("the handler of unknown commands");
         self.change_router(|router| router.unknown_command(handler));
+    }
+
+    pub(crate) fn set_unknown_autocomplete<F, Fut>(&mut self, completer: F)
+    where
+        F: Fn(crate::interaction::autocomplete::AutocompleteCtx, String) -> Fut
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future + Send + 'static,
+        Fut::Output: crate::interaction::autocomplete::IntoSuggestions,
+    {
+        /// Stands for the completer among the values there is one of.
+        struct UnknownAutocomplete;
+        self.note_value::<UnknownAutocomplete>("the autocomplete of unknown commands");
+        self.change_router(|router| router.unknown_autocomplete(completer));
+    }
+
+    pub(crate) fn add_guild_commands(
+        &mut self,
+        guilds: impl IntoIterator<Item = GuildId>,
+        commands: impl IntoCommands,
+    ) {
+        let guilds = guilds.into_iter().collect();
+        self.change_router(|router| {
+            router.in_guilds(guilds, |router| commands.register_into(router))
+        });
     }
 
     /// Notes that the current plugin, or the bot, sets the one value of type

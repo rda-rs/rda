@@ -40,7 +40,6 @@ crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 rda = { version = "0.1", default-features = false, features = ["worker-09"] }
-rda-rt = { version = "0.1", features = ["crypto"] }
 worker = "0.9"
 
 # To register the commands from your computer, see below.
@@ -54,7 +53,7 @@ builds the bot:
 ```rust,ignore
 use rda::http_mode::HttpBot;
 use rda::prelude::*;
-use rda_rt::crypto::PublicKey;
+use rda::crypto::PublicKey;
 use worker::{Context, Env, Request, Response, event};
 
 /// Checks that the bot is online

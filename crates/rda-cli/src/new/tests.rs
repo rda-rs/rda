@@ -153,11 +153,10 @@ fn a_local_checkout_becomes_path_dependencies() {
     );
     let files = render(Template::HttpWorker, "bot", &Source::Path(root.clone())).unwrap();
     let manifest = file(&files, "Cargo.toml");
-    let rt = root.join("crates").join("rda-rt");
     assert!(
         manifest.contains(&format!(
-            "rda-rt = {{ path = '{}', features = [\"crypto\"] }}\n",
-            rt.display()
+            "rda = {{ path = '{}', default-features = false, features = [\"worker-09\"] }}\n",
+            rda.display()
         )),
         "{manifest}"
     );

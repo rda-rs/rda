@@ -107,6 +107,7 @@ use std::any::TypeId;
 
 use rda_base::rt::MaybeSend;
 use rda_model::gateway::Intents;
+use rda_model::id::GuildId;
 
 use crate::client::{ClientBuilder, IntoCommands, IntoComponents};
 use crate::error::Result;
@@ -539,6 +540,37 @@ impl App<'_> {
         Fut: Future<Output = Result> + Send + 'static,
     {
         self.builder.set_unknown_command(handler);
+        self
+    }
+
+    /// Answers the autocomplete requests of the commands that have no handler
+    /// of their own, like [`ClientBuilder::unknown_autocomplete`]; for a
+    /// plugin that handles them with
+    /// [`unknown_command`](Self::unknown_command). The bot has one such
+    /// completer: a later one replaces it, with a warning as there.
+    pub fn unknown_autocomplete<F, Fut>(&mut self, completer: F) -> &mut Self
+    where
+        F: Fn(crate::interaction::autocomplete::AutocompleteCtx, String) -> Fut
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future + Send + 'static,
+        Fut::Output: crate::interaction::autocomplete::IntoSuggestions,
+    {
+        self.builder.set_unknown_autocomplete(completer);
+        self
+    }
+
+    /// Registers `commands` for the servers `guilds` only, like
+    /// [`ClientBuilder::guild_commands`]: for a plugin whose tools belong to
+    /// the bot's support server, for example. Names must be unique across
+    /// the whole bot.
+    pub fn guild_commands(
+        &mut self,
+        guilds: impl IntoIterator<Item = GuildId>,
+        commands: impl IntoCommands,
+    ) -> &mut Self {
+        self.builder.add_guild_commands(guilds, commands);
         self
     }
 

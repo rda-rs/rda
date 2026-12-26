@@ -102,13 +102,12 @@ ID carries only the record's key.
 ## Rotate the key
 
 Build the signer yourself instead of calling `views_secret_from_env`: it
-signs with the new key and still accepts what the old one signed. The types
-come from the crate `rda-rt` (`cargo add rda-rt --features crypto`).
+signs with the new key and still accepts what the old one signed.
 
 ```rust
 use std::sync::Arc;
-use rda_rt::crypto::{CustomIdSigner, SigningKey};
-use rda_rt::tokio::RealClock;
+use rda::crypto::{CustomIdSigner, SigningKey};
+use rda::time::RealClock;
 
 let old = std::env::var("VIEW_SECRET")?;
 let new = std::env::var("VIEW_SECRET_NEW")?;

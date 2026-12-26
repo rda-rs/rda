@@ -3,7 +3,7 @@
 //! ready.
 
 use rda_gateway::dispatch::{Envelope, Lifecycle, Payload};
-use rda_model::gateway::{DispatchEvent, EventKind};
+use rda_model::gateway::{DispatchEvent, EventKind, GatewayCloseCode};
 
 use super::{Event, EventImpl};
 
@@ -233,6 +233,30 @@ shard_event!(AllShardsReady, envelope => match envelope.payload {
     Payload::Lifecycle(Lifecycle::AllShardsReady { shards }) => Some(Self { shards }),
     _ => None,
 });
+
+impl ShardDisconnected {
+    /// Why Discord closed the connection, from its [`code`](Self::code);
+    /// `None` when it sent none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::model::gateway::GatewayCloseCode;
+    /// use rda::prelude::*;
+    ///
+    /// # fn build(builder: ClientBuilder) -> ClientBuilder {
+    /// builder.on(async |lost: ShardDisconnected| {
+    ///     if lost.close_code() == Some(GatewayCloseCode::DisallowedIntents) {
+    ///         println!("turn the privileged intents on in the Developer Portal");
+    ///     }
+    ///     Ok(())
+    /// })
+    /// # }
+    /// ```
+    pub fn close_code(&self) -> Option<GatewayCloseCode> {
+        self.code.map(GatewayCloseCode::from_value)
+    }
+}
 
 #[cfg(test)]
 mod tests {

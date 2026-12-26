@@ -1613,7 +1613,7 @@ impl Router {
     /// use rda::interaction::IncomingInteraction;
     /// use rda::interaction::router::{ErrorCtx, Router};
     /// use rda::interaction::scope::Scope;
-    /// use rda_rt::tokio::RealClock;
+    /// use rda::time::RealClock;
     ///
     /// async fn export(_: IncomingInteraction) -> rda::Result {
     ///     Err(rda::Error::internal("the export service is down"))

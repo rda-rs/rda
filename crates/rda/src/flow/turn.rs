@@ -10,7 +10,7 @@ use std::time::Duration;
 use rda_base::time::Wall;
 use rda_base::trace::TraceContext;
 use rda_http::builders::Reply;
-use rda_model::id::{GuildId, UserId};
+use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::interaction::InteractionType;
 use rda_rt::crypto::{CustomIdSigner, SignError};
 use rda_store::{Expect, StoreErrorKind};
@@ -140,6 +140,8 @@ pub(super) struct Turn {
     pub(super) interaction: IncomingInteraction,
     /// Who the interaction is from.
     pub(super) user: UserId,
+    /// The channel of the interaction.
+    pub(super) channel: ChannelId,
     store: Store,
     signer: CustomIdSigner,
     state: Mutex<RunState>,
@@ -181,6 +183,11 @@ impl Turn {
             .core
             .user_id
             .ok_or_else(|| Error::internal("the interaction names no user"))?;
+        let channel = interaction
+            .core
+            .channel_id
+            .or(record.channel)
+            .ok_or_else(|| Error::internal("the interaction names no channel"))?;
         let states = &interaction.states;
         let signer = states.get::<CustomIdSigner>().map_err(|_| {
             Error::internal(
@@ -202,6 +209,7 @@ impl Turn {
             signer: signer.0.as_ref().clone(),
             interaction,
             user,
+            channel,
             state: Mutex::new(RunState {
                 record,
                 version,

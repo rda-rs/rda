@@ -68,7 +68,7 @@ this page explains each step, for an application that does it all itself.
 use rda::http::oauth::{ClientSecret, OAuth};
 
 # let (http, application_id): (Http, rda::model::id::ApplicationId) = any();
-# let (runtime, clock): (rda_rt::tokio::TokioRuntime, std::sync::Arc<dyn rda_base::time::Clock>) = any();
+# let (runtime, clock): (rda_rt::tokio::TokioRuntime, std::sync::Arc<dyn rda::time::Clock>) = any();
 // Sharing the bot's connection pool and rate limiter:
 let oauth = OAuth::new(&http, application_id)
     .client_secret(ClientSecret::new(std::env::var("DISCORD_CLIENT_SECRET")?))

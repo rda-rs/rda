@@ -173,7 +173,7 @@ type Choose = dyn Fn(Ctx) -> BoxFuture<'static, crate::Result<CooldownLimit>> + 
 ///
 /// ```
 /// use rda::interaction::cooldown::{Cooldown, CooldownKey};
-/// use rda_base::time::{Mono, secs};
+/// use rda::time::{Mono, secs};
 /// use rda::model::id::UserId;
 ///
 /// let cooldown = Cooldown::per_user(secs(10)).uses(2);

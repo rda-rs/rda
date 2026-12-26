@@ -635,9 +635,9 @@ impl<'a> Invocation<'a> {
     }
 
     /// Adds an option of type `kind`, such as
-    /// [`OptionKind::Mentionable`](rda_model::command::OptionKind::Mentionable),
-    /// with `value`, for option types the other helpers do not cover. Add the objects it names with
-    /// [`resolved`](Self::resolved).
+    /// [`Mentionable`](rda_model::command::OptionKind::Mentionable), with
+    /// `value`, for option types the other helpers do not cover. Add the
+    /// objects it names with [`resolved`](Self::resolved).
     pub fn typed_option(
         mut self,
         name: &str,

@@ -151,7 +151,7 @@ Choose a path for that:
 
 ```rust
 # use rda::http_mode::HttpBot;
-# let key: rda_rt::crypto::PublicKey = any();
+# let key: rda::crypto::PublicKey = any();
 let bot = HttpBot::builder(key).health_path("/healthz").build()?;
 ```
 
@@ -220,7 +220,7 @@ the `redis` feature) to refuse it there too:
 
 ```rust
 # use rda::http_mode::HttpBot;
-# let key: rda_rt::crypto::PublicKey = any();
+# let key: rda::crypto::PublicKey = any();
 # /// Answers with pong
 # #[command]
 # async fn ping(ctx: Ctx) -> Result { Ok(()) }

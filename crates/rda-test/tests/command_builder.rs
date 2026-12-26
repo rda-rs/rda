@@ -10,6 +10,7 @@ use rda::interaction::cooldown::Cooldown;
 use rda::interaction::ctx::{Ctx, State};
 use rda::model::command::{CommandOption, OptionKind};
 use rda_base::time::mins;
+use rda_model::id::MessageId;
 use rda_test::bot::TestBot;
 
 #[derive(Default)]
@@ -465,4 +466,31 @@ async fn a_server_cannot_take_the_name_of_a_command_of_the_bot() {
     let text = out.reply().unwrap().content().unwrap();
     assert!(text.contains("ist ein Befehl des Bots"), "{text}");
     assert_eq!(bot.discord().calls_to(Method::Post, GUILD).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_built_component_can_be_for_servers_only() {
+    use rda::interaction::builder::ComponentBuilder;
+    use rda::interaction::component::ComponentCtx;
+
+    let panel = ComponentBuilder::new("panel")
+        .handler(async |ctx: ComponentCtx| {
+            ctx.reply("Open").await?;
+            Ok(())
+        })
+        .guild_only();
+    let bot = TestBot::new(|router| router.register_component(panel));
+    let out = bot
+        .click("panel", MessageId::new(5).unwrap())
+        .guild(rda_model::id::GuildId::new(6).unwrap())
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Open"));
+    let out = bot
+        .click("panel", MessageId::new(5).unwrap())
+        .context(rda_model::interaction::InteractionContextType::BotDm)
+        .send()
+        .await;
+    let answer = out.reply().unwrap().content().unwrap().to_owned();
+    assert!(answer.contains("only works in a server"), "{answer}");
 }

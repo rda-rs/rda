@@ -3242,7 +3242,6 @@ name = "rda-example-workers"
 version = "0.1.1"
 dependencies = [
  "rda",
- "rda-rt",
  "serde",
  "worker",
 ]

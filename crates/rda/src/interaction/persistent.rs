@@ -28,7 +28,7 @@
 //! ```no_run
 //! use std::sync::Arc;
 //! use rda::prelude::*;
-//! use rda_rt::crypto::{CustomIdSigner, SigningKey};
+//! use rda::crypto::{CustomIdSigner, SigningKey};
 //!
 //! #[derive(serde::Serialize, serde::Deserialize)]
 //! struct Counter {
@@ -64,7 +64,7 @@
 //!
 //! # fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 //! let secret = std::env::var("VIEW_SIGNING_SECRET")?;
-//! let clock: Arc<dyn rda_base::time::Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+//! let clock: Arc<dyn rda::time::Clock> = Arc::new(rda::time::RealClock::new());
 //! let signer = CustomIdSigner::new(SigningKey::new('A', secret.as_bytes())?, clock);
 //! let client = Client::builder(rda_model::secret::Token::from_env()?)
 //!     .commands(counter)

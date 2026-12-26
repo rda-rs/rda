@@ -89,6 +89,13 @@ one and where it belongs: `.commands(..)`, `.components(..)` or
 `.modals(..)`. After you change the custom ID of a button, the messages
 sent before still have the old one.
 
+## Commands and buttons do nothing
+
+The log has no line for them either: Discord sends them somewhere else.
+While an **Interactions Endpoint URL** is set (General Information in the
+Developer Portal), a bot on the gateway gets none. The bot warns about it
+when it starts. Clear the field, or [answer over HTTP](http-interactions.md).
+
 ## The bot does not see messages or members
 
 Usually an intent: message content and member events need privileged

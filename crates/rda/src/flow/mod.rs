@@ -141,11 +141,12 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_http::builders::Reply;
 use rda_http::client::Http;
-use rda_model::id::UserId;
+use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::interaction::{InteractionData, InteractionType};
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_model::raw::RawValue;
 use rda_model::str::Str;
+use rda_model::user::{Locale, User};
 use tracing::Instrument as _;
 
 #[cfg(feature = "test-util")]
@@ -156,8 +157,9 @@ use self::turn::Turn;
 pub(crate) use self::turn::{check, route_of};
 use crate::error::{Error, Result};
 use crate::interaction::IncomingInteraction;
-use crate::interaction::ctx::State;
+use crate::interaction::ctx::{GUILD_ONLY, State};
 use crate::interaction::modal::Modal;
+use crate::interaction::resolved::Member;
 use crate::interaction::view::Ui;
 use crate::texts::{self, Translator};
 
@@ -274,8 +276,19 @@ impl fmt::Debug for FlowDef {
     }
 }
 
+/// The user error for a flow outside a guild that asked for one.
+fn guild_only() -> Error {
+    Error::user_text(texts::GUILD_ONLY, GUILD_ONLY)
+}
+
 /// Something that names a flow: a [`FlowDef`] (or a reference to one), or
 /// the unit struct a [`#[flow]`](macro@crate::flow) function becomes.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a flow",
+    label = "expected a `#[flow]` function or a `FlowDef`",
+    note = "put `#[flow(version = 1)]` on the function, or build a `FlowDef` with `FlowBuilder`; \
+            several flows go in as a tuple of up to 16, and tuples nest"
+)]
 pub trait IntoFlow {
     /// The flow.
     fn into_flow(self) -> FlowDef;
@@ -293,8 +306,15 @@ impl IntoFlow for &FlowDef {
     }
 }
 
-/// One flow or a tuple of them, for
+/// One flow or a tuple of up to 16 of them (tuples nest, so `((a, b), c)`
+/// works for more), for
 /// [`ClientBuilder::flows`](crate::client::ClientBuilder::flows).
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a flow",
+    label = "expected a `#[flow]` function or a `FlowDef`",
+    note = "put `#[flow(version = 1)]` on the function, or build a `FlowDef` with `FlowBuilder`; \
+            several flows go in as a tuple of up to 16, and tuples nest"
+)]
 pub trait IntoFlows {
     /// Each flow, in order.
     fn into_flows(self) -> Vec<FlowDef>;
@@ -308,11 +328,13 @@ impl<F: IntoFlow> IntoFlows for F {
 
 macro_rules! tuples {
     ($first:ident $($rest:ident)*) => {
-        impl<$first: IntoFlow, $($rest: IntoFlow),*> IntoFlows for ($first, $($rest,)*) {
+        impl<$first: IntoFlows, $($rest: IntoFlows),*> IntoFlows for ($first, $($rest,)*) {
             #[allow(non_snake_case)]
             fn into_flows(self) -> Vec<FlowDef> {
                 let ($first, $($rest,)*) = self;
-                vec![$first.into_flow(), $($rest.into_flow()),*]
+                let flows = $first.into_flows().into_iter();
+                $(let flows = flows.chain($rest.into_flows());)*
+                flows.collect()
             }
         }
         tuples!($($rest)*);
@@ -320,7 +342,7 @@ macro_rules! tuples {
     () => {};
 }
 
-tuples!(A B C D E F G H I J K L);
+tuples!(A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16);
 
 /// A value a [`#[flow]`](macro@crate::flow) function takes after its
 /// [`Flow`], read again on every run of the body.
@@ -388,6 +410,86 @@ impl Flow {
     /// flow.
     pub fn user_id(&self) -> UserId {
         self.turn.user
+    }
+
+    /// The user of the current interaction; see [`user_id`](Self::user_id).
+    ///
+    /// # Errors
+    ///
+    /// An internal error when Discord sent the user in a form RDA could not
+    /// read.
+    pub fn user(&self) -> Result<&User> {
+        self.turn
+            .interaction
+            .invoker()
+            .map(|invoker| &invoker.user)
+            .ok_or_else(|| Error::internal("the interaction has no user"))
+    }
+
+    /// The server membership of the user of the current interaction, as
+    /// Discord sent it with the interaction: nickname, roles and the
+    /// permissions in the channel. A flow can go on for hours, so check here
+    /// whether the user may still do what the flow does at its end.
+    ///
+    /// # Errors
+    ///
+    /// A user error ("This only works in a server.") outside a guild, so
+    /// `?` answers the user.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::flow::{Flow, FlowBuilder, FlowDef};
+    /// use rda::prelude::*;
+    ///
+    /// fn lockdown() -> FlowDef {
+    ///     FlowBuilder::new("lockdown", 1).run(async |flow: Flow| {
+    ///         if !flow.confirm("sure", "Lock the whole server?").await? {
+    ///             return flow.finish("Nothing was locked.").await;
+    ///         }
+    ///         ensure!(
+    ///             flow.member()?.has_permission(Permissions::MANAGE_GUILD),
+    ///             "You are no longer allowed to do this."
+    ///         );
+    ///         // .. lock the server ..
+    ///         flow.finish("The server is locked.").await
+    ///     })
+    /// }
+    /// # let _ = lockdown();
+    /// ```
+    pub fn member(&self) -> Result<&Member> {
+        self.turn
+            .interaction
+            .invoker()
+            .and_then(|invoker| invoker.member.as_ref())
+            .ok_or_else(guild_only)
+    }
+
+    /// The guild the flow runs in.
+    ///
+    /// # Errors
+    ///
+    /// A user error ("This only works in a server.") outside a guild, so
+    /// `?` answers the user.
+    pub fn guild_id(&self) -> Result<GuildId> {
+        self.turn.interaction.core.guild_id.ok_or_else(guild_only)
+    }
+
+    /// The channel the flow runs in.
+    pub fn channel_id(&self) -> ChannelId {
+        self.turn.channel
+    }
+
+    /// The language the user of the current interaction has Discord set to;
+    /// `None` when Discord sent none.
+    pub fn locale(&self) -> Option<&Locale> {
+        self.turn.interaction.details().locale.as_ref()
+    }
+
+    /// The guild's preferred language, for messages the whole server sees;
+    /// `None` outside a guild.
+    pub fn guild_locale(&self) -> Option<&Locale> {
+        self.turn.interaction.details().guild_locale.as_ref()
     }
 
     /// The REST client.
@@ -608,6 +710,14 @@ impl crate::interaction::ctx::Ctx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_flows_go_in_as_a_nested_tuple() {
+        let flow = |name| FlowBuilder::new(name, 1).run(async |_: Flow| Ok(()));
+        let flows = ((flow("a"), flow("b")), flow("c")).into_flows();
+        let names: Vec<_> = flows.iter().map(FlowDef::name).collect();
+        assert_eq!(names, ["a", "b", "c"]);
+    }
 
     #[test]
     fn shared_with_a_condition_matches_the_plain_setter() {
