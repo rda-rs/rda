@@ -63,6 +63,10 @@ pub(crate) enum Received {
     Recover,
 }
 
+/// For how many seconds after a call became end-to-end encrypted plain frames
+/// are still taken, as in discord.js and libdave.
+const UPGRADE_GRACE_SECS: u32 = 10;
+
 /// Consecutive failed decryptions outside a transition after which the
 /// session is assumed broken and recovered.
 // From discord.js (packages/voice DAVESession.ts,
@@ -229,6 +233,12 @@ impl Dave {
             self.failed("transition");
             return;
         }
+        // Others may send plain frames before this side sees the execution.
+        if protocol_version == 0
+            && let Some(session) = &mut self.session
+        {
+            session.set_passthrough_mode(true, None);
+        }
         self.pending.insert(transition_id, protocol_version);
         // Transition ID 0 is a (re)initialization that takes effect at
         // once (as in libdave); any other waits for opcode 22.
@@ -263,7 +273,7 @@ impl Dave {
             }
         }
         self.protocol_version = protocol_version;
-        self.encrypting = protocol_version > 0;
+        self.set_encrypting(protocol_version > 0);
         self.transitioned();
         #[cfg(feature = "receive")]
         {
@@ -423,6 +433,17 @@ impl Dave {
             .increment(rda_base::metrics::VOICE_DAVE_FAILURES_TOTAL, &[kind]);
     }
 
+    /// Whether frames go out encrypted from now on. When they did not until
+    /// now, those of others that were on their way are still taken for a
+    /// moment.
+    fn set_encrypting(&mut self, encrypting: bool) {
+        let upgraded = encrypting && !self.encrypting;
+        self.encrypting = encrypting;
+        if upgraded && let Some(session) = &mut self.session {
+            session.set_passthrough_mode(false, Some(UPGRADE_GRACE_SECS));
+        }
+    }
+
     /// Creates or resets the MLS session for the current protocol version
     /// and sends a new key package. Version 0 drops the group.
     fn reinit(&mut self, replies: &mut Vec<Reply>) {
@@ -467,6 +488,9 @@ impl Dave {
             ))),
             Err(error) => tracing::warn!(%error, "could not create a DAVE key package"),
         }
+        // Plain frames only as long as the call is not encrypted, also when a
+        // downgrade was announced and never came.
+        session.set_passthrough_mode(!self.encrypting, Some(0));
         self.session = Some(session);
     }
 
@@ -548,7 +572,7 @@ impl Dave {
         if transition_id == 0 {
             // Applied at once.
             self.protocol_version = version;
-            self.encrypting = true;
+            self.set_encrypting(true);
             self.transitioned();
             #[cfg(feature = "receive")]
             {
@@ -874,6 +898,13 @@ mod tests {
         let mut frame = Vec::new();
         assert_eq!(dave.encrypt(OPUS, &mut frame), Frame::Encrypted);
         assert_eq!(peer.decrypt(BOT, MediaType::AUDIO, &frame).unwrap(), OPUS);
+        // A frame the peer sent just before is not lost.
+        #[cfg(feature = "receive")]
+        {
+            let mut out = Vec::new();
+            assert_eq!(dave.decrypt(PEER, OPUS, &mut out), Received::Decrypted);
+            assert_eq!(out, OPUS);
+        }
 
         // A downgrade: encrypted until executed, plain afterwards.
         replies.clear();
