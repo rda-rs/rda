@@ -10,7 +10,9 @@
 
 use rda_http::client::Http;
 use rda_http::error::HttpError;
-use rda_model::application::{ApplicationEventWebhooksStatus, PrivateApplication};
+use rda_model::application::{
+    ApplicationEventWebhooksStatus, ApplicationIntegrationType, PrivateApplication,
+};
 use rda_model::flags::ApplicationFlags;
 use rda_model::gateway::Intents;
 use rda_model::id::{ApplicationId, UserId};
@@ -21,8 +23,6 @@ use rda_model::id::{ApplicationId, UserId};
 // discord: developers/events/gateway.mdx, "Privileged Intent Access
 // Review": review is needed above 10,000 unique users.
 const LARGE_BOT_GUILDS: u64 = 100;
-/// The key of the user-install entry in `integration_types_config`.
-const USER_INSTALL: &str = "1";
 
 /// Whether a privileged intent may be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,7 +157,9 @@ impl Capabilities {
             user_install: application
                 .integration_types_config
                 .as_ref()
-                .is_some_and(|config| config.contains_key(USER_INSTALL)),
+                .is_some_and(|config| {
+                    config.contains_key(&ApplicationIntegrationType::UserInstall)
+                }),
             embedded: flags.contains(Flag::EMBEDDED),
             verification_pending: flags.contains(Flag::VERIFICATION_PENDING_GUILD_LIMIT),
             guild_count: u64::try_from(application.approximate_guild_count).unwrap_or(0),

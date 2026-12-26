@@ -1521,6 +1521,7 @@ pub mod __private {
     pub use rda_base::time::{hours, mins, ms, secs};
     pub use rda_http::builders::component::SelectOption;
     pub use rda_model::application::ApplicationIntegrationType;
+    pub use rda_model::channel::ChannelType;
     pub use rda_model::command::{ChoiceValue, CommandOption, CommandSpec, OptionKind};
     pub use rda_model::interaction::InteractionContextType;
     pub use rda_model::permissions::Permissions;

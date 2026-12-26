@@ -8,12 +8,12 @@ pub use crate::generated::guild::*;
 pub use placeholder::PlaceholderId;
 
 use std::borrow::{Borrow, Cow};
-use std::fmt;
 
 use rda_base::time::Wall;
 
 use crate::cdn::CdnUrl;
 use crate::channel::ChannelPermissionOverwrite;
+use crate::color::Color;
 use crate::format::{Mention, Mentionable};
 use crate::id::{GuildId, RoleId, UserId};
 use crate::timestamp::Timestamp;
@@ -59,7 +59,7 @@ impl From<GuildWithCounts> for Guild {
             rules_channel_id: guild.rules_channel_id,
             safety_alerts_channel_id: guild.safety_alerts_channel_id,
             splash: guild.splash,
-            stickers: Some(guild.stickers),
+            stickers: guild.stickers,
             system_channel_flags: guild.system_channel_flags,
             system_channel_id: guild.system_channel_id,
             vanity_url_code: guild.vanity_url_code,
@@ -346,10 +346,12 @@ impl GuildRole {
 /// Discord's holographic style.
 ///
 /// Build one with [`solid`](Self::solid), [`gradient`](Self::gradient) or
-/// [`HOLOGRAPHIC`](Self::HOLOGRAPHIC); each color is an RGB value from
-/// `0x000000` to `0xFFFFFF`, and `0` as the primary color means "no
-/// color" (the role does not color its members' names). Turn it into the
-/// `colors` of a role create or edit request with `.into()`.
+/// [`HOLOGRAPHIC`](Self::HOLOGRAPHIC); each color is a [`Color`] or a number
+/// such as `0xE74C3C`. Turn it into the `colors` of a role create or edit
+/// request with `.into()`.
+///
+/// Discord writes "no color" as the number 0, so a role cannot be black:
+/// [`Color::BLACK`] as the first color is the same as [`NONE`](Self::NONE).
 ///
 /// Gradients and the holographic style need the guild to have the
 /// `ENHANCED_ROLE_COLORS` feature; without it Discord refuses them. Check
@@ -361,35 +363,30 @@ impl GuildRole {
 /// # Examples
 ///
 /// ```
+/// use rda_model::color::Color;
 /// use rda_model::guild::RoleColors;
 ///
-/// let red = RoleColors::solid(0xE74C3C)?;
+/// let red = RoleColors::solid(Color::RED);
 /// assert!(!red.is_enhanced());
 ///
-/// let sunset = RoleColors::gradient(0xFF7A00, 0xC0398A)?;
+/// let sunset = RoleColors::gradient(0xFF7A00, 0xC0398A);
 /// assert!(sunset.is_enhanced());
-/// assert_eq!(sunset.secondary(), Some(0xC0398A));
-///
-/// assert!(RoleColors::solid(0x1_000000).is_err(), "more than 24 bits");
-/// # Ok::<(), rda_model::guild::InvalidRoleColor>(())
+/// assert_eq!(sunset.secondary(), Some(Color::new(0xC0398A)));
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct RoleColors {
-    primary: u32,
-    secondary: Option<u32>,
-    tertiary: Option<u32>,
+    primary: Option<Color>,
+    secondary: Option<Color>,
+    tertiary: Option<Color>,
 }
 
 impl RoleColors {
-    /// The largest color value, `0xFFFFFF` (white).
-    pub const MAX: u32 = 0xFF_FFFF;
-
     /// No color: the role does not color its members' names (Discord's
     /// default role colors).
     // discord: developers/topics/permissions.mdx, "Default Role Colors
     // Object" (primary_color 0, the others null)
     pub const NONE: Self = Self {
-        primary: 0,
+        primary: None,
         secondary: None,
         tertiary: None,
     };
@@ -400,59 +397,41 @@ impl RoleColors {
     // (sending tertiary_color enforces primary 11127295, secondary
     // 16759788, tertiary 16761760)
     pub const HOLOGRAPHIC: Self = Self {
-        primary: 11_127_295,
-        secondary: Some(16_759_788),
-        tertiary: Some(16_761_760),
+        primary: Some(Color::new(11_127_295)),
+        secondary: Some(Color::new(16_759_788)),
+        tertiary: Some(Color::new(16_761_760)),
     };
 
     /// One solid color.
-    ///
-    /// # Errors
-    ///
-    /// [`InvalidRoleColor`] when `color` is above [`MAX`](Self::MAX).
-    pub const fn solid(color: u32) -> Result<Self, InvalidRoleColor> {
-        if color > Self::MAX {
-            return Err(InvalidRoleColor(color));
-        }
-        Ok(Self {
-            primary: color,
+    pub fn solid(color: impl Into<Color>) -> Self {
+        Self {
+            primary: Some(color.into()).filter(|color| *color != Color::BLACK),
             secondary: None,
             tertiary: None,
-        })
+        }
     }
 
     /// A gradient from `primary` to `secondary`. Needs the guild's
     /// `ENHANCED_ROLE_COLORS` feature.
-    ///
-    /// # Errors
-    ///
-    /// [`InvalidRoleColor`] when a color is above [`MAX`](Self::MAX).
-    pub const fn gradient(primary: u32, secondary: u32) -> Result<Self, InvalidRoleColor> {
-        if primary > Self::MAX {
-            return Err(InvalidRoleColor(primary));
+    pub fn gradient(primary: impl Into<Color>, secondary: impl Into<Color>) -> Self {
+        Self {
+            secondary: Some(secondary.into()),
+            ..Self::solid(primary)
         }
-        if secondary > Self::MAX {
-            return Err(InvalidRoleColor(secondary));
-        }
-        Ok(Self {
-            primary,
-            secondary: Some(secondary),
-            tertiary: None,
-        })
     }
 
-    /// The primary color (`0` for none).
-    pub const fn primary(self) -> u32 {
+    /// The first color; `None` for a role without a color.
+    pub const fn primary(self) -> Option<Color> {
         self.primary
     }
 
     /// The second color of a gradient or the holographic style.
-    pub const fn secondary(self) -> Option<u32> {
+    pub const fn secondary(self) -> Option<Color> {
         self.secondary
     }
 
     /// The third color, only set for the holographic style.
-    pub const fn tertiary(self) -> Option<u32> {
+    pub const fn tertiary(self) -> Option<Color> {
         self.tertiary
     }
 
@@ -481,40 +460,15 @@ impl RoleColors {
 }
 
 impl From<&GuildRoleColors> for RoleColors {
-    /// The colors of a role Discord sent. A role without a color has the
-    /// primary color 0.
+    /// The colors of a role Discord sent.
     fn from(colors: &GuildRoleColors) -> Self {
         Self {
-            primary: colors.primary_color.map_or(0, u32::from),
-            secondary: colors.secondary_color.map(u32::from),
-            tertiary: colors.tertiary_color.map(u32::from),
+            primary: colors.primary_color,
+            secondary: colors.secondary_color,
+            tertiary: colors.tertiary_color,
         }
     }
 }
-
-/// A role color above `0xFFFFFF`, from [`RoleColors::solid`] or
-/// [`RoleColors::gradient`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct InvalidRoleColor(u32);
-
-impl InvalidRoleColor {
-    /// The color that was refused.
-    pub const fn value(self) -> u32 {
-        self.0
-    }
-}
-
-impl fmt::Display for InvalidRoleColor {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "role color {:#X} is not an RGB value; use 0x000000 to 0xFFFFFF",
-            self.0
-        )
-    }
-}
-
-impl std::error::Error for InvalidRoleColor {}
 
 impl GuildMember {
     /// The member's mention, `<@id>`, by the member's
@@ -810,15 +764,13 @@ mod role_color_tests {
     use super::*;
 
     #[test]
-    fn colors_are_24_bit_rgb_values() {
-        assert_eq!(
-            RoleColors::solid(RoleColors::MAX).unwrap().primary(),
-            0xFF_FFFF
-        );
-        assert_eq!(
-            RoleColors::gradient(1, 0x100_0000),
-            Err(InvalidRoleColor(0x100_0000))
-        );
+    fn black_is_no_color() {
+        let white = RoleColors::solid(0xFF_FFFF);
+        assert_eq!(white.primary(), Some(Color::WHITE));
+        assert_eq!(RoleColors::solid(Color::BLACK), RoleColors::NONE);
+        let to_black = RoleColors::gradient(Color::RED, 0);
+        assert_eq!(to_black.primary(), Some(Color::RED));
+        assert_eq!(to_black.secondary(), Some(Color::BLACK));
         assert_eq!(RoleColors::default(), RoleColors::NONE);
         assert!(!RoleColors::NONE.is_enhanced());
         assert!(RoleColors::NONE.allowed_in(&[]));

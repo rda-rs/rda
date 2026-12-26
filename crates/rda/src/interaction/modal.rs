@@ -53,7 +53,7 @@ use rda_http::builders::modal::{
     TextInput,
 };
 use rda_model::color::Color;
-use rda_model::id::{AttachmentId, ChannelId, RoleId, UserId};
+use rda_model::id::{ChannelId, RoleId, UserId};
 use rda_model::interaction::{ModalComponent, ModalSubmitData, Parsed};
 use rda_model::message::Attachment;
 use rda_model::utils::args::{AnyEmoji, FromArg};
@@ -605,16 +605,13 @@ fn missing(custom_id: &str) -> Error {
 
 /// The files uploaded with the input `custom_id`, in the user's order.
 fn uploaded(submission: &ModalSubmitData, custom_id: &str) -> Result<Vec<Attachment>> {
-    let ids = submission
-        .component(custom_id)
-        .map(ModalComponent::values)
-        .unwrap_or_default();
-    ids.iter()
+    let Some(ModalComponent::FileUpload { values, .. }) = submission.component(custom_id) else {
+        return Ok(Vec::new());
+    };
+    values
+        .iter()
         .map(|id| {
-            let entry = id
-                .parse::<AttachmentId>()
-                .ok()
-                .and_then(|id| submission.resolved.attachments.get(&id));
+            let entry = submission.resolved.attachments.get(id);
             match entry {
                 Some(Parsed::Value(file)) => Ok(file.clone()),
                 Some(Parsed::Unparsed(_)) => Err(Error::internal(format!(
@@ -646,8 +643,8 @@ pub(crate) fn submitted_text<'a>(
     submitted(submission, custom_id)?.text()
 }
 
-/// The `values` submitted for `custom_id` (selects, checkbox groups,
-/// file uploads); empty when missing.
+/// The `values` submitted for `custom_id` (selects and checkbox groups);
+/// empty when missing.
 fn submitted_values<'a>(submission: &'a IncomingInteraction, custom_id: &str) -> Vec<&'a str> {
     submitted(submission, custom_id)
         .map(|input| input.values().iter().map(String::as_str).collect())

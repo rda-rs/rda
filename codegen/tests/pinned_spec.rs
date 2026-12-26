@@ -18,7 +18,7 @@ fn pinned_schema_has_the_expected_structure() {
 
     assert_eq!(report.paths, 161);
     assert_eq!(report.operations, 255);
-    assert_eq!(report.schemas, 576);
+    assert_eq!(report.schemas, 575);
     assert_eq!(report.enums.len(), 96);
     assert_eq!(report.warnings, Vec::<String>::new());
 

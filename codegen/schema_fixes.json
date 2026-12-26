@@ -1027,5 +1027,46 @@
         "channels"
       ]
     }
+  },
+  {
+    "schema": "UserGuildOnboardingResponse",
+    "source": "discord-api-docs developers/resources/guild.mdx, \"Guild Onboarding Structure\" (reading and changing it return the same object)",
+    "published": {
+      "type": "object",
+      "properties": {
+        "guild_id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "prompts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/OnboardingPromptResponse"
+          }
+        },
+        "default_channel_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SnowflakeType"
+          },
+          "uniqueItems": true
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/components/schemas/GuildOnboardingMode"
+        }
+      },
+      "required": [
+        "guild_id",
+        "prompts",
+        "default_channel_ids",
+        "enabled",
+        "mode"
+      ]
+    },
+    "replacement": {
+      "$ref": "#/components/schemas/GuildOnboardingResponse"
+    }
   }
 ]

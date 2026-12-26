@@ -140,7 +140,7 @@ pub struct Overrides {
     /// become `rda_model::patch::Patch<T>` with a `clear_` method.
     #[serde(default)]
     pub patch_body: Vec<String>,
-    /// Special types for string fields, by field name.
+    /// Special types for string fields, by field name or `Schema.field`.
     #[serde(default)]
     pub field_type: BTreeMap<String, FieldType>,
     /// Fields (`Schema.field`) that stay plain strings although their name
@@ -494,6 +494,13 @@ impl Overrides {
         form.map(|name| crate::wire::named(name)).transpose()
     }
 
+    /// The special type of the string field `json` of schema `owner`: the
+    /// entry for `Schema.field`, or the one for the field's name.
+    pub fn string_type(&self, owner: &str, json: &str) -> Option<FieldType> {
+        let named = self.field_type.get(&format!("{owner}.{json}"));
+        named.or_else(|| self.field_type.get(json)).copied()
+    }
+
     /// The type of the keys of the map field `json` of schema `owner`.
     pub fn map_key(&self, owner: &str, json: &str) -> crate::types::RustType {
         use crate::types::RustType;
@@ -504,6 +511,13 @@ impl Overrides {
                 module: "user".to_owned(),
                 name: "Locale".to_owned(),
             },
+            Some(path) if path.contains("::") => {
+                let (module, name) = path.split_once("::").unwrap_or_default();
+                RustType::Named {
+                    module: module.to_owned(),
+                    name: name.to_owned(),
+                }
+            }
             Some(marker) => RustType::Id(marker.to_owned()),
         }
     }

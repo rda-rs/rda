@@ -1977,8 +1977,8 @@ up to 2048 characters."""
 The scopes and permissions of the app's default in-app authorization
 link, if the app uses one."""
 "ApplicationUpdateFormPartial.integration_types_config" = """
-The default scopes and permissions per installation context, keyed by
-integration type (`"0"` for guild installs, `"1"` for user installs)."""
+The default scopes and permissions of each installation context
+the application supports."""
 "ApplicationUpdateFormPartial.flags" = """
 The application's public flags. Only the limited gateway intent flags
 (presence, guild members and message content) can be changed this way."""

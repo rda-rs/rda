@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rda_base::time::Wall;
 use rda_model::id::{SubscriptionId, UserId};
-use rda_model::monetization::{Subscription, SubscriptionResponseStatusType};
+use rda_model::monetization::{Subscription, SubscriptionStatus};
 
 use crate::Cache;
 
@@ -68,7 +68,7 @@ impl Cache {
         // discord: developers/resources/subscription.mdx, "Subscription
         // Statuses": INACTIVE is not being charged any more.
         let ended = |subscription: &Subscription| {
-            subscription.status == SubscriptionResponseStatusType::Inactive
+            subscription.status == SubscriptionStatus::Inactive
                 && subscription.current_period_end.to_wall() <= now
         };
         let subscriptions = self.subscriptions.pin();

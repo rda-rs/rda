@@ -1757,11 +1757,11 @@ pub struct Application {
     /// link; `None` unless that link is turned on.
     pub install_params: Option<crate::application::ApplicationOAuth2InstallParams>,
     /// The default install settings for each installation context the
-    /// application supports, keyed by the context's value as a string: `"0"`
-    /// for guild install, `"1"` for user install. `None` when left out.
+    /// application supports. A context without an entry is not supported. `None`
+    /// when Discord leaves them out.
     pub integration_types_config: Option<
         std::collections::BTreeMap<
-            crate::str::Str,
+            crate::application::ApplicationIntegrationType,
             crate::application::ApplicationIntegrationTypeConfiguration,
         >,
     >,
@@ -1973,7 +1973,7 @@ impl Application {
                 > = None;
                 let mut field_13: Option<
                     std::collections::BTreeMap<
-                        crate::str::Str,
+                        crate::application::ApplicationIntegrationType,
                         crate::application::ApplicationIntegrationTypeConfiguration,
                     >,
                 > = None;
@@ -3808,200 +3808,6 @@ impl ApplicationUserRoleConnection {
         deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
-/// A short form of an application, with its bot user, as attached to a message tied to Rich Presence, such as an Activity invite.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct BasicApplicationResponseWithBot {
-    /// The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out.
-    pub bot: Option<crate::user::User>,
-    /// The hash of the application's default Rich Presence invite cover image; `None` when it has none.
-    pub cover_image: Option<crate::image_hash::ImageHash>,
-    /// The description of the application, possibly empty.
-    pub description: crate::str::Str,
-    /// The application's public flags as a bit set, in the legacy integer form
-    /// that holds no bits above 30. Among them are the privileged intents the
-    /// application may use and badges such as for global commands. `None` when
-    /// Discord leaves them out, as it may for a partial application; that does
-    /// not mean that no flags are set.
-    pub flags: Option<crate::flags::ApplicationFlags>,
-    /// The application's public flags as a decimal string holding every bit,
-    /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
-    /// when Discord leaves them out.
-    pub flags_new: Option<crate::str::Str>,
-    /// The hash of the application's icon; `None` when it has none.
-    pub icon: Option<crate::image_hash::ImageHash>,
-    /// The ID of the application, which is also its OAuth2 client ID.
-    pub id: crate::id::Id<crate::id::marker::ApplicationMarker>,
-    /// The name of the application.
-    pub name: crate::str::Str,
-    /// The ID of the application's game SKU, for a game sold on Discord; `None` otherwise.
-    pub primary_sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
-    /// The kind of application; `None` for an ordinary application.
-    pub kind: Option<crate::application::ApplicationType>,
-    /// Keys Discord sent that this version of RDA has no field for, in
-    /// arrival order. Filled only with the `retain-unknown` feature of
-    /// `rda-model` and when at least one such key arrived; `None`
-    /// otherwise. Serializing writes these keys back after the known fields.
-    pub extra: Option<Box<crate::raw::RawObject>>,
-}
-impl serde_core::Serialize for BasicApplicationResponseWithBot {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeMap as _;
-        let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.bot {
-            state.serialize_entry("bot", value)?;
-        }
-        if let Some(value) = &self.cover_image {
-            state.serialize_entry("cover_image", value)?;
-        }
-        state.serialize_entry("description", &self.description)?;
-        if let Some(value) = &self.flags {
-            state.serialize_entry("flags", value)?;
-        }
-        if let Some(value) = &self.flags_new {
-            state.serialize_entry("flags_new", value)?;
-        }
-        if let Some(value) = &self.icon {
-            state.serialize_entry("icon", value)?;
-        }
-        state.serialize_entry("id", &self.id)?;
-        state.serialize_entry("name", &self.name)?;
-        if let Some(value) = &self.primary_sku_id {
-            state.serialize_entry("primary_sku_id", value)?;
-        }
-        if let Some(value) = &self.kind {
-            state.serialize_entry("type", value)?;
-        }
-        if let Some(extra) = &self.extra {
-            for (key, value) in extra.iter() {
-                state.serialize_entry(key, value)?;
-            }
-        }
-        state.end()
-    }
-}
-impl<'de> serde_core::Deserialize<'de> for BasicApplicationResponseWithBot {
-    fn deserialize<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        <Self as crate::de::Decode<
-            'de,
-        >>::decode(deserializer, &mut crate::decode::Context::default())
-    }
-}
-impl<'de> crate::de::Decode<'de> for BasicApplicationResponseWithBot {
-    fn decode<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Self, D::Error> {
-        Self::decode_as(deserializer, cx)
-    }
-    fn decode_boxed<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Box<Self>, D::Error> {
-        Self::decode_as(deserializer, cx)
-    }
-}
-impl BasicApplicationResponseWithBot {
-    /// Parses the object into `O`: the value itself, or a box the
-    /// value is moved into once, where it is built.
-    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<O, D::Error> {
-        fn field(key: &str) -> u16 {
-            match key {
-                "bot" => 0u16,
-                "cover_image" => 1u16,
-                "description" => 2u16,
-                "flags" => 3u16,
-                "flags_new" => 4u16,
-                "icon" => 5u16,
-                "id" => 6u16,
-                "name" => 7u16,
-                "primary_sku_id" => 8u16,
-                "type" => 9u16,
-                _ => crate::de::OTHER_FIELD,
-            }
-        }
-        struct Visitor<'c, O>(
-            &'c mut crate::decode::Context,
-            core::marker::PhantomData<fn() -> O>,
-        );
-        impl<
-            'de,
-            O: crate::de::Wrap<BasicApplicationResponseWithBot>,
-        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
-            type Value = O;
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a Discord BasicApplicationResponseWithBot object")
-            }
-            fn visit_map<A: serde_core::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<O, A::Error> {
-                let cx = self.0;
-                let mut field_0: Option<crate::user::User> = None;
-                let mut field_1: Option<crate::image_hash::ImageHash> = None;
-                let mut field_2: Option<crate::str::Str> = None;
-                let mut field_3: Option<crate::flags::ApplicationFlags> = None;
-                let mut field_4: Option<crate::str::Str> = None;
-                let mut field_5: Option<crate::image_hash::ImageHash> = None;
-                let mut field_6: Option<
-                    crate::id::Id<crate::id::marker::ApplicationMarker>,
-                > = None;
-                let mut field_7: Option<crate::str::Str> = None;
-                let mut field_8: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
-                let mut field_9: Option<crate::application::ApplicationType> = None;
-                let mut extra = crate::de::Extra::default();
-                while let Some(key) = map
-                    .next_key_seed(crate::de::Key(field, &mut extra))?
-                {
-                    match key {
-                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
-                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
-                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
-                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
-                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
-                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
-                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
-                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
-                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
-                        _ => extra.value(&mut map)?,
-                    }
-                }
-                Ok(
-                    O::wrap(BasicApplicationResponseWithBot {
-                        bot: field_0,
-                        cover_image: field_1,
-                        description: field_2
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "description",
-                            ))?,
-                        flags: field_3,
-                        flags_new: field_4,
-                        icon: field_5,
-                        id: field_6
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                        name: field_7
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "name",
-                            ))?,
-                        primary_sku_id: field_8,
-                        kind: field_9,
-                        extra: extra.finish(),
-                    }),
-                )
-            }
-        }
-        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
-    }
-}
 /// The emojis an application owns, as listed by the application emoji endpoint.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -4113,6 +3919,198 @@ impl ListApplicationEmojis {
         deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
+/// A short form of an application, with its bot user, as attached to a message tied to Rich Presence, such as an Activity invite.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MessageApplication {
+    /// The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out.
+    pub bot: Option<crate::user::User>,
+    /// The hash of the application's default Rich Presence invite cover image; `None` when it has none.
+    pub cover_image: Option<crate::image_hash::ImageHash>,
+    /// The description of the application, possibly empty.
+    pub description: crate::str::Str,
+    /// The application's public flags as a bit set, in the legacy integer form
+    /// that holds no bits above 30. Among them are the privileged intents the
+    /// application may use and badges such as for global commands. `None` when
+    /// Discord leaves them out, as it may for a partial application; that does
+    /// not mean that no flags are set.
+    pub flags: Option<crate::flags::ApplicationFlags>,
+    /// The application's public flags as a decimal string holding every bit,
+    /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
+    /// when Discord leaves them out.
+    pub flags_new: Option<crate::str::Str>,
+    /// The hash of the application's icon; `None` when it has none.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The ID of the application, which is also its OAuth2 client ID.
+    pub id: crate::id::Id<crate::id::marker::ApplicationMarker>,
+    /// The name of the application.
+    pub name: crate::str::Str,
+    /// The ID of the application's game SKU, for a game sold on Discord; `None` otherwise.
+    pub primary_sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
+    /// The kind of application; `None` for an ordinary application.
+    pub kind: Option<crate::application::ApplicationType>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for MessageApplication {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.bot {
+            state.serialize_entry("bot", value)?;
+        }
+        if let Some(value) = &self.cover_image {
+            state.serialize_entry("cover_image", value)?;
+        }
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.flags {
+            state.serialize_entry("flags", value)?;
+        }
+        if let Some(value) = &self.flags_new {
+            state.serialize_entry("flags_new", value)?;
+        }
+        if let Some(value) = &self.icon {
+            state.serialize_entry("icon", value)?;
+        }
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.primary_sku_id {
+            state.serialize_entry("primary_sku_id", value)?;
+        }
+        if let Some(value) = &self.kind {
+            state.serialize_entry("type", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for MessageApplication {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageApplication {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl MessageApplication {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "bot" => 0u16,
+                "cover_image" => 1u16,
+                "description" => 2u16,
+                "flags" => 3u16,
+                "flags_new" => 4u16,
+                "icon" => 5u16,
+                "id" => 6u16,
+                "name" => 7u16,
+                "primary_sku_id" => 8u16,
+                "type" => 9u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<MessageApplication>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MessageApplication object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<crate::user::User> = None;
+                let mut field_1: Option<crate::image_hash::ImageHash> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::flags::ApplicationFlags> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::image_hash::ImageHash> = None;
+                let mut field_6: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_7: Option<crate::str::Str> = None;
+                let mut field_8: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
+                let mut field_9: Option<crate::application::ApplicationType> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
+                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(MessageApplication {
+                        bot: field_0,
+                        cover_image: field_1,
+                        description: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "description",
+                            ))?,
+                        flags: field_3,
+                        flags_new: field_4,
+                        icon: field_5,
+                        id: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        primary_sku_id: field_8,
+                        kind: field_9,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
 /// The current application as its owner sees it: the public fields plus
 /// settings, counts, the owner and the team.
 #[derive(Clone, Debug, PartialEq)]
@@ -4179,11 +4177,11 @@ pub struct PrivateApplication {
     /// link; `None` unless that link is turned on.
     pub install_params: Option<crate::application::ApplicationOAuth2InstallParams>,
     /// The default install settings for each installation context the
-    /// application supports, keyed by the context's value as a string: `"0"`
-    /// for guild install, `"1"` for user install. `None` when left out.
+    /// application supports. A context without an entry is not supported. `None`
+    /// when Discord leaves them out.
     pub integration_types_config: Option<
         std::collections::BTreeMap<
-            crate::str::Str,
+            crate::application::ApplicationIntegrationType,
             crate::application::ApplicationIntegrationTypeConfiguration,
         >,
     >,
@@ -4468,7 +4466,7 @@ impl PrivateApplication {
                 > = None;
                 let mut field_21: Option<
                     std::collections::BTreeMap<
-                        crate::str::Str,
+                        crate::application::ApplicationIntegrationType,
                         crate::application::ApplicationIntegrationTypeConfiguration,
                     >,
                 > = None;

@@ -788,16 +788,10 @@ macro_rules! channel_kind {
 fn channel_option(name: &str, description: &str, types: &[ChannelType]) -> CommandOption {
     // discord: developers/interactions/application-commands.mdx,
     // "Application Command Option Structure": `channel_types` restricts
-    // the channels shown, as channel type numbers.
-    #[expect(
-        clippy::cast_sign_loss,
-        clippy::cast_possible_truncation,
-        reason = "types are 0-16"
-    )]
-    let types = types.iter().map(|kind| kind.value() as u16);
+    // the channels shown.
     CommandOption::new(OptionKind::Channel, name, description)
         .required()
-        .channel_types(types)
+        .channel_types(types.iter().copied())
 }
 
 // discord: developers/resources/channel.mdx, "Channel Types".

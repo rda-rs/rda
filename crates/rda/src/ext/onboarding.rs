@@ -188,15 +188,18 @@ impl PromptOptionDraft {
 
 impl From<&OnboardingPromptOption> for PromptOptionDraft {
     fn from(option: &OnboardingPromptOption) -> Self {
-        let emoji = match (&option.emoji.id, &option.emoji.name) {
-            (Some(id), name) => Some(ShownEmoji::Custom {
-                id: *id,
-                name: name.as_deref().unwrap_or_default().to_owned(),
-                animated: option.emoji.animated,
-            }),
-            (None, Some(name)) => Some(ShownEmoji::Unicode(name.to_string())),
-            (None, None) => None,
-        };
+        let emoji = option
+            .emoji
+            .as_ref()
+            .and_then(|emoji| match (emoji.id, &emoji.name) {
+                (Some(id), name) => Some(ShownEmoji::Custom {
+                    id,
+                    name: name.as_deref().unwrap_or_default().to_owned(),
+                    animated: emoji.animated,
+                }),
+                (None, Some(name)) => Some(ShownEmoji::Unicode(name.to_string())),
+                (None, None) => None,
+            });
         Self {
             id: Some(option.id),
             title: option.title.to_string(),

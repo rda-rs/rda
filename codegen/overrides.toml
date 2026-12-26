@@ -13,6 +13,9 @@ zero_is_none = ["Activity.application_id", "ForumTagResponse.emoji_id"]
 # Credentials: `Debug` shows only whether they are set, so logging the object
 # cannot leak them. A webhook URL embeds the webhook token.
 secret = [
+    "ActivitySecrets.join",
+    "ActivitySecrets.match",
+    "ActivitySecrets.spectate",
     "GuildIncomingWebhookResponse.token",
     "GuildIncomingWebhookResponse.url",
     "ProvisionalTokenResponse.access_token",
@@ -29,6 +32,8 @@ secret = [
 # Structure": `user_id?`). A guild object may come without stickers
 # (discord: developers/resources/guild.mdx, "Guild Structure": `stickers?`);
 # `None` tells a `GUILD_UPDATE` that left them out from one that cleared them.
+# An option of an onboarding prompt may come without an emoji (discord:
+# developers/resources/guild.mdx, "Prompt Option Structure": `emoji?`).
 # A poll may come without results where Discord did not fetch them; that
 # means unknown results, not no votes (discord: developers/resources/poll.mdx,
 # "Poll Object Structure": `results?`, and "Poll Results Object"). A thread
@@ -129,6 +134,7 @@ nullable = [
     "GuildWithCountsResponse.max_video_channel_users",
     "GuildWithCountsResponse.premium_subscription_count",
     "GuildWithCountsResponse.region",
+    "GuildWithCountsResponse.stickers",
     "GuildWithCountsResponse.widget_enabled",
     "IntegrationApplicationResponse.flags",
     "IntegrationApplicationResponse.flags_new",
@@ -141,6 +147,7 @@ nullable = [
     "MessageEmbedResponse.type",
     "MessageReferenceResponse.type",
     "OnboardingPromptOptionResponse.description",
+    "OnboardingPromptOptionResponse.emoji",
     "PollResponse.expiry",
     "PollResponse.results",
     "PrivateApplicationResponse.flags",
@@ -310,7 +317,7 @@ hand_written_endpoints = [
 "GuildTemplateChannelResponse.template" = "Default::default()"
 "BlockMessageActionResponse.metadata" = "crate::automod::BlockMessageActionMetadata { custom_message: None, extra: None }"
 "QuarantineUserActionResponse.metadata" = "crate::automod::QuarantineUserActionMetadata { extra: None }"
-"CustomClientThemeResponse.base_theme" = "crate::message::MessageShareCustomUserThemeBaseTheme::Unset"
+"CustomClientThemeResponse.base_theme" = "crate::message::BaseTheme::Unset"
 "{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.guild_scheduled_event_exceptions" = "Default::default()"
 "{ActionRowComponentResponse,ButtonComponentResponse,ChannelSelectComponentResponse,CollapsibleComponentResponse,ContainerComponentResponse,FileComponentResponse,MediaGalleryComponentResponse,MentionableSelectComponentResponse,OverflowMenuComponentResponse,RoleSelectComponentResponse,SectionComponentResponse,SeparatorComponentResponse,StringSelectComponentResponse,TextDisplayComponentResponse,TextInputComponentResponse,ThumbnailComponentResponse,UserSelectComponentResponse}.id" = "0"
 "{ChannelSelectComponentResponse,MentionableSelectComponentResponse,RoleSelectComponentResponse,StringSelectComponentResponse,UserSelectComponentResponse}.min_values" = "1"
@@ -320,6 +327,10 @@ hand_written_endpoints = [
 "SeparatorComponentResponse.spacing" = "crate::component::MessageComponentSeparatorSpacingSize::Small"
 
 [rename]
+BasicApplicationResponseWithBot = "MessageApplication"
+MessageShareCustomUserThemeBaseTheme = "BaseTheme"
+PermissionsResponse = "ComputedPermissions"
+SubscriptionResponseStatusType = "SubscriptionStatus"
 MenuActionItemStyleTypes = "MenuActionItemStyle"
 ThumbnailComponentSizes = "ThumbnailSize"
 ActionTypes = "ApplicationWebhookEventType"
@@ -667,6 +678,11 @@ GuildChannelResponse = [16]
 # user info of OpenID Connect has the language of the user's client.
 "ProvisionalTokenResponse.scopes" = "[application::OAuth2Scope]"
 "OAuth2GetOpenIDConnectUserInfoResponse.locale" = "user::Locale"
+"OAuth2GetOpenIDConnectUserInfoResponse.sub" = "id::UserId"
+# discord: discord-api-docs developers/resources/guild.mdx, "Integration
+# Structure" (`id`: snowflake, for every kind of integration).
+"ExternalConnectionIntegrationResponse.id" = "id::IntegrationId"
+"ConnectedAccountIntegrationResponse.id" = "id::IntegrationId"
 # discord: discord-api-docs developers/interactions/receiving-and-responding.mdx
 # (a server installation used in a DM with the bot is "0", not an ID).
 authorizing_integration_owners = "interaction::AuthorizingIntegrationOwners"
@@ -747,7 +763,7 @@ guild_role_member_counts = "a map with role IDs as keys"
 # Fields whose JSON does not suggest their type, by `Schema.field`, with the
 # form Discord sends: `color` (a number), `role_color` (a number, 0 for none),
 # `hex_colors` (`#rrggbb` texts), `bare_hex_colors` (`rrggbb` texts),
-# `shard` (`[number, total]`), `unix_secs`, `unix_millis`, or `u32` for a
+# `pair` (a list of two numbers that are never negative), `unix_secs`, `unix_millis`, or `u32` for a
 # number that is never negative.
 [wire_type]
 # discord: discord-api-docs developers/resources/message.mdx, "Embed Structure"
@@ -788,12 +804,20 @@ guild_role_member_counts = "a map with role IDs as keys"
 
 # discord: discord-api-docs developers/events/gateway-events.mdx, "Ready"
 # (`shard?`: array of two integers) and "Rate Limited" (`opcode`).
-"Ready.shard" = "shard"
+"Ready.shard" = "pair"
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Activity
+# Party" (`size?`: array of two integers).
+"ActivityParty.size" = "pair"
+# discord: discord-api-docs developers/resources/poll.mdx, "Poll Answer
+# Object" ("a number that labels each answer", from 1 up).
+"MessagePollVote.answer_id" = "u32"
+"PollAnswerResponse.answer_id" = "u32"
+"PollResultsEntryResponse.id" = "u32"
 "RateLimited.opcode" = "u32"
 
 # What the keys of an object used as a map are, by field name or
-# `Schema.field`: an ID marker such as `User`, or `Locale`. Keys of other
-# maps are text.
+# `Schema.field`: an ID marker such as `User`, `Locale`, or `module::Type` for
+# an enum of numbers. Keys of other maps are text.
 [map_key]
 # discord: discord-api-docs developers/reference.mdx, "Localization"
 # ("dictionaries with locales as keys").
@@ -810,6 +834,9 @@ description_localizations = "Locale"
 nicks = "User"
 # discord: discord-api-docs developers/resources/guild-scheduled-event.mdx.
 guild_scheduled_event_exception_counts = "ScheduledEventException"
+# discord: discord-api-docs developers/resources/application.mdx, "Application
+# Structure" ("dictionary with keys of application integration types").
+integration_types_config = "application::ApplicationIntegrationType"
 
 # Hand-written bit set types for integer fields, by `Schema.field`:
 # `module::Type`. Missing fields of tolerant schemas fall back to the empty set.
@@ -2052,13 +2079,13 @@ The name of the channel's custom emoji, or the Unicode emoji itself;
 # discord: discord-api-docs developers/resources/guild.mdx, "Guild
 # Onboarding Structure", "Onboarding Prompt Structure", "Prompt Option
 # Structure", "Onboarding Mode" and "Prompt Types".
-"{GuildOnboardingResponse,UserGuildOnboardingResponse}.guild_id" = "The ID of the guild the onboarding belongs to."
-"{GuildOnboardingResponse,UserGuildOnboardingResponse}.prompts" = """
+"GuildOnboardingResponse.guild_id" = "The ID of the guild the onboarding belongs to."
+"GuildOnboardingResponse.prompts" = """
 The questions shown during onboarding and in the guild's Channels & Roles
 page."""
-"{GuildOnboardingResponse,UserGuildOnboardingResponse}.default_channel_ids" = "The IDs of the channels every new member is added to automatically."
-"{GuildOnboardingResponse,UserGuildOnboardingResponse}.enabled" = "Whether onboarding is turned on in the guild."
-"{GuildOnboardingResponse,UserGuildOnboardingResponse}.mode" = """
+"GuildOnboardingResponse.default_channel_ids" = "The IDs of the channels every new member is added to automatically."
+"GuildOnboardingResponse.enabled" = "Whether onboarding is turned on in the guild."
+"GuildOnboardingResponse.mode" = """
 Which settings count toward the requirements for turning onboarding on:
 only the default channels, or the default channels and the prompts."""
 "OnboardingPromptResponse.id" = "The ID of the prompt."
@@ -2073,7 +2100,7 @@ appears on the Channels & Roles page."""
 "OnboardingPromptOptionResponse.id" = "The ID of the option."
 "OnboardingPromptOptionResponse.channel_ids" = "The IDs of the channels a member is added to when they pick the option."
 "OnboardingPromptOptionResponse.role_ids" = "The IDs of the roles a member gets when they pick the option."
-"OnboardingPromptOptionResponse.emoji" = "The emoji shown with the option."
+"OnboardingPromptOptionResponse.emoji" = "The emoji shown with the option; `None` when Discord leaves it out."
 "OnboardingPromptOptionResponse.title" = "The text of the option."
 "OnboardingPromptOptionResponse.description" = "The description shown under the option; `None` when it has none."
 "SettingsEmojiResponse.id" = "The ID of a custom emoji; `None` for a Unicode emoji or no emoji."
@@ -3052,8 +3079,8 @@ The scopes and permissions of the application's default in-app install
 link; `None` unless that link is turned on."""
 "{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.integration_types_config" = """
 The default install settings for each installation context the
-application supports, keyed by the context's value as a string: `"0"`
-for guild install, `"1"` for user install. `None` when left out."""
+application supports. A context without an entry is not supported. `None`
+when Discord leaves them out."""
 "{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.verify_key" = """
 The application's public key, hex-encoded, used to check the Ed25519
 signature of interactions Discord sends to an interactions endpoint."""
@@ -3146,7 +3173,7 @@ by Discord in favor of [`role`](Self::role)."""
 "OAuth2Key.n" = "The modulus of the RSA public key, base64url-encoded."
 "OAuth2Key.e" = "The exponent of the RSA public key, base64url-encoded."
 "OAuth2Key.alg" = "The signing algorithm the key is used with, such as `RS256`."
-"OAuth2GetOpenIDConnectUserInfoResponse.sub" = "The subject of the token: the ID of the user, as a string."
+"OAuth2GetOpenIDConnectUserInfoResponse.sub" = "The subject of the token: the ID of the user."
 "OAuth2GetOpenIDConnectUserInfoResponse.email" = """
 The user's email address; `None` without the `email` scope or when the
 account has no email."""
@@ -3872,7 +3899,7 @@ GuildIncidentsDataResponse = "The security measures active in a guild, such as p
 GuildJoinRequestResponse = "A user's request to join a guild that reviews applications."
 GuildJoinRequestsListResponse = "One page of the join requests of a guild."
 GuildMemberResponse = "A member of a guild: a user with their nickname, roles and other guild-specific data."
-GuildOnboardingResponse = "The onboarding flow of a guild, as Discord returns it after changing it."
+GuildOnboardingResponse = "The onboarding flow of a guild: the prompts and default channels that new members get."
 GuildPreviewResponse = "A preview of a guild, which can be read without being a member if the guild allows it."
 GuildProductPurchaseResponse = "The guild product a purchase notification message announces."
 GuildPruneResponse = "The result of pruning inactive members from a guild, or of counting them first."
@@ -3934,7 +3961,6 @@ UserResponse = "A Discord user: a person or a bot."
 UserAvatarDecorationResponse = "An avatar decoration: an image shown around a user's avatar."
 UserCollectiblesResponse = "The collectibles a user shows on their profile, apart from avatar decorations and profile effects."
 UserCommunicationDisabledActionMetadataResponse = "The details of an auto moderation action that times a member out."
-UserGuildOnboardingResponse = "The onboarding flow of a guild, as Discord returns it on request."
 UserNameplateResponse = "A nameplate: a background shown behind a user's name in the member list."
 UserPIIResponse = "The current user, with the private fields that only they can see, such as their email address."
 UserPrimaryGuildResponse = "The server tag a user shows next to their name, and the guild it comes from."
@@ -4709,11 +4735,12 @@ later, without a loading state."""
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]
+expires_at_s = "expires_at"
 type = "kind"
 use = "key_use"
 match = "match_secret"
 
-# Special types for string fields, by field name: `image_hash` for CDN image
+# Special types for string fields, by field name or `Schema.field`: `image_hash` for CDN image
 # hashes, `permissions` for permission sets. Applies only where the schema says
 # the field is a string; `ImageHash` keeps non-standard values verbatim, so a
 # mismatch never fails parsing.
@@ -4726,8 +4753,10 @@ cover_image = "image_hash"
 default_member_permissions = "permissions"
 deny = "permissions"
 discovery_splash = "image_hash"
+home_header = "image_hash"
 icon = "image_hash"
 icon_hash = "image_hash"
+"UserAvatarDecorationResponse.asset" = "image_hash"
 image = "image_hash"
 permissions = "permissions"
 splash = "image_hash"

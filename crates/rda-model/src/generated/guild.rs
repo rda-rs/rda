@@ -1889,6 +1889,109 @@ impl BulkBanUsers {
         deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
+/// The permissions Discord computed for a member or role.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ComputedPermissions {
+    /// The permissions Discord computed for the member or role, as a bit set.
+    pub permissions: crate::permissions::Permissions,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for ComputedPermissions {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("permissions", &self.permissions)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ComputedPermissions {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ComputedPermissions {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ComputedPermissions {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "permissions" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ComputedPermissions>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ComputedPermissions object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<O, A::Error> {
+                let cx = self.0;
+                let mut field_0: Option<crate::permissions::Permissions> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(
+                    O::wrap(ComputedPermissions {
+                        permissions: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "permissions",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+    }
+}
 /// A Discord application (bot or OAuth2 app) installed in a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -2255,7 +2358,7 @@ pub struct ExternalConnectionIntegration {
     /// ends: 1, 3, 7, 14 or 30.
     pub expire_grace_period: Option<crate::guild::IntegrationExpireGracePeriodType>,
     /// The ID of the integration.
-    pub id: crate::str::Str,
+    pub id: crate::id::IntegrationId,
     /// The name of the integration; `None` when Discord sends `null`.
     pub name: Option<crate::str::Str>,
     /// Whether the integration was revoked.
@@ -2402,7 +2505,7 @@ impl ExternalConnectionIntegration {
                 let mut field_4: Option<
                     crate::guild::IntegrationExpireGracePeriodType,
                 > = None;
-                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::id::IntegrationId> = None;
                 let mut field_6: Option<crate::str::Str> = None;
                 let mut field_7: Option<bool> = None;
                 let mut field_8: Option<crate::id::Id<crate::id::marker::RoleMarker>> = None;
@@ -2503,7 +2606,7 @@ pub struct Guild {
     pub features: Vec<crate::guild::GuildFeature>,
     /// The hash of the header image of the guild's Server Guide; `None` when it
     /// has none. Discord's documentation does not describe this field.
-    pub home_header: Option<crate::str::Str>,
+    pub home_header: Option<crate::image_hash::ImageHash>,
     /// The hash of the guild's icon, for building its CDN URL; `None` when the
     /// guild has no icon. A hash starting with `a_` is an animated icon.
     pub icon: Option<crate::image_hash::ImageHash>,
@@ -2823,7 +2926,7 @@ impl Guild {
                 let mut field_7: Option<Vec<crate::guild::Emoji>> = None;
                 let mut field_8: Option<crate::guild::GuildExplicitContentFilterType> = None;
                 let mut field_9: Option<Vec<crate::guild::GuildFeature>> = None;
-                let mut field_10: Option<crate::str::Str> = None;
+                let mut field_10: Option<crate::image_hash::ImageHash> = None;
                 let mut field_11: Option<crate::image_hash::ImageHash> = None;
                 let mut field_12: Option<
                     crate::id::Id<crate::id::marker::GuildMarker>,
@@ -4455,7 +4558,7 @@ impl GuildMember {
         deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
-/// The onboarding flow of a guild, as Discord returns it after changing it.
+/// The onboarding flow of a guild: the prompts and default channels that new members get.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildOnboarding {
@@ -4627,7 +4730,7 @@ pub struct GuildPreview {
     pub features: Vec<crate::guild::GuildFeature>,
     /// The hash of the header image of the guild's Server Guide; `None` when it
     /// has none. Discord's documentation does not describe this field.
-    pub home_header: Option<crate::str::Str>,
+    pub home_header: Option<crate::image_hash::ImageHash>,
     /// The hash of the guild's icon, for building its CDN URL; `None` when the
     /// guild has no icon. A hash starting with `a_` is an animated icon.
     pub icon: Option<crate::image_hash::ImageHash>,
@@ -4760,7 +4863,7 @@ impl GuildPreview {
                 let mut field_3: Option<crate::image_hash::ImageHash> = None;
                 let mut field_4: Option<Vec<crate::guild::Emoji>> = None;
                 let mut field_5: Option<Vec<crate::guild::GuildFeature>> = None;
-                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::image_hash::ImageHash> = None;
                 let mut field_7: Option<crate::image_hash::ImageHash> = None;
                 let mut field_8: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_9: Option<crate::str::Str> = None;
@@ -7737,7 +7840,7 @@ pub struct GuildWithCounts {
     pub features: Vec<crate::guild::GuildFeature>,
     /// The hash of the header image of the guild's Server Guide; `None` when it
     /// has none. Discord's documentation does not describe this field.
-    pub home_header: Option<crate::str::Str>,
+    pub home_header: Option<crate::image_hash::ImageHash>,
     /// The hash of the guild's icon, for building its CDN URL; `None` when the
     /// guild has no icon. A hash starting with `a_` is an animated icon.
     pub icon: Option<crate::image_hash::ImageHash>,
@@ -7809,7 +7912,7 @@ pub struct GuildWithCounts {
     /// page; `None` when it has none.
     pub splash: Option<crate::image_hash::ImageHash>,
     /// The guild's custom stickers; `None` when Discord leaves them out.
-    pub stickers: Vec<crate::guild::GuildSticker>,
+    pub stickers: Option<Vec<crate::guild::GuildSticker>>,
     /// The system messages turned off for the system channel, as a raw bit set:
     /// `1 << 0` member joins, `1 << 1` boosts, `1 << 2` setup tips, `1 << 3`
     /// join sticker replies, `1 << 4` role subscription purchases and `1 << 5`
@@ -7930,7 +8033,9 @@ impl serde_core::Serialize for GuildWithCounts {
         if let Some(value) = &self.splash {
             state.serialize_entry("splash", value)?;
         }
-        state.serialize_entry("stickers", &self.stickers)?;
+        if let Some(value) = &self.stickers {
+            state.serialize_entry("stickers", value)?;
+        }
         state.serialize_entry("system_channel_flags", &self.system_channel_flags)?;
         if let Some(value) = &self.system_channel_id {
             state.serialize_entry("system_channel_id", value)?;
@@ -8065,7 +8170,7 @@ impl GuildWithCounts {
                 let mut field_9: Option<Vec<crate::guild::Emoji>> = None;
                 let mut field_10: Option<crate::guild::GuildExplicitContentFilterType> = None;
                 let mut field_11: Option<Vec<crate::guild::GuildFeature>> = None;
-                let mut field_12: Option<crate::str::Str> = None;
+                let mut field_12: Option<crate::image_hash::ImageHash> = None;
                 let mut field_13: Option<crate::image_hash::ImageHash> = None;
                 let mut field_14: Option<
                     crate::id::Id<crate::id::marker::GuildMarker>,
@@ -8166,13 +8271,11 @@ impl GuildWithCounts {
                         34u16 => field_34 = crate::de::next(&mut map, cx)?,
                         35u16 => field_35 = crate::de::next(&mut map, cx)?,
                         36u16 => {
-                            field_36 = Some(
-                                crate::de::next::<
-                                    crate::de::Tolerant<crate::guild::GuildSticker>,
-                                    _,
-                                >(&mut map, cx)?
-                                    .0,
-                            );
+                            field_36 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::guild::GuildSticker>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
                         }
                         37u16 => field_37 = Some(crate::de::next(&mut map, cx)?),
                         38u16 => field_38 = crate::de::next(&mut map, cx)?,
@@ -8276,12 +8379,7 @@ impl GuildWithCounts {
                         rules_channel_id: field_33,
                         safety_alerts_channel_id: field_34,
                         splash: field_35,
-                        stickers: crate::de::or_default(
-                            field_36,
-                            cx,
-                            "GuildWithCounts",
-                            "stickers",
-                        ),
+                        stickers: field_36,
                         system_channel_flags: crate::de::or_default(
                             field_37,
                             cx,
@@ -9273,8 +9371,8 @@ pub struct OnboardingPromptOption {
     pub channel_ids: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
     /// The description shown under the option; `None` when it has none.
     pub description: Option<crate::str::Str>,
-    /// The emoji shown with the option.
-    pub emoji: crate::guild::SettingsEmoji,
+    /// The emoji shown with the option; `None` when Discord leaves it out.
+    pub emoji: Option<crate::guild::SettingsEmoji>,
     /// The ID of the option.
     pub id: crate::id::Id<crate::id::marker::OnboardingPromptOptionMarker>,
     /// The IDs of the roles a member gets when they pick the option.
@@ -9298,7 +9396,9 @@ impl serde_core::Serialize for OnboardingPromptOption {
         if let Some(value) = &self.description {
             state.serialize_entry("description", value)?;
         }
-        state.serialize_entry("emoji", &self.emoji)?;
+        if let Some(value) = &self.emoji {
+            state.serialize_entry("emoji", value)?;
+        }
         state.serialize_entry("id", &self.id)?;
         state.serialize_entry("role_ids", &self.role_ids)?;
         state.serialize_entry("title", &self.title)?;
@@ -9387,7 +9487,7 @@ impl OnboardingPromptOption {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
@@ -9401,10 +9501,7 @@ impl OnboardingPromptOption {
                                 "channel_ids",
                             ))?,
                         description: field_1,
-                        emoji: field_2
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "emoji",
-                            ))?,
+                        emoji: field_2,
                         id: field_3
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                         role_ids: field_4
@@ -9981,109 +10078,6 @@ impl PartialGuildSubscriptionIntegration {
                         kind: field_3
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
-                            ))?,
-                        extra: extra.finish(),
-                    }),
-                )
-            }
-        }
-        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
-    }
-}
-/// The permissions Discord computed for a member or role.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct PermissionsResponse {
-    /// The permissions Discord computed for the member or role, as a bit set.
-    pub permissions: crate::permissions::Permissions,
-    /// Keys Discord sent that this version of RDA has no field for, in
-    /// arrival order. Filled only with the `retain-unknown` feature of
-    /// `rda-model` and when at least one such key arrived; `None`
-    /// otherwise. Serializing writes these keys back after the known fields.
-    pub extra: Option<Box<crate::raw::RawObject>>,
-}
-impl serde_core::Serialize for PermissionsResponse {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeMap as _;
-        let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("permissions", &self.permissions)?;
-        if let Some(extra) = &self.extra {
-            for (key, value) in extra.iter() {
-                state.serialize_entry(key, value)?;
-            }
-        }
-        state.end()
-    }
-}
-impl<'de> serde_core::Deserialize<'de> for PermissionsResponse {
-    fn deserialize<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        <Self as crate::de::Decode<
-            'de,
-        >>::decode(deserializer, &mut crate::decode::Context::default())
-    }
-}
-impl<'de> crate::de::Decode<'de> for PermissionsResponse {
-    fn decode<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Self, D::Error> {
-        Self::decode_as(deserializer, cx)
-    }
-    fn decode_boxed<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Box<Self>, D::Error> {
-        Self::decode_as(deserializer, cx)
-    }
-}
-impl PermissionsResponse {
-    /// Parses the object into `O`: the value itself, or a box the
-    /// value is moved into once, where it is built.
-    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<O, D::Error> {
-        fn field(key: &str) -> u16 {
-            match key {
-                "permissions" => 0u16,
-                _ => crate::de::OTHER_FIELD,
-            }
-        }
-        struct Visitor<'c, O>(
-            &'c mut crate::decode::Context,
-            core::marker::PhantomData<fn() -> O>,
-        );
-        impl<'de, O: crate::de::Wrap<PermissionsResponse>> serde_core::de::Visitor<'de>
-        for Visitor<'_, O> {
-            type Value = O;
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a Discord PermissionsResponse object")
-            }
-            fn visit_map<A: serde_core::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<O, A::Error> {
-                let cx = self.0;
-                let mut field_0: Option<crate::permissions::Permissions> = None;
-                let mut extra = crate::de::Extra::default();
-                while let Some(key) = map
-                    .next_key_seed(crate::de::Key(field, &mut extra))?
-                {
-                    match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        _ => extra.value(&mut map)?,
-                    }
-                }
-                Ok(
-                    O::wrap(PermissionsResponse {
-                        permissions: field_0
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "permissions",
                             ))?,
                         extra: extra.finish(),
                     }),
@@ -12327,7 +12321,7 @@ impl Integration {
                 let mut field_3_0: Option<
                     crate::id::Id<crate::id::marker::IntegrationMarker>,
                 > = None;
-                let mut field_3_1: Option<crate::str::Str> = None;
+                let mut field_3_1: Option<crate::id::IntegrationId> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<Vec<crate::application::OAuth2Scope>> = None;
                 let mut field_6: Option<crate::guild::IntegrationType> = None;
@@ -12472,7 +12466,7 @@ impl Integration {
                                         Some(value) => Some(value),
                                         None => {
                                             crate::de::from_raw_in::<
-                                                crate::str::Str,
+                                                crate::id::IntegrationId,
                                                 A::Error,
                                             >(field_3, cx)?
                                         }

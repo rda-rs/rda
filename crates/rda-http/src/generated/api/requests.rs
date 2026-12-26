@@ -3095,7 +3095,7 @@ pub struct ApplicationUpdateFormPartial {
     install_params: rda_model::patch::Patch<crate::api::ApplicationOAuth2InstallParams>,
     integration_types_config: rda_model::patch::Patch<
         std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::application::ApplicationIntegrationType,
             Option<crate::api::ApplicationIntegrationTypeConfiguration>,
         >,
     >,
@@ -3274,12 +3274,12 @@ impl ApplicationUpdateFormPartial {
         self.install_params = rda_model::patch::Patch::Null;
         self
     }
-    /// The default scopes and permissions per installation context, keyed by
-    /// integration type (`"0"` for guild installs, `"1"` for user installs).
+    /// The default scopes and permissions of each installation context
+    /// the application supports.
     pub fn integration_types_config(
         mut self,
         integration_types_config: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::application::ApplicationIntegrationType,
             Option<crate::api::ApplicationIntegrationTypeConfiguration>,
         >,
     ) -> Self {
@@ -6923,7 +6923,7 @@ impl serde_core::Serialize for CreateWebhookRequest {
 #[must_use]
 pub struct CustomClientThemeShareRequest {
     base_mix: i64,
-    base_theme: Option<rda_model::message::MessageShareCustomUserThemeBaseTheme>,
+    base_theme: Option<rda_model::message::BaseTheme>,
     colors: Vec<rda_model::str::Str>,
     gradient_angle: i64,
 }
@@ -6951,10 +6951,7 @@ impl CustomClientThemeShareRequest {
     }
     /// The base mode the colors are applied to: dark, light, darker or midnight.
     /// Unset means dark.
-    pub fn base_theme(
-        mut self,
-        base_theme: rda_model::message::MessageShareCustomUserThemeBaseTheme,
-    ) -> Self {
+    pub fn base_theme(mut self, base_theme: rda_model::message::BaseTheme) -> Self {
         self.base_theme = Some(base_theme);
         self
     }

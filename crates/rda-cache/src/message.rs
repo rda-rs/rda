@@ -361,7 +361,7 @@ pub struct CachedPoll {
 #[non_exhaustive]
 pub struct PollAnswerCount {
     /// The answer's ID.
-    pub answer_id: i64,
+    pub answer_id: u32,
     /// How many users voted for it.
     pub count: u64,
     /// Whether the bot voted for it.
@@ -992,7 +992,7 @@ impl Cache {
 
     /// `user` voted for answer `answer` of the poll of message `id`
     /// (`added`) or took the vote back.
-    pub(crate) fn message_poll_vote(&self, id: MessageId, answer: i64, user: UserId, added: bool) {
+    pub(crate) fn message_poll_vote(&self, id: MessageId, answer: u32, user: UserId, added: bool) {
         let Some(messages) = &self.messages else {
             return;
         };

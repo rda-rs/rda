@@ -19,18 +19,18 @@
 //! use rda_http::api::UpdateRoleRequestPartial;
 //! use rda_model::guild::RoleColors;
 //!
-//! let body = UpdateRoleRequestPartial::new().colors(RoleColors::gradient(0xFF7A00, 0xC0398A)?.into());
+//! let body = UpdateRoleRequestPartial::new().colors(RoleColors::gradient(0xFF7A00, 0xC0398A).into());
 //! # let _ = body;
-//! # Ok::<(), rda_model::guild::InvalidRoleColor>(())
 //! ```
 
+use rda_model::color::Color;
 use rda_model::guild::RoleColors;
 
 impl From<RoleColors> for crate::api::RoleColors {
     /// The request body for `colors`. A color that is not set is left out
     /// of the request (Discord keeps none there).
     fn from(colors: RoleColors) -> Self {
-        let mut body = Self::new().primary_color(colors.primary());
+        let mut body = Self::new().primary_color(colors.primary().unwrap_or(Color::BLACK));
         if let Some(secondary) = colors.secondary() {
             body = body.secondary_color(secondary);
         }
@@ -52,7 +52,7 @@ mod tests {
             serde_json::to_string(&body).unwrap(),
             r#"{"primary_color":11127295,"secondary_color":16759788,"tertiary_color":16761760}"#
         );
-        let body = crate::api::RoleColors::from(RoleColors::solid(0x3498DB).unwrap());
+        let body = crate::api::RoleColors::from(RoleColors::solid(0x3498DB));
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
             r#"{"primary_color":3447003}"#

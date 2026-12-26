@@ -258,6 +258,16 @@ impl Reader {
             .collect()
     }
 
+    /// The IDs of an array; other items are left out and counted against
+    /// the field.
+    pub(super) fn ids<M>(&mut self, field: Field<'_>) -> Vec<Id<M>> {
+        let items = self.list(field.with(field.value));
+        items
+            .iter()
+            .filter_map(|item| self.id(field.with(Some(item))))
+            .collect()
+    }
+
     /// A map from snowflake strings to objects of `type_name`, each read
     /// with `read`. Entries whose key is not an ID are counted and left
     /// out: there is nothing to find them by.

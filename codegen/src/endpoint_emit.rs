@@ -239,7 +239,7 @@ fn path_param(param: &Param, overrides: &Overrides) -> Result<(TokenStream, Toke
             )
         }
         Schema::Primitive { types, .. } if types.iter().any(|t| t == "integer") => {
-            (quote! { u64 }, quote! { #name })
+            (quote! { u32 }, quote! { #name })
         }
         _ => (quote! { &str }, quote! { crate::request::segment(#name) }),
     })

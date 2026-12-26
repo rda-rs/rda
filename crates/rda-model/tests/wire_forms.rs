@@ -137,3 +137,15 @@ fn translations_are_sorted_by_the_tag_of_their_language() {
     assert_eq!(tags, ["de", "en-GB", "sv-SE", "xx"]);
     assert_eq!(texts[&Locale::De], "a");
 }
+
+#[test]
+fn a_party_has_two_sizes() {
+    use rda_model::gateway::ActivityParty;
+
+    let party: ActivityParty = read(json!({"id": "p", "size": [2, 5]}));
+    assert_eq!(party.size, Some([2, 5]));
+    for odd in [json!([2]), json!([2, 5, 6]), json!([-1, 5])] {
+        let party: ActivityParty = serde_json::from_value(json!({"size": odd})).unwrap();
+        assert_eq!(party.size, None);
+    }
+}

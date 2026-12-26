@@ -402,7 +402,7 @@ impl<'de> crate::de::Decode<'de> for SkuIneligibilityReason {
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum SubscriptionResponseStatusType {
+pub enum SubscriptionStatus {
     /// Subscription is active and scheduled to renew.
     ///
     /// Discord value: `0`.
@@ -418,7 +418,7 @@ pub enum SubscriptionResponseStatusType {
     /// A value this version of RDA does not know.
     Unknown(UnknownValue<i64>),
 }
-impl SubscriptionResponseStatusType {
+impl SubscriptionStatus {
     /// The raw value Discord uses for this variant.
     pub const fn value(self) -> i64 {
         match self {
@@ -450,7 +450,7 @@ impl SubscriptionResponseStatusType {
         }
     }
 }
-impl serde_core::Serialize for SubscriptionResponseStatusType {
+impl serde_core::Serialize for SubscriptionStatus {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
@@ -458,21 +458,21 @@ impl serde_core::Serialize for SubscriptionResponseStatusType {
         serializer.serialize_i64(self.value())
     }
 }
-impl<'de> serde_core::Deserialize<'de> for SubscriptionResponseStatusType {
+impl<'de> serde_core::Deserialize<'de> for SubscriptionStatus {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-impl<'de> crate::de::Decode<'de> for SubscriptionResponseStatusType {
+impl<'de> crate::de::Decode<'de> for SubscriptionStatus {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
         let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
         if let Self::Unknown(_) = &value {
-            crate::de::unknown_value(cx, "SubscriptionResponseStatusType");
+            crate::de::unknown_value(cx, "SubscriptionStatus");
         }
         Ok(value)
     }
@@ -732,7 +732,7 @@ pub struct Subscription {
     pub sku_ids: Vec<crate::id::Id<crate::id::marker::SkuMarker>>,
     /// Whether the subscription is active and renews, active but ending, or
     /// inactive. The status can change at any time within a period.
-    pub status: crate::monetization::SubscriptionResponseStatusType,
+    pub status: crate::monetization::SubscriptionStatus,
     /// The ID of the subscribed user.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -848,9 +848,7 @@ impl Subscription {
                 let mut field_7: Option<
                     Vec<crate::id::Id<crate::id::marker::SkuMarker>>,
                 > = None;
-                let mut field_8: Option<
-                    crate::monetization::SubscriptionResponseStatusType,
-                > = None;
+                let mut field_8: Option<crate::monetization::SubscriptionStatus> = None;
                 let mut field_9: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map

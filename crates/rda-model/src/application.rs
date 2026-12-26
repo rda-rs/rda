@@ -6,11 +6,21 @@ pub use crate::generated::application::*;
 
 use crate::cdn::CdnUrl;
 
-crate::flags::all_application_flags!(
-    Application,
-    PrivateApplication,
-    BasicApplicationResponseWithBot
-);
+crate::flags::all_application_flags!(Application, PrivateApplication, MessageApplication);
+
+/// Sorted by the number, like the keys of an application's
+/// [`integration_types_config`](Application::integration_types_config).
+impl Ord for ApplicationIntegrationType {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.value().cmp(&other.value())
+    }
+}
+
+impl PartialOrd for ApplicationIntegrationType {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 impl Application {
     /// The URL of the application's icon, or `None` if it has none.

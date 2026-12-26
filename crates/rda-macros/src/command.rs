@@ -53,8 +53,8 @@ pub(crate) struct OptionParam {
     max: Option<Expr>,
     min_length: Option<Expr>,
     max_length: Option<Expr>,
-    /// `channel_types = [..]`, as Discord's channel type numbers.
-    channel_types: Option<Vec<u16>>,
+    /// `channel_types = [..]`, as the names of the `ChannelType` variants.
+    channel_types: Option<Vec<&'static str>>,
     /// `types = [..]`: the file types an attachment option allows.
     pub(crate) file_types: Option<Vec<String>>,
     pub(crate) autocomplete: Option<Path>,
@@ -235,7 +235,8 @@ pub(crate) fn option_spec(option: &OptionParam, krate: &Path) -> TokenStream {
         spec = quote!(#spec.max_length(#max));
     }
     if let Some(types) = &option.channel_types {
-        spec = quote!(#spec.channel_types([#(#types),*]));
+        let types = types.iter().map(|name| format_ident!("{name}"));
+        spec = quote!(#spec.channel_types([#(#krate::__private::ChannelType::#types),*]));
     }
     if let Some(types) = &option.file_types {
         spec = quote!(#spec.file_types([#(#types),*]));
@@ -307,25 +308,25 @@ fn parse_file_types(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<Strin
 // discord: developers/resources/channel.mdx, "Channel Types": the names
 // without their `GUILD_` prefix, lowercase.
 // `stage`, as everybody calls the channel, is a second name for `stage_voice`.
-const CHANNEL_TYPES: [(&str, u16); 14] = [
-    ("text", 0),
-    ("dm", 1),
-    ("voice", 2),
-    ("group_dm", 3),
-    ("category", 4),
-    ("announcement", 5),
-    ("announcement_thread", 10),
-    ("public_thread", 11),
-    ("private_thread", 12),
-    ("stage_voice", 13),
-    ("stage", 13),
-    ("directory", 14),
-    ("forum", 15),
-    ("media", 16),
+const CHANNEL_TYPES: [(&str, &str); 14] = [
+    ("text", "GuildText"),
+    ("dm", "Dm"),
+    ("voice", "GuildVoice"),
+    ("group_dm", "GroupDm"),
+    ("category", "GuildCategory"),
+    ("announcement", "GuildAnnouncement"),
+    ("announcement_thread", "AnnouncementThread"),
+    ("public_thread", "PublicThread"),
+    ("private_thread", "PrivateThread"),
+    ("stage_voice", "GuildStageVoice"),
+    ("stage", "GuildStageVoice"),
+    ("directory", "GuildDirectory"),
+    ("forum", "GuildForum"),
+    ("media", "GuildMedia"),
 ];
 
-/// `[text, voice]` as channel type numbers.
-fn parse_channel_types(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<u16>> {
+/// `[text, voice]` as the names of the `ChannelType` variants.
+fn parse_channel_types(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<&'static str>> {
     let list: syn::ExprArray = input.parse()?;
     let mut types = Vec::new();
     for element in &list.elems {
@@ -2028,7 +2029,8 @@ mod tests {
         )
         .to_string();
         assert!(
-            output.contains("channel_types ([0u16 , 13u16])"),
+            output.contains("ChannelType :: GuildText ,")
+                && output.contains("ChannelType :: GuildStageVoice])"),
             "{output}"
         );
         let output = expand(
@@ -2041,7 +2043,10 @@ mod tests {
             },
         )
         .to_string();
-        assert!(output.contains("channel_types ([13u16])"), "{output}");
+        assert!(
+            output.contains("ChannelType :: GuildStageVoice])"),
+            "{output}"
+        );
         let output = expand(
             quote!(),
             quote! {

@@ -865,7 +865,7 @@ pub struct ActivityParty {
     /// The ID of the party.
     pub id: Option<crate::str::Str>,
     /// The party's current and maximum size, as `[current, max]`.
-    pub size: Option<Vec<i64>>,
+    pub size: Option<[u32; 2]>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -883,7 +883,11 @@ impl serde_core::Serialize for ActivityParty {
             state.serialize_entry("id", value)?;
         }
         if let Some(value) = &self.size {
-            state.serialize_entry("size", value)?;
+            state
+                .serialize_entry(
+                    "size",
+                    &crate::wire::Write::<crate::wire::Pair>(value),
+                )?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -946,14 +950,20 @@ impl ActivityParty {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
-                let mut field_1: Option<Vec<i64>> = None;
+                let mut field_1: Option<[u32; 2]> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
                         0u16 => field_0 = crate::de::next(&mut map, cx)?,
-                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        1u16 => {
+                            field_1 = crate::de::next::<
+                                crate::wire::Read<crate::wire::Pair>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -970,7 +980,7 @@ impl ActivityParty {
     }
 }
 /// Secrets for joining or spectating an activity.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ActivitySecrets {
     /// The secret for joining the party.
@@ -984,6 +994,19 @@ pub struct ActivitySecrets {
     /// `rda-model` and when at least one such key arrived; `None`
     /// otherwise. Serializing writes these keys back after the known fields.
     pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl core::fmt::Debug for ActivitySecrets {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ActivitySecrets")
+            .field("join", &self.join.as_ref().map(|_| crate::de::Redacted))
+            .field(
+                "match_secret",
+                &self.match_secret.as_ref().map(|_| crate::de::Redacted),
+            )
+            .field("spectate", &self.spectate.as_ref().map(|_| crate::de::Redacted))
+            .field("extra", &self.extra)
+            .finish()
+    }
 }
 impl serde_core::Serialize for ActivitySecrets {
     fn serialize<S: serde_core::Serializer>(
@@ -1468,7 +1491,7 @@ pub struct AvailableGuild {
     pub features: Vec<crate::guild::GuildFeature>,
     /// The hash of the header image of the guild's Server Guide; `None` when it
     /// has none. Discord's documentation does not describe this field.
-    pub home_header: Option<crate::str::Str>,
+    pub home_header: Option<crate::image_hash::ImageHash>,
     /// The hash of the guild's icon, for building its CDN URL; `None` when the
     /// guild has no icon. A hash starting with `a_` is an animated icon.
     pub icon: Option<crate::image_hash::ImageHash>,
@@ -1840,7 +1863,7 @@ impl AvailableGuild {
                 let mut field_7: Option<Vec<crate::guild::Emoji>> = None;
                 let mut field_8: Option<crate::guild::GuildExplicitContentFilterType> = None;
                 let mut field_9: Option<Vec<crate::guild::GuildFeature>> = None;
-                let mut field_10: Option<crate::str::Str> = None;
+                let mut field_10: Option<crate::image_hash::ImageHash> = None;
                 let mut field_11: Option<crate::image_hash::ImageHash> = None;
                 let mut field_12: Option<
                     crate::id::Id<crate::id::marker::GuildMarker>,
@@ -6195,7 +6218,7 @@ pub struct MessageCreate {
     /// user who added the bot for the notice of a bot joining.
     pub actor: Option<Box<crate::user::User>>,
     /// The application behind a Rich Presence activity invitation in the message.
-    pub application: Option<Box<crate::application::BasicApplicationResponseWithBot>>,
+    pub application: Option<Box<crate::application::MessageApplication>>,
     /// The ID of the application that sent the message, for an interaction
     /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
@@ -6547,9 +6570,7 @@ impl MessageCreate {
                 let cx = self.0;
                 let mut field_0: Option<crate::message::MessageActivity> = None;
                 let mut field_1: Option<Box<crate::user::User>> = None;
-                let mut field_2: Option<
-                    Box<crate::application::BasicApplicationResponseWithBot>,
-                > = None;
+                let mut field_2: Option<Box<crate::application::MessageApplication>> = None;
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
@@ -7042,7 +7063,7 @@ impl MessageDeleteBulk {
 pub struct MessagePollVote {
     /// The ID of the answer the vote is for. A vote for several answers of a
     /// multi-select poll sends one event per answer.
-    pub answer_id: i64,
+    pub answer_id: u32,
     /// The channel the poll's message is in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
     /// The guild the channel is in; `None` in DMs.
@@ -7134,7 +7155,7 @@ impl MessagePollVote {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<u32> = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -8786,7 +8807,7 @@ impl serde_core::Serialize for Ready {
             state
                 .serialize_entry(
                     "shard",
-                    &crate::wire::Write::<crate::wire::Shard>(value),
+                    &crate::wire::Write::<crate::wire::Pair>(value),
                 )?;
         }
         state.serialize_entry("user", &self.user)?;
@@ -8874,7 +8895,7 @@ impl Ready {
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         4u16 => {
                             field_4 = crate::de::next::<
-                                crate::wire::Read<crate::wire::Shard>,
+                                crate::wire::Read<crate::wire::Pair>,
                                 _,
                             >(&mut map, cx)?
                                 .0;

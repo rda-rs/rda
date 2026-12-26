@@ -124,22 +124,24 @@ impl Form for BareHexColors {
     }
 }
 
-/// The number of a shard and the total number of shards.
+/// Two numbers that are never negative, such as the number of a shard and the
+/// total number of shards.
 // discord: developers/events/gateway-events.mdx, "Ready": `shard?` is an
-// array of two integers (shard_id, num_shards).
-pub(crate) struct Shard;
+// array of two integers (shard_id, num_shards); "Activity Party": `size?` is
+// an array of two integers (current_size, max_size).
+pub(crate) struct Pair;
 
-impl Form for Shard {
+impl Form for Pair {
     type Json = Vec<i64>;
     type Value = [u32; 2];
 
     fn read(numbers: Vec<i64>) -> Option<[u32; 2]> {
-        let [number, total] = <[i64; 2]>::try_from(numbers).ok()?;
-        Some([u32::try_from(number).ok()?, u32::try_from(total).ok()?])
+        let [first, second] = <[i64; 2]>::try_from(numbers).ok()?;
+        Some([u32::try_from(first).ok()?, u32::try_from(second).ok()?])
     }
 
-    fn write(shard: &[u32; 2]) -> Vec<i64> {
-        shard.map(i64::from).to_vec()
+    fn write(pair: &[u32; 2]) -> Vec<i64> {
+        pair.map(i64::from).to_vec()
     }
 }
 

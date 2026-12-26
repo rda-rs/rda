@@ -36,3 +36,34 @@ fn reading_in_place_gives_what_reading_a_clone_gives() {
     let raw = RawValue::Int(1);
     assert!(raw.to_typed::<User>().is_err());
 }
+
+#[test]
+fn keys_that_are_numbers_are_read_from_their_text() {
+    use rda_model::application::{Application, ApplicationIntegrationType as Install};
+
+    // discord: developers/resources/application.mdx, "Application Structure":
+    // `integration_types_config?` is a "dictionary with keys of application
+    // integration types".
+    let text = r#"{"id": "1", "name": "a", "icon": null, "description": "", "type": null,
+        "verify_key": "k", "integration_types_config": {"0": {}, "1": {}, "7": {}}}"#;
+    let raw: RawValue = serde_json::from_str(text).unwrap();
+    let parsed: Application = serde_json::from_str(text).unwrap();
+    assert_eq!(raw.to_typed::<Application>().unwrap(), parsed);
+    assert_eq!(raw.into_typed::<Application>().unwrap(), parsed);
+
+    let config = parsed.integration_types_config.as_ref().unwrap();
+    let kinds: Vec<_> = config.keys().copied().collect();
+    let expected = [
+        Install::GuildInstall,
+        Install::UserInstall,
+        Install::from_value(7),
+    ];
+    assert_eq!(kinds, expected);
+    let written = serde_json::to_value(&parsed).unwrap();
+    assert!(written["integration_types_config"]["1"].is_object());
+
+    let odd = text.replace(r#""7""#, r#""seven""#);
+    let raw: RawValue = serde_json::from_str(&odd).unwrap();
+    assert!(raw.to_typed::<Application>().is_err());
+    assert!(raw.into_typed::<Application>().is_err());
+}

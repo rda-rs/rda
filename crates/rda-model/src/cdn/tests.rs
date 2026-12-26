@@ -73,7 +73,7 @@ fn every_endpoint_path() {
             )),
         ),
         (
-            CdnUrl::avatar_decoration(STATIC),
+            CdnUrl::avatar_decoration(&s),
             cdn(&format!("avatar-decoration-presets/{STATIC}.png")),
         ),
         (

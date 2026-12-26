@@ -16,6 +16,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use crate::application::ApplicationIntegrationType;
+use crate::channel::ChannelType;
 use crate::interaction::{ApplicationCommandHandler, InteractionContextType};
 use crate::permissions::Permissions;
 use crate::user::Locale;
@@ -185,7 +186,7 @@ pub struct CommandOption {
     autocomplete: bool,
     choices: Vec<(Text, ChoiceValue)>,
     options: Vec<CommandOption>,
-    channel_types: Vec<u16>,
+    channel_types: Vec<ChannelType>,
     file_types: Vec<String>,
     min_value: Option<f64>,
     max_value: Option<f64>,
@@ -343,8 +344,20 @@ impl CommandOption {
         self
     }
 
-    /// Limits a channel parameter to these channel types.
-    pub fn channel_types(mut self, types: impl IntoIterator<Item = u16>) -> Self {
+    /// Limits a channel parameter to these channel types: Discord offers
+    /// only such channels. Without it every channel is offered.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::channel::ChannelType;
+    /// use rda_model::command::CommandOption;
+    ///
+    /// let option = CommandOption::channel("stage", "Where to talk")
+    ///     .channel_types([ChannelType::GuildVoice, ChannelType::GuildStageVoice]);
+    /// # let _ = option;
+    /// ```
+    pub fn channel_types(mut self, types: impl IntoIterator<Item = ChannelType>) -> Self {
         self.channel_types = types.into_iter().collect();
         self
     }
@@ -934,7 +947,10 @@ fn option_json(option: &CommandOption) -> Value {
         option.options.iter().map(option_json).collect(),
     );
     if !option.channel_types.is_empty() {
-        object.insert("channel_types".into(), to_value(&option.channel_types));
+        object.insert("channel_types".into(), {
+            let types = option.channel_types.iter().map(|kind| kind.value());
+            to_value(&types.collect::<Vec<_>>())
+        });
     }
     if !option.file_types.is_empty() {
         put(&mut object, "file_types", to_value(&option.file_types));
@@ -1890,7 +1906,11 @@ mod tests {
                             .choice("Half", ChoiceValue::Number(0.5))
                             .choice("Two", ChoiceValue::Number(2.0)),
                     )
-                    .option(CommandOption::channel("where", "Where").channel_types([5, 0, 5]))
+                    .option(CommandOption::channel("where", "Where").channel_types([
+                        ChannelType::GuildAnnouncement,
+                        ChannelType::GuildText,
+                        ChannelType::GuildAnnouncement,
+                    ]))
                     .option(CommandOption::string("query", "Query").autocomplete())
                     .into_option(),
             );
@@ -1937,7 +1957,10 @@ mod tests {
                 ApplicationIntegrationType::UserInstall,
                 ApplicationIntegrationType::GuildInstall,
             ])
-            .option(CommandOption::channel("where", "Where").channel_types([5, 0]));
+            .option(
+                CommandOption::channel("where", "Where")
+                    .channel_types([ChannelType::GuildAnnouncement, ChannelType::GuildText]),
+            );
         let remote = NormalizedCommand::from_value(serde_json::json!({
             "id": "1", "type": 1, "name": "ping", "description": "Check the bot",
             "contexts": [0, 2], "integration_types": [0, 1],
@@ -2049,7 +2072,10 @@ mod tests {
         fails(string().length_range(Some(10), Some(5)), "larger");
         assert_eq!(with(string().length_range(Some(0), Some(6000))), Ok(()));
 
-        fails(string().channel_types([0]), "channel types");
+        fails(
+            string().channel_types([ChannelType::GuildText]),
+            "channel types",
+        );
         fails(string().file_types(["image"]), "file types");
     }
 

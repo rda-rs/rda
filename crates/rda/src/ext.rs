@@ -74,7 +74,7 @@ use rda_model::message::{Message, MessageFlags, MessageReferenceType, MessageTyp
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::{ChannelAction, MemberAction, RoleAction};
 use rda_model::timestamp::Timestamp;
-use rda_model::user::{User, UserGuildOnboarding};
+use rda_model::user::User;
 use rda_model::voice::VoiceRegion;
 use rda_model::webhook::Webhook;
 
@@ -2601,7 +2601,7 @@ pub trait MessageExt: AsMessage {
     /// # Ok(())
     /// # }
     /// ```
-    fn poll_voters(&self, via: &impl AsHttp, answer: u64) -> AnswerVoters;
+    fn poll_voters(&self, via: &impl AsHttp, answer: u32) -> AnswerVoters;
 
     /// The users who reacted with `emoji` (any emoji
     /// [`react`](Self::react) takes), as a lazy pager (see
@@ -2867,7 +2867,7 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
         })
     }
 
-    fn poll_voters(&self, via: &impl AsHttp, answer: u64) -> AnswerVoters {
+    fn poll_voters(&self, via: &impl AsHttp, answer: u32) -> AnswerVoters {
         let message = self.message_ref();
         via.as_http()
             .answer_voters(message.channel_id, message.id, answer)
@@ -4521,8 +4521,10 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     ///
     /// When Discord rejects the request.
     // discord: developers/resources/guild.mdx, "Get Guild Onboarding".
-    fn fetch_onboarding(self, via: &impl AsHttp)
-    -> BoxFuture<'static, Result<UserGuildOnboarding>>;
+    fn fetch_onboarding(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<rda_model::guild::GuildOnboarding>>;
 
     /// Changes the guild's onboarding: turn it on or off, set its mode,
     /// default channels and prompts on the returned [`EditOnboarding`],
@@ -5317,7 +5319,7 @@ impl GuildIdExt for GuildId {
     fn fetch_onboarding(
         self,
         via: &impl AsHttp,
-    ) -> BoxFuture<'static, Result<UserGuildOnboarding>> {
+    ) -> BoxFuture<'static, Result<rda_model::guild::GuildOnboarding>> {
         let http = via.as_http().clone();
         Box::pin(async move { Ok(http.api().get_guilds_onboarding(self).await?) })
     }

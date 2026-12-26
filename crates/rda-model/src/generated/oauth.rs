@@ -255,8 +255,8 @@ pub struct OAuth2GetOpenIdConnectUserInfo {
     pub picture: Option<crate::str::Str>,
     /// The OpenID Connect `preferred_username` claim, the user's username; `None` when Discord leaves it out.
     pub preferred_username: Option<crate::str::Str>,
-    /// The subject of the token: the ID of the user, as a string.
-    pub sub: crate::str::Str,
+    /// The subject of the token: the ID of the user.
+    pub sub: crate::id::UserId,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -362,7 +362,7 @@ impl OAuth2GetOpenIdConnectUserInfo {
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::str::Str> = None;
-                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::id::UserId> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -544,7 +544,7 @@ pub struct ProvisionalToken {
     /// The access token for the provisional account, sent as a bearer token.
     pub access_token: crate::str::Str,
     /// When the access token expires; not documented by Discord. `None` when left out.
-    pub expires_at_s: Option<crate::timestamp::Timestamp>,
+    pub expires_at: Option<crate::timestamp::Timestamp>,
     /// How long the access token is valid, in seconds.
     pub expires_in: i64,
     /// An OpenID Connect ID token that identifies the provisional account.
@@ -569,7 +569,7 @@ impl core::fmt::Debug for ProvisionalToken {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ProvisionalToken")
             .field("access_token", &crate::de::Redacted)
-            .field("expires_at_s", &self.expires_at_s)
+            .field("expires_at", &self.expires_at)
             .field("expires_in", &self.expires_in)
             .field("id_token", &crate::de::Redacted)
             .field(
@@ -591,7 +591,7 @@ impl serde_core::Serialize for ProvisionalToken {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("access_token", &self.access_token)?;
-        if let Some(value) = &self.expires_at_s {
+        if let Some(value) = &self.expires_at {
             state
                 .serialize_entry(
                     "expires_at_s",
@@ -710,7 +710,7 @@ impl ProvisionalToken {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "access_token",
                             ))?,
-                        expires_at_s: field_1,
+                        expires_at: field_1,
                         expires_in: field_2
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "expires_in",

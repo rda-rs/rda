@@ -38,7 +38,17 @@ impl Sampler<'_> {
             "SnowflakeType" => json!("175928847299117063"),
             "Int53Type" | "UInt32Type" => json!(1),
             _ => match self.spec.schemas.get(name) {
-                Some(schema) => self.schema(schema, "", full, depth),
+                Some(schema) => {
+                    let mut sample = self.schema(schema, "", full, depth);
+                    // IDs the schema only calls strings (`[custom_type]`).
+                    for (field, value) in sample.as_object_mut().into_iter().flatten() {
+                        let custom = self.overrides.custom_type.get(&format!("{name}.{field}"));
+                        if custom.is_some_and(|path| path.starts_with("id::")) {
+                            *value = json!("175928847299117063");
+                        }
+                    }
+                    sample
+                }
                 None => Value::Null,
             },
         }
@@ -57,8 +67,9 @@ impl Sampler<'_> {
                 .iter()
                 .find(|s| !is_null(s))
                 .map_or(Value::Null, |s| self.schema(s, field, full, depth)),
-            // The shard of a session, which is always two numbers.
-            Schema::Array(_) if field == "shard" => json!([0, 1]),
+            // The shard of a session and the size of a party are always two
+            // numbers.
+            Schema::Array(_) if matches!(field, "shard" | "size") => json!([0, 1]),
             Schema::Array(items) if depth < MAX_DEPTH => {
                 json!([self.schema(items, field, full, depth + 1)])
             }
@@ -71,11 +82,12 @@ impl Sampler<'_> {
                 if properties.is_empty()
                     && let Some(values) = additional
                 {
-                    // Keys are languages, IDs or any text (`[map_key]`).
-                    let key = if field.ends_with("_localizations") {
-                        "de"
-                    } else {
-                        "175928847299117063"
+                    // Keys are languages, IDs, numbers of an enum or any text
+                    // (`[map_key]`).
+                    let key = match field {
+                        "integration_types_config" => "0",
+                        _ if field.ends_with("_localizations") => "de",
+                        _ => "175928847299117063",
                     };
                     return json!({ key: self.schema(values, field, full, depth + 1) });
                 }

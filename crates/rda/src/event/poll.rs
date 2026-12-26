@@ -42,7 +42,7 @@ pub struct PollEnded {
 #[non_exhaustive]
 pub struct PollWinner {
     /// The answer's ID within the poll.
-    pub answer_id: u64,
+    pub answer_id: u32,
     /// The answer's text.
     pub text: Option<String>,
     /// The answer's custom emoji, if it has one.
@@ -70,7 +70,8 @@ impl PollEnded {
             .find(|embed| embed.kind == Some(EmbedType::PollResult))?;
         let field = |name: &str| field(embed, name);
         let number = |name: &str| field(name).and_then(|value| value.parse::<u64>().ok());
-        let winner = number("victor_answer_id").map(|answer_id| PollWinner {
+        let answer = field("victor_answer_id").and_then(|id| id.parse().ok());
+        let winner = answer.map(|answer_id| PollWinner {
             answer_id,
             text: field("victor_answer_text").map(str::to_owned),
             emoji_id: number("victor_answer_emoji_id").and_then(EmojiId::new),
@@ -124,7 +125,7 @@ impl PollEnded {
     pub fn voters(
         &self,
         via: &impl crate::ext::AsHttp,
-        answer: u64,
+        answer: u32,
     ) -> rda_http::paginate::AnswerVoters {
         via.as_http()
             .answer_voters(self.channel_id, self.poll_message_id, answer)

@@ -256,6 +256,101 @@ impl<'de> crate::de::Decode<'de> for AuthorType {
         Ok(value)
     }
 }
+/// The light or dark mode a shared client theme is built on.
+///
+/// Values this version of RDA does not know are kept in
+/// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum BaseTheme {
+    /// No base theme.
+    ///
+    /// Discord value: `0`.
+    Unset,
+    /// Dark base theme.
+    ///
+    /// Discord value: `1`.
+    Dark,
+    /// Light base theme.
+    ///
+    /// Discord value: `2`.
+    Light,
+    /// Darker base theme.
+    ///
+    /// Discord value: `3`.
+    Darker,
+    /// Midnight base theme.
+    ///
+    /// Discord value: `4`.
+    Midnight,
+    /// A value this version of RDA does not know.
+    Unknown(UnknownValue<i64>),
+}
+impl BaseTheme {
+    /// The raw value Discord uses for this variant.
+    pub const fn value(self) -> i64 {
+        match self {
+            Self::Unset => 0,
+            Self::Dark => 1,
+            Self::Light => 2,
+            Self::Darker => 3,
+            Self::Midnight => 4,
+            Self::Unknown(value) => *value.get(),
+        }
+    }
+    /// The variant for a raw value; unknown values become
+    /// [`Unknown`](Self::Unknown).
+    pub fn from_value(value: i64) -> Self {
+        match value {
+            0 => Self::Unset,
+            1 => Self::Dark,
+            2 => Self::Light,
+            3 => Self::Darker,
+            4 => Self::Midnight,
+            other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+    /// The name Discord's documentation gives this value, for
+    /// logs and lists; `None` for a value this version of RDA
+    /// does not know, whose number [`value`](Self::value) has.
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Unset => Some("UNSET"),
+            Self::Dark => Some("DARK"),
+            Self::Light => Some("LIGHT"),
+            Self::Darker => Some("DARKER"),
+            Self::Midnight => Some("MIDNIGHT"),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+impl serde_core::Serialize for BaseTheme {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_i64(self.value())
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for BaseTheme {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for BaseTheme {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "BaseTheme");
+        }
+        Ok(value)
+    }
+}
 /// What an embed shows. Bots and webhooks send `rich` embeds; Discord makes the others.
 ///
 /// Values this version of RDA does not know are kept in
@@ -432,101 +527,6 @@ impl<'de> crate::de::Decode<'de> for MessageReferenceType {
         let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
         if let Self::Unknown(_) = &value {
             crate::de::unknown_value(cx, "MessageReferenceType");
-        }
-        Ok(value)
-    }
-}
-/// The light or dark mode a shared client theme is built on.
-///
-/// Values this version of RDA does not know are kept in
-/// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum MessageShareCustomUserThemeBaseTheme {
-    /// No base theme.
-    ///
-    /// Discord value: `0`.
-    Unset,
-    /// Dark base theme.
-    ///
-    /// Discord value: `1`.
-    Dark,
-    /// Light base theme.
-    ///
-    /// Discord value: `2`.
-    Light,
-    /// Darker base theme.
-    ///
-    /// Discord value: `3`.
-    Darker,
-    /// Midnight base theme.
-    ///
-    /// Discord value: `4`.
-    Midnight,
-    /// A value this version of RDA does not know.
-    Unknown(UnknownValue<i64>),
-}
-impl MessageShareCustomUserThemeBaseTheme {
-    /// The raw value Discord uses for this variant.
-    pub const fn value(self) -> i64 {
-        match self {
-            Self::Unset => 0,
-            Self::Dark => 1,
-            Self::Light => 2,
-            Self::Darker => 3,
-            Self::Midnight => 4,
-            Self::Unknown(value) => *value.get(),
-        }
-    }
-    /// The variant for a raw value; unknown values become
-    /// [`Unknown`](Self::Unknown).
-    pub fn from_value(value: i64) -> Self {
-        match value {
-            0 => Self::Unset,
-            1 => Self::Dark,
-            2 => Self::Light,
-            3 => Self::Darker,
-            4 => Self::Midnight,
-            other => Self::Unknown(UnknownValue::new(other)),
-        }
-    }
-    /// The name Discord's documentation gives this value, for
-    /// logs and lists; `None` for a value this version of RDA
-    /// does not know, whose number [`value`](Self::value) has.
-    pub const fn name(self) -> Option<&'static str> {
-        match self {
-            Self::Unset => Some("UNSET"),
-            Self::Dark => Some("DARK"),
-            Self::Light => Some("LIGHT"),
-            Self::Darker => Some("DARKER"),
-            Self::Midnight => Some("MIDNIGHT"),
-            Self::Unknown(_) => None,
-        }
-    }
-}
-impl serde_core::Serialize for MessageShareCustomUserThemeBaseTheme {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_i64(self.value())
-    }
-}
-impl<'de> serde_core::Deserialize<'de> for MessageShareCustomUserThemeBaseTheme {
-    fn deserialize<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        crate::de::int(deserializer).map(Self::from_value)
-    }
-}
-impl<'de> crate::de::Decode<'de> for MessageShareCustomUserThemeBaseTheme {
-    fn decode<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Self, D::Error> {
-        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
-        if let Self::Unknown(_) = &value {
-            crate::de::unknown_value(cx, "MessageShareCustomUserThemeBaseTheme");
         }
         Ok(value)
     }
@@ -1903,7 +1903,7 @@ pub struct BasicMessage {
     /// user who added the bot for the notice of a bot joining.
     pub actor: Option<Box<crate::user::User>>,
     /// The application behind a Rich Presence activity invitation in the message.
-    pub application: Option<Box<crate::application::BasicApplicationResponseWithBot>>,
+    pub application: Option<Box<crate::application::MessageApplication>>,
     /// The ID of the application that sent the message, for an interaction
     /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
@@ -2218,9 +2218,7 @@ impl BasicMessage {
                 let cx = self.0;
                 let mut field_0: Option<crate::message::MessageActivity> = None;
                 let mut field_1: Option<Box<crate::user::User>> = None;
-                let mut field_2: Option<
-                    Box<crate::application::BasicApplicationResponseWithBot>,
-                > = None;
+                let mut field_2: Option<Box<crate::application::MessageApplication>> = None;
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
@@ -2555,7 +2553,7 @@ pub struct CustomClientTheme {
     pub base_mix: i64,
     /// The light or dark mode the theme is built on; also `Unset` when Discord
     /// leaves it out.
-    pub base_theme: crate::message::MessageShareCustomUserThemeBaseTheme,
+    pub base_theme: crate::message::BaseTheme,
     /// The colors of the theme (at most five).
     pub colors: Vec<crate::color::Color>,
     /// The direction of the theme's color gradient in degrees (0 to 360).
@@ -2644,9 +2642,7 @@ impl CustomClientTheme {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<i64> = None;
-                let mut field_1: Option<
-                    crate::message::MessageShareCustomUserThemeBaseTheme,
-                > = None;
+                let mut field_1: Option<crate::message::BaseTheme> = None;
                 let mut field_2: Option<Vec<crate::color::Color>> = None;
                 let mut field_3: Option<i64> = None;
                 let mut extra = crate::de::Extra::default();
@@ -2673,10 +2669,7 @@ impl CustomClientTheme {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "base_mix",
                             ))?,
-                        base_theme: field_1
-                            .unwrap_or(
-                                crate::message::MessageShareCustomUserThemeBaseTheme::Unset,
-                            ),
+                        base_theme: field_1.unwrap_or(crate::message::BaseTheme::Unset),
                         colors: field_2
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "colors",
@@ -2703,7 +2696,7 @@ pub struct Message {
     /// user who added the bot for the notice of a bot joining.
     pub actor: Option<Box<crate::user::User>>,
     /// The application behind a Rich Presence activity invitation in the message.
-    pub application: Option<Box<crate::application::BasicApplicationResponseWithBot>>,
+    pub application: Option<Box<crate::application::MessageApplication>>,
     /// The ID of the application that sent the message, for an interaction
     /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
@@ -3036,9 +3029,7 @@ impl Message {
                 let cx = self.0;
                 let mut field_0: Option<crate::message::MessageActivity> = None;
                 let mut field_1: Option<Box<crate::user::User>> = None;
-                let mut field_2: Option<
-                    Box<crate::application::BasicApplicationResponseWithBot>,
-                > = None;
+                let mut field_2: Option<Box<crate::application::MessageApplication>> = None;
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
@@ -6892,7 +6883,7 @@ impl Poll {
 pub struct PollAnswer {
     /// The number that identifies the answer within the poll. Discord currently
     /// numbers answers from 1 upwards, but does not promise to keep doing so.
-    pub answer_id: i64,
+    pub answer_id: u32,
     /// The text and emoji of the answer.
     pub poll_media: crate::message::PollMedia,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -6970,7 +6961,7 @@ impl PollAnswer {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<u32> = None;
                 let mut field_1: Option<crate::message::PollMedia> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -7343,7 +7334,7 @@ pub struct PollResultsEntry {
     /// How many votes the answer has.
     pub count: i64,
     /// The [`answer_id`](crate::message::PollAnswer::answer_id) of the answer counted.
-    pub id: i64,
+    pub id: u32,
     /// Whether the bot voted for the answer.
     pub me_voted: bool,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -7424,7 +7415,7 @@ impl PollResultsEntry {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<i64> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<bool> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -7713,7 +7704,7 @@ pub struct SearchMessage {
     /// user who added the bot for the notice of a bot joining.
     pub actor: Option<Box<crate::user::User>>,
     /// The application behind a Rich Presence activity invitation in the message.
-    pub application: Option<Box<crate::application::BasicApplicationResponseWithBot>>,
+    pub application: Option<Box<crate::application::MessageApplication>>,
     /// The ID of the application that sent the message, for an interaction
     /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
@@ -8076,9 +8067,7 @@ impl SearchMessage {
                 let cx = self.0;
                 let mut field_0: Option<crate::message::MessageActivity> = None;
                 let mut field_1: Option<Box<crate::user::User>> = None;
-                let mut field_2: Option<
-                    Box<crate::application::BasicApplicationResponseWithBot>,
-                > = None;
+                let mut field_2: Option<Box<crate::application::MessageApplication>> = None;
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;

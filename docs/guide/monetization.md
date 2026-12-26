@@ -133,7 +133,7 @@ to the SKU:
 
 ```rust
 # let (ctx, user, PRO): (Ctx, UserId, rda::model::id::SkuId) = any();
-use rda::model::monetization::SubscriptionResponseStatusType as Status;
+use rda::model::monetization::SubscriptionStatus as Status;
 
 for subscription in ctx.http().subscriptions(PRO, user).collect().await? {
     let end = subscription.current_period_end;

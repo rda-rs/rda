@@ -700,6 +700,7 @@ fn equal_without_cosmetic(before: &Value, after: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::channel::ChannelType;
     use crate::command::{ChoiceValue, CommandOption, OptionKind};
     use crate::permissions::Permissions;
     use crate::user::Locale;
@@ -967,9 +968,9 @@ mod tests {
             assert_eq!(looser.len(), 1);
         }
 
-        let channel = |types: &[u16]| {
+        let channel = |types: &[i64]| {
             CommandOption::new(OptionKind::Channel, "in", "Where")
-                .channel_types(types.iter().copied())
+                .channel_types(types.iter().copied().map(ChannelType::from_value))
         };
         for (before, after) in [
             (channel(&[]), channel(&[0])),

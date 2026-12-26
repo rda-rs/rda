@@ -288,7 +288,7 @@ pub fn resolve(schema: &Schema, ctx: &Context<'_>) -> Result<(RustType, bool), S
                 {
                     RustType::Str
                 }
-                ["string"] => match ctx.overrides.field_type.get(ctx.field) {
+                ["string"] => match ctx.overrides.string_type(ctx.owner, ctx.field) {
                     Some(FieldType::ImageHash) => RustType::ImageHash,
                     Some(FieldType::Permissions) => RustType::Permissions,
                     None => RustType::Str,

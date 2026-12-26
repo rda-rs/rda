@@ -43,7 +43,8 @@ pub struct Fix {
     pub source: String,
     /// The schema as published, or `null` when the document has none.
     pub published: Value,
-    /// The schema to use instead.
+    /// The schema to use instead. When it is only a `$ref`, the schema is
+    /// another one under a second name, and everything refers to that one.
     pub replacement: Value,
 }
 
@@ -56,10 +57,10 @@ pub struct Fix {
 pub fn apply(document: &mut Value, text: &str) -> Result<(), String> {
     let fixes: Vec<Fix> =
         serde_json::from_str(text).map_err(|e| format!("cannot read {FILE}: {e}"))?;
-    let schemas = document["components"]["schemas"]
-        .as_object_mut()
-        .ok_or("the schema has no `components.schemas`")?;
     for fix in fixes {
+        let schemas = document["components"]["schemas"]
+            .as_object_mut()
+            .ok_or("the schema has no `components.schemas`")?;
         let name = &fix.schema;
         if fix.source.trim().is_empty() {
             return Err(format!("{FILE}: `{name}` names no source"));
@@ -70,9 +71,36 @@ pub fn apply(document: &mut Value, text: &str) -> Result<(), String> {
                  is right now, or update its `published` value"
             ));
         }
-        schemas.insert(fix.schema, fix.replacement);
+        // The same object under a second name: one type for both.
+        if let Some(target) = fix.replacement.get("$ref").and_then(Value::as_str) {
+            schemas.remove(name);
+            redirect(document, &format!("#/components/schemas/{name}"), target);
+        } else {
+            schemas.insert(fix.schema, fix.replacement);
+        }
     }
     Ok(())
+}
+
+/// Points every reference to `from` in `value` at `to`.
+fn redirect(value: &mut Value, from: &str, to: &str) {
+    match value {
+        Value::Object(object) => {
+            for (key, value) in object {
+                if key == "$ref" && value.as_str() == Some(from) {
+                    *value = Value::from(to);
+                } else {
+                    redirect(value, from, to);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                redirect(item, from, to);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Adds the endpoints and schemas in `text` to the OpenAPI `document`.
@@ -133,6 +161,22 @@ mod tests {
         let schemas = &document["components"]["schemas"];
         assert_eq!(schemas["A"], json!({"type": "string"}));
         assert_eq!(schemas["B"], json!({"type": "string"}));
+    }
+
+    #[test]
+    fn one_schema_can_stand_for_two() {
+        let mut document = document();
+        document["components"]["schemas"]["B"] = json!({"type": "object"});
+        document["paths"] = json!({"/b": [{"$ref": "#/components/schemas/B"}]});
+        let text = json!([{
+            "schema": "B",
+            "source": "docs",
+            "published": {"type": "object"},
+            "replacement": {"$ref": "#/components/schemas/A"},
+        }]);
+        apply(&mut document, &text.to_string()).unwrap();
+        assert!(document["components"]["schemas"].get("B").is_none());
+        assert_eq!(document["paths"]["/b"][0]["$ref"], "#/components/schemas/A");
     }
 
     #[test]

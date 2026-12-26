@@ -957,15 +957,15 @@ impl ThreadMembers {
 /// ```no_run
 /// # async fn run(http: rda_http::client::Http, sku: rda_model::id::SkuId,
 /// # user: rda_model::id::UserId) -> Result<(), rda_http::error::HttpError> {
-/// use rda_model::monetization::SubscriptionResponseStatusType;
+/// use rda_model::monetization::SubscriptionStatus;
 ///
 /// let mut subscriptions = http.subscriptions(sku, user);
 /// while let Some(subscription) = subscriptions.next().await {
 ///     let subscription = subscription?;
 ///     let end = subscription.current_period_end;
 ///     match subscription.status {
-///         SubscriptionResponseStatusType::Active => println!("renews on {end}"),
-///         SubscriptionResponseStatusType::Ending => println!("ends on {end}"),
+///         SubscriptionStatus::Active => println!("renews on {end}"),
+///         SubscriptionStatus::Ending => println!("ends on {end}"),
 ///         _ => {}
 ///     }
 /// }

@@ -10,7 +10,7 @@ use rda_model::decode::{DecodeReport, Degradation};
 use rda_model::gateway::{AvailableGuild, DispatchEvent, EventKind, GuildCreate};
 use rda_model::guild::Integration;
 use rda_model::json::{DeserializeOwned, FromJson};
-use rda_model::message::{Message, MessageShareCustomUserThemeBaseTheme};
+use rda_model::message::{BaseTheme, Message};
 use serde_json::{Value, json};
 
 const GUILD: &str = include_str!("fixtures/guild_create.json");
@@ -218,7 +218,7 @@ fn a_shared_theme_reads_without_a_base() {
         let message = message_with("shared_client_theme", theme);
         assert_eq!(
             message.shared_client_theme.unwrap().base_theme,
-            MessageShareCustomUserThemeBaseTheme::Unset
+            BaseTheme::Unset
         );
     }
 }
@@ -267,7 +267,7 @@ fn an_integration_without_a_user_is_kept() {
     let Integration::ExternalConnection(twitch) = &list[0] else {
         panic!("unexpected integration: {:?}", list[0]);
     };
-    assert_eq!(&*twitch.id, "1");
+    assert_eq!(twitch.id.get(), 1);
     assert_eq!(twitch.user, None);
     assert_eq!(serde_json::to_value(&list[0]).unwrap(), old);
     assert!(matches!(list[1], Integration::Discord(_)));
@@ -297,4 +297,16 @@ fn counts_and_flags_discord_does_not_document_as_required_read_as_zero() {
         "joined_at": "2021-02-12T18:25:07.972000+00:00", "pending": false,
         "premium_since": null, "roles": []}));
     assert!(member.flags.is_empty());
+}
+
+#[test]
+fn an_onboarding_option_may_have_no_emoji() {
+    // discord: developers/resources/guild.mdx, "Prompt Option Structure":
+    // `emoji?`.
+    let onboarding: rda_model::guild::GuildOnboarding = read(json!({"guild_id": "1",
+        "prompts": [{"id": "2", "title": "Games?", "single_select": false, "required": false,
+            "in_onboarding": true, "type": 0, "options": [{"id": "3", "title": "Chess",
+                "description": null, "role_ids": ["4"], "channel_ids": []}]}],
+        "default_channel_ids": [], "enabled": true, "mode": 0}));
+    assert_eq!(onboarding.prompts[0].options[0].emoji, None);
 }

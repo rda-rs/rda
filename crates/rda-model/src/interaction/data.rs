@@ -9,7 +9,7 @@ use crate::decode::{DecodeReport, Degradation};
 use crate::generated::interaction::{
     ApplicationCommandOptionType, ApplicationCommandType, InteractionType,
 };
-use crate::id::{CommandId, GenericId, GuildId};
+use crate::id::{AttachmentId, CommandId, GenericId, GuildId};
 use crate::raw::RawValue;
 
 /// The `data` of an incoming interaction, read for its type.
@@ -677,8 +677,10 @@ pub enum ModalComponent {
         id: Option<u32>,
         /// The upload's custom ID.
         custom_id: String,
-        /// The attachment IDs.
-        values: Vec<String>,
+        /// The IDs of the uploaded files, in the order the user chose them.
+        /// The files are in the submission's resolved data, under
+        /// [`attachments`](ResolvedData::attachments).
+        values: Vec<AttachmentId>,
     },
     /// A radio group and the value of the chosen option.
     #[non_exhaustive]
@@ -814,7 +816,7 @@ impl ModalComponent {
             MessageComponentType::FileUpload => Self::FileUpload {
                 id,
                 custom_id,
-                values: r.strings(fields.take("values")),
+                values: r.ids(fields.take("values")),
             },
             MessageComponentType::CheckboxGroup => Self::CheckboxGroup {
                 id,
@@ -877,13 +879,12 @@ impl ModalComponent {
         }
     }
 
-    /// The list of values: of a select menu, a checkbox group or a file
-    /// upload; empty for other components.
+    /// The list of values: of a select menu or a checkbox group; empty for
+    /// other components. The files of an upload are IDs, in
+    /// [`FileUpload`](Self::FileUpload).
     pub fn values(&self) -> &[String] {
         match self {
-            Self::Select { values, .. }
-            | Self::FileUpload { values, .. }
-            | Self::CheckboxGroup { values, .. } => values,
+            Self::Select { values, .. } | Self::CheckboxGroup { values, .. } => values,
             _ => &[],
         }
     }
@@ -1044,7 +1045,10 @@ mod tests {
             }
         ));
         assert_eq!(topic.values(), ["ui"]);
-        assert_eq!(data.component("files").unwrap().values(), ["111"]);
+        let Some(ModalComponent::FileUpload { values, .. }) = data.component("files") else {
+            panic!("no upload: {data:?}");
+        };
+        assert!(data.resolved.attachments.contains_key(&values[0]));
         assert_eq!(data.resolved.attachments.len(), 1);
         assert_eq!(data.component("size").unwrap().text(), None);
         assert_eq!(data.component("days").unwrap().values(), ["mon", "fri"]);

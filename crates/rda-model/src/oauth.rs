@@ -43,7 +43,8 @@ pub struct TokenResponse {
     /// `rda_model::webhook::Webhook`.
     pub webhook: Option<RawValue>,
     /// The server the bot was added to, when the authorization included the
-    /// `bot` scope, kept as raw JSON.
+    /// `bot` scope, kept as raw JSON: read it with [`RawValue::into_typed`]
+    /// as a [`Guild`](crate::guild::Guild).
     pub guild: Option<RawValue>,
 }
 

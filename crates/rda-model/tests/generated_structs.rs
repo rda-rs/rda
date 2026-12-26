@@ -82,6 +82,14 @@ fn role_permissions_parse_from_a_string() {
 }
 
 #[test]
+fn debug_output_hides_the_secrets_of_an_activity() {
+    let secrets = r#"{"join": "j-secret", "match": "m-secret", "spectate": "s-secret"}"#;
+    let secrets: rda_model::gateway::ActivitySecrets = serde_json::from_str(secrets).unwrap();
+    let shown = format!("{secrets:?}");
+    assert!(!shown.contains("-secret"), "{shown}");
+}
+
+#[test]
 fn debug_output_hides_webhook_credentials() {
     // discord: discord-api-docs developers/resources/webhook.mdx (example
     // incoming webhook; token and URL replaced with test values).

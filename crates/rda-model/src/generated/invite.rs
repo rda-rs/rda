@@ -1012,11 +1012,11 @@ pub struct InviteApplication {
     /// link; `None` unless that link is turned on.
     pub install_params: Option<crate::application::ApplicationOAuth2InstallParams>,
     /// The default install settings for each installation context the
-    /// application supports, keyed by the context's value as a string: `"0"`
-    /// for guild install, `"1"` for user install. `None` when left out.
+    /// application supports. A context without an entry is not supported. `None`
+    /// when Discord leaves them out.
     pub integration_types_config: Option<
         std::collections::BTreeMap<
-            crate::str::Str,
+            crate::application::ApplicationIntegrationType,
             crate::application::ApplicationIntegrationTypeConfiguration,
         >,
     >,
@@ -1228,7 +1228,7 @@ impl InviteApplication {
                 > = None;
                 let mut field_13: Option<
                     std::collections::BTreeMap<
-                        crate::str::Str,
+                        crate::application::ApplicationIntegrationType,
                         crate::application::ApplicationIntegrationTypeConfiguration,
                     >,
                 > = None;

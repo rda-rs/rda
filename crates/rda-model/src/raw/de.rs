@@ -117,7 +117,7 @@ impl<'de> MapAccess<'de> for Map {
             return Ok(None);
         };
         self.value = Some(value);
-        seed.deserialize(RawValue::String(key)).map(Some)
+        seed.deserialize(Key(key)).map(Some)
     }
 
     fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, RawError> {
@@ -197,6 +197,60 @@ impl<'de> de::Deserializer<'de> for &RawValue {
     }
 }
 
+/// The deserializer of a key: its text, or a number when the key's type asks
+/// for one, as JSON has no keys other than texts (`{"0": …}`).
+macro_rules! key_deserializer {
+    ([$($generics:tt)*] $name:ty, $key:ident => $text:expr, $any:expr) => {
+        impl<'de, $($generics)*> de::Deserializer<'de> for $name {
+            type Error = RawError;
+
+            fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RawError> {
+                let $key = self.0;
+                $any.deserialize_any(visitor)
+            }
+
+            fn deserialize_i64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RawError> {
+                let $key = &self.0;
+                match $text.parse() {
+                    Ok(number) => visitor.visit_i64(number),
+                    Err(_) => self.deserialize_any(visitor),
+                }
+            }
+
+            fn deserialize_newtype_struct<V: Visitor<'de>>(
+                self,
+                _name: &'static str,
+                visitor: V,
+            ) -> Result<V::Value, RawError> {
+                visitor.visit_newtype_struct(self)
+            }
+
+            fn deserialize_enum<V: Visitor<'de>>(
+                self,
+                name: &'static str,
+                variants: &'static [&'static str],
+                visitor: V,
+            ) -> Result<V::Value, RawError> {
+                let $key = self.0;
+                $any.deserialize_enum(name, variants, visitor)
+            }
+
+            serde_core::forward_to_deserialize_any! {
+                bool i8 i16 i32 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+                option unit unit_struct seq tuple tuple_struct map struct identifier ignored_any
+            }
+        }
+    };
+}
+
+/// A key that is handed over.
+struct Key(Str);
+key_deserializer!([] Key, key => key.as_str(), RawValue::String(key));
+
+/// A key that is read in place.
+struct KeyRef<'a>(&'a Str);
+key_deserializer!(['a] KeyRef<'a>, key => key.as_str(), IntoDeserializer::<RawError>::into_deserializer(key.as_str()));
+
 struct SeqRef<'a>(std::slice::Iter<'a, RawValue>);
 
 impl<'de> SeqAccess<'de> for SeqRef<'_> {
@@ -230,7 +284,7 @@ impl<'de> MapAccess<'de> for MapRef<'_> {
             return Ok(None);
         };
         self.value = Some(value);
-        seed.deserialize(key.as_str().into_deserializer()).map(Some)
+        seed.deserialize(KeyRef(key)).map(Some)
     }
 
     fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, RawError> {

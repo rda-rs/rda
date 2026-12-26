@@ -126,6 +126,32 @@ need none of it.
   of a number or a `ChannelId`, and their overwrites are
   `GuildTemplateOverwrite`s. These IDs only mean something inside the
   template.
+- More fields and arguments have the type they stand for:
+  - The answer of a poll is a `u32` everywhere: in `PollAnswer`, a vote event,
+    `PollWinner`, the cache, `answer_voters` and `poll_voters`. Passing the
+    answer of an event on no longer needs a cast.
+  - `integration_types_config` has `ApplicationIntegrationType` as its keys.
+  - The IDs of a Twitch or YouTube integration and of a connected account's
+    integrations are `IntegrationId`s, `OAuth2GetOpenIdConnectUserInfo::sub`
+    is a `UserId`, and the files of `ModalComponent::FileUpload` are
+    `AttachmentId`s (`ModalComponent::values` no longer has them).
+  - `ActivityParty::size` is `[u32; 2]`; `home_header` and the `asset` of an
+    avatar decoration are `ImageHash`es, which `CdnUrl::avatar_decoration`
+    takes.
+  - `CommandOption::channel_types` takes `ChannelType`s.
+  - `RoleColors` is made of `Color`s: `solid` and `gradient` cannot fail, and
+    `primary` is `None` for a role without a color. `InvalidRoleColor` and
+    `RoleColors::MAX` are gone.
+- The emoji of an onboarding option and the stickers of a
+  `GuildWithCounts` are optional, as Discord may leave them out.
+- Clearer names: `MessageApplication` (was
+  `BasicApplicationResponseWithBot`), `ComputedPermissions`
+  (`PermissionsResponse`), `SubscriptionStatus`
+  (`SubscriptionResponseStatusType`), `BaseTheme`
+  (`MessageShareCustomUserThemeBaseTheme`) and
+  `ProvisionalToken::expires_at` (`expires_at_s`). Reading a guild's
+  onboarding gives a `GuildOnboarding`, like changing it; `UserGuildOnboarding`
+  is gone.
 
 ### Added
 
@@ -1285,6 +1311,7 @@ need none of it.
 - `rda-test`: a role, member, channel or thread event for a server that was
   described without that list is kept instead of dropped, and each
   `Invocation::entitlement` has its own ID and the user it belongs to.
+- `Debug` no longer prints the join, spectate and match secrets of an activity.
 
 ## [0.1.1] - 2026-12-23
 

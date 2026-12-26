@@ -485,7 +485,7 @@ impl CdnUrl {
     /// An avatar decoration, from the `asset` of the user's avatar decoration
     /// data. PNG by default, which is animated when the decoration is;
     /// [`format`](Self::format) also takes JPEG, WebP and AVIF.
-    pub fn avatar_decoration(asset: &str) -> Self {
+    pub fn avatar_decoration(asset: &ImageHash) -> Self {
         Self::build(
             CdnAsset::AvatarDecoration,
             false,

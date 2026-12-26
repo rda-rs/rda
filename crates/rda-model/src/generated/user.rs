@@ -1321,7 +1321,7 @@ pub struct ConnectedAccountIntegration {
     /// The guild the integration is in.
     pub guild: crate::user::ConnectedAccountGuild,
     /// The ID of the integration.
-    pub id: crate::str::Str,
+    pub id: crate::id::IntegrationId,
     /// The kind of integration, such as Twitch or YouTube.
     pub kind: crate::guild::IntegrationType,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -1407,7 +1407,7 @@ impl ConnectedAccountIntegration {
                 let cx = self.0;
                 let mut field_0: Option<crate::guild::Account> = None;
                 let mut field_1: Option<crate::user::ConnectedAccountGuild> = None;
-                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::id::IntegrationId> = None;
                 let mut field_3: Option<crate::guild::IntegrationType> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -1717,7 +1717,7 @@ impl User {
 #[non_exhaustive]
 pub struct UserAvatarDecoration {
     /// The hash of the avatar decoration image, for building its CDN URL.
-    pub asset: crate::str::Str,
+    pub asset: crate::image_hash::ImageHash,
     /// The ID of the SKU the avatar decoration is sold as; `None` when Discord sends `null`.
     pub sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -1797,7 +1797,7 @@ impl UserAvatarDecoration {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_0: Option<crate::image_hash::ImageHash> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -2023,153 +2023,6 @@ impl UserCommunicationDisabledActionMetadata {
                         duration_seconds: field_0
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "duration_seconds",
-                            ))?,
-                        extra: extra.finish(),
-                    }),
-                )
-            }
-        }
-        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
-    }
-}
-/// The onboarding flow of a guild, as Discord returns it on request.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct UserGuildOnboarding {
-    /// The IDs of the channels every new member is added to automatically.
-    pub default_channel_ids: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// Whether onboarding is turned on in the guild.
-    pub enabled: bool,
-    /// The ID of the guild the onboarding belongs to.
-    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// Which settings count toward the requirements for turning onboarding on:
-    /// only the default channels, or the default channels and the prompts.
-    pub mode: crate::guild::GuildOnboardingMode,
-    /// The questions shown during onboarding and in the guild's Channels & Roles
-    /// page.
-    pub prompts: Vec<crate::guild::OnboardingPrompt>,
-    /// Keys Discord sent that this version of RDA has no field for, in
-    /// arrival order. Filled only with the `retain-unknown` feature of
-    /// `rda-model` and when at least one such key arrived; `None`
-    /// otherwise. Serializing writes these keys back after the known fields.
-    pub extra: Option<Box<crate::raw::RawObject>>,
-}
-impl serde_core::Serialize for UserGuildOnboarding {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeMap as _;
-        let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("default_channel_ids", &self.default_channel_ids)?;
-        state.serialize_entry("enabled", &self.enabled)?;
-        state.serialize_entry("guild_id", &self.guild_id)?;
-        state.serialize_entry("mode", &self.mode)?;
-        state.serialize_entry("prompts", &self.prompts)?;
-        if let Some(extra) = &self.extra {
-            for (key, value) in extra.iter() {
-                state.serialize_entry(key, value)?;
-            }
-        }
-        state.end()
-    }
-}
-impl<'de> serde_core::Deserialize<'de> for UserGuildOnboarding {
-    fn deserialize<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        <Self as crate::de::Decode<
-            'de,
-        >>::decode(deserializer, &mut crate::decode::Context::default())
-    }
-}
-impl<'de> crate::de::Decode<'de> for UserGuildOnboarding {
-    fn decode<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Self, D::Error> {
-        Self::decode_as(deserializer, cx)
-    }
-    fn decode_boxed<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Box<Self>, D::Error> {
-        Self::decode_as(deserializer, cx)
-    }
-}
-impl UserGuildOnboarding {
-    /// Parses the object into `O`: the value itself, or a box the
-    /// value is moved into once, where it is built.
-    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<O, D::Error> {
-        fn field(key: &str) -> u16 {
-            match key {
-                "default_channel_ids" => 0u16,
-                "enabled" => 1u16,
-                "guild_id" => 2u16,
-                "mode" => 3u16,
-                "prompts" => 4u16,
-                _ => crate::de::OTHER_FIELD,
-            }
-        }
-        struct Visitor<'c, O>(
-            &'c mut crate::decode::Context,
-            core::marker::PhantomData<fn() -> O>,
-        );
-        impl<'de, O: crate::de::Wrap<UserGuildOnboarding>> serde_core::de::Visitor<'de>
-        for Visitor<'_, O> {
-            type Value = O;
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a Discord UserGuildOnboarding object")
-            }
-            fn visit_map<A: serde_core::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<O, A::Error> {
-                let cx = self.0;
-                let mut field_0: Option<
-                    Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                > = None;
-                let mut field_1: Option<bool> = None;
-                let mut field_2: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
-                let mut field_3: Option<crate::guild::GuildOnboardingMode> = None;
-                let mut field_4: Option<Vec<crate::guild::OnboardingPrompt>> = None;
-                let mut extra = crate::de::Extra::default();
-                while let Some(key) = map
-                    .next_key_seed(crate::de::Key(field, &mut extra))?
-                {
-                    match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
-                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
-                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
-                        _ => extra.value(&mut map)?,
-                    }
-                }
-                Ok(
-                    O::wrap(UserGuildOnboarding {
-                        default_channel_ids: field_0
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "default_channel_ids",
-                            ))?,
-                        enabled: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "enabled",
-                            ))?,
-                        guild_id: field_2
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "guild_id",
-                            ))?,
-                        mode: field_3
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "mode",
-                            ))?,
-                        prompts: field_4
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "prompts",
                             ))?,
                         extra: extra.finish(),
                     }),

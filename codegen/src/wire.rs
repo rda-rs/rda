@@ -18,8 +18,8 @@ pub enum Form {
     HexColors,
     /// Colors as `rrggbb` texts.
     BareHexColors,
-    /// The number and the total of a shard, as a list.
-    Shard,
+    /// Two numbers that are never negative, as a list.
+    Pair,
     /// A time in Unix seconds.
     UnixSecs,
     /// A time in Unix milliseconds.
@@ -33,7 +33,7 @@ impl Form {
             Self::ColorNumber => quote! { crate::color::Color },
             Self::RoleColor => quote! { Option<crate::color::Color> },
             Self::HexColors | Self::BareHexColors => quote! { Vec<crate::color::Color> },
-            Self::Shard => quote! { [u32; 2] },
+            Self::Pair => quote! { [u32; 2] },
             Self::UnixSecs | Self::UnixMillis => quote! { crate::timestamp::Timestamp },
         }
     }
@@ -45,7 +45,7 @@ impl Form {
             Self::RoleColor => quote! { crate::wire::RoleColor },
             Self::HexColors => quote! { crate::wire::HexColors },
             Self::BareHexColors => quote! { crate::wire::BareHexColors },
-            Self::Shard => quote! { crate::wire::Shard },
+            Self::Pair => quote! { crate::wire::Pair },
             Self::UnixSecs => quote! { crate::wire::UnixSecs },
             Self::UnixMillis => quote! { crate::wire::UnixMillis },
         }
@@ -72,7 +72,7 @@ pub fn named(name: &str) -> Result<RustType, String> {
         "role_color" => Form::RoleColor,
         "hex_colors" => Form::HexColors,
         "bare_hex_colors" => Form::BareHexColors,
-        "shard" => Form::Shard,
+        "pair" => Form::Pair,
         "unix_secs" => Form::UnixSecs,
         "unix_millis" => Form::UnixMillis,
         other => return Err(format!("[wire_type] there is no form `{other}`")),

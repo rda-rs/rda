@@ -84,7 +84,7 @@ pub struct AnswerVoters {
     http: Http,
     channel: ChannelId,
     message: MessageId,
-    answer: u64,
+    answer: u32,
     pages: Paginator<User>,
 }
 
@@ -105,7 +105,7 @@ impl Http {
         &self,
         channel: ChannelId,
         message: MessageId,
-        answer: u64,
+        answer: u32,
     ) -> AnswerVoters {
         AnswerVoters {
             http: self.clone(),
