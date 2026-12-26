@@ -1026,7 +1026,7 @@ fields."flags?" = "integer"
 fields."buttons?" = "[string]"
 
 [schema.ActivityTimestamps]
-doc = "Unix times in milliseconds of an activity's start and end."
+doc = "When an activity started and ends."
 fields."start?" = "integer"
 fields."end?" = "integer"
 

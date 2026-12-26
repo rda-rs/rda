@@ -90,6 +90,30 @@ need none of it.
   error. They were ignored.
 - `count_guild_scheduled_event_users` and `get_guild_widget_png` have setters
   for their query parameters.
+- **Colors are a `Color`** instead of a number or hex text, wherever Discord
+  sends one: embeds, containers, roles, users, super reactions and shared
+  client themes. Remove `color_value()`, `accent_color_value()`,
+  `burst_color_values()` and `color_values()`. The `color` and the
+  `primary_color` of a role are `None` for a role without a color. In the raw
+  requests, the setters of a role's colors take a `Color`, or a `u32`.
+- **Times are a `Timestamp`** instead of a number of seconds or milliseconds:
+  `TypingStart::timestamp`, `Activity::created_at`, `start` and `end` of
+  `ActivityTimestamps`, `voice_start_time` and
+  `ProvisionalToken::expires_at_s`. Remove `started_at()`, `created_time()`,
+  `start_time()`, `end_time()` and `voice_started_at()`.
+- **The language of a translation is a `Locale`**: write
+  `.name_localization(Locale::De, "bannen")`, or `Locale::from_value(tag)` for
+  a tag from a file. The macros still take the tag. The
+  `name_localizations` and `description_localizations` Discord sends have
+  `Locale` keys, and `Locale` can be sorted.
+- The numeric `id` of a component is a `u32` where it is read, as in the
+  builders.
+- The maps of `ResolvedObjects` on a message have `ChannelId`, `UserId` and
+  `RoleId` keys, the nicknames of a new group message `UserId` keys, and the
+  counts of `ScheduledEventUserCount` `ScheduledEventExceptionId` keys.
+- `Ready::shard` is `Option<[u32; 2]>`, `RateLimited::opcode` a `u32`,
+  `ProvisionalToken::scopes` a list of `OAuth2Scope`, and the `locale` of the
+  OpenID Connect user info a `Locale`.
 - These can be missing and are an `Option`: `UserPii::locale` and
   `mfa_enabled`, `UnfurledMedia::id`, `ExternalConnectionIntegration::user`,
   `GuildInvite::guild_id`, `GuildChannelLocation::guild_id`. Old integrations

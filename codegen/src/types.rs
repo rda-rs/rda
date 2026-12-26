@@ -25,6 +25,8 @@ pub enum RustType {
     Bool,
     /// `i64` (every schema integer; Discord's values fit).
     Int,
+    /// `u32`, for a schema integer that is never negative (`[wire_type]`).
+    UInt32,
     /// `f64`.
     Float,
     /// `RawValue`: untyped JSON, for open-ended fields and unions not typed yet.
@@ -41,6 +43,8 @@ pub enum RustType {
         /// The Rust type name.
         name: String,
     },
+    /// A value whose JSON form is not that of its type (`[wire_type]`).
+    Wire(crate::wire::Form),
     /// A generated type, by module and name.
     Named {
         /// The public module.
@@ -52,8 +56,13 @@ pub enum RustType {
     Option(Box<RustType>),
     /// `Vec<T>`.
     Vec(Box<RustType>),
-    /// `BTreeMap<Str, T>`, for objects with arbitrary keys.
-    Map(Box<RustType>),
+    /// `BTreeMap<K, T>`, for objects with arbitrary keys (`[map_key]`).
+    Map {
+        /// The type of the keys.
+        key: Box<RustType>,
+        /// The type of the values.
+        value: Box<RustType>,
+    },
     /// `Box<T>`, for a type that contains itself.
     Boxed(Box<RustType>),
 }
@@ -62,10 +71,14 @@ impl RustType {
     /// Whether the type has a `Default` (empty string, zero, `false`, empty
     /// collection), so a missing field can fall back to it.
     pub fn has_default(&self) -> bool {
+        if let Self::Wire(form) = self {
+            return form.has_default();
+        }
         matches!(
             self,
             Self::Str
                 | Self::Int
+                | Self::UInt32
                 | Self::Float
                 | Self::Bool
                 | Self::Raw
@@ -73,7 +86,7 @@ impl RustType {
                 | Self::Presence
                 | Self::Flags { .. }
                 | Self::Vec(_)
-                | Self::Map(_)
+                | Self::Map { .. }
         )
     }
 
@@ -90,7 +103,9 @@ impl RustType {
             Self::Permissions => quote! { crate::permissions::Permissions },
             Self::Bool => quote! { bool },
             Self::Int => quote! { i64 },
+            Self::UInt32 => quote! { u32 },
             Self::Float => quote! { f64 },
+            Self::Wire(form) => form.value(),
             Self::Raw => quote! { crate::raw::RawValue },
             Self::Presence => quote! { bool },
             Self::Named { module, name } | Self::Flags { module, name } => {
@@ -106,9 +121,9 @@ impl RustType {
                 let inner = inner.tokens();
                 quote! { Vec<#inner> }
             }
-            Self::Map(inner) => {
-                let inner = inner.tokens();
-                quote! { std::collections::BTreeMap<crate::str::Str, #inner> }
+            Self::Map { key, value } => {
+                let (key, value) = (key.tokens(), value.tokens());
+                quote! { std::collections::BTreeMap<#key, #value> }
             }
             Self::Boxed(inner) => {
                 let inner = inner.tokens();
@@ -123,9 +138,10 @@ impl RustType {
     pub fn holds_raw(&self) -> bool {
         match self {
             Self::Raw => true,
-            Self::Option(inner) | Self::Vec(inner) | Self::Map(inner) | Self::Boxed(inner) => {
-                inner.holds_raw()
-            }
+            Self::Option(inner)
+            | Self::Vec(inner)
+            | Self::Map { value: inner, .. }
+            | Self::Boxed(inner) => inner.holds_raw(),
             _ => false,
         }
     }
@@ -313,7 +329,12 @@ pub fn resolve(schema: &Schema, ctx: &Context<'_>) -> Result<(RustType, bool), S
                 } else {
                     inner
                 };
-                (RustType::Map(Box::new(inner)), false)
+                let key = ctx.overrides.map_key(ctx.owner, ctx.field);
+                let map = RustType::Map {
+                    key: Box::new(key),
+                    value: Box::new(inner),
+                };
+                (map, false)
             }
             _ => (RustType::Raw, false),
         },

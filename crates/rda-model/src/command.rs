@@ -18,6 +18,7 @@ use serde_json::{Map, Value};
 use crate::application::ApplicationIntegrationType;
 use crate::interaction::{ApplicationCommandHandler, InteractionContextType};
 use crate::permissions::Permissions;
+use crate::user::Locale;
 
 // discord: developers/interactions/application-commands.mdx, "Application
 // Command Object" and "Application Command Naming".
@@ -142,7 +143,7 @@ impl From<ChoiceValue> for crate::raw::RawValue {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Text {
     default: String,
-    localized: BTreeMap<String, String>,
+    localized: BTreeMap<Locale, String>,
 }
 
 impl Text {
@@ -404,25 +405,26 @@ impl CommandOption {
         self
     }
 
-    /// Adds a translation of the name for a Discord locale (such as `en-GB` or `de`).
+    /// Adds a translation of the name for a language. Take a tag that is
+    /// only known at run time through [`Locale::from_value`].
     /// A translation equal to the default name is left out of the
     /// definition, as Discord ignores it.
-    pub fn name_localization(mut self, locale: impl Into<String>, name: impl Into<String>) -> Self {
-        self.name.localized.insert(locale.into(), name.into());
+    pub fn name_localization(mut self, locale: Locale, name: impl Into<String>) -> Self {
+        self.name.localized.insert(locale, name.into());
         self
     }
 
-    /// Adds a translation of the description for a Discord locale. A
+    /// Adds a translation of the description for a language. A
     /// translation equal to the default description is left out of the
     /// definition, as Discord ignores it.
     pub fn description_localization(
         mut self,
-        locale: impl Into<String>,
+        locale: Locale,
         description: impl Into<String>,
     ) -> Self {
         self.description
             .localized
-            .insert(locale.into(), description.into());
+            .insert(locale, description.into());
         self
     }
 }
@@ -591,25 +593,26 @@ impl CommandSpec {
         self
     }
 
-    /// Adds a translation of the name for a Discord locale (such as `en-GB` or `de`).
+    /// Adds a translation of the name for a language. Take a tag that is
+    /// only known at run time through [`Locale::from_value`].
     /// A translation equal to the default name is left out of the
     /// definition, as Discord ignores it.
-    pub fn name_localization(mut self, locale: impl Into<String>, name: impl Into<String>) -> Self {
-        self.name.localized.insert(locale.into(), name.into());
+    pub fn name_localization(mut self, locale: Locale, name: impl Into<String>) -> Self {
+        self.name.localized.insert(locale, name.into());
         self
     }
 
-    /// Adds a translation of the description for a Discord locale. A
+    /// Adds a translation of the description for a language. A
     /// translation equal to the default description is left out of the
     /// definition, as Discord ignores it.
     pub fn description_localization(
         mut self,
-        locale: impl Into<String>,
+        locale: Locale,
         description: impl Into<String>,
     ) -> Self {
         self.description
             .localized
-            .insert(locale.into(), description.into());
+            .insert(locale, description.into());
         self
     }
 
@@ -885,7 +888,10 @@ fn put_text(object: &mut Map<String, Value>, key: &str, text: &Text) {
         .localized
         .iter()
         .filter(|(_, translation)| **translation != text.default)
-        .map(|(locale, translation)| (locale.clone(), Value::from(translation.clone())))
+        .map(|(locale, translation)| {
+            let tag = locale.value().to_owned();
+            (tag, Value::from(translation.clone()))
+        })
         .filter(|(locale, translation)| kept(locale, translation))
         .collect();
     if !localized.is_empty() {
@@ -1068,11 +1074,12 @@ fn translate(
     key: &str,
     lookup: &impl Fn(&str, &str) -> Option<String>,
 ) {
-    if text.localized.contains_key(locale) {
+    let language = Locale::from_value(locale);
+    if text.localized.contains_key(&language) {
         return;
     }
     if let Some(value) = lookup(locale, key) {
-        text.localized.insert(locale.to_owned(), value);
+        text.localized.insert(language, value);
     }
 }
 
@@ -1115,7 +1122,7 @@ fn check_locales(text: &Text, path: &str) -> Result<(), CommandError> {
     match text
         .localized
         .keys()
-        .find(|locale| !LOCALES.contains(&locale.as_str()))
+        .find(|locale| !LOCALES.contains(&locale.value()))
     {
         Some(_) => Err(CommandError::new(
             path,
@@ -1597,7 +1604,7 @@ mod localize_tests {
                         .choice("Dark Blue", ChoiceValue::String("dark blue".into())),
                 ),
             )
-            .name_localization("fr", "etiquette");
+            .name_localization(Locale::Fr, "etiquette");
         let keys = std::cell::RefCell::new(Vec::new());
         let spec = spec.localized(&["fr"], |locale, key| {
             keys.borrow_mut().push(key.to_owned());
@@ -1674,7 +1681,7 @@ mod tests {
                 CommandOption::new(OptionKind::Integer, "days", "Delete messages")
                     .value_range(Some(0.0), Some(7.0)),
             )
-            .name_localization("en-GB", "ban-member")
+            .name_localization(Locale::EnGb, "ban-member")
     }
 
     #[test]
@@ -1756,7 +1763,7 @@ mod tests {
             .option(CommandOption::new(OptionKind::String, "b", "b"));
         assert!(error(mixed).what.contains("mixed"));
         assert!(
-            error(ban().name_localization("xx-YY", "y"))
+            error(ban().name_localization(Locale::from_value("xx-YY"), "y"))
                 .what
                 .contains("locale")
         );
@@ -1838,13 +1845,13 @@ mod tests {
         // "Localization": localized values identical to the default are
         // ignored, so Discord never returns them.
         let local = CommandSpec::slash("ping", "Check the bot")
-            .name_localization("en-GB", "ping")
-            .name_localization("de", "pingen")
-            .description_localization("en-GB", "Check the bot")
+            .name_localization(Locale::EnGb, "ping")
+            .name_localization(Locale::De, "pingen")
+            .description_localization(Locale::EnGb, "Check the bot")
             .option(
                 CommandOption::string("color", "Color")
-                    .name_localization("en-US", "color")
-                    .description_localization("de", "Farbe")
+                    .name_localization(Locale::EnUs, "color")
+                    .description_localization(Locale::De, "Farbe")
                     .choice("Red", ChoiceValue::String("red".into()))
                     .required(),
             );
@@ -1865,9 +1872,9 @@ mod tests {
         // The builder leaves out what normalization would remove; running
         // the normalization over its output again must change nothing.
         let spec = CommandSpec::slash("admin", "")
-            .description_localization("de", "Verwaltung")
-            .description_localization("fr", "")
-            .name_localization("de", "admin")
+            .description_localization(Locale::De, "Verwaltung")
+            .description_localization(Locale::Fr, "")
+            .name_localization(Locale::De, "admin")
             .nsfw()
             .contexts([InteractionContextType::Guild])
             .option(
@@ -2024,7 +2031,7 @@ mod tests {
         bad_locale.choices[0]
             .0
             .localized
-            .insert("xx".into(), "Rot".into());
+            .insert(Locale::from_value("xx"), "Rot".into());
         fails(bad_locale, "locale");
 
         // Bounds: numbers only, whole on integers, in order and in range.
@@ -2051,19 +2058,19 @@ mod tests {
         let long = "x".repeat(33);
         assert!(
             CommandSpec::message("Report")
-                .name_localization("de", long.as_str())
+                .name_localization(Locale::De, long.as_str())
                 .validate()
                 .is_err()
         );
         assert!(
             CommandSpec::entry_point("Launch", "Open the game")
-                .name_localization("de", long.as_str())
+                .name_localization(Locale::De, long.as_str())
                 .validate()
                 .is_err()
         );
         assert_eq!(
             CommandSpec::user("Report")
-                .name_localization("de", "Melden")
+                .name_localization(Locale::De, "Melden")
                 .validate(),
             Ok(())
         );

@@ -195,12 +195,14 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
                     description_localizations,
                 } = record;
                 let variant = syn::Ident::new(kind.variant, Span::call_site());
-                let names = name_localizations
-                    .iter()
-                    .map(|(locale, text)| quote!(.name_localization(#locale, #text)));
-                let descriptions = description_localizations
-                    .iter()
-                    .map(|(locale, text)| quote!(.description_localization(#locale, #text)));
+                let names = name_localizations.iter().map(|(locale, text)| {
+                    let locale = quote!(#krate::model::user::Locale::from_value(#locale));
+                    quote!(.name_localization(#locale, #text))
+                });
+                let descriptions = description_localizations.iter().map(|(locale, text)| {
+                    let locale = quote!(#krate::model::user::Locale::from_value(#locale));
+                    quote!(.description_localization(#locale, #text))
+                });
                 records.push(quote! {
                     #krate::linked_roles::RoleConnectionMetadata::new(
                         #krate::model::application::MetadataItemType::#variant,
@@ -579,7 +581,7 @@ mod tests {
             "{output}"
         );
         assert!(
-            output.contains("name_localization (\"de\" , \"Stufe\")"),
+            output.contains("Locale :: from_value (\"de\") , \"Stufe\")"),
             "{output}"
         );
         assert!(!output.contains("compile_error"), "{output}");

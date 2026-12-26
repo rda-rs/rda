@@ -9,6 +9,20 @@ use crate::format::{Mention, Mentionable};
 
 crate::flags::all_user_flags!(User, UserPii);
 
+/// Sorted by the language tag, like the keys of the translations Discord
+/// sends.
+impl Ord for Locale {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.value().cmp(other.value())
+    }
+}
+
+impl PartialOrd for Locale {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 impl Locale {
     /// The language's name in English, such as "German", for a log, a list or
     /// a menu; `None` for a locale this version of RDA does not know, whose tag

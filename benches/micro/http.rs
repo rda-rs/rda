@@ -362,7 +362,7 @@ mod linux {
                     format!("Runs maintenance task {index}")
                 };
                 let mut spec = CommandSpec::slash(format!("task-{index:04}"), description)
-                    .name_localization("de", format!("aufgabe-{index:04}"))
+                    .name_localization(Locale::De, format!("aufgabe-{index:04}"))
                     .option(CommandOption::string("target", "What to run it on").required())
                     .option(
                         CommandOption::new(OptionKind::Integer, "retries", "How often to retry")

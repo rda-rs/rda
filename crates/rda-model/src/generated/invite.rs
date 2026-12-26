@@ -1810,10 +1810,9 @@ impl InviteGuild {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InviteGuildRole {
-    /// The role's color as an RGB integer, `0` for no color; deprecated by
-    /// Discord in favor of [`colors`](Self::colors), whose primary color it
-    /// matches.
-    pub color: i64,
+    /// The role's color; `None` for a role without one. Deprecated by Discord
+    /// in favor of [`colors`](Self::colors), whose primary color it matches.
+    pub color: Option<crate::color::Color>,
     /// The role's colors: the primary color and, for a gradient or holographic
     /// role, a second and third.
     pub colors: crate::guild::GuildRoleColors,
@@ -1843,7 +1842,11 @@ impl serde_core::Serialize for InviteGuildRole {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("color", &self.color)?;
+        state
+            .serialize_entry(
+                "color",
+                &crate::wire::Write::<crate::wire::RoleColor>(&self.color),
+            )?;
         state.serialize_entry("colors", &self.colors)?;
         if let Some(value) = &self.icon {
             state.serialize_entry("icon", value)?;
@@ -1923,7 +1926,7 @@ impl InviteGuildRole {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<Option<crate::color::Color>> = None;
                 let mut field_1: Option<crate::guild::GuildRoleColors> = None;
                 let mut field_2: Option<crate::image_hash::ImageHash> = None;
                 let mut field_3: Option<crate::id::Id<crate::id::marker::RoleMarker>> = None;
@@ -1936,7 +1939,13 @@ impl InviteGuildRole {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::RoleColor>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),

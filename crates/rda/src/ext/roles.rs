@@ -37,7 +37,7 @@ fn check_name(name: &str) -> Result {
 /// of a gradient role would keep them.
 fn solid(color: Color) -> RoleColors {
     RoleColors::new()
-        .primary_color(color.into())
+        .primary_color(color)
         .clear_secondary_color()
         .clear_tertiary_color()
 }
@@ -90,7 +90,7 @@ impl CreateRole {
     /// The role's color, shown on its members' names. Without it the role
     /// has no color.
     pub fn color(mut self, color: impl Into<Color>) -> Self {
-        self.settings.colors = Some(RoleColors::new().primary_color(color.into().into()));
+        self.settings.colors = Some(RoleColors::new().primary_color(color.into()));
         self
     }
 
@@ -101,8 +101,8 @@ impl CreateRole {
     pub fn gradient(mut self, from: impl Into<Color>, to: impl Into<Color>) -> Self {
         self.settings.colors = Some(
             RoleColors::new()
-                .primary_color(from.into().into())
-                .secondary_color(to.into().into())
+                .primary_color(from.into())
+                .secondary_color(to.into())
                 .clear_tertiary_color(),
         );
         self
@@ -285,8 +285,8 @@ impl EditRole {
     pub fn gradient(mut self, from: impl Into<Color>, to: impl Into<Color>) -> Self {
         self.settings.colors = Some(
             RoleColors::new()
-                .primary_color(from.into().into())
-                .secondary_color(to.into().into())
+                .primary_color(from.into())
+                .secondary_color(to.into())
                 .clear_tertiary_color(),
         );
         self

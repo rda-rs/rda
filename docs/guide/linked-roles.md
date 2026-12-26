@@ -12,6 +12,7 @@ compare the value:
 ```rust
 use rda::http::oauth::RoleConnectionMetadata;
 use rda::model::application::MetadataItemType;
+use rda::model::user::Locale;
 # let (http, application_id): (Http, rda::model::id::ApplicationId) = any();
 
 http.api().update_application_role_connections_metadata(
@@ -23,7 +24,7 @@ http.api().update_application_role_connections_metadata(
             "Level",
             "Reached at least this level",
         )
-        .name_localization("de", "Stufe"),
+        .name_localization(Locale::De, "Stufe"),
         RoleConnectionMetadata::new(
             MetadataItemType::BooleanEqual,
             "verified",

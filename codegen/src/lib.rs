@@ -34,6 +34,7 @@ pub mod request_unions;
 pub mod samples;
 pub mod types;
 pub mod unions;
+pub mod wire;
 
 use std::path::{Path, PathBuf};
 

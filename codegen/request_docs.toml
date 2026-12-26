@@ -255,7 +255,7 @@ The permissions the role grants. A new role gets the permissions of
 `@everyone` when it is unset. The bot can only give a role permissions it
 has itself, and only edit roles below its highest role."""
 "{CreateRoleRequest,UpdateRoleRequestPartial}.color" = """
-The role color as an RGB integer (`0xRRGGBB`); 0 means no color.
+The role color; black (`Color::BLACK`, 0) means no color.
 Deprecated in favor of [`colors`](Self::colors), which also supports
 gradients."""
 "{CreateRoleRequest,UpdateRoleRequestPartial}.colors" = """
@@ -273,7 +273,7 @@ Needs the `ROLE_ICONS` guild feature."""
 "{CreateRoleRequest,UpdateRoleRequestPartial}.mentionable" = """
 Whether anyone may mention the role with `@role`. Off by default."""
 "RoleColors.primary_color" = """
-The main role color as an RGB integer (`0xRRGGBB`), 0 to `0xFFFFFF`."""
+The main role color; black (`Color::BLACK`, 0) means no color."""
 "RoleColors.secondary_color" = """
 A second color that turns the role color into a gradient from the primary
 color. Needs the `ENHANCED_ROLE_COLORS` guild feature."""
@@ -1711,8 +1711,7 @@ How much space the separator takes: small (the default) or large."""
 The components inside the container: action rows, text displays,
 sections, media galleries, separators and files."""
 "ContainerComponentForMessageRequest.accent_color" = """
-The color of the bar on the container's edge, as RGB from `0x000000` to
-`0xFFFFFF`."""
+The color of the bar on the container's edge."""
 "ContainerComponentForMessageRequest.spoiler" = """
 Whether the whole container is blurred until clicked. Off by default."""
 "{UnfurledMediaRequest,UnfurledMediaRequestWithAttachmentReferenceRequired}.url" = """

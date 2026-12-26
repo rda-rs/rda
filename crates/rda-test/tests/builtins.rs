@@ -8,6 +8,7 @@ use rda::interaction::ctx::Ctx;
 use rda::model::command::{CommandOption, CommandSpec};
 use rda::model::interaction::InteractionContextType;
 use rda::model::permissions::Permissions;
+use rda::model::user::Locale;
 use rda_test::bot::TestBot;
 use serde_json::Value;
 
@@ -592,8 +593,8 @@ async fn help_in_a_dm_leaves_out_what_only_servers_have() {
             .register(
                 CommandBuilder::from_spec(
                     CommandSpec::slash("roll", "Rolls a die")
-                        .name_localization("de", "wuerfeln")
-                        .description_localization("de", "Wirft einen Würfel"),
+                        .name_localization(Locale::De, "wuerfeln")
+                        .description_localization(Locale::De, "Wirft einen Würfel"),
                 )
                 .handler(async |_: Ctx| Ok(())),
             )

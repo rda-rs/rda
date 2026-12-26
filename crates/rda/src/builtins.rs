@@ -81,6 +81,7 @@ use rda_base::rt::BoxFuture;
 use rda_http::builders::component::{Button, Component, Select, SelectOption};
 use rda_http::builders::{Embed, Reply};
 use rda_model::command::{CommandKind, CommandOption, CommandSpec};
+use rda_model::user::Locale;
 
 use crate::error::Result;
 use crate::interaction::IncomingInteraction;
@@ -164,15 +165,15 @@ const PAGE_CHARS: usize = 4000;
 /// [`Command::is_owners_only_at`]: crate::interaction::command::Command::is_owners_only_at
 pub fn help() -> BuiltCommand {
     let spec = CommandSpec::slash("help", "Lists the bot's commands")
-        .description_localization("de", "Zeigt die Befehle des Bots")
+        .description_localization(Locale::De, "Zeigt die Befehle des Bots")
         .option(
             CommandOption::string("command", "A command to show in detail")
-                .description_localization("de", "Ein Befehl, der ausführlich gezeigt wird")
+                .description_localization(Locale::De, "Ein Befehl, der ausführlich gezeigt wird")
                 .max_length(100),
         )
         .option(
             CommandOption::integer("page", "The page of the list to show")
-                .description_localization("de", "Die Seite der Liste, die gezeigt wird")
+                .description_localization(Locale::De, "Die Seite der Liste, die gezeigt wird")
                 .min_value(1.0),
         );
     CommandBuilder::from_spec(spec)
@@ -201,7 +202,7 @@ pub fn help() -> BuiltCommand {
 /// only the REST round trip.
 pub fn ping() -> BuiltCommand {
     let spec = CommandSpec::slash("ping", "Shows the bot's latency")
-        .description_localization("de", "Zeigt die Latenz des Bots");
+        .description_localization(Locale::De, "Zeigt die Latenz des Bots");
     CommandBuilder::from_spec(spec).handler(async |ctx: Ctx| {
         let clock = std::sync::Arc::clone(ctx.http().clock());
         let start = clock.mono();
@@ -687,11 +688,11 @@ mod tests {
                     "add",
                     "Adds a tag",
                 )
-                .description_localization("de", "Fügt ein Tag hinzu")
-                .name_localization("de", "neu")
+                .description_localization(Locale::De, "Fügt ein Tag hinzu")
+                .name_localization(Locale::De, "neu")
                 .option(
                     CommandOption::string("text", "What it says")
-                        .name_localization("de", "inhalt")
+                        .name_localization(Locale::De, "inhalt")
                         .required(),
                 ),
             )

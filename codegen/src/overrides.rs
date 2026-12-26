@@ -62,6 +62,17 @@ pub struct Overrides {
     /// set, so a missing field in a tolerant schema falls back to it.
     #[serde(default)]
     pub flags_type: BTreeMap<String, String>,
+    /// Forms of fields whose JSON does not suggest their type, by
+    /// `Schema.field` (or `{A,B}.field`): `color`, `role_color`,
+    /// `hex_colors`, `bare_hex_colors`, `shard`, `unix_secs`, `unix_millis` or `u32`;
+    /// see [`crate::wire`].
+    #[serde(default, deserialize_with = "expanded_wire_types")]
+    pub wire_type: BTreeMap<String, String>,
+    /// What the keys of an object used as a map are, by field name or
+    /// `Schema.field`: an ID marker such as `User`, or `Locale`. Keys of
+    /// other maps are text.
+    #[serde(default)]
+    pub map_key: BTreeMap<String, String>,
     /// Fields and responses that are raw JSON on purpose, with the reason:
     /// `Schema.field` (an operation ID for inline bodies) or, for a response
     /// without a generated type, the operation ID. Anything else the
@@ -188,6 +199,15 @@ where
 {
     let raw = BTreeMap::<String, String>::deserialize(deserializer)?;
     expand_fields("field_doc", "doc", raw).map_err(serde::de::Error::custom)
+}
+
+/// Reads the `[wire_type]` table, expanding `{A,B}.field` keys.
+fn expanded_wire_types<'de, D>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = BTreeMap::deserialize(deserializer)?;
+    expand_fields("wire_type", "form", raw).map_err(serde::de::Error::custom)
 }
 
 /// Reads a list of fields, expanding `{A,B}.field` entries.
@@ -458,6 +478,34 @@ impl Overrides {
         path.split_once("::")
             .map(|(module, name)| Some((module.to_owned(), name.to_owned())))
             .ok_or_else(|| format!("[flags_type] {owner}.{json}: write the type as `module::Type`"))
+    }
+
+    /// The type of field `json` of schema `owner` in `[wire_type]`.
+    ///
+    /// # Errors
+    ///
+    /// An entry that names no form.
+    pub fn wire_type(
+        &self,
+        owner: &str,
+        json: &str,
+    ) -> Result<Option<crate::types::RustType>, String> {
+        let form = self.wire_type.get(&format!("{owner}.{json}"));
+        form.map(|name| crate::wire::named(name)).transpose()
+    }
+
+    /// The type of the keys of the map field `json` of schema `owner`.
+    pub fn map_key(&self, owner: &str, json: &str) -> crate::types::RustType {
+        use crate::types::RustType;
+        let named = self.map_key.get(&format!("{owner}.{json}"));
+        match named.or_else(|| self.map_key.get(json)).map(String::as_str) {
+            None => RustType::Str,
+            Some("Locale") => RustType::Named {
+                module: "user".to_owned(),
+                name: "Locale".to_owned(),
+            },
+            Some(marker) => RustType::Id(marker.to_owned()),
+        }
     }
 
     /// Reads `names.lock` from the codegen package directory into

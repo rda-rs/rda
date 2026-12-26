@@ -2556,8 +2556,8 @@ pub struct CustomClientTheme {
     /// The light or dark mode the theme is built on; also `Unset` when Discord
     /// leaves it out.
     pub base_theme: crate::message::MessageShareCustomUserThemeBaseTheme,
-    /// The colors of the theme as hexadecimal strings without `#` (at most five).
-    pub colors: Vec<crate::str::Str>,
+    /// The colors of the theme (at most five).
+    pub colors: Vec<crate::color::Color>,
     /// The direction of the theme's color gradient in degrees (0 to 360).
     pub gradient_angle: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -2575,7 +2575,11 @@ impl serde_core::Serialize for CustomClientTheme {
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("base_mix", &self.base_mix)?;
         state.serialize_entry("base_theme", &self.base_theme)?;
-        state.serialize_entry("colors", &self.colors)?;
+        state
+            .serialize_entry(
+                "colors",
+                &crate::wire::Write::<crate::wire::BareHexColors>(&self.colors),
+            )?;
         state.serialize_entry("gradient_angle", &self.gradient_angle)?;
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -2643,7 +2647,7 @@ impl CustomClientTheme {
                 let mut field_1: Option<
                     crate::message::MessageShareCustomUserThemeBaseTheme,
                 > = None;
-                let mut field_2: Option<Vec<crate::str::Str>> = None;
+                let mut field_2: Option<Vec<crate::color::Color>> = None;
                 let mut field_3: Option<i64> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -2652,7 +2656,13 @@ impl CustomClientTheme {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => {
+                            field_2 = crate::de::next::<
+                                crate::wire::Read<crate::wire::BareHexColors>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -3757,8 +3767,8 @@ pub struct MessageEmbed {
     pub audio: Option<crate::message::MessageEmbedAudio>,
     /// The author shown at the top of the embed.
     pub author: Option<crate::message::MessageEmbedAuthor>,
-    /// The color of the embed's side bar, as an RGB integer (`0xRRGGBB`).
-    pub color: Option<i64>,
+    /// The color of the embed's side bar.
+    pub color: Option<crate::color::Color>,
     /// The components a link preview is built from; only set on embeds of type `components`.
     pub components: Option<Vec<crate::component::ContainerComponent>>,
     /// The main text of the embed (at most 4096 characters).
@@ -3811,7 +3821,11 @@ impl serde_core::Serialize for MessageEmbed {
             state.serialize_entry("author", value)?;
         }
         if let Some(value) = &self.color {
-            state.serialize_entry("color", value)?;
+            state
+                .serialize_entry(
+                    "color",
+                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
+                )?;
         }
         if let Some(value) = &self.components {
             state.serialize_entry("components", value)?;
@@ -3928,7 +3942,7 @@ impl MessageEmbed {
                 let cx = self.0;
                 let mut field_0: Option<crate::message::MessageEmbedAudio> = None;
                 let mut field_1: Option<crate::message::MessageEmbedAuthor> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<crate::color::Color> = None;
                 let mut field_3: Option<Vec<crate::component::ContainerComponent>> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<Vec<crate::message::MessageEmbedField>> = None;
@@ -3949,7 +3963,13 @@ impl MessageEmbed {
                     match key {
                         0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        2u16 => {
+                            field_2 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
@@ -5337,8 +5357,8 @@ impl MessageMentionChannel {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReaction {
-    /// The colors of the super reaction animation, as hexadecimal color strings.
-    pub burst_colors: Vec<crate::str::Str>,
+    /// The colors of the super reaction animation.
+    pub burst_colors: Vec<crate::color::Color>,
     /// How many times the emoji was used to react, super reactions included.
     pub count: i64,
     /// The count split into normal and super reactions.
@@ -5362,7 +5382,11 @@ impl serde_core::Serialize for MessageReaction {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("burst_colors", &self.burst_colors)?;
+        state
+            .serialize_entry(
+                "burst_colors",
+                &crate::wire::Write::<crate::wire::HexColors>(&self.burst_colors),
+            )?;
         state.serialize_entry("count", &self.count)?;
         state.serialize_entry("count_details", &self.count_details)?;
         state.serialize_entry("emoji", &self.emoji)?;
@@ -5432,7 +5456,7 @@ impl MessageReaction {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<Vec<crate::str::Str>> = None;
+                let mut field_0: Option<Vec<crate::color::Color>> = None;
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<crate::message::MessageReactionCountDetails> = None;
                 let mut field_3: Option<crate::message::MessageReactionEmoji> = None;
@@ -5443,7 +5467,13 @@ impl MessageReaction {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::HexColors>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),

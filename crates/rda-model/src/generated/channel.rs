@@ -1024,7 +1024,7 @@ pub struct ChannelSelectComponent {
     /// Whether the select menu is disabled; `None` means it is not.
     pub disabled: Option<bool>,
     /// The numeric identifier of the component within the message.
-    pub id: i64,
+    pub id: u32,
     /// The most channels that can be chosen (1 to 25).
     pub max_values: i64,
     /// The fewest channels that must be chosen (0 to 25).
@@ -1138,7 +1138,7 @@ impl ChannelSelectComponent {
                     Vec<crate::channel::ChannelSelectDefaultValue>,
                 > = None;
                 let mut field_3: Option<bool> = None;
-                let mut field_4: Option<i64> = None;
+                let mut field_4: Option<u32> = None;
                 let mut field_5: Option<i64> = None;
                 let mut field_6: Option<i64> = None;
                 let mut field_7: Option<crate::str::Str> = None;

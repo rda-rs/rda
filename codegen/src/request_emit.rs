@@ -825,6 +825,21 @@ fn request_type(
     if let Some((module, name)) = overrides.flags_type(owner, json)? {
         return Ok(RustType::Flags { module, name });
     }
+    if let Some(ty) = overrides.wire_type(owner, json)? {
+        return Ok(match ty {
+            // A color in a request is written as its number anyway.
+            RustType::Wire(crate::wire::Form::ColorNumber) => RustType::Named {
+                module: "color".to_owned(),
+                name: "Color".to_owned(),
+            },
+            RustType::Wire(_) => {
+                return Err(format!(
+                    "[wire_type] {owner}.{json}: a request writes only `color` and `u32`"
+                ));
+            }
+            other => other,
+        });
+    }
     let permissions = matches!(
         overrides.field_type.get(json),
         Some(crate::overrides::FieldType::Permissions)
@@ -914,8 +929,10 @@ pub fn http_tokens(ty: &RustType) -> TokenStream {
         RustType::Permissions => quote! { rda_model::permissions::Permissions },
         RustType::Bool | RustType::Presence => quote! { bool },
         RustType::Int => quote! { i64 },
+        RustType::UInt32 => quote! { u32 },
         RustType::Float => quote! { f64 },
         RustType::Raw => quote! { rda_model::raw::RawValue },
+        RustType::Wire(form) => unreachable!("no request writes {form:?}"),
         RustType::Flags { module, name } => {
             let module = format_ident!("{module}");
             let name = format_ident!("{name}");
@@ -933,9 +950,9 @@ pub fn http_tokens(ty: &RustType) -> TokenStream {
             let inner = http_tokens(inner);
             quote! { Vec<#inner> }
         }
-        RustType::Map(inner) => {
-            let inner = http_tokens(inner);
-            quote! { std::collections::BTreeMap<rda_model::str::Str, #inner> }
+        RustType::Map { key, value } => {
+            let (key, value) = (http_tokens(key), http_tokens(value));
+            quote! { std::collections::BTreeMap<#key, #value> }
         }
         RustType::Boxed(inner) => {
             let inner = http_tokens(inner);

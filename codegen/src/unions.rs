@@ -489,7 +489,15 @@ pub fn emit_union(
                         .unwrap_or_default();
                     let typed = typed_local(key, group);
                     // Buffered when it came before the discriminator.
-                    let buffered = match crate::emit::tolerant_element(&field.ty, tolerant) {
+                    let element = crate::emit::tolerant_element(&field.ty, tolerant);
+                    let buffered = match element {
+                        _ if let RustType::Wire(form) = &field.ty => {
+                            let form = form.path();
+                            quote! {
+                                crate::de::from_raw_in::<crate::wire::Read<#form>, A::Error>(#var, cx)?
+                                    .and_then(|read| read.0)
+                            }
+                        }
                         Some(element) => quote! {
                             crate::de::from_raw_in::<crate::de::Tolerant<#element>, A::Error>(#var, cx)?
                                 .map(|list| list.0)
@@ -580,9 +588,12 @@ pub fn emit_union(
         };
         read_arms.push(quote! { crate::de::UnionKey::Field(#position) => #read, });
         if index != discriminator_index {
+            let value = shared[index].map_or(quote! { value }, |ty| {
+                crate::wire::written(ty, &quote! { value })
+            });
             raw_pushes.push(quote! {
                 if let Some(value) = &#var {
-                    entries.push((crate::str::Str::new(#key), crate::de::to_raw::<_, A::Error>(value)?));
+                    entries.push((crate::str::Str::new(#key), crate::de::to_raw::<_, A::Error>(#value)?));
                 }
             });
         }

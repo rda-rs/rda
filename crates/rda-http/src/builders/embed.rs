@@ -436,10 +436,7 @@ impl From<&MessageEmbed> for Embed {
             title: embed.title.clone(),
             description: embed.description.clone(),
             url: embed.url.clone(),
-            color: embed
-                .color
-                .and_then(|color| u32::try_from(color).ok())
-                .map(Color::new),
+            color: embed.color,
             timestamp: embed.timestamp,
             fields: embed
                 .fields

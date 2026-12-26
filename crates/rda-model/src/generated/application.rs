@@ -3530,7 +3530,7 @@ pub struct ApplicationRoleConnectionsMetadataItem {
     pub description: crate::str::Str,
     /// The description in other languages, keyed by locale; `None` when there are none.
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The key of the metadata field in a user's role connection (1 to 50
     /// characters of `a-z`, `0-9` and `_`).
@@ -3539,7 +3539,7 @@ pub struct ApplicationRoleConnectionsMetadataItem {
     pub name: crate::str::Str,
     /// The name in other languages, keyed by locale; `None` when there are none.
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// How the user's value is compared with the value a guild sets in a linked role's requirement.
     pub kind: crate::application::MetadataItemType,
@@ -3634,12 +3634,12 @@ impl ApplicationRoleConnectionsMetadataItem {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_5: Option<crate::application::MetadataItemType> = None;
                 let mut extra = crate::de::Extra::default();

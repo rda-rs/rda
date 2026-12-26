@@ -6,6 +6,7 @@ use rda_base::rt::BoxFuture;
 use rda_http::commands::{CommandSync, RegisteredCommand, SyncReport};
 use rda_model::command::{ChoiceValue, CommandKind, CommandOption, CommandSpec};
 use rda_model::permissions::Permissions;
+use rda_model::user::Locale;
 
 use super::{text, translator};
 use crate::error::Result;
@@ -282,11 +283,11 @@ impl Target {
 )]
 pub fn register() -> BuiltinCommand {
     let spec = CommandSpec::slash("register", "Syncs the bot's commands with Discord")
-        .description_localization("de", "Gleicht die Befehle des Bots mit Discord ab")
+        .description_localization(Locale::De, "Gleicht die Befehle des Bots mit Discord ab")
         .option(
             CommandOption::string("target", "Where to sync the commands (default: global)")
                 .description_localization(
-                    "de",
+                    Locale::De,
                     "Wohin die Befehle übertragen werden (Standard: global)",
                 )
                 .choice("global", ChoiceValue::String("global".to_owned()))
@@ -303,7 +304,7 @@ pub fn register() -> BuiltinCommand {
                 "Confirms a removal: of the global commands, or of a server's own",
             )
             .description_localization(
-                "de",
+                Locale::De,
                 "Bestätigt das Entfernen: der globalen Befehle oder der eigenen des Servers",
             ),
         );
@@ -543,7 +544,7 @@ fn failed(translator: &Translator, error: &dyn std::error::Error) -> String {
 /// [`PrefixConfig::ephemeral`]: crate::interaction::prefix::PrefixConfig::ephemeral
 pub fn servers() -> BuiltinCommand {
     let spec = CommandSpec::slash("servers", "Lists the servers the bot is in")
-        .description_localization("de", "Zeigt die Server, auf denen der Bot ist");
+        .description_localization(Locale::De, "Zeigt die Server, auf denen der Bot ist");
     BuiltinCommand::owners_only(spec, |ctx| Box::pin(run_servers(ctx)))
 }
 

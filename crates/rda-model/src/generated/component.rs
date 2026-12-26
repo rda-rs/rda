@@ -737,7 +737,7 @@ pub struct ActionRowComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The component type; always the action row (1).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -818,7 +818,7 @@ impl ActionRowComponent {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::component::ActionRowChild>> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -865,7 +865,7 @@ pub struct ButtonComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The text on the button (at most 80 characters); `None` when it has none.
     pub label: Option<crate::str::Str>,
     /// The ID of the SKU a premium button lets the user buy; `None` for every other style.
@@ -981,7 +981,7 @@ impl ButtonComponent {
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<bool> = None;
                 let mut field_2: Option<crate::component::ComponentEmoji> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<u32> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
                 let mut field_6: Option<crate::component::ButtonStyleType> = None;
@@ -1036,7 +1036,7 @@ pub struct CollapsibleComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The items users can expand (1 to 10).
     pub items: Vec<crate::component::CollapsibleItem>,
     /// The component type; always the collapsible (24).
@@ -1118,7 +1118,7 @@ impl CollapsibleComponent {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<u32> = None;
                 let mut field_1: Option<Vec<crate::component::CollapsibleItem>> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut extra = crate::de::Extra::default();
@@ -1408,16 +1408,15 @@ impl ComponentEmoji {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ContainerComponent {
-    /// The color of the bar along the container's edge, as an RGB integer
-    /// (`0xRRGGBB`); `None` when it has no accent color.
-    pub accent_color: Option<i64>,
+    /// The color of the bar along the container's edge; `None` when it has no accent color.
+    pub accent_color: Option<crate::color::Color>,
     /// The components grouped in the container: action rows, text displays,
     /// sections, media galleries, separators and files.
     pub components: Vec<crate::component::ContainerChild>,
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// Whether the container's content is blurred until the user reveals it.
     pub spoiler: bool,
     /// The component type; always the container (17).
@@ -1436,7 +1435,11 @@ impl serde_core::Serialize for ContainerComponent {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
         if let Some(value) = &self.accent_color {
-            state.serialize_entry("accent_color", value)?;
+            state
+                .serialize_entry(
+                    "accent_color",
+                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
+                )?;
         }
         state.serialize_entry("components", &self.components)?;
         state.serialize_entry("id", &self.id)?;
@@ -1505,9 +1508,9 @@ impl ContainerComponent {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<crate::color::Color> = None;
                 let mut field_1: Option<Vec<crate::component::ContainerChild>> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<u32> = None;
                 let mut field_3: Option<bool> = None;
                 let mut field_4: Option<crate::component::MessageComponentType> = None;
                 let mut extra = crate::de::Extra::default();
@@ -1515,7 +1518,13 @@ impl ContainerComponent {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         1u16 => {
                             field_1 = Some(
                                 crate::de::next::<
@@ -1562,7 +1571,7 @@ pub struct FileComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The name of the file, filled in by Discord; `None` when Discord does not know it.
     pub name: Option<crate::str::Str>,
     /// The size of the file in bytes, filled in by Discord; `None` when Discord does not know it.
@@ -1659,7 +1668,7 @@ impl FileComponent {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::component::UnfurledMedia> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<i64> = None;
                 let mut field_4: Option<bool> = None;
@@ -1707,7 +1716,7 @@ pub struct MediaGalleryComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The media shown in the gallery (1 to 10 items).
     pub items: Vec<crate::component::MediaGalleryItem>,
     /// The component type; always the media gallery (12).
@@ -1789,7 +1798,7 @@ impl MediaGalleryComponent {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<u32> = None;
                 let mut field_1: Option<Vec<crate::component::MediaGalleryItem>> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut extra = crate::de::Extra::default();
@@ -1966,7 +1975,7 @@ pub struct MentionableSelectComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The most users or roles that can be chosen (1 to 25).
     pub max_values: i64,
     /// The fewest users or roles that must be chosen (0 to 25).
@@ -2075,7 +2084,7 @@ impl MentionableSelectComponent {
                     Vec<crate::component::MentionableDefaultValue>,
                 > = None;
                 let mut field_2: Option<bool> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<u32> = None;
                 let mut field_4: Option<i64> = None;
                 let mut field_5: Option<i64> = None;
                 let mut field_6: Option<crate::str::Str> = None;
@@ -2135,7 +2144,7 @@ pub struct MenuActionItemComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The text of the item (at most 80 characters).
     pub label: crate::str::Str,
     /// How the item looks and acts; `None` means the default style.
@@ -2251,7 +2260,7 @@ impl MenuActionItemComponent {
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<bool> = None;
                 let mut field_3: Option<crate::component::ComponentEmoji> = None;
-                let mut field_4: Option<i64> = None;
+                let mut field_4: Option<u32> = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<crate::component::MenuActionItemStyle> = None;
                 let mut field_7: Option<crate::component::MessageComponentType> = None;
@@ -2476,7 +2485,7 @@ pub struct OverflowMenuComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The component type; always the overflow menu (25).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -2557,7 +2566,7 @@ impl OverflowMenuComponent {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::component::OverflowMenuGroup>> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -2717,7 +2726,7 @@ pub struct RoleSelectComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The most roles that can be chosen (1 to 25).
     pub max_values: i64,
     /// The fewest roles that must be chosen (0 to 25).
@@ -2822,7 +2831,7 @@ impl RoleSelectComponent {
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<Vec<crate::component::RoleSelectDefaultValue>> = None;
                 let mut field_2: Option<bool> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<u32> = None;
                 let mut field_4: Option<i64> = None;
                 let mut field_5: Option<i64> = None;
                 let mut field_6: Option<crate::str::Str> = None;
@@ -2994,7 +3003,7 @@ pub struct SectionComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The component type; always the section (9).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -3078,7 +3087,7 @@ impl SectionComponent {
                 let cx = self.0;
                 let mut field_0: Option<crate::component::SectionAccessory> = None;
                 let mut field_1: Option<Vec<crate::component::TextDisplayComponent>> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<u32> = None;
                 let mut field_3: Option<crate::component::MessageComponentType> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -3124,7 +3133,7 @@ pub struct SeparatorComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// How much vertical space the separator adds: small or large.
     pub spacing: crate::component::MessageComponentSeparatorSpacingSize,
     /// The component type; always the separator (14).
@@ -3209,7 +3218,7 @@ impl SeparatorComponent {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<bool> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<
                     crate::component::MessageComponentSeparatorSpacingSize,
                 > = None;
@@ -3258,7 +3267,7 @@ pub struct StringSelectComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The most options that can be chosen (1 to 25).
     pub max_values: i64,
     /// The fewest options that must be chosen (0 to 25).
@@ -3362,7 +3371,7 @@ impl StringSelectComponent {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<bool> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<u32> = None;
                 let mut field_3: Option<i64> = None;
                 let mut field_4: Option<i64> = None;
                 let mut field_5: Option<Vec<crate::component::StringSelectOption>> = None;
@@ -3561,7 +3570,7 @@ pub struct TextDisplayComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The component type; always the text display (10).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -3642,7 +3651,7 @@ impl TextDisplayComponent {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -3684,7 +3693,7 @@ pub struct TextInputComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The label shown above the input; `None` when it has none. Inputs placed
     /// in a label component take their label from there instead.
     pub label: Option<crate::str::Str>,
@@ -3806,7 +3815,7 @@ impl TextInputComponent {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<i64> = None;
                 let mut field_4: Option<i64> = None;
@@ -4021,7 +4030,7 @@ pub struct ThumbnailComponent {
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
     /// when Discord leaves it out.
-    pub id: i64,
+    pub id: u32,
     /// The image shown: an uploaded attachment or an external URL. Videos are not supported.
     pub media: crate::component::UnfurledMedia,
     /// Whether the image is blurred until the user reveals it.
@@ -4118,7 +4127,7 @@ impl ThumbnailComponent {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::component::UnfurledMedia> = None;
                 let mut field_3: Option<bool> = None;
                 let mut field_4: Option<crate::component::MessageComponentType> = None;
@@ -4499,7 +4508,7 @@ impl ActionRowChild {
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<bool> = None;
                 let mut field_2: Option<crate::component::ComponentEmoji> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<u32> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
                 let mut field_6: Option<crate::raw::RawValue> = None;
@@ -5090,7 +5099,7 @@ impl CollapsibleChild {
                 let mut field_0: Option<crate::raw::RawValue> = None;
                 let mut field_0_0: Option<Vec<crate::component::ActionRowChild>> = None;
                 let mut field_0_1: Option<Vec<crate::component::TextDisplayComponent>> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut field_3: Option<crate::component::UnfurledMedia> = None;
                 let mut field_4: Option<crate::str::Str> = None;
@@ -5496,7 +5505,7 @@ impl ContainerChild {
                 let mut field_0: Option<crate::raw::RawValue> = None;
                 let mut field_0_0: Option<Vec<crate::component::ActionRowChild>> = None;
                 let mut field_0_1: Option<Vec<crate::component::TextDisplayComponent>> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut field_3: Option<crate::raw::RawValue> = None;
                 let mut field_3_0: Option<Vec<crate::component::CollapsibleItem>> = None;
@@ -6158,12 +6167,12 @@ impl MessageComponent {
                 let mut field_0_0: Option<Vec<crate::component::ActionRowChild>> = None;
                 let mut field_0_1: Option<Vec<crate::component::ContainerChild>> = None;
                 let mut field_0_2: Option<Vec<crate::component::TextDisplayComponent>> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut field_3: Option<crate::raw::RawValue> = None;
                 let mut field_3_0: Option<Vec<crate::component::CollapsibleItem>> = None;
                 let mut field_3_1: Option<Vec<crate::component::MediaGalleryItem>> = None;
-                let mut field_4: Option<i64> = None;
+                let mut field_4: Option<crate::color::Color> = None;
                 let mut field_5: Option<bool> = None;
                 let mut field_6: Option<crate::component::UnfurledMedia> = None;
                 let mut field_7: Option<crate::str::Str> = None;
@@ -6231,7 +6240,11 @@ impl MessageComponent {
                             }
                         }
                         crate::de::UnionKey::Field(4u16) => {
-                            field_4 = crate::de::next(&mut map, cx)?;
+                            field_4 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
                         }
                         crate::de::UnionKey::Field(5u16) => {
                             field_5 = crate::de::next(&mut map, cx)?;
@@ -6446,7 +6459,10 @@ impl MessageComponent {
                                     entries
                                         .push((
                                             crate::str::Str::new("accent_color"),
-                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                            crate::de::to_raw::<
+                                                _,
+                                                A::Error,
+                                            >(&crate::wire::Write::<crate::wire::ColorNumber>(value))?,
                                         ));
                                 }
                                 if let Some(value) = &field_5 {
@@ -6634,7 +6650,7 @@ impl SectionAccessory {
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<bool> = None;
                 let mut field_2: Option<crate::component::ComponentEmoji> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<u32> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
                 let mut field_6: Option<crate::component::ButtonStyleType> = None;

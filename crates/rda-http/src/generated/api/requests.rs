@@ -68,7 +68,7 @@ impl serde_core::Serialize for ActionGuildJoinRequestRequest {
 #[must_use]
 pub struct ActionRowComponentForMessageRequest {
     components: Vec<crate::builders::component::Component>,
-    id: Option<i64>,
+    id: Option<u32>,
     kind: rda_model::component::MessageComponentType,
 }
 impl ActionRowComponentForMessageRequest {
@@ -95,7 +95,7 @@ impl ActionRowComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -120,7 +120,7 @@ impl serde_core::Serialize for ActionRowComponentForMessageRequest {
 #[must_use]
 pub struct ActionRowComponentForModalRequest {
     components: Vec<crate::api::TextInputComponentForModalRequest>,
-    id: Option<i64>,
+    id: Option<u32>,
     kind: rda_model::component::MessageComponentType,
 }
 impl ActionRowComponentForModalRequest {
@@ -148,7 +148,7 @@ impl ActionRowComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -300,12 +300,12 @@ impl serde_core::Serialize for AddLobbyMemberRequest {
 pub struct ApplicationCommandAttachmentOption {
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     file_types: Option<Vec<rda_model::str::Str>>,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     required: Option<bool>,
     kind: rda_model::interaction::ApplicationCommandOptionType,
@@ -340,7 +340,7 @@ impl ApplicationCommandAttachmentOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -361,7 +361,7 @@ impl ApplicationCommandAttachmentOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -442,11 +442,11 @@ impl serde_core::Serialize for ApplicationCommandAutocompleteCallbackRequest {
 pub struct ApplicationCommandBooleanOption {
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     required: Option<bool>,
     kind: rda_model::interaction::ApplicationCommandOptionType,
@@ -480,7 +480,7 @@ impl ApplicationCommandBooleanOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -491,7 +491,7 @@ impl ApplicationCommandBooleanOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -534,11 +534,11 @@ pub struct ApplicationCommandChannelOption {
     channel_types: Option<Vec<rda_model::channel::ChannelType>>,
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     required: Option<bool>,
     kind: rda_model::interaction::ApplicationCommandOptionType,
@@ -582,7 +582,7 @@ impl ApplicationCommandChannelOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -593,7 +593,7 @@ impl ApplicationCommandChannelOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -640,14 +640,14 @@ pub struct ApplicationCommandCreateRequest {
     default_member_permissions: Option<rda_model::permissions::Permissions>,
     description: Option<rda_model::str::Str>,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     dm_permission: Option<bool>,
     handler: Option<rda_model::interaction::ApplicationCommandHandler>,
     integration_types: Option<Vec<rda_model::application::ApplicationIntegrationType>>,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     options: Option<Vec<crate::api::ApplicationCommandOptionRequest>>,
     kind: Option<rda_model::interaction::ApplicationCommandType>,
@@ -710,7 +710,7 @@ impl ApplicationCommandCreateRequest {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -751,7 +751,7 @@ impl ApplicationCommandCreateRequest {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -836,13 +836,13 @@ pub struct ApplicationCommandIntegerOption {
     choices: Option<Vec<crate::api::ApplicationCommandOptionIntegerChoice>>,
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     max_value: Option<i64>,
     min_value: Option<i64>,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     required: Option<bool>,
     kind: rda_model::interaction::ApplicationCommandOptionType,
@@ -899,7 +899,7 @@ impl ApplicationCommandIntegerOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -922,7 +922,7 @@ impl ApplicationCommandIntegerOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -976,11 +976,11 @@ impl serde_core::Serialize for ApplicationCommandIntegerOption {
 pub struct ApplicationCommandMentionableOption {
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     required: Option<bool>,
     kind: rda_model::interaction::ApplicationCommandOptionType,
@@ -1014,7 +1014,7 @@ impl ApplicationCommandMentionableOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1025,7 +1025,7 @@ impl ApplicationCommandMentionableOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1069,13 +1069,13 @@ pub struct ApplicationCommandNumberOption {
     choices: Option<Vec<crate::api::ApplicationCommandOptionNumberChoice>>,
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     max_value: Option<f64>,
     min_value: Option<f64>,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     required: Option<bool>,
     kind: rda_model::interaction::ApplicationCommandOptionType,
@@ -1132,7 +1132,7 @@ impl ApplicationCommandNumberOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1155,7 +1155,7 @@ impl ApplicationCommandNumberOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1209,7 +1209,7 @@ impl serde_core::Serialize for ApplicationCommandNumberOption {
 pub struct ApplicationCommandOptionIntegerChoice {
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     value: i64,
 }
@@ -1232,7 +1232,7 @@ impl ApplicationCommandOptionIntegerChoice {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1261,7 +1261,7 @@ impl serde_core::Serialize for ApplicationCommandOptionIntegerChoice {
 pub struct ApplicationCommandOptionNumberChoice {
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     value: f64,
 }
@@ -1284,7 +1284,7 @@ impl ApplicationCommandOptionNumberChoice {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1313,7 +1313,7 @@ impl serde_core::Serialize for ApplicationCommandOptionNumberChoice {
 pub struct ApplicationCommandOptionStringChoice {
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     value: rda_model::str::Str,
 }
@@ -1340,7 +1340,7 @@ impl ApplicationCommandOptionStringChoice {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1375,7 +1375,7 @@ pub struct ApplicationCommandPatchRequestPartial {
     >,
     description: rda_model::patch::Patch<rda_model::str::Str>,
     description_localizations: rda_model::patch::Patch<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     dm_permission: rda_model::patch::Patch<bool>,
     handler: rda_model::patch::Patch<rda_model::interaction::ApplicationCommandHandler>,
@@ -1384,7 +1384,7 @@ pub struct ApplicationCommandPatchRequestPartial {
     >,
     name: Option<rda_model::str::Str>,
     name_localizations: rda_model::patch::Patch<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     options: rda_model::patch::Patch<Vec<crate::api::ApplicationCommandOptionRequest>>,
     nsfw: Option<bool>,
@@ -1459,7 +1459,7 @@ impl ApplicationCommandPatchRequestPartial {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1535,7 +1535,7 @@ impl ApplicationCommandPatchRequestPartial {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1676,11 +1676,11 @@ impl serde_core::Serialize for ApplicationCommandPermission {
 pub struct ApplicationCommandRoleOption {
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     required: Option<bool>,
     kind: rda_model::interaction::ApplicationCommandOptionType,
@@ -1714,7 +1714,7 @@ impl ApplicationCommandRoleOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1725,7 +1725,7 @@ impl ApplicationCommandRoleOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1769,13 +1769,13 @@ pub struct ApplicationCommandStringOption {
     choices: Option<Vec<crate::api::ApplicationCommandOptionStringChoice>>,
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     max_length: Option<i64>,
     min_length: Option<i64>,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     required: Option<bool>,
     kind: rda_model::interaction::ApplicationCommandOptionType,
@@ -1832,7 +1832,7 @@ impl ApplicationCommandStringOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1853,7 +1853,7 @@ impl ApplicationCommandStringOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1907,11 +1907,11 @@ impl serde_core::Serialize for ApplicationCommandStringOption {
 pub struct ApplicationCommandSubcommandGroupOption {
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     options: Option<Vec<crate::api::ApplicationCommandSubcommandOption>>,
     required: Option<bool>,
@@ -1947,7 +1947,7 @@ impl ApplicationCommandSubcommandGroupOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -1958,7 +1958,7 @@ impl ApplicationCommandSubcommandGroupOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -2011,11 +2011,11 @@ impl serde_core::Serialize for ApplicationCommandSubcommandGroupOption {
 pub struct ApplicationCommandSubcommandOption {
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     options: Option<Vec<crate::api::SubcommandOptionRequest>>,
     required: Option<bool>,
@@ -2051,7 +2051,7 @@ impl ApplicationCommandSubcommandOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -2062,7 +2062,7 @@ impl ApplicationCommandSubcommandOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -2117,7 +2117,7 @@ pub struct ApplicationCommandUpdateRequest {
     default_member_permissions: Option<rda_model::permissions::Permissions>,
     description: Option<rda_model::str::Str>,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     dm_permission: Option<bool>,
     handler: Option<rda_model::interaction::ApplicationCommandHandler>,
@@ -2125,7 +2125,7 @@ pub struct ApplicationCommandUpdateRequest {
     integration_types: Option<Vec<rda_model::application::ApplicationIntegrationType>>,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     options: Option<Vec<crate::api::ApplicationCommandOptionRequest>>,
     kind: Option<rda_model::interaction::ApplicationCommandType>,
@@ -2189,7 +2189,7 @@ impl ApplicationCommandUpdateRequest {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -2238,7 +2238,7 @@ impl ApplicationCommandUpdateRequest {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -2324,11 +2324,11 @@ impl serde_core::Serialize for ApplicationCommandUpdateRequest {
 pub struct ApplicationCommandUserOption {
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
+        std::collections::BTreeMap<rda_model::user::Locale, rda_model::str::Str>,
     >,
     required: Option<bool>,
     kind: rda_model::interaction::ApplicationCommandOptionType,
@@ -2362,7 +2362,7 @@ impl ApplicationCommandUserOption {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -2373,7 +2373,7 @@ impl ApplicationCommandUserOption {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             rda_model::str::Str,
         >,
     ) -> Self {
@@ -2992,12 +2992,12 @@ impl serde_core::Serialize for ApplicationOAuth2InstallParams {
 pub struct ApplicationRoleConnectionsMetadataItemRequest {
     description: rda_model::str::Str,
     description_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, Option<rda_model::str::Str>>,
+        std::collections::BTreeMap<rda_model::user::Locale, Option<rda_model::str::Str>>,
     >,
     key: rda_model::str::Str,
     name: rda_model::str::Str,
     name_localizations: Option<
-        std::collections::BTreeMap<rda_model::str::Str, Option<rda_model::str::Str>>,
+        std::collections::BTreeMap<rda_model::user::Locale, Option<rda_model::str::Str>>,
     >,
     kind: rda_model::application::MetadataItemType,
 }
@@ -3034,7 +3034,7 @@ impl ApplicationRoleConnectionsMetadataItemRequest {
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             Option<rda_model::str::Str>,
         >,
     ) -> Self {
@@ -3045,7 +3045,7 @@ impl ApplicationRoleConnectionsMetadataItemRequest {
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::user::Locale,
             Option<rda_model::str::Str>,
         >,
     ) -> Self {
@@ -4373,7 +4373,7 @@ pub struct ButtonComponentForMessageRequest {
     custom_id: Option<rda_model::str::Str>,
     disabled: Option<bool>,
     emoji: Option<crate::api::ComponentEmojiForRequest>,
-    id: Option<i64>,
+    id: Option<u32>,
     label: Option<rda_model::str::Str>,
     sku_id: Option<rda_model::id::Id<rda_model::id::marker::SkuMarker>>,
     style: rda_model::component::ButtonStyleType,
@@ -4427,7 +4427,7 @@ impl ButtonComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -4586,7 +4586,7 @@ pub struct ChannelSelectComponentForMessageRequest {
     custom_id: rda_model::str::Str,
     default_values: Option<Vec<crate::api::ChannelSelectDefaultValue>>,
     disabled: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     placeholder: Option<rda_model::str::Str>,
@@ -4645,7 +4645,7 @@ impl ChannelSelectComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -4715,7 +4715,7 @@ pub struct ChannelSelectComponentForModalRequest {
     custom_id: rda_model::str::Str,
     default_values: Option<Vec<crate::api::ChannelSelectDefaultValue>>,
     disabled: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     placeholder: Option<rda_model::str::Str>,
@@ -4774,7 +4774,7 @@ impl ChannelSelectComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -4879,7 +4879,7 @@ impl serde_core::Serialize for ChannelSelectDefaultValue {
 pub struct CheckboxComponentForModalRequest {
     custom_id: rda_model::str::Str,
     default: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     kind: rda_model::component::MessageComponentType,
 }
 impl CheckboxComponentForModalRequest {
@@ -4911,7 +4911,7 @@ impl CheckboxComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -4939,7 +4939,7 @@ impl serde_core::Serialize for CheckboxComponentForModalRequest {
 #[must_use]
 pub struct CheckboxGroupComponentForModalRequest {
     custom_id: rda_model::str::Str,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     options: Vec<crate::api::CheckboxGroupOptionForRequest>,
@@ -4976,7 +4976,7 @@ impl CheckboxGroupComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -5084,7 +5084,7 @@ impl serde_core::Serialize for CheckboxGroupOptionForRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CollapsibleComponentForMessageRequest {
-    id: Option<i64>,
+    id: Option<u32>,
     items: Vec<crate::api::CollapsibleItemRequest>,
     kind: rda_model::component::MessageComponentType,
 }
@@ -5110,7 +5110,7 @@ impl CollapsibleComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -5197,7 +5197,7 @@ impl serde_core::Serialize for CollapsibleItemRequest {
 pub struct ColorPickerComponentForModalRequest {
     custom_id: rda_model::str::Str,
     default: Option<i64>,
-    id: Option<i64>,
+    id: Option<u32>,
     required: Option<bool>,
     kind: rda_model::component::MessageComponentType,
 }
@@ -5230,7 +5230,7 @@ impl ColorPickerComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -5309,9 +5309,9 @@ impl serde_core::Serialize for ComponentEmojiForRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ContainerComponentForMessageRequest {
-    accent_color: Option<i64>,
+    accent_color: Option<rda_model::color::Color>,
     components: Vec<crate::builders::component::Component>,
-    id: Option<i64>,
+    id: Option<u32>,
     spoiler: Option<bool>,
     kind: rda_model::component::MessageComponentType,
 }
@@ -5339,16 +5339,18 @@ impl ContainerComponentForMessageRequest {
             kind: rda_model::component::MessageComponentType::Container,
         }
     }
-    /// The color of the bar on the container's edge, as RGB from `0x000000` to
-    /// `0xFFFFFF`.
-    pub fn accent_color(mut self, accent_color: i64) -> Self {
-        self.accent_color = Some(accent_color);
+    /// The color of the bar on the container's edge.
+    pub fn accent_color(
+        mut self,
+        accent_color: impl Into<rda_model::color::Color>,
+    ) -> Self {
+        self.accent_color = Some(accent_color.into());
         self
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -6434,7 +6436,10 @@ impl serde_core::Serialize for CreateOrUpdateThreadTagRequest {
 pub struct CreatePrivateChannelRequest {
     access_tokens: Option<Vec<rda_model::str::Str>>,
     nicks: Option<
-        std::collections::BTreeMap<rda_model::str::Str, Option<rda_model::str::Str>>,
+        std::collections::BTreeMap<
+            rda_model::id::Id<rda_model::id::marker::UserMarker>,
+            Option<rda_model::str::Str>,
+        >,
     >,
     recipient_id: Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
 }
@@ -6471,7 +6476,7 @@ impl CreatePrivateChannelRequest {
     pub fn nicks(
         mut self,
         nicks: std::collections::BTreeMap<
-            rda_model::str::Str,
+            rda_model::id::Id<rda_model::id::marker::UserMarker>,
             Option<rda_model::str::Str>,
         >,
     ) -> Self {
@@ -6517,7 +6522,7 @@ impl serde_core::Serialize for CreatePrivateChannelRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateRoleRequest {
-    color: Option<i64>,
+    color: Option<rda_model::color::Color>,
     colors: Option<crate::api::RoleColors>,
     hoist: Option<bool>,
     icon: Option<rda_model::str::Str>,
@@ -6541,14 +6546,14 @@ impl CreateRoleRequest {
             unicode_emoji: None,
         }
     }
-    /// The role color as an RGB integer (`0xRRGGBB`); 0 means no color.
+    /// The role color; black (`Color::BLACK`, 0) means no color.
     /// Deprecated in favor of [`colors`](Self::colors), which also supports
     /// gradients.
     #[deprecated(
         note = "deprecated by Discord · use colors · https://discord.com/developers/docs/resources/guild#create-guild-role"
     )]
-    pub fn color(mut self, color: i64) -> Self {
-        self.color = Some(color);
+    pub fn color(mut self, color: impl Into<rda_model::color::Color>) -> Self {
+        self.color = Some(color.into());
         self
     }
     /// The role's colors: one primary color, or a gradient when secondary and
@@ -7863,7 +7868,7 @@ impl serde_core::Serialize for ExternalScheduledEventPatchRequestPartial {
 #[must_use]
 pub struct FileComponentForMessageRequest {
     file: crate::api::UnfurledMediaRequestWithAttachmentReferenceRequired,
-    id: Option<i64>,
+    id: Option<u32>,
     spoiler: Option<bool>,
     kind: rda_model::component::MessageComponentType,
 }
@@ -7891,7 +7896,7 @@ impl FileComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -7925,7 +7930,7 @@ impl serde_core::Serialize for FileComponentForMessageRequest {
 pub struct FileUploadComponentForModalRequest {
     custom_id: rda_model::str::Str,
     file_types: Option<Vec<rda_model::str::Str>>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     required: Option<bool>,
@@ -7967,7 +7972,7 @@ impl FileUploadComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -10910,7 +10915,7 @@ impl serde_core::Serialize for KeywordUpsertRequestPartial {
 pub struct LabelComponentForModalRequest {
     component: crate::api::LabelInputForModalRequest,
     description: Option<rda_model::str::Str>,
-    id: Option<i64>,
+    id: Option<u32>,
     label: rda_model::str::Str,
     kind: rda_model::component::MessageComponentType,
 }
@@ -10947,7 +10952,7 @@ impl LabelComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -11080,7 +11085,7 @@ impl serde_core::Serialize for LobbyMemberRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct MediaGalleryComponentForMessageRequest {
-    id: Option<i64>,
+    id: Option<u32>,
     items: Vec<crate::api::MediaGalleryItemForMessageRequest>,
     kind: rda_model::component::MessageComponentType,
 }
@@ -11106,7 +11111,7 @@ impl MediaGalleryComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -11484,7 +11489,7 @@ pub struct MentionableSelectComponentForMessageRequest {
     custom_id: rda_model::str::Str,
     default_values: Option<Vec<crate::api::MentionableDefaultValueRequest>>,
     disabled: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     placeholder: Option<rda_model::str::Str>,
@@ -11536,7 +11541,7 @@ impl MentionableSelectComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -11602,7 +11607,7 @@ pub struct MentionableSelectComponentForModalRequest {
     custom_id: rda_model::str::Str,
     default_values: Option<Vec<crate::api::MentionableDefaultValueRequest>>,
     disabled: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     placeholder: Option<rda_model::str::Str>,
@@ -11654,7 +11659,7 @@ impl MentionableSelectComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -11722,7 +11727,7 @@ pub struct MenuActionItemComponentForMessageRequest {
     description: Option<rda_model::str::Str>,
     disabled: Option<bool>,
     emoji: Option<crate::api::ComponentEmojiForRequest>,
-    id: Option<i64>,
+    id: Option<u32>,
     label: rda_model::str::Str,
     style: Option<rda_model::component::MenuActionItemStyle>,
     kind: rda_model::component::MessageComponentType,
@@ -11777,7 +11782,7 @@ impl MenuActionItemComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -12938,7 +12943,7 @@ impl serde_core::Serialize for OnboardingPromptOptionRequest {
 #[must_use]
 pub struct OverflowMenuComponentForMessageRequest {
     groups: Vec<crate::api::OverflowMenuGroupRequest>,
-    id: Option<i64>,
+    id: Option<u32>,
     kind: rda_model::component::MessageComponentType,
 }
 impl OverflowMenuComponentForMessageRequest {
@@ -12963,7 +12968,7 @@ impl OverflowMenuComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -13633,7 +13638,7 @@ impl serde_core::Serialize for QuarantineUserAction {
 #[must_use]
 pub struct RadioGroupComponentForModalRequest {
     custom_id: rda_model::str::Str,
-    id: Option<i64>,
+    id: Option<u32>,
     options: Vec<crate::api::RadioGroupOptionForRequest>,
     required: Option<bool>,
     kind: rda_model::component::MessageComponentType,
@@ -13666,7 +13671,7 @@ impl RadioGroupComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -14616,9 +14621,9 @@ impl serde_core::Serialize for RichEmbedVideo {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct RoleColors {
-    primary_color: rda_model::patch::Patch<i64>,
-    secondary_color: rda_model::patch::Patch<i64>,
-    tertiary_color: rda_model::patch::Patch<i64>,
+    primary_color: rda_model::patch::Patch<rda_model::color::Color>,
+    secondary_color: rda_model::patch::Patch<rda_model::color::Color>,
+    tertiary_color: rda_model::patch::Patch<rda_model::color::Color>,
 }
 impl RoleColors {
     /// An empty body; set fields with the setters.
@@ -14630,9 +14635,12 @@ impl RoleColors {
             tertiary_color: rda_model::patch::Patch::Absent,
         }
     }
-    /// The main role color as an RGB integer (`0xRRGGBB`), 0 to `0xFFFFFF`.
-    pub fn primary_color(mut self, primary_color: i64) -> Self {
-        self.primary_color = rda_model::patch::Patch::Set(primary_color);
+    /// The main role color; black (`Color::BLACK`, 0) means no color.
+    pub fn primary_color(
+        mut self,
+        primary_color: impl Into<rda_model::color::Color>,
+    ) -> Self {
+        self.primary_color = rda_model::patch::Patch::Set(primary_color.into());
         self
     }
     /// Sends `primary_color` as `null`, which clears it.
@@ -14643,8 +14651,11 @@ impl RoleColors {
     }
     /// A second color that turns the role color into a gradient from the primary
     /// color. Needs the `ENHANCED_ROLE_COLORS` guild feature.
-    pub fn secondary_color(mut self, secondary_color: i64) -> Self {
-        self.secondary_color = rda_model::patch::Patch::Set(secondary_color);
+    pub fn secondary_color(
+        mut self,
+        secondary_color: impl Into<rda_model::color::Color>,
+    ) -> Self {
+        self.secondary_color = rda_model::patch::Patch::Set(secondary_color.into());
         self
     }
     /// Sends `secondary_color` as `null`, which clears it.
@@ -14657,8 +14668,11 @@ impl RoleColors {
     /// `ENHANCED_ROLE_COLORS` guild feature. When it is set, Discord ignores the
     /// given values and uses its fixed holographic colors (11127295, 16759788
     /// and 16761760).
-    pub fn tertiary_color(mut self, tertiary_color: i64) -> Self {
-        self.tertiary_color = rda_model::patch::Patch::Set(tertiary_color);
+    pub fn tertiary_color(
+        mut self,
+        tertiary_color: impl Into<rda_model::color::Color>,
+    ) -> Self {
+        self.tertiary_color = rda_model::patch::Patch::Set(tertiary_color.into());
         self
     }
     /// Sends `tertiary_color` as `null`, which clears it.
@@ -14699,7 +14713,7 @@ pub struct RoleSelectComponentForMessageRequest {
     custom_id: rda_model::str::Str,
     default_values: Option<Vec<crate::api::RoleSelectDefaultValue>>,
     disabled: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     placeholder: Option<rda_model::str::Str>,
@@ -14749,7 +14763,7 @@ impl RoleSelectComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -14815,7 +14829,7 @@ pub struct RoleSelectComponentForModalRequest {
     custom_id: rda_model::str::Str,
     default_values: Option<Vec<crate::api::RoleSelectDefaultValue>>,
     disabled: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     placeholder: Option<rda_model::str::Str>,
@@ -14865,7 +14879,7 @@ impl RoleSelectComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -15178,7 +15192,7 @@ impl serde_core::Serialize for SdkMessageRequest {
 pub struct SectionComponentForMessageRequest {
     accessory: crate::builders::component::Component,
     components: Vec<crate::api::TextDisplayComponentForMessageRequest>,
-    id: Option<i64>,
+    id: Option<u32>,
     kind: rda_model::component::MessageComponentType,
 }
 impl SectionComponentForMessageRequest {
@@ -15208,7 +15222,7 @@ impl SectionComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -15234,7 +15248,7 @@ impl serde_core::Serialize for SectionComponentForMessageRequest {
 #[must_use]
 pub struct SeparatorComponentForMessageRequest {
     divider: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     spacing: Option<rda_model::component::MessageComponentSeparatorSpacingSize>,
     kind: rda_model::component::MessageComponentType,
 }
@@ -15260,7 +15274,7 @@ impl SeparatorComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -16120,7 +16134,7 @@ impl serde_core::Serialize for StageScheduledEventPatchRequestPartial {
 pub struct StringSelectComponentForMessageRequest {
     custom_id: rda_model::str::Str,
     disabled: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     options: Vec<crate::api::StringSelectOptionForRequest>,
@@ -16166,7 +16180,7 @@ impl StringSelectComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -16229,7 +16243,7 @@ impl serde_core::Serialize for StringSelectComponentForMessageRequest {
 pub struct StringSelectComponentForModalRequest {
     custom_id: rda_model::str::Str,
     disabled: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     options: Vec<crate::api::StringSelectOptionForRequest>,
@@ -16275,7 +16289,7 @@ impl StringSelectComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -16406,7 +16420,7 @@ impl serde_core::Serialize for StringSelectOptionForRequest {
 #[must_use]
 pub struct TextDisplayComponentForMessageRequest {
     content: rda_model::str::Str,
-    id: Option<i64>,
+    id: Option<u32>,
     kind: rda_model::component::MessageComponentType,
 }
 impl TextDisplayComponentForMessageRequest {
@@ -16431,7 +16445,7 @@ impl TextDisplayComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -16456,7 +16470,7 @@ impl serde_core::Serialize for TextDisplayComponentForMessageRequest {
 #[must_use]
 pub struct TextDisplayComponentForModalRequest {
     content: rda_model::str::Str,
-    id: Option<i64>,
+    id: Option<u32>,
     kind: rda_model::component::MessageComponentType,
 }
 impl TextDisplayComponentForModalRequest {
@@ -16481,7 +16495,7 @@ impl TextDisplayComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -16506,7 +16520,7 @@ impl serde_core::Serialize for TextDisplayComponentForModalRequest {
 #[must_use]
 pub struct TextInputComponentForModalRequest {
     custom_id: rda_model::str::Str,
-    id: Option<i64>,
+    id: Option<u32>,
     label: Option<rda_model::str::Str>,
     max_length: Option<i64>,
     min_length: Option<i64>,
@@ -16549,7 +16563,7 @@ impl TextInputComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -16624,7 +16638,7 @@ impl serde_core::Serialize for TextInputComponentForModalRequest {
 #[must_use]
 pub struct ThumbnailComponentForMessageRequest {
     description: Option<rda_model::str::Str>,
-    id: Option<i64>,
+    id: Option<u32>,
     media: crate::api::UnfurledMediaRequest,
     size: Option<rda_model::component::ThumbnailSize>,
     spoiler: Option<bool>,
@@ -16659,7 +16673,7 @@ impl ThumbnailComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -18218,7 +18232,7 @@ impl serde_core::Serialize for UpdateRolePositionsRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateRoleRequestPartial {
-    color: rda_model::patch::Patch<i64>,
+    color: rda_model::patch::Patch<rda_model::color::Color>,
     colors: rda_model::patch::Patch<crate::api::RoleColors>,
     hoist: rda_model::patch::Patch<bool>,
     icon: rda_model::patch::Patch<rda_model::str::Str>,
@@ -18242,14 +18256,14 @@ impl UpdateRoleRequestPartial {
             unicode_emoji: rda_model::patch::Patch::Absent,
         }
     }
-    /// The role color as an RGB integer (`0xRRGGBB`); 0 means no color.
+    /// The role color; black (`Color::BLACK`, 0) means no color.
     /// Deprecated in favor of [`colors`](Self::colors), which also supports
     /// gradients.
     #[deprecated(
         note = "deprecated by Discord · use colors · https://discord.com/developers/docs/resources/guild#modify-guild-role"
     )]
-    pub fn color(mut self, color: i64) -> Self {
-        self.color = rda_model::patch::Patch::Set(color);
+    pub fn color(mut self, color: impl Into<rda_model::color::Color>) -> Self {
+        self.color = rda_model::patch::Patch::Set(color.into());
         self
     }
     /// Sends `color` as `null`, which clears it.
@@ -19527,7 +19541,7 @@ pub struct UserSelectComponentForMessageRequest {
     custom_id: rda_model::str::Str,
     default_values: Option<Vec<crate::api::UserSelectDefaultValue>>,
     disabled: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     placeholder: Option<rda_model::str::Str>,
@@ -19577,7 +19591,7 @@ impl UserSelectComponentForMessageRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }
@@ -19643,7 +19657,7 @@ pub struct UserSelectComponentForModalRequest {
     custom_id: rda_model::str::Str,
     default_values: Option<Vec<crate::api::UserSelectDefaultValue>>,
     disabled: Option<bool>,
-    id: Option<i64>,
+    id: Option<u32>,
     max_values: Option<i64>,
     min_values: Option<i64>,
     placeholder: Option<rda_model::str::Str>,
@@ -19693,7 +19707,7 @@ impl UserSelectComponentForModalRequest {
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
     /// number the components itself, skipping numbers already in use.
-    pub fn id(mut self, id: i64) -> Self {
+    pub fn id(mut self, id: u32) -> Self {
         self.id = Some(id);
         self
     }

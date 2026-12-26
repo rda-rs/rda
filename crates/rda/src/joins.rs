@@ -53,9 +53,8 @@ impl State {
         // A guild of this shard that is not listed was left while the shard
         // was away. Without the shard count nothing is certain; keeping a
         // guild only means that joining it again is not noticed.
-        if let Some(&[number, total]) = ready.shard.as_deref()
-            && let Ok(number) = u32::try_from(number)
-            && let Some(total) = u32::try_from(total).ok().and_then(NonZeroU32::new)
+        if let Some([number, total]) = ready.shard
+            && let Some(total) = NonZeroU32::new(total)
         {
             self.known
                 .retain(|guild| guild.shard_id(total) != number || listed.contains(guild));

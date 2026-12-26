@@ -5,6 +5,7 @@ use std::sync::Arc;
 use rda_base::rt::BoxFuture;
 use rda_http::builders::Embed;
 use rda_model::command::{CommandOption, CommandSpec};
+use rda_model::user::Locale;
 
 use super::{
     HELP_ALIASES, HELP_EMPTY_PREFIX, HELP_TITLE, HELP_UNKNOWN, HELP_USAGE, by_category, is_at,
@@ -88,10 +89,13 @@ impl PrefixHelp {
 impl Command for PrefixHelp {
     fn spec(&self) -> CommandSpec {
         CommandSpec::slash("help", "Lists the bot's commands")
-            .description_localization("de", "Zeigt die Befehle des Bots")
+            .description_localization(Locale::De, "Zeigt die Befehle des Bots")
             .option(
                 CommandOption::string("command", "A command to show in detail")
-                    .description_localization("de", "Ein Befehl, der ausführlich gezeigt wird"),
+                    .description_localization(
+                        Locale::De,
+                        "Ein Befehl, der ausführlich gezeigt wird",
+                    ),
             )
     }
 

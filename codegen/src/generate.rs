@@ -637,6 +637,7 @@ fn check_entries(
     };
     let docs = overrides.field_doc.keys().map(|key| ("field_doc", key));
     let flags = overrides.flags_type.keys().map(|key| ("flags_type", key));
+    let wire = overrides.wire_type.keys().map(|key| ("wire_type", key));
     let typed = overrides
         .request_field_type
         .keys()
@@ -647,7 +648,7 @@ fn check_entries(
         .keys()
         .filter(|key| key.contains('.'))
         .map(|key| ("custom_type", key));
-    for (list, entry) in docs.chain(flags).chain(typed).chain(custom) {
+    for (list, entry) in docs.chain(flags).chain(wire).chain(typed).chain(custom) {
         if !is_field(entry) {
             return Err(format!(
                 "[{list}] `{entry}` is not a field of a generated schema or of an \
@@ -810,7 +811,7 @@ fn struct_def(
                 }
                 None => match overrides.flags_type(spec_name, json)? {
                     Some((module, name)) => types::RustType::Flags { module, name },
-                    None => ty,
+                    None => overrides.wire_type(spec_name, json)?.unwrap_or(ty),
                 },
             };
             overrides.note_raw(&ty, spec_name, json);

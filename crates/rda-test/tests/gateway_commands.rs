@@ -385,7 +385,8 @@ async fn channel_info_and_soundboard_sounds_are_asked_over_the_gateway() {
             .unwrap();
     }
     let info = timeout(LIMIT, requesting).await.unwrap().unwrap().unwrap();
-    assert_eq!(info.channels[0].voice_start_time, Some(1_700_000_000));
+    let start = info.channels[0].voice_start_time;
+    assert_eq!(start.map(|time| time.as_unix_secs()), Some(1_700_000_000));
 
     let requesting = ask();
     timeout(LIMIT, running.connection.expect_op(43))

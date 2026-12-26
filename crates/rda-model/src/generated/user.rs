@@ -1449,9 +1449,9 @@ impl ConnectedAccountIntegration {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct User {
-    /// The user's banner color as an RGB integer, used when they have no banner
+    /// The user's banner color, used when they have no banner
     /// image; `None` when not set or left out.
-    pub accent_color: Option<i64>,
+    pub accent_color: Option<crate::color::Color>,
     /// The hash of the user's avatar, for building its CDN URL; `None` when the
     /// user has the default avatar. A hash starting with `a_` is animated.
     pub avatar: Option<crate::image_hash::ImageHash>,
@@ -1507,7 +1507,11 @@ impl serde_core::Serialize for User {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
         if let Some(value) = &self.accent_color {
-            state.serialize_entry("accent_color", value)?;
+            state
+                .serialize_entry(
+                    "accent_color",
+                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
+                )?;
         }
         if let Some(value) = &self.avatar {
             state.serialize_entry("avatar", value)?;
@@ -1625,7 +1629,7 @@ impl User {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<crate::color::Color> = None;
                 let mut field_1: Option<crate::image_hash::ImageHash> = None;
                 let mut field_2: Option<crate::user::UserAvatarDecoration> = None;
                 let mut field_3: Option<crate::image_hash::ImageHash> = None;
@@ -1646,7 +1650,13 @@ impl User {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
@@ -2305,9 +2315,9 @@ impl UserNameplate {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserPii {
-    /// The user's banner color as an RGB integer, used when they have no banner
+    /// The user's banner color, used when they have no banner
     /// image; `None` when not set or left out.
-    pub accent_color: Option<i64>,
+    pub accent_color: Option<crate::color::Color>,
     /// The hash of the user's avatar, for building its CDN URL; `None` when the
     /// user has the default avatar. A hash starting with `a_` is animated.
     pub avatar: Option<crate::image_hash::ImageHash>,
@@ -2374,7 +2384,11 @@ impl serde_core::Serialize for UserPii {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
         if let Some(value) = &self.accent_color {
-            state.serialize_entry("accent_color", value)?;
+            state
+                .serialize_entry(
+                    "accent_color",
+                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
+                )?;
         }
         if let Some(value) = &self.avatar {
             state.serialize_entry("avatar", value)?;
@@ -2501,7 +2515,7 @@ impl UserPii {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<crate::color::Color> = None;
                 let mut field_1: Option<crate::image_hash::ImageHash> = None;
                 let mut field_2: Option<crate::user::UserAvatarDecoration> = None;
                 let mut field_3: Option<crate::image_hash::ImageHash> = None;
@@ -2525,7 +2539,13 @@ impl UserPii {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
@@ -2852,7 +2872,7 @@ pub struct UserSelectComponent {
     /// Whether the select menu is disabled; `None` means it is not.
     pub disabled: Option<bool>,
     /// The numeric identifier of the component within the message.
-    pub id: i64,
+    pub id: u32,
     /// The most users that can be chosen (1 to 25).
     pub max_values: i64,
     /// The fewest users that must be chosen (0 to 25).
@@ -2957,7 +2977,7 @@ impl UserSelectComponent {
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<Vec<crate::user::UserSelectDefaultValue>> = None;
                 let mut field_2: Option<bool> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<u32> = None;
                 let mut field_4: Option<i64> = None;
                 let mut field_5: Option<i64> = None;
                 let mut field_6: Option<crate::str::Str> = None;

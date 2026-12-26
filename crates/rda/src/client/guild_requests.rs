@@ -25,7 +25,7 @@ const GUILDS_PER_REQUEST: usize = 150;
 /// The opcode of Request Channel Info in a `RATE_LIMITED` event.
 // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
 // "Gateway Opcodes".
-const REQUEST_CHANNEL_INFO: i64 = 43;
+const REQUEST_CHANNEL_INFO: u32 = 43;
 
 /// A request sent over the gateway was not answered.
 #[derive(Clone, Debug, PartialEq, Eq)]

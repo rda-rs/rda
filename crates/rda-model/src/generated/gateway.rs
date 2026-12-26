@@ -274,8 +274,8 @@ pub struct Activity {
     /// [`ActivityButton::Label`](crate::gateway::ActivityButton::Label): Discord
     /// does not share the URLs the buttons open.
     pub buttons: Option<Vec<crate::gateway::ActivityButton>>,
-    /// When the activity was added to the user's session, as Unix milliseconds.
-    pub created_at: i64,
+    /// When the activity was added to the user's session. When the user started what it shows (the "elapsed" time in the client) is in [`timestamps`](Self::timestamps).
+    pub created_at: crate::timestamp::Timestamp,
     /// What the user is doing right now, such as the level they are on; `None` when missing or `null`.
     pub details: Option<crate::str::Str>,
     /// The URL opened when clicking the details text; `None` when missing or `null`.
@@ -339,7 +339,11 @@ impl serde_core::Serialize for Activity {
         if let Some(value) = &self.buttons {
             state.serialize_entry("buttons", value)?;
         }
-        state.serialize_entry("created_at", &self.created_at)?;
+        state
+            .serialize_entry(
+                "created_at",
+                &crate::wire::Write::<crate::wire::UnixMillis>(&self.created_at),
+            )?;
         if let Some(value) = &self.details {
             state.serialize_entry("details", value)?;
         }
@@ -478,7 +482,7 @@ impl Activity {
                 > = None;
                 let mut field_1: Option<crate::gateway::ActivityAssets> = None;
                 let mut field_2: Option<Vec<crate::gateway::ActivityButton>> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<crate::timestamp::Timestamp> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<crate::gateway::ActivityEmoji> = None;
@@ -505,7 +509,13 @@ impl Activity {
                         0u16 => field_0 = map.next_value::<crate::de::ZeroableId<_>>()?.0,
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => {
+                            field_3 = crate::de::next::<
+                                crate::wire::Read<crate::wire::UnixMillis>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
@@ -1079,14 +1089,14 @@ impl ActivitySecrets {
         deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
-/// Unix times in milliseconds of an activity's start and end.
+/// When an activity started and ends.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivityTimestamps {
-    /// When the activity ends, as Unix milliseconds.
-    pub end: Option<i64>,
-    /// When the activity started, as Unix milliseconds.
-    pub start: Option<i64>,
+    /// When the activity ends, as the application set it; `None` without an end, or when the application set nonsense.
+    pub end: Option<crate::timestamp::Timestamp>,
+    /// When the activity started, as the application set it; `None` without a start, or when the application set nonsense.
+    pub start: Option<crate::timestamp::Timestamp>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -1101,10 +1111,18 @@ impl serde_core::Serialize for ActivityTimestamps {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
         if let Some(value) = &self.end {
-            state.serialize_entry("end", value)?;
+            state
+                .serialize_entry(
+                    "end",
+                    &crate::wire::Write::<crate::wire::UnixMillis>(value),
+                )?;
         }
         if let Some(value) = &self.start {
-            state.serialize_entry("start", value)?;
+            state
+                .serialize_entry(
+                    "start",
+                    &crate::wire::Write::<crate::wire::UnixMillis>(value),
+                )?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -1166,15 +1184,27 @@ impl ActivityTimestamps {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_0: Option<crate::timestamp::Timestamp> = None;
+                let mut field_1: Option<crate::timestamp::Timestamp> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
-                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::UnixMillis>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
+                        1u16 => {
+                            field_1 = crate::de::next::<
+                                crate::wire::Read<crate::wire::UnixMillis>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2323,8 +2353,8 @@ pub struct ChannelInfoChannel {
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
     /// The channel's voice status text; `None` when none is set.
     pub status: Option<crate::str::Str>,
-    /// When the current call in the channel started, as Unix seconds; `None` when no call is running.
-    pub voice_start_time: Option<i64>,
+    /// When the current call in the channel started; `None` when no call is running.
+    pub voice_start_time: Option<crate::timestamp::Timestamp>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -2343,7 +2373,11 @@ impl serde_core::Serialize for ChannelInfoChannel {
             state.serialize_entry("status", value)?;
         }
         if let Some(value) = &self.voice_start_time {
-            state.serialize_entry("voice_start_time", value)?;
+            state
+                .serialize_entry(
+                    "voice_start_time",
+                    &crate::wire::Write::<crate::wire::UnixSecs>(value),
+                )?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -2410,7 +2444,7 @@ impl ChannelInfoChannel {
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_1: Option<crate::str::Str> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<crate::timestamp::Timestamp> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -2418,7 +2452,13 @@ impl ChannelInfoChannel {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        2u16 => {
+                            field_2 = crate::de::next::<
+                                crate::wire::Read<crate::wire::UnixSecs>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -7149,8 +7189,8 @@ impl MessagePollVote {
 pub struct MessageReactionAdd {
     /// Whether the reaction is a super reaction.
     pub burst: bool,
-    /// The colors of a super reaction's animation, as `#rrggbb` strings.
-    pub burst_colors: Option<Vec<crate::str::Str>>,
+    /// The colors of a super reaction's animation.
+    pub burst_colors: Option<Vec<crate::color::Color>>,
     /// The channel the message is in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
     /// The emoji of the reaction: a Unicode emoji (no ID) or a custom emoji.
@@ -7182,7 +7222,11 @@ impl serde_core::Serialize for MessageReactionAdd {
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("burst", &self.burst)?;
         if let Some(value) = &self.burst_colors {
-            state.serialize_entry("burst_colors", value)?;
+            state
+                .serialize_entry(
+                    "burst_colors",
+                    &crate::wire::Write::<crate::wire::HexColors>(value),
+                )?;
         }
         state.serialize_entry("channel_id", &self.channel_id)?;
         state.serialize_entry("emoji", &self.emoji)?;
@@ -7267,7 +7311,7 @@ impl MessageReactionAdd {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<bool> = None;
-                let mut field_1: Option<Vec<crate::str::Str>> = None;
+                let mut field_1: Option<Vec<crate::color::Color>> = None;
                 let mut field_2: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -7286,7 +7330,13 @@ impl MessageReactionAdd {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        1u16 => {
+                            field_1 = crate::de::next::<
+                                crate::wire::Read<crate::wire::HexColors>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
@@ -8576,7 +8626,7 @@ pub struct RateLimited {
     pub meta: crate::gateway::RateLimitMetadata,
     /// The gateway opcode of the request that was refused, such as 8 for Request
     /// Guild Members.
-    pub opcode: i64,
+    pub opcode: u32,
     /// How many seconds to wait before sending the same request again; may have
     /// a fraction.
     pub retry_after: f64,
@@ -8658,7 +8708,7 @@ impl RateLimited {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::gateway::RateLimitMetadata> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<f64> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -8710,7 +8760,7 @@ pub struct Ready {
     pub session_id: crate::str::Str,
     /// The shard this session is: `[shard_id, shard_count]`; `None` when the
     /// Identify did not name a shard.
-    pub shard: Option<Vec<i64>>,
+    pub shard: Option<[u32; 2]>,
     /// The bot's own user.
     pub user: crate::user::User,
     /// The gateway API version the session uses.
@@ -8733,7 +8783,11 @@ impl serde_core::Serialize for Ready {
         state.serialize_entry("resume_gateway_url", &self.resume_gateway_url)?;
         state.serialize_entry("session_id", &self.session_id)?;
         if let Some(value) = &self.shard {
-            state.serialize_entry("shard", value)?;
+            state
+                .serialize_entry(
+                    "shard",
+                    &crate::wire::Write::<crate::wire::Shard>(value),
+                )?;
         }
         state.serialize_entry("user", &self.user)?;
         state.serialize_entry("v", &self.v)?;
@@ -8806,7 +8860,7 @@ impl Ready {
                 let mut field_1: Option<Vec<crate::gateway::UnavailableGuild>> = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
-                let mut field_4: Option<Vec<i64>> = None;
+                let mut field_4: Option<[u32; 2]> = None;
                 let mut field_5: Option<crate::user::User> = None;
                 let mut field_6: Option<i64> = None;
                 let mut extra = crate::de::Extra::default();
@@ -8818,7 +8872,13 @@ impl Ready {
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
-                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        4u16 => {
+                            field_4 = crate::de::next::<
+                                crate::wire::Read<crate::wire::Shard>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
@@ -10167,8 +10227,8 @@ pub struct TypingStart {
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
     /// The member data of the user; `None` outside guilds.
     pub member: Option<crate::guild::GuildMember>,
-    /// When the user started typing, as Unix seconds.
-    pub timestamp: i64,
+    /// When the user started typing.
+    pub timestamp: crate::timestamp::Timestamp,
     /// The user who started typing.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -10191,7 +10251,11 @@ impl serde_core::Serialize for TypingStart {
         if let Some(value) = &self.member {
             state.serialize_entry("member", value)?;
         }
-        state.serialize_entry("timestamp", &self.timestamp)?;
+        state
+            .serialize_entry(
+                "timestamp",
+                &crate::wire::Write::<crate::wire::UnixSecs>(&self.timestamp),
+            )?;
         state.serialize_entry("user_id", &self.user_id)?;
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -10261,7 +10325,7 @@ impl TypingStart {
                 > = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_2: Option<crate::guild::GuildMember> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<crate::timestamp::Timestamp> = None;
                 let mut field_4: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -10271,7 +10335,13 @@ impl TypingStart {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
-                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => {
+                            field_3 = crate::de::next::<
+                                crate::wire::Read<crate::wire::UnixSecs>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -10415,9 +10485,9 @@ impl UnavailableGuild {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserWithMember {
-    /// The user's banner color as an RGB integer, used when they have no banner
+    /// The user's banner color, used when they have no banner
     /// image; `None` when not set or left out.
-    pub accent_color: Option<i64>,
+    pub accent_color: Option<crate::color::Color>,
     /// The hash of the user's avatar, for building its CDN URL; `None` when the
     /// user has the default avatar. A hash starting with `a_` is animated.
     pub avatar: Option<crate::image_hash::ImageHash>,
@@ -10475,7 +10545,11 @@ impl serde_core::Serialize for UserWithMember {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
         if let Some(value) = &self.accent_color {
-            state.serialize_entry("accent_color", value)?;
+            state
+                .serialize_entry(
+                    "accent_color",
+                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
+                )?;
         }
         if let Some(value) = &self.avatar {
             state.serialize_entry("avatar", value)?;
@@ -10597,7 +10671,7 @@ impl UserWithMember {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<crate::color::Color> = None;
                 let mut field_1: Option<crate::image_hash::ImageHash> = None;
                 let mut field_2: Option<crate::user::UserAvatarDecoration> = None;
                 let mut field_3: Option<crate::image_hash::ImageHash> = None;
@@ -10619,7 +10693,13 @@ impl UserWithMember {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
@@ -10867,8 +10947,8 @@ pub struct VoiceChannelStartTimeUpdate {
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The ID of the voice channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// When the current call started, as Unix seconds; `None` when the call ended.
-    pub voice_start_time: Option<i64>,
+    /// When the current call started; `None` when the call ended.
+    pub voice_start_time: Option<crate::timestamp::Timestamp>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -10885,7 +10965,11 @@ impl serde_core::Serialize for VoiceChannelStartTimeUpdate {
         state.serialize_entry("guild_id", &self.guild_id)?;
         state.serialize_entry("id", &self.id)?;
         if let Some(value) = &self.voice_start_time {
-            state.serialize_entry("voice_start_time", value)?;
+            state
+                .serialize_entry(
+                    "voice_start_time",
+                    &crate::wire::Write::<crate::wire::UnixSecs>(value),
+                )?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -10954,7 +11038,7 @@ impl VoiceChannelStartTimeUpdate {
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<crate::timestamp::Timestamp> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -10962,7 +11046,13 @@ impl VoiceChannelStartTimeUpdate {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
-                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        2u16 => {
+                            field_2 = crate::de::next::<
+                                crate::wire::Read<crate::wire::UnixSecs>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }

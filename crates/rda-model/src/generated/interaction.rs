@@ -823,7 +823,7 @@ pub struct ApplicationCommand {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the command in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -851,7 +851,7 @@ pub struct ApplicationCommand {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the command in the locale of the request. Endpoints that list
     /// an app's commands send it instead of the full
@@ -1011,7 +1011,7 @@ impl ApplicationCommand {
                 let mut field_2: Option<crate::permissions::Permissions> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<bool> = None;
@@ -1025,7 +1025,7 @@ impl ApplicationCommand {
                 > = None;
                 let mut field_11: Option<crate::str::Str> = None;
                 let mut field_12: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_13: Option<crate::str::Str> = None;
                 let mut field_14: Option<bool> = None;
@@ -1116,7 +1116,7 @@ pub struct ApplicationCommandAttachmentOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -1133,7 +1133,7 @@ pub struct ApplicationCommandAttachmentOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -1249,13 +1249,13 @@ impl ApplicationCommandAttachmentOption {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<Vec<crate::str::Str>> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_6: Option<crate::str::Str> = None;
                 let mut field_7: Option<bool> = None;
@@ -1317,7 +1317,7 @@ pub struct ApplicationCommandBooleanOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -1330,7 +1330,7 @@ pub struct ApplicationCommandBooleanOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -1442,12 +1442,12 @@ impl ApplicationCommandBooleanOption {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<bool> = None;
@@ -1510,7 +1510,7 @@ pub struct ApplicationCommandChannelOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -1523,7 +1523,7 @@ pub struct ApplicationCommandChannelOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -1640,12 +1640,12 @@ impl ApplicationCommandChannelOption {
                 let mut field_0: Option<Vec<crate::channel::ChannelType>> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_6: Option<crate::str::Str> = None;
                 let mut field_7: Option<bool> = None;
@@ -1714,7 +1714,7 @@ pub struct ApplicationCommandIntegerOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -1731,7 +1731,7 @@ pub struct ApplicationCommandIntegerOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -1863,14 +1863,14 @@ impl ApplicationCommandIntegerOption {
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<i64> = None;
                 let mut field_6: Option<i64> = None;
                 let mut field_7: Option<crate::str::Str> = None;
                 let mut field_8: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<bool> = None;
@@ -2118,7 +2118,7 @@ pub struct ApplicationCommandMentionableOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -2131,7 +2131,7 @@ pub struct ApplicationCommandMentionableOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -2243,12 +2243,12 @@ impl ApplicationCommandMentionableOption {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<bool> = None;
@@ -2315,7 +2315,7 @@ pub struct ApplicationCommandNumberOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -2332,7 +2332,7 @@ pub struct ApplicationCommandNumberOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -2464,14 +2464,14 @@ impl ApplicationCommandNumberOption {
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<f64> = None;
                 let mut field_6: Option<f64> = None;
                 let mut field_7: Option<crate::str::Str> = None;
                 let mut field_8: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<bool> = None;
@@ -2539,7 +2539,7 @@ pub struct ApplicationCommandOptionIntegerChoice {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the choice in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -2634,7 +2634,7 @@ impl ApplicationCommandOptionIntegerChoice {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<i64> = None;
@@ -2680,7 +2680,7 @@ pub struct ApplicationCommandOptionNumberChoice {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the choice in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -2775,7 +2775,7 @@ impl ApplicationCommandOptionNumberChoice {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<f64> = None;
@@ -2821,7 +2821,7 @@ pub struct ApplicationCommandOptionStringChoice {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the choice in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -2917,7 +2917,7 @@ impl ApplicationCommandOptionStringChoice {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
@@ -2963,7 +2963,7 @@ pub struct ApplicationCommandRoleOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -2976,7 +2976,7 @@ pub struct ApplicationCommandRoleOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -3088,12 +3088,12 @@ impl ApplicationCommandRoleOption {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<bool> = None;
@@ -3160,7 +3160,7 @@ pub struct ApplicationCommandStringOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -3179,7 +3179,7 @@ pub struct ApplicationCommandStringOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -3311,14 +3311,14 @@ impl ApplicationCommandStringOption {
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<i64> = None;
                 let mut field_6: Option<i64> = None;
                 let mut field_7: Option<crate::str::Str> = None;
                 let mut field_8: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<bool> = None;
@@ -3386,7 +3386,7 @@ pub struct ApplicationCommandSubcommandGroupOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -3399,7 +3399,7 @@ pub struct ApplicationCommandSubcommandGroupOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -3517,12 +3517,12 @@ impl ApplicationCommandSubcommandGroupOption {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<
@@ -3587,7 +3587,7 @@ pub struct ApplicationCommandSubcommandOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -3600,7 +3600,7 @@ pub struct ApplicationCommandSubcommandOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -3718,12 +3718,12 @@ impl ApplicationCommandSubcommandOption {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<Vec<crate::interaction::SubcommandOption>> = None;
@@ -3786,7 +3786,7 @@ pub struct ApplicationCommandUserOption {
     /// when it has none or when the endpoint left the translations out (see
     /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The description of the option in the locale of the request, sent instead
     /// of the full [`description_localizations`](Self::description_localizations)
@@ -3799,7 +3799,7 @@ pub struct ApplicationCommandUserOption {
     /// `None` when it has none or when the endpoint left the translations out
     /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+        std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
     >,
     /// The name of the option in the locale of the request, sent instead of the
     /// full [`name_localizations`](Self::name_localizations) by endpoints that
@@ -3911,12 +3911,12 @@ impl ApplicationCommandUserOption {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<bool> = None;
@@ -5083,20 +5083,34 @@ pub struct ResolvedObjects {
     /// They are partial: only the ID, name, type, permissions, parent, thread
     /// metadata and a few other fields are filled in.
     pub channels: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::channel::Channel>,
+        std::collections::BTreeMap<
+            crate::id::Id<crate::id::marker::ChannelMarker>,
+            crate::channel::Channel,
+        >,
     >,
     /// The guild members referred to, keyed by user ID; `None` when there are
     /// none. They lack the `user`, `deaf` and `mute` fields: the user of each
     /// member is in [`users`](Self::users) under the same key.
     pub members: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::guild::BasicGuildMember>,
+        std::collections::BTreeMap<
+            crate::id::Id<crate::id::marker::UserMarker>,
+            crate::guild::BasicGuildMember,
+        >,
     >,
     /// The roles referred to, keyed by role ID; `None` when there are none.
     pub roles: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::guild::GuildRole>,
+        std::collections::BTreeMap<
+            crate::id::Id<crate::id::marker::RoleMarker>,
+            crate::guild::GuildRole,
+        >,
     >,
     /// The users referred to, keyed by user ID; `None` when there are none.
-    pub users: Option<std::collections::BTreeMap<crate::str::Str, crate::user::User>>,
+    pub users: Option<
+        std::collections::BTreeMap<
+            crate::id::Id<crate::id::marker::UserMarker>,
+            crate::user::User,
+        >,
+    >,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -5185,19 +5199,28 @@ impl ResolvedObjects {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::channel::Channel>,
+                    std::collections::BTreeMap<
+                        crate::id::Id<crate::id::marker::ChannelMarker>,
+                        crate::channel::Channel,
+                    >,
                 > = None;
                 let mut field_1: Option<
                     std::collections::BTreeMap<
-                        crate::str::Str,
+                        crate::id::Id<crate::id::marker::UserMarker>,
                         crate::guild::BasicGuildMember,
                     >,
                 > = None;
                 let mut field_2: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::guild::GuildRole>,
+                    std::collections::BTreeMap<
+                        crate::id::Id<crate::id::marker::RoleMarker>,
+                        crate::guild::GuildRole,
+                    >,
                 > = None;
                 let mut field_3: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::user::User>,
+                    std::collections::BTreeMap<
+                        crate::id::Id<crate::id::marker::UserMarker>,
+                        crate::user::User,
+                    >,
                 > = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -5490,13 +5513,13 @@ impl ApplicationCommandOption {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<Vec<crate::str::Str>> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_6: Option<crate::str::Str> = None;
                 let mut field_7: Option<bool> = None;
@@ -6714,13 +6737,13 @@ impl SubcommandOption {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<Vec<crate::str::Str>> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                    std::collections::BTreeMap<crate::user::Locale, crate::str::Str>,
                 > = None;
                 let mut field_6: Option<crate::str::Str> = None;
                 let mut field_7: Option<bool> = None;

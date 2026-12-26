@@ -57,6 +57,8 @@ impl Sampler<'_> {
                 .iter()
                 .find(|s| !is_null(s))
                 .map_or(Value::Null, |s| self.schema(s, field, full, depth)),
+            // The shard of a session, which is always two numbers.
+            Schema::Array(_) if field == "shard" => json!([0, 1]),
             Schema::Array(items) if depth < MAX_DEPTH => {
                 json!([self.schema(items, field, full, depth + 1)])
             }
@@ -69,7 +71,13 @@ impl Sampler<'_> {
                 if properties.is_empty()
                     && let Some(values) = additional
                 {
-                    return json!({ "key": self.schema(values, field, full, depth + 1) });
+                    // Keys are languages, IDs or any text (`[map_key]`).
+                    let key = if field.ends_with("_localizations") {
+                        "de"
+                    } else {
+                        "175928847299117063"
+                    };
+                    return json!({ key: self.schema(values, field, full, depth + 1) });
                 }
                 let full = full && depth < MAX_DEPTH;
                 let object: Map<String, Value> = properties
@@ -92,6 +100,9 @@ impl Sampler<'_> {
                     ("string", _) => match self.overrides.field_type.get(field) {
                         Some(FieldType::Permissions) => json!("8"),
                         Some(FieldType::ImageHash) => json!("a_0123456789abcdef0123456789abcdef"),
+                        // A list of colors in the form each type has.
+                        None if field == "burst_colors" => json!("#5865f2"),
+                        None if field == "colors" => json!("5865F2"),
                         None => json!("text"),
                     },
                     ("integer", _) => json!(1),

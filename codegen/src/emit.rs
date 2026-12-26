@@ -317,10 +317,15 @@ pub fn tolerant_element(ty: &crate::types::RustType, tolerant: &Tolerant) -> Opt
 
 /// The expression that reads the value of a field of type `ty` (or
 /// `Option<ty>` when `optional`) from `map` with the decode context `cx`.
-/// Tolerant lists are read through `crate::de::Tolerant`.
+/// Tolerant lists are read through `crate::de::Tolerant`. A value in another
+/// form (`[wire_type]`) is an `Option<ty>` either way: it may be unreadable.
 pub fn read_value(ty: &crate::types::RustType, optional: bool, tolerant: &Tolerant) -> TokenStream {
     // The value type is inferred from the local it is assigned to, except
     // for tolerant lists, which are read as another type.
+    if let crate::types::RustType::Wire(form) = ty {
+        let form = form.path();
+        return quote! { crate::de::next::<crate::wire::Read<#form>, _>(&mut map, cx)?.0 };
+    }
     match (tolerant_element(ty, tolerant), optional) {
         (Some(element), true) => quote! {
             crate::de::next::<Option<crate::de::Tolerant<#element>>, _>(&mut map, cx)?.map(|list| list.0)
@@ -420,13 +425,15 @@ pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, 
         locals.push(quote! { let mut #local: Option<#inner> = None; });
         lookups.push(quote! { #json => #index, });
         writes.push(if field.optional {
+            let value = crate::wire::written(&field.ty, &quote! { value });
             quote! {
                 if let Some(value) = &self.#rust {
-                    state.serialize_entry(#json, value)?;
+                    state.serialize_entry(#json, #value)?;
                 }
             }
         } else {
-            quote! { state.serialize_entry(#json, &self.#rust)?; }
+            let value = crate::wire::written(&field.ty, &quote! { &self.#rust });
+            quote! { state.serialize_entry(#json, #value)?; }
         });
         if field.zero_is_none {
             arms.push(
@@ -437,6 +444,11 @@ pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, 
         }
         uses_cx = true;
         let read = read_value(&field.ty, field.optional, tolerant);
+        let read_required = if matches!(field.ty, crate::types::RustType::Wire(_)) {
+            read.clone()
+        } else {
+            quote! { Some(#read) }
+        };
         if field.optional {
             arms.push(quote! { #index => #local = #read, });
             inits.push(quote! { #rust: #local, });
@@ -450,10 +462,10 @@ pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, 
         } else if def.tolerant && field.ty.has_default() {
             // A frequently received type: a missing field must not drop the
             // whole object, but it is counted.
-            arms.push(quote! { #index => #local = Some(#read), });
+            arms.push(quote! { #index => #local = #read_required, });
             inits.push(quote! { #rust: crate::de::or_default(#local, cx, #label, #json), });
         } else {
-            arms.push(quote! { #index => #local = Some(#read), });
+            arms.push(quote! { #index => #local = #read_required, });
             inits.push(quote! {
                 #rust: #local.ok_or_else(|| serde_core::de::Error::missing_field(#json))?,
             });

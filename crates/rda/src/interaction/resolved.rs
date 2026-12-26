@@ -637,6 +637,9 @@ impl SlashOption for UserOrMember {
 /// the command was used in a server and they are a member) or a role.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
+// Matched right where it is read, never kept in a list, so a `Box` would
+// only stand in the way.
+#[allow(clippy::large_enum_variant)]
 pub enum Mentionable {
     /// A user who is not a member of the server, or any user outside a
     /// server.

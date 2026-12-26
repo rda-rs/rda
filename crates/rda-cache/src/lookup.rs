@@ -140,10 +140,9 @@ impl GuildStructure {
         roles
             .iter()
             .filter_map(|id| self.roles.get(id))
-            .filter(|role| role.colors.primary_color != 0)
+            .filter(|role| role.colors.primary_color.is_some())
             .max_by_key(|role| self.rank(role))
-            .and_then(|role| u32::try_from(role.colors.primary_color).ok())
-            .map(Color::new)
+            .and_then(|role| role.colors.primary_color)
     }
 }
 

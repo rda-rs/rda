@@ -2164,7 +2164,7 @@ pub struct ScheduledEventUserCount {
     /// How many users are subscribed to each changed occurrence of a recurring
     /// event, keyed by the ID of the exception.
     pub guild_scheduled_event_exception_counts: std::collections::BTreeMap<
-        crate::str::Str,
+        crate::id::Id<crate::id::marker::ScheduledEventExceptionMarker>,
         i64,
     >,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -2254,7 +2254,10 @@ impl ScheduledEventUserCount {
                 let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<
-                    std::collections::BTreeMap<crate::str::Str, i64>,
+                    std::collections::BTreeMap<
+                        crate::id::Id<crate::id::marker::ScheduledEventExceptionMarker>,
+                        i64,
+                    >,
                 > = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map

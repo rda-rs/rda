@@ -477,6 +477,7 @@ pub(crate) use plain_or_unknown;
 plain!(
     bool,
     i64,
+    u32,
     f64,
     Str,
     RawValue,
@@ -706,15 +707,19 @@ impl<'de, T: Decode<'de>> Decode<'de> for Vec<T> {
     }
 }
 
-impl<'de, T: Decode<'de>> Decode<'de> for std::collections::BTreeMap<Str, T> {
+impl<'de, K: serde_core::Deserialize<'de> + Ord, T: Decode<'de>> Decode<'de>
+    for std::collections::BTreeMap<K, T>
+{
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
         cx: &mut Context,
     ) -> Result<Self, D::Error> {
-        struct MapVisitor<'c, T>(&'c mut Context, PhantomData<fn() -> T>);
+        struct MapVisitor<'c, K, T>(&'c mut Context, PhantomData<fn() -> (K, T)>);
 
-        impl<'de, T: Decode<'de>> Visitor<'de> for MapVisitor<'_, T> {
-            type Value = std::collections::BTreeMap<Str, T>;
+        impl<'de, K: serde_core::Deserialize<'de> + Ord, T: Decode<'de>> Visitor<'de>
+            for MapVisitor<'_, K, T>
+        {
+            type Value = std::collections::BTreeMap<K, T>;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str("an object")
@@ -725,7 +730,7 @@ impl<'de, T: Decode<'de>> Decode<'de> for std::collections::BTreeMap<Str, T> {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut entries = std::collections::BTreeMap::new();
-                while let Some(key) = map.next_key::<Str>()? {
+                while let Some(key) = map.next_key::<K>()? {
                     let value = map.next_value_seed(In::<T>::new(self.0))?;
                     entries.insert(key, value);
                 }

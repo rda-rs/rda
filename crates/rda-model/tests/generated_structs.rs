@@ -29,7 +29,10 @@ fn user_parses_with_typed_fields() {
     assert_eq!(&*user.username, "example");
     assert_eq!(user.global_name, None);
     assert!(user.avatar.as_ref().is_some_and(|hash| hash.is_animated()));
-    assert_eq!(user.accent_color, Some(16_711_680));
+    assert_eq!(
+        user.accent_color,
+        Some(rda_model::color::Color::new(16_711_680))
+    );
     assert_eq!(user.bot, None);
     let decoration = user.avatar_decoration_data.unwrap();
     assert_eq!(

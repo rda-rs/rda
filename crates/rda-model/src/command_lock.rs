@@ -584,6 +584,7 @@ mod tests {
     use super::*;
     use crate::command::{ChoiceValue, CommandOption, OptionKind};
     use crate::permissions::Permissions;
+    use crate::user::Locale;
 
     fn ban() -> CommandSpec {
         CommandSpec::slash("ban", "Ban a member")
@@ -704,8 +705,8 @@ mod tests {
     fn translations_are_cosmetic_and_compared_by_locale() {
         let translated = || {
             ban()
-                .name_localization("de", "bannen")
-                .name_localization("fr", "bannir")
+                .name_localization(Locale::De, "bannen")
+                .name_localization(Locale::Fr, "bannir")
         };
         let lock = render(&[translated()]);
         // The lock's translation map in another key order is the same map.
@@ -717,8 +718,8 @@ mod tests {
         assert!(compare(&reordered, &[translated()]).unwrap().is_empty());
 
         let changed = ban()
-            .name_localization("de", "sperren")
-            .name_localization("fr", "bannir");
+            .name_localization(Locale::De, "sperren")
+            .name_localization(Locale::Fr, "bannir");
         let diff = compare(&lock, &[changed]).unwrap();
         assert_eq!(
             diff.cosmetic,
@@ -729,7 +730,7 @@ mod tests {
         // discord: developers/interactions/application-commands.mdx,
         // "Localization": "Any localized values that are identical to the
         // default will be ignored."
-        let with_default = translated().name_localization("en-US", "ban");
+        let with_default = translated().name_localization(Locale::EnUs, "ban");
         assert!(compare(&lock, &[with_default]).unwrap().is_empty());
         let removed = compare(&lock, &[ban()]).unwrap();
         assert_eq!(
@@ -806,7 +807,7 @@ mod tests {
                     format!("Runs task {index}")
                 };
                 let mut spec = CommandSpec::slash(format!("task-{index:03}"), description)
-                    .name_localization("de", format!("aufgabe-{index:03}"))
+                    .name_localization(Locale::De, format!("aufgabe-{index:03}"))
                     .option(CommandOption::string("target", "What to run it on").required())
                     .option(
                         CommandOption::new(OptionKind::Number, "ratio", "How much")

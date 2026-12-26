@@ -8,7 +8,7 @@ use crate::unknown::UnknownValue;
 /// The gateway opcode of Request Guild Members.
 // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
 // "Gateway Opcodes" (8: Request Guild Members).
-const REQUEST_GUILD_MEMBERS: i64 = 8;
+const REQUEST_GUILD_MEMBERS: u32 = 8;
 
 /// What a rate-limited gateway request was about
 /// ([`RateLimited::meta`](super::RateLimited::meta)).

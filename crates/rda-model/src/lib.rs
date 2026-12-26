@@ -41,10 +41,8 @@
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-mod color_fields;
 mod de;
 mod fill;
-mod gateway_times;
 #[rustfmt::skip]
 mod generated;
 
@@ -85,3 +83,4 @@ pub mod user;
 pub mod utils;
 pub mod voice;
 pub mod webhook;
+mod wire;

@@ -5065,10 +5065,9 @@ impl GuildPrune {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildRole {
-    /// The role's color as an RGB integer, `0` for no color; deprecated by
-    /// Discord in favor of [`colors`](Self::colors), whose primary color it
-    /// matches.
-    pub color: i64,
+    /// The role's color; `None` for a role without one. Deprecated by Discord
+    /// in favor of [`colors`](Self::colors), whose primary color it matches.
+    pub color: Option<crate::color::Color>,
     /// The role's colors: the primary color and, for a gradient or holographic
     /// role, a second and third.
     pub colors: crate::guild::GuildRoleColors,
@@ -5111,7 +5110,11 @@ impl serde_core::Serialize for GuildRole {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("color", &self.color)?;
+        state
+            .serialize_entry(
+                "color",
+                &crate::wire::Write::<crate::wire::RoleColor>(&self.color),
+            )?;
         state.serialize_entry("colors", &self.colors)?;
         state.serialize_entry("flags", &self.flags)?;
         state.serialize_entry("hoist", &self.hoist)?;
@@ -5204,7 +5207,7 @@ impl GuildRole {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<Option<crate::color::Color>> = None;
                 let mut field_1: Option<crate::guild::GuildRoleColors> = None;
                 let mut field_2: Option<crate::flags::RoleFlags> = None;
                 let mut field_3: Option<bool> = None;
@@ -5222,7 +5225,13 @@ impl GuildRole {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::RoleColor>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
@@ -5289,16 +5298,15 @@ impl GuildRole {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildRoleColors {
-    /// The role's main color as an RGB integer; `0` when it has no color.
-    pub primary_color: i64,
-    /// The second color of a gradient role, as an RGB integer; `None` for a
-    /// role with one color. Only guilds with the `ENHANCED_ROLE_COLORS` feature
+    /// The role's main color; `None` when it has none.
+    pub primary_color: Option<crate::color::Color>,
+    /// The second color of a gradient role; `None` for a role with one color. Only guilds with the `ENHANCED_ROLE_COLORS` feature
     /// can set it.
-    pub secondary_color: Option<i64>,
-    /// The third color, which makes the gradient holographic, as an RGB
-    /// integer; `None` when not set. Only guilds with the `ENHANCED_ROLE_COLORS`
+    pub secondary_color: Option<crate::color::Color>,
+    /// The third color, which makes the gradient holographic; `None` when not
+    /// set. Only guilds with the `ENHANCED_ROLE_COLORS`
     /// feature can set it.
-    pub tertiary_color: Option<i64>,
+    pub tertiary_color: Option<crate::color::Color>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -5312,12 +5320,24 @@ impl serde_core::Serialize for GuildRoleColors {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("primary_color", &self.primary_color)?;
+        state
+            .serialize_entry(
+                "primary_color",
+                &crate::wire::Write::<crate::wire::RoleColor>(&self.primary_color),
+            )?;
         if let Some(value) = &self.secondary_color {
-            state.serialize_entry("secondary_color", value)?;
+            state
+                .serialize_entry(
+                    "secondary_color",
+                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
+                )?;
         }
         if let Some(value) = &self.tertiary_color {
-            state.serialize_entry("tertiary_color", value)?;
+            state
+                .serialize_entry(
+                    "tertiary_color",
+                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
+                )?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -5380,17 +5400,35 @@ impl GuildRoleColors {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
-                let mut field_1: Option<i64> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_0: Option<Option<crate::color::Color>> = None;
+                let mut field_1: Option<crate::color::Color> = None;
+                let mut field_2: Option<crate::color::Color> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::RoleColor>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
+                        1u16 => {
+                            field_1 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
+                        2u16 => {
+                            field_2 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -6303,9 +6341,9 @@ pub struct GuildTemplateChannel {
     /// A string Discord sends for each channel of a template snapshot; its
     /// meaning is not documented.
     pub template: crate::str::Str,
-    /// A color of the channel as an RGB integer; `None` when not set. Discord's
+    /// A color of the channel; `None` when not set. Discord's
     /// documentation does not describe this field.
-    pub theme_color: Option<i64>,
+    pub theme_color: Option<crate::color::Color>,
     /// The topic of the channel; `None` when it has none.
     pub topic: Option<crate::str::Str>,
     /// The kind of channel.
@@ -6364,7 +6402,11 @@ impl serde_core::Serialize for GuildTemplateChannel {
         state.serialize_entry("rate_limit_per_user", &self.rate_limit_per_user)?;
         state.serialize_entry("template", &self.template)?;
         if let Some(value) = &self.theme_color {
-            state.serialize_entry("theme_color", value)?;
+            state
+                .serialize_entry(
+                    "theme_color",
+                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
+                )?;
         }
         if let Some(value) = &self.topic {
             state.serialize_entry("topic", value)?;
@@ -6469,7 +6511,7 @@ impl GuildTemplateChannel {
                 let mut field_13: Option<i64> = None;
                 let mut field_14: Option<i64> = None;
                 let mut field_15: Option<crate::str::Str> = None;
-                let mut field_16: Option<i64> = None;
+                let mut field_16: Option<crate::color::Color> = None;
                 let mut field_17: Option<crate::str::Str> = None;
                 let mut field_18: Option<crate::channel::ChannelType> = None;
                 let mut field_19: Option<i64> = None;
@@ -6494,7 +6536,13 @@ impl GuildTemplateChannel {
                         13u16 => field_13 = crate::de::next(&mut map, cx)?,
                         14u16 => field_14 = Some(crate::de::next(&mut map, cx)?),
                         15u16 => field_15 = crate::de::next(&mut map, cx)?,
-                        16u16 => field_16 = crate::de::next(&mut map, cx)?,
+                        16u16 => {
+                            field_16 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         17u16 => field_17 = crate::de::next(&mut map, cx)?,
                         18u16 => field_18 = Some(crate::de::next(&mut map, cx)?),
                         19u16 => field_19 = Some(crate::de::next(&mut map, cx)?),
@@ -6695,9 +6743,9 @@ impl GuildTemplateChannelTags {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildTemplateRole {
-    /// The role's color as an RGB integer, `0` for no color; superseded by
+    /// The role's color; `None` for a role without one. Superseded by
     /// [`colors`](Self::colors).
-    pub color: i64,
+    pub color: Option<crate::color::Color>,
     /// The role's colors; `None` when Discord sends `null`.
     pub colors: Option<crate::guild::GuildTemplateRoleColors>,
     /// Whether members with the role are shown apart from online members in the member list.
@@ -6727,7 +6775,11 @@ impl serde_core::Serialize for GuildTemplateRole {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("color", &self.color)?;
+        state
+            .serialize_entry(
+                "color",
+                &crate::wire::Write::<crate::wire::RoleColor>(&self.color),
+            )?;
         if let Some(value) = &self.colors {
             state.serialize_entry("colors", value)?;
         }
@@ -6809,7 +6861,7 @@ impl GuildTemplateRole {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<Option<crate::color::Color>> = None;
                 let mut field_1: Option<crate::guild::GuildTemplateRoleColors> = None;
                 let mut field_2: Option<bool> = None;
                 let mut field_3: Option<crate::image_hash::ImageHash> = None;
@@ -6823,7 +6875,13 @@ impl GuildTemplateRole {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::RoleColor>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
@@ -6874,16 +6932,15 @@ impl GuildTemplateRole {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildTemplateRoleColors {
-    /// The role's main color as an RGB integer; `0` when it has no color.
-    pub primary_color: i64,
-    /// The second color of a gradient role, as an RGB integer; `None` for a
-    /// role with one color. Only guilds with the `ENHANCED_ROLE_COLORS` feature
+    /// The role's main color; `None` when it has none.
+    pub primary_color: Option<crate::color::Color>,
+    /// The second color of a gradient role; `None` for a role with one color. Only guilds with the `ENHANCED_ROLE_COLORS` feature
     /// can set it.
-    pub secondary_color: Option<i64>,
-    /// The third color, which makes the gradient holographic, as an RGB
-    /// integer; `None` when not set. Only guilds with the `ENHANCED_ROLE_COLORS`
+    pub secondary_color: Option<crate::color::Color>,
+    /// The third color, which makes the gradient holographic; `None` when not
+    /// set. Only guilds with the `ENHANCED_ROLE_COLORS`
     /// feature can set it.
-    pub tertiary_color: Option<i64>,
+    pub tertiary_color: Option<crate::color::Color>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -6897,12 +6954,24 @@ impl serde_core::Serialize for GuildTemplateRoleColors {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("primary_color", &self.primary_color)?;
+        state
+            .serialize_entry(
+                "primary_color",
+                &crate::wire::Write::<crate::wire::RoleColor>(&self.primary_color),
+            )?;
         if let Some(value) = &self.secondary_color {
-            state.serialize_entry("secondary_color", value)?;
+            state
+                .serialize_entry(
+                    "secondary_color",
+                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
+                )?;
         }
         if let Some(value) = &self.tertiary_color {
-            state.serialize_entry("tertiary_color", value)?;
+            state
+                .serialize_entry(
+                    "tertiary_color",
+                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
+                )?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -6967,17 +7036,35 @@ impl GuildTemplateRoleColors {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
-                let mut field_1: Option<i64> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_0: Option<Option<crate::color::Color>> = None;
+                let mut field_1: Option<crate::color::Color> = None;
+                let mut field_2: Option<crate::color::Color> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        0u16 => {
+                            field_0 = crate::de::next::<
+                                crate::wire::Read<crate::wire::RoleColor>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
+                        1u16 => {
+                            field_1 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
+                        2u16 => {
+                            field_2 = crate::de::next::<
+                                crate::wire::Read<crate::wire::ColorNumber>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }

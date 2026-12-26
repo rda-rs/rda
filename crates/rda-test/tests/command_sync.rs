@@ -11,6 +11,7 @@ use rda_model::command::{CommandKind, CommandOption, CommandSpec, OptionKind};
 use rda_model::id::{ApplicationId, GuildId};
 use rda_model::interaction::InteractionContextType;
 use rda_model::secret::Token;
+use rda_model::user::Locale;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
 use rda_test::mock::{MockDiscord, MockResponse};
@@ -108,8 +109,8 @@ async fn translations_equal_to_the_default_do_not_count_as_a_change() {
     // Discord drops a translation that equals the default, so it never
     // comes back in the registered command.
     let translated = ping()
-        .name_localization("en-GB", "ping")
-        .description_localization("de", "Check the bot");
+        .name_localization(Locale::EnGb, "ping")
+        .description_localization(Locale::De, "Check the bot");
     let report = http
         .sync_commands(ApplicationId::new(1).unwrap(), &sync, &[translated])
         .await

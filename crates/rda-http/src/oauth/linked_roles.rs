@@ -21,6 +21,7 @@ use rda_model::limits::{
 };
 use rda_model::str::Str;
 use rda_model::timestamp::Timestamp;
+use rda_model::user::Locale;
 use serde_core::ser::{Serialize, SerializeMap, Serializer};
 
 use crate::client::Api;
@@ -35,6 +36,7 @@ use crate::route::{Major, Method, Route, RouteKind};
 /// ```
 /// use rda_http::oauth::RoleConnectionMetadata;
 /// use rda_model::application::MetadataItemType;
+/// use rda_model::user::Locale;
 ///
 /// let level = RoleConnectionMetadata::new(
 ///     MetadataItemType::IntegerGreaterThanEqual,
@@ -42,7 +44,7 @@ use crate::route::{Major, Method, Route, RouteKind};
 ///     "Level",
 ///     "Reached at least this level",
 /// )
-/// .name_localization("de", "Stufe");
+/// .name_localization(Locale::De, "Stufe");
 /// assert!(level.validate().is_ok());
 /// ```
 // discord: developers/resources/application-role-connection-metadata.mdx,
@@ -53,9 +55,9 @@ pub struct RoleConnectionMetadata {
     kind: MetadataItemType,
     key: Str,
     name: Str,
-    name_localizations: BTreeMap<Str, Str>,
+    name_localizations: BTreeMap<Locale, Str>,
     description: Str,
-    description_localizations: BTreeMap<Str, Str>,
+    description_localizations: BTreeMap<Locale, Str>,
 }
 
 impl RoleConnectionMetadata {
@@ -78,22 +80,17 @@ impl RoleConnectionMetadata {
         }
     }
 
-    /// Adds the name in `locale` (a Discord locale such as `de`). Setting a
-    /// locale twice keeps the last value.
-    pub fn name_localization(mut self, locale: impl Into<Str>, name: impl Into<Str>) -> Self {
-        self.name_localizations.insert(locale.into(), name.into());
+    /// Adds the name in the language `locale`. Setting a language twice keeps the last value.
+    pub fn name_localization(mut self, locale: Locale, name: impl Into<Str>) -> Self {
+        self.name_localizations.insert(locale, name.into());
         self
     }
 
-    /// Adds the description in `locale`. Setting a locale twice keeps the
+    /// Adds the description in `locale`. Setting a language twice keeps the
     /// last value.
-    pub fn description_localization(
-        mut self,
-        locale: impl Into<Str>,
-        description: impl Into<Str>,
-    ) -> Self {
+    pub fn description_localization(mut self, locale: Locale, description: impl Into<Str>) -> Self {
         self.description_localizations
-            .insert(locale.into(), description.into());
+            .insert(locale, description.into());
         self
     }
 
@@ -481,8 +478,8 @@ mod tests {
 
     #[test]
     fn records_serialize_like_discord_expects() {
-        let json =
-            serde_json::to_string(&record("verified").name_localization("de", "Name")).unwrap();
+        let json = serde_json::to_string(&record("verified").name_localization(Locale::De, "Name"))
+            .unwrap();
         assert_eq!(
             json,
             r#"{"type":7,"key":"verified","name":"Name","name_localizations":{"de":"Name"},"description":"Description"}"#
@@ -525,7 +522,7 @@ mod tests {
                 ..
             })
         ));
-        let empty_translation = record("level").name_localization("de", "");
+        let empty_translation = record("level").name_localization(Locale::De, "");
         assert!(matches!(
             empty_translation.validate(),
             Err(LinkedRolesError::Length {

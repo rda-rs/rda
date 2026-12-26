@@ -4,7 +4,7 @@
 //! [`CreateRoleRequest::colors`](crate::api::CreateRoleRequest::colors)
 //! and [`UpdateRoleRequestPartial::colors`](crate::api::UpdateRoleRequestPartial::colors)
 //! take the request body [`api::RoleColors`](crate::api::RoleColors),
-//! which accepts any numbers. Build the colors with
+//! which accepts any color in any place. Build the colors with
 //! [`RoleColors`] instead, which only holds valid RGB values and the
 //! holographic preset, and convert with `.into()`.
 //!
@@ -30,12 +30,12 @@ impl From<RoleColors> for crate::api::RoleColors {
     /// The request body for `colors`. A color that is not set is left out
     /// of the request (Discord keeps none there).
     fn from(colors: RoleColors) -> Self {
-        let mut body = Self::new().primary_color(i64::from(colors.primary()));
+        let mut body = Self::new().primary_color(colors.primary());
         if let Some(secondary) = colors.secondary() {
-            body = body.secondary_color(i64::from(secondary));
+            body = body.secondary_color(secondary);
         }
         if let Some(tertiary) = colors.tertiary() {
-            body = body.tertiary_color(i64::from(tertiary));
+            body = body.tertiary_color(tertiary);
         }
         body
     }

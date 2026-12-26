@@ -1,6 +1,7 @@
 //! Applying gateway events to the cache.
 
 use std::collections::HashSet;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -702,9 +703,9 @@ impl Cache {
         include: impl Fn(GuildId) -> bool,
     ) {
         self.current_user.store(user.get(), Ordering::Release);
-        let (number, total) = (i64::from(shard.0), i64::from(shard.1.max(1)));
+        let (number, total) = (shard.0, NonZeroU32::new(shard.1).unwrap_or(NonZeroU32::MIN));
         self.shard_total
-            .store(total.unsigned_abs(), Ordering::Release);
+            .store(u64::from(total.get()), Ordering::Release);
         let listed: HashSet<GuildId> = guilds.iter().copied().filter(|id| include(*id)).collect();
         let newer = |cache: &GuildCache| {
             at.is_some_and(|at| cache.applied().is_some_and(|applied| applied >= at))
@@ -716,7 +717,7 @@ impl Cache {
             }
             if listed.contains(id) {
                 cache.set_state(GuildCacheState::Stale);
-            } else if shard_of(*id, total) == number
+            } else if id.shard_id(total) == number
                 && include(*id)
                 && let Some(cache) = cached.remove(id)
             {
@@ -740,21 +741,17 @@ impl Cache {
     fn ready(&self, ready: &Ready) {
         self.current_user
             .store(ready.user.id.get(), Ordering::Release);
-        let total = match ready.shard.as_deref() {
-            Some(&[_, total]) => u64::try_from(total).unwrap_or(1).max(1),
-            _ => 1,
-        };
-        self.shard_total.store(total, Ordering::Release);
+        let total = ready.shard.map_or(1, |[_, total]| total.max(1));
+        self.shard_total.store(u64::from(total), Ordering::Release);
         let listed: HashSet<GuildId> = ready.guilds.iter().map(|guild| guild.id).collect();
-        let shard = match ready.shard.as_deref() {
-            Some(&[number, total]) if total > 0 => Some((number, total)),
-            _ => None,
-        };
+        let shard = ready
+            .shard
+            .and_then(|[number, total]| Some((number, NonZeroU32::new(total)?)));
         let guilds = self.guilds.pin();
         for (id, cache) in guilds.iter() {
             if listed.contains(id) {
                 cache.set_state(GuildCacheState::Stale);
-            } else if shard.is_none_or(|(number, total)| shard_of(*id, total) == number)
+            } else if shard.is_none_or(|(number, total)| id.shard_id(total) == number)
                 && let Some(cache) = guilds.remove(id)
             {
                 self.release_members(cache);
@@ -1570,12 +1567,6 @@ pub(crate) fn scheduled_event_ids(
         AnyScheduledEvent::Voice(event) => Some((event.guild_id, event.id)),
         _ => None,
     }
-}
-
-// discord: developers/events/gateway.mdx, "Sharding":
-// shard_id = (guild_id >> 22) % num_shards
-fn shard_of(guild: GuildId, total: i64) -> i64 {
-    i64::try_from((guild.get() >> 22) % total.unsigned_abs()).unwrap_or(-1)
 }
 
 /// What [`Cache::admit`] decided for one member event.

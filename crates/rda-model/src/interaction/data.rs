@@ -628,7 +628,7 @@ pub enum ModalComponent {
     #[non_exhaustive]
     ActionRow {
         /// The component's numeric ID.
-        id: Option<i64>,
+        id: Option<u32>,
         /// What the row holds.
         components: Vec<Parsed<ModalComponent>>,
     },
@@ -636,7 +636,7 @@ pub enum ModalComponent {
     #[non_exhaustive]
     Label {
         /// The component's numeric ID.
-        id: Option<i64>,
+        id: Option<u32>,
         /// The input it labels.
         component: Box<Parsed<ModalComponent>>,
     },
@@ -644,13 +644,13 @@ pub enum ModalComponent {
     #[non_exhaustive]
     TextDisplay {
         /// The component's numeric ID.
-        id: Option<i64>,
+        id: Option<u32>,
     },
     /// A text input and the text typed into it (empty when left empty).
     #[non_exhaustive]
     TextInput {
         /// The component's numeric ID.
-        id: Option<i64>,
+        id: Option<u32>,
         /// The input's custom ID.
         custom_id: String,
         /// The text typed.
@@ -660,7 +660,7 @@ pub enum ModalComponent {
     #[non_exhaustive]
     Select {
         /// The component's numeric ID.
-        id: Option<i64>,
+        id: Option<u32>,
         /// The kind of select menu.
         kind: MessageComponentType,
         /// The menu's custom ID.
@@ -674,7 +674,7 @@ pub enum ModalComponent {
     #[non_exhaustive]
     FileUpload {
         /// The component's numeric ID.
-        id: Option<i64>,
+        id: Option<u32>,
         /// The upload's custom ID.
         custom_id: String,
         /// The attachment IDs.
@@ -684,7 +684,7 @@ pub enum ModalComponent {
     #[non_exhaustive]
     RadioGroup {
         /// The component's numeric ID.
-        id: Option<i64>,
+        id: Option<u32>,
         /// The group's custom ID.
         custom_id: String,
         /// The chosen option's value; `None` when none was chosen.
@@ -694,7 +694,7 @@ pub enum ModalComponent {
     #[non_exhaustive]
     CheckboxGroup {
         /// The component's numeric ID.
-        id: Option<i64>,
+        id: Option<u32>,
         /// The group's custom ID.
         custom_id: String,
         /// The checked options' values; empty when none was checked.
@@ -704,7 +704,7 @@ pub enum ModalComponent {
     #[non_exhaustive]
     Checkbox {
         /// The component's numeric ID.
-        id: Option<i64>,
+        id: Option<u32>,
         /// The checkbox's custom ID.
         custom_id: String,
         /// Whether it was checked.
@@ -714,7 +714,7 @@ pub enum ModalComponent {
     #[non_exhaustive]
     ColorPicker {
         /// The component's numeric ID.
-        id: Option<i64>,
+        id: Option<u32>,
         /// The picker's custom ID.
         custom_id: String,
         /// The color; `None` when none was chosen.
@@ -785,7 +785,9 @@ impl ModalComponent {
             return reader.unparsed(raw, "ModalComponent");
         };
         let r = reader;
-        let id = r.int(fields.take("id"));
+        let id = r
+            .int(fields.take("id"))
+            .and_then(|id| u32::try_from(id).ok());
         let custom_id = r.string(fields.take("custom_id")).unwrap_or_default();
         let value = fields.take("value");
         let component = match kind {

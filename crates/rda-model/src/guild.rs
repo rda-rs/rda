@@ -478,15 +478,13 @@ impl RoleColors {
 }
 
 impl From<&GuildRoleColors> for RoleColors {
-    /// The colors of a role Discord sent. Values outside 24 bits (which
-    /// Discord does not send) keep only their low 24 bits.
+    /// The colors of a role Discord sent. A role without a color has the
+    /// primary color 0.
     fn from(colors: &GuildRoleColors) -> Self {
-        // Masked to 24 bits first, so the cast cannot truncate.
-        let color = |value: i64| (value & i64::from(Self::MAX)) as u32;
         Self {
-            primary: color(colors.primary_color),
-            secondary: colors.secondary_color.map(color),
-            tertiary: colors.tertiary_color.map(color),
+            primary: colors.primary_color.map_or(0, u32::from),
+            secondary: colors.secondary_color.map(u32::from),
+            tertiary: colors.tertiary_color.map(u32::from),
         }
     }
 }

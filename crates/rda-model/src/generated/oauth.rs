@@ -248,7 +248,7 @@ pub struct OAuth2GetOpenIdConnectUserInfo {
     /// Whether the user's email address is verified; `None` without the `email` scope.
     pub email_verified: Option<bool>,
     /// The OpenID Connect `locale` claim, the language the user chose, such as `en-US`; `None` when Discord leaves it out.
-    pub locale: Option<crate::str::Str>,
+    pub locale: Option<crate::user::Locale>,
     /// The OpenID Connect `nickname` claim, a display name of the user; `None` when they have none.
     pub nickname: Option<crate::str::Str>,
     /// The OpenID Connect `picture` claim, the URL of the user's avatar; `None` when Discord leaves it out.
@@ -358,7 +358,7 @@ impl OAuth2GetOpenIdConnectUserInfo {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<bool> = None;
-                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::user::Locale> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::str::Str> = None;
@@ -543,9 +543,8 @@ impl OAuth2Key {
 pub struct ProvisionalToken {
     /// The access token for the provisional account, sent as a bearer token.
     pub access_token: crate::str::Str,
-    /// When the access token expires, as Unix time in seconds, judging by the
-    /// field name; not documented by Discord. `None` when left out.
-    pub expires_at_s: Option<i64>,
+    /// When the access token expires; not documented by Discord. `None` when left out.
+    pub expires_at_s: Option<crate::timestamp::Timestamp>,
     /// How long the access token is valid, in seconds.
     pub expires_in: i64,
     /// An OpenID Connect ID token that identifies the provisional account.
@@ -557,7 +556,7 @@ pub struct ProvisionalToken {
     /// The scopes of the token, separated by spaces, such as `sdk.social_layer`.
     pub scope: crate::str::Str,
     /// The scopes of the token as a list; `None` when Discord leaves it out.
-    pub scopes: Option<Vec<crate::str::Str>>,
+    pub scopes: Option<Vec<crate::application::OAuth2Scope>>,
     /// The kind of token; always `Bearer`.
     pub token_type: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -593,7 +592,11 @@ impl serde_core::Serialize for ProvisionalToken {
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("access_token", &self.access_token)?;
         if let Some(value) = &self.expires_at_s {
-            state.serialize_entry("expires_at_s", value)?;
+            state
+                .serialize_entry(
+                    "expires_at_s",
+                    &crate::wire::Write::<crate::wire::UnixSecs>(value),
+                )?;
         }
         state.serialize_entry("expires_in", &self.expires_in)?;
         state.serialize_entry("id_token", &self.id_token)?;
@@ -672,12 +675,12 @@ impl ProvisionalToken {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<crate::timestamp::Timestamp> = None;
                 let mut field_2: Option<i64> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::str::Str> = None;
-                let mut field_6: Option<Vec<crate::str::Str>> = None;
+                let mut field_6: Option<Vec<crate::application::OAuth2Scope>> = None;
                 let mut field_7: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -685,7 +688,13 @@ impl ProvisionalToken {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        1u16 => {
+                            field_1 = crate::de::next::<
+                                crate::wire::Read<crate::wire::UnixSecs>,
+                                _,
+                            >(&mut map, cx)?
+                                .0;
+                        }
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
