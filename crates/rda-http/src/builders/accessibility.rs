@@ -62,10 +62,10 @@ impl AccessibilityProblem {
                 "the image file has no description (alt text); add one with Upload::description so screen readers can describe it"
             }
             Self::EmbedImageWithoutAlt => {
-                "the embed image has no alt text; set it with EmbedImage::alt so screen readers can describe it"
+                "the embed image has no alt text; set it with EmbedImage::description so screen readers can describe it"
             }
             Self::EmbedThumbnailWithoutAlt => {
-                "the embed thumbnail has no alt text; set it with EmbedImage::alt so screen readers can describe it"
+                "the embed thumbnail has no alt text; set it with EmbedImage::description so screen readers can describe it"
             }
             Self::MediaWithoutDescription => {
                 "the media has no description (alt text); add one with description() so screen readers can describe it"

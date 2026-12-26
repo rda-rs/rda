@@ -437,7 +437,10 @@ impl HttpError {
         }
     }
 
-    /// Discord's JSON error code, if Discord sent one.
+    /// Discord's JSON error code, for an answer with a JSON error body.
+    ///
+    /// `Some(0)` is Discord's general error, which says no more than the
+    /// [status](Self::status); a body that names no code reads the same.
     pub fn code(&self) -> Option<u32> {
         match self {
             Self::Status {

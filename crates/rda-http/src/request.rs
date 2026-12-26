@@ -164,7 +164,7 @@ impl<'a, T> Request<'a, T> {
     /// # Ok(()) }
     /// ```
     pub fn new(http: &'a Http, route: Route) -> Self {
-        let invalid = empty_segment(route.path()).then(|| {
+        let refused = empty_segment(route.path()).then(|| {
             format!(
                 "a path parameter of `{}` is empty; pass the ID, name or token it stands for",
                 route.key().template
@@ -176,8 +176,8 @@ impl<'a, T> Request<'a, T> {
             query: String::new(),
             body: None,
             headers: ExtraHeaders::default(),
-            invalid,
-            refused: None,
+            invalid: None,
+            refused,
             priority: None,
             max_wait: None,
             output: PhantomData,

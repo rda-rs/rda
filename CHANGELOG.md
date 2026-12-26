@@ -1238,6 +1238,13 @@ need none of it.
   read, because its placeholder ID is `0`. `GuildTemplateSnapshot` also has
   the `icon_hash` of the guild.
 - The `Debug` output of a `ProvisionalToken` showed its `id_token`.
+- The cursor of a pager said "at the end" after `discard_buffered()` or a
+  `drain()` over its limit dropped items of the last page, so resuming from it
+  missed them.
+- An empty path parameter, such as an empty invite code, fails as
+  `HttpError::InvalidRequest`, as documented, not as `InvalidBody`.
+- The accessibility advice for embed images names the method that exists,
+  `EmbedImage::description`.
 
 ## [0.1.1] - 2026-12-23
 

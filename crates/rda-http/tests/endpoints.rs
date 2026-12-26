@@ -211,6 +211,35 @@ async fn an_empty_204_reads_as_an_empty_object() {
     assert!(matches!(error, HttpError::Json { .. }), "{error}");
 }
 
+#[tokio::test(start_paused = true)]
+async fn moderation_metadata_is_sent_as_an_object() {
+    use rda_model::id::Id;
+
+    let (http, transport) = client(204, "");
+    let body = [("verdict".into(), "blocked".into())].into();
+    http.api()
+        .update_lobby_message_external_moderation_metadata(
+            Id::new(1).unwrap(),
+            Id::new(2).unwrap(),
+            body,
+        )
+        .await
+        .unwrap();
+    let seen = transport.seen.lock().unwrap();
+    assert_eq!(seen[0].2.as_ref(), br#"{"verdict":"blocked"}"#);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_empty_path_parameter_is_an_invalid_request() {
+    let (http, transport) = client(200, "{}");
+    let error = http.api().get_guild_template("").await.unwrap_err();
+    assert!(
+        matches!(&error, HttpError::InvalidRequest { message, .. } if message.contains("is empty")),
+        "{error}"
+    );
+    assert!(transport.seen.lock().unwrap().is_empty());
+}
+
 const MESSAGE: &str = r#"{"id": "1", "channel_id": "10", "author": {"id": "2", "username": "a",
     "discriminator": "0"}, "content": "hi", "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null,
     "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],

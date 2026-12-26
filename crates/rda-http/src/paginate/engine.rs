@@ -117,6 +117,8 @@ pub struct Paginator<T> {
     buffered: VecDeque<T>,
     /// The list has no more pages to fetch.
     exhausted: bool,
+    /// Fetched items were dropped since the last item given out.
+    skipped: bool,
     /// A request failed; nothing more is fetched.
     failed: bool,
 }
@@ -145,6 +147,7 @@ impl<T> Paginator<T> {
             fetched: 0,
             buffered: VecDeque::new(),
             exhausted: false,
+            skipped: false,
             failed: false,
         }
     }
@@ -224,6 +227,7 @@ impl<T> Paginator<T> {
     pub fn set_start(&mut self, key: Option<Key>) {
         self.from = key;
         self.given = key;
+        self.skipped = false;
     }
 
     /// Ends the walk at `key` (exclusive): items at or past it are not
@@ -259,9 +263,10 @@ impl<T> Paginator<T> {
     /// Where the walk is: after the last item given out. A walk that
     /// reached the end of the list and gave every item gives
     /// [`Cursor::end`]; one stopped by its `limit` or an error does not,
-    /// so it can be resumed.
+    /// nor does one whose last items were
+    /// [dropped](Self::discard_buffered), so it can be resumed.
     pub fn cursor(&self) -> Cursor {
-        if self.exhausted && self.buffered.is_empty() {
+        if self.exhausted && self.buffered.is_empty() && !self.skipped {
             Cursor::end()
         } else {
             self.given.map_or_else(Cursor::start, Cursor::at)
@@ -374,6 +379,7 @@ impl<T> Paginator<T> {
         }
         let item = self.buffered.pop_front()?;
         self.given = Some((self.key)(&item));
+        self.skipped = false;
         if let Some(left) = &mut self.left {
             *left -= 1;
         }
@@ -387,10 +393,11 @@ impl<T> Paginator<T> {
             .left
             .map_or(self.buffered.len(), |left| left.min(self.buffered.len()));
         let items: Vec<T> = self.buffered.drain(..take).collect();
-        self.buffered.clear();
         if let Some(last) = items.last() {
             self.given = Some((self.key)(last));
+            self.skipped = false;
         }
+        self.discard_buffered();
         if let Some(left) = &mut self.left {
             *left -= items.len();
         }
@@ -399,8 +406,11 @@ impl<T> Paginator<T> {
 
     /// Drops the buffered items without giving them. The walk goes on
     /// with the page after them; the [`cursor`](Self::cursor) does not
-    /// move past them, so a resumed walk fetches them again.
+    /// move past them, so a walk resumed from it fetches them again. That
+    /// holds until the next item is given: the cursor then points after
+    /// that one, and so past the dropped ones.
     pub fn discard_buffered(&mut self) {
+        self.skipped |= !self.buffered.is_empty();
         self.buffered.clear();
     }
 }
@@ -541,6 +551,31 @@ mod tests {
             Cursor::start(),
             "a resumed walk fetches them again"
         );
+    }
+
+    #[test]
+    fn dropped_items_of_the_last_page_are_not_behind_the_cursor() {
+        let mut pages = ascending(5);
+        pages.accept([1, 2, 3].map(id), None);
+        assert_eq!(pages.pop(), Some(id(1)));
+        pages.discard_buffered();
+        assert_eq!(pages.next_request(), None, "a short page is the last");
+        let cursor = pages.cursor();
+        assert_eq!(cursor, Cursor::at(id(1)));
+
+        let mut resumed = ascending(5);
+        resumed.resume(cursor, KeyKind::Id).unwrap();
+        assert_eq!(resumed.next_request().unwrap().from, Some(Key::from(id(1))));
+        resumed.accept([2, 3].map(id), None);
+        assert_eq!(resumed.drain(), [id(2), id(3)]);
+        assert_eq!(resumed.cursor(), Cursor::end());
+
+        // Items over the limit are dropped too.
+        let mut limited = ascending(5);
+        limited.set_limit(Some(1));
+        limited.accept([1, 2].map(id), None);
+        assert_eq!(limited.drain(), [id(1)]);
+        assert_eq!(limited.cursor(), Cursor::at(id(1)));
     }
 
     #[test]
