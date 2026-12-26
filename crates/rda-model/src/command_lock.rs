@@ -9,11 +9,20 @@
 //!
 //! - **breaking** for users: a removed or renamed command or option, an
 //!   option whose type changed, an optional option that became required, a
-//!   new required option, a removed choice value;
+//!   new required option, a removed choice value, an option that accepts
+//!   less than before (tighter limits, fewer channel or file types, or
+//!   only choices where any value was accepted);
 //! - **additions**: a new command, a new optional option, a new choice;
 //! - **settings**: default permissions, contexts, installation types,
-//!   `nsfw` or the entry point handler changed;
-//! - **cosmetic**: only descriptions or translations changed.
+//!   `nsfw` or the entry point handler changed, a required option became
+//!   optional, an option accepts more than before, or its autocomplete was
+//!   turned on or off;
+//! - **cosmetic**: the text of choices, the order of options or choices, or
+//!   (when nothing else about the command changed) its descriptions or
+//!   translations.
+//!
+//! Every difference is in one of the classes: a [`LockDiff`] is empty only
+//! when the lock matches the commands.
 //!
 //! A test that fails while the lock is out of date (and rewrites it on
 //! request) is provided by `rda-test`.
@@ -85,9 +94,10 @@ pub struct LockDiff {
     /// New commands, options and choices.
     pub additions: Vec<String>,
     /// Changed permissions, contexts, installation types, `nsfw` or
-    /// entry point handler.
+    /// entry point handler, and options that accept more than before.
     pub settings: Vec<String>,
-    /// Commands whose descriptions or translations changed.
+    /// Changed texts and order: descriptions, translations, the names of
+    /// choices, and the order of options and choices.
     pub cosmetic: Vec<String>,
 }
 
@@ -98,6 +108,11 @@ impl LockDiff {
             && self.additions.is_empty()
             && self.settings.is_empty()
             && self.cosmetic.is_empty()
+    }
+
+    /// How many entries all classes have together.
+    fn len(&self) -> usize {
+        self.breaking.len() + self.additions.len() + self.settings.len() + self.cosmetic.len()
     }
 }
 
@@ -439,6 +454,7 @@ fn compare_command(label: &str, before: &Value, after: &Value, diff: &mut LockDi
     if before == after {
         return;
     }
+    let known = diff.len();
     compare_options(label, options(before), options(after), diff);
     for field in [
         "default_member_permissions",
@@ -454,6 +470,10 @@ fn compare_command(label: &str, before: &Value, after: &Value, diff: &mut LockDi
     if equal_without_cosmetic(before, after) {
         diff.cosmetic
             .push(format!("{label}: descriptions or translations changed"));
+    } else if diff.len() == known {
+        // A lock written by hand or by another version can differ in ways
+        // the checks above do not know; it still does not match.
+        diff.settings.push(format!("{label}: changed"));
     }
 }
 
@@ -481,7 +501,11 @@ fn compare_options<'a>(label: &str, before: &'a [Value], after: &'a [Value], dif
         if !required(old) && required(current) {
             diff.breaking
                 .push(format!("{label}: option `{option}` became required"));
+        } else if required(old) && !required(current) {
+            diff.settings
+                .push(format!("{label}: option `{option}` became optional"));
         }
+        compare_limits(label, option, old, current, diff);
         compare_choices(label, option, old, current, diff);
         let has_nested = |value: &Value| value.get("options").and_then(Value::as_array).is_some();
         if has_nested(old) || has_nested(current) {
@@ -507,6 +531,74 @@ fn compare_options<'a>(label: &str, before: &'a [Value], after: &'a [Value], dif
                 .push(format!("{label}: new option `{option}`"));
         }
     }
+    let kept = |all: &'a [Value], other: &[Value]| -> Vec<&'a str> {
+        let others: Vec<&Value> = other
+            .iter()
+            .filter_map(|option| option.get("name"))
+            .collect();
+        all.iter()
+            .filter(|option| {
+                option
+                    .get("name")
+                    .is_some_and(|name| others.contains(&name))
+            })
+            .map(name)
+            .collect()
+    };
+    if kept(before, after) != kept(after, before) {
+        diff.cosmetic
+            .push(format!("{label}: the order of the options changed"));
+    }
+}
+
+/// What an option accepts: its bounds, its channel and file types, and
+/// whether it completes what the user types.
+fn compare_limits(label: &str, option: &str, before: &Value, after: &Value, diff: &mut LockDiff) {
+    let number = |value: &Value, field: &str| value.get(field).and_then(Value::as_f64);
+    for (field, is_lower_bound) in [
+        ("min_value", true),
+        ("max_value", false),
+        ("min_length", true),
+        ("max_length", false),
+    ] {
+        let (old, new) = (number(before, field), number(after, field));
+        let tighter = match (old, new) {
+            _ if old == new => continue,
+            (None, Some(_)) => true,
+            (Some(old), Some(new)) => (new > old) == is_lower_bound,
+            (_, None) => false,
+        };
+        if tighter {
+            diff.breaking.push(format!(
+                "{label}: option `{option}` accepts less: `{field}` changed"
+            ));
+        } else {
+            diff.settings
+                .push(format!("{label}: option `{option}`: `{field}` changed"));
+        }
+    }
+    for field in ["channel_types", "file_types"] {
+        let (old, new) = (list(before, field), list(after, field));
+        // No list accepts every type.
+        let within = |some: &[Value], all: &[Value]| {
+            all.is_empty() || (!some.is_empty() && some.iter().all(|kind| all.contains(kind)))
+        };
+        if !within(old, new) {
+            diff.breaking.push(format!(
+                "{label}: option `{option}` accepts less: `{field}` changed"
+            ));
+        } else if !within(new, old) {
+            diff.settings
+                .push(format!("{label}: option `{option}`: `{field}` changed"));
+        }
+    }
+    let completes =
+        |value: &Value| value.get("autocomplete").and_then(Value::as_bool) == Some(true);
+    if completes(before) != completes(after) {
+        diff.settings.push(format!(
+            "{label}: option `{option}`: `autocomplete` changed"
+        ));
+    }
 }
 
 fn compare_choices<'a>(
@@ -517,21 +609,42 @@ fn compare_choices<'a>(
     diff: &mut LockDiff,
 ) {
     let values = |value: &'a Value| -> Vec<&'a Value> {
-        value
-            .get("choices")
-            .and_then(Value::as_array)
-            .map(|choices| {
-                choices
-                    .iter()
-                    .filter_map(|choice| choice.get("value"))
-                    .collect()
-            })
-            .unwrap_or_default()
+        list(value, "choices")
+            .iter()
+            .filter_map(|choice| choice.get("value"))
+            .collect()
     };
     let (old, new) = (values(before), values(after));
     for value in old.iter().filter(|value| !new.contains(value)) {
         diff.breaking.push(format!(
             "{label}: option `{option}` lost the choice value {value}"
+        ));
+    }
+    if old.is_empty() && !new.is_empty() {
+        diff.breaking.push(format!(
+            "{label}: option `{option}` accepts only its choices now"
+        ));
+        return;
+    }
+    let renamed = list(before, "choices").iter().any(|choice| {
+        list(after, "choices").iter().any(|current| {
+            choice.get("value") == current.get("value") && choice.get("name") != current.get("name")
+        })
+    });
+    if renamed {
+        diff.cosmetic.push(format!(
+            "{label}: option `{option}`: the names of its choices changed"
+        ));
+    }
+    let kept = |all: &[&'a Value], other: &[&'a Value]| -> Vec<&'a Value> {
+        all.iter()
+            .filter(|value| other.contains(value))
+            .copied()
+            .collect()
+    };
+    if kept(&old, &new) != kept(&new, &old) {
+        diff.cosmetic.push(format!(
+            "{label}: option `{option}`: the order of its choices changed"
         ));
     }
     for value in new.iter().filter(|value| !old.contains(value)) {
@@ -543,8 +656,13 @@ fn compare_choices<'a>(
 
 /// The `options` of a command or option; none when it has no list.
 fn options(value: &Value) -> &[Value] {
+    list(value, "options")
+}
+
+/// The list in `field` of `value`; empty when it has none.
+fn list<'a>(value: &'a Value, field: &str) -> &'a [Value] {
     value
-        .get("options")
+        .get(field)
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
 }
@@ -793,6 +911,120 @@ mod tests {
         assert_ne!(reordered.normalized(), ban().normalized());
         let diff = compare(&lock, &[reordered]).unwrap();
         assert!(diff.breaking.is_empty() && diff.additions.is_empty() && diff.settings.is_empty());
+        assert_eq!(
+            diff.cosmetic,
+            [
+                "/ban: option `reason`: the order of its choices changed",
+                "/ban: the order of the options changed",
+            ]
+        );
+    }
+
+    #[test]
+    fn what_an_option_accepts_is_compared() {
+        let with = |option: CommandOption| [CommandSpec::slash("set", "Set").option(option)];
+        let check = |before: CommandOption, after: CommandOption| {
+            compare(&render(&with(before)), &with(after)).unwrap()
+        };
+        let number = || CommandOption::new(OptionKind::Integer, "size", "How big");
+        let text = || CommandOption::new(OptionKind::String, "name", "Which");
+
+        for (before, after, field, option) in [
+            (number(), number().min_value(1.0), "min_value", "size"),
+            (
+                number().min_value(1.0),
+                number().min_value(2.0),
+                "min_value",
+                "size",
+            ),
+            (
+                number().max_value(9.0),
+                number().max_value(8.0),
+                "max_value",
+                "size",
+            ),
+            (text(), text().min_length(2), "min_length", "name"),
+            (
+                text().max_length(20),
+                text().max_length(10),
+                "max_length",
+                "name",
+            ),
+        ] {
+            let tighter = check(before.clone(), after.clone());
+            assert_eq!(
+                tighter.breaking,
+                [format!(
+                    "/set: option `{option}` accepts less: `{field}` changed"
+                )]
+            );
+            assert_eq!(tighter.len(), 1);
+            let looser = check(after, before);
+            assert_eq!(
+                looser.settings,
+                [format!("/set: option `{option}`: `{field}` changed")]
+            );
+            assert_eq!(looser.len(), 1);
+        }
+
+        let channel = |types: &[u16]| {
+            CommandOption::new(OptionKind::Channel, "in", "Where")
+                .channel_types(types.iter().copied())
+        };
+        for (before, after) in [
+            (channel(&[]), channel(&[0])),
+            (channel(&[0, 5]), channel(&[0])),
+            (channel(&[0]), channel(&[5])),
+        ] {
+            assert_eq!(
+                check(before, after).breaking,
+                ["/set: option `in` accepts less: `channel_types` changed"]
+            );
+        }
+        let wider = check(channel(&[0]), channel(&[0, 5]));
+        assert_eq!(
+            wider.settings,
+            ["/set: option `in`: `channel_types` changed"]
+        );
+        assert_eq!(wider.len(), 1);
+
+        let completed = check(text(), text().autocomplete());
+        assert_eq!(
+            completed.settings,
+            ["/set: option `name`: `autocomplete` changed"]
+        );
+        assert_eq!(
+            check(text().required(), text()).settings,
+            ["/set: option `name` became optional"]
+        );
+    }
+
+    #[test]
+    fn choices_that_limit_an_option_and_their_names_are_compared() {
+        let with = |option: CommandOption| [CommandSpec::slash("set", "Set").option(option)];
+        let text = || CommandOption::new(OptionKind::String, "name", "Which");
+        let red = |name: &str| text().choice(name, ChoiceValue::String("red".into()));
+
+        let limited = compare(&render(&with(text())), &with(red("Red"))).unwrap();
+        assert_eq!(
+            limited.breaking,
+            ["/set: option `name` accepts only its choices now"]
+        );
+        assert_eq!(limited.len(), 1);
+
+        let renamed = compare(&render(&with(red("Red"))), &with(red("Dark red"))).unwrap();
+        assert_eq!(
+            renamed.cosmetic,
+            ["/set: option `name`: the names of its choices changed"]
+        );
+        assert_eq!(renamed.len(), 1);
+    }
+
+    #[test]
+    fn a_difference_no_class_knows_is_still_a_difference() {
+        let lock = render(&[ban()]).replace("\"name\": \"ban\"", "\"name\": \"ban\", \"new\": 1");
+        let diff = compare(&lock, &[ban()]).unwrap();
+        assert_eq!(diff.settings, ["/ban: changed"]);
     }
 
     /// `count` commands; with `variant`, some of them changed, removed,

@@ -1222,6 +1222,11 @@ need none of it.
   handler opened a modal.
 - After the gateway proxy reshards to more shards, the new shards show the
   bot's presence too, and one set while they connect is not lost.
+- `rda commands check` and the command lock of `rda-test` said "up to date"
+  when only a limit of an option, its channel or file types, its
+  `autocomplete`, a choice's name or the order had changed. Every difference
+  is now reported: a tighter limit as breaking, a looser one as a setting,
+  names and order as cosmetic.
 
 ## [0.1.1] - 2026-12-23
 
