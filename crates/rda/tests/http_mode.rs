@@ -429,6 +429,57 @@ async fn the_handler_answers_requests_from_any_server() {
     assert_eq!(handler.running(), 0);
 }
 
+/// Reloads the settings
+#[rda::command(owners_only)]
+async fn reload(ctx: Ctx) -> rda::Result {
+    ctx.reply("Reloaded.").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn owner_commands_run_for_the_owners_named() {
+    let signer = Signer::new();
+    let answer = async |owner: u64, id: u64| {
+        let discord = MockDiscord::new();
+        let handler = HttpBot::builder(signer.public_key())
+            .commands(reload)
+            .owners([rda_model::id::UserId::new(owner).unwrap()])
+            .build()
+            .unwrap()
+            .into_handler(http(&discord));
+        // Sent by user 9.
+        let body = command(id, "reload");
+        let reply = handler.handle(handler_request(&signer, &body, 0)).await;
+        String::from_utf8(reply.into_body()).unwrap()
+    };
+    let owner = answer(9, 21).await;
+    assert!(owner.contains(r#""content":"Reloaded.""#), "{owner}");
+    let other = answer(10, 22).await;
+    assert!(other.contains("Only the bot's owners"), "{other}");
+}
+
+#[cfg(feature = "i18n")]
+#[test]
+fn the_locales_translate_the_commands_to_register() {
+    let locales = || {
+        rda::i18n::Locales::new("en-US")
+            .and_then(|locales| locales.add("de", "cmd-ping-name = rufen"))
+            .unwrap()
+    };
+    let german = |bot: HttpBot| {
+        let spec = bot.commands()[0].normalized();
+        spec.as_value()["name_localizations"]["de"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    let key = Signer::new().public_key();
+    let set = HttpBot::builder(key).commands(ping).locales(locales());
+    assert_eq!(german(set.build().unwrap()).as_deref(), Some("rufen"));
+    // The same value given as shared state counts too.
+    let state = HttpBot::builder(key).commands(ping).state(locales());
+    assert_eq!(german(state.build().unwrap()).as_deref(), Some("rufen"));
+}
+
 #[test]
 fn a_bad_setup_is_refused_at_build() {
     let signer = Signer::new();

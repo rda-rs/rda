@@ -604,6 +604,10 @@ need none of it.
 - Building a bot logs a warning for each command, component, modal and event
   handler with a `State<T>` parameter that nothing provides. Until now only
   the first use failed.
+- `HttpBotBuilder::owners` and `HttpBotBuilder::locales`, as on
+  `ClientBuilder`. Without owners, a bot over HTTP refused its `owners_only`
+  commands to everybody; building it now warns when it has such commands and
+  knows no owner. The translations also go into the command definitions.
 
 ### Changed
 

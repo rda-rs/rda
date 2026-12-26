@@ -176,7 +176,9 @@ command to the people who own the bot: the owner of its team in the
 Developer Portal and the accepted members with the admin or developer
 role (read-only members are not owners), or its owner. The client reads
 them when it
-starts; `ClientBuilder::owners([..])` sets the list yourself. Everyone
+starts; `ClientBuilder::owners([..])` sets the list yourself. An
+[HTTP bot](http-interactions.md) does not read them: name them with
+`HttpBotBuilder::owners([..])`, or the command refuses everyone. Everyone
 else gets "Only the bot's owners can use this." Hide such commands from
 others too, with `default_permissions = ADMINISTRATOR`.
 

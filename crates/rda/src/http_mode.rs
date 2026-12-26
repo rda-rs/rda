@@ -258,6 +258,8 @@ pub struct HttpBotBuilder {
     /// What the plugins registered that never runs without a gateway.
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     idle: Vec<&'static str>,
+    #[cfg(feature = "i18n")]
+    locales: Option<crate::i18n::Locales>,
     config: WorkerConfig,
     replay_store: Option<Arc<dyn ReplayStore>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -400,6 +402,48 @@ impl HttpBotBuilder {
         self.components = parts.components;
         self.modals = parts.modals;
         self.idle = parts.idle;
+        self
+    }
+
+    /// Sets the owners of `owners_only` commands, who may use them, and
+    /// whom `owners_exempt` cooldowns leave out.
+    ///
+    /// A gateway bot reads its owners from the application when it starts.
+    /// An HTTP bot makes no request before the first interaction, so it has
+    /// to be told: without this, `owners_only` commands refuse everyone,
+    /// and [`build`](Self::build) logs a warning naming them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::http_mode::HttpBot;
+    /// use rda::prelude::*;
+    ///
+    /// /// Reloads the settings
+    /// #[command(owners_only)]
+    /// async fn reload(ctx: Ctx) -> Result {
+    ///     ctx.reply("Reloaded.").await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// # fn run(key: rda_rt::crypto::PublicKey) -> Result<(), rda::client::BuildError> {
+    /// const ME: UserId = UserId::new(80351110224678912).unwrap();
+    /// let bot = HttpBot::builder(key).commands(reload).owners([ME]).build()?;
+    /// # let _ = bot;
+    /// # Ok(()) }
+    /// ```
+    pub fn owners(self, users: impl IntoIterator<Item = rda_model::id::UserId>) -> Self {
+        self.state(crate::interaction::command::Owners::new(users))
+    }
+
+    /// Uses `locales` for translations (see [`i18n`](mod@crate::i18n)):
+    /// [`build`](Self::build) fills in the names, descriptions and choice
+    /// names of the [`commands`](HttpBot::commands), and handlers translate
+    /// messages with [`Ctx::t`](crate::interaction::ctx::Ctx::t). Its texts
+    /// win over those of plugins.
+    #[cfg(feature = "i18n")]
+    pub fn locales(mut self, locales: crate::i18n::Locales) -> Self {
+        self.locales = Some(locales);
         self
     }
 
@@ -593,20 +637,33 @@ impl HttpBotBuilder {
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
         {
             self.router.apply_extensions(&mut problems);
-            #[cfg(feature = "i18n")]
-            if !self.registered.locales.is_empty() {
-                // The bot's own texts win over those of its plugins.
-                let mut sets = std::mem::take(&mut self.registered.locales);
-                if let Ok(own) = self.router.states().get::<crate::i18n::Locales>() {
-                    sets.insert(0, own.0);
-                }
-                if let Some(locales) = crate::i18n::Locales::joined(sets) {
-                    self.router.map_specs(|spec| locales.localize(spec));
-                    self.router = self.router.state(locales);
-                }
-            }
             problems.append(&mut self.registered.problems);
             self.registered.log_notes();
+        }
+        #[cfg(feature = "i18n")]
+        {
+            if let Some(locales) = self.locales.take() {
+                self.router = self.router.state(locales);
+            }
+            let own = self.router.states().get::<crate::i18n::Locales>().ok();
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            let own = {
+                // The bot's own texts win over those of its plugins.
+                let mut sets = std::mem::take(&mut self.registered.locales);
+                match own {
+                    own if sets.is_empty() => own,
+                    own => {
+                        sets.splice(0..0, own.map(|own| own.0));
+                        if let Some(locales) = crate::i18n::Locales::joined(sets) {
+                            self.router = self.router.state(locales);
+                        }
+                        self.router.states().get::<crate::i18n::Locales>().ok()
+                    }
+                }
+            };
+            if let Some(locales) = own {
+                self.router.map_specs(|spec| locales.localize(spec));
+            }
         }
         check_commands(&self.router, &mut problems);
         check_prefixes("component", &self.components, &mut problems);
@@ -670,6 +727,9 @@ impl HttpBotBuilder {
         for warning in self.router.missing_states() {
             tracing::warn!("{warning}");
         }
+        if let Some(warning) = missing_owners(&self.router) {
+            tracing::warn!("{warning}");
+        }
         Ok(HttpBot {
             specs: self.router.specs().to_vec(),
             key: self.key,
@@ -685,6 +745,27 @@ impl HttpBotBuilder {
             webhook_events: self.webhook_events,
         })
     }
+}
+
+/// Says which commands nobody can use because the bot was not told who its
+/// owners are.
+fn missing_owners(router: &Router) -> Option<String> {
+    let states = router.states();
+    if states.get::<crate::interaction::command::Owners>().is_ok() {
+        return None;
+    }
+    let refused: Vec<String> = crate::interaction::commands::commands_of(&states, None)
+        .into_iter()
+        .filter(|command| command.owners_only && !command.prefix_only)
+        .map(|command| format!("`{}`", command.name))
+        .collect();
+    (!refused.is_empty()).then(|| {
+        format!(
+            "only the bot's owners may use {}, but the bot does not know them, so everyone is \
+             refused; name them with `HttpBotBuilder::owners`",
+            refused.join(", ")
+        )
+    })
 }
 
 /// Writes `commands` for the `rda` command-line tool, for a bot that is no
@@ -786,6 +867,8 @@ impl HttpBot {
             registered: crate::setup::Registered::default(),
             #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
             idle: Vec::new(),
+            #[cfg(feature = "i18n")]
+            locales: None,
             config: WorkerConfig::default(),
             replay_store: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -1220,9 +1303,10 @@ impl InteractionHandler {
         &self.tracker
     }
 
-    /// Cancels the running handlers and waits up to ten seconds for them
-    /// to stop, like the built-in server does when it shuts down; call it
-    /// before the process exits. Requests handled afterwards are still
+    /// Waits up to ten seconds for the running handlers to finish, like the
+    /// built-in server does when it shuts down; call it before the process
+    /// exits. An interaction still waiting for a free handler slot is told
+    /// that it failed. Requests handled afterwards are still
     /// verified, but their handlers do not run.
     pub async fn shutdown(&self) {
         if self
@@ -1502,6 +1586,34 @@ mod tests {
             Duration::from_secs(240)
         );
         assert_eq!(replay_window(Duration::MAX), Duration::MAX);
+    }
+
+    #[test]
+    fn owner_commands_without_owners_are_named() {
+        use crate::interaction::builder::{CommandBuilder, GroupBuilder};
+        use crate::interaction::ctx::Ctx;
+
+        let command = |name: &str| CommandBuilder::slash(name, "Does something");
+        let builder = || {
+            let key: PublicKey = "0".repeat(64).parse().unwrap();
+            HttpBot::builder(key).commands((
+                command("ping").handler(|_: Ctx| async { Ok(()) }),
+                command("reload")
+                    .owners_only()
+                    .handler(|_: Ctx| async { Ok(()) }),
+                GroupBuilder::new("admin", "Administration")
+                    .subcommand(
+                        command("stop")
+                            .owners_only()
+                            .handler(|_: Ctx| async { Ok(()) }),
+                    )
+                    .build(),
+            ))
+        };
+        let warning = missing_owners(&builder().router).unwrap();
+        assert!(warning.contains("`admin stop`, `reload`,"), "{warning}");
+        let told = builder().owners([rda_model::id::UserId::new(9).unwrap()]);
+        assert_eq!(missing_owners(&told.router), None);
     }
 
     #[test]
