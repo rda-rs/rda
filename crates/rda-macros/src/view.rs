@@ -12,8 +12,8 @@
 //!   the matching functions of `impl View`;
 //! - with `persistent`, `impl PersistentView`, with `ttl` moved into it.
 //!
-//! `#[derive(ViewAction)]` makes the same custom ID text for a fieldless
-//! enum written by hand.
+//! `#[derive(ViewAction)]` makes the same custom ID text for an enum written
+//! by hand.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
@@ -115,7 +115,9 @@ struct Action {
     method: Ident,
     variant: Ident,
     text: String,
-    /// The types of the parameters after the context, extracted per click.
+    /// The types of the parameters the button's custom ID carries.
+    data: Vec<Type>,
+    /// The types of the parameters after them, extracted per click.
     extractors: Vec<Type>,
     docs: Vec<Attribute>,
 }
@@ -140,9 +142,23 @@ fn is_action_attr(attr: &Attribute) -> bool {
 /// Reads an `#[action]` method and removes the attribute.
 fn read_action(method: &mut ImplItemFn, errors: &mut Errors) -> Option<Action> {
     let attr = method.attrs.iter().find(|attr| is_action_attr(attr))?;
-    if !matches!(attr.meta, syn::Meta::Path(_)) {
-        errors.at(attr.span(), "`#[action]` takes no arguments");
-    }
+    let carried = match &attr.meta {
+        syn::Meta::Path(_) => Vec::new(),
+        _ => {
+            let names = syn::punctuated::Punctuated::<Ident, syn::Token![,]>::parse_terminated;
+            match attr.parse_args_with(names) {
+                Ok(names) => names.into_iter().collect(),
+                Err(error) => {
+                    errors.push(syn::Error::new(
+                        error.span(),
+                        "`#[action(..)]` names the parameters the button carries: `#[action(row, \
+                         column)]`",
+                    ));
+                    Vec::new()
+                }
+            }
+        }
+    };
     method.attrs.retain(|attr| !is_action_attr(attr));
     let sig = &method.sig;
     if sig.asyncness.is_none() {
@@ -167,6 +183,25 @@ fn read_action(method: &mut ImplItemFn, errors: &mut Errors) -> Option<Action> {
             "an action takes `ctx: ComponentCtx` after `&mut self`",
         );
     }
+    let mut data = Vec::new();
+    for name in &carried {
+        match inputs.next() {
+            Some(FnArg::Typed(param)) if matches!(&*param.pat, syn::Pat::Ident(pat) if pat.ident == *name) =>
+            {
+                data.push((*param.ty).clone());
+            }
+            _ => {
+                errors.at(
+                    name.span(),
+                    format!(
+                        "`{name}` must be a parameter right after `ctx: ComponentCtx`, in the \
+                         order of `#[action(..)]`"
+                    ),
+                );
+                break;
+            }
+        }
+    }
     let extractors = inputs
         .filter_map(|input| match input {
             FnArg::Typed(param) => Some((*param.ty).clone()),
@@ -185,6 +220,7 @@ fn read_action(method: &mut ImplItemFn, errors: &mut Errors) -> Option<Action> {
         method: sig.ident.clone(),
         variant: format_ident!("{}", pascal_case(name), span = sig.ident.span()),
         text: name.to_owned(),
+        data,
         extractors,
         docs,
     })
@@ -207,6 +243,32 @@ fn take_on_timeout(method: &mut ImplItemFn, errors: &mut Errors) -> bool {
             "`#[on_timeout]` goes on an `async fn(&mut self, ctx: ViewTimeout) -> Result`",
         );
     }
+    method.attrs.retain(|attr| !is_attr(attr));
+    true
+}
+
+/// Whether `method` is the `#[check]` one; removes the attribute.
+fn take_check(method: &mut ImplItemFn, errors: &mut Errors) -> bool {
+    let is_attr = |attr: &Attribute| attr.path().is_ident("check");
+    let Some(attr) = method.attrs.iter().find(|attr| is_attr(attr)) else {
+        return false;
+    };
+    let sig = &method.sig;
+    if !matches!(attr.meta, syn::Meta::Path(_)) {
+        errors.at(attr.span(), "`#[check]` takes no arguments");
+    }
+    let takes_self = matches!(
+        sig.inputs.first(),
+        Some(FnArg::Receiver(receiver))
+            if matches!(receiver.kind, ReceiverKind::Reference(..))
+    );
+    if !takes_self || sig.inputs.len() != 2 {
+        errors.at(
+            sig.span(),
+            "`#[check]` goes on a `fn(&self, ctx: &ComponentCtx) -> Result`, `async` or not",
+        );
+    }
+    crate::command::check_returns_result(sig, "a check", errors);
     method.attrs.retain(|attr| !is_attr(attr));
     true
 }
@@ -257,6 +319,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut render = None;
     let mut ttl = None;
     let mut on_timeout: Option<Ident> = None;
+    let mut check: Option<TokenStream> = None;
     let mut kept = Vec::new();
     for item in std::mem::take(&mut block.items) {
         let ImplItem::Fn(mut method) = item else {
@@ -282,6 +345,14 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 );
             }
             on_timeout = Some(method.sig.ident.clone());
+            kept.push(ImplItem::Fn(method));
+        } else if take_check(&mut method, &mut errors) {
+            let name = &method.sig.ident;
+            if check.is_some() {
+                errors.at(name.span(), "a View has one `#[check]` method");
+            }
+            let wait = method.sig.asyncness.map(|_| quote!(.await));
+            check = Some(quote!(<#self_ty>::#name(self, __ctx) #wait));
             kept.push(ImplItem::Fn(method));
         } else {
             if let Some(action) = read_action(&mut method, &mut errors) {
@@ -333,17 +404,28 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         let variant = &action.variant;
         let docs = &action.docs;
         let fallback = format!("Runs [`{type_name}::{}`].", action.method);
+        let data = fields(&action.data);
         if docs.is_empty() {
-            quote!(#[doc = #fallback] #variant)
+            quote!(#[doc = #fallback] #variant #data)
         } else {
-            quote!(#(#docs)* #variant)
+            quote!(#(#docs)* #variant #data)
         }
     });
+    // An action's data need not be `Copy`, `Eq` or `Hash`.
+    let derives = if actions.iter().all(|action| action.data.is_empty()) {
+        quote!(Clone, Copy, Debug, PartialEq, Eq, Hash)
+    } else {
+        quote!(Clone, Debug, PartialEq)
+    };
     let action_impl = view_action_impl(
         &enum_name,
         &actions
             .iter()
-            .map(|action| (action.variant.clone(), action.text.clone()))
+            .map(|action| ActionText {
+                variant: action.variant.clone(),
+                text: action.text.clone(),
+                data: action.data.clone(),
+            })
             .collect::<Vec<_>>(),
         &private,
     );
@@ -354,13 +436,15 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             .map(|index| format_ident!("__extracted{}", index))
             .collect();
         let types = &action.extractors;
+        let data = data_names(action.data.len());
+        let pattern = (!data.is_empty()).then(|| quote!((#(#data),*)));
         quote! {
-            #enum_name::#variant => {
+            #enum_name::#variant #pattern => {
                 #(
                     let #names: #types =
                         <#types as #private::Extract>::extract(&__ctx).await?;
                 )*
-                let __result = <#self_ty>::#method(self, __ctx, #(#names),*).await;
+                let __result = <#self_ty>::#method(self, __ctx, #(#data,)* #(#names),*).await;
                 ::core::result::Result::map_err(
                     __result,
                     ::core::convert::Into::<#private::Error>::into,
@@ -368,7 +452,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
         }
     });
-    let table = actions.iter().map(|action| {
+    // A method that takes data names no action by itself.
+    let named = actions.iter().filter(|action| action.data.is_empty());
+    let table = named.map(|action| {
         let variant = &action.variant;
         let method = &action.method;
         quote! {
@@ -437,9 +523,20 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
     });
 
+    let check = check.map(|check| {
+        quote! {
+            async fn check(&mut self, __ctx: &#private::ComponentCtx) -> #private::Result {
+                ::core::result::Result::map_err(
+                    #check,
+                    ::core::convert::Into::<#private::Error>::into,
+                )
+            }
+        }
+    });
+
     quote! {
         #[doc = #enum_doc]
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[derive(#derives)]
         pub enum #enum_name {
             #(#variants,)*
         }
@@ -470,6 +567,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 ::core::option::Option::None
             }
 
+            #check
+
             #timeout
 
             #on_timeout
@@ -479,38 +578,91 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
 }
 
-/// `impl ViewAction` for the fieldless enum `name` whose variants have the
-/// custom ID texts `variants`.
-fn view_action_impl(
-    name: &Ident,
-    variants: &[(Ident, String)],
-    private: &TokenStream,
-) -> TokenStream {
-    let writes = variants
-        .iter()
-        .map(|(variant, text)| quote!(Self::#variant => #text,));
-    let reads = variants
-        .iter()
-        .map(|(variant, text)| quote!(#text => ::core::option::Option::Some(Self::#variant),));
+/// A variant of an action enum: its custom ID text and what it carries.
+struct ActionText {
+    variant: Ident,
+    text: String,
+    data: Vec<Type>,
+}
+
+/// The fields of a variant that carries `data`.
+fn fields(data: &[Type]) -> Option<TokenStream> {
+    (!data.is_empty()).then(|| quote!((#(#data),*)))
+}
+
+/// Names for `count` pieces of an action's data.
+fn data_names(count: usize) -> Vec<Ident> {
+    (0..count)
+        .map(|index| format_ident!("__data{}", index))
+        .collect()
+}
+
+/// `impl ViewAction` for the enum `name` with `variants`: the variant's text,
+/// then its data after dots.
+fn view_action_impl(name: &Ident, variants: &[ActionText], private: &TokenStream) -> TokenStream {
+    let writes = variants.iter().map(|action| {
+        let ActionText {
+            variant,
+            text,
+            data,
+        } = action;
+        let names = data_names(data.len());
+        let pattern = (!names.is_empty()).then(|| quote!((#(#names),*)));
+        quote! {
+            Self::#variant #pattern => {
+                out.push_str(#text);
+                #(
+                    out.push('.');
+                    #private::IdSegment::write(#names, out);
+                )*
+            }
+        }
+    });
+    let reads = variants.iter().filter(|action| action.data.is_empty());
+    let reads = reads.map(|ActionText { variant, text, .. }| {
+        quote! {
+            if __text == #text {
+                return ::core::option::Option::Some(Self::#variant);
+            }
+        }
+    });
+    let data_reads = variants.iter().filter(|action| !action.data.is_empty());
+    let data_reads = data_reads.map(|action| {
+        let ActionText {
+            variant,
+            text,
+            data,
+        } = action;
+        let start = format!("{text}.");
+        let count = data.len();
+        quote! {
+            if let ::core::option::Option::Some(__rest) = __text.strip_prefix(#start) {
+                // The last piece takes what is left, dots included.
+                let mut __parts = __rest.splitn(#count, '.');
+                return ::core::option::Option::Some(Self::#variant(
+                    #(<#data as #private::IdSegment>::parse(__parts.next()?)?),*
+                ));
+            }
+        }
+    });
     quote! {
         impl #private::ViewAction for #name {
             fn write(&self, out: &mut ::std::string::String) {
-                out.push_str(match self {
+                match self {
                     #(#writes)*
-                });
+                }
             }
 
-            fn parse(text: &str) -> ::core::option::Option<Self> {
-                match text {
-                    #(#reads)*
-                    _ => ::core::option::Option::None,
-                }
+            fn parse(__text: &str) -> ::core::option::Option<Self> {
+                #(#reads)*
+                #(#data_reads)*
+                ::core::option::Option::None
             }
         }
     }
 }
 
-/// `#[derive(ViewAction)]` on a fieldless enum.
+/// `#[derive(ViewAction)]` on an enum.
 pub(crate) fn expand_derive(input: TokenStream) -> TokenStream {
     let input = match syn::parse2::<DeriveInput>(input) {
         Ok(input) => input,
@@ -538,7 +690,7 @@ pub(crate) fn expand_derive(input: TokenStream) -> TokenStream {
     let Data::Enum(data) = &input.data else {
         return syn::Error::new(
             input.ident.span(),
-            "`ViewAction` can be derived for fieldless enums only",
+            "`ViewAction` can be derived for enums only",
         )
         .to_compile_error();
     };
@@ -553,17 +705,21 @@ pub(crate) fn expand_derive(input: TokenStream) -> TokenStream {
     }
     let mut variants = Vec::new();
     for variant in &data.variants {
-        if !matches!(variant.fields, Fields::Unit) {
+        if matches!(variant.fields, Fields::Named(_)) {
             errors.at(
                 variant.fields.span(),
-                "`ViewAction` variants cannot have fields; implement `ViewAction` by hand for \
-                 actions that carry data",
+                "a `ViewAction` variant carries its data without names: `Cell(u8, u8)`",
             );
         }
-        variants.push((
-            variant.ident.clone(),
-            snake_case(&variant.ident.to_string()),
-        ));
+        variants.push(ActionText {
+            variant: variant.ident.clone(),
+            text: snake_case(&variant.ident.to_string()),
+            data: variant
+                .fields
+                .iter()
+                .map(|field| field.ty.clone())
+                .collect(),
+        });
     }
     if let Some(error) = errors.0 {
         return error.to_compile_error();
@@ -713,6 +869,7 @@ mod tests {
             }
         ))
         .to_string();
-        assert!(output.contains("cannot have fields"), "{output}");
+        assert!(output.contains("push_str (\"page\")"), "{output}");
+        assert!(output.contains("IdSegment :: write (__data0"), "{output}");
     }
 }

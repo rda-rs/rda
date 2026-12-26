@@ -199,6 +199,8 @@ impl Broker {
             partitions: DEFAULT_PARTITIONS,
             keys: None,
             lease_ttl: None,
+            max_attempts: None,
+            dedup_window: None,
             clock: None,
             commands: Arc::default(),
             snapshots: Vec::new(),
@@ -222,6 +224,8 @@ pub struct RedisSource {
     partitions: u32,
     keys: Option<EnvelopeKeys>,
     lease_ttl: Option<Duration>,
+    max_attempts: Option<u32>,
+    dedup_window: Option<Duration>,
     clock: Option<Arc<dyn Clock>>,
     /// The command sink of the running consumer, once connected.
     commands: Shared,
@@ -303,6 +307,23 @@ impl RedisSource {
     /// crashed worker's partitions move to the others after this long.
     pub fn lease_ttl(mut self, ttl: Duration) -> Self {
         self.lease_ttl = Some(ttl);
+        self
+    }
+
+    /// After how many deliveries that no worker finished an event is put in
+    /// quarantine instead of being delivered again (default 3, at least 1),
+    /// so that an event which crashes every worker does not stop them all.
+    pub fn max_attempts(mut self, attempts: u32) -> Self {
+        self.max_attempts = Some(attempts);
+        self
+    }
+
+    /// How long a handled event is remembered to drop repeats of it (default
+    /// 15 minutes, at least 1 s). Every handled event takes about 150 bytes
+    /// of Redis memory for this long: a shorter time saves memory where many
+    /// events come, and lets through more late repeats.
+    pub fn dedup_window(mut self, window: Duration) -> Self {
+        self.dedup_window = Some(window);
         self
     }
 
@@ -408,6 +429,12 @@ impl EventSource for RedisSource {
             let mut consumer = broker.consumer(&self.group).clock(Arc::clone(&clock));
             if let Some(ttl) = self.lease_ttl {
                 consumer = consumer.lease_ttl(ttl);
+            }
+            if let Some(attempts) = self.max_attempts {
+                consumer = consumer.max_attempts(attempts);
+            }
+            if let Some(window) = self.dedup_window {
+                consumer = consumer.dedup_window(window);
             }
             #[cfg(feature = "cache")]
             if let Some(cache) = self.cache.clone() {

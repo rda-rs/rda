@@ -5,16 +5,9 @@
 //! buttons and menus are grayed out instead and the rest stays.
 
 use rda_http::builders::Reply;
-use rda_http::builders::component::Component;
 use rda_http::client::Http;
-use rda_model::component::{
-    ActionRowChild, CollapsibleChild, CollapsibleComponent, ContainerChild, MessageComponent,
-    OverflowMenuComponent, SectionAccessory, SectionComponent, UnfurledMedia,
-};
 use rda_model::id::{ChannelId, MessageId};
-use rda_model::json;
 use rda_model::message::{Message, MessageFlags};
-use rda_model::raw::RawValue;
 
 /// Removes the components of `message` with the bot token, or grays them out
 /// if the message has nothing else.
@@ -72,128 +65,13 @@ fn grayed(message: &Message) -> Option<Reply> {
     if message.components.is_empty() {
         return None;
     }
-    let mut reply = Reply::new();
-    if message.flags.contains(MessageFlags::IS_COMPONENTS_V2) {
-        reply = reply.flags(MessageFlags::IS_COMPONENTS_V2);
-    }
-    for component in &message.components {
-        let mut component = component.clone();
-        gray(&mut component);
-        let mut bytes = json::to_vec(&component).ok()?;
-        let raw = json::from_slice::<RawValue>(&mut bytes).ok()?;
-        reply = reply.component(Component::Raw(raw));
-    }
-    Some(reply)
-}
-
-fn gray(component: &mut MessageComponent) {
-    match component {
-        MessageComponent::ActionRow(row) => gray_row(&mut row.components),
-        MessageComponent::Collapsible(collapsible) => gray_collapsible(collapsible),
-        MessageComponent::Container(container) => {
-            for child in &mut container.components {
-                match child {
-                    ContainerChild::ActionRow(row) => gray_row(&mut row.components),
-                    ContainerChild::Collapsible(collapsible) => gray_collapsible(collapsible),
-                    ContainerChild::File(file) => resend(&mut file.file),
-                    ContainerChild::MediaGallery(gallery) => gallery
-                        .items
-                        .iter_mut()
-                        .for_each(|item| resend(&mut item.media)),
-                    ContainerChild::Section(section) => gray_section(section),
-                    _ => {}
-                }
-            }
-        }
-        MessageComponent::File(file) => resend(&mut file.file),
-        MessageComponent::MediaGallery(gallery) => gallery
-            .items
-            .iter_mut()
-            .for_each(|item| resend(&mut item.media)),
-        MessageComponent::Section(section) => gray_section(section),
-        _ => {}
-    }
-}
-
-fn gray_row(children: &mut [ActionRowChild]) {
-    for child in children {
-        match child {
-            // A link needs no bot, so it stays usable.
-            ActionRowChild::Button(button) if button.custom_id.is_some() => {
-                button.disabled = Some(true);
-            }
-            ActionRowChild::ChannelSelect(select) => select.disabled = Some(true),
-            ActionRowChild::MentionableSelect(select) => select.disabled = Some(true),
-            ActionRowChild::OverflowMenu(menu) => gray_menu(menu),
-            ActionRowChild::RoleSelect(select) => select.disabled = Some(true),
-            ActionRowChild::StringSelect(select) => select.disabled = Some(true),
-            ActionRowChild::UserSelect(select) => select.disabled = Some(true),
-            _ => {}
-        }
-    }
-}
-
-fn gray_menu(menu: &mut OverflowMenuComponent) {
-    for item in menu
-        .groups
-        .iter_mut()
-        .flat_map(|group| &mut group.components)
-    {
-        if item.custom_id.is_some() {
-            item.disabled = Some(true);
-        }
-    }
-}
-
-fn gray_section(section: &mut SectionComponent) {
-    match &mut section.accessory {
-        SectionAccessory::Button(button) if button.custom_id.is_some() => {
-            button.disabled = Some(true);
-        }
-        SectionAccessory::OverflowMenu(menu) => gray_menu(menu),
-        SectionAccessory::Thumbnail(thumbnail) => resend(&mut thumbnail.media),
-        _ => {}
-    }
-}
-
-fn gray_collapsible(collapsible: &mut CollapsibleComponent) {
-    let children = collapsible
-        .items
-        .iter_mut()
-        .flat_map(|item| &mut item.components);
-    for child in children {
-        match child {
-            CollapsibleChild::ActionRow(row) => gray_row(&mut row.components),
-            CollapsibleChild::File(file) => resend(&mut file.file),
-            CollapsibleChild::MediaGallery(gallery) => gallery
-                .items
-                .iter_mut()
-                .for_each(|item| resend(&mut item.media)),
-            CollapsibleChild::Section(section) => gray_section(section),
-            _ => {}
-        }
-    }
-}
-
-/// Names an uploaded file the way it is sent, not by the address Discord
-/// serves it from, which changes.
-// discord: developers/components/reference.mdx, "Unfurled Media Item": the
-// `url` is any address or an `attachment://<filename>` reference, and a File
-// component takes only the latter.
-fn resend(media: &mut UnfurledMedia) {
-    if media.attachment_id.is_none() {
-        return;
-    }
-    let path = media.url.split(['?', '#']).next().unwrap_or_default();
-    let name = path.rsplit('/').next().unwrap_or_default();
-    if !name.is_empty() {
-        media.url = format!("attachment://{name}").into();
-    }
+    Some(Reply::components_of(message).disable_components())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rda_model::json;
 
     fn message(content: &str, flags: u64, components: &str) -> Message {
         let mut json = format!(

@@ -148,6 +148,7 @@ pub struct Purge {
     filter: Option<Box<dyn Filter>>,
     before: Option<MessageId>,
     after: Option<MessageId>,
+    newer_than: Option<Duration>,
     scan: Option<usize>,
     reason: Option<String>,
 }
@@ -162,6 +163,7 @@ impl Purge {
             filter: None,
             before: None,
             after: None,
+            newer_than: None,
             scan: None,
             reason: None,
         }
@@ -207,6 +209,22 @@ impl Purge {
         self
     }
 
+    /// Deletes only messages sent within `age` before now, for "everything
+    /// of the last hour". Two weeks is the most Discord allows, so a longer
+    /// time changes nothing.
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// channel.purge(&ctx, 1000).newer_than(hours(1)).await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn newer_than(mut self, age: Duration) -> Self {
+        self.newer_than = Some(age);
+        self
+    }
+
     /// How many messages to look at, at most. A request reads up to 100.
     /// Without it, 1000 with a filter, and no limit without one.
     pub fn scan(mut self, messages: usize) -> Self {
@@ -242,9 +260,57 @@ impl Purge {
         Box::pin(self.run())
     }
 
+    /// The messages that would be deleted, newest first, without deleting
+    /// any: to ask "Delete 340 messages?" first, or to say why there are
+    /// none. Delete them afterwards with
+    /// [`bulk_delete`](super::ChannelIdExt::bulk_delete), which
+    /// takes no message that arrived in between.
+    ///
+    /// # Errors
+    ///
+    /// As awaiting the [`Purge`], when the messages cannot be read.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let found = channel.purge(&ctx, 500).only(|message| !message.pinned).preview().await?;
+    /// if ctx.confirm(format!("Delete {} messages?", found.len())).danger().await? {
+    ///     channel.bulk_delete(&ctx, found.iter().map(|message| message.id)).await?;
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn preview(self) -> BoxFuture<'static, Result<Vec<Message>>> {
+        Box::pin(async move {
+            if self.count == 0 {
+                return Ok(Vec::new());
+            }
+            self.check()?;
+            self.find().await
+        })
+    }
+
+    /// Whether the bot may delete messages in the channel, as far as the
+    /// preflight knows.
+    fn check(&self) -> Result {
+        // discord: developers/resources/message.mdx, "Get Channel Messages"
+        // (READ_MESSAGE_HISTORY) and "Bulk Delete Messages"
+        // (MANAGE_MESSAGES).
+        let required = Permissions::MANAGE_MESSAGES | Permissions::READ_MESSAGE_HISTORY;
+        self.gate
+            .channel(self.channel, ChannelAction::Require(required))
+    }
+
     /// The messages to delete, newest first.
     async fn find(&self) -> Result<Vec<Message>> {
-        let cutoff = bulk_delete_cutoff(&self.http);
+        let mut cutoff = bulk_delete_cutoff(&self.http);
+        if let Some(age) = self.newer_than {
+            let age = i64::try_from(age.as_millis()).unwrap_or(i64::MAX);
+            let now = self.http.clock().wall().as_unix_millis();
+            cutoff = cutoff.max(now.saturating_sub(age));
+        }
         // Without a filter nearly every message read is deleted.
         let page = match self.filter {
             Some(_) => BULK_DELETE_MAX,
@@ -290,12 +356,7 @@ impl Purge {
         if self.count == 0 {
             return Ok(Vec::new());
         }
-        // discord: developers/resources/message.mdx, "Get Channel Messages"
-        // (READ_MESSAGE_HISTORY) and "Bulk Delete Messages"
-        // (MANAGE_MESSAGES).
-        let required = Permissions::MANAGE_MESSAGES | Permissions::READ_MESSAGE_HISTORY;
-        self.gate
-            .channel(self.channel, ChannelAction::Require(required))?;
+        self.check()?;
         let mut found = self.find().await?;
         let ids: Vec<MessageId> = found.iter().map(|message| message.id).collect();
         let reason = self.reason.as_deref();
@@ -361,6 +422,7 @@ impl fmt::Debug for Purge {
             .field("filter", &self.filter.is_some())
             .field("before", &self.before)
             .field("after", &self.after)
+            .field("newer_than", &self.newer_than)
             .field("scan", &self.scan)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
@@ -844,6 +906,9 @@ pub struct EditThread {
     auto_archive: Option<ThreadAutoArchiveDuration>,
     slowmode: Option<Duration>,
     tags: Option<Vec<TagId>>,
+    /// Tags to add (`true`) or remove, in order.
+    tag_changes: Vec<(TagId, bool)>,
+    pinned: Option<bool>,
     reason: Option<String>,
 }
 
@@ -860,6 +925,8 @@ impl EditThread {
             auto_archive: None,
             slowmode: None,
             tags: None,
+            tag_changes: Vec::new(),
+            pinned: None,
             reason: None,
         }
     }
@@ -929,6 +996,63 @@ impl EditThread {
         self
     }
 
+    /// Puts `tag` on a post in a forum or media channel and keeps its other
+    /// tags. Look a tag up by its name with
+    /// [`GuildChannel::tag_named`](rda_model::guild::GuildChannel::tag_named).
+    ///
+    /// Reads the post first, unless [`tags`](Self::tags) is set too.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, post: rda::model::id::ChannelId, open: rda::model::id::TagId, solved: rda::model::id::TagId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// post.edit_thread(&ctx).remove_tag(open).add_tag(solved).await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn add_tag(mut self, tag: TagId) -> Self {
+        self.tag_changes.push((tag, true));
+        self
+    }
+
+    /// Takes `tag` off a post in a forum or media channel and keeps its
+    /// other tags. Reads the post first, unless [`tags`](Self::tags) is set
+    /// too.
+    pub fn remove_tag(mut self, tag: TagId) -> Self {
+        self.tag_changes.push((tag, false));
+        self
+    }
+
+    /// Pins (`true`) a post to the top of its forum or media channel, or
+    /// unpins it (`false`). A channel has at most one pinned post. Needs the
+    /// Manage Threads permission. Reads the post first, to keep its other
+    /// flags.
+    // discord: developers/resources/channel.mdx, "Modify Channel", "JSON
+    // Params (Thread)": `flags`, "PINNED can only be set for threads in
+    // forum and media channels".
+    pub fn pinned(mut self, pinned: bool) -> Self {
+        self.pinned = Some(pinned);
+        self
+    }
+
+    /// The post as it is, when a change depends on it.
+    async fn current(&self) -> Result<Option<(Vec<TagId>, ChannelFlags)>> {
+        let needs_tags = !self.tag_changes.is_empty() && self.tags.is_none();
+        if !needs_tags && self.pinned.is_none() {
+            return Ok(None);
+        }
+        match self.http.api().get_channel(self.thread).await? {
+            Channel::Thread(thread) => Ok(Some((
+                thread.applied_tags.unwrap_or_default(),
+                thread.flags,
+            ))),
+            _ => Err(Error::internal(
+                "tags and pins are for posts in forum and media channels; this channel is no thread",
+            )),
+        }
+    }
+
     /// The reason shown in the guild's audit log, up to 512 characters.
     pub fn reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
@@ -947,6 +1071,8 @@ impl fmt::Debug for EditThread {
             .field("auto_archive", &self.auto_archive)
             .field("slowmode", &self.slowmode)
             .field("tags", &self.tags)
+            .field("tag_changes", &self.tag_changes)
+            .field("pinned", &self.pinned)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -963,28 +1089,44 @@ impl IntoFuture for EditThread {
     /// A user error, before anything is sent, for a name that is empty or
     /// longer than 100 characters, a slowmode of more than 6 hours or more
     /// than 5 tags; a `MissingPermissions` user error when the preflight
-    /// knows the bot lacks Manage Threads and the change locks the thread; otherwise
-    /// when Discord rejects it: archiving or changing someone else's
-    /// thread without Manage Threads, or changing an archived thread
-    /// without unarchiving it in the same change.
+    /// knows the bot lacks Manage Threads and the change locks or pins the
+    /// thread; an internal error for tags or a pin on a channel that is no
+    /// thread; otherwise when Discord rejects it: archiving or changing
+    /// someone else's thread without Manage Threads, or changing an archived
+    /// thread without unarchiving it in the same change.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let mut body = UpdateThreadRequestPartial::new();
-            if let Some(name) = self.name {
-                check_name(&name)?;
-                body = body.name(name);
+            if let Some(name) = &self.name {
+                check_name(name)?;
             }
             if let Some(slowmode) = self.slowmode {
                 body = body.rate_limit_per_user(slowmode_seconds(slowmode)?);
             }
-            if let Some(tags) = self.tags {
-                body = body.applied_tags(unique_tags(tags)?);
-            }
             // discord: developers/resources/channel.mdx, "Modify Channel",
-            // "JSON Params (Thread)" (`locked`: MANAGE_THREADS).
-            if self.locked == Some(true) {
+            // "JSON Params (Thread)" (`locked`, `flags`: MANAGE_THREADS).
+            if self.locked == Some(true) || self.pinned.is_some() {
                 let required = ChannelAction::Require(Permissions::MANAGE_THREADS);
                 self.gate.channel(self.thread, required)?;
+            }
+            let (current_tags, mut flags) = self.current().await?.unwrap_or_default();
+            if let Some(name) = self.name {
+                body = body.name(name);
+            }
+            let changed = self.tags.is_some() || !self.tag_changes.is_empty();
+            let mut tags = self.tags.unwrap_or(current_tags);
+            for (tag, add) in self.tag_changes {
+                tags.retain(|other| *other != tag);
+                if add {
+                    tags.push(tag);
+                }
+            }
+            if changed {
+                body = body.applied_tags(unique_tags(tags)?);
+            }
+            if let Some(pinned) = self.pinned {
+                flags.set(ChannelFlags::PINNED, pinned);
+                body = body.flags(flags);
             }
             if let Some(archived) = self.archived {
                 body = body.archived(archived);

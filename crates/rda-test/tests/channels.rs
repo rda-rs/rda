@@ -965,3 +965,66 @@ async fn the_invites_of_a_channel_are_fetched() {
         .await;
     assert!(invites.unwrap().is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_purge_can_be_limited_by_age_and_shown_first() {
+    let discord = MockDiscord::new();
+    let page = [snowflake(0), snowflake(1), snowflake(3)];
+    discord.respond_always(Method::Get, MESSAGES, messages(&page));
+    let http = client(&discord);
+    let channel = ChannelId::new(10).unwrap();
+
+    let recent = channel
+        .purge(&http, 50)
+        .newer_than(Duration::from_secs(2 * 3600));
+    let found = recent.preview().await.unwrap();
+    let ids: Vec<_> = found.iter().map(|message| message.id).collect();
+    assert_eq!(ids, page[..2]);
+    assert!(discord.calls_to(Method::Post, BULK).is_empty());
+    assert!(discord.calls_to(Method::Delete, ONE).is_empty());
+
+    let nothing = channel.purge(&http, 0).preview().await.unwrap();
+    assert!(nothing.is_empty());
+    assert_eq!(discord.calls_to(Method::Get, MESSAGES).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_post_keeps_its_other_tags_and_flags() {
+    let discord = MockDiscord::new();
+    let mut post: serde_json::Value = serde_json::from_str(&thread_json(false, false)).unwrap();
+    post["type"] = json!(11);
+    post["applied_tags"] = json!(["5", "6"]);
+    // REQUIRE_TAG, which is none of ours.
+    post["flags"] = json!(1 << 4);
+    let post = post.to_string();
+    discord.respond_always(Method::Get, CHANNEL, MockResponse::json(200, post.clone()));
+    discord.respond_always(Method::Patch, CHANNEL, MockResponse::json(200, post));
+    let http = client(&discord);
+    let thread = ChannelId::new(30).unwrap();
+    let tag = |id| TagId::new(id).unwrap();
+
+    thread
+        .edit_thread(&http)
+        .add_tag(tag(7))
+        .add_tag(tag(6))
+        .remove_tag(tag(5))
+        .await
+        .unwrap();
+    thread.edit_thread(&http).pinned(true).await.unwrap();
+    // The whole list is given, so there is nothing to read.
+    thread
+        .edit_thread(&http)
+        .tags([tag(8)])
+        .add_tag(tag(9))
+        .await
+        .unwrap();
+
+    let edits = discord.calls_to(Method::Patch, CHANNEL);
+    let sent = body(&edits[0]);
+    let mut tags = sent["applied_tags"].as_array().unwrap().clone();
+    tags.sort_by_key(ToString::to_string);
+    assert_eq!(tags, [json!("6"), json!("7")]);
+    assert_eq!(body(&edits[1]), json!({"flags": (1 << 4) | (1 << 1)}));
+    assert_eq!(body(&edits[2]), json!({"applied_tags": ["8", "9"]}));
+    assert_eq!(discord.calls_to(Method::Get, CHANNEL).len(), 2);
+}

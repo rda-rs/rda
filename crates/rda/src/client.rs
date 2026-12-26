@@ -2200,7 +2200,7 @@ impl ClientBuilder {
             .router
             .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)))
             .state(command_ids.clone())
-            .state(crate::builtins::Shards(Arc::clone(&shard_handles)))
+            .state(crate::shards::Shards::new(Arc::clone(&shard_handles)))
             .state(presences.clone())
             .state(self.owners.clone());
         let clock = router.clock();
@@ -2325,6 +2325,9 @@ impl ClientBuilder {
             let _ = members.intents.set(intents);
         }
         let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
+        if let Ok(shards) = router.states().get::<crate::shards::Shards>() {
+            shards.watch(&health);
+        }
         let clock_skew = ClockSkewTracker::new(Arc::clone(&self.clock));
         Ok(Client {
             inner: Arc::new(Inner {
@@ -3498,6 +3501,21 @@ impl Client {
     /// is [`Stopped`](crate::health::HealthState::Stopped).
     pub fn health(&self) -> Health {
         self.inner.health.snapshot()
+    }
+
+    /// The shards this process runs, by number: whether each is ready and
+    /// how fast Discord answers it. Empty while the client is not running.
+    /// Handlers have the same list as `ctx.shards()`.
+    pub fn shards(&self) -> Vec<crate::shards::ShardInfo> {
+        crate::shards::list_from(&self.inner.router.states())
+    }
+
+    /// The time between a heartbeat and Discord's answer, averaged over the
+    /// shards this process runs; `None` until the first answer, within about
+    /// 41 seconds of connecting. Handlers have `ctx.latency()`, which gives
+    /// the value of the shard of their server.
+    pub fn latency(&self) -> Option<Duration> {
+        crate::shards::latency_from(&self.inner.router.states(), None)
     }
 
     /// The address the [health server](ClientBuilder::health_server) is

@@ -180,7 +180,7 @@ impl OptionParam {
     /// order check (`Args` structs are checked when the command is
     /// validated).
     fn is_known_option(&self) -> bool {
-        const KNOWN: [&str; 27] = [
+        const KNOWN: [&str; 29] = [
             "String",
             "i8",
             "i16",
@@ -208,6 +208,8 @@ impl OptionParam {
             "VoiceChannel",
             "Thread",
             "ForumChannel",
+            "CategoryChannel",
+            "TimeZone",
         ];
         self.is_single()
             || self.optional
@@ -326,7 +328,9 @@ const CHANNEL_TYPES: [(&str, &str); 14] = [
 ];
 
 /// `[text, voice]` as the names of the `ChannelType` variants.
-fn parse_channel_types(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<&'static str>> {
+pub(crate) fn parse_channel_types(
+    input: syn::parse::ParseStream<'_>,
+) -> syn::Result<Vec<&'static str>> {
     let list: syn::ExprArray = input.parse()?;
     let mut types = Vec::new();
     for element in &list.elems {
@@ -862,6 +866,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     let scope = args.top.scope(&quote!(#krate::__private));
     let is_hidden = args.top.is_hidden();
     let category = args.top.category();
+    let help = args.top.help();
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {
         let OptionParam {
@@ -963,6 +968,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             #is_hidden
 
             #category
+
+            #help
 
             #autocomplete
 
@@ -1287,7 +1294,7 @@ fn check_integer_bounds(option: &OptionParam, errors: &mut Errors) {
 }
 
 /// The last path segment of `ty`, looking through `Option<..>`.
-fn innermost_segment(ty: &Type) -> Option<String> {
+pub(crate) fn innermost_segment(ty: &Type) -> Option<String> {
     let Type::Path(path) = ty else {
         return None;
     };
@@ -1425,7 +1432,13 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
 }
 
 /// The channel parameter types that limit the channel types themselves.
-const TYPED_CHANNELS: [&str; 4] = ["TextChannel", "VoiceChannel", "Thread", "ForumChannel"];
+pub(crate) const TYPED_CHANNELS: [&str; 5] = [
+    "TextChannel",
+    "VoiceChannel",
+    "Thread",
+    "ForumChannel",
+    "CategoryChannel",
+];
 
 /// The first paragraph of the doc comment, lines joined with spaces.
 pub(crate) fn doc_description(attrs: &[Attribute]) -> Option<String> {

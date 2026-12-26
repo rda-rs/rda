@@ -659,6 +659,20 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
         None
     }
 
+    /// What the command does in more words, for help listings (the `help`
+    /// key of `#[command]` and `#[group]`, or the builders' `help`): how to
+    /// use it, examples. Discord knows nothing of it. Default: `None`.
+    fn help(&self) -> Option<String> {
+        None
+    }
+
+    /// The [`help`](Self::help) of the subcommand at `path` below this
+    /// command, read as for [`is_hidden_at`](Self::is_hidden_at). A group
+    /// asks its subcommands; the default knows its own only.
+    fn help_at(&self, path: &[&str]) -> Option<String> {
+        if path.is_empty() { self.help() } else { None }
+    }
+
     /// Whether the subcommand at `path` below this command is hidden from
     /// help listings: `[]` is the command itself, `["add"]` its
     /// subcommand `add`, `["admin", "purge"]` the subcommand `purge` of

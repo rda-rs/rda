@@ -146,16 +146,16 @@
 #![cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
 #![cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
 
-use std::any::TypeId;
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use crate::sync::TaskTracker;
+use crate::sync::{Event, TaskTracker};
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_http::api::RichEmbed;
@@ -237,6 +237,26 @@ pub trait View: MaybeSend + Sized + 'static {
         ctx: ComponentCtx,
         action: Self::Action,
     ) -> impl Future<Output = Result> + MaybeSend;
+
+    /// Decides whether the user who clicked may act, before
+    /// [`on_action`](Self::on_action) runs: one place for a rule that holds
+    /// for every action, such as "only the two players" or "only the
+    /// staff". The default lets everyone who may click act.
+    ///
+    /// It runs after the View's owner is checked, so a View with a rule of
+    /// its own is usually opened for
+    /// [`anyone`](super::ctx::StartView::anyone). In a
+    /// [`#[view]`](crate::view) block, mark a method with `#[check]`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal: no action runs, the message stays as it is, and the
+    /// error goes to the router's error handlers, which show the text of
+    /// an [`Error::user`] to the one who clicked.
+    fn check(&mut self, ctx: &ComponentCtx) -> impl Future<Output = Result> + MaybeSend {
+        let _ = ctx;
+        async { Ok(()) }
+    }
 
     /// How long the View stays open without clicks; `None` (the default)
     /// for the store's timeout, which is [`DEFAULT_VIEW_TIMEOUT`] in a
@@ -339,18 +359,8 @@ impl ViewTimeout {
             let Some((message, reply)) = edit else {
                 return Ok(());
             };
-            match message.edit(reply?.disable_components()).await {
-                Ok(_) => Ok(()),
-                Err(error)
-                    if error.is_not_found()
-                        || matches!(error.kind(), ErrorKind::InteractionExpired) =>
-                {
-                    tracing::debug!(%error, "the closed View's message cannot be reached");
-                    crate::observe::edit_skipped(message.http(), &error);
-                    Ok(())
-                }
-                Err(error) => Err(error),
-            }
+            edit_if_reachable(&message, reply?.disable_components()).await?;
+            Ok(())
         })
     }
 
@@ -374,13 +384,30 @@ impl ViewTimeout {
     }
 }
 
+/// Edits a View's `message` to `reply`; `false` when it was deleted or cannot
+/// be reached any more.
+async fn edit_if_reachable(message: &ReplyHandle, reply: Reply) -> Result<bool> {
+    match message.edit(reply).await {
+        Ok(_) => Ok(true),
+        Err(error)
+            if error.is_not_found() || matches!(error.kind(), ErrorKind::InteractionExpired) =>
+        {
+            tracing::debug!(%error, "the View's message cannot be reached");
+            crate::observe::edit_skipped(message.http(), &error);
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// An action of a [`View`]: written into its components' custom IDs and
 /// read back from a click.
 ///
-/// Derive it for a fieldless enum with `#[derive(ViewAction)]`, which
-/// names each variant in `snake_case`; `#[view]` generates one from the
-/// `#[action]` methods. Implement it by hand for actions that carry data,
-/// such as a page number. `String` is an action too: the text itself.
+/// Derive it for an enum with `#[derive(ViewAction)]`, which names each
+/// variant in `snake_case` and writes the data of a variant such as
+/// `Page(u32)` after it; `#[view]` generates one from the `#[action]`
+/// methods. Implement it by hand for a text of your own. `String` is an
+/// action too: the text itself.
 ///
 /// ```
 /// use rda::interaction::view::ViewAction;
@@ -390,6 +417,8 @@ impl ViewTimeout {
 ///     Page(u32),
 ///     Close,
 /// }
+///
+/// // What the derive writes as well.
 ///
 /// impl ViewAction for Pager {
 ///     fn write(&self, out: &mut String) {
@@ -552,6 +581,9 @@ trait ErasedView: MaybeSend {
     fn timeout(&self) -> Option<Duration>;
 
     fn on_timeout(&mut self, ctx: ViewTimeout) -> BoxFuture<'_, Result>;
+
+    /// The state itself, for a [`ViewHandle`], which knows its type.
+    fn as_any(&mut self) -> &mut dyn Any;
 }
 
 impl<V: View> ErasedView for V {
@@ -567,7 +599,10 @@ impl<V: View> ErasedView for V {
         action: &str,
     ) -> Option<BoxFuture<'a, Result>> {
         let action = V::Action::parse(action)?;
-        Some(Box::pin(View::on_action(self, ctx, action)))
+        Some(Box::pin(async move {
+            View::check(self, &ctx).await?;
+            View::on_action(self, ctx, action).await
+        }))
     }
 
     fn timeout(&self) -> Option<Duration> {
@@ -576,6 +611,10 @@ impl<V: View> ErasedView for V {
 
     fn on_timeout(&mut self, ctx: ViewTimeout) -> BoxFuture<'_, Result> {
         Box::pin(View::on_timeout(self, ctx))
+    }
+
+    fn as_any(&mut self) -> &mut dyn Any {
+        self
     }
 }
 
@@ -820,6 +859,10 @@ struct Slot {
     states: Option<States>,
     /// The View's message as last sent or updated, for its timeout.
     message: Mutex<Option<ReplyHandle>>,
+    /// Whether the View is over: closed, and its last render sent.
+    ended: AtomicBool,
+    /// Wakes who waits for that.
+    end: Event,
     /// Nanoseconds without clicks after which the View closes.
     timeout: AtomicU64,
     /// Nanoseconds of the `Mono` deadline, moved forward on every click.
@@ -950,6 +993,8 @@ impl Views {
             owner,
             states,
             message: Mutex::new(None),
+            ended: AtomicBool::new(false),
+            end: Event::new(),
             timeout: AtomicU64::new(nanos(timeout)),
             deadline: AtomicU64::new(deadline.as_nanos()),
             #[cfg(not(target_arch = "wasm32"))]
@@ -964,7 +1009,27 @@ impl Views {
     /// sent. Its expiry timer is cancelled with it (on wasm32 its expiry
     /// task ends at its deadline without effect).
     pub(crate) fn close(&self, id: u64) {
-        self.slots().remove(&id);
+        drop(self.take(id));
+    }
+
+    /// Takes View `id` out, so that no click finds it any more. It is over
+    /// once the result is dropped.
+    fn take(&self, id: u64) -> Option<Closing> {
+        self.slots().remove(&id).map(Closing)
+    }
+
+    /// The handle of the open View `id`, whose state is a `V`.
+    pub(crate) fn handle<V: View>(&self, id: u64) -> Option<ViewHandle<V>> {
+        let slot = self.slots().get(&id).cloned()?;
+        Some(ViewHandle {
+            views: Self {
+                inner: Arc::clone(&self.inner),
+                opener: None,
+            },
+            id,
+            slot,
+            view: PhantomData,
+        })
     }
 
     /// Remembers that View `id` was sent as `message`.
@@ -1092,9 +1157,8 @@ impl Views {
         let closes = click.closes();
         let reply = render(&**view, id);
         let timeout = nanos(view.timeout().unwrap_or(self.inner.timeout));
-        if closes {
-            self.close(id);
-        }
+        // Over when this returns, with the last render sent.
+        let _closing = if closes { self.take(id) } else { None };
         slot.timeout.store(timeout, Ordering::Relaxed);
         let mut reply = reply?;
         if closes {
@@ -1242,7 +1306,264 @@ impl Drop for RunningAction<'_> {
     }
 }
 
+/// A View that takes no more clicks. It is over once this is dropped, also
+/// when what was left to do failed.
+struct Closing(Arc<Slot>);
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        self.0.ended.store(true, Ordering::Release);
+        self.0.end.notify(usize::MAX);
+    }
+}
+
+/// An open in-memory [`View`] from outside its actions: change its state
+/// and show the change, close it, or wait until it is over. From
+/// [`Ctx::start_view`](super::ctx::Ctx::start_view).
+///
+/// Use it for what no click causes: a countdown, a panel that follows a
+/// queue or a game, a lobby that starts by itself. Clones name the same
+/// View, and dropping the handles changes nothing: the View stays open.
+///
+/// Every method takes its turn with the View's actions and waits for the
+/// one that runs. In an action of the same View they would wait for
+/// themselves forever: change `self` there, and end the View with
+/// [`ComponentCtx::close_view`].
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::prelude::*;
+///
+/// struct Lobby {
+///     players: Vec<UserId>,
+///     seconds: u32,
+/// }
+///
+/// #[view]
+/// impl Lobby {
+///     fn render(&self, ui: &mut Ui<Self>) {
+///         ui.content(format!(
+///             "{} players, starting in {} s",
+///             self.players.len(),
+///             self.seconds,
+///         ));
+///         ui.button("Join", Self::join);
+///     }
+///
+///     #[action]
+///     async fn join(&mut self, ctx: ComponentCtx) -> Result {
+///         ensure!(!self.players.contains(&ctx.user_id()), "You are in already.");
+///         self.players.push(ctx.user_id());
+///         Ok(())
+///     }
+/// }
+///
+/// /// Starts a game in half a minute
+/// #[command]
+/// async fn play(ctx: Ctx) -> Result {
+///     let game = Lobby { players: vec![], seconds: 30 };
+///     let view = ctx.start_view(game).anyone().await?;
+///     for _ in 0..3 {
+///         tokio::time::sleep(secs(10)).await;
+///         view.update(|game| game.seconds -= 10).await?;
+///     }
+///     view.close().await?;
+///     let players = view.read(|game| game.players.len()).await?;
+///     ctx.followup(format!("Starting with {players} players.")).await?;
+///     Ok(())
+/// }
+/// # let _ = play;
+/// ```
+pub struct ViewHandle<V> {
+    views: Views,
+    id: u64,
+    slot: Arc<Slot>,
+    view: PhantomData<fn() -> V>,
+}
+
+impl<V> Clone for ViewHandle<V> {
+    fn clone(&self) -> Self {
+        Self {
+            views: self.views.clone(),
+            id: self.id,
+            slot: Arc::clone(&self.slot),
+            view: PhantomData,
+        }
+    }
+}
+
+impl<V> fmt::Debug for ViewHandle<V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ViewHandle")
+            .field("open", &self.is_open())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<V> ViewHandle<V> {
+    /// Whether the View still takes clicks. It does not any more once an
+    /// action or [`close`](Self::close) ended it, its time without clicks
+    /// ran out, or its message was found deleted.
+    pub fn is_open(&self) -> bool {
+        self.views.slots().contains_key(&self.id)
+    }
+
+    /// The View's message as last sent or updated, to delete it or to link
+    /// to it. `None` once the View's time ran out or the client shuts down.
+    ///
+    /// To change what it shows, use [`update`](Self::update): an edit of
+    /// the message is gone with the next click.
+    pub fn message(&self) -> Option<ReplyHandle> {
+        self.slot.message()
+    }
+
+    /// Waits until the View is over, however it ends: an action or
+    /// [`close`](Self::close) ended it, or its time without clicks ran out
+    /// (its [`on_timeout`](View::on_timeout) has run then). Returns at once
+    /// when it is over already, and when the client shuts down.
+    ///
+    /// Read what became of it with [`read`](Self::read).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// struct Offer {
+    ///     taken_by: Option<UserId>,
+    /// }
+    ///
+    /// #[view(timeout = secs(30), disable_on_timeout)]
+    /// impl Offer {
+    ///     fn render(&self, ui: &mut Ui<Self>) {
+    ///         ui.content("Who wants it?").button("Me", Self::take);
+    ///     }
+    ///
+    ///     #[action]
+    ///     async fn take(&mut self, ctx: ComponentCtx) -> Result {
+    ///         self.taken_by = Some(ctx.user_id());
+    ///         ctx.close_view()
+    ///     }
+    /// }
+    ///
+    /// /// Gives something away
+    /// #[command]
+    /// async fn give(ctx: Ctx) -> Result {
+    ///     let view = ctx.start_view(Offer { taken_by: None }).anyone().await?;
+    ///     view.closed().await;
+    ///     match view.read(|offer| offer.taken_by).await? {
+    ///         Some(user) => ctx.followup(format!("It goes to {}.", user.mention())).await?,
+    ///         None => ctx.followup("Nobody wanted it.").await?,
+    ///     };
+    ///     Ok(())
+    /// }
+    /// # let _ = give;
+    /// ```
+    pub async fn closed(&self) {
+        let ended = async {
+            loop {
+                let end = self.slot.end.listen();
+                if self.slot.ended.load(Ordering::Acquire) {
+                    return;
+                }
+                end.await;
+            }
+        };
+        let cancel = self.views.inner.tracker.cancellation();
+        // Waiting takes no place among the handlers that run.
+        let _ = crate::waiting::waiting(cancel.run_until_cancelled(ended)).await;
+    }
+
+    /// Closes the View: its buttons, selects and menu items are grayed out
+    /// and later clicks get "This menu expired.". Does nothing when it is
+    /// closed already. [`on_timeout`](View::on_timeout) does not run, as no
+    /// time ran out.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the render names an action that is not the
+    /// View's; otherwise when Discord rejects the edit. The View is closed
+    /// even then. A message that was deleted, or cannot be reached any more
+    /// (an ephemeral one, 15 minutes after the last click), is no error.
+    pub async fn close(&self) -> Result {
+        let Some(_closing) = self.views.take(self.id) else {
+            return Ok(());
+        };
+        let view = self.slot.view.lock().await;
+        let reply = render(&**view, self.id)?.disable_components();
+        self.slot.edit(reply).await?;
+        Ok(())
+    }
+}
+
+impl<V: View> ViewHandle<V> {
+    /// Changes the View's state and updates the message to the new render.
+    /// Returns whether the View is still open: `false` when it was closed
+    /// before (`change` does not run then) or its message is gone.
+    ///
+    /// The time without clicks goes on: a View nobody clicks closes, however
+    /// often it is updated. Discord allows few edits of one message (RDA
+    /// waits when the limit is reached), so do not update more often than
+    /// every few seconds.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the render names an action that is not the
+    /// View's; otherwise when Discord rejects the edit. The state is
+    /// changed even then, and the next click shows it.
+    pub async fn update(&self, change: impl FnOnce(&mut V)) -> Result<bool> {
+        let mut view = self.slot.view.lock().await;
+        if !self.is_open() {
+            return Ok(false);
+        }
+        change(state_of::<V>(&mut **view)?);
+        let timeout = view.timeout().unwrap_or(self.views.inner.timeout);
+        self.slot.timeout.store(nanos(timeout), Ordering::Relaxed);
+        let sent = self.slot.edit(render(&**view, self.id)?).await?;
+        if !sent {
+            self.views.close(self.id);
+        }
+        Ok(sent)
+    }
+
+    /// Reads the View's state, also after the View is closed.
+    ///
+    /// # Errors
+    ///
+    /// None at present; an internal error is reserved for a state that
+    /// cannot be read.
+    pub async fn read<R>(&self, read: impl FnOnce(&V) -> R) -> Result<R> {
+        let mut view = self.slot.view.lock().await;
+        Ok(read(state_of::<V>(&mut **view)?))
+    }
+}
+
+/// The state behind `view`, which was opened as a `V`.
+fn state_of<V: View>(view: &mut dyn ErasedView) -> Result<&mut V> {
+    view.as_any()
+        .downcast_mut()
+        .ok_or_else(|| Error::internal("a View's handle names another type than the View has"))
+}
+
 impl Slot {
+    /// The View's message as last sent or updated.
+    fn message(&self) -> Option<ReplyHandle> {
+        self.message
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Edits the View's message to `reply`; `false` when there is none (any
+    /// more) that can be reached.
+    async fn edit(&self, reply: Reply) -> Result<bool> {
+        let Some(message) = self.message() else {
+            return Ok(false);
+        };
+        edit_if_reachable(&message, reply).await
+    }
+
     /// Whether the time without clicks is over.
     fn is_overdue(&self, clock: &dyn Clock) -> bool {
         self.deadline.load(Ordering::Relaxed) <= clock.mono().as_nanos()
@@ -1286,7 +1607,9 @@ impl Inner {
             slots.remove(&id);
             slot
         };
+        let closing = Closing(Arc::clone(&slot));
         drop(self.tracker.spawn(async move {
+            let _closing = closing;
             let mut view = slot.view.lock().await;
             let ctx = ViewTimeout {
                 id,

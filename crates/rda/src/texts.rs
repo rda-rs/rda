@@ -24,6 +24,7 @@
 //! | `rda-field-invalid` | `$field` (its label), `$input`, `$expected` (in English) | Days: `many` is not a non-negative integer. |
 //! | `rda-not-a-member` | | This user is not in this server. |
 //! | `rda-invalid-duration` | `$option` (the option's name) | `length` is not a duration such as `10m`, `2h` or `1h30m`. |
+//! | `rda-invalid-time-zone` | `$option` (the option's name) | `zone` is not a time zone such as `Europe/Berlin`. |
 //! | `rda-invalid-emoji` | `$option` (the option's name) | `symbol` is not an emoji. |
 //! | `rda-invalid-custom-emoji` | `$option` (the option's name) | `symbol` is not a server's own emoji. |
 //! | `rda-invalid-time` | `$option` (the option's name) | `start` is not a time such as `<t:1766700000>`. |
@@ -58,6 +59,7 @@
 //! | `rda-page-indicator` | `$page`, `$pages` | Page 1 of 3 |
 //! | `rda-page-next` | | Next |
 //! | `rda-page-last` | | Last |
+//! | `rda-page-number` | `$pages` | Page number (1 to 10) |
 //! | `rda-argument-missing` | `$number`, `$expected` (in English) | Argument 2: missing an integer. |
 //! | `rda-argument-invalid` | `$number`, `$expected` (in English), `$input` | Argument 2: expected an integer, got `x`. |
 //! | `rda-argument-extra` | `$number`, `$input` | Argument 3: unexpected extra text `x`; remove it, or quote text that contains spaces. |
@@ -142,6 +144,9 @@ pub const DM_ONLY: &str = "rda-dm-only";
 /// (see the `SlashOption` implementation for `Duration`), with the
 /// variable `$option`, the option's name.
 pub const INVALID_DURATION: &str = "rda-invalid-duration";
+/// The key of the text for an option that takes a time zone and got other
+/// text, with the variable `$option`, its name.
+pub const INVALID_TIME_ZONE: &str = "rda-invalid-time-zone";
 /// The key of the text for an option or a form field that takes an emoji and
 /// got other text, with the variable `$option`, its name.
 pub const INVALID_EMOJI: &str = "rda-invalid-emoji";
@@ -322,6 +327,11 @@ pub const PAGE_INDICATOR: &str = "rda-page-indicator";
 pub const PAGE_NEXT: &str = "rda-page-next";
 /// The key of the label of the button that shows the last page.
 pub const PAGE_LAST: &str = "rda-page-last";
+/// The key of the label of the field that takes the number of the page to go
+/// to, with the variable `$pages` (see
+/// [`Paginator::jump`](crate::interaction::prompt::Paginator::jump)). Up to 45
+/// characters.
+pub const PAGE_NUMBER: &str = "rda-page-number";
 
 /// A value for a variable of a framework text.
 #[derive(Clone, Debug, PartialEq)]
@@ -695,6 +705,10 @@ fn german(text: &Text) -> Option<String> {
             "`{}` ist keine Dauer wie `10m`, `2h` oder `1h30m`.",
             words(text, "option")
         ),
+        INVALID_TIME_ZONE => format!(
+            "`{}` ist keine Zeitzone wie `Europe/Berlin`.",
+            words(text, "option")
+        ),
         OWNERS_ONLY => "Nur die Besitzer des Bots können das benutzen.".to_owned(),
         MISSING_ROLE => if number(text, "count") == 1 {
             "Dir fehlt die Rolle, die dafür nötig ist."
@@ -755,6 +769,7 @@ fn german(text: &Text) -> Option<String> {
         ),
         PAGE_NEXT => "Weiter".to_owned(),
         PAGE_LAST => "Ende".to_owned(),
+        PAGE_NUMBER => format!("Seitenzahl (1 bis {})", number(text, "pages")),
         ALREADY_RUNNING => {
             "Das läuft hier schon. Versuche es noch einmal, wenn es fertig ist.".to_owned()
         }

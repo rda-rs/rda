@@ -9,7 +9,7 @@ use rda_model::user::Locale;
 
 use super::{
     HELP_ALIASES, HELP_EMPTY_PREFIX, HELP_TITLE, HELP_UNKNOWN, HELP_USAGE, by_category, is_at,
-    option_lines, page_text, paginate, remove_unlisted, retain_available, translator,
+    option_lines, page_text, paginate, push_help, remove_unlisted, retain_available, translator,
 };
 use crate::error::{Error, Result};
 use crate::interaction::IncomingInteraction;
@@ -220,17 +220,13 @@ fn detail(
                     }
                     _ => arg.name.clone(),
                 };
-                CommandOptionInfo {
-                    localized_name: name.clone(),
-                    name,
-                    description: arg.description.clone(),
-                    required: arg.required,
-                }
+                CommandOptionInfo::text(name, arg.description.clone(), arg.required)
             })
             .collect(),
         None => entry.options.clone(),
     };
     let mut description = entry.description.clone();
+    push_help(&mut description, entry);
     description.push_str(&format!(
         "\n\n**{}**: `{usage}`",
         translator.show_key(HELP_USAGE, "Usage")

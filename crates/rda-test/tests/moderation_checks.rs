@@ -219,7 +219,7 @@ async fn a_guild_not_in_the_cache_asks_the_user_to_try_again() {
         bot.slash("ban")
             .guild(GUILD)
             .user(MODERATOR)
-            .member_roles(&[MOD])
+            .member_roles([MOD])
             .locale("de")
             .user_option("target", TARGET)
             .resolved(
@@ -269,7 +269,7 @@ async fn a_chosen_role_is_checked_for_the_bot_and_the_member() {
             .slash("choose")
             .guild(GUILD)
             .user(MODERATOR)
-            .member_roles(&[MOD])
+            .member_roles([MOD])
             .option("role", role.to_string())
             .send()
             .await;
@@ -332,7 +332,7 @@ async fn a_chosen_role_is_checked_without_a_cache() {
             .slash("choose")
             .guild(GUILD)
             .user(MODERATOR)
-            .member_roles(&[MOD])
+            .member_roles([MOD])
             .option("role", role.to_string())
             .send()
             .await;

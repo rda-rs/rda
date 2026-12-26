@@ -15,7 +15,7 @@ use super::param::{ObjectMarker, PrefixParam, arg_error, argument_number};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::{Ctx, cache_from};
 use crate::interaction::resolved::{
-    ForumChannel, ResolvedChannel, TextChannel, Thread, VoiceChannel,
+    CategoryChannel, ForumChannel, ResolvedChannel, TextChannel, Thread, VoiceChannel,
 };
 use crate::texts::{self, Value};
 
@@ -55,7 +55,8 @@ kinds!(
     TextChannel: "a text channel mention, ID or name",
     VoiceChannel: "a voice channel mention, ID or name",
     Thread: "a thread mention, ID or name",
-    ForumChannel: "a forum mention, ID or name"
+    ForumChannel: "a forum mention, ID or name",
+    CategoryChannel: "a category mention, ID or name"
 );
 
 /// The invoking member's permissions in `channel`, when the cache knows
@@ -330,5 +331,6 @@ channels!(
     TextChannel,
     VoiceChannel,
     Thread,
-    ForumChannel
+    ForumChannel,
+    CategoryChannel
 );

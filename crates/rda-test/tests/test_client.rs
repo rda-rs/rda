@@ -323,3 +323,56 @@ async fn a_server_can_have_commands_of_its_own() {
     run(false).await.assert_replied_with(r#"["rules"]"#);
     run(true).await.assert_replied_with("[]");
 }
+
+async fn starred(reaction: rda::event::ReactionAdd, ctx: EventCtx) -> Result {
+    let name = reaction.emoji.name.clone().unwrap_or_default();
+    log(&ctx, format!("{} {name}", reaction.user_id)).await
+}
+
+async fn left(member: rda::event::GuildMemberRemove, ctx: EventCtx) -> Result {
+    log(&ctx, format!("{} left", member.user.id)).await
+}
+
+async fn uploaded(message: MessageCreate, ctx: EventCtx) -> Result {
+    let files = message.attachments.len();
+    log(&ctx, format!("{files} file from {}", message.author.id)).await
+}
+
+#[rda::test]
+async fn everyday_events_have_a_method() {
+    let server = TestGuild::new(100).channel(LOG, "log");
+    let bot = TestClient::start_in([server], |client| {
+        client.on(welcome).on(left).on(starred).on(uploaded)
+    })
+    .await;
+    bot.member_join(100, 7).await;
+    bot.react(100, LOG, 5, 7, "⭐").await;
+    bot.react(100, LOG, 5, 7, "<:blob:77>").await;
+    bot.say_with(100, LOG, 7, "look", |message| {
+        message["attachments"] = json!([{"id": "1", "filename": "a.png", "size": 9,
+            "url": "https://example.com/a.png", "proxy_url": "https://example.com/a.png"}]);
+    })
+    .await;
+    bot.member_leave(100, 7).await;
+    assert_eq!(
+        texts(&bot),
+        [
+            "Welcome, user-7!",
+            "7 ⭐",
+            "7 blob",
+            "1 file from 7",
+            "7 left"
+        ]
+    );
+    bot.stop().await;
+}
+
+#[rda::test]
+async fn an_event_without_its_intent_does_not_arrive() {
+    let server = TestGuild::new(100).channel(LOG, "log");
+    let bot = TestClient::start_in([server], |client| client.on(joined)).await;
+    bot.member_join(100, 7).await;
+    bot.react(100, LOG, 5, 7, "⭐").await;
+    assert_eq!(texts(&bot).len(), 1, "the one for the server");
+    bot.stop().await;
+}

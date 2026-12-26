@@ -147,6 +147,8 @@ fn generated_actions_round_trip() {
 enum Step2 {
     Next,
     GoBack,
+    Cell(u8, i8),
+    Named(UserId, String),
 }
 
 #[test]
@@ -155,6 +157,169 @@ fn derived_actions_use_snake_case() {
     Step2::GoBack.write(&mut text);
     assert_eq!(text, "go_back");
     assert_eq!(Step2::parse("next"), Some(Step2::Next));
+}
+
+#[test]
+fn derived_actions_carry_data() {
+    let round_trip = |action: Step2, expected: &str| {
+        let mut text = String::new();
+        action.write(&mut text);
+        assert_eq!(text, expected);
+        assert_eq!(Step2::parse(&text), Some(action));
+    };
+    round_trip(Step2::Cell(2, -1), "cell.2.-1");
+    let user = UserId::new(7).unwrap();
+    round_trip(Step2::Named(user, "a.b.c".to_owned()), "named.7.a.b.c");
+    for wrong in ["cell", "cell.2", "cell.2.1.0", "cell.900.0", "cells.1.1"] {
+        assert_eq!(Step2::parse(wrong), None, "{wrong}");
+    }
+}
+
+/// A board both players may click, and nobody else.
+struct Board {
+    players: [u64; 2],
+    cells: [u8; 3],
+    note: String,
+}
+
+#[view(timeout = secs(60))]
+impl Board {
+    fn render(&self, ui: &mut Ui<Self>) {
+        ui.content(format!("{:?} {}", self.cells, self.note));
+        for column in 0..3 {
+            ui.button("x", BoardAction::Put(column));
+        }
+        ui.button("End", Self::end);
+    }
+
+    #[check]
+    fn players_only(&self, ctx: &ComponentCtx) -> Result {
+        ensure!(
+            self.players.contains(&ctx.user_id().get()),
+            "You are not playing."
+        );
+        Ok(())
+    }
+
+    #[action(column)]
+    async fn put(&mut self, _ctx: ComponentCtx, column: u8, State(step): State<Step>) -> Result {
+        let cell = self.cells.get_mut(usize::from(column));
+        *cell.or_user("There is no such cell.")? += u8::try_from(step.0).unwrap();
+        Ok(())
+    }
+
+    #[action]
+    async fn end(&mut self, ctx: ComponentCtx) -> Result {
+        self.note = "over".to_owned();
+        ctx.close_view()
+    }
+
+    #[on_timeout]
+    async fn late(&mut self, _ctx: ViewTimeout) -> Result {
+        self.note = "late".to_owned();
+        Ok(())
+    }
+}
+
+/// Lets a test get at the handle the command got.
+#[derive(Clone, Default)]
+struct Handles(Arc<std::sync::Mutex<Option<ViewHandle<Board>>>>);
+
+impl Handles {
+    fn board(&self) -> ViewHandle<Board> {
+        self.0.lock().unwrap().clone().unwrap()
+    }
+}
+
+/// Opens a board
+#[command]
+async fn duel(ctx: Ctx, State(handles): State<Handles>) -> Result {
+    let board = Board {
+        players: [1, 2],
+        cells: [0; 3],
+        note: String::new(),
+    };
+    let handle = ctx.start_view(board).anyone().await?;
+    *handles.0.lock().unwrap() = Some(handle);
+    Ok(())
+}
+
+fn board_bot() -> (TestBot, Handles) {
+    let handles = Handles::default();
+    let state = handles.clone();
+    let bot = TestBot::new(|router: Router| router.state(Step(3)).state(state).register(duel));
+    (bot, handles)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_check_decides_who_acts_and_a_button_carries_its_cell() {
+    let (bot, _handles) = board_bot();
+    let opened = bot.slash("duel").user(1).send().await;
+    let middle = button(&opened, 1);
+    assert!(middle.ends_with(":put.1"), "{middle}");
+
+    let clicked = bot.click(&middle, MESSAGE).user(2).send().await;
+    assert_eq!(clicked.reply().unwrap().content(), Some("[0, 3, 0] "));
+    let refused = bot.click(&middle, MESSAGE).user(3).send().await;
+    let reply = refused.reply().unwrap();
+    assert!(reply.ephemeral());
+    assert_eq!(reply.content(), Some("❌ You are not playing."));
+
+    // A made-up cell reaches the action, which refuses it.
+    let wrong = middle.replace("put.1", "put.9");
+    let refused = bot.click(&wrong, MESSAGE).user(1).send().await;
+    let reply = refused.reply().unwrap();
+    assert_eq!(reply.content(), Some("❌ There is no such cell."));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_view_changes_from_outside_its_actions() {
+    let (bot, handles) = board_bot();
+    let opened = bot.slash("duel").user(1).send().await;
+    let (first, end) = (button(&opened, 0), button(&opened, 3));
+    let handle = handles.board();
+    assert!(handle.is_open());
+
+    assert!(handle.update(|board| board.cells[2] = 9).await.unwrap());
+    let clicked = bot.click(&first, MESSAGE).user(1).send().await;
+    assert_eq!(clicked.reply().unwrap().content(), Some("[3, 0, 9] "));
+
+    // The one who waits sees the state the last action left.
+    let waiting = tokio::spawn({
+        let handle = handle.clone();
+        async move {
+            handle.closed().await;
+            handle.read(|board| board.note.clone()).await.unwrap()
+        }
+    });
+    bot.click(&end, MESSAGE).user(2).send().await;
+    assert_eq!(waiting.await.unwrap(), "over");
+    assert!(!handle.is_open());
+    assert!(!handle.update(|board| board.cells[0] = 0).await.unwrap());
+    assert_eq!(handle.read(|board| board.cells[0]).await.unwrap(), 3);
+    handle.close().await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_view_closes_from_outside_or_when_its_time_is_over() {
+    let (bot, handles) = board_bot();
+    let opened = bot.slash("duel").user(1).send().await;
+    let first = button(&opened, 0);
+    let handle = handles.board();
+    handle.close().await.unwrap();
+    handle.closed().await;
+    assert_eq!(handle.read(|board| board.note.clone()).await.unwrap(), "");
+    let late = bot.click(&first, MESSAGE).user(1).send().await;
+    assert_eq!(late.reply().unwrap().content(), Some("This menu expired."));
+
+    bot.slash("duel").user(1).send().await;
+    let handle = handles.board();
+    handle.closed().await;
+    assert_eq!(
+        handle.read(|board| board.note.clone()).await.unwrap(),
+        "late"
+    );
+    assert!(handle.message().is_none());
 }
 
 mod persistent {

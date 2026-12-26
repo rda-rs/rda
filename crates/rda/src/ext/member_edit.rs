@@ -545,6 +545,106 @@ impl IntoFuture for AddRoles {
     }
 }
 
+/// Roles given and taken in one step, from
+/// [`GuildIdExt::change_roles`](super::GuildIdExt::change_roles); await it
+/// for the member as they are afterwards.
+///
+/// The member's current roles are read from Discord, and the new list is
+/// sent in one Modify Guild Member request.
+#[must_use = "no role changes until it is awaited"]
+pub struct ChangeRoles {
+    http: Http,
+    gate: Gate,
+    guild: GuildId,
+    user: UserId,
+    add: Vec<RoleId>,
+    remove: Vec<RoleId>,
+    reason: Option<String>,
+}
+
+impl ChangeRoles {
+    pub(super) fn new(
+        http: Http,
+        gate: Gate,
+        guild: GuildId,
+        user: UserId,
+        add: impl IntoIterator<Item = RoleId>,
+        remove: impl IntoIterator<Item = RoleId>,
+    ) -> Self {
+        Self {
+            http,
+            gate,
+            guild,
+            user,
+            add: add.into_iter().collect(),
+            remove: remove.into_iter().collect(),
+            reason: None,
+        }
+    }
+
+    /// The reason shown in the guild's audit log, up to 512 characters.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+
+    async fn send(self) -> Result<GuildMember> {
+        let api = self.http.api();
+        let member = api.get_guild_member(self.guild, self.user).await?;
+        let mut roles = member.roles.clone();
+        roles.retain(|role| !self.remove.contains(role) || self.add.contains(role));
+        for role in &self.add {
+            if !roles.contains(role) {
+                roles.push(*role);
+            }
+        }
+        let (old, new) = (&member.roles, &roles);
+        let given = new.iter().filter(|role| !old.contains(role));
+        let taken = old.iter().filter(|role| !new.contains(role));
+        let changed: Vec<RoleId> = given.chain(taken).copied().collect();
+        if changed.is_empty() {
+            return Ok(member);
+        }
+        for role in changed {
+            self.gate.role(self.guild, role, RoleAction::Assign)?;
+        }
+        let body = UpdateGuildMemberRequest::new().roles(roles);
+        let mut request = api.update_guild_member(self.guild, self.user, body);
+        if let Some(reason) = &self.reason {
+            request = request.reason(reason);
+        }
+        Ok(request.await?)
+    }
+}
+
+impl fmt::Debug for ChangeRoles {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChangeRoles")
+            .field("guild", &self.guild)
+            .field("user", &self.user)
+            .field("add", &self.add)
+            .field("remove", &self.remove)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoFuture for ChangeRoles {
+    type Output = Result<GuildMember>;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Changes the roles.
+    ///
+    /// # Errors
+    ///
+    /// When the user is not a member; a `MissingPermissions` user error when
+    /// the preflight knows the bot cannot give or take one of the roles;
+    /// otherwise when Discord rejects a request. Nothing changed then.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.send())
+    }
+}
+
 /// Several roles taken from a member, from
 /// [`GuildIdExt::remove_roles`](super::GuildIdExt::remove_roles); await it
 /// to take them.

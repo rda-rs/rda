@@ -70,6 +70,7 @@ pub struct CommandBuilder {
     scope: Scope,
     hidden: bool,
     category: Option<String>,
+    help: Option<String>,
 }
 
 impl fmt::Debug for CommandBuilder {
@@ -176,6 +177,7 @@ impl CommandBuilder {
             scope: Scope::new(),
             hidden: false,
             category: None,
+            help: None,
         }
     }
 
@@ -277,6 +279,13 @@ impl CommandBuilder {
     /// marks admin commands.
     pub fn owners_only_if(mut self, condition: bool) -> Self {
         self.permissions = self.permissions.owners_only_if(condition);
+        self
+    }
+
+    /// Says what the command does in more words, for help listings (the `help`
+    /// key); see [`Command::help`].
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help = Some(help.into());
         self
     }
 
@@ -439,6 +448,7 @@ impl CommandBuilder {
             scope: self.scope,
             hidden: self.hidden,
             category: self.category,
+            help: self.help,
         }
     }
 }
@@ -456,6 +466,7 @@ pub struct BuiltCommand {
     scope: Scope,
     hidden: bool,
     category: Option<String>,
+    help: Option<String>,
 }
 
 impl fmt::Debug for BuiltCommand {
@@ -538,6 +549,10 @@ impl Command for BuiltCommand {
 
     fn category(&self) -> Option<String> {
         self.category.clone()
+    }
+
+    fn help(&self) -> Option<String> {
+        self.help.clone()
     }
 }
 
@@ -890,6 +905,7 @@ pub struct GroupBuilder {
     scope: Scope,
     hidden: bool,
     category: Option<String>,
+    help: Option<String>,
 }
 
 impl fmt::Debug for GroupBuilder {
@@ -921,6 +937,7 @@ impl GroupBuilder {
             scope: Scope::new(),
             hidden: false,
             category: None,
+            help: None,
         }
     }
 
@@ -1031,6 +1048,13 @@ impl GroupBuilder {
         self
     }
 
+    /// Says what the group does in more words, for help listings (the `help`
+    /// key); see [`Command::help`].
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help = Some(help.into());
+        self
+    }
+
     /// Shows the group under the heading `category` in help listings (the
     /// `category` key); see [`Command::category`].
     pub fn category(mut self, category: impl Into<String>) -> Self {
@@ -1105,6 +1129,7 @@ impl GroupBuilder {
             scope: self.scope,
             hidden: self.hidden,
             category: self.category,
+            help: self.help,
         }
     }
 }
@@ -1120,6 +1145,7 @@ pub struct BuiltGroup {
     scope: Scope,
     hidden: bool,
     category: Option<String>,
+    help: Option<String>,
 }
 
 impl fmt::Debug for BuiltGroup {
@@ -1260,6 +1286,18 @@ impl Command for BuiltGroup {
 
     fn category(&self) -> Option<String> {
         self.category.clone()
+    }
+
+    fn help(&self) -> Option<String> {
+        self.help.clone()
+    }
+
+    fn help_at(&self, path: &[&str]) -> Option<String> {
+        let Some((name, rest)) = path.split_first() else {
+            return self.help.clone();
+        };
+        let (_, child) = self.children.iter().find(|(child, _)| child == name)?;
+        child.help_at(rest)
     }
 
     fn is_hidden_at(&self, path: &[&str]) -> bool {

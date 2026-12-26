@@ -754,6 +754,7 @@ async fn click<T: PersistentView>(
     }
     interaction.view_click = Some(ViewClick::new(form, false));
     let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
+    view.check(&ctx).await?;
     view.on_action(ctx, action).await?;
     let reply = views.render_with(&view, owner, record).await?;
     // If the action answered already, the responder edits the View's

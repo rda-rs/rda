@@ -673,3 +673,78 @@ async fn register_asks_before_it_removes_a_servers_own_commands() {
     );
     assert_eq!(bot.discord().calls_to(Method::Put, GUILD).len(), 1);
 }
+
+#[derive(rda::Choice, Clone, Copy, Debug)]
+enum List {
+    Short,
+    Long,
+}
+
+/// Bans somebody
+#[rda::command(help = "The reason is shown in the audit log.\nExample: `/ban user:@sam`")]
+async fn ban(
+    ctx: Ctx,
+    #[option(desc = "How long", min = 1, max = 7)] days: i64,
+    #[option(desc = "Which list")] list: Option<List>,
+) -> rda::Result {
+    let _ = (ctx, days, list);
+    Ok(())
+}
+
+/// Keeps order
+#[rda::group(subcommands(ban), help = "For moderators.")]
+struct staff;
+
+#[tokio::test(start_paused = true)]
+async fn help_shows_the_longer_text_of_a_command() {
+    use rda::interaction::command::Command as _;
+
+    let bot = TestBot::new(|router| {
+        router
+            .register(ban)
+            .register(staff)
+            .register(builtins::help())
+    });
+    let out = bot.slash("help").option("command", "ban").send().await;
+    let text = embed(&out)["description"].as_str().unwrap().to_owned();
+    assert!(
+        text.starts_with(
+            "Bans somebody\n\nThe reason is shown in the audit log.\nExample: `/ban user:@sam`\n\n"
+        ),
+        "{text}"
+    );
+
+    assert_eq!(staff.help_at(&[]).as_deref(), Some("For moderators."));
+    assert!(staff.help_at(&["ban"]).unwrap().starts_with("The reason"));
+    assert_eq!(staff.help_at(&["kick"]), None);
+    let built = GroupBuilder::new("built", "Made at run time")
+        .subcommand(command("add", "Adds"))
+        .help("Text")
+        .build();
+    assert_eq!(built.help_at(&[]).as_deref(), Some("Text"));
+    assert_eq!(built.help_at(&["add"]), None);
+}
+
+/// Tells about the options of `ban`
+#[rda::command]
+async fn describe(ctx: Ctx) -> rda::Result {
+    let all = ctx.commands();
+    let found = all.iter().find(|command| command.name == "ban").unwrap();
+    let [days, list] = found.options.as_slice() else {
+        panic!("{found:?}");
+    };
+    assert_eq!(days.kind, rda::model::command::OptionKind::Integer);
+    assert_eq!((days.min_value, days.max_value), (Some(1.0), Some(7.0)));
+    assert!(days.required && days.choices.is_empty() && !days.autocomplete);
+    let choices: Vec<_> = list.choices.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(choices, ["Short", "Long"]);
+    ctx.reply("fine").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_list_of_commands_knows_what_an_option_takes() {
+    let bot = TestBot::new(|router| router.register(ban).register(describe));
+    let out = bot.slash("describe").send().await;
+    out.assert_replied_with("fine");
+}

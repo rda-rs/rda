@@ -32,12 +32,12 @@
 
 use std::fmt;
 use std::ops::Deref;
-use std::str::FromStr;
 use std::sync::Arc;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
 use rda_model::id::{Id, MessageId};
+use rda_model::interaction::{ResolvedData, SelectValue, SelectValueError};
 use rda_model::str::Str;
 
 use super::IncomingInteraction;
@@ -165,6 +165,98 @@ impl IdSegment for String {
 
     fn parse(text: &str) -> Option<Self> {
         Some(text.to_owned())
+    }
+}
+
+/// Up to `N` IDs in one placeholder of a custom ID, such as the roles a menu
+/// offers or the players of a game: `IdList<RoleId, 4>`.
+///
+/// Each ID takes 11 characters (instead of up to 20), so a custom ID, which
+/// has at most 100, holds up to nine less its other text. The text is
+/// letters and digits only, so any separator can follow it.
+///
+/// # Examples
+///
+/// ```
+/// use rda::interaction::component::IdList;
+/// use rda::prelude::*;
+///
+/// /// The "Get the roles" button of a message
+/// #[component("roles:{roles}")]
+/// async fn take(ctx: ComponentCtx, roles: IdList<RoleId, 4>) -> Result {
+///     let guild = ctx.guild_id()?;
+///     guild.add_roles(&ctx, ctx.user_id(), roles.iter().copied()).await?;
+///     ctx.reply("Done.").ephemeral().await?;
+///     Ok(())
+/// }
+/// # let _ = take;
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct IdList<T, const N: usize>(Vec<T>);
+
+/// The digits of the IDs in an [`IdList`], in base 62.
+const ID_DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/// How many digits every ID has: `u64::MAX` is below 62^11.
+const ID_WIDTH: usize = 11;
+
+impl<T, const N: usize> IdList<T, N> {
+    /// The list of `ids`; `None` when there are more than `N`.
+    pub fn new(ids: impl IntoIterator<Item = T>) -> Option<Self> {
+        let ids: Vec<T> = ids.into_iter().collect();
+        (ids.len() <= N).then_some(Self(ids))
+    }
+
+    /// The IDs.
+    pub fn into_vec(self) -> Vec<T> {
+        self.0
+    }
+}
+
+impl<T, const N: usize> From<[T; N]> for IdList<T, N> {
+    fn from(ids: [T; N]) -> Self {
+        Self(Vec::from(ids))
+    }
+}
+
+impl<T, const N: usize> Deref for IdList<T, N> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        &self.0
+    }
+}
+
+impl<M, const N: usize> IdSegment for IdList<Id<M>, N> {
+    const MAX_LEN: usize = N * ID_WIDTH;
+
+    fn write(&self, out: &mut String) {
+        for id in &self.0 {
+            let mut digits = [b'0'; ID_WIDTH];
+            let mut left = id.get();
+            for digit in digits.iter_mut().rev() {
+                // Below 62, so the index is in range.
+                *digit = ID_DIGITS[(left % 62) as usize];
+                left /= 62;
+            }
+            out.extend(digits.map(char::from));
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let digits = text.as_bytes().chunks_exact(ID_WIDTH);
+        if !digits.remainder().is_empty() || digits.len() > N {
+            return None;
+        }
+        let read = |digits: &[u8]| {
+            digits.iter().try_fold(0u64, |id, digit| {
+                let value = ID_DIGITS.iter().position(|known| known == digit)?;
+                id.checked_mul(62)?.checked_add(u64::try_from(value).ok()?)
+            })
+        };
+        digits
+            .map(|digits| read(digits).and_then(Id::new))
+            .collect::<Option<Vec<_>>>()
+            .map(Self)
     }
 }
 
@@ -424,14 +516,19 @@ impl ComponentCtx {
 
     /// The values chosen in a select menu, parsed as `T`: the option
     /// values for a string select (a `#[derive(Choice)]` enum or `String`),
-    /// IDs for user, role, mentionable and channel selects. Prefer a
-    /// [`Selected<T>`] parameter.
+    /// IDs for user, role, mentionable and channel selects, or the chosen
+    /// [`User`](rda_model::user::User),
+    /// [`Member`](super::resolved::Member),
+    /// [`GuildRole`](rda_model::guild::GuildRole) or
+    /// [`ResolvedChannel`](super::resolved::ResolvedChannel) itself, which
+    /// Discord sends along. Prefer a [`Selected<T>`] parameter.
     ///
     /// # Errors
     ///
     /// An internal [`Error`] when the interaction is not from a select
-    /// menu or a value is not a `T`.
-    pub fn values<T: FromStr>(&self) -> Result<Vec<T>> {
+    /// menu or a value is not a `T`; a user error for a `Member` when the
+    /// chosen user is not in the server.
+    pub fn values<T: SelectValue>(&self) -> Result<Vec<T>> {
         select_values(&self.ctx)
     }
 
@@ -469,7 +566,7 @@ impl Deref for ComponentCtx {
 // discord: developers/interactions/receiving-and-responding.mdx, "Message
 // Component Data Structure": `values` (strings) is always present for
 // select menus; option values for string selects, IDs for the others.
-fn select_values<T: FromStr>(ctx: &Ctx) -> Result<Vec<T>> {
+fn select_values<T: SelectValue>(ctx: &Ctx) -> Result<Vec<T>> {
     let data = ctx
         .interaction()
         .ok_or_else(Error::needs_interaction)?
@@ -477,11 +574,27 @@ fn select_values<T: FromStr>(ctx: &Ctx) -> Result<Vec<T>> {
         .as_component()
         .filter(|data| data.is_select())
         .ok_or_else(|| Error::internal("the interaction is not from a select menu"))?;
-    parse_values(data.values.iter().map(|text| &**text))
+    let values = data.values.iter();
+    values.map(|text| chosen(text, &data.resolved)).collect()
+}
+
+/// The `text` chosen in a menu, whose object is in `resolved`, as a `T`.
+pub(super) fn chosen<T: SelectValue>(text: &str, resolved: &ResolvedData) -> Result<T> {
+    T::from_select(text, resolved).map_err(|error| match error {
+        SelectValueError::NotAMember => Error::user_text(
+            crate::texts::NOT_A_MEMBER,
+            "This user is not in this server.",
+        ),
+        error => Error::internal(format!(
+            "select value `{text}` cannot be read as a `{}`: {error}",
+            std::any::type_name::<T>()
+        )),
+    })
 }
 
 /// The values of a select menu as `T`.
-pub(crate) fn parse_values<'a, T: FromStr>(
+#[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
+pub(crate) fn parse_values<'a, T: std::str::FromStr>(
     values: impl Iterator<Item = &'a str>,
 ) -> Result<Vec<T>> {
     values
@@ -498,10 +611,28 @@ pub(crate) fn parse_values<'a, T: FromStr>(
 
 /// The values chosen in a select menu, as a component parameter:
 /// `Selected(roles): Selected<RoleId>`. See [`ComponentCtx::values`].
+///
+/// # Examples
+///
+/// The members themselves, which Discord sends along with their IDs:
+///
+/// ```
+/// use rda::interaction::component::Selected;
+/// use rda::interaction::resolved::Member;
+/// use rda::prelude::*;
+///
+/// #[component("team")]
+/// async fn team(ctx: ComponentCtx, Selected(members): Selected<Member>) -> Result {
+///     let names: Vec<_> = members.iter().map(Member::display_name).collect();
+///     ctx.reply(format!("The team: {}", names.join(", "))).await?;
+///     Ok(())
+/// }
+/// # let _ = team;
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selected<T>(pub Vec<T>);
 
-impl<T: FromStr + MaybeSend> Extract for Selected<T> {
+impl<T: SelectValue + MaybeSend> Extract for Selected<T> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         select_values(ctx).map(Selected)
     }
@@ -535,7 +666,7 @@ impl<T: FromStr + MaybeSend> Extract for Selected<T> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedOne<T>(pub T);
 
-impl<T: FromStr + MaybeSend> Extract for SelectedOne<T> {
+impl<T: SelectValue + MaybeSend> Extract for SelectedOne<T> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         let first = select_values(ctx)?.into_iter().next();
         first.map(Self).ok_or_else(|| {
@@ -574,6 +705,31 @@ mod tests {
         assert!(split_custom_id("pings", &["ping"]).is_err());
         assert!(split_custom_id("vote:7", &["vote:", ":", ""]).is_err());
         assert!(split_custom_id("p-3-y", &["p-", "-x"]).is_err());
+    }
+
+    #[test]
+    fn an_id_list_reads_back_and_refuses_other_text() {
+        type Users = IdList<Id<rda_model::id::marker::UserMarker>, 3>;
+        let ids = [1, 80351110224678912, u64::MAX].map(|id| Id::new(id).unwrap());
+        let list = Users::from(ids);
+        let mut text = String::new();
+        list.write(&mut text);
+        assert_eq!(text.len(), Users::MAX_LEN);
+        assert_eq!(Users::parse(&text), Some(list));
+        assert_eq!(Users::parse(""), Users::new([]));
+        // Too long, cut, zero, above `u64::MAX`, and no digit.
+        let one = &text[..ID_WIDTH];
+        let wrong = [
+            one.repeat(4),
+            text[1..].to_owned(),
+            "0".repeat(11),
+            "z".repeat(11),
+            "-".repeat(11),
+        ];
+        for wrong in wrong {
+            assert_eq!(Users::parse(&wrong), None, "{wrong}");
+        }
+        assert_eq!(Users::new([ids[0]; 4]), None);
     }
 
     #[test]

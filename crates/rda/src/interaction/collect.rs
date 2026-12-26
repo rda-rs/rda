@@ -491,6 +491,28 @@ pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
     Ok(pending)
 }
 
+/// Takes every submission of the form `custom_id`, whoever sends it, for as
+/// long as a wait may last.
+pub(crate) fn submissions(
+    ctx: &Ctx,
+    custom_id: String,
+) -> Result<Subscription<IncomingInteraction>> {
+    let waiters = register(ctx, ComponentSource::CustomId(custom_id.clone()))?.waiters;
+    let key = WaitKey::CustomId(custom_id.clone());
+    let wait = WaitOptions::new(Mode::Exclusive, vec![key], MAX_TIMEOUT)
+        .user(ctx.user_id())
+        .filter(move |interaction: &IncomingInteraction| {
+            let core = &interaction.core;
+            core.kind == InteractionType::ModalSubmit
+                && core.custom_id.as_deref() == Some(custom_id.as_str())
+        });
+    waiters.subscribe(wait).map_err(|_| {
+        Error::capacity_exceeded(
+            "too many open menus and waits; let some finish before opening another",
+        )
+    })
+}
+
 /// Starts a wait for clicks on `source` in an event handler, whose shared
 /// values are `states`: nobody invoked it.
 #[cfg(not(target_arch = "wasm32"))]

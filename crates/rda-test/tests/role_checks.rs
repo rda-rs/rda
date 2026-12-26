@@ -67,16 +67,16 @@ fn bot() -> TestBot {
 #[tokio::test(start_paused = true)]
 async fn members_need_one_of_the_roles() {
     let bot = bot();
-    let out = bot.slash("warn").guild(1).member_roles(&[30]).send().await;
+    let out = bot.slash("warn").guild(1).member_roles([30]).send().await;
     assert_eq!(out.reply().unwrap().content(), Some("Warned"));
-    let out = bot.slash("warn").guild(1).member_roles(&[31]).send().await;
+    let out = bot.slash("warn").guild(1).member_roles([31]).send().await;
     assert_eq!(out.reply().unwrap().content(), Some(NO_ROLE));
     assert!(out.reply().unwrap().ephemeral());
 
     let out = bot
         .slash("kick")
         .guild(1)
-        .member_roles(&[5, 31])
+        .member_roles([5, 31])
         .send()
         .await;
     assert_eq!(out.reply().unwrap().content(), Some("Kicked"));
@@ -100,7 +100,7 @@ async fn role_checks_combine_with_other_checks() {
         .slash("ban")
         .guild(1)
         .user(2)
-        .member_roles(&[31])
+        .member_roles([31])
         .send()
         .await;
     assert_eq!(out.reply().unwrap().content(), Some("Banned"));
@@ -118,14 +118,14 @@ async fn a_groups_role_check_covers_its_subcommands() {
     let out = bot
         .subcommand("config", &["reset"])
         .guild(1)
-        .member_roles(&[31])
+        .member_roles([31])
         .send()
         .await;
     assert_eq!(out.reply().unwrap().content(), Some("Reset"));
     let out = bot
         .subcommand("config", &["reset"])
         .guild(1)
-        .member_roles(&[30])
+        .member_roles([30])
         .send()
         .await;
     assert_eq!(out.reply().unwrap().content(), Some(NO_ROLE));
@@ -160,7 +160,7 @@ async fn builders_and_scopes_take_role_checks() {
                 )
             })
     });
-    let out = bot.slash("mute").guild(1).member_roles(&[30]).send().await;
+    let out = bot.slash("mute").guild(1).member_roles([30]).send().await;
     assert_eq!(out.reply().unwrap().content(), Some("Muted"));
     let out = bot.slash("mute").guild(1).send().await;
     assert_eq!(out.reply().unwrap().content(), Some(NO_ROLE));
@@ -168,16 +168,16 @@ async fn builders_and_scopes_take_role_checks() {
     let out = bot
         .subcommand("tag", &["delete"])
         .guild(1)
-        .member_roles(&[31])
+        .member_roles([31])
         .send()
         .await;
     assert_eq!(out.reply().unwrap().content(), Some("Deleted"));
     let out = bot.subcommand("tag", &["delete"]).guild(1).send().await;
     assert_eq!(out.reply().unwrap().content(), Some(NO_ROLES));
 
-    let out = bot.slash("purge").guild(1).member_roles(&[31]).send().await;
+    let out = bot.slash("purge").guild(1).member_roles([31]).send().await;
     assert_eq!(out.reply().unwrap().content(), Some("Purged"));
-    let out = bot.slash("purge").guild(1).member_roles(&[30]).send().await;
+    let out = bot.slash("purge").guild(1).member_roles([30]).send().await;
     assert_eq!(out.reply().unwrap().content(), Some(NO_ROLE));
     let out = bot.slash("purge").send().await;
     assert_eq!(out.reply().unwrap().content(), Some(GUILD_ONLY));

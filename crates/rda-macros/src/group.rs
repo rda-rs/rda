@@ -196,6 +196,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         .unwrap_or_else(|| quote!(#private::RequiredPermissions::new()));
     let scope = top.scope(&private);
     let category = top.category();
+    let help = top.help();
     // A hidden group hides every subcommand; otherwise the subcommand
     // named first on the path decides.
     let is_hidden = if top.hidden {
@@ -516,6 +517,23 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             #is_hidden
 
             #category
+            #help
+
+            fn help_at(
+                &self,
+                path: &[&str],
+            ) -> ::core::option::Option<::std::string::String> {
+                let ::core::option::Option::Some((name, rest)) = path.split_first() else {
+                    return #private::Command::help(self);
+                };
+                #(
+                    if #private::Command::spec(&#subcommands).name() == *name {
+                        return #private::Command::help_at(&#subcommands, rest);
+                    }
+                )*
+                ::core::option::Option::None
+            }
+
             #is_owners_only
             #user_permissions
             #prefix_methods

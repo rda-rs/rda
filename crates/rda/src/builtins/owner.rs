@@ -339,7 +339,7 @@ async fn run_register(ctx: Ctx) -> Result {
         Target::Global | Target::ClearGlobal { .. } => None,
         Target::Guild { .. } | Target::ClearGuild { .. } => Some(ctx.guild_id()?),
     };
-    let application = ctx.application().await?;
+    let application = ctx.application_id().await?;
     let http = ctx.http();
     if let (
         Some(guild),

@@ -21,9 +21,10 @@
 use std::sync::Arc;
 
 use rda_http::commands::GuildCommands;
-use rda_model::command::{CommandKind, CommandSpec};
+use rda_model::channel::ChannelType;
+use rda_model::command::{ChoiceValue, CommandKind, CommandSpec, OptionKind};
 use rda_model::id::{ApplicationId, CommandId, GuildId};
-use rda_model::interaction::InteractionContextType;
+use rda_model::interaction::{ApplicationCommandOptionType, InteractionContextType};
 use rda_model::permissions::Permissions;
 use serde_json::Value as Json;
 
@@ -51,6 +52,8 @@ pub struct CommandInfo {
     /// What it does, in the user's language if the command is translated
     /// into it. Empty for a context menu command.
     pub description: String,
+    /// What it does in more words (the `help` key), if it says so.
+    pub help: Option<String>,
     /// Its options, in order.
     pub options: Vec<CommandOptionInfo>,
     /// Its heading in help listings, if it has one (the `category` key).
@@ -85,7 +88,7 @@ pub struct CommandInfo {
 }
 
 /// An option of a [`CommandInfo`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CommandOptionInfo {
     /// What it is called in the code.
@@ -97,6 +100,113 @@ pub struct CommandOptionInfo {
     pub description: String,
     /// Whether the user must fill it in.
     pub required: bool,
+    /// What it takes: text, a number, a user and so on.
+    pub kind: OptionKind,
+    /// The values to choose from, in order; empty when any value goes.
+    pub choices: Vec<CommandChoiceInfo>,
+    /// Whether the bot suggests values while the user types.
+    pub autocomplete: bool,
+    /// The smallest number it takes.
+    pub min_value: Option<f64>,
+    /// The largest number it takes.
+    pub max_value: Option<f64>,
+    /// The fewest characters it takes.
+    pub min_length: Option<u16>,
+    /// The most characters it takes.
+    pub max_length: Option<u16>,
+    /// The kinds of channel it takes; empty when any goes.
+    pub channel_types: Vec<ChannelType>,
+}
+
+/// A value a [`CommandOptionInfo`] can be chosen from.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct CommandChoiceInfo {
+    /// What it is called in the code.
+    pub name: String,
+    /// [`name`](Self::name) as the user sees it: in their language if it is
+    /// translated into it, else the same.
+    pub localized_name: String,
+    /// What the command gets.
+    pub value: ChoiceValue,
+}
+
+impl CommandOptionInfo {
+    /// A text option without limits.
+    pub(crate) fn text(name: String, description: String, required: bool) -> Self {
+        Self {
+            localized_name: name.clone(),
+            name,
+            description,
+            required,
+            kind: OptionKind::String,
+            choices: Vec::new(),
+            autocomplete: false,
+            min_value: None,
+            max_value: None,
+            min_length: None,
+            max_length: None,
+            channel_types: Vec::new(),
+        }
+    }
+
+    /// The option in a command's definition.
+    // discord: developers/interactions/application-commands.mdx,
+    // "Application Command Option Structure".
+    fn read(option: &Json, locale: Option<&str>) -> Self {
+        let is = |key| option.get(key).and_then(Json::as_bool) == Some(true);
+        let list = |key| {
+            option
+                .get(key)
+                .and_then(Json::as_array)
+                .into_iter()
+                .flatten()
+        };
+        let number = |key| option.get(key).and_then(Json::as_f64);
+        let length = |key| u16::try_from(option.get(key)?.as_u64()?).ok();
+        let kind = option.get("type").and_then(Json::as_i64);
+        let kind = kind.map(ApplicationCommandOptionType::from_value);
+        Self {
+            localized_name: localized(option, "name", locale),
+            kind: kind
+                .and_then(OptionKind::from_type)
+                .unwrap_or(OptionKind::String),
+            choices: list("choices")
+                .filter_map(|choice| {
+                    Some(CommandChoiceInfo {
+                        name: localized(choice, "name", None),
+                        localized_name: localized(choice, "name", locale),
+                        value: choice_value(choice.get("value")?)?,
+                    })
+                })
+                .collect(),
+            autocomplete: is("autocomplete"),
+            min_value: number("min_value"),
+            max_value: number("max_value"),
+            min_length: length("min_length"),
+            max_length: length("max_length"),
+            channel_types: list("channel_types")
+                .filter_map(Json::as_i64)
+                .map(ChannelType::from_value)
+                .collect(),
+            ..Self::text(
+                localized(option, "name", None),
+                localized(option, "description", locale),
+                is("required"),
+            )
+        }
+    }
+}
+
+fn choice_value(value: &Json) -> Option<ChoiceValue> {
+    Some(match value {
+        Json::String(text) => ChoiceValue::String(text.clone()),
+        Json::Number(number) => match number.as_i64() {
+            Some(number) => ChoiceValue::Integer(number),
+            None => ChoiceValue::Number(number.as_f64()?),
+        },
+        _ => return None,
+    })
 }
 
 impl CommandInfo {
@@ -176,7 +286,7 @@ impl Ctx {
     /// ```
     pub async fn guild_commands(&self) -> Result<GuildCommands<'_>> {
         let guild = self.guild_id()?;
-        let application = self.application().await?;
+        let application = self.application_id().await?;
         let commands = self.http().guild_commands(application, guild);
         Ok(match self.states().peek::<Catalog>() {
             Some(catalog) => commands.refusing(catalog.own()),
@@ -184,8 +294,16 @@ impl Ctx {
         })
     }
 
-    /// The bot's application ID: the interaction's, else read from Discord.
-    pub(crate) async fn application(&self) -> Result<ApplicationId> {
+    /// The bot's application ID, for calls that need it, such as those of
+    /// [`ApplicationIdExt`](crate::monetization::ApplicationIdExt). It comes
+    /// with every interaction; a prefix command asks Discord for it, so keep
+    /// it there if you need it often.
+    ///
+    /// # Errors
+    ///
+    /// When Discord cannot be asked, for a prefix command.
+    // discord: developers/resources/application.mdx, "Get Current Application"
+    pub async fn application_id(&self) -> Result<ApplicationId> {
         if let Some(interaction) = self.interaction() {
             return Ok(interaction.core.application_id);
         }
@@ -423,12 +541,9 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
             .filter(|option| matches!(kind(option), Some(SUBCOMMAND | GROUP)))
             .collect();
         if nested.is_empty() {
-            let options = options.iter().map(|option| CommandOptionInfo {
-                name: localized(option, "name", None),
-                localized_name: localized(option, "name", locale),
-                description: localized(option, "description", locale),
-                required: option.get("required").and_then(Json::as_bool) == Some(true),
-            });
+            let options = options
+                .iter()
+                .map(|option| CommandOptionInfo::read(option, locale));
             out.push(Found {
                 name: path,
                 shown,
@@ -487,6 +602,7 @@ pub(crate) fn describe(listed: &[Listed], locale: Option<&str>) -> Vec<CommandIn
                 description,
                 options,
                 category: command.category(),
+                help: command.help_at(&path),
                 plugin: None,
                 permissions: default_permissions(spec) | command.user_permissions_at(&path),
                 hidden: command.is_hidden_at(&path),

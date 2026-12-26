@@ -203,8 +203,8 @@ impl EntitlementExt for Entitlement {
 /// entitlements, and its own emojis. The [prelude](crate::prelude) brings
 /// it into scope.
 ///
-/// In a handler, the application ID is the interaction's
-/// (`interaction.core.application_id`, from [`Ctx::interaction`](crate::interaction::ctx::Ctx::interaction));
+/// In a handler, the application ID is
+/// [`Ctx::application_id`](crate::interaction::ctx::Ctx::application_id);
 /// elsewhere it is in
 /// [`Capabilities::application_id`](crate::capabilities::Capabilities::application_id).
 ///
@@ -214,11 +214,7 @@ impl EntitlementExt for Entitlement {
 /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
 /// use rda::monetization::{ApplicationIdExt, SkuKind};
 ///
-/// let app = ctx
-///     .interaction()
-///     .ok_or_else(rda::Error::needs_interaction)?
-///     .core
-///     .application_id;
+/// let app = ctx.application_id().await?;
 /// let subscriptions: Vec<_> = app
 ///     .fetch_skus(&ctx)
 ///     .await?
@@ -468,6 +464,39 @@ pub async fn verify_skus(via: &impl AsHttp, application: ApplicationId, lock: &s
 }
 
 impl Ctx {
+    /// Whether the user, or the server, has bought `sku` and it is in force:
+    /// for a command that does more for those who pay. Component and modal
+    /// contexts have it too.
+    ///
+    /// Reads what Discord sent with the interaction, so it costs no request.
+    /// Always `false` for a prefix command, whose message says nothing about
+    /// purchases. To keep a whole command for buyers, use `requires_sku`,
+    /// which also shows the others how to buy it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::model::id::SkuId;
+    /// use rda::prelude::*;
+    ///
+    /// const PRO: SkuId = SkuId::new(1088510058284990888).unwrap();
+    ///
+    /// /// Exports your data
+    /// #[command]
+    /// async fn export(ctx: Ctx) -> Result {
+    ///     let rows = if ctx.has_sku(PRO) { 10_000 } else { 100 };
+    ///     ctx.reply(format!("Exporting up to {rows} rows.")).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = export;
+    /// ```
+    pub fn has_sku(&self, sku: SkuId) -> bool {
+        self.origin().interaction().is_some_and(|interaction| {
+            let now = self.http().clock().wall();
+            crate::interaction::command::has_entitlement(&interaction.payload, sku, now)
+        })
+    }
+
     /// The entitlements Discord sent with the interaction: the invoking
     /// user's and, in a server, the server's, including ended or consumed
     /// ones; check each with [`EntitlementExt::is_active`]. Component

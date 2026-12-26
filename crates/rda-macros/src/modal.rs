@@ -4,11 +4,11 @@
 //! `ModalField` impl.
 
 use proc_macro2::{Span, TokenStream};
-use quote::{quote, quote_spanned};
+use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Expr, Fields, LitStr, Path, Type};
 
-use crate::command::{Errors, Seen};
+use crate::command::{Errors, Seen, innermost_segment, parse_channel_types};
 use crate::limits::{
     LABEL, LABEL_DESCRIPTION, MODAL_COMPONENTS, MODAL_TITLE, TEXT_INPUT_PLACEHOLDER,
 };
@@ -28,6 +28,21 @@ struct Input {
     /// `min` and `max`, for a number or a duration.
     min: Option<Expr>,
     max: Option<Expr>,
+    /// `channel_types = [..]`, as the names of the `ChannelType` variants.
+    channel_types: Vec<&'static str>,
+}
+
+/// The last path segment of `ty`, looking through `Option<..>` and `Vec<..>`.
+fn listed_segment(ty: &Type) -> Option<String> {
+    let Type::Path(path) = ty else { return None };
+    let last = path.path.segments.last()?;
+    if last.ident == "Vec"
+        && let syn::PathArguments::AngleBracketed(arguments) = &last.arguments
+        && let Some(syn::GenericArgument::Type(inner)) = arguments.args.first()
+    {
+        return innermost_segment(inner);
+    }
+    innermost_segment(ty)
 }
 
 /// `String` → required, `Option<String>` → optional; `None` otherwise.
@@ -165,6 +180,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             max_length: None,
             min: None,
             max: None,
+            channel_types: Vec::new(),
         };
         let mut seen = Seen::default();
         for attr in field
@@ -205,10 +221,21 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                     "paragraph" => item.paragraph = true,
                     "min_length" => item.min_length = Some(meta.value()?.parse()?),
                     "max_length" => item.max_length = Some(meta.value()?.parse()?),
+                    "channel_types" => {
+                        let field = item.other.as_ref().and_then(listed_segment);
+                        let field = field.unwrap_or_default();
+                        if !["ChannelId", "ResolvedChannel"].contains(&field.as_str()) {
+                            return Err(meta.error(
+                                "`channel_types` is for `ChannelId` and `ResolvedChannel` fields; \
+                                 `TextChannel` and its like bring their own",
+                            ));
+                        }
+                        item.channel_types = parse_channel_types(meta.value()?)?;
+                    }
                     _ => {
                         return Err(meta.error(
                             "unknown `#[input]` key; expected label, description, placeholder, \
-                             paragraph, min_length, max_length, min or max",
+                             paragraph, min_length, max_length, min, max or channel_types",
                         ));
                     }
                 }
@@ -275,6 +302,15 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             // The type's span, so a type without the trait is underlined.
             let input = quote_spanned!(ty.span()=> <#ty as #private::ModalField>::input);
             let mut input = quote!(#input(#id, #current));
+            if !item.channel_types.is_empty() {
+                let types = item
+                    .channel_types
+                    .iter()
+                    .map(|name| format_ident!("{name}"));
+                input = quote! {
+                    #private::with_channel_types(#input, &[#(#private::ChannelType::#types),*])
+                };
+            }
             if let Some(placeholder) = &item.placeholder {
                 input = quote!(#private::with_placeholder(#input, #placeholder));
             }

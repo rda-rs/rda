@@ -1679,6 +1679,23 @@ impl EventCtx {
         &self.http
     }
 
+    /// The shards this process runs, by number: whether each is ready and
+    /// how fast Discord answers it (see [`shards`](crate::shards)). Empty
+    /// when no gateway client runs this handler.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn shards(&self) -> Vec<crate::shards::ShardInfo> {
+        crate::shards::list_from(self.states())
+    }
+
+    /// The time between the shard that received this event's last heartbeat and
+    /// Discord's answer, the number a `/ping` command shows; the average of
+    /// all shards when that one has none yet. `None` until the first answer, within about 41
+    /// seconds of connecting, and when no gateway client runs this handler.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn latency(&self) -> Option<Duration> {
+        crate::shards::latency_at(self.states(), self.shard)
+    }
+
     /// The shared values of the client.
     pub(crate) fn states(&self) -> &States {
         &self.states

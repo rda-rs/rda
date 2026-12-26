@@ -126,6 +126,8 @@ pub struct LogSource {
     partitions: u32,
     keys: Option<EnvelopeKeys>,
     lease_ttl: Option<Duration>,
+    max_attempts: Option<u32>,
+    dedup_events: Option<usize>,
     clock: Option<Arc<dyn Clock>>,
     commands: Shared,
     snapshots: Vec<String>,
@@ -145,6 +147,8 @@ impl LogSource {
             partitions: DEFAULT_PARTITIONS,
             keys: None,
             lease_ttl: None,
+            max_attempts: None,
+            dedup_events: None,
             clock: None,
             commands: Shared::default(),
             snapshots: Vec::new(),
@@ -204,6 +208,22 @@ impl LogSource {
     /// crashed worker's partitions move to the others after this long.
     pub fn lease_ttl(mut self, ttl: Duration) -> Self {
         self.lease_ttl = Some(ttl);
+        self
+    }
+
+    /// After how many deliveries that no worker finished an event is put in
+    /// quarantine instead of being delivered again (default 3, at least 1),
+    /// so that an event which crashes every worker does not stop them all.
+    pub fn max_attempts(mut self, attempts: u32) -> Self {
+        self.max_attempts = Some(attempts);
+        self
+    }
+
+    /// How many events each partition remembers to drop repeats of them
+    /// (default 4096). Unlike with Redis this is a number, not a time, and
+    /// the memory is the worker's.
+    pub fn dedup_events(mut self, events: usize) -> Self {
+        self.dedup_events = Some(events);
         self
     }
 
@@ -298,6 +318,12 @@ impl EventSource for LogSource {
             let mut consumer = broker.consumer(&self.group);
             if let Some(ttl) = self.lease_ttl {
                 consumer = consumer.lease_ttl(ttl);
+            }
+            if let Some(attempts) = self.max_attempts {
+                consumer = consumer.max_attempts(attempts);
+            }
+            if let Some(events) = self.dedup_events {
+                consumer = consumer.dedup_window(events);
             }
             #[cfg(feature = "cache")]
             if let Some(cache) = self.cache.clone() {

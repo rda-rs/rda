@@ -26,12 +26,12 @@
 use std::any::{TypeId, type_name};
 use std::collections::HashMap;
 use std::fmt;
-use std::future::Future;
+use std::future::{Future, IntoFuture};
 use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda_base::rt::{MaybeSend, MaybeSync};
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
 use rda_model::id::{ChannelId, GenericId, GuildId, InteractionId, UserId};
 use rda_model::interaction::{InteractionDetails, Parsed};
@@ -432,6 +432,23 @@ impl Ctx {
             Source::Interaction(interaction) => interaction.responder.is_ephemeral_by_default(),
             Source::Message(source) => source.ephemeral_by_default,
         }
+    }
+
+    /// The shards this process runs, by number: whether each is ready and
+    /// how fast Discord answers it (see [`shards`](crate::shards)). Empty
+    /// when no gateway client runs this handler.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn shards(&self) -> Vec<crate::shards::ShardInfo> {
+        crate::shards::list_from(self.states())
+    }
+
+    /// The time between the shard of this server's last heartbeat and
+    /// Discord's answer, the number a `/ping` command shows; the average of
+    /// all shards outside a server. `None` until the first answer, within about 41
+    /// seconds of connecting, and when no gateway client runs this handler.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn latency(&self) -> Option<Duration> {
+        crate::shards::latency_from(self.states(), self.guild_id().ok())
     }
 
     /// The shared values.
@@ -1408,9 +1425,10 @@ impl Ctx {
         super::collect::CollectComponents::new(self, source.into())
     }
 
-    /// The client's open in-memory Views, for opening a View with options
-    /// [`reply_view`](Self::reply_view) does not cover, such as one
-    /// anyone may click: `ctx.views()?.open(view, None)`.
+    /// The client's open in-memory Views, for counting them or for opening
+    /// one whose render you send yourself, such as in another channel.
+    /// [`start_view`](Self::start_view) covers the rest, a View anyone may
+    /// click included.
     ///
     /// # Errors
     ///
@@ -1463,6 +1481,9 @@ impl Ctx {
     /// Returns the handle of the sent message, as [`reply`](Self::reply)
     /// does.
     ///
+    /// For a View anyone may click, or one that changes without a click,
+    /// use [`start_view`](Self::start_view).
+    ///
     /// # Errors
     ///
     /// As for [`views`](Self::views) and [`reply`](Self::reply). When the
@@ -1472,6 +1493,76 @@ impl Ctx {
         let views = self.views()?;
         let (id, reply) =
             views.open_slot(view, Some(self.user_id()), Some(self.states().clone()))?;
+        self.send_view(views, id, reply).await
+    }
+
+    /// Opens `view` and answers with its first render, as
+    /// [`reply_view`](Self::reply_view) does, with a choice of who may
+    /// click; `.await` it for a [`ViewHandle`](super::view::ViewHandle)
+    /// that changes the View from outside its actions, closes it, or waits
+    /// for its end.
+    ///
+    /// Without a choice the View is the invoking user's.
+    ///
+    /// # Errors
+    ///
+    /// As for [`reply_view`](Self::reply_view), at the `.await`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// struct Duel {
+    ///     players: [UserId; 2],
+    ///     moves: u32,
+    /// }
+    ///
+    /// #[view(timeout = mins(2), disable_on_timeout)]
+    /// impl Duel {
+    ///     fn render(&self, ui: &mut Ui<Self>) {
+    ///         ui.content(format!("Moves: {}", self.moves)).button("Move", Self::go);
+    ///     }
+    ///
+    ///     #[check]
+    ///     fn players_only(&self, ctx: &ComponentCtx) -> Result {
+    ///         ensure!(self.players.contains(&ctx.user_id()), "You are not playing.");
+    ///         Ok(())
+    ///     }
+    ///
+    ///     #[action]
+    ///     async fn go(&mut self, _ctx: ComponentCtx) -> Result {
+    ///         self.moves += 1;
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// /// Challenges somebody
+    /// #[command]
+    /// async fn duel(ctx: Ctx, opponent: UserId) -> Result {
+    ///     let players = [ctx.user_id(), opponent];
+    ///     ctx.start_view(Duel { players, moves: 0 }).anyone().await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = duel;
+    /// ```
+    pub fn start_view<V: super::view::View>(&self, view: V) -> StartView<'_, V> {
+        StartView {
+            ctx: self,
+            view,
+            owner: Some(self.user_id()),
+            changes: Vec::new(),
+        }
+    }
+
+    /// Answers with `reply`, the first render of View `id`; closes the View
+    /// again when that fails.
+    async fn send_view(
+        &self,
+        views: super::view::Views,
+        id: u64,
+        reply: Reply,
+    ) -> Result<ReplyHandle> {
         let sent = self.reply(reply).await;
         match &sent {
             Ok(_) => {
@@ -2505,4 +2596,97 @@ pub(crate) fn require_interaction(ctx: &Ctx) -> Result<&IncomingInteraction> {
 pub(crate) fn take_interaction(ctx: Ctx) -> Result<IncomingInteraction> {
     ctx.into_interaction()
         .map_err(|_| Error::needs_interaction())
+}
+
+/// A View about to open, from [`Ctx::start_view`]: say who may click it,
+/// then `.await` it for its [`ViewHandle`](super::view::ViewHandle).
+#[must_use = "a View opens only when it is awaited"]
+pub struct StartView<'a, V> {
+    ctx: &'a Ctx,
+    view: V,
+    owner: Option<UserId>,
+    changes: Vec<ChangeReply<'a>>,
+}
+
+/// A change to a View's first render.
+type ChangeReply<'a> = Box<dyn crate::sync::SendFnOnce<Reply, Reply> + 'a>;
+
+impl<V> fmt::Debug for StartView<'_, V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StartView")
+            .field("owner", &self.owner)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a, V> StartView<'a, V> {
+    /// Lets everyone who sees the message click. To let some of them act,
+    /// give the View a [`check`](super::view::View::check) as well.
+    pub fn anyone(mut self) -> Self {
+        self.owner = None;
+        self
+    }
+
+    /// Lets `user` click instead of the invoking user: others get "This
+    /// menu isn't yours.".
+    pub fn user(
+        mut self,
+        user: impl rda_model::id::ToId<rda_model::id::marker::UserMarker>,
+    ) -> Self {
+        self.owner = Some(user.to_id());
+        self
+    }
+
+    /// Shows the message only to the invoking user.
+    pub fn ephemeral(self) -> Self {
+        self.with(Reply::ephemeral)
+    }
+
+    /// Changes the first render before it is sent, for what
+    /// [`Ui`](super::view::Ui) does not have, such as who it pings. Later
+    /// renders do not get the change.
+    pub fn with(mut self, change: impl FnOnce(Reply) -> Reply + MaybeSend + 'a) -> Self {
+        self.changes.push(Box::new(change));
+        self
+    }
+}
+
+impl<'a, V: super::view::View> IntoFuture for StartView<'a, V> {
+    type Output = Result<super::view::ViewHandle<V>>;
+    type IntoFuture = BoxFuture<'a, Self::Output>;
+
+    /// Opens the View and sends it.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Ctx::reply_view`].
+    fn into_future(self) -> Self::IntoFuture {
+        let Self {
+            ctx,
+            view,
+            owner,
+            changes,
+        } = self;
+        let opened = ctx
+            .views()
+            .and_then(|views| {
+                let (id, reply) = views.open_slot(view, owner, Some(ctx.states().clone()))?;
+                Ok((views, id, reply))
+            })
+            .map(|(views, id, mut reply)| {
+                for change in changes {
+                    reply = change(reply);
+                }
+                (views, id, reply)
+            });
+        Box::pin(async move {
+            let (views, id, reply) = opened?;
+            // Before it is sent: a click may close it at once.
+            let handle = views.handle(id).ok_or_else(|| {
+                Error::internal("the View's time without clicks was over before it was sent")
+            })?;
+            ctx.send_view(views, id, reply).await?;
+            Ok(handle)
+        })
+    }
 }

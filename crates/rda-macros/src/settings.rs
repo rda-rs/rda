@@ -44,6 +44,8 @@ pub(crate) struct TopLevel {
     pub(crate) hidden: bool,
     /// `category = "..."`: the heading in help listings.
     category: Option<LitStr>,
+    /// `help = "..."`: what help listings say about it in more words.
+    help: Option<LitStr>,
     /// `requires_sku = expr`: a `SkuId` the user must be entitled to.
     requires_sku: Option<Expr>,
     /// `on_error = path`: an `async fn(ErrorCtx) -> Result` that gets the
@@ -59,7 +61,7 @@ pub(crate) struct TopLevel {
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
 pub(crate) const KEYS: &str = "guild_only, nsfw, permissions, default_permissions, user_permissions, bot_permissions, owners_only, requires_sku, contexts, \
-     install, check, cooldown, concurrency, defer, ephemeral, hidden, category, on_error, middleware, rerun_on_edit";
+     install, check, cooldown, concurrency, defer, ephemeral, hidden, category, help, on_error, middleware, rerun_on_edit";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
 // Context Types" (GUILD 0, BOT_DM 1, PRIVATE_CHANNEL 2) and resources/
@@ -212,6 +214,13 @@ impl TopLevel {
                     return Err(syn::Error::new(text.span(), "a category cannot be empty"));
                 }
                 self.category = Some(text);
+            }
+            "help" => {
+                let text: LitStr = meta.value()?.parse()?;
+                if text.value().trim().is_empty() {
+                    return Err(syn::Error::new(text.span(), "a help text cannot be empty"));
+                }
+                self.help = Some(text);
             }
             "on_error" => {
                 if self.on_error.is_some() {
@@ -481,6 +490,17 @@ impl TopLevel {
             quote! {
                 fn category(&self) -> ::core::option::Option<::std::string::String> {
                     ::core::option::Option::Some(::std::string::String::from(#category))
+                }
+            }
+        })
+    }
+
+    /// A `fn help` for the `Command` impl when `help` is set.
+    pub(crate) fn help(&self) -> Option<TokenStream> {
+        self.help.as_ref().map(|help| {
+            quote! {
+                fn help(&self) -> ::core::option::Option<::std::string::String> {
+                    ::core::option::Option::Some(::std::string::String::from(#help))
                 }
             }
         })

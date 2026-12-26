@@ -348,3 +348,25 @@ async fn granted_entitlements_appear_in_interactions_listings_and_the_ledger() {
         .unwrap_err();
     assert_eq!(unknown.code(), Some(10029));
 }
+
+/// Says who has paid
+#[rda::command]
+async fn paid(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    let owned = ctx.has_sku(rda_model::id::SkuId::new(COINS).unwrap());
+    ctx.reply(format!("{owned}")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_asks_whether_a_sku_was_bought() {
+    let bot = rda_test::bot::TestBot::new(|router| router.register(paid));
+    let out = bot.slash("paid").entitlement(COINS).send().await;
+    out.assert_replied_with("true");
+    let out = bot.slash("paid").entitlement(5).send().await;
+    out.assert_replied_with("false");
+    // It has ended: the clock of a test starts in 1970.
+    let out = bot.slash("paid").entitlement(COINS).edit(|payload| {
+        payload["entitlements"][0]["ends_at"] = "1969-12-31T00:00:00Z".into();
+    });
+    out.send().await.assert_replied_with("false");
+}

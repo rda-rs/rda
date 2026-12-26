@@ -117,7 +117,7 @@ pub fn action(
     view::expand_stray_action(item.into()).into()
 }
 
-/// Implements `ViewAction` for a fieldless enum; see `rda::ViewAction`
+/// Implements `ViewAction` for an enum; see `rda::ViewAction`
 /// for the documentation.
 #[proc_macro_derive(ViewAction, attributes(view_action))]
 pub fn derive_view_action(input: proc_macro::TokenStream) -> proc_macro::TokenStream {

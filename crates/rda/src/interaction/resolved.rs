@@ -17,7 +17,7 @@
 //! | [`GuildRole`] | ROLE | the role |
 //! | [`Mentionable`] | MENTIONABLE | a user, member or role |
 //! | [`ResolvedChannel`] | CHANNEL | any channel |
-//! | [`TextChannel`], [`VoiceChannel`], [`Thread`], [`ForumChannel`] | CHANNEL, limited to that kind | the channel |
+//! | [`TextChannel`], [`VoiceChannel`], [`Thread`], [`ForumChannel`], [`CategoryChannel`] | CHANNEL, limited to that kind | the channel |
 //! | [`Attachment`] | ATTACHMENT | the uploaded file |
 //!
 //! `Option<T>` of each makes the option optional. The ID types
@@ -57,7 +57,7 @@ use rda_model::command::{CommandOption, OptionKind};
 use rda_model::guild::{BasicGuildMember, GuildRole};
 use rda_model::id::{AttachmentId, ChannelId, GuildId, Id, MessageId, RoleId, UserId};
 pub use rda_model::interaction::ResolvedChannel;
-use rda_model::interaction::{Parsed, ResolvedData, ResolvedMember};
+use rda_model::interaction::{Parsed, ResolvedData, ResolvedMember, SelectValue, SelectValueError};
 use rda_model::message::{Attachment, Message};
 use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
@@ -544,6 +544,42 @@ impl SlashOption for Member {
     }
 }
 
+/// The chosen member of a user select. A user who is not in the server is a
+/// user error ("This user is not in this server.").
+impl SelectValue for Member {
+    fn from_select(value: &str, resolved: &ResolvedData) -> Result<Self, SelectValueError> {
+        let id = value.parse().map_err(|_| SelectValueError::Invalid)?;
+        Self::find(id, &Resolved::new(Some(resolved), true))
+            .map_err(|_| SelectValueError::Unresolved)?
+            .ok_or(SelectValueError::NotAMember)
+    }
+}
+
+/// The chosen user of a user select, with their membership if they have one.
+impl SelectValue for UserOrMember {
+    fn from_select(value: &str, resolved: &ResolvedData) -> Result<Self, SelectValueError> {
+        match Member::from_select(value, resolved) {
+            Ok(member) => Ok(member.into()),
+            Err(SelectValueError::NotAMember) => User::from_select(value, resolved).map(Self::user),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// The chosen user, member or role of a mentionable select.
+impl SelectValue for Mentionable {
+    fn from_select(value: &str, resolved: &ResolvedData) -> Result<Self, SelectValueError> {
+        if let Ok(role) = GuildRole::from_select(value, resolved) {
+            return Ok(Self::Role(role));
+        }
+        let chosen = UserOrMember::from_select(value, resolved)?;
+        Ok(match chosen.member {
+            Some(member) => Self::Member(Box::new(member)),
+            None => Self::User(chosen.user),
+        })
+    }
+}
+
 /// A user named by a USER option, with their membership when they have one:
 /// for a command such as `/ban` or `/whois`, which takes people who are not
 /// in the server and wants the roles of those who are.
@@ -782,6 +818,22 @@ macro_rules! channel_kind {
                 channel_option(name, description, Self::TYPES)
             }
         }
+
+        /// The chosen channel of a channel select, which should offer only
+        /// [`TYPES`](Self::TYPES).
+        impl SelectValue for $name {
+            fn from_select(
+                value: &str,
+                resolved: &ResolvedData,
+            ) -> Result<Self, SelectValueError> {
+                let channel = ResolvedChannel::from_select(value, resolved)?;
+                if Self::TYPES.contains(&channel.kind) {
+                    Ok(Self(channel))
+                } else {
+                    Err(SelectValueError::Invalid)
+                }
+            }
+        }
     )*};
 }
 
@@ -809,6 +861,9 @@ channel_kind! {
     /// A forum named by a CHANNEL option: a forum or media channel, whose
     /// posts are threads.
     ForumChannel: "a forum channel" => [GuildForum, GuildMedia];
+    /// A category named by a CHANNEL option: a group of channels, such as
+    /// the one new tickets or temporary voice channels go into.
+    CategoryChannel: "a category" => [GuildCategory];
 }
 
 /// Checks an uploaded file against the file types its option allows:

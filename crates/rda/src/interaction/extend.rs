@@ -332,6 +332,20 @@ impl Command for Extended {
         self.group.category()
     }
 
+    fn help(&self) -> Option<String> {
+        self.group.help()
+    }
+
+    fn help_at(&self, path: &[&str]) -> Option<String> {
+        let added = path
+            .split_first()
+            .and_then(|(name, rest)| Some((self.named(name)?, rest)));
+        match added {
+            Some((added, rest)) => added.command.help_at(rest),
+            None => self.group.help_at(path),
+        }
+    }
+
     fn is_hidden_at(&self, path: &[&str]) -> bool {
         match path
             .split_first()

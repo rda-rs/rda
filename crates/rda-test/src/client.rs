@@ -10,7 +10,6 @@
 //! use rda::event::{EventCtx, GuildMemberAdd};
 //! use rda::prelude::*;
 //! use rda_test::client::{TestClient, TestGuild};
-//! use serde_json::json;
 //!
 //! async fn welcome(member: GuildMemberAdd, ctx: EventCtx) -> Result {
 //!     let text = format!("Welcome, {}!", member.user.username);
@@ -23,14 +22,11 @@
 //! let server = TestGuild::new(100).channel(20, "general");
 //! let bot = TestClient::start_in([server], |client| client.on(welcome)).await;
 //!
-//! let ada = json!({"guild_id": "100", "roles": [], "joined_at": "2026-01-01T00:00:00Z",
-//!     "deaf": false, "mute": false, "flags": 0,
-//!     "user": {"id": "7", "username": "ada", "discriminator": "0"}});
 //! // Waits until the bot's handlers are done with it.
-//! bot.dispatch("GUILD_MEMBER_ADD", &ada).await;
+//! bot.member_join(100, 7).await;
 //!
 //! let sent = bot.discord().sent_messages();
-//! assert_eq!(sent[0].content.as_deref(), Some("Welcome, ada!"));
+//! assert_eq!(sent[0].content.as_deref(), Some("Welcome, user-7!"));
 //! bot.stop().await;
 //! # }
 //! ```
@@ -51,7 +47,7 @@ use rda_base::time::Clock as _;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::gateway::Intents;
-use rda_model::id::marker::{ChannelMarker, GuildMarker, RoleMarker, UserMarker};
+use rda_model::id::marker::{ChannelMarker, GuildMarker, MessageMarker, RoleMarker, UserMarker};
 use rda_model::id::{MessageId, ToId};
 use rda_model::permissions::Permissions;
 use rda_model::secret::Token;
@@ -345,8 +341,8 @@ impl TestClient {
     /// mentions the bot (`<@3>`, its ID in tests). The user has the roles
     /// their [`TestGuild`] says.
     ///
-    /// Use [`dispatch`](Self::dispatch) with `MESSAGE_CREATE` for a message
-    /// with more than a text.
+    /// For a message with more than a text, use
+    /// [`say_with`](Self::say_with).
     ///
     /// # Panics
     ///
@@ -357,6 +353,42 @@ impl TestClient {
         channel: impl ToId<ChannelMarker>,
         user: impl ToId<UserMarker>,
         content: &str,
+    ) -> MessageId {
+        self.say_with(guild, channel, user, content, |_| {}).await
+    }
+
+    /// As [`say`](Self::say), for a message with more than a text: `change`
+    /// adds to the message what Discord's documentation shows, such as
+    /// `attachments` or a `message_reference`.
+    ///
+    /// The message arrives as `change` leaves it, also with parts that
+    /// Discord would hold back without the `MESSAGE_CONTENT` intent.
+    ///
+    /// # Panics
+    ///
+    /// As [`dispatch`](Self::dispatch).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # async fn example(bot: rda_test::client::TestClient) {
+    /// use serde_json::json;
+    ///
+    /// bot.say_with(100, 20, 7, "look", |message| {
+    ///     message["attachments"] = json!([{"id": "1", "filename": "cat.png", "size": 9,
+    ///         "url": "https://example.com/cat.png",
+    ///         "proxy_url": "https://example.com/cat.png"}]);
+    /// })
+    /// .await;
+    /// # }
+    /// ```
+    pub async fn say_with(
+        &self,
+        guild: impl ToId<GuildMarker>,
+        channel: impl ToId<ChannelMarker>,
+        user: impl ToId<UserMarker>,
+        content: &str,
+        change: impl FnOnce(&mut Value),
     ) -> MessageId {
         let guild = guild.to_id().get();
         let channel = channel.to_id().get();
@@ -378,9 +410,7 @@ impl TestClient {
         if mentioned {
             message["mentions"] = json!([bot_user()]);
         }
-        let known = self.servers.member(guild, user);
-        let mut member =
-            known.unwrap_or_else(|| member(sample_user(user, &format!("user-{user}")), &[]));
+        let mut member = self.member_of(guild, user);
         // Discord sends the user as the author only.
         message["author"] = member["user"].take();
         if let Some(member) = member.as_object_mut() {
@@ -388,8 +418,118 @@ impl TestClient {
         }
         message["guild_id"] = json!(guild.to_string());
         message["member"] = member;
+        change(&mut message);
         self.dispatch("MESSAGE_CREATE", &message).await;
         id.to_id()
+    }
+
+    /// Lets the user `user` react to `message` in `channel` of the server
+    /// `guild`, and waits until the bot's handlers are done with it. `emoji` is
+    /// a Unicode emoji, or a custom one as written in a message
+    /// (`<:name:id>`).
+    ///
+    /// Without the `GUILD_MESSAGE_REACTIONS` intent nothing arrives.
+    ///
+    /// # Panics
+    ///
+    /// As [`dispatch`](Self::dispatch).
+    pub async fn react(
+        &self,
+        guild: impl ToId<GuildMarker>,
+        channel: impl ToId<ChannelMarker>,
+        message: impl ToId<MessageMarker>,
+        user: impl ToId<UserMarker>,
+        emoji: &str,
+    ) {
+        let (guild, user) = (guild.to_id(), user.to_id());
+        let member = self.member_of(guild.get(), user.get());
+        // discord: developers/events/gateway-events.mdx, "Message Reaction
+        // Add Event Fields".
+        let data = json!({
+            "user_id": user.to_string(), "channel_id": channel.to_id().to_string(),
+            "message_id": message.to_id().to_string(), "guild_id": guild.to_string(),
+            "member": member, "emoji": reaction(emoji), "burst": false, "type": 0,
+        });
+        self.dispatch_with(
+            Intents::GUILD_MESSAGE_REACTIONS,
+            "MESSAGE_REACTION_ADD",
+            &data,
+        )
+        .await;
+    }
+
+    /// Takes back a reaction made with [`react`](Self::react).
+    ///
+    /// # Panics
+    ///
+    /// As [`dispatch`](Self::dispatch).
+    pub async fn unreact(
+        &self,
+        guild: impl ToId<GuildMarker>,
+        channel: impl ToId<ChannelMarker>,
+        message: impl ToId<MessageMarker>,
+        user: impl ToId<UserMarker>,
+        emoji: &str,
+    ) {
+        // discord: developers/events/gateway-events.mdx, "Message Reaction
+        // Remove Event Fields".
+        let data = json!({
+            "user_id": user.to_id().to_string(), "channel_id": channel.to_id().to_string(),
+            "message_id": message.to_id().to_string(), "guild_id": guild.to_id().to_string(),
+            "emoji": reaction(emoji), "burst": false, "type": 0,
+        });
+        let name = "MESSAGE_REACTION_REMOVE";
+        self.dispatch_with(Intents::GUILD_MESSAGE_REACTIONS, name, &data)
+            .await;
+    }
+
+    /// Lets the user `user` join the server `guild`, and waits until the bot's
+    /// handlers are done with it. They are called `user-<id>` and have no
+    /// roles.
+    ///
+    /// Without the `GUILD_MEMBERS` intent nothing arrives.
+    ///
+    /// # Panics
+    ///
+    /// As [`dispatch`](Self::dispatch).
+    pub async fn member_join(&self, guild: impl ToId<GuildMarker>, user: impl ToId<UserMarker>) {
+        let user = user.to_id().get();
+        let mut data = member(sample_user(user, &format!("user-{user}")), &[]);
+        data["guild_id"] = json!(guild.to_id().to_string());
+        self.dispatch_with(Intents::GUILD_MEMBERS, "GUILD_MEMBER_ADD", &data)
+            .await;
+    }
+
+    /// Lets the user `user` leave the server `guild` (or be removed from it),
+    /// and waits until the bot's handlers are done with it.
+    ///
+    /// Without the `GUILD_MEMBERS` intent nothing arrives.
+    ///
+    /// # Panics
+    ///
+    /// As [`dispatch`](Self::dispatch).
+    pub async fn member_leave(&self, guild: impl ToId<GuildMarker>, user: impl ToId<UserMarker>) {
+        let (guild, user) = (guild.to_id().get(), user.to_id().get());
+        let mut member = self.member_of(guild, user);
+        let data = json!({"guild_id": guild.to_string(), "user": member["user"].take()});
+        self.dispatch_with(Intents::GUILD_MEMBERS, "GUILD_MEMBER_REMOVE", &data)
+            .await;
+    }
+
+    /// The member as the servers of the test describe them, or a plain one.
+    fn member_of(&self, guild: u64, user: u64) -> Value {
+        let known = self.servers.member(guild, user);
+        known.unwrap_or_else(|| member(sample_user(user, &format!("user-{user}")), &[]))
+    }
+
+    /// Sends an event that Discord only sends with `intent`.
+    async fn dispatch_with(&self, intent: Intents, name: &str, data: &Value) {
+        if self.intents.contains(intent) {
+            self.dispatch(name, data).await;
+        } else {
+            // It happened, the bot just does not hear of it.
+            self.servers.apply(name, data);
+        }
     }
 
     /// Runs the recurring task `name` now instead of at its time, and waits
@@ -607,6 +747,19 @@ fn discord(gateway: &FakeGateway) -> (MockDiscord, Answers) {
 
 fn sample_user(id: u64, name: &str) -> Value {
     json!({"id": id.to_string(), "username": name, "discriminator": "0"})
+}
+
+/// The emoji of a reaction, written as in a message.
+fn reaction(emoji: &str) -> Value {
+    // Not `CustomEmoji::parse`: an ID in a test may be a small number.
+    let custom = || {
+        let text = emoji.strip_prefix('<')?.strip_suffix('>')?;
+        let mut parts = text.splitn(3, ':');
+        let animated = parts.next()? == "a";
+        let (name, id) = (parts.next()?, parts.next()?.parse::<u64>().ok()?);
+        Some(json!({"id": id.to_string(), "name": name, "animated": animated}))
+    };
+    custom().unwrap_or_else(|| json!({"id": null, "name": emoji}))
 }
 
 fn bot_user() -> Value {

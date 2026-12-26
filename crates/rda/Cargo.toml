@@ -136,6 +136,9 @@ postgres = ["dep:rda-postgres", "rda-postgres/tls"]
 # `TransactionalJob::execute` (`rda::postgres`): add a job in a
 # `tokio_postgres` 0.7 transaction of your own, in one call.
 tokio-postgres-07 = ["postgres", "rda-postgres/tokio-postgres-07"]
+# IDs, permissions and timestamps in the queries of sqlx 0.9, for your own
+# tables: `.bind(ctx.user_id())`. Nothing in RDA uses sqlx itself.
+sqlx-09 = ["rda-model/sqlx-09"]
 # Workers of a split deployment: the client takes its events from the
 # broker `rda-proxy gateway` publishes to (`ClientBuilder::source`,
 # `rda::broker`) instead of running shards. With `cache`, a worker loads the
@@ -171,7 +174,7 @@ record = ["gateway", "dep:serde_json", "dep:bytes", "dep:http"]
 anyhow = ["dep:anyhow"]
 # Every stable feature at once, with the preferred backends (aws-lc-rs,
 # zlib): not `tls-ring`, `compress-zstd`, `redis-cluster`, `kafka-tls`,
-# `worker-09` (wasm32 only), `unstable-*` or `test-util`. Needs a C toolchain and CMake (voice).
+# `sqlx-09`, `worker-09` (wasm32 only), `unstable-*` or `test-util`. Needs a C toolchain and CMake (voice).
 full = [
     "gateway",
     "framework",

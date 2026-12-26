@@ -169,6 +169,8 @@ mod cron;
 mod ctx;
 mod runner;
 mod singleton;
+#[cfg(feature = "cron")]
+mod zone;
 
 use std::fmt;
 use std::future::Future;
@@ -183,6 +185,8 @@ pub use self::control::{TaskControl, TaskControlError, TaskHook};
 pub use self::cron::{Cron, CronError};
 pub use self::ctx::{TaskCtx, TaskStopped};
 pub use self::runner::Runner;
+#[cfg(feature = "cron")]
+pub use self::zone::{LocalTime, TimeZone, UnknownTimeZone};
 use crate::error::{Error, Result};
 use crate::unwind::CatchPanic;
 

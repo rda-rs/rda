@@ -72,10 +72,11 @@
 //! | `redis-cluster` | `redis` with Redis Cluster |
 //! | `postgres` | Postgres as the bot's store |
 //! | `tokio-postgres-07` | Transactional jobs in a `tokio_postgres` 0.7 transaction of your own |
+//! | `sqlx-09` | IDs, permissions and timestamps in the queries of sqlx 0.9, for tables of your own |
 //! | `memstats` | Estimated cache memory per resource |
 //! | `tls-aws-lc` | TLS and signature checks through aws-lc-rs (default; needs a C toolchain) |
 //! | `tls-ring` | The same through ring; with `tls-aws-lc` also on, aws-lc-rs is used |
-//! | `full` | Every stable feature with the preferred backends (not `tls-ring`, `compress-zstd`, `redis-cluster`, `kafka-tls`, `worker-09`, `unstable-*`, `test-util`) |
+//! | `full` | Every stable feature with the preferred backends (not `tls-ring`, `compress-zstd`, `redis-cluster`, `kafka-tls`, `sqlx-09`, `worker-09`, `unstable-*`, `test-util`) |
 //! | `record` | Recording a running bot's traffic for replay in tests |
 //! | `broker`, `nats`, `kafka` | Workers of a split deployment, fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway` |
 //! | `kafka-tls` | `kafka` with TLS connections; compiles `ring` as well |
@@ -122,9 +123,20 @@ compile_error!(
 );
 use rda_store as _;
 
-#[cfg(all(
-    any(feature = "gateway", feature = "flows", feature = "oauth"),
-    not(target_arch = "wasm32")
+#[cfg(any(
+    feature = "gateway",
+    feature = "http-mode",
+    feature = "webhook-events",
+    feature = "flows",
+    feature = "oauth"
+))]
+pub mod activity;
+#[cfg(any(
+    feature = "gateway",
+    feature = "http-mode",
+    feature = "webhook-events",
+    feature = "flows",
+    feature = "oauth"
 ))]
 mod base64url;
 #[cfg(all(rda_worker, not(target_arch = "wasm32")))]
@@ -226,6 +238,8 @@ mod sealed;
 mod server;
 #[cfg(feature = "framework")]
 mod setup;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod shards;
 #[cfg(all(
     any(feature = "gateway", feature = "http-mode", feature = "webhook-events"),
     not(target_arch = "wasm32")
@@ -319,7 +333,7 @@ pub mod prelude {
     pub use crate::interaction::prompt::Paginator;
     pub use crate::interaction::resolved::{Member, Mentionable, ResolvedChannel, UserOrMember};
     pub use crate::interaction::router::ErrorCtx;
-    pub use crate::interaction::view::{Ui, View, ViewAction, ViewTimeout};
+    pub use crate::interaction::view::{Ui, View, ViewAction, ViewHandle, ViewTimeout};
     // The derive; the trait of the same name comes from `interaction::view`.
     pub use crate::ViewAction;
     #[cfg(any(
@@ -465,7 +479,7 @@ pub use rda_http as http;
 /// ```
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tls {
-    pub use rda_rt::tls::{TlsBackend, TlsError};
+    pub use rda_rt::tls::{Identity, TlsBackend, TlsError, TrustRoots};
 }
 
 /// The clock the bot's parts read the time from, and points in time.
@@ -902,8 +916,10 @@ pub use rda_macros::RoleConnectionMetadata;
 /// (up to 100, for text boxes and menus; radio buttons and color pickers
 /// show none),
 /// `paragraph` (a multi-line box), `min_length`,
-/// `max_length` (up to 4000), and `min` and `max` for a number or a
-/// `Duration` (`max = 28`, `min = mins(1)`). Other field types show inputs of
+/// `max_length` (up to 4000), `min` and `max` for a number or a
+/// `Duration` (`max = 28`, `min = mins(1)`), and `channel_types = [text]` for
+/// a `ChannelId` or `ResolvedChannel` (names as in
+/// [`#[command]`](macro@crate::command)). Other field types show inputs of
 /// their own; see [`ModalField`](crate::interaction::modal::ModalField). At
 /// most 5 fields. `#[modal(crate = path)]`
 /// changes the `rda` path.
@@ -1030,6 +1046,43 @@ pub use rda_macros::component;
 ///   the action with its error. An action returns `Result`; an error goes
 ///   to the router's error handlers, as a command's does.
 ///
+/// To put data on a button, name the parameters it fills in
+/// `#[action(..)]`; they come right after the context, and their types are
+/// those of custom ID placeholders (whole numbers, `bool`, IDs, `String` as
+/// the last one, and types with
+/// [`IdSegment`](crate::interaction::component::IdSegment)). The enum's
+/// variant carries them, which is how a button names such an action:
+///
+/// ```no_run
+/// use rda::prelude::*;
+///
+/// struct Lights {
+///     on: [bool; 5],
+/// }
+///
+/// #[view]
+/// impl Lights {
+///     fn render(&self, ui: &mut Ui<Self>) {
+///         for (index, on) in (0u8..).zip(self.on) {
+///             ui.button(if on { "on" } else { "off" }, LightsAction::Switch(index));
+///         }
+///     }
+///
+///     #[action(index)]
+///     async fn switch(&mut self, _ctx: ComponentCtx, index: u8) -> Result {
+///         let light = self.on.get_mut(usize::from(index));
+///         let light = light.or_user("There is no such light.")?;
+///         *light = !*light;
+///         Ok(())
+///     }
+/// }
+/// ```
+///
+/// A method marked `#[check]`, `fn(&self, ctx: &ComponentCtx) -> Result`
+/// (`async` if it has to wait), runs before every action; an error keeps
+/// the action from running (see
+/// [`View::check`](crate::interaction::view::View::check)).
+///
 /// `ui.button("+1", Self::inc)` finds the action of the method item
 /// while rendering; a method without `#[action]` makes the render fail
 /// with an internal error that names it.
@@ -1086,11 +1139,17 @@ pub use rda_macros::view;
 #[cfg(feature = "framework")]
 pub use rda_macros::action;
 
-/// Implements [`ViewAction`](crate::interaction::view::ViewAction) for a
-/// fieldless enum: each variant's custom ID text is its name in
-/// `snake_case`. For a hand-written [`View`](crate::interaction::view::View)
-/// whose actions need no data; `#[view]` generates its own enum.
-/// `#[view_action(crate = path)]` changes the `rda` path.
+/// Implements [`ViewAction`](crate::interaction::view::ViewAction) for an
+/// enum: each variant's custom ID text is its name in `snake_case`, for a
+/// hand-written [`View`](crate::interaction::view::View); `#[view]`
+/// generates its own enum. `#[view_action(crate = path)]` changes the `rda`
+/// path.
+///
+/// A variant may carry data, `Cell(u8, u8)`, whose text follows the name
+/// after dots (`cell.2.0`): whole numbers, `bool`, IDs and types with
+/// [`IdSegment`](crate::interaction::component::IdSegment), and a `String`
+/// as the last one. The texts must be free of `:`, and all but the last of
+/// dots. A custom ID has at most 100 characters.
 ///
 /// ```
 /// use rda::interaction::view::ViewAction;
@@ -1099,12 +1158,15 @@ pub use rda_macros::action;
 /// enum Step {
 ///     Next,
 ///     GoBack,
+///     Jump(u32),
 /// }
 ///
 /// let mut text = String::new();
 /// Step::GoBack.write(&mut text);
 /// assert_eq!(text, "go_back");
 /// assert_eq!(Step::parse("next"), Some(Step::Next));
+/// assert_eq!(Step::parse("jump.12"), Some(Step::Jump(12)));
+/// assert_eq!(Step::parse("jump.far"), None);
 /// ```
 #[cfg(feature = "framework")]
 pub use rda_macros::ViewAction;
@@ -1889,6 +1951,11 @@ pub mod __private {
     /// See `rda::interaction::modal::with_placeholder`.
     pub fn with_placeholder(input: ModalInput, text: &'static str) -> ModalInput {
         crate::interaction::modal::with_placeholder(input, text)
+    }
+
+    /// See `rda::interaction::modal::with_channel_types`.
+    pub fn with_channel_types(input: ModalInput, types: &[ChannelType]) -> ModalInput {
+        crate::interaction::modal::with_channel_types(input, types)
     }
 
     /// See `rda::interaction::modal::choice_input`.

@@ -195,6 +195,23 @@ impl AnyMember {
         }
     }
 
+    /// The member's user: their username, avatar and so on.
+    pub fn user(&self) -> Arc<User> {
+        match self {
+            Self::Cached(member) => member.user(),
+            Self::Fetched(member) => Arc::new(member.user.clone()),
+        }
+    }
+
+    /// Whether the member is a bot (or another application's user), such as
+    /// to leave bots out of a count or a leaderboard.
+    pub fn is_bot(&self) -> bool {
+        match self {
+            Self::Cached(member) => member.user().is_bot(),
+            Self::Fetched(member) => member.user.is_bot(),
+        }
+    }
+
     /// The member's nickname in the guild.
     pub fn nick(&self) -> Option<&str> {
         match self {

@@ -52,17 +52,23 @@ use rda_http::builders::modal::{
     Checkbox, CheckboxGroup, ChoiceOption, ColorPicker, FileUpload, Modal as Form, ModalInput,
     RadioGroup, TextInput,
 };
+use rda_model::channel::ChannelType;
 use rda_model::color::Color;
+use rda_model::guild::GuildRole;
 use rda_model::id::{ChannelId, EmojiId, RoleId, UserId};
-use rda_model::interaction::{ModalComponent, ModalSubmitData, Parsed};
+use rda_model::interaction::{ModalComponent, ModalSubmitData, Parsed, SelectValue};
 use rda_model::message::Attachment;
 use rda_model::timestamp::Timestamp;
+use rda_model::user::User;
 use rda_model::utils::args::{AnyEmoji, FromArg, InviteCode, MessageLink};
 
 use super::IncomingInteraction;
 use super::component::ComponentId;
 use super::ctx::{Ctx, Entry};
 use super::reply::{ReplyBuilder, ReplyKind};
+use super::resolved::{
+    CategoryChannel, ForumChannel, Member, ResolvedChannel, TextChannel, Thread, VoiceChannel,
+};
 use crate::error::{Error, Result};
 #[cfg(feature = "gateway")]
 use crate::sync::{Either, first};
@@ -522,6 +528,15 @@ pub(crate) fn with_placeholder(input: ModalInput, text: &'static str) -> ModalIn
     }
 }
 
+/// `input` offering only channels of `types`. For the generated code of
+/// `#[derive(Modal)]`, which allows it for channel fields only.
+pub(crate) fn with_channel_types(input: ModalInput, types: &[ChannelType]) -> ModalInput {
+    match input {
+        ModalInput::Select(input) => input.channel_types(types.iter().copied()).into(),
+        input => input,
+    }
+}
+
 impl ModalField for bool {
     fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
         Checkbox::new(custom_id.to_owned())
@@ -629,6 +644,66 @@ id_fields! {
     UserId => users,
     RoleId => roles,
     ChannelId => channels,
+}
+
+/// The object fields: what the user picked, which Discord sends along with
+/// its ID. The menu starts with the object of an earlier value.
+macro_rules! object_fields {
+    ($($object:ty => $menu:ident, $id:expr $(, $types:expr)?);* $(;)?) => {$(
+        impl ModalField for $object {
+            fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+                Select::$menu(custom_id.to_owned())
+                    $(.channel_types($types.iter().copied()))?
+                    .default_values(current.map($id))
+                    .into()
+            }
+
+            fn read(submission: &ModalSubmitData, custom_id: &str, _: &str) -> Result<Option<Self>> {
+                Ok(picked(submission, custom_id)?.into_iter().next())
+            }
+        }
+
+        impl ModalField for Vec<$object> {
+            fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
+                Select::$menu(custom_id.to_owned())
+                    $(.channel_types($types.iter().copied()))?
+                    .min(0)
+                    .max(25)
+                    .optional()
+                    .default_values(current.into_iter().flatten().map($id))
+                    .into()
+            }
+
+            fn read(submission: &ModalSubmitData, custom_id: &str, _: &str) -> Result<Option<Self>> {
+                picked(submission, custom_id).map(Some)
+            }
+        }
+    )*};
+}
+
+object_fields! {
+    User => users, |user| user.id;
+    Member => users, |member| member.user.id;
+    GuildRole => roles, |role| role.id;
+    ResolvedChannel => channels, |channel| channel.id;
+    TextChannel => channels, |channel| channel.id, TextChannel::TYPES;
+    VoiceChannel => channels, |channel| channel.id, VoiceChannel::TYPES;
+    Thread => channels, |channel| channel.id, Thread::TYPES;
+    ForumChannel => channels, |channel| channel.id, ForumChannel::TYPES;
+    CategoryChannel => channels, |channel| channel.id, CategoryChannel::TYPES;
+}
+
+/// The objects picked in the menu `custom_id`.
+fn picked<T: SelectValue>(submission: &ModalSubmitData, custom_id: &str) -> Result<Vec<T>> {
+    let values = submission
+        .component(custom_id)
+        .map(ModalComponent::values)
+        .unwrap_or_default();
+    let resolved = &submission.resolved;
+    values
+        .iter()
+        .map(|value| super::component::chosen(value, resolved))
+        .collect()
 }
 
 /// The input of a `#[derive(Choice)]` enum: radio buttons where they fit,

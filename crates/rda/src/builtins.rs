@@ -259,12 +259,6 @@ pub(crate) const GATEWAY_UNKNOWN: &str = "rda-ping-gateway-unknown";
 /// The key of the REST round trip line.
 pub(crate) const REST: &str = "rda-ping-rest";
 
-/// The running shards' handles, shared by the client with `/ping`.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-pub(crate) struct Shards(
-    pub(crate) std::sync::Arc<std::sync::Mutex<Vec<rda_gateway::shard::control::ShardHandle>>>,
-);
-
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
@@ -290,32 +284,8 @@ fn translator(ctx: &Ctx) -> Translator {
 /// before the first measurement.
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 fn gateway_latency(ctx: &Ctx) -> Option<Option<Duration>> {
-    let shards = ctx.states().get::<Shards>().ok()?.into_inner();
-    let handles = shards
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
-    if handles.is_empty() {
-        return Some(None);
-    }
-    // discord: developers/events/gateway.mdx, "Sharding Formula":
-    // shard_id = (guild_id >> 22) % num_shards.
-    let total = u64::try_from(handles.len()).unwrap_or(u64::MAX);
-    if let Ok(guild) = ctx.guild_id()
-        && let Some(latency) = usize::try_from((guild.get() >> 22) % total)
-            .ok()
-            .and_then(|index| handles.get(index))
-            .and_then(|handle| handle.latency())
-    {
-        return Some(Some(latency));
-    }
-    let measured: Vec<Duration> = handles
-        .iter()
-        .filter_map(|handle| handle.latency())
-        .collect();
-    let count = u32::try_from(measured.len()).unwrap_or(u32::MAX);
-    Some((count > 0).then(|| measured.iter().sum::<Duration>() / count))
+    let shards = ctx.states().get::<crate::shards::Shards>().ok()?;
+    Some(shards.latency_in(ctx.guild_id().ok()))
 }
 
 #[cfg(not(all(feature = "gateway", not(target_arch = "wasm32"))))]
@@ -451,6 +421,7 @@ async fn help_reply(ctx: &Ctx, query: Option<&str>, mut view: HelpView) -> Reply
                     );
                     description.push_str(&format!("\n\n*{off}*"));
                 }
+                push_help(&mut description, command);
                 description.push_str(&option_lines(&translator, &command.options));
                 return Embed::new()
                     .title(format!("/{}", command.shown_name()))
@@ -548,6 +519,18 @@ fn page_text(translator: &Translator, page: usize, count: usize) -> String {
     translator.show(&text(HELP_PAGE, &numbers), || {
         format!("Page {page} of {count}")
     })
+}
+
+/// Adds the command's own help text, cut to leave room for the rest of the
+/// embed.
+fn push_help(description: &mut String, command: &CommandInfo) {
+    // discord: developers/resources/message.mdx, "Embed Limits": a description
+    // has at most 4096 characters.
+    const MAX_HELP: usize = 2000;
+    if let Some(help) = &command.help {
+        description.push_str("\n\n");
+        description.push_str(&rda_model::format::truncate(help, MAX_HELP));
+    }
 }
 
 /// The options of a command below their heading; nothing without options.

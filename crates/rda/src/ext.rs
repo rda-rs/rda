@@ -53,7 +53,8 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
     BanUserFromGuildRequest, BulkBanUsersRequest, CreatePrivateChannelRequest,
-    MessageCreateRequest, MessageEditRequestPartial, MessageReferenceRequest,
+    GuildPatchRequestPartial, MessageCreateRequest, MessageEditRequestPartial,
+    MessageReferenceRequest,
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
@@ -62,8 +63,9 @@ use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEven
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{Channel, DmChannel, StageInstance, Thread, Threads};
 use rda_model::guild::{
-    Emoji, GuildBan, GuildJoinRequest, GuildMember, GuildPreview, GuildSticker, GuildTemplate,
-    GuildWelcomeScreen, Integration, SoundboardSound, VanityUrl, WidgetSettings,
+    Emoji, GuildBan, GuildFeature, GuildJoinRequest, GuildMember, GuildPreview, GuildSticker,
+    GuildTemplate, GuildWelcomeScreen, GuildWithCounts, Integration, SoundboardSound, VanityUrl,
+    WidgetSettings,
 };
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, IntegrationId, JoinRequestId, MessageId,
@@ -146,7 +148,7 @@ pub use invite_users::{InviteUsers, invite_users};
 pub use invites::{CreateInvite, DeleteInvite, FetchInvite, fetch_invite};
 pub use join_requests::{FetchJoinRequests, RejectJoinRequest};
 pub use lobbies::{LobbyIdExt, SaveLobby, create_lobby};
-pub use member_edit::{AddRoles, EditMember, RemoveRoles};
+pub use member_edit::{AddRoles, ChangeRoles, EditMember, RemoveRoles};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState, Reference};
 pub use message_search::{FoundMessages, SearchMessages};
@@ -3365,6 +3367,205 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// When Discord rejects the request; a bot cannot leave a guild it
     /// owns.
     fn leave(self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+
+    /// Changes member `user`'s roles in one step: gives them `add` and takes
+    /// `remove`, keeping the others. They never have both or neither, as they
+    /// would between [`add_roles`](Self::add_roles) and
+    /// [`remove_roles`](Self::remove_roles). A role in both lists is given.
+    ///
+    /// Reads the member's roles from Discord first, not from the cache, then
+    /// sends the change in one request (none when nothing changes). Needs
+    /// the Manage Roles permission, and every role that changes must be below
+    /// the bot's highest role. Chain an audit log reason, then await it for
+    /// the member.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, red: rda::model::id::RoleId, blue: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .change_roles(&ctx, ctx.user_id(), [blue], [red])
+    ///     .reason("Picked another color")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    fn change_roles(
+        self,
+        via: &impl AsHttp,
+        user: UserId,
+        add: impl IntoIterator<Item = RoleId>,
+        remove: impl IntoIterator<Item = RoleId>,
+    ) -> ChangeRoles
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        let http = via.as_http().clone();
+        ChangeRoles::new(http, Gate::of(via), self.into(), user, add, remove)
+    }
+
+    /// Moves `users` to voice or stage channel `channel`, one after the
+    /// other: everybody back from the breakout rooms, or a whole team at
+    /// once. Returns those who were moved; who left voice meanwhile is
+    /// passed over. Needs the Move Members permission and Connect in
+    /// `channel`.
+    ///
+    /// Who is in a channel is in the cache:
+    /// [`GuildCache::voice_channel_states`](rda_cache::GuildCache::voice_channel_states).
+    ///
+    /// # Errors
+    ///
+    /// The first other failure, such as a missing permission; who was moved
+    /// before stays moved.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, team: Vec<rda::model::id::UserId>, stage: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let moved = ctx.guild_id()?.move_members(&ctx, team, stage).await?;
+    /// ctx.reply(format!("Moved {} people.", moved.len())).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Guild Member"
+    // (`channel_id`: MOVE_MEMBERS).
+    fn move_members(
+        self,
+        via: &impl AsHttp,
+        users: impl IntoIterator<Item = UserId>,
+        channel: ChannelId,
+    ) -> BoxFuture<'static, Result<Vec<UserId>>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        let guild: GuildId = self.into();
+        let moves: Vec<_> = users
+            .into_iter()
+            .map(|user| (user, guild.move_member(via, user, channel)))
+            .collect();
+        Box::pin(async move {
+            let mut moved = Vec::with_capacity(moves.len());
+            for (user, request) in moves {
+                match request.await {
+                    Ok(_) => moved.push(user),
+                    Err(error)
+                        if error.discord_code() == Some(codes::TARGET_NOT_IN_VOICE)
+                            || error.is_not_found() => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(moved)
+        })
+    }
+
+    /// Fetches the guild from Discord, past the cache: for a value that must
+    /// be current, or what the cache does not keep, such as the approximate
+    /// number of members who are online.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example when the bot is not in
+    /// the guild.
+    // discord: developers/resources/guild.mdx, "Get Guild".
+    fn fetch(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildWithCounts>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        let http = via.as_http().clone();
+        let guild = self.into();
+        Box::pin(async move { Ok(http.api().get_guild(guild).with_counts(true).await?) })
+    }
+
+    /// Fetches member `user` from Discord, past the cache: whether they are
+    /// (still) in the guild, and their roles as they are now. `None` when
+    /// they are not a member.
+    ///
+    /// [`Resolver::member`](crate::resolve::Resolver::member) asks the cache
+    /// first, which is faster where a slightly old answer will do.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request for another reason, for example when
+    /// the bot is not in the guild.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, winner: rda::model::id::UserId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// if ctx.guild_id()?.fetch_member(&ctx, winner).await?.is_none() {
+    ///     ctx.reply("The winner left, drawing again.").await?;
+    /// }
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Get Guild Member".
+    fn fetch_member(
+        self,
+        via: &impl AsHttp,
+        user: UserId,
+    ) -> BoxFuture<'static, Result<Option<GuildMember>>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        let http = via.as_http().clone();
+        let guild = self.into();
+        Box::pin(async move {
+            match http.api().get_guild_member(guild, user).await {
+                Ok(member) => Ok(Some(member)),
+                // discord: developers/topics/opcodes-and-status-codes.mdx,
+                // 10007 "Unknown member" and 10013 "Unknown user".
+                Err(error)
+                    if matches!(
+                        error.code(),
+                        Some(codes::UNKNOWN_MEMBER | codes::UNKNOWN_USER)
+                    ) =>
+                {
+                    Ok(None)
+                }
+                Err(error) => Err(error.into()),
+            }
+        })
+    }
+
+    /// Turns the guild's invites off (`true`), so that nobody can join with
+    /// one, or on again. Needs the Manage Guild permission. Unlike
+    /// [`EditIncidentActions::pause_invites`], it has no end.
+    ///
+    /// Reads the guild first, as Discord takes its features only as a whole
+    /// list. Returns whether anything changed.
+    ///
+    /// # Errors
+    ///
+    /// When either request fails, for example without the permission.
+    // discord: developers/resources/guild.mdx, "Mutable Guild Features"
+    // (`INVITES_DISABLED`: MANAGE_GUILD).
+    fn set_invites_disabled(
+        self,
+        via: &impl AsHttp,
+        disabled: bool,
+    ) -> BoxFuture<'static, Result<bool>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        let http = via.as_http().clone();
+        let guild = self.into();
+        Box::pin(async move {
+            let mut features = http.api().get_guild(guild).await?.features;
+            if features.contains(&GuildFeature::InvitesDisabled) == disabled {
+                return Ok(false);
+            }
+            features.retain(|feature| *feature != GuildFeature::InvitesDisabled);
+            if disabled {
+                features.push(GuildFeature::InvitesDisabled);
+            }
+            let body = GuildPatchRequestPartial::new().features(features);
+            http.api().update_guild(guild, body).await?;
+            Ok(true)
+        })
+    }
 
     /// Fetches the guild's owner as a member, with two requests: the guild
     /// (for its owner's ID), then the member.
