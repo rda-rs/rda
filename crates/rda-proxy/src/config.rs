@@ -68,7 +68,7 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--invalid-request-limit",
         "RDA_PROXY_INVALID_REQUEST_LIMIT",
-        "Invalid requests per 10 minutes for this IP [default: 10000]",
+        "Invalid requests per 10 minutes for this IP, at most 10000 [default: 10000]",
     ),
     (
         "--max-body-mib",
@@ -352,7 +352,6 @@ impl RestConfig {
     }
 }
 
-/// The shared counter from `--redis` or `--redis-file` and
 /// Whether `url` has a scheme the Redis store connects to: one server
 /// (`redis://`, `rediss://`) or a Redis Cluster (`redis+cluster://`,
 /// `rediss+cluster://`, with nodes separated by commas).
@@ -370,6 +369,7 @@ pub(crate) fn is_redis_url(url: &str) -> bool {
     })
 }
 
+/// The shared counter from `--redis` or `--redis-file` and
 /// `--redis-counter`, if a Redis URL is given.
 fn shared_counter(
     value: &dyn Fn(&str) -> Option<(String, String)>,

@@ -174,6 +174,44 @@ need none of it.
   an `ApplicationCommandType` instead of a number.
 - The scopes in `HttpError::MissingScope` and
   `AuthorizationUrlError` are `OAuth2Scope`s instead of text.
+- **Languages are a `Locale`** in `Locales` (`new`, `from_dir`, `add`, `get`,
+  `message`, `translate`, `default_locale`, `locales`), its errors,
+  `CommandSpec::localized` and the tools for tests. Text such as `"de"` still
+  works where a language is given; `Locales::message` takes `ctx.locale()` as
+  it is.
+- **The webhook events are typed**: `WebhookEvent::kind` is an
+  `ApplicationWebhookEventType`, which `WebhookEvents::on_error` gets too,
+  every `timestamp` an `Option<Timestamp>`, the scopes of
+  `ApplicationAuthorized` are `OAuth2Scope`s and its `guild` is a `Guild`. The
+  `flags` of a `GameMessage` are `MessageFlags` and its `metadata` a map of
+  texts.
+- **Times you read are a `Timestamp`** instead of a `Wall`, so
+  they can be shown with `relative()`: `QueuedJob::due_at`, `DeadJob::died_at`,
+  `DrainReport::next_due`, `TaskControl::next_run`, `TaskCtx::scheduled_for`,
+  `ScheduledCtx::scheduled_at`, `Cron::next_after`, the start of a recording
+  and the argument of `Jobs::retry_all_dead`. `to_wall()` gives the old type.
+  What takes the current time takes both types now, such as
+  `EntitlementExt::is_active`, `TokenGrant::expires_within` and the checks of
+  the cache.
+- `Flow::user_id()` is a `UserId`, like `Ctx::user_id()`.
+- `Capabilities::missing_intents()` gives `Intents` instead of their names;
+  `names()` gives those.
+- `Config::log_format()` is a `LogFormat`, which reads from text and
+  is in `rda::config` too, without the `telemetry` feature.
+- `PositionError::NotFound` is `RoleNotFound(RoleId)` or
+  `ChannelNotFound(ChannelId)`. `CollectComponents::max` takes a `u32`, like
+  the other collectors. `RestEntry::error` of a recording is a
+  `TransportErrorKind`.
+- `rda-test`: `SentMessage::flags` are `MessageFlags`,
+  `Response::callback_type` is an `InteractionCallbackType`, `typed_option`
+  takes an `OptionKind`, `TestClient::say` gives a `MessageId` and
+  `PROMPT_MESSAGE` is one. IDs can be given as a number or as an ID
+  (`bot.click("vote", message_id)`), also in `FakeVoice`.
+- `rda-gateway`: `BotPresence::since` takes a `Wall` or a
+  `Timestamp` instead of milliseconds.
+- `rda-lavalink`: the `channel_id` of `VoiceServer` is a
+  `ChannelId`, `PlayerState::time` an `Option<Timestamp>` and
+  `PlaylistInfo::selected_track` an `Option<usize>`.
 
 ### Added
 
@@ -289,11 +327,11 @@ need none of it.
   `ClientBuilder::max_concurrent_interactions`.
 - The log warns when commands and clicks wait because every place for
   interaction handlers is taken.
-- One name for the same thing in every builder. The names there were stay and
-  do the same: `EditMember::nickname` and `clear_nickname` (`nick`),
-  `EmbedImage::description` (`alt`), `ephemeral_if` on `ctx.confirm(..)` and
-  `Paginator` (`ephemeral`), and `push_strikethrough`, `push_code_block` and
-  `push_quote` on `MessageBuilder` (`push_strike`, `push_codeblock`, `quote`).
+- One name for the same thing in every builder: `EditMember::nickname` and
+  `clear_nickname`, `EmbedImage::description`, `ephemeral_if` on
+  `ctx.confirm(..)` and `Paginator`, and `push_strikethrough`,
+  `push_code_block` and `push_quote` on `MessageBuilder`. The names they
+  replace are listed under "Breaking".
 - `attach_files` on `ctx.reply(..)` and on replies to a message, as on `Reply`.
 - `JobHandler::FORMER_NAMES` and `#[job(former_names = ["old"])]`: jobs saved
   under a name the job had before still run.
@@ -405,18 +443,8 @@ need none of it.
   and `Envelope::joined`.
 - `VoiceFrame::received_at` says when a received frame was handed out, to
   compare with its RTP timestamp, which the sender chooses.
-- `time()` on `WebhookEvent` and every typed webhook event reads the event's
-  time, which Discord writes without a time zone, as a UTC `Timestamp`.
 - `GameMessage` has `kind`, `sent_at`, `edited_at` and `recipient_id`.
-- `Timestamp::from_unix_secs`, and accessors that read the number fields of
-  the gateway in the right unit: `TypingStart::started_at`,
-  `Activity::created_time`, `ActivityTimestamps::start_time` and `end_time`,
-  and `voice_started_at` on `VoiceChannelStartTimeUpdate` and
-  `ChannelInfoChannel`.
-- Colors that Discord sends can be read as `Color`: `color_value()` on embeds
-  and roles, `accent_color_value()` on users and containers,
-  `burst_color_values()` on reactions and `color_values()` on a shared client
-  theme.
+- `Timestamp::from_unix_secs`.
 - An HTTP proxy between the bot and the internet: REST requests and gateway
   connections go through the proxy of `HTTPS_PROXY` or `ALL_PROXY`, except for
   the hosts in `NO_PROXY`. `ClientBuilder::network_proxy`,
@@ -622,8 +650,8 @@ need none of it.
   membership of those in the server.
 - `ctx.plugin_enabled::<P>(guild)` tells the events and tasks of a switchable
   plugin whether it is on.
-- `TaskCtx::scheduled_at` is the scheduled time as a `Timestamp`, and the
-  permission checks of the cache and `Schedule::at` take a `Timestamp` too.
+- The permission checks of the cache and `Schedule::at` take a `Timestamp` as
+  well as a `Wall`.
 - Mentions and `Timestamp` markup convert to text (`embed.field("By",
   user.mention())`) and fill placeholders of `i18n!` messages; an avatar URL
   can be given to `Embed::thumbnail` as it is.
@@ -785,7 +813,7 @@ need none of it.
 - A user who closes a form or does not answer is logged at DEBUG, no longer as
   a failed handler.
 - Log lines name the whole command (`mod warn add`), and a panic with its
-  message. The metric labels stay as they are.
+  message.
 - Handlers without `-> Result`, and values that are not commands, buttons,
   forms, tasks, jobs or event handlers, give a compile error that says what to
   write.
@@ -1005,18 +1033,6 @@ need none of it.
 - A crossfade into a song with `start_at` is at most half of what is left of
   that song.
 - Ogg Opus files whose packets are not 20 ms long play at the right speed.
-  <!-- For the one who merges, not for the changelog. Not proven, because it
-  depends on what Discord or Lavalink sends (only fake servers were used):
-- 5 (moved by someone else): which of the two events comes first, and how
-  Discord answers the old token. The new code is right for both orders;
-  without a new server it tries the known one after 3 seconds.
-- 6 (late leave after a new gateway session): whether Discord sends it. If the
-  bot is really out, the call ends at its 10 second deadline and the Lavalink
-  player after the voice timeout.
-- 7 (join in the same channel): what Discord answers. Nothing is sent now.
-- 8 (4006/4009 with Lavalink): whether the Lavalink server recovers by itself.
-- 9 (event before the answer): seen with a fake node only.
-- 13 (TrackEnd before Disconnected): a race; the order is now fixed. -->
 - A presence set while the bot runs stays when the bot reshards, and when a
   shard starts again after its session lease was lost. Before, the new shards
   showed the presence the client was built with. A presence of one shard
@@ -1338,6 +1354,14 @@ need none of it.
   described without that list is kept instead of dropped, and each
   `Invocation::entitlement` has its own ID and the user it belongs to.
 - `Debug` no longer prints the join, spectate and match secrets of an activity.
+- The documentation says what each query setter does, which bot permissions an
+  event needs, which cache setting fills `old`, what every message type means
+  and which language a `Locale` is. About 150 other places said something the
+  code does not do, among them the errors of `ClientBuilder::build`, the end
+  of a poll, a waiting event handler and the keys of `#[command]`.
+- The guide shows `OAuthManager` for the login with Discord and
+  `#[derive(RoleConnectionMetadata)]` with `LinkedRoles` for linked roles,
+  instead of doing both by hand.
 
 ## [0.1.1] - 2026-12-23
 

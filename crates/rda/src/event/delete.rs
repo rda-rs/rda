@@ -125,7 +125,8 @@ deletes! {
     /// cached).
     GuildRoleDelete => GuildRoleDelete(rda_model::gateway::GuildRoleDelete),
         old Role(rda_model::guild::GuildRole);
-    /// An invite was deleted (`INVITE_DELETE`). `old` needs
+    /// An invite was deleted (`INVITE_DELETE`). Discord sends it only while
+    /// the bot has Manage Channels in the invite's channel. `old` needs
     /// [`CachePolicy::invites`] (off by
     /// default).
     ///
@@ -153,6 +154,7 @@ deletes! {
     GuildSoundboardSoundDelete => GuildSoundboardSoundDelete(rda_model::gateway::GuildSoundboardSoundDelete),
         old SoundboardSound(rda_model::guild::SoundboardSound);
     /// An auto moderation rule was deleted (`AUTO_MODERATION_RULE_DELETE`).
+    /// Discord sends it only while the bot has Manage Server.
     /// `old` needs
     /// [`CachePolicy::automod_rules`]
     /// (off by default).
@@ -170,7 +172,8 @@ deletes! {
     #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::integrations`]: crate#feature-flags")]
     IntegrationDelete => IntegrationDelete(rda_model::gateway::IntegrationDelete),
         old Integration(rda_model::gateway::GatewayIntegration);
-    /// An entitlement was deleted (`ENTITLEMENT_DELETE`). `old` needs
+    /// An entitlement was deleted (`ENTITLEMENT_DELETE`), for example after a
+    /// refund. One that runs out is not deleted. `old` needs
     /// [`CachePolicy::entitlements`]
     /// (on by default).
     ///

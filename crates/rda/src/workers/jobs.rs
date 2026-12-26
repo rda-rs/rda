@@ -552,7 +552,7 @@ impl JobQueue {
             // The drain read the next due time itself: a store error there
             // fails the run and leaves the safety alarm set.
             Ok(report) => match report.next_due {
-                Some(due) => storage.set_alarm(at(due)).await?,
+                Some(due) => storage.set_alarm(at(due.to_wall())).await?,
                 None => storage.delete_alarm().await?,
             },
             Err(error) => {

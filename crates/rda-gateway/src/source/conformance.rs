@@ -40,6 +40,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
+use rda_model::id::GuildId;
 use rda_rt::tokio::Cancellation;
 use tokio::sync::mpsc;
 
@@ -571,7 +572,10 @@ pub async fn reply_partition(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
     .await;
     // A guild in partition 0 (held by "a") requested from "b".
     let guild = (1..)
-        .find(|&id| PartitionKey::Guild(id).partition(PARTITIONS) == 0)
+        .find(|&id| {
+            GuildId::new(id)
+                .is_some_and(|guild| PartitionKey::Guild(guild).partition(PARTITIONS) == 0)
+        })
         .expect("some guild is in partition 0");
     let command = ShardCommand::new(0, member_request(guild), Wall::UNIX_EPOCH).expect("valid");
     sinks[1].send(command.clone()).await.expect("sent");

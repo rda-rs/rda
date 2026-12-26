@@ -62,13 +62,14 @@ use bytes::Bytes;
 use rda::client::ClientBuilder;
 use rda::record::{Body, GatewayEntry, Recording, Redactor, RestEntry};
 use rda_base::rt::BoxFuture;
-use rda_base::time::{Clock, Wall};
+use rda_base::time::Clock;
 use rda_gateway::pipeline::watermark::SeqToken;
 use rda_gateway::source::{Deliveries, Delivery, EventEnvelope, EventSource, SourceError};
 use rda_http::client::Http;
 use rda_http::route::{Method, Route};
 use rda_http::transport::{Transport, TransportError, TransportErrorKind};
 use rda_model::secret::Token;
+use rda_model::timestamp::Timestamp;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{Cancellation, TaskTracker, TokioRuntime};
 use serde_json::Value;
@@ -94,7 +95,7 @@ impl Replay {
     /// paused.
     pub fn new(recording: Recording) -> Self {
         Self {
-            clock: TestClock::new(recording.started_at),
+            clock: TestClock::new(recording.started_at.to_wall()),
             recording,
             tail: Duration::from_secs(10),
         }
@@ -445,12 +446,7 @@ fn parse_method(method: &http::Method) -> Option<Method> {
 /// The recorded response of `entry`.
 fn response(entry: &RestEntry) -> Result<http::Response<Bytes>, TransportError> {
     let Some(status) = entry.status else {
-        let kind = match entry.error.as_deref() {
-            Some("connect") => TransportErrorKind::Connect,
-            Some("timeout") => TransportErrorKind::Timeout,
-            Some("body_too_large") => TransportErrorKind::BodyTooLarge,
-            _ => TransportErrorKind::Other,
-        };
+        let kind = entry.error.unwrap_or(TransportErrorKind::Other);
         return Err(TransportError::new(kind, Some("recorded failure".into())));
     };
     let mut builder = http::Response::builder().status(status);
@@ -491,7 +487,7 @@ fn stable_body(body: &Bytes, keep_content: bool) -> Body {
 pub struct ReplayReport {
     recorded: Vec<RestEntry>,
     calls: Vec<ReplayedCall>,
-    started_at: Wall,
+    started_at: Timestamp,
     keep_content: bool,
     signals: Vec<GatewayEntry>,
     sessions: BTreeMap<u32, u64>,
@@ -595,7 +591,7 @@ impl ReplayReport {
     }
 
     /// The wall time the replay started at: the recording's start.
-    pub fn started_at(&self) -> Wall {
+    pub fn started_at(&self) -> Timestamp {
         self.started_at
     }
 

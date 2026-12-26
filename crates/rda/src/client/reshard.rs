@@ -415,7 +415,7 @@ impl Launcher {
                 reason: FatalReason::ShardingRequired,
                 message: format!("cannot read the recommended shard count: {error}"),
             })?;
-        // discord: topics/gateway.mdx, "Sharding": the recommended count.
+        // discord: developers/events/gateway.mdx, "Sharding": the recommended count.
         let recommended = u32::try_from(gateway.shards.max(1)).unwrap_or(1);
         let total = next_total(old, recommended, self.inner.shard_multiple);
         if let Some(starts) = &self.starts {

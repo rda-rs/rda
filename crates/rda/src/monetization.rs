@@ -124,7 +124,7 @@ pub trait EntitlementExt: crate::sealed::Sealed {
     /// from one looks unlimited even after its subscription ended. For
     /// the changes of an [`EntitlementEvents`] stream use
     /// [`EntitlementEvent::is_active`], which knows the difference.
-    fn is_active(&self, now: Wall) -> bool;
+    fn is_active(&self, now: impl Into<Wall>) -> bool;
 
     /// Whether this is a test entitlement: its type is
     /// `TEST_MODE_PURCHASE` (4).
@@ -164,13 +164,13 @@ pub trait EntitlementExt: crate::sealed::Sealed {
 }
 
 impl EntitlementExt for Entitlement {
-    fn is_active(&self, now: Wall) -> bool {
+    fn is_active(&self, now: impl Into<Wall>) -> bool {
         in_force(
             self.deleted,
             self.consumed == Some(true),
             self.starts_at,
             self.ends_at,
-            now,
+            now.into(),
         )
     }
 

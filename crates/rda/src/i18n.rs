@@ -55,14 +55,7 @@ use std::path::{Path, PathBuf};
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 use rda_model::command::CommandSpec;
-
-/// Discord's locale tags; a locale folder must be named after one.
-// discord: developers/reference.mdx, "Locales".
-const DISCORD_LOCALES: [&str; 32] = [
-    "id", "da", "de", "en-GB", "en-US", "es-ES", "es-419", "fr", "hr", "it", "lt", "hu", "nl",
-    "no", "pl", "pt-BR", "ro", "fi", "sv-SE", "vi", "tr", "cs", "el", "bg", "ru", "uk", "hi", "th",
-    "zh-CN", "ja", "zh-TW", "ko",
-];
+use rda_model::user::Locale;
 
 /// Translations for every loaded locale. Cheap to share with an `Arc`;
 /// the client keeps one.
@@ -83,8 +76,8 @@ const DISCORD_LOCALES: [&str; 32] = [
 /// value, pass it through
 /// [`format::isolate`](rda_model::format::isolate) instead.
 pub struct Locales {
-    default: String,
-    bundles: BTreeMap<String, FluentBundle<FluentResource>>,
+    default: Locale,
+    bundles: BTreeMap<Locale, FluentBundle<FluentResource>>,
     isolating: bool,
     /// Other sets to look a key up in when the bundles lack it, in order.
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -93,16 +86,15 @@ pub struct Locales {
 
 impl Locales {
     /// No translations yet, with `default` as the fallback locale for
-    /// messages (usually the language the code's texts are in, such as
-    /// `en-US`).
+    /// messages: usually the language the code's texts are in, such as
+    /// `"en-US"` or [`Locale::EnUs`].
     ///
     /// # Errors
     ///
     /// [`I18nError::UnknownLocale`] when `default` is not a Discord locale.
-    pub fn new(default: &str) -> Result<Self, I18nError> {
-        check_locale(default)?;
+    pub fn new(default: impl Into<Locale>) -> Result<Self, I18nError> {
         Ok(Self {
-            default: default.to_owned(),
+            default: supported(default.into())?,
             bundles: BTreeMap::new(),
             isolating: false,
             #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -155,19 +147,15 @@ impl Locales {
     /// [`I18nError::Io`] when a file cannot be read,
     /// [`I18nError::UnknownLocale`] for a folder that is not named after a
     /// Discord locale, and the errors of [`add`](Self::add).
-    pub fn from_dir(dir: impl AsRef<Path>, default: &str) -> Result<Self, I18nError> {
+    pub fn from_dir(dir: impl AsRef<Path>, default: impl Into<Locale>) -> Result<Self, I18nError> {
         let dir = dir.as_ref();
         let mut locales = Self::new(default)?;
         for folder in sorted_entries(dir)? {
-            let locale = folder
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or_default()
-                .to_owned();
             if !folder.is_dir() {
                 continue;
             }
-            check_locale(&locale)?;
+            let name = folder.file_name().and_then(|name| name.to_str());
+            let locale = supported(Locale::from(name.unwrap_or_default()))?;
             for file in sorted_entries(&folder)? {
                 if file.extension().and_then(|extension| extension.to_str()) != Some("ftl") {
                     continue;
@@ -192,16 +180,20 @@ impl Locales {
     /// [`I18nError::Syntax`] when `source` is not valid Fluent, and
     /// [`I18nError::Duplicate`] when a key is already defined for the
     /// locale.
-    pub fn add(mut self, locale: &str, source: impl Into<String>) -> Result<Self, I18nError> {
-        check_locale(locale)?;
+    pub fn add(
+        mut self,
+        locale: impl Into<Locale>,
+        source: impl Into<String>,
+    ) -> Result<Self, I18nError> {
+        let locale = supported(locale.into())?;
         let resource =
             FluentResource::try_new(source.into()).map_err(|(_, errors)| I18nError::Syntax {
-                locale: locale.to_owned(),
+                locale: locale.clone(),
                 message: errors.first().map(ToString::to_string).unwrap_or_default(),
             })?;
         let isolating = self.isolating;
-        let bundle = self.bundles.entry(locale.to_owned()).or_insert_with(|| {
-            let tag = locale.parse().unwrap_or_default();
+        let bundle = self.bundles.entry(locale.clone()).or_insert_with(|| {
+            let tag = locale.value().parse().unwrap_or_default();
             let mut bundle = FluentBundle::new_concurrent(vec![tag]);
             bundle.set_use_isolating(isolating);
             bundle
@@ -209,29 +201,27 @@ impl Locales {
         bundle
             .add_resource(resource)
             .map_err(|errors| I18nError::Duplicate {
-                locale: locale.to_owned(),
+                locale,
                 message: errors.first().map(ToString::to_string).unwrap_or_default(),
             })?;
         Ok(self)
     }
 
     /// The fallback locale.
-    pub fn default_locale(&self) -> &str {
+    pub fn default_locale(&self) -> &Locale {
         &self.default
     }
 
     /// The locales that have translations, in tag order.
-    pub fn locales(&self) -> impl Iterator<Item = &str> {
-        let tags: std::collections::BTreeSet<&str> = self
-            .sets()
-            .flat_map(|set| set.bundles.keys().map(String::as_str))
-            .collect();
-        tags.into_iter()
+    pub fn locales(&self) -> impl Iterator<Item = &Locale> {
+        let locales: std::collections::BTreeSet<&Locale> =
+            self.sets().flat_map(|set| set.bundles.keys()).collect();
+        locales.into_iter()
     }
 
     /// The text of `key` in exactly `locale`, without arguments or
     /// fallback; `None` when that locale lacks it.
-    pub fn get(&self, locale: &str, key: &str) -> Option<String> {
+    pub fn get(&self, locale: &Locale, key: &str) -> Option<String> {
         self.format(locale, key, None)
     }
 
@@ -242,7 +232,7 @@ impl Locales {
     ///
     /// Arguments are inserted as they are, unless
     /// [`isolating`](Self::isolating) is on.
-    pub fn message(&self, locale: Option<&str>, key: &str, args: &[(&str, Arg<'_>)]) -> String {
+    pub fn message(&self, locale: Option<&Locale>, key: &str, args: &[(&str, Arg<'_>)]) -> String {
         self.find(locale, key, args)
             .unwrap_or_else(|| key.to_owned())
     }
@@ -251,7 +241,7 @@ impl Locales {
     /// no locale in the chain has `key`.
     pub(crate) fn find(
         &self,
-        locale: Option<&str>,
+        locale: Option<&Locale>,
         key: &str,
         args: &[(&str, Arg<'_>)],
     ) -> Option<String> {
@@ -263,7 +253,7 @@ impl Locales {
         let chain = locale
             .into_iter()
             .chain(locale.and_then(related))
-            .chain(self.sets().map(|set| set.default.as_str()));
+            .chain(self.sets().map(|set| &set.default));
         chain
             .into_iter()
             .find_map(|candidate| self.format(candidate, key, args))
@@ -271,23 +261,28 @@ impl Locales {
 
     /// The typed `message` (see [`i18n!`](crate::i18n!)) in `locale`,
     /// with the same fallback as [`message`](Self::message).
-    pub fn translate<M: Message>(&self, locale: Option<&str>, message: &M) -> String {
+    pub fn translate<M: Message>(&self, locale: Option<&Locale>, message: &M) -> String {
         self.message(locale, M::KEY, &message.args())
     }
 
     /// `spec` with its translations from every loaded locale filled in;
     /// see [`CommandSpec::localized`] for the keys.
     pub fn localize(&self, spec: CommandSpec) -> CommandSpec {
-        let locales: Vec<&str> = self.locales().collect();
+        let locales: Vec<Locale> = self.locales().cloned().collect();
         spec.localized(&locales, |locale, key| self.get(locale, key))
     }
 
-    fn format(&self, locale: &str, key: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
+    fn format(&self, locale: &Locale, key: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
         self.sets()
             .find_map(|set| set.format_own(locale, key, args))
     }
 
-    fn format_own(&self, locale: &str, key: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
+    fn format_own(
+        &self,
+        locale: &Locale,
+        key: &str,
+        args: Option<&FluentArgs<'_>>,
+    ) -> Option<String> {
         let bundle = self.bundles.get(locale)?;
         let pattern = bundle.get_message(key)?.value()?;
         let mut errors = Vec::new();
@@ -506,8 +501,9 @@ impl<Marker> From<rda_model::id::Id<Marker>> for Arg<'_> {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum I18nError {
-    /// A locale folder or tag is not one of Discord's locales.
-    UnknownLocale(String),
+    /// A locale folder or tag is not one of the languages Discord has
+    /// ([`Locale::is_supported`]).
+    UnknownLocale(Locale),
     /// A file or folder could not be read.
     Io {
         /// The path.
@@ -518,14 +514,14 @@ pub enum I18nError {
     /// A Fluent source has a syntax error.
     Syntax {
         /// The locale it was added to.
-        locale: String,
+        locale: Locale,
         /// The first error, as Fluent describes it.
         message: String,
     },
     /// A key is defined twice for one locale.
     Duplicate {
         /// The locale.
-        locale: String,
+        locale: Locale,
         /// The first error, as Fluent describes it.
         message: String,
     },
@@ -571,19 +567,20 @@ impl std::error::Error for I18nError {
     }
 }
 
-fn check_locale(locale: &str) -> Result<(), I18nError> {
-    if DISCORD_LOCALES.contains(&locale) {
-        Ok(())
+/// `locale`, if Discord has it as a language.
+fn supported(locale: Locale) -> Result<Locale, I18nError> {
+    if locale.is_supported() {
+        Ok(locale)
     } else {
-        Err(I18nError::UnknownLocale(locale.to_owned()))
+        Err(I18nError::UnknownLocale(locale))
     }
 }
 
 /// The locale to try after `locale` before the default one.
-fn related(locale: &str) -> Option<&'static str> {
+fn related(locale: &Locale) -> Option<&'static Locale> {
     // Latin American Spanish reads European Spanish; Traditional Chinese
     // never falls back to Simplified.
-    (locale == "es-419").then_some("es-ES")
+    matches!(locale, Locale::Es419).then_some(&Locale::EsEs)
 }
 
 /// The entries of `dir`, sorted by name.
@@ -629,13 +626,19 @@ mod tests {
         let locales = locales();
         let args = [("user", Arg::from("Ana")), ("number", Arg::from(4))];
         assert_eq!(
-            locales.message(Some("de"), "rolled", &args),
+            locales.message(Some(&Locale::De), "rolled", &args),
             "Ana hat 4 geworfen."
         );
-        assert_eq!(locales.message(Some("es-419"), "hello", &[]), "¡Hola!");
-        assert_eq!(locales.message(Some("fr"), "hello", &[]), "Hello!");
+        assert_eq!(
+            locales.message(Some(&Locale::Es419), "hello", &[]),
+            "¡Hola!"
+        );
+        assert_eq!(locales.message(Some(&Locale::Fr), "hello", &[]), "Hello!");
         assert_eq!(locales.message(None, "hello", &[]), "Hello!");
-        assert_eq!(locales.message(Some("de"), "missing", &[]), "missing");
+        assert_eq!(
+            locales.message(Some(&Locale::De), "missing", &[]),
+            "missing"
+        );
     }
 
     #[test]
@@ -706,10 +709,12 @@ mod tests {
 
     #[test]
     fn bad_input_is_reported() {
-        assert!(matches!(
-            Locales::new("english"),
-            Err(I18nError::UnknownLocale(_))
-        ));
+        for unknown in ["english", "ar"] {
+            assert!(matches!(
+                Locales::new(unknown),
+                Err(I18nError::UnknownLocale(locale)) if locale.value() == unknown
+            ));
+        }
         let base = Locales::new("en-US").unwrap();
         assert!(matches!(
             base.add("en-US", "= broken"),

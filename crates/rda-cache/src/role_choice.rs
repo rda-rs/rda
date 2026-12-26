@@ -52,8 +52,9 @@ impl RoleBlock {
         guild: &Guild,
         bot: &MemberView<'_>,
         role: RoleId,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> Result<Option<Self>, UnknownReason> {
+        let now = now.into();
         role_block(&Whole(guild), bot, role, now, false)
     }
 
@@ -83,8 +84,9 @@ impl RoleBlock {
         guild: &Guild,
         member: &MemberView<'_>,
         role: RoleId,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> Result<Option<Self>, UnknownReason> {
+        let now = now.into();
         role_block(&Whole(guild), member, role, now, true)
     }
 }

@@ -10,7 +10,7 @@ use std::time::Duration;
 use rda_base::time::Wall;
 use rda_base::trace::TraceContext;
 use rda_http::builders::Reply;
-use rda_model::id::GuildId;
+use rda_model::id::{GuildId, UserId};
 use rda_model::interaction::InteractionType;
 use rda_rt::crypto::{CustomIdSigner, SignError};
 use rda_store::{Expect, StoreErrorKind};
@@ -138,6 +138,8 @@ pub(super) struct Turn {
     pub(super) def: FlowDef,
     pub(super) id: String,
     pub(super) interaction: IncomingInteraction,
+    /// Who the interaction is from.
+    pub(super) user: UserId,
     store: Store,
     signer: CustomIdSigner,
     state: Mutex<RunState>,
@@ -175,6 +177,10 @@ impl Turn {
         record: Record,
         version: u64,
     ) -> Result<Arc<Self>> {
+        let user = interaction
+            .core
+            .user_id
+            .ok_or_else(|| Error::internal("the interaction names no user"))?;
         let states = &interaction.states;
         let signer = states.get::<CustomIdSigner>().map_err(|_| {
             Error::internal(
@@ -195,6 +201,7 @@ impl Turn {
             store: store.0.as_ref().clone(),
             signer: signer.0.as_ref().clone(),
             interaction,
+            user,
             state: Mutex::new(RunState {
                 record,
                 version,

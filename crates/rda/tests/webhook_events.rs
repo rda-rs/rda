@@ -39,7 +39,7 @@ async fn signed_events_reach_their_handlers_once_and_forged_ones_get_401() {
         .on(move |event: WebhookEvent| {
             let all = all.clone();
             async move {
-                all.send(event.kind).unwrap();
+                all.send(event.kind.value().to_owned()).unwrap();
                 Ok(())
             }
         });
@@ -222,7 +222,7 @@ async fn a_server_of_ones_own_answers_events_with_the_handler() {
         .on(move |event: WebhookEvent| {
             let all = all.clone();
             async move {
-                all.send(event.kind).unwrap();
+                all.send(event.kind.value().to_owned()).unwrap();
                 Ok(())
             }
         })

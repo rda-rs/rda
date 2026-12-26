@@ -5,6 +5,7 @@
 
 #![cfg(feature = "gateway")]
 
+use rda_model::interaction::InteractionCallbackType;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -54,7 +55,10 @@ fn names(out: &TestOutcome) -> Vec<String> {
 /// An empty list of suggestions and nothing else: no error message.
 fn assert_withheld(out: &TestOutcome) {
     assert_eq!(out.responses().len(), 1, "exactly one answer");
-    assert_eq!(out.responses()[0].callback_type(), Some(8));
+    assert_eq!(
+        out.responses()[0].callback_type(),
+        Some(InteractionCallbackType::ApplicationCommandAutocompleteResult)
+    );
     assert!(out.suggestions().is_empty(), "{:?}", out.suggestions());
 }
 

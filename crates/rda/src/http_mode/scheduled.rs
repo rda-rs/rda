@@ -4,8 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
-use rda_base::time::Wall;
 use rda_http::client::{Http, Priority};
+use rda_model::timestamp::Timestamp;
 
 use crate::error::Result;
 use crate::sync::SharedFn;
@@ -16,7 +16,7 @@ use crate::sync::SharedFn;
 pub struct ScheduledCtx {
     http: Http,
     cron: String,
-    scheduled_at: Wall,
+    scheduled_at: Timestamp,
 }
 
 impl fmt::Debug for ScheduledCtx {
@@ -33,7 +33,7 @@ impl ScheduledCtx {
     /// handler talks to Discord through `http`. `rda::workers::scheduled`
     /// builds it from the Worker's event; build it yourself to drive the
     /// handlers from another scheduler or a test.
-    pub fn new(http: Http, cron: impl Into<String>, scheduled_at: Wall) -> Self {
+    pub fn new(http: Http, cron: impl Into<String>, scheduled_at: Timestamp) -> Self {
         Self {
             http,
             cron: cron.into(),
@@ -54,7 +54,7 @@ impl ScheduledCtx {
 
     /// When the run was due. A run can start a little later; use this,
     /// not the current time, to decide which period the run covers.
-    pub fn scheduled_at(&self) -> Wall {
+    pub fn scheduled_at(&self) -> Timestamp {
         self.scheduled_at
     }
 }

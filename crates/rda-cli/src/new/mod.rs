@@ -46,7 +46,10 @@ Options:
   --path <DIR>        Create the project in DIR instead of ./NAME
   --rda-path <DIR>    Depend on a local RDA checkout (its root folder)
                       instead of the crates.io release
-  -h, --help          Show this help";
+  -h, --help          Show this help
+
+Exit codes: 0 when the project was created, 2 for usage errors or when the
+folder cannot be written.";
 
 /// A built-in project template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,7 +261,7 @@ fn try_it(template: Template) -> &'static str {
             "Then try `/timeout` on a test member. The bot can only act on members whose \
              highest role is below its own: in Server Settings › Roles, drag the bot's role \
              above the roles of the members it should moderate. The commands are shown to \
-             members with the Ban Members, Kick Members or Moderate Members permission; \
+             members with the Ban Members, Kick Members or Timeout Members permission; \
              server admins can change that in Server Settings › Integrations."
         }
         Template::Community => {

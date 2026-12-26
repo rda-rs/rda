@@ -220,8 +220,7 @@ pub mod point {
     /// [`ModalCtx`](crate::interaction::modal::ModalCtx); output: nothing.
     ///
     /// Submissions taken by a handler waiting for them
-    /// ([`Ctx::show_modal`](crate::interaction::ctx::Ctx::show_modal) and
-    /// its result) do not pass through it; they pass through
+    /// ([`Ctx::modal`](crate::interaction::ctx::Ctx::modal)) do not pass through it; they pass through
     /// [`Interaction`].
     #[derive(Debug)]
     pub enum Modal {}
@@ -251,7 +250,7 @@ pub mod point {
     /// and forms taken by a [`View`](crate::interaction::view), by a
     /// confirmation or paginator, or by a handler waiting for them
     /// ([`Ctx::wait_for_component`],
-    /// [`Ctx::show_modal`](crate::interaction::ctx::Ctx::show_modal)).
+    /// [`Ctx::modal`](crate::interaction::ctx::Ctx::modal)).
     ///
     /// Runs outside the middleware of the other points, for the whole bot:
     /// it cannot be limited to a plugin or a command.
@@ -479,7 +478,8 @@ impl ScopedInvocation for point::Outgoing {}
 /// Code that runs around the calls of one point `I` (see [`point`]).
 ///
 /// Most middleware are closures made into one with [`event`], [`command`],
-/// [`component`] or [`outgoing`]. Implement the trait for a type that
+/// [`component`], [`modal`], [`autocomplete`], [`interaction`] or
+/// [`outgoing`]. Implement the trait for a type that
 /// carries configuration:
 ///
 /// ```
@@ -776,7 +776,8 @@ impl fmt::Debug for Middlewares {
 }
 
 /// A middleware made from a closure by [`event`], [`command`],
-/// [`component`] or [`outgoing`]; `I` is its point.
+/// [`component`], [`modal`], [`autocomplete`], [`interaction`] or
+/// [`outgoing`]; `I` is its point.
 ///
 #[cfg_attr(not(feature = "gateway"), doc = "[`event`]: crate#feature-flags")]
 pub struct FromFn<I, F> {

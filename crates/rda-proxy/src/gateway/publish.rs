@@ -382,7 +382,7 @@ fn ready_session(frame: &[u8]) -> Option<String> {
     if peeked.event_name(frame)? != b"READY" {
         return None;
     }
-    // discord: topics/gateway-events.mdx, "Ready": `d.session_id`.
+    // discord: developers/events/gateway-events.mdx, "Ready": `d.session_id`.
     let ready = serde_json::from_slice::<Ready<'_>>(peeked.data(frame)?).ok()?;
     Some(ready.session_id.to_owned())
 }

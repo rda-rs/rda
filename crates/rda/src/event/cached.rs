@@ -88,7 +88,8 @@ macro_rules! cached {
 
 cached! {
     /// A user was banned from a guild (`GUILD_BAN_ADD`; intent
-    /// `GUILD_MODERATION`). The payload has only the user; `old` is the
+    /// `GUILD_MODERATION`). Discord sends it only while the bot has Ban
+    /// Members or View Audit Log. The payload has only the user; `old` is the
     /// banned member as the cache last had it (roles, nickname, join
     /// time), so a handler can log or restore what the ban took. It needs
     /// the member kept by [`CachePolicy::members`] (by default only the

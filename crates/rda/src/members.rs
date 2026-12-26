@@ -143,7 +143,7 @@ impl MemberChunks {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ChunkError {
-    /// The client is not running, or has no shard for the guild.
+    /// The client is not running, so there is no shard to ask.
     NotRunning,
     /// Asking for the whole member list of this guild is rate limited (by
     /// Discord, or locally to avoid that) until `retry_after` has passed.

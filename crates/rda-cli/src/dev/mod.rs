@@ -56,7 +56,10 @@ Options:
                           killed [default: 30]
   -h, --help              Show this help
 
-Press Ctrl-C to stop the bot and rda dev.";
+Press Ctrl-C to stop the bot and rda dev.
+
+Exit codes: 2 for usage errors or when cargo cannot be run. After a failed
+build it waits for the next change.";
 
 /// The variable that selects the bot's run mode.
 const MODE: &str = "RDA_MODE";

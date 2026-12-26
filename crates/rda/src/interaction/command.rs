@@ -80,8 +80,8 @@ pub enum Defer {
 /// implementing [`Command::settings_at`].
 ///
 /// `None` fields are not set here: a subcommand inherits them from its
-/// group, and what is still unset falls back to the
-/// [worker settings](super::worker::WorkerConfig).
+/// group, and what is still unset has the default: [`Defer::Auto`] and
+/// public answers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ResponseSettings {

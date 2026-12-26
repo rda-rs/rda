@@ -3,6 +3,7 @@
 
 #![cfg(feature = "flows")]
 
+use rda_model::interaction::InteractionCallbackType;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -108,7 +109,10 @@ async fn a_flow_survives_a_restart_between_its_steps() {
     let (mut harness, effects) = harness();
     let started = harness.start("open_ticket").send().await;
     let reply = started.reply().unwrap();
-    assert_eq!(reply.callback_type(), Some(4));
+    assert_eq!(
+        reply.callback_type(),
+        Some(InteractionCallbackType::ChannelMessageWithSource)
+    );
     assert_eq!(reply.content(), Some("Ticket 1: which plan?"));
     let state = harness.instance(&started).await.unwrap();
     assert_eq!(state.status, FlowStatus::Running);
@@ -157,7 +161,10 @@ async fn an_unanswered_flow_times_out() {
     assert!(late.modal().is_none());
     // The prompt loses its buttons and the user is told why.
     let update = late.reply().unwrap();
-    assert_eq!(update.callback_type(), Some(7));
+    assert_eq!(
+        update.callback_type(),
+        Some(InteractionCallbackType::UpdateMessage)
+    );
     assert_eq!(
         update.message().unwrap()["components"],
         serde_json::json!([])
@@ -235,7 +242,10 @@ async fn forged_and_foreign_answers_are_refused() {
     let second = harness.click(&started, "basic").send().await;
     assert!(second.modal().is_none());
     assert_eq!(second.responses().len(), 1);
-    assert_eq!(second.responses()[0].callback_type(), Some(6));
+    assert_eq!(
+        second.responses()[0].callback_type(),
+        Some(InteractionCallbackType::DeferredUpdateMessage)
+    );
     assert_eq!(effects.numbers.load(Ordering::SeqCst), 1);
 }
 
@@ -336,7 +346,10 @@ async fn the_flow_attribute_builds_a_shared_flow() {
     // Shared: another user may answer.
     let answered = harness.click(&started, "Yes").user(7).send().await;
     let reply = answered.reply().unwrap();
-    assert_eq!(reply.callback_type(), Some(7));
+    assert_eq!(
+        reply.callback_type(),
+        Some(InteractionCallbackType::UpdateMessage)
+    );
     assert_eq!(reply.content(), Some("happy: true, answers: 1"));
     let state = harness.instance(&started).await.unwrap();
     assert_eq!((state.name.as_str(), state.version), ("survey", 2));

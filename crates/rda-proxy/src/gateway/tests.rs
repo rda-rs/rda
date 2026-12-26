@@ -596,7 +596,13 @@ async fn an_interaction_no_worker_reads_is_claimed_and_deferred() {
     .await
     .expect("the proxy deferred the interaction");
     assert_eq!(
-        claims.claim(31, ClaimHolder::Worker).await.unwrap(),
+        claims
+            .claim(
+                rda_model::id::InteractionId::new(31).unwrap(),
+                ClaimHolder::Worker
+            )
+            .await
+            .unwrap(),
         ClaimOutcome::Taken
     );
     stop(proxy, &mut connection).await;

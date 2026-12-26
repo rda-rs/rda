@@ -210,7 +210,6 @@ impl Persistence {
     }
 }
 
-/// How often a shard whose lease another process holds tries again.
 /// What one run of the client needs to save its sessions.
 pub(crate) struct Persister {
     sessions: SessionStore,

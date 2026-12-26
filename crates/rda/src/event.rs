@@ -1099,6 +1099,9 @@ events! {
     /// The shard connected and identified (`READY`).
     Ready => Ready(rda_model::gateway::Ready);
     /// A reaction was added to a message (`MESSAGE_REACTION_ADD`).
+    ///
+    /// The bot's own reactions arrive too: a handler that answers a
+    /// reaction with one of its own has to compare the user first.
     ReactionAdd => MessageReactionAdd(rda_model::gateway::MessageReactionAdd);
     /// A guild became available, or the bot joined one (`GUILD_CREATE`).
     ///
@@ -1124,20 +1127,29 @@ events! {
     /// The permissions of an application command changed
     /// (`APPLICATION_COMMAND_PERMISSIONS_UPDATE`).
     ApplicationCommandPermissionsUpdate => ApplicationCommandPermissionsUpdate(rda_model::interaction::CommandPermissions);
-    /// An auto moderation rule acted on a message (`AUTO_MODERATION_ACTION_EXECUTION`).
+    /// An auto moderation rule took an action (`AUTO_MODERATION_ACTION_EXECUTION`):
+    /// on a message, which may never have been posted, or on a member's
+    /// profile. One event comes for each action of the rule.
+    ///
+    /// Discord sends it only while the bot has Manage Server.
+    // discord: developers/events/gateway-events.mdx, "Auto Moderation".
     AutoModerationActionExecution => AutoModerationActionExecution(rda_model::gateway::AutoModerationActionExecution);
     /// An auto moderation rule was created (`AUTO_MODERATION_RULE_CREATE`).
+    /// Discord sends it only while the bot has Manage Server.
     AutoModerationRuleCreate => AutoModerationRuleCreate(rda_model::automod::AutoModerationRule);
     /// The answer to a request for the status and start time of a guild's voice channels
     /// (`CHANNEL_INFO`).
     ChannelInfo => ChannelInfo(rda_model::gateway::ChannelInfo);
-    /// A message was pinned or unpinned (`CHANNEL_PINS_UPDATE`).
+    /// A message was pinned or unpinned (`CHANNEL_PINS_UPDATE`). It does not
+    /// come when a pinned message is deleted.
     ChannelPinsUpdate => ChannelPinsUpdate(rda_model::gateway::ChannelPinsUpdate);
     /// A user or guild got an entitlement (subscribed or bought something) (`ENTITLEMENT_CREATE`).
     EntitlementCreate => EntitlementCreate(rda_model::monetization::Entitlement);
     /// An audit log entry was created (`GUILD_AUDIT_LOG_ENTRY_CREATE`).
+    /// Discord sends it only while the bot has View Audit Log.
     GuildAuditLogEntryCreate => GuildAuditLogEntryCreate(rda_model::gateway::GuildAuditLogEntryCreate);
-    /// A user was unbanned from a guild (`GUILD_BAN_REMOVE`).
+    /// A user was unbanned from a guild (`GUILD_BAN_REMOVE`). Discord sends
+    /// it only while the bot has Ban Members or View Audit Log.
     GuildBanRemove => GuildBanRemove(rda_model::gateway::GuildBanEvent);
     /// A guild's integrations changed (`GUILD_INTEGRATIONS_UPDATE`).
     GuildIntegrationsUpdate => GuildIntegrationsUpdate(rda_model::gateway::GuildIntegrationsUpdate);
@@ -1157,7 +1169,8 @@ events! {
     GuildSoundboardSoundCreate => GuildSoundboardSoundCreate(rda_model::guild::SoundboardSound);
     /// An integration was added to a guild (`INTEGRATION_CREATE`).
     IntegrationCreate => IntegrationCreate(rda_model::gateway::GatewayIntegration);
-    /// An invite was created (`INVITE_CREATE`).
+    /// An invite was created (`INVITE_CREATE`). Discord sends it only while
+    /// the bot has Manage Channels in the invite's channel.
     InviteCreate => InviteCreate(rda_model::gateway::InviteCreate);
     /// A user voted on a poll (`MESSAGE_POLL_VOTE_ADD`).
     MessagePollVoteAdd => MessagePollVoteAdd(rda_model::gateway::MessagePollVote);
@@ -1170,16 +1183,24 @@ events! {
     /// A stage instance was created (a stage went live) (`STAGE_INSTANCE_CREATE`).
     StageInstanceCreate => StageInstanceCreate(rda_model::channel::StageInstance);
     /// A user subscribed to an SKU (`SUBSCRIPTION_CREATE`).
+    ///
+    /// The subscription may not be active yet. Give what was bought by
+    /// entitlements ([`EntitlementCreate`]), not by subscriptions.
     SubscriptionCreate => SubscriptionCreate(rda_model::monetization::Subscription);
     /// The active threads of channels the bot gained access to (`THREAD_LIST_SYNC`).
     ThreadListSync => ThreadListSync(rda_model::gateway::ThreadListSync);
-    /// Users were added to or removed from a thread. Changes of other users need the
-    /// `GUILD_MEMBERS` intent (`THREAD_MEMBERS_UPDATE`).
+    /// Users were added to or removed from a thread (`THREAD_MEMBERS_UPDATE`).
+    ///
+    /// Without the privileged `GUILD_MEMBERS` intent, Discord sends it only
+    /// when the bot itself was added or removed. A handler for this event
+    /// asks for that intent, so turn it on in the Developer Portal or the
+    /// client does not start.
     ThreadMembersUpdate => ThreadMembersUpdate(rda_model::gateway::ThreadMembersUpdate);
     /// The bot's own thread member object changed (`THREAD_MEMBER_UPDATE`).
     ThreadMemberUpdate => ThreadMemberUpdate(rda_model::gateway::ThreadMemberUpdate);
     /// A user sent an effect (emoji reaction or soundboard sound) in a voice channel
-    /// (`VOICE_CHANNEL_EFFECT_SEND`).
+    /// (`VOICE_CHANNEL_EFFECT_SEND`). It comes only for the channel the bot
+    /// is connected to.
     VoiceChannelEffectSend => VoiceChannelEffectSend(rda_model::gateway::VoiceChannelEffectSend);
     /// The time a voice channel's call started changed (`VOICE_CHANNEL_START_TIME_UPDATE`).
     VoiceChannelStartTimeUpdate => VoiceChannelStartTimeUpdate(rda_model::gateway::VoiceChannelStartTimeUpdate);
@@ -1196,7 +1217,8 @@ updates! {
     /// A message was edited (`MESSAGE_UPDATE`). `old` is the message as
     /// the message cache ([`CachePolicy::messages`], off by default) had
     /// it before the edit, so the old content can be compared with the
-    /// new; it is only there with the `cache` feature.
+    /// new; it is only there with the `cache` feature. `tts` is always
+    /// `false` in an update.
     ///
     #[cfg_attr(feature = "cache", doc = "[`CachePolicy::messages`]: crate::cache::CachePolicy::messages")]
     #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::messages`]: crate#feature-flags")]
@@ -1246,35 +1268,60 @@ updates! {
     VoiceStateUpdate => VoiceStateUpdate(rda_model::voice::VoiceState),
         old VoiceState(rda_model::voice::VoiceState);
     /// A channel was changed (`CHANNEL_UPDATE`). `old` is the guild channel
-    /// as the cache had it; DM channels have none.
+    /// as the cache had it; DM channels have none. A new message, which
+    /// changes `last_message_id`, sends no update.
     ChannelUpdate => ChannelUpdate(rda_model::channel::Channel),
         old Channel(rda_model::guild::GuildChannel);
     /// An auto moderation rule was changed (`AUTO_MODERATION_RULE_UPDATE`).
+    /// Discord sends it only while the bot has Manage Server.
+    ///
+    /// `old` needs the `cache` feature and
+    /// `CachePolicy::automod_rules` (off by default).
     AutoModerationRuleUpdate => AutoModerationRuleUpdate(rda_model::automod::AutoModerationRule),
         old AutoModerationRule(rda_model::automod::AutoModerationRule);
-    /// An entitlement was changed, for example when a subscription renews or ends
-    /// (`ENTITLEMENT_UPDATE`).
+    /// An entitlement was changed (`ENTITLEMENT_UPDATE`). For a subscription,
+    /// that happens when it ends, not when it renews.
+    ///
+    /// `old` needs the `cache` feature and
+    /// `CachePolicy::entitlements` (on by default).
     EntitlementUpdate => EntitlementUpdate(rda_model::monetization::Entitlement),
         old Entitlement(rda_model::monetization::Entitlement);
     /// A scheduled event was changed (`GUILD_SCHEDULED_EVENT_UPDATE`).
     GuildScheduledEventUpdate => GuildScheduledEventUpdate(rda_model::scheduled_event::AnyScheduledEvent),
         old ScheduledEvent(rda_model::scheduled_event::AnyScheduledEvent);
     /// A soundboard sound was changed (`GUILD_SOUNDBOARD_SOUND_UPDATE`).
+    ///
+    /// `old` needs the `cache` feature and
+    /// `CachePolicy::soundboard_sounds` (off by default).
     GuildSoundboardSoundUpdate => GuildSoundboardSoundUpdate(rda_model::guild::SoundboardSound),
         old SoundboardSound(rda_model::guild::SoundboardSound);
     /// An integration was changed (`INTEGRATION_UPDATE`).
+    ///
+    /// `old` needs the `cache` feature and
+    /// `CachePolicy::integrations` (off by default).
     IntegrationUpdate => IntegrationUpdate(rda_model::gateway::GatewayIntegration),
         old Integration(rda_model::gateway::GatewayIntegration);
     /// A user's status or activities changed (`PRESENCE_UPDATE`).
+    ///
+    /// It needs the privileged `GUILD_PRESENCES` intent, which a handler for
+    /// this event asks for: turn it on in the Developer Portal. In a large
+    /// server these are by far the most frequent events.
+    ///
+    /// `old` needs the `cache` feature and
+    /// `CachePolicy::presences` (off by default).
     PresenceUpdate => PresenceUpdate(rda_model::gateway::Presence),
         old Presence(rda_model::gateway::Presence);
     /// A stage instance was changed (`STAGE_INSTANCE_UPDATE`).
     StageInstanceUpdate => StageInstanceUpdate(rda_model::channel::StageInstance),
         old StageInstance(rda_model::channel::StageInstance);
     /// A subscription was changed (`SUBSCRIPTION_UPDATE`).
+    ///
+    /// `old` needs the `cache` feature and
+    /// `CachePolicy::subscriptions` (on by default).
     SubscriptionUpdate => SubscriptionUpdate(rda_model::monetization::Subscription),
         old Subscription(rda_model::monetization::Subscription);
-    /// A thread was changed (`THREAD_UPDATE`).
+    /// A thread was changed (`THREAD_UPDATE`). A new message, which changes
+    /// `last_message_id`, sends no update.
     ThreadUpdate => ThreadUpdate(rda_model::channel::Thread), old Thread(rda_model::channel::Thread);
     /// The bot user changed (`USER_UPDATE`).
     UserUpdate => UserUpdate(rda_model::user::User);
@@ -1453,7 +1500,8 @@ impl GuildMemberUpdate {
     /// runs out by itself is not reported here, so check
     /// `communication_disabled_until` against the time to know whether a
     /// member is still timed out.
-    pub fn timeout_ended(&self, now: rda_base::time::Wall) -> bool {
+    pub fn timeout_ended(&self, now: impl Into<rda_base::time::Wall>) -> bool {
+        let now = now.into();
         self.old.as_ref().is_some_and(|old| {
             timed_out(old.communication_disabled_until, now)
                 && !timed_out(self.new.communication_disabled_until, now)
@@ -1531,6 +1579,10 @@ impl VoiceStateUpdate {
 /// Every dispatch, for handlers that look at all of them. Asks for no
 /// intents of its own: it sees what the other handlers' and the client's
 /// intents bring.
+///
+/// It does not see the bot's own messages, unless the client
+/// [includes them](crate::client::ClientBuilder::include_own_messages), nor
+/// events RDA does not know or could not read.
 #[derive(Clone, Debug)]
 pub struct AnyEvent(Arc<DispatchEvent>);
 
@@ -1964,6 +2016,11 @@ impl EventCtx {
     ///     Ok(())
     /// })
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails with an internal error outside a gateway client,
+    /// without the intent, or when too many waits are open.
     pub fn audit_for<E: audit::AuditSubject>(&self, event: &E) -> audit::AuditFor {
         audit::AuditFor::new(&self.states, self.event, event)
     }
@@ -1999,6 +2056,10 @@ impl EventCtx {
     /// }
     /// # Ok(()) }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`audit_for`](Self::audit_for).
     // discord: developers/resources/audit-log.mdx, "Audit Log Entry
     // Merging" and "Optional Audit Entry Info".
     pub fn audit_entry(
@@ -3434,7 +3495,8 @@ impl<E: Send + 'static> Collect<E> {
     ///
     /// # Errors
     ///
-    /// Outside a gateway client, or when too many waits are open.
+    /// Outside a gateway client, when too many waits are open, or when the
+    /// client does not ask for the intents the event needs.
     pub fn stream(self) -> Result<CollectStream<E>> {
         let Collecting {
             receiver,
@@ -3469,7 +3531,8 @@ impl<E: Send + 'static> std::future::IntoFuture for Collect<E> {
     ///
     /// # Errors
     ///
-    /// Outside a gateway client, or when too many waits are open.
+    /// Outside a gateway client, when too many waits are open, or when the
+    /// client does not ask for the intents the event needs.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let mut stream = self.stream()?;
@@ -3622,7 +3685,8 @@ impl<E: Send + 'static> std::future::IntoFuture for WaitFor<E> {
     ///
     /// # Errors
     ///
-    /// Outside a gateway client, or when too many waits are open.
+    /// Outside a gateway client, when too many waits are open, or when the
+    /// client does not ask for the intents the event needs.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let (receiver, clock) = self.registered?;

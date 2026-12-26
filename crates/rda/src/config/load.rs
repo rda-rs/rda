@@ -9,6 +9,8 @@ use std::sync::Arc;
 use rda_model::id::GuildId;
 use rda_model::secret::Token;
 
+use crate::log_format::LogFormat;
+
 /// The file [`Config::load`] reads when nothing names another one. It is
 /// looked for in the current directory and may be missing.
 pub const DEFAULT_FILE: &str = "rda.toml";
@@ -447,7 +449,7 @@ pub(super) struct Settings {
     pub(super) dev_guild: Option<GuildId>,
     pub(super) shards: Option<ShardRange>,
     pub(super) log_filter: Option<String>,
-    pub(super) log_format: Option<&'static str>,
+    pub(super) log_format: Option<LogFormat>,
     pub(super) mode: Option<Mode>,
 }
 
@@ -692,15 +694,14 @@ impl ConfigLoader {
                 .transpose()?,
             log_filter: pick(Key::LogFilter).map(|raw| raw.value.trim().to_owned()),
             log_format: pick(Key::LogFormat)
-                .map(|raw| match raw.value.trim().to_ascii_lowercase().as_str() {
-                    "text" => Ok("text"),
-                    "pretty" => Ok("pretty"),
-                    "json" => Ok("json"),
-                    _ => Err(invalid(
-                        raw.origin,
-                        Key::LogFormat,
-                        format!("expected `text`, `pretty` or `json`, found {:?}", raw.value),
-                    )),
+                .map(|raw| {
+                    raw.value.parse().map_err(|_| {
+                        invalid(
+                            raw.origin,
+                            Key::LogFormat,
+                            format!("expected `text`, `pretty` or `json`, found {:?}", raw.value),
+                        )
+                    })
                 })
                 .transpose()?,
             mode: pick(Key::Mode)
@@ -1094,9 +1095,9 @@ impl Config {
         self.inner.settings.log_filter.as_deref()
     }
 
-    /// The log format: `text`, `pretty` or `json` (always lowercase);
-    /// used by `Telemetry::from_config` (feature `telemetry`).
-    pub fn log_format(&self) -> Option<&str> {
+    /// The log format, if one is set; used by `Telemetry::from_config`
+    /// (feature `telemetry`).
+    pub fn log_format(&self) -> Option<LogFormat> {
         self.inner.settings.log_format
     }
 

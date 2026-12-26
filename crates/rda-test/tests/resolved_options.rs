@@ -10,6 +10,7 @@ use rda::interaction::resolved::{
     Member, Mentionable, ResolvedChannel, TextChannel, Thread, UserOrMember, VoiceChannel,
 };
 use rda_model::channel::ChannelType;
+use rda_model::command::OptionKind;
 use rda_model::guild::GuildRole;
 use rda_model::message::Attachment;
 use rda_model::user::User;
@@ -306,7 +307,7 @@ async fn a_mentionable_reads_as_a_member_user_or_role() {
     let out = bot
         .slash("mention")
         .guild(GUILD)
-        .typed_option("target", 9, "7")
+        .typed_option("target", OptionKind::Mentionable, "7")
         .resolved("users", 7, user.clone())
         .resolved("members", 7, member)
         .send()
@@ -314,7 +315,7 @@ async fn a_mentionable_reads_as_a_member_user_or_role() {
     assert_eq!(out.reply().unwrap().content(), Some("member ada"));
     let out = bot
         .slash("mention")
-        .typed_option("target", 9, "7")
+        .typed_option("target", OptionKind::Mentionable, "7")
         .resolved("users", 7, user)
         .send()
         .await;

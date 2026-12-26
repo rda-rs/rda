@@ -13,6 +13,7 @@
 //! |---|---|---|
 //! | [`User`] | USER | the user |
 //! | [`Member`] | USER | the user and their server membership |
+//! | [`UserOrMember`] | USER | the user, with the server membership if they have one |
 //! | [`GuildRole`] | ROLE | the role |
 //! | [`Mentionable`] | MENTIONABLE | a user, member or role |
 //! | [`ResolvedChannel`] | CHANNEL | any channel |

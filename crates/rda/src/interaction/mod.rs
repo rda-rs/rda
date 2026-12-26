@@ -1,5 +1,5 @@
-//! Interactions: the [`InteractionWorker`] that receives them, and the
-//! [`Responder`] that answers each one.
+//! Interactions: the [router] that brings each one to its handler,
+//! the contexts handlers get, and the [`Responder`] that answers.
 //!
 //! A [`Responder`] owns the answer to one interaction. It knows what was
 //! sent already and turns each call into the request Discord accepts in

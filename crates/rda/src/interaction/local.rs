@@ -73,6 +73,7 @@ use rda_model::image_hash::ImageHash;
 use rda_model::json::FromJson as _;
 use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
+use rda_model::user::Locale;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -179,7 +180,7 @@ pub struct LocalInteraction {
     channel: Option<ChannelId>,
     message: Option<MessageId>,
     app_permissions: Option<Permissions>,
-    locale: String,
+    locale: Locale,
 }
 
 // discord: developers/interactions/receiving-and-responding.mdx, "Interaction
@@ -197,7 +198,7 @@ impl LocalInteraction {
             channel: None,
             message: None,
             app_permissions: None,
-            locale: "en-US".to_owned(),
+            locale: Locale::EnUs,
         }
     }
 
@@ -322,8 +323,9 @@ impl LocalInteraction {
         self
     }
 
-    /// The user's language, such as `de`; `en-US` without it.
-    pub fn locale(mut self, locale: impl Into<String>) -> Self {
+    /// The user's language, such as `"de"` or [`Locale::De`]; `en-US` without
+    /// it.
+    pub fn locale(mut self, locale: impl Into<Locale>) -> Self {
         self.locale = locale.into();
         self
     }

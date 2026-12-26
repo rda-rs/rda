@@ -988,7 +988,7 @@ impl InteractionWorker {
     ///
     /// When `handler` is a [`Router`](super::router::Router) (or an
     /// `Arc` of one), the notes the worker and the Views send on their
-    /// own, such as "This menu has expired.", use the router's
+    /// own, such as "This menu expired.", use the router's
     /// translations too.
     pub fn new(
         http: Http,

@@ -206,6 +206,7 @@ use rda_model::id::InteractionId;
 use rda_store::StoreError;
 use worker::wasm_bindgen::JsValue;
 
+use crate::context::timestamp;
 use crate::durable::logs::{DEFAULT_FILTER, Filter, Lines};
 use crate::error::{Error, Result};
 
@@ -224,9 +225,10 @@ pub use limits::{RATE_LIMITS_BINDING, SharedRateLimits, shared_rate_limits};
 /// The Worker secret that holds the bot token: `DISCORD_TOKEN`.
 pub const TOKEN_SECRET: &str = "DISCORD_TOKEN";
 
-/// How long the adapter waits for handlers still running after the
-/// response before it tells them to stop: 25 seconds, inside the roughly
-/// 30 seconds Cloudflare keeps an invocation alive through `waitUntil`.
+/// How long handlers may keep running after the response: 25 seconds, inside
+/// the roughly 30 seconds Cloudflare keeps an invocation alive through
+/// `waitUntil`. The adapter stops waiting a little later, and what still
+/// runs then ends with the invocation.
 pub const BACKGROUND_LIMIT: Duration = Duration::from_secs(25);
 
 /// How long the adapter still waits for handlers after [`BACKGROUND_LIMIT`].
@@ -375,7 +377,8 @@ fn http_client(env: &worker::Env, clock: Arc<dyn Clock>) -> Result<Http> {
 /// built once per isolate; [`handle`] builds one for every request.
 ///
 /// Work still running after the response is kept alive with `context`'s
-/// `waitUntil`, for up to [`BACKGROUND_LIMIT`], then cancelled.
+/// `waitUntil`, for up to [`BACKGROUND_LIMIT`]; what is left then stops
+/// when the invocation ends.
 ///
 /// A request whose `Content-Length` announces more than 1 MiB is refused
 /// with `413` before its body is read, and a longer body without one is
@@ -521,7 +524,7 @@ where
     // Cloudflare gives the scheduled time in milliseconds since the Unix
     // epoch, as a JavaScript number.
     #[allow(clippy::cast_possible_truncation)]
-    let scheduled_at = Wall::from_unix_millis(event.schedule() as i64);
+    let scheduled_at = timestamp(Wall::from_unix_millis(event.schedule() as i64));
     // A handler's failure was logged by `run`.
     let ran = triggers
         .run(ScheduledCtx::new(http, cron.clone(), scheduled_at))

@@ -10,9 +10,11 @@ use std::future::Future;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono, Wall};
+use rda_model::timestamp::Timestamp;
 use tokio::sync::watch;
 
 use super::{Entry, TaskCtx, TaskOptions, TaskScope, Trigger};
+use crate::context::timestamp;
 use crate::error::Result;
 
 /// The runtime state of one registered task, shared by every clone of
@@ -321,20 +323,21 @@ impl TaskControl {
         self.control().trigger(&self.entry.options)
     }
 
-    /// When the task runs next in this process (wall-clock time, before
-    /// [jitter](super::TaskOptions::jitter)). `None` when it is
+    /// When the task runs next in this process, before
+    /// [jitter](super::TaskOptions::jitter). `None` when it is
     /// [paused](Self::pause) or not scheduled here (the runner is not
     /// running, a singleton's lease is elsewhere, a cluster task), and for
     /// a fixed-delay task while a run is going on.
-    pub fn next_run(&self) -> Option<Wall> {
+    pub fn next_run(&self) -> Option<Timestamp> {
         let control = self.control();
         if control.is_paused() || control.active.load(Ordering::Acquire) == 0 {
             return None;
         }
-        *control
+        let next = *control
             .next_run
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner);
+        next.map(timestamp)
     }
 
     /// Whether the task stopped for good in this process: it made its

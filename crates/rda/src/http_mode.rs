@@ -90,7 +90,10 @@
 //! that time.
 //!
 //! Because the response is the HTTP body, Discord returns no message for
-//! it: the first `reply` returns `Ok(None)`.
+//! it: the handle the first `reply` returns knows neither the message nor
+//! its ID yet. Call [`ReplyHandle::message`] to fetch it when you need it.
+//!
+//! [`ReplyHandle::message`]: crate::interaction::ReplyHandle::message
 //!
 //! That first answer completes once the response was delivered. The
 //! built-in server ([`HttpBot::serve`]) delivers it when the response

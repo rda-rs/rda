@@ -6,10 +6,12 @@ use std::time::Duration;
 
 use rda_base::time::Wall;
 use rda_model::json::{DeserializeOwned, Serialize};
+use rda_model::timestamp::Timestamp;
 use rda_store::StoreError;
 use rda_store::queue::{AttemptError, JobId, JobPriority, JobState as SavedState};
 
 use super::{DeadJob, Enqueued, JobProgress, Jobs, envelope, queues};
+use crate::context::timestamp;
 use crate::error::Result;
 
 /// The most jobs one page of [`Jobs::list`] or [`Jobs::list_dead`] holds.
@@ -155,7 +157,7 @@ pub struct QueuedJob {
     pub state: JobState,
     /// For a waiting job its run time; for a claimed one the time the
     /// claim lapses unless the worker renews it (store time).
-    pub due_at: Wall,
+    pub due_at: Timestamp,
     /// The newest failed attempts, oldest first.
     pub errors: Vec<AttemptError>,
     /// The JSON of the job's last [checkpoint](super::JobCtx::checkpoint),
@@ -349,7 +351,7 @@ impl Jobs {
                     attempt: job.attempt,
                     priority: job.priority,
                     state,
-                    due_at,
+                    due_at: timestamp(due_at),
                     errors: job.errors,
                     checkpoint: job.checkpoint,
                 })
@@ -442,7 +444,11 @@ impl Jobs {
     /// # Errors
     ///
     /// The store's error; the jobs put back before it stay on the queue.
-    pub async fn retry_all_dead(&self, name: Option<&str>, since: Option<Wall>) -> Result<u64> {
+    pub async fn retry_all_dead(
+        &self,
+        name: Option<&str>,
+        since: Option<Timestamp>,
+    ) -> Result<u64> {
         let mut filter = JobFilter::new().limit(MAX_PAGE);
         if let Some(name) = name {
             filter = filter.name(name);

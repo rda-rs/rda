@@ -75,7 +75,7 @@
 //! | `memstats` | Estimated cache memory per resource |
 //! | `tls-aws-lc` | TLS and signature checks through aws-lc-rs (default; needs a C toolchain) |
 //! | `tls-ring` | The same through ring; with `tls-aws-lc` also on, aws-lc-rs is used |
-//! | `full` | Every stable feature with the preferred backends (not `tls-ring`, `compress-zstd`, `worker-09`, `unstable-*`, `test-util`) |
+//! | `full` | Every stable feature with the preferred backends (not `tls-ring`, `compress-zstd`, `redis-cluster`, `kafka-tls`, `worker-09`, `unstable-*`, `test-util`) |
 //! | `record` | Recording a running bot's traffic for replay in tests |
 //! | `broker`, `nats`, `kafka` | Workers of a split deployment, fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway` |
 //! | `kafka-tls` | `kafka` with TLS connections; compiles `ring` as well |
@@ -178,6 +178,11 @@ pub mod jobs;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 mod joins;
 pub mod linked_roles;
+#[cfg(any(
+    feature = "telemetry",
+    all(feature = "gateway", not(target_arch = "wasm32"))
+))]
+mod log_format;
 #[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 mod main_entry;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -271,7 +276,7 @@ pub use self::signals::shutdown_signal;
 /// keep their path), every event type, the common IDs, the
 /// message builders, duration helpers and errors. Only names that are used
 /// often and unlikely to clash with your own go here; everything else lives
-/// in its module. If an event name clashes with a type of yours, your local
+/// in its module, such as the derive `rda::RoleConnectionMetadata`. If an event name clashes with a type of yours, your local
 /// type wins.
 ///
 /// ```
@@ -521,11 +526,20 @@ pub use rda_base::metrics;
 /// administrators), `permissions = BAN_MEMBERS` (shorthand for the same
 /// flags as `default_permissions`, `user_permissions` and
 /// `bot_permissions` together; a separate key wins over it for its side;
-/// top-level only, like `default_permissions`), `check = path` (repeatable: an `async fn(Ctx) ->
+/// top-level only, like `default_permissions`), `user_permissions = ..`
+/// (what the user must be allowed to do in the channel, checked on every
+/// use, also when a server admin lets others see the command),
+/// `bot_permissions = ..` (the same for the bot, so that the user reads
+/// which permission it lacks), `owners_only` (only the owners of the
+/// application, or its team), `requires_sku = SKU` (a
+/// [`SkuId`](crate::model::id::SkuId) expression: only with an active
+/// entitlement to it; everyone else gets the upgrade button), `check = path` (repeatable: an `async fn(Ctx) ->
 /// rda::Result` that must pass before the command runs; its user error is
 /// shown to the user; `all(a, b)` needs every check and shows the first
 /// rejection, `any(a, b)` needs one and shows the last rejection, so put
-/// the most helpful check last), `defer = off | auto | ephemeral` (whether a command
+/// the most helpful check last; `requires_role(ROLE)` and
+/// `any_role(A, B)` are ready-made checks for members with one of these
+/// roles), `defer = off | auto | ephemeral` (whether a command
 /// with no answer after 2.5 s is deferred, and how; default `auto`),
 /// `ephemeral` (replies, followups and the automatic defer are seen only
 /// by the user), `hidden` (left out of help listings such as
@@ -547,11 +561,35 @@ pub use rda_base::metrics;
 /// hand an error on), `middleware = path` (repeatable: an `async fn(Ctx,
 /// Next<point::Command>) -> rda::Result` that runs around the command's
 /// uses only, inside the global, plugin and group middleware; see
-/// [`scope`](crate::interaction::scope) for the order), `rerun_on_edit`
+/// [`scope`](crate::interaction::scope) for the order), `prefix` (the
+/// command is used from a message too, such as `!roll`; see below),
+/// `prefix_only` (only from messages; it is not registered with Discord),
+/// `aliases = ["r"]` (more names for the prefix form), `typing` (the
+/// prefix form shows "the bot is typing" while it runs), `rerun_on_edit`
 /// (with `prefix`: editing the message runs the command a second time; for
 /// commands that only show something, see
 /// [`PrefixSpec::rerun_on_edit`](crate::interaction::prefix::PrefixSpec::rerun_on_edit)),
-/// `crate = path`.
+/// `crate = path` (where the macro finds `rda`, for a crate that re-exports
+/// it).
+///
+/// With `prefix`, one function is both a slash command and a prefix
+/// command. The client needs a prefix
+/// ([`ClientBuilder::prefix`](crate::client::ClientBuilder::prefix)) and
+/// the Message Content intent, and the options are read from the words
+/// after the name; see [`prefix`](crate::interaction::prefix):
+///
+/// ```
+/// use rda::prelude::*;
+///
+/// /// Repeats a text: `/echo` and `!echo 3 good morning`
+/// #[command(prefix, aliases = ["say"])]
+/// async fn echo(ctx: Ctx, times: u8, #[option(rest)] text: String) -> Result {
+///     ctx.reply(text.repeat(usize::from(times))).await?;
+///     Ok(())
+/// }
+/// # let _ = echo;
+/// ```
+///
 /// The same keys work on `#[group]`, where checks run before every
 /// subcommand's own, `defer`/`ephemeral` are inherited by subcommands that
 /// do not set them, `on_error` gets every subcommand's errors after the
@@ -626,6 +664,11 @@ pub use rda_base::metrics;
 /// time; a string literal converts with `Into`, so `default = "en"` works
 /// for `String`; Discord never sees the value, so name it in the
 /// description if users should know it),
+/// for the prefix form `rest` (the last option takes the rest of the text as
+/// typed), `greedy` (a `Vec<T>` takes as many words as parse as `T`;
+/// `prefix_only` commands only) and `flag` (a `bool` that is `true` when the
+/// text has `--name`, or another type that takes the word after it, as in
+/// `--days 7`), of which an option takes at most one,
 /// and `autocomplete = path` naming an
 /// `async fn(AutocompleteCtx, String) -> impl IntoSuggestions` that gets what
 /// the user typed so far (see
@@ -634,8 +677,9 @@ pub use rda_base::metrics;
 /// before the completer, and a user who fails them gets no suggestions;
 /// `checks = false` next to `autocomplete` skips them for that option (see
 /// [`Command::autocomplete_checks_at`](crate::interaction::command::Command::autocomplete_checks_at)).
-/// Names, descriptions, option counts and
-/// option order are checked at compile time.
+/// Names, descriptions and option counts are checked at compile time. That
+/// optional options come last is too for the plain types; the client checks
+/// it for all when it is built.
 #[cfg(feature = "framework")]
 pub use rda_macros::command;
 
@@ -721,7 +765,7 @@ pub use rda_macros::command;
 /// integer or number option instead. Each variant then needs its value:
 /// a discriminant (`Small = 25`, integers only) or
 /// `#[choice(value = 0.5)]`; `choice_value()` returns it as `i64` or
-/// `f64`. Integer values must lie between -2^53 and 2^53.
+/// `f64`. Integer values must lie between -(2^53 - 1) and 2^53 - 1.
 ///
 /// ```
 /// #[derive(rda::Choice)]
@@ -747,7 +791,7 @@ pub use rda_macros::Choice;
 /// |---|---|---|
 /// | `integer_gte`, `integer_lte` | an integer (`i64`, `u32`, ..) | at least / at most the server's |
 /// | `integer_eq`, `integer_neq` | an integer | equal / not equal to the server's |
-/// | `datetime_gte`, `datetime_lte` | a [`Timestamp`](crate::model::timestamp::Timestamp) | at least / at most so many days ago |
+/// | `datetime_gte`, `datetime_lte` | a [`Timestamp`](crate::model::timestamp::Timestamp) | at most / at least so many days ago |
 /// | `boolean_eq`, `boolean_neq` | `bool` | true / false |
 ///
 /// An `Option` of the type leaves the value out when `None`. Other field
@@ -844,7 +888,8 @@ pub use rda_macros::modal;
 /// message as it is until the handler changes it; `reply` shows a new
 /// "thinking…" message that the handler's reply fills; `off` does nothing,
 /// for a handler that opens a modal late or answers in time itself.
-/// `#[modal]` takes the same key.
+/// `#[modal]` takes the same key; a form that was not opened from a message
+/// has none to leave as it is, so `update` shows "thinking…" there too.
 ///
 /// A message with buttons can be seen, and clicked, by more people than
 /// used the command. These keys of [`command`] work here too, and on
@@ -1050,7 +1095,9 @@ pub use rda_macros::ViewAction;
 /// (with `prefix`: the subcommand that runs when a message names none, so
 /// `!tag rules` works like `!tag show rules`; see
 /// [`PrefixSpec::default_subcommand`](crate::interaction::prefix::PrefixSpec::default_subcommand)),
-/// the top-level keys of [`command`], and `crate`.
+/// `prefix` (the group is used from messages too: every subcommand needs
+/// `prefix` or `prefix_only` as well), `prefix_only` (from messages only),
+/// `aliases = [".."]`, the top-level keys of [`command`], and `crate`.
 ///
 /// The keys that change who sees the command and where
 /// (`guild_only`, `nsfw`, `permissions`, `default_permissions`,
@@ -1162,6 +1209,7 @@ pub use rda_macros::job;
 /// panics when the task is registered); `start_after`, `jitter`, `overlap = Skip`,
 /// `Queue1` or `Allow`; `singleton` (one process at a time, see
 /// [singletons](crate::tasks#singletons)) with `lease_ttl`;
+/// `scope = process` (every process runs the task, the default) or
 /// `scope = cluster` (once per occurrence across processes, see
 /// [cluster tasks](crate::tasks#cluster-tasks)) with `misfire = coalesce`,
 /// `skip` or `fire_all(max)` (see [`TaskOptions`](crate::tasks::TaskOptions));
@@ -1263,7 +1311,8 @@ pub use rda_macros::flow;
 /// - one struct per message, named after its key (`ticket-created` →
 ///   `msg::TicketCreated`), with one public field per `$variable`
 ///   (`$user-name` → `user_name`). Fields take any
-///   [`ToArg`](crate::i18n::ToArg) value: `&str`, `String` or a number.
+///   [`ToArg`](crate::i18n::ToArg) value: text, a number, an ID, a mention or
+///   a formatted time.
 ///   A message without variables is a unit struct.
 /// - `msg::locales()`, every file built into the binary as
 ///   [`Locales`](crate::i18n::Locales), ready for
@@ -1418,7 +1467,9 @@ pub use rda_macros::Args;
 ///         .thread_stack_size(4 * 1024 * 1024)
 ///         .build()
 ///         .expect("the runtime starts");
-///     match runtime.block_on(Client::builder(Token::from_env()?).run()) {
+///     let bot = async { Client::builder(Token::from_env()?).run().await };
+///     let result: rda::Result = runtime.block_on(bot);
+///     match result {
 ///         Ok(()) => std::process::ExitCode::SUCCESS,
 ///         Err(error) => {
 ///             eprintln!("Error: {error}");

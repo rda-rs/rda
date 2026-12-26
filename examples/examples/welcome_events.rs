@@ -88,8 +88,8 @@ async fn main() -> Result {
             }
             Ok(())
         })
-        // Errors returned by event handlers are dropped unless you look at
-        // them here.
+        // What happens to an error an event handler returns. Without this,
+        // it is written to the log.
         .on_event_error(|error, event| println!("{event} handler failed: {error}"))
         .run()
         .await

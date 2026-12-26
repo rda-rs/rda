@@ -383,9 +383,11 @@ impl Flow {
         &self.turn.interaction
     }
 
-    /// The user of the current interaction.
-    pub fn user_id(&self) -> Option<UserId> {
-        self.turn.interaction.core.user_id
+    /// The user of the current interaction: the one who answered the last
+    /// prompt, who need not have started a [shared](FlowBuilder::shared)
+    /// flow.
+    pub fn user_id(&self) -> UserId {
+        self.turn.user
     }
 
     /// The REST client.

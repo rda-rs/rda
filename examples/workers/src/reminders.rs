@@ -1,4 +1,4 @@
-//! Durable jobs on Workers: `/remind` saves a job in the `BotJobs` Durable
+//! Durable jobs on Workers: `/remindme` saves a job in the `BotJobs` Durable
 //! Object, whose alarm sends the reminder when it is due.
 
 use rda::jobs::{Job, JobCtx, Jobs};

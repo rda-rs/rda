@@ -2,6 +2,7 @@
 
 #![cfg(all(feature = "gateway", feature = "cache"))]
 
+use rda_model::interaction::InteractionCallbackType;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -107,7 +108,10 @@ async fn a_command_can_wait_for_a_click() {
     let question = out.reply().unwrap().sent().unwrap();
     let yes = question.button("Yes").unwrap().custom_id.clone().unwrap();
     let click = bot.click(&yes, 900).send().await;
-    assert_eq!(click.responses()[0].callback_type(), Some(7));
+    assert_eq!(
+        click.responses()[0].callback_type(),
+        Some(InteractionCallbackType::UpdateMessage)
+    );
     bot.idle().await;
     assert_eq!(texts(&bot), ["Reset."]);
 }

@@ -64,6 +64,7 @@ use rda::jobs::{DrainReport, Jobs};
 use rda::store::Store;
 use rda_base::time::Wall;
 use rda_http::route::Method;
+use rda_model::id::MessageId;
 use rda_rt::crypto::{CustomIdSigner, SigningKey};
 use rda_rt::test::TestClock;
 use serde_json::Value;
@@ -75,9 +76,13 @@ use crate::mock::MockResponse;
 /// 08:00 UTC.
 pub const START: Wall = Wall::from_unix_millis(1_800_000_000_000);
 
-/// The message ID the mock gives every message the bot sends, which the
-/// answers to a prompt name as the message they were clicked on.
-pub const PROMPT_MESSAGE: u64 = 900;
+/// The message ID the mock gives every message the bot sends, unless
+/// [`own_message_ids`](FlowHarness::own_message_ids) is on. The answers to a
+/// prompt name it as the message they were clicked on.
+pub const PROMPT_MESSAGE: MessageId = match MessageId::new(900) {
+    Some(id) => id,
+    None => unreachable!(),
+};
 
 /// The secret of the harness's custom ID signing key. The same key is
 /// used after a restart, so the components of earlier prompts verify.

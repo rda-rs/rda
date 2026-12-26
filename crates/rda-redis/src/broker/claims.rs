@@ -31,6 +31,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use rda_model::id::InteractionId;
+use rda_model::interaction::{ApplicationCommandType, InteractionType};
 use rda_store::StoreError;
 use redis::{Script, Value};
 
@@ -200,13 +202,15 @@ impl DeferMode {
 
 /// What the gateway proxy needs to know about an interaction to decide
 /// whether and how to defer it, read from its `INTERACTION_CREATE`.
-#[derive(Clone, Copy, Debug, Default)]
+///
+/// Start with [`new`](Self::new) and set the fields the interaction has.
+#[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct InteractionFacts<'a> {
     /// The interaction type (`type`).
-    pub kind: u8,
+    pub kind: InteractionType,
     /// The command type of an application command (`data.type`).
-    pub command_type: Option<u8>,
+    pub command_type: Option<ApplicationCommandType>,
     /// The command name of an application command (`data.name`).
     pub name: Option<&'a str>,
     /// The custom ID of a component or modal (`data.custom_id`).
@@ -214,6 +218,19 @@ pub struct InteractionFacts<'a> {
     /// Whether the interaction has a `message`: a component's, or that of
     /// the component a submitted modal was opened from.
     pub has_message: bool,
+}
+
+impl InteractionFacts<'_> {
+    /// An interaction of type `kind` without anything else.
+    pub fn new(kind: InteractionType) -> Self {
+        Self {
+            kind,
+            command_type: None,
+            name: None,
+            custom_id: None,
+            has_message: false,
+        }
+    }
 }
 
 /// Which commands, components and modals the gateway proxy may defer, and
@@ -225,7 +242,7 @@ pub struct InteractionFacts<'a> {
 /// no entry for its exact type exists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeferRegistry {
-    commands: HashMap<(Option<u8>, String), DeferMode>,
+    commands: HashMap<(Option<ApplicationCommandType>, String), DeferMode>,
     components: BTreeMap<String, DeferMode>,
     modals: BTreeMap<String, DeferMode>,
 }
@@ -238,7 +255,12 @@ impl DeferRegistry {
 
     /// Sets the mode of the command `name` of command type `command_type`
     /// (`None` for every type).
-    pub fn command(&mut self, command_type: Option<u8>, name: &str, mode: DeferMode) {
+    pub fn command(
+        &mut self,
+        command_type: Option<ApplicationCommandType>,
+        name: &str,
+        mode: DeferMode,
+    ) {
         self.commands.insert((command_type, name.to_owned()), mode);
     }
 
@@ -263,11 +285,10 @@ impl DeferRegistry {
     /// or names [`DeferMode::Off`].
     pub fn defer_for(&self, facts: &InteractionFacts<'_>) -> Option<ClaimHolder> {
         // discord: developers/interactions/receiving-and-responding.mdx,
-        // "Interaction Type": APPLICATION_COMMAND 2, MESSAGE_COMPONENT 3,
-        // MODAL_SUBMIT 5; "Interaction Callback Type": type 6 is valid only
-        // for components and modal submits.
+        // "Interaction Callback Type": type 6 is valid only for components
+        // and modal submits.
         let (mode, has_message) = match facts.kind {
-            2 => {
+            InteractionType::ApplicationCommand => {
                 let name = facts.name?;
                 let exact = facts
                     .command_type
@@ -275,8 +296,12 @@ impl DeferRegistry {
                 let mode = exact.or_else(|| self.commands.get(&(None, name.to_owned())))?;
                 (*mode, false)
             }
-            3 => (longest(&self.components, facts.custom_id?)?, true),
-            5 => (longest(&self.modals, facts.custom_id?)?, facts.has_message),
+            InteractionType::MessageComponent => {
+                (longest(&self.components, facts.custom_id?)?, true)
+            }
+            InteractionType::ModalSubmit => {
+                (longest(&self.modals, facts.custom_id?)?, facts.has_message)
+            }
             _ => return None,
         };
         match mode {
@@ -291,7 +316,7 @@ impl DeferRegistry {
     fn fields(&self) -> Vec<(String, &'static str)> {
         let mut fields = vec![("v".to_owned(), REGISTRY_VERSION)];
         for ((kind, name), mode) in &self.commands {
-            let kind = kind.map_or_else(|| "*".to_owned(), |kind| kind.to_string());
+            let kind = kind.map_or_else(|| "*".to_owned(), |kind| kind.value().to_string());
             fields.push((format!("c:{kind}:{name}"), mode.encode()));
         }
         for (prefix, mode) in &self.components {
@@ -320,7 +345,7 @@ impl DeferRegistry {
                 let kind = match kind {
                     "*" => None,
                     kind => match kind.parse() {
-                        Ok(kind) => Some(kind),
+                        Ok(kind) => Some(ApplicationCommandType::from_value(kind)),
                         Err(_) => continue,
                     },
                 };
@@ -381,7 +406,7 @@ impl InteractionClaims {
     /// the claim was taken is then unknown.
     pub async fn claim(
         &self,
-        interaction: u64,
+        interaction: InteractionId,
         holder: ClaimHolder,
     ) -> Result<ClaimOutcome, StoreError> {
         // `NX` with `GET` (Redis 7.0): sets only when absent and returns
@@ -414,7 +439,11 @@ impl InteractionClaims {
     /// [`StoreError`] (`Unavailable`) when Redis cannot be reached. The
     /// claim then stays as being sent; workers that find it take it as
     /// held after waiting.
-    pub async fn confirm(&self, interaction: u64, holder: ClaimHolder) -> Result<bool, StoreError> {
+    pub async fn confirm(
+        &self,
+        interaction: InteractionId,
+        holder: ClaimHolder,
+    ) -> Result<bool, StoreError> {
         let changed: i64 = CONFIRM
             .key(self.claim_key(interaction))
             .arg(holder.encode_sending())
@@ -440,7 +469,11 @@ impl InteractionClaims {
     /// claim then stays as being sent; workers that find it take it as
     /// held after waiting, and their first answer fails like an answer to
     /// an expired interaction.
-    pub async fn release(&self, interaction: u64, holder: ClaimHolder) -> Result<bool, StoreError> {
+    pub async fn release(
+        &self,
+        interaction: InteractionId,
+        holder: ClaimHolder,
+    ) -> Result<bool, StoreError> {
         let deleted: i64 = RELEASE
             .key(self.claim_key(interaction))
             .arg(holder.encode_sending())
@@ -544,7 +577,7 @@ impl InteractionClaims {
         Ok(DeferRegistry::from_fields(fields))
     }
 
-    fn claim_key(&self, interaction: u64) -> String {
+    fn claim_key(&self, interaction: InteractionId) -> String {
         format!(
             "{}interaction:{interaction}:claim",
             self.broker.store.prefix()
@@ -565,17 +598,22 @@ mod tests {
     use crate::RedisStore;
     use rda_gateway::source::EventEnvelope;
 
+    fn id(id: u64) -> InteractionId {
+        InteractionId::new(id).unwrap()
+    }
+
     fn facts<'a>(
-        kind: u8,
+        kind: i64,
         name: Option<&'a str>,
         custom_id: Option<&'a str>,
     ) -> InteractionFacts<'a> {
+        let kind = InteractionType::from_value(kind);
         InteractionFacts {
-            kind,
-            command_type: Some(1),
+            command_type: Some(ApplicationCommandType::Chat),
             name,
             custom_id,
-            has_message: kind == 3,
+            has_message: kind == InteractionType::MessageComponent,
+            ..InteractionFacts::new(kind)
         }
     }
 
@@ -583,7 +621,11 @@ mod tests {
     fn the_registry_decides_like_a_worker_would() {
         let mut registry = DeferRegistry::new();
         registry.command(None, "stats", DeferMode::Auto { ephemeral: false });
-        registry.command(Some(1), "secret", DeferMode::Auto { ephemeral: true });
+        registry.command(
+            Some(ApplicationCommandType::Chat),
+            "secret",
+            DeferMode::Auto { ephemeral: true },
+        );
         registry.command(None, "form", DeferMode::Off);
         registry.component("vote:", DeferMode::Auto { ephemeral: false });
         registry.component("vote:open", DeferMode::Off);
@@ -658,28 +700,34 @@ mod tests {
             return;
         };
         let proxy = ClaimHolder::Deferred { ephemeral: true };
-        assert_eq!(claims.claim(7, proxy).await.unwrap(), ClaimOutcome::Taken);
         assert_eq!(
-            claims.claim(7, ClaimHolder::Worker).await.unwrap(),
-            ClaimOutcome::Sending(proxy)
-        );
-        assert!(claims.confirm(7, proxy).await.unwrap());
-        assert_eq!(
-            claims.claim(7, ClaimHolder::Worker).await.unwrap(),
-            ClaimOutcome::Held(proxy)
-        );
-        // Confirmed: it can no longer be released.
-        assert!(!claims.release(7, proxy).await.unwrap());
-        assert_eq!(
-            claims.claim(7, ClaimHolder::Worker).await.unwrap(),
-            ClaimOutcome::Held(proxy)
-        );
-        assert_eq!(
-            claims.claim(8, ClaimHolder::Worker).await.unwrap(),
+            claims.claim(id(7), proxy).await.unwrap(),
             ClaimOutcome::Taken
         );
         assert_eq!(
-            claims.claim(8, ClaimHolder::DeferredUpdate).await.unwrap(),
+            claims.claim(id(7), ClaimHolder::Worker).await.unwrap(),
+            ClaimOutcome::Sending(proxy)
+        );
+        assert!(claims.confirm(id(7), proxy).await.unwrap());
+        assert_eq!(
+            claims.claim(id(7), ClaimHolder::Worker).await.unwrap(),
+            ClaimOutcome::Held(proxy)
+        );
+        // Confirmed: it can no longer be released.
+        assert!(!claims.release(id(7), proxy).await.unwrap());
+        assert_eq!(
+            claims.claim(id(7), ClaimHolder::Worker).await.unwrap(),
+            ClaimOutcome::Held(proxy)
+        );
+        assert_eq!(
+            claims.claim(id(8), ClaimHolder::Worker).await.unwrap(),
+            ClaimOutcome::Taken
+        );
+        assert_eq!(
+            claims
+                .claim(id(8), ClaimHolder::DeferredUpdate)
+                .await
+                .unwrap(),
             ClaimOutcome::Held(ClaimHolder::Worker)
         );
     }
@@ -690,22 +738,28 @@ mod tests {
             return;
         };
         let proxy = ClaimHolder::DeferredUpdate;
-        assert_eq!(claims.claim(9, proxy).await.unwrap(), ClaimOutcome::Taken);
+        assert_eq!(
+            claims.claim(id(9), proxy).await.unwrap(),
+            ClaimOutcome::Taken
+        );
         // Another value than the proxy's own is never released.
         assert!(
             !claims
-                .release(9, ClaimHolder::Deferred { ephemeral: false })
+                .release(id(9), ClaimHolder::Deferred { ephemeral: false })
                 .await
                 .unwrap()
         );
-        assert!(claims.release(9, proxy).await.unwrap());
-        assert!(!claims.release(9, proxy).await.unwrap(), "released once");
+        assert!(claims.release(id(9), proxy).await.unwrap());
         assert!(
-            !claims.confirm(9, proxy).await.unwrap(),
+            !claims.release(id(9), proxy).await.unwrap(),
+            "released once"
+        );
+        assert!(
+            !claims.confirm(id(9), proxy).await.unwrap(),
             "nothing to confirm"
         );
         assert_eq!(
-            claims.claim(9, ClaimHolder::Worker).await.unwrap(),
+            claims.claim(id(9), ClaimHolder::Worker).await.unwrap(),
             ClaimOutcome::Taken
         );
     }
@@ -716,18 +770,18 @@ mod tests {
             return;
         };
         assert_eq!(
-            claims.claim(10, ClaimHolder::Worker).await.unwrap(),
+            claims.claim(id(10), ClaimHolder::Worker).await.unwrap(),
             ClaimOutcome::Taken
         );
         let proxy = ClaimHolder::Deferred { ephemeral: false };
         assert_eq!(
-            claims.claim(10, proxy).await.unwrap(),
+            claims.claim(id(10), proxy).await.unwrap(),
             ClaimOutcome::Held(ClaimHolder::Worker)
         );
-        assert!(!claims.release(10, proxy).await.unwrap());
-        assert!(!claims.confirm(10, proxy).await.unwrap());
+        assert!(!claims.release(id(10), proxy).await.unwrap());
+        assert!(!claims.confirm(id(10), proxy).await.unwrap());
         assert_eq!(
-            claims.claim(10, proxy).await.unwrap(),
+            claims.claim(id(10), proxy).await.unwrap(),
             ClaimOutcome::Held(ClaimHolder::Worker)
         );
     }
@@ -787,7 +841,7 @@ mod tests {
         assert_eq!(claims.registry().await.unwrap(), None);
         let mut registry = DeferRegistry::new();
         registry.command(
-            Some(2),
+            Some(ApplicationCommandType::User),
             "Report message",
             DeferMode::Reply { ephemeral: true },
         );

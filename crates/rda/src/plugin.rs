@@ -404,11 +404,11 @@ fn dependency_cycle(plugins: &[PluginRecord]) -> Option<Vec<&'static str>> {
 /// [`ClientBuilder::build`]: a command name used by two plugins is a build
 /// error like any other duplicate, and the message names both.
 ///
-/// The plugin's [error handler](Self::on_error) and its command,
-/// component and outgoing [middleware](Self::middleware) apply only to
-/// the commands, components and modals it registers (its
-/// [scope](crate::interaction::scope)), including those of plugins it
-/// adds. Settings that belong to the whole bot (token, clock, dev guild,
+/// The plugin's [error handler](Self::on_error) and its
+/// [middleware](Self::middleware) for commands, components, modals,
+/// autocomplete, events and outgoing messages apply only to what it
+/// registers (its [scope](crate::interaction::scope)), including what the
+/// plugins it adds register. Settings that belong to the whole bot (token, clock, dev guild,
 /// cache policy, health server) are only on [`ClientBuilder`].
 #[must_use = "an App registers through its methods; it does nothing by itself"]
 pub struct App<'a> {
@@ -830,7 +830,7 @@ impl App<'_> {
 
     /// Adds a middleware for what this plugin, and the plugins it adds,
     /// register: their event handlers, commands, components and modals, by
-    /// the [point](crate::middleware::point) it is for. It runs inside the
+    /// the [point](mod@crate::middleware::point) it is for. It runs inside the
     /// bot's global middleware ([`ClientBuilder::middleware`]) and outside
     /// the middleware of groups and commands. Within the plugin they run in
     /// registration order. See [`scope`](crate::interaction::scope) for the
@@ -890,8 +890,8 @@ impl App<'_> {
     /// off too; use [`on_enabled`](Self::on_enabled) for those that should
     /// not.
     ///
-    /// The gate is a command and component middleware of this plugin and
-    /// runs in registration order with the others: call `toggleable`
+    /// The gate is a middleware of this plugin for commands, components,
+    /// modals and autocomplete, and runs in registration order with the others: call `toggleable`
     /// first in [`build`](Plugin::build), before
     /// [`middleware`](Self::middleware), or the middleware added before it
     /// also run in guilds where the plugin is off (a cooldown or a log

@@ -1078,7 +1078,7 @@ async fn gateway(
             )),
             error => Stopped::Failed(format!("cannot read GET /gateway/bot: {error}")),
         })?;
-    // discord: topics/gateway.mdx, "Get Gateway Bot": the recommended
+    // discord: developers/events/gateway.mdx, "Get Gateway Bot": the recommended
     // shard count and `session_start_limit.max_concurrency`.
     let total = u32::try_from(gateway.shards.max(1)).unwrap_or(1);
     let shards = config.shards.unwrap_or(Shards {

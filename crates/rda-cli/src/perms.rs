@@ -24,7 +24,9 @@ Usage: rda perms calc <NAME>...
             in invite links, roles and overwrites
 
 Options:
-  -h, --help   Show this help";
+  -h, --help   Show this help
+
+Exit codes: 0 on success, 2 for usage errors, such as an unknown name.";
 
 /// Runs `rda perms <args>` and returns the exit code.
 pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {

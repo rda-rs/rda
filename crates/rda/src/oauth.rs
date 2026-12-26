@@ -108,7 +108,8 @@ pub const DEFAULT_REFRESH_MARGIN: Duration = Duration::from_secs(60);
 
 /// How long one process may hold a user's refresh lease unless
 /// [`OAuthManagerBuilder::refresh_lease_ttl`] says otherwise: 30 seconds,
-/// longer than a refresh request takes. A process that crashes while
+/// longer than a refresh request takes. It is renewed while the refresh
+/// runs. A process that crashes while
 /// refreshing blocks that user's refreshes for at most this long.
 pub const DEFAULT_REFRESH_LEASE_TTL: Duration = Duration::from_secs(30);
 
@@ -268,13 +269,15 @@ impl OAuthManagerBuilder {
 
     /// How long before its expiry a stored token is refreshed by
     /// [`OAuthManager::token`]; [`DEFAULT_REFRESH_MARGIN`] (60 seconds) by
-    /// default.
+    /// default. A token that came without a refresh token is deleted that
+    /// long before its expiry instead, and the user has to authorize again.
     pub fn refresh_margin(mut self, margin: Duration) -> Self {
         self.refresh_margin = margin;
         self
     }
 
-    /// How long a process holds a user's refresh lease at most, and how
+    /// How long a user's refresh lease lasts after the process that holds
+    /// it is gone (it is renewed while the refresh runs), and how
     /// long another waits for it; [`DEFAULT_REFRESH_LEASE_TTL`] (30
     /// seconds) by default, raised to one second when shorter.
     pub fn refresh_lease_ttl(mut self, ttl: Duration) -> Self {
@@ -329,10 +332,10 @@ pub enum OAuthError {
     /// already used. Send the user back to the start; never exchange
     /// anything after this error.
     StateMismatch,
-    /// The callback failed a check other than the `state`: the issuer is
+    /// The callback is not a complete answer of Discord: the issuer is
     /// not Discord (a possible mix-up attack), Discord reported an error
     /// (such as `access_denied` when the user cancelled), or there is no
-    /// code.
+    /// code or no `state`.
     Redirect(RedirectError),
     /// The authorization URL is invalid, such as a scope with a space.
     Url(AuthorizationUrlError),

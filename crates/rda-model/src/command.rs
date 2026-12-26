@@ -46,12 +46,6 @@ const NUMBER_MAX: f64 = 9_007_199_254_740_992.0;
 /// value, choice or bound: 2^53 - 1. Discord accepts values from
 /// `-INTEGER_MAX` to `INTEGER_MAX`.
 pub const INTEGER_MAX: i64 = (1 << 53) - 1;
-// discord: developers/reference.mdx, "Locales".
-const LOCALES: [&str; 32] = [
-    "id", "da", "de", "en-GB", "en-US", "es-ES", "es-419", "fr", "hr", "it", "lt", "hu", "nl",
-    "no", "pl", "pt-BR", "ro", "fi", "sv-SE", "vi", "tr", "cs", "el", "bg", "ru", "uk", "hi", "th",
-    "zh-CN", "ja", "zh-TW", "ko",
-];
 
 /// What kind of command a [`CommandSpec`] is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -393,7 +387,8 @@ impl CommandOption {
         self
     }
 
-    /// Adds a predefined choice (at most 25).
+    /// Adds a predefined choice (at most 25). The name the user sees and a
+    /// text value have 1-100 characters.
     pub fn choice(mut self, name: impl Into<String>, value: ChoiceValue) -> Self {
         self.choices.push((Text::new(name), value));
         self
@@ -458,21 +453,22 @@ impl CommandOption {
         self
     }
 
-    /// Sets the shortest text a string parameter accepts, keeping the
+    /// Sets the shortest text a string parameter accepts (0-6000), keeping the
     /// longest as it is.
     pub fn min_length(mut self, min: u16) -> Self {
         self.min_length = Some(min);
         self
     }
 
-    /// Sets the longest text a string parameter accepts, keeping the
+    /// Sets the longest text a string parameter accepts (1-6000), keeping the
     /// shortest as it is.
     pub fn max_length(mut self, max: u16) -> Self {
         self.max_length = Some(max);
         self
     }
 
-    /// The shortest and longest text a string parameter accepts (0–6000).
+    /// The shortest (0-6000) and longest (1-6000) text a string parameter
+    /// accepts.
     pub fn length_range(mut self, min: Option<u16>, max: Option<u16>) -> Self {
         self.min_length = min;
         self.max_length = max;
@@ -789,10 +785,11 @@ impl CommandSpec {
     ///
     /// ```
     /// use rda_model::command::{CommandOption, CommandSpec, OptionKind};
+    /// use rda_model::user::Locale;
     ///
     /// let spec = CommandSpec::slash("roll", "Roll a die")
     ///     .option(CommandOption::new(OptionKind::Integer, "sides", "Number of sides"))
-    ///     .localized(&["de"], |_locale, key| match key {
+    ///     .localized(&[Locale::De], |_locale, key| match key {
     ///         "cmd-roll-name" => Some("wuerfeln".into()),
     ///         "cmd-roll-opt-sides-desc" => Some("Anzahl der Seiten".into()),
     ///         _ => None,
@@ -806,8 +803,8 @@ impl CommandSpec {
     /// ```
     pub fn localized(
         mut self,
-        locales: &[&str],
-        lookup: impl Fn(&str, &str) -> Option<String>,
+        locales: &[Locale],
+        lookup: impl Fn(&Locale, &str) -> Option<String>,
     ) -> Self {
         let path = format!(
             "{}{}",
@@ -1147,16 +1144,15 @@ pub fn localization_key(text: &str) -> String {
 /// one already.
 fn translate(
     text: &mut Text,
-    locale: &str,
+    locale: &Locale,
     key: &str,
-    lookup: &impl Fn(&str, &str) -> Option<String>,
+    lookup: &impl Fn(&Locale, &str) -> Option<String>,
 ) {
-    let language = Locale::from_value(locale);
-    if text.localized.contains_key(&language) {
+    if text.localized.contains_key(locale) {
         return;
     }
     if let Some(value) = lookup(locale, key) {
-        text.localized.insert(language, value);
+        text.localized.insert(locale.clone(), value);
     }
 }
 
@@ -1164,8 +1160,8 @@ fn translate(
 fn localize_options(
     options: &mut [CommandOption],
     path: &str,
-    locales: &[&str],
-    lookup: &impl Fn(&str, &str) -> Option<String>,
+    locales: &[Locale],
+    lookup: &impl Fn(&Locale, &str) -> Option<String>,
 ) {
     for option in options {
         let part = localization_key(&option.name.default);
@@ -1196,11 +1192,7 @@ fn localize_options(
 }
 
 fn check_locales(text: &Text, path: &str) -> Result<(), CommandError> {
-    match text
-        .localized
-        .keys()
-        .find(|locale| !LOCALES.contains(&locale.value()))
-    {
+    match text.localized.keys().find(|locale| !locale.is_supported()) {
         Some(_) => Err(CommandError::new(
             path,
             "a localization key is not a Discord locale",
@@ -1209,8 +1201,6 @@ fn check_locales(text: &Text, path: &str) -> Result<(), CommandError> {
     }
 }
 
-/// Checks one level of options; `depth` is 0 at the command, 1 inside a
-/// subcommand or group, 2 inside a subcommand of a group.
 // discord: developers/reference.mdx, "File Type Filtering": up to 10
 // values, each a group name or a dot-prefixed extension.
 const FILE_TYPES_MAX: usize = 10;
@@ -1226,6 +1216,8 @@ fn is_file_type(kind: &str) -> bool {
         })
 }
 
+/// Checks one level of options; `depth` is 0 at the command, 1 inside a
+/// subcommand or group, 2 inside a subcommand of a group.
 fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(), CommandError> {
     if options.len() > OPTIONS_MAX {
         return Err(CommandError::new(parent, "at most 25 options"));
@@ -1684,7 +1676,7 @@ mod localize_tests {
             )
             .name_localization(Locale::Fr, "etiquette");
         let keys = std::cell::RefCell::new(Vec::new());
-        let spec = spec.localized(&["fr"], |locale, key| {
+        let spec = spec.localized(&[Locale::Fr], |locale, key| {
             keys.borrow_mut().push(key.to_owned());
             Some(format!("{locale}:{key}"))
         });
@@ -1711,7 +1703,7 @@ mod localize_tests {
 
     #[test]
     fn menus_have_only_a_name_and_keys_are_ascii() {
-        let menu = CommandSpec::user("Report user").localized(&["de"], |_, key| {
+        let menu = CommandSpec::user("Report user").localized(&[Locale::De], |_, key| {
             (key == "user-cmd-report-user-name").then(|| "Melden".to_owned())
         });
         assert_eq!(
@@ -1723,9 +1715,11 @@ mod localize_tests {
 
     #[test]
     fn commands_of_different_kinds_never_share_keys() {
-        let lookup = |_: &str, key: &str| Some(key.to_owned());
+        let lookup = |_: &Locale, key: &str| Some(key.to_owned());
         let name = |spec: CommandSpec| {
-            spec.localized(&["de"], lookup).normalized().as_value()["name_localizations"]["de"]
+            spec.localized(&[Locale::De], lookup)
+                .normalized()
+                .as_value()["name_localizations"]["de"]
                 .as_str()
                 .unwrap()
                 .to_owned()

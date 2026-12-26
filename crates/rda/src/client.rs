@@ -1762,7 +1762,11 @@ impl ClientBuilder {
     ///   set in code with [`shards`](Self::shards): a full range such as
     ///   `0..4/4` fixes the shard count instead of the count Discord
     ///   recommends, a partial one such as `0..2/4` runs part of the
-    ///   shards (see [`shards`](Self::shards)).
+    ///   shards (see [`shards`](Self::shards)),
+    /// - the [`Mode`](crate::config::Mode), when it sets one: `dry-run`
+    ///   makes the client a [dry run](Self::dry_run), and `live` together
+    ///   with a dry run asked for in code is an error of
+    ///   [`build`](Self::build).
     ///
     /// The token is given to [`Client::builder`] (`config.token()?`).
     /// The token, the shards and RDA's other settings do not change while
@@ -2072,15 +2076,28 @@ impl ClientBuilder {
     ///
     /// # Errors
     ///
-    /// A [`BuildError`] listing every problem: a command definition Discord
-    /// would reject, two commands of the same kind with the same name, more
-    /// commands than Discord allows, or two component (or modal) templates
-    /// where one prefix starts the other, so one would take the other's
-    /// clicks; a component or modal prefix starting with `v:`, which the
-    /// in-memory [Views](crate::interaction::view) keep for themselves;
-    /// [job functions](Self::jobs) without a store to save them
-    /// in; and for [plugins](Self::plugin), a plugin whose setup failed, a
-    /// plugin added twice, or a missing plugin dependency.
+    /// A [`BuildError`] listing every problem found:
+    ///
+    /// - Commands: a definition Discord would reject, two of the same kind
+    ///   with the same name, or more than Discord allows. For the prefix
+    ///   form also a name or alias used twice, or one with a space in it.
+    ///   A missing Message Content intent is only a warning in the log,
+    ///   because direct messages and mentions work without it.
+    /// - Components and modals: two templates where one prefix starts the
+    ///   other, so one would take the other's clicks, or a prefix starting
+    ///   with `v:`, which the in-memory [Views](crate::interaction::view)
+    ///   keep for themselves. Persistent Views and flows need what their
+    ///   docs name, such as a store and a signing secret.
+    /// - [Plugins](Self::plugin): one whose setup failed, one added twice,
+    ///   or a missing dependency.
+    /// - [Job functions](Self::jobs) or saved sessions without a store.
+    /// - Sharding: a [`shard_multiple`](Self::shard_multiple) of 0 or one
+    ///   that does not divide the shard count, or a shard range together
+    ///   with an event source.
+    /// - Mode: a `RDA_MODE` that is no mode, or `live` together with
+    ///   [`dry_run`](Self::dry_run).
+    /// - [`chunk_guilds`](Self::chunk_guilds) without the `GUILD_MEMBERS`
+    ///   intent.
     #[cfg_attr(not(feature = "i18n"), allow(unused_mut))]
     pub fn build(mut self) -> Result<Client, BuildError> {
         let mut problems = Vec::new();
@@ -4349,10 +4366,6 @@ impl Client {
         let missing = capabilities.missing_intents(inner.intents);
         if !missing.is_empty() {
             // The gateway would close with 4014; stop before identifying.
-            let missing = Intents::PRIVILEGED
-                .iter_names()
-                .filter(|(name, _)| missing.contains(name))
-                .fold(Intents::empty(), |all, (_, intent)| all | intent);
             return Err(Error::from(MissingIntents(
                 inner.intent_sources.describe(missing),
             )));
@@ -5578,7 +5591,7 @@ impl Client {
             .get_bot_gateway()
             .await
             .map_err(|error| Error::from(error).context("reading the gateway URL"))?;
-        // discord: topics/gateway.mdx, "Sharding" and "Session Start
+        // discord: developers/events/gateway.mdx, "Sharding" and "Session Start
         // Limit": the recommended shard count, and identifies allowed at
         // once per 5 s.
         let range = match inner.shard_range {
@@ -5598,7 +5611,7 @@ impl Client {
         let max_concurrency =
             u32::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
         if !range.is_aligned(max_concurrency) {
-            // discord: topics/gateway.mdx, "Max Concurrency": the identify
+            // discord: developers/events/gateway.mdx, "Max Concurrency": the identify
             // bucket of a shard is `shard_id % max_concurrency`.
             return Err(Error::setup(format!(
                 "the shard range {range} does not own whole identify buckets: this bot's \

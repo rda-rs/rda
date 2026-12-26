@@ -206,7 +206,9 @@ pub(super) fn next_after(trigger: &Trigger, after: Wall) -> Option<Wall> {
         }
         Trigger::FixedDelay(_) => None,
         #[cfg(feature = "cron")]
-        Trigger::Cron(cron) => cron.next_after(after),
+        Trigger::Cron(cron) => cron
+            .next_after(after)
+            .map(rda_model::timestamp::Timestamp::to_wall),
     }
 }
 

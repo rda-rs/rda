@@ -170,8 +170,8 @@ record = ["gateway", "dep:serde_json", "dep:bytes", "dep:http"]
 # RDA's results. An `anyhow::Error` converts into `rda::Error` without it.
 anyhow = ["dep:anyhow"]
 # Every stable feature at once, with the preferred backends (aws-lc-rs,
-# zlib): not `tls-ring`, `compress-zstd`, `worker-09` (wasm32 only),
-# `unstable-*` or `test-util`. Needs a C toolchain and CMake (voice).
+# zlib): not `tls-ring`, `compress-zstd`, `redis-cluster`, `kafka-tls`,
+# `worker-09` (wasm32 only), `unstable-*` or `test-util`. Needs a C toolchain and CMake (voice).
 full = [
     "gateway",
     "framework",

@@ -986,9 +986,8 @@ impl Views {
     /// as a stale or hand-made one), so every click passed here is
     /// answered unless an error is returned.
     ///
-    /// The interaction worker calls it through
-    /// [`InteractionHandler::handle_view`](super::InteractionHandler::handle_view),
-    /// which hands an error to the router's error handlers.
+    /// The client calls it for every click on a View, and hands an error to
+    /// the router's error handlers.
     ///
     /// # Errors
     ///

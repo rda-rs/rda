@@ -390,7 +390,7 @@ impl Slot {
             token,
             endpoint,
             self.voice_session.clone()?,
-            self.channel.map(|channel| channel.to_string()),
+            self.channel,
         ))
     }
 

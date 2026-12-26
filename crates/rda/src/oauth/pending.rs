@@ -28,6 +28,11 @@ impl OAuthManager {
     /// turned off with [`AuthorizeBuilder::pkce`], an S256 PKCE
     /// challenge. The state and the verifier stay in the store until the
     /// callback takes them, or until the pending TTL ends.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when the store cannot keep the authorization, or
+    /// the link cannot be built, for example without a redirect URI.
     pub fn authorize(&self) -> AuthorizeBuilder<'_> {
         AuthorizeBuilder {
             manager: self,
@@ -55,6 +60,13 @@ impl OAuthManager {
     ///
     /// Bind the authorization to the user's browser session with
     /// [`Callback::session_state`] when you can; see there.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails with [`OAuthError::StateMismatch`] when the `state`
+    /// is unknown, too old or already used, with [`OAuthError::Redirect`]
+    /// when a check of step 2 fails or there is no `state`, and with the
+    /// error of the store or of the code exchange.
     pub fn callback<'a>(&'a self, query: &str) -> Callback<'a> {
         Callback {
             manager: self,

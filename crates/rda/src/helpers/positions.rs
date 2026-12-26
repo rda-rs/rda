@@ -121,9 +121,11 @@ pub enum RoleCeiling<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PositionError {
-    /// The role or channel to move, or the one to place it next to, is not
-    /// in the list (raw ID).
-    NotFound(u64),
+    /// The role to move, or the one to place it next to, is not in the list.
+    RoleNotFound(RoleId),
+    /// The channel to move, or the one to place it next to, is not in the
+    /// list.
+    ChannelNotFound(ChannelId),
     /// `@everyone` cannot move, and nothing can go below it.
     Everyone,
     /// The channel to place next to is in another group or category than
@@ -149,7 +151,8 @@ pub enum PositionError {
 impl fmt::Display for PositionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound(id) => write!(f, "{id} is not in the guild's list"),
+            Self::RoleNotFound(id) => write!(f, "role {id} is not in the guild's list"),
+            Self::ChannelNotFound(id) => write!(f, "channel {id} is not in the guild's list"),
             Self::Everyone => f.write_str("@everyone cannot move and nothing can go below it"),
             Self::OtherGroup(id) => write!(
                 f,
@@ -185,7 +188,7 @@ impl std::error::Error for PositionError {}
 ///
 /// # Errors
 ///
-/// [`PositionError::NotFound`] when `role` or the role of the placement is
+/// [`PositionError::RoleNotFound`] when `role` or the role of the placement is
 /// not in `roles`; [`PositionError::Everyone`] when either is
 /// `@everyone`; [`PositionError::IndexOutOfRange`] for an index past the
 /// end; [`PositionError::NotBelowBotRole`] when `ceiling` limits the bot
@@ -241,7 +244,8 @@ pub fn plan_role_move(
         }
         Placement::Offset(offset) => Target::Offset(offset.saturating_neg()),
     };
-    let changes = plan(&ascending, role.get(), anchor, floor)?;
+    let changes = plan(&ascending, role.get(), anchor, floor)
+        .map_err(|id| PositionError::RoleNotFound(id_of(id)))?;
     if let RoleCeiling::HighestOf(bot_roles) = ceiling {
         // The bot's highest role: its rank in `ascending`, or none when it
         // holds no role above @everyone.
@@ -343,7 +347,7 @@ impl From<&rda_cache::CachedChannel> for ChannelSlot {
 ///
 /// # Errors
 ///
-/// [`PositionError::NotFound`] when `channel` or the channel of the
+/// [`PositionError::ChannelNotFound`] when `channel` or the channel of the
 /// placement is not in `channels`; [`PositionError::OtherGroup`] when the
 /// channel of the placement is in another group or category;
 /// [`PositionError::IndexOutOfRange`] for an index past the end of the
@@ -360,7 +364,7 @@ pub fn plan_channel_move(
     let moving = *all
         .iter()
         .find(|slot| slot.id == channel)
-        .ok_or(PositionError::NotFound(channel.get()))?;
+        .ok_or(PositionError::ChannelNotFound(channel))?;
     let group = sort_group(moving.kind);
     let category = moving.kind == ChannelType::GuildCategory;
     let same_group = |slot: &ChannelSlot| {
@@ -382,7 +386,7 @@ pub fn plan_channel_move(
             let found = all
                 .iter()
                 .find(|slot| slot.id == id)
-                .ok_or(PositionError::NotFound(id.get()))?;
+                .ok_or(PositionError::ChannelNotFound(id))?;
             if !same_group(found) {
                 return Err(PositionError::OtherGroup(id));
             }
@@ -402,7 +406,8 @@ pub fn plan_channel_move(
         }
         Placement::Offset(offset) => Target::Offset(offset),
     };
-    let changes = plan(&ascending, channel.get(), anchor, -1)?;
+    let changes = plan(&ascending, channel.get(), anchor, -1)
+        .map_err(|id| PositionError::ChannelNotFound(id_of(id)))?;
     Ok(changes
         .into_iter()
         .map(|change| ChannelPosition::new(id_of(change.id)).position(change.position))
@@ -470,22 +475,16 @@ struct Change {
 /// reuses its own positions in the new order, raised where needed so that
 /// positions strictly increase, and entries after the window are raised
 /// only while they would otherwise tie or fall below.
-fn plan(
-    ascending: &[Slot],
-    id: u64,
-    target: Target,
-    floor: i64,
-) -> Result<Vec<Change>, PositionError> {
-    let from = ascending
-        .iter()
-        .position(|slot| slot.id == id)
-        .ok_or(PositionError::NotFound(id))?;
+///
+/// The error is the ID that is not in the list: `id` or the target's.
+fn plan(ascending: &[Slot], id: u64, target: Target, floor: i64) -> Result<Vec<Change>, u64> {
+    let from = ascending.iter().position(|slot| slot.id == id).ok_or(id)?;
     let last = ascending.len() - 1;
     let index_of = |anchor: u64| {
         ascending
             .iter()
             .position(|slot| slot.id == anchor)
-            .ok_or(PositionError::NotFound(anchor))
+            .ok_or(anchor)
     };
     // The index in the list without the moving entry, which is also its
     // index in the new list.
@@ -668,7 +667,10 @@ mod tests {
         let bottom = roles_plan(ROLES, 12, Placement::Above(role(1)), RoleCeiling::Unlimited);
         assert_eq!(bottom.unwrap(), [(12, 1), (10, 2), (11, 3)]);
         let unknown = roles_plan(ROLES, 99, Placement::Index(0), RoleCeiling::Unlimited);
-        assert_eq!(unknown.unwrap_err(), PositionError::NotFound(99));
+        assert_eq!(
+            unknown.unwrap_err(),
+            PositionError::RoleNotFound(RoleId::new(99).unwrap())
+        );
         let out = roles_plan(ROLES, 10, Placement::Index(4), RoleCeiling::Unlimited);
         assert_eq!(
             out.unwrap_err(),

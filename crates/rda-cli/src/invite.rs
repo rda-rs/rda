@@ -45,7 +45,10 @@ Options:
                          --from-commands
   --bin <NAME>           The bot's binary, if the package has several
   --package <NAME>       The bot's package, in a workspace
-  -h, --help             Show this help";
+  -h, --help             Show this help
+
+Exit codes: 0 when the link was printed, 2 for usage errors or when the
+commands or the application cannot be read.";
 
 /// Runs `rda invite <args>` and returns the exit code.
 pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {

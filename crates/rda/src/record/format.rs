@@ -12,6 +12,7 @@ use bytes::Bytes;
 use rda_base::time::Wall;
 use rda_http::route::{Method, Route};
 use rda_http::transport::TransportErrorKind;
+use rda_model::timestamp::Timestamp;
 use serde_json::{Map, Value, json};
 
 use super::redact::{REDACTED, Redactor};
@@ -223,6 +224,17 @@ fn error_name(kind: TransportErrorKind) -> &'static str {
     }
 }
 
+/// The kind that [`error_name`] wrote as `name`; one from a newer version is
+/// [`Other`](TransportErrorKind::Other).
+fn error_kind(name: &str) -> TransportErrorKind {
+    match name {
+        "connect" => TransportErrorKind::Connect,
+        "timeout" => TransportErrorKind::Timeout,
+        "body_too_large" => TransportErrorKind::BodyTooLarge,
+        _ => TransportErrorKind::Other,
+    }
+}
+
 /// The method named `text`, if Discord's API uses it.
 pub(crate) fn parse_method(text: &str) -> Option<Method> {
     Some(match text {
@@ -299,7 +311,7 @@ pub struct Recording {
     /// versions lack some kinds of entries (see the table above).
     pub version: u64,
     /// When the recording started.
-    pub started_at: Wall,
+    pub started_at: Timestamp,
     /// Whether message content was kept.
     pub keep_content: bool,
     /// The entries, in the order they were written.
@@ -433,9 +445,8 @@ pub struct RestEntry {
     pub headers: Vec<(String, String)>,
     /// The response body.
     pub response: Body,
-    /// The kind of transport failure when no response came, such as
-    /// `timeout`.
-    pub error: Option<String>,
+    /// The kind of transport failure when no response came.
+    pub error: Option<TransportErrorKind>,
 }
 
 /// A recorded request or response body.
@@ -531,7 +542,7 @@ impl Recording {
         let started_at = header
             .get("started_at")
             .and_then(Value::as_i64)
-            .map(Wall::from_unix_millis)
+            .and_then(Timestamp::from_unix_millis)
             .ok_or_else(|| RecordingError::new(1, "the header has no `started_at`"))?;
         let keep_content = header.get("keep_content").and_then(Value::as_bool) == Some(true);
         let lines: Vec<(usize, &str)> = lines.collect();
@@ -623,7 +634,7 @@ fn entry(value: &Value) -> Result<Entry, String> {
                     .and_then(|status| u16::try_from(status).ok()),
                 headers,
                 response: body(value.get("response")),
-                error: text("error"),
+                error: text("error").as_deref().map(error_kind),
             }))
         }
         _ => Err("the entry has no known `kind`".to_owned()),

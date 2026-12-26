@@ -3,6 +3,7 @@
 
 #![cfg(feature = "gateway")]
 
+use rda_model::interaction::InteractionCallbackType;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -154,7 +155,11 @@ async fn a_double_click_keeps_the_form() {
         .unwrap()
         .to_owned();
     let second = bot.click(&rename, MESSAGE).answered().await;
-    assert_eq!(second.responses()[0].callback_type(), Some(6), "{second:?}");
+    assert_eq!(
+        second.responses()[0].callback_type(),
+        Some(InteractionCallbackType::DeferredUpdateMessage),
+        "{second:?}"
+    );
     assert!(second.modal().is_none());
 
     let sent = bot

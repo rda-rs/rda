@@ -335,7 +335,7 @@ impl Scanner<'_> {
 pub(crate) fn guild_id(message: &[u8]) -> Option<u64> {
     let envelope = peek(message).ok()?;
     let data = envelope.data(message)?;
-    // discord: topics/gateway-events.mdx, "Guild Create", "Guild Update"
+    // discord: developers/events/gateway-events.mdx, "Guild Create", "Guild Update"
     // and "Guild Delete": `d` is the guild (or an unavailable guild).
     let is_guild = matches!(
         envelope.event_name(message),
@@ -569,7 +569,7 @@ impl StreamPeek {
     /// whole message: `d.id` for `GUILD_CREATE`, `GUILD_UPDATE` and
     /// `GUILD_DELETE`, `d.guild_id` otherwise.
     pub(crate) fn guild_id(&self) -> Option<u64> {
-        // discord: topics/gateway-events.mdx, "Guild Create", "Guild Update"
+        // discord: developers/events/gateway-events.mdx, "Guild Create", "Guild Update"
         // and "Guild Delete": `d` is the guild (or an unavailable guild).
         match self.event_name()? {
             b"GUILD_CREATE" | b"GUILD_UPDATE" | b"GUILD_DELETE" => self.id,

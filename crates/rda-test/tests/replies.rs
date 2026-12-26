@@ -8,6 +8,7 @@ use rda::interaction::IncomingInteraction;
 use rda_http::builders::Reply;
 use rda_http::builders::upload::Upload;
 use rda_http::route::Method;
+use rda_model::interaction::InteractionCallbackType;
 use rda_test::bot::TestBot;
 use rda_test::mock::MockResponse;
 
@@ -30,7 +31,10 @@ async fn an_update_can_remove_every_component() {
     let bot = TestBot::new(|router| router.component("vote:", close_vote));
     let out = bot.click("vote:close", 77).send().await;
     let update = out.reply().unwrap();
-    assert_eq!(update.callback_type(), Some(7));
+    assert_eq!(
+        update.callback_type(),
+        Some(InteractionCallbackType::UpdateMessage)
+    );
     assert_eq!(
         update.message().unwrap()["components"],
         serde_json::json!([])
@@ -97,7 +101,10 @@ async fn replies_and_followups_send_their_files() {
     assert_eq!(responses.len(), 2);
 
     let initial = &responses[0];
-    assert_eq!(initial.callback_type(), Some(4));
+    assert_eq!(
+        initial.callback_type(),
+        Some(InteractionCallbackType::ChannelMessageWithSource)
+    );
     assert!(
         initial.body.get("attachments").is_none(),
         "a callback's attachments go inside its data"
@@ -131,7 +138,10 @@ async fn a_component_update_sends_its_files_inside_the_callback_data() {
     let bot = TestBot::new(|router| router.component("refresh", refresh));
     let out = bot.click("refresh", 77).send().await;
     let update = out.reply().unwrap();
-    assert_eq!(update.callback_type(), Some(7));
+    assert_eq!(
+        update.callback_type(),
+        Some(InteractionCallbackType::UpdateMessage)
+    );
     assert_eq!(
         attachments(update.message().unwrap()),
         [(0, "new.png".to_owned())]

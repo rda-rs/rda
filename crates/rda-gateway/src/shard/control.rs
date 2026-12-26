@@ -225,6 +225,9 @@ impl ShardHandle {
     /// or the connection ended before the request went out,
     /// [`GatewayCommandError::QueueFull`] when too many commands wait, and
     /// [`GatewayCommandError::ShardStopped`] when the shard is not running.
+    /// In a worker that gets its events from a broker,
+    /// [`GatewayCommandError::Unavailable`] when the broker cannot be
+    /// reached.
     pub async fn request_members(
         &self,
         request: &MemberRequest,
@@ -272,6 +275,9 @@ impl ShardHandle {
     /// the connection ended before the command went out,
     /// [`GatewayCommandError::QueueFull`] when too many commands wait, and
     /// [`GatewayCommandError::ShardStopped`] when the shard is not running.
+    /// In a worker that gets its events from a broker,
+    /// [`GatewayCommandError::Unavailable`] when the broker cannot be
+    /// reached.
     pub async fn update_voice_state(
         &self,
         request: &VoiceStateRequest,
@@ -300,7 +306,9 @@ impl ShardHandle {
     /// written as JSON, and [`GatewayCommandError::PayloadTooLarge`] when
     /// the command is larger than 4096 bytes. Otherwise as
     /// [`request_members`](Self::request_members). Events that come from a
-    /// broker have no shard here, and a raw command for one fails with
+    /// broker have no shard here: only a presence update (3), a voice state
+    /// update (4) and the requests for members (8), soundboard sounds (31)
+    /// and channel info (43) are forwarded, and anything else fails with
     /// [`GatewayCommandError::Unsupported`].
     ///
     /// # Examples

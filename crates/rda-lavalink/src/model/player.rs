@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use rda_model::id::GuildId;
+use rda_model::id::{ChannelId, GuildId};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
@@ -65,7 +65,7 @@ pub struct VoiceServer {
     pub session_id: String,
     /// The voice channel the bot is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub channel_id: Option<String>,
+    pub channel_id: Option<ChannelId>,
 }
 
 impl VoiceServer {
@@ -74,7 +74,7 @@ impl VoiceServer {
         token: impl Into<String>,
         endpoint: impl Into<String>,
         session_id: impl Into<String>,
-        channel_id: Option<String>,
+        channel_id: Option<ChannelId>,
     ) -> Self {
         Self {
             token: token.into(),

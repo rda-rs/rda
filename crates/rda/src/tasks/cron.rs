@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use rda_base::time::Wall;
+use rda_model::timestamp::Timestamp;
 
 /// A cron pattern evaluated in an IANA time zone: the schedule of a task
 /// that runs at fixed times of day (feature `cron`).
@@ -33,13 +34,14 @@ use rda_base::time::Wall;
 ///
 /// ```
 /// use rda::tasks::Cron;
-/// use rda_base::time::Wall;
+/// use rda::model::timestamp::Timestamp;
 ///
 /// // Mondays at 09:00 in Berlin.
 /// let cron = Cron::new("0 9 * * MON", "Europe/Berlin").unwrap();
-/// // Monday 2026-03-02 08:00 UTC is 09:00 in Berlin (UTC+1 in winter).
-/// let sunday = Wall::from_unix_millis(1_772_294_400_000); // 2026-02-28 16:00 UTC
-/// assert_eq!(cron.next_after(sunday), Some(Wall::from_unix_millis(1_772_438_400_000)));
+/// let saturday = Timestamp::parse("2026-02-28T16:00:00Z").unwrap();
+/// // Berlin is one hour ahead of UTC in winter.
+/// let next = cron.next_after(saturday).unwrap();
+/// assert_eq!(next.to_string(), "2026-03-02T08:00:00.000+00:00");
 /// assert!(Cron::new("0 9 * * MON", "Mars/Olympus").is_err());
 /// ```
 #[derive(Clone)]
@@ -100,12 +102,12 @@ impl Cron {
     /// The first time after `after` that the pattern matches, or `None`
     /// when it never matches again (a pattern for a date that cannot
     /// come, such as February 30).
-    pub fn next_after(&self, after: Wall) -> Option<Wall> {
-        let start = jiff::Timestamp::from_millisecond(after.as_unix_millis())
+    pub fn next_after(&self, after: impl Into<Wall>) -> Option<Timestamp> {
+        let start = jiff::Timestamp::from_millisecond(after.into().as_unix_millis())
             .ok()?
             .to_zoned_datetime(self.inner.tz.clone());
         let next = self.inner.cron.find_next_occurrence(&start, false).ok()?;
-        Some(Wall::from_unix_millis(next.timestamp().as_millisecond()))
+        Timestamp::from_unix_millis(next.timestamp().as_millisecond())
     }
 }
 
@@ -149,7 +151,7 @@ mod tests {
     }
 
     fn next(cron: &Cron, after: &str) -> Wall {
-        cron.next_after(at(after)).unwrap()
+        cron.next_after(at(after)).unwrap().to_wall()
     }
 
     #[test]
@@ -211,7 +213,7 @@ mod tests {
         let mut times = Vec::new();
         let mut cursor = at("2026-10-24T23:45:00Z");
         for _ in 0..6 {
-            cursor = cron.next_after(cursor).unwrap();
+            cursor = cron.next_after(cursor).unwrap().to_wall();
             times.push(rfc(cursor));
         }
         assert_eq!(
@@ -280,10 +282,13 @@ mod tests {
                     .to_zoned_datetime(tz.clone())
                     .date()
             };
-            let mut last = cron.next_after(Wall::from_unix_millis(start)).unwrap();
+            let mut last = cron
+                .next_after(Wall::from_unix_millis(start))
+                .unwrap()
+                .to_wall();
             proptest::prop_assert!(last.as_unix_millis() > start);
             for _ in 0..400 {
-                let next = cron.next_after(last).unwrap();
+                let next = cron.next_after(last).unwrap().to_wall();
                 proptest::prop_assert_eq!(
                     day(next),
                     day(last).tomorrow().unwrap(),

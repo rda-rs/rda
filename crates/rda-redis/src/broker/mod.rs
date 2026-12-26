@@ -61,7 +61,8 @@
 //! # Gateway commands
 //!
 //! Workers have no gateway connection; their presence updates, voice
-//! states and member requests go the other way, through a command stream
+//! states and requests for members, channel info and soundboard sounds go
+//! the other way, through a command stream
 //! per shard (`cmd.shard.{id}`), to the gateway process that runs the
 //! shard. A consumer's [`commands`](RedisConsumer::commands) sink publishes
 //! them; the gateway process reads them with a [`CommandReader`] and

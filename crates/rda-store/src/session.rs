@@ -449,8 +449,8 @@ impl SessionStore {
 /// record that refers to a snapshot is saved only after its manifest. Every
 /// part expires after the TTL given to [`put`](Self::put): an expired
 /// snapshot reads as gone at once, and a backend with native expiry (Redis)
-/// drops it by itself. A backend without it ([`Memory`](crate::Memory) or
-/// `LocalStore`) keeps the bytes until
+/// drops it by itself. A backend without it ([`Memory`](crate::Memory),
+/// `LocalStore` and Postgres) keeps the bytes until
 /// [`Kv::purge_expired`] runs, so whoever owns such a store must call that
 /// now and then; RDA's client does at every start with persisted sessions.
 /// Delete a snapshot that no session record refers to with

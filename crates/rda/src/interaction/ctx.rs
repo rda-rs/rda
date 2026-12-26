@@ -1152,7 +1152,7 @@ impl Ctx {
     #[cfg(feature = "i18n")]
     pub fn t_key(&self, key: &str, args: &[(&str, crate::i18n::Arg<'_>)]) -> String {
         match self.state::<crate::i18n::Locales>() {
-            Ok(locales) => locales.message(self.locale().map(Locale::value), key, args),
+            Ok(locales) => locales.message(self.locale(), key, args),
             Err(_) => key.to_owned(),
         }
     }
@@ -1179,7 +1179,7 @@ impl Ctx {
     #[cfg(feature = "i18n")]
     pub fn t_guild<M: crate::i18n::Message>(&self, message: M) -> String {
         match self.state::<crate::i18n::Locales>() {
-            Ok(locales) => locales.translate(self.guild_locale().map(Locale::value), &message),
+            Ok(locales) => locales.translate(self.guild_locale(), &message),
             Err(_) => M::KEY.to_owned(),
         }
     }

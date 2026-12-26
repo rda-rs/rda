@@ -112,7 +112,9 @@ impl Group {
 ///
 /// The bindings live in the plugin, so they are the same after every
 /// start; nothing needs to be stored. Reactions added or removed while
-/// the bot is offline are not replayed by Discord and change no roles.
+/// the bot is offline are not replayed by Discord and change no roles. Nor
+/// does removing all reactions of the message at once, which Discord sends
+/// as an event without users.
 // discord: developers/events/gateway-events.mdx, "Message Reaction Add"
 // (with `member` in guilds) and "Message Reaction Remove"; gateway.mdx,
 // "List of Intents" (GUILD_MESSAGE_REACTIONS, 1 << 10).

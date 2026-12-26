@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use rda_model::id::GuildId;
+use rda_model::timestamp::Timestamp;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
@@ -89,9 +90,10 @@ pub struct PlayerUpdate {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct PlayerState {
-    /// When the node took this state, in Unix milliseconds.
-    #[serde(default)]
-    pub time: u64,
+    /// When the node took this state; `None` for a player the node has not
+    /// reported yet.
+    #[serde(deserialize_with = "time", default)]
+    pub time: Option<Timestamp>,
     /// The position in the track.
     #[serde(with = "millis", default)]
     pub position: Duration,
@@ -101,6 +103,11 @@ pub struct PlayerState {
     /// The round trip to the voice server; `None` when not connected.
     #[serde(deserialize_with = "ping", default)]
     pub ping: Option<Duration>,
+}
+
+/// Reads a time in Unix milliseconds.
+fn time<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Timestamp>, D::Error> {
+    Ok(Option::<i64>::deserialize(deserializer)?.and_then(Timestamp::from_unix_millis))
 }
 
 /// Reads a ping in milliseconds, where `-1` means none.

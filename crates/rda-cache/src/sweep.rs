@@ -625,7 +625,8 @@ impl Cache {
     ///
     /// The framework runs [`Cache::sweepers`] on a timer; call this
     /// yourself only when you manage the cache directly.
-    pub fn sweep(&self, sweeper: Sweeper, now: Wall) -> usize {
+    pub fn sweep(&self, sweeper: Sweeper, now: impl Into<Wall>) -> usize {
+        let now = now.into();
         match sweeper {
             Sweeper::ExpiredEntitlements => {
                 let entitlements = self.sweep_expired_entitlements(now);

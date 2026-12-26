@@ -3,6 +3,7 @@
 
 #![cfg(all(feature = "gateway", feature = "flows"))]
 
+use rda_model::interaction::InteractionCallbackType;
 use std::sync::Arc;
 
 use rda::flow::Flow;
@@ -116,7 +117,10 @@ async fn an_error_after_a_form_is_told_where_the_form_was_sent() {
 async fn a_form_answered_elsewhere_leaves_no_placeholder() {
     let bot = TestBot::new(|router| router.register(note));
     let sent = send_note(&bot, "elsewhere").await;
-    assert_eq!(sent.responses()[0].callback_type(), Some(5));
+    assert_eq!(
+        sent.responses()[0].callback_type(),
+        Some(InteractionCallbackType::DeferredChannelMessageWithSource)
+    );
     assert!(sent.reply().is_none(), "{sent:?}");
     assert_eq!(on_original(&bot, Method::Delete).len(), 1);
     assert_eq!(bot.discord().calls_to(Method::Post, FOLLOWUP).len(), 1);
@@ -241,7 +245,11 @@ async fn a_flow_started_in_a_view_has_a_message_of_its_own() {
         .replies()
         .find(|reply| reply.content() == Some("Ready?"))
         .unwrap_or_else(|| panic!("no prompt: {started:?}"));
-    assert_eq!(prompt.callback_type(), Some(4), "a new message");
+    assert_eq!(
+        prompt.callback_type(),
+        Some(InteractionCallbackType::ChannelMessageWithSource),
+        "a new message"
+    );
     let yes = prompt
         .sent()
         .unwrap()
@@ -253,7 +261,10 @@ async fn a_flow_started_in_a_view_has_a_message_of_its_own() {
     // From then on it stays in that message.
     let answered = bot.click(&yes.unwrap(), 901).send().await;
     let end = answered.reply().unwrap();
-    assert_eq!(end.callback_type(), Some(7));
+    assert_eq!(
+        end.callback_type(),
+        Some(InteractionCallbackType::UpdateMessage)
+    );
     assert_eq!(end.content(), Some("Ready: true"));
 }
 
@@ -361,7 +372,11 @@ async fn forgetful(ctx: Ctx) -> Result {
 async fn a_background_task_may_send_the_answer() {
     let bot = TestBot::new(|router| router.register(export).register(forgetful));
     let out = bot.slash("export").answered().await;
-    assert_eq!(out.responses()[0].callback_type(), Some(5), "{out:?}");
+    assert_eq!(
+        out.responses()[0].callback_type(),
+        Some(InteractionCallbackType::DeferredChannelMessageWithSource),
+        "{out:?}"
+    );
     sleep(secs(30)).await;
     let filled = on_original(&bot, Method::Patch);
     assert_eq!(filled.len(), 1);

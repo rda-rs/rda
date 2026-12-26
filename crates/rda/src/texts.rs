@@ -17,6 +17,7 @@
 //! | `rda-something-went-wrong` | `$reference` | Something went wrong (ref `1a2b3c`). |
 //! | `rda-not-available` | | This isn't available right now. |
 //! | `rda-temporarily-unavailable` | | This is temporarily unavailable. Please try again later. |
+//! | `rda-guild-only` | | This only works in a server. |
 //! | `rda-dm-only` | | This only works in DMs. |
 //! | `rda-not-in-voice` | | You are not in a voice channel. |
 //! | `rda-nothing-chosen` | | Choose something first. |
@@ -28,6 +29,9 @@
 //! | `rda-invalid-time` | `$option` (the option's name) | `start` is not a time such as `<t:1766700000>`. |
 //! | `rda-invalid-color` | `$option` (the option's name) | `color` is not a color such as `#5865F2` or `blue`. |
 //! | `rda-invalid-invite` | `$option` (the option's name) | `invite` is not an invite such as `https://discord.gg/abc`. |
+//! | `rda-already-running` | | This is already running here. Try again when it finishes. |
+//! | `rda-handling-failed` | | Something went wrong while handling this. |
+//! | `rda-nothing-to-show` | | Done, but there was nothing to show. |
 //! | `rda-needs-interaction` | | This only works with the slash command. |
 //! | `rda-owners-only` | | Only the bot's owners can use this. |
 //! | `rda-missing-role` | `$count` (accepted roles) | You don't have the role needed to use this. |
@@ -112,6 +116,7 @@
 
 #[cfg(feature = "framework")]
 use rda_model::raw::RawValue;
+use rda_model::user::Locale;
 
 #[cfg(feature = "framework")]
 use crate::interaction::ctx::States;
@@ -379,7 +384,7 @@ impl Text {
 pub(crate) struct Translator {
     #[cfg(feature = "i18n")]
     locales: Option<std::sync::Arc<crate::i18n::Locales>>,
-    locale: Option<String>,
+    locale: Option<Locale>,
 }
 
 // Used by the interaction framework (feature `framework`).
@@ -400,7 +405,7 @@ impl Translator {
             locale: payload
                 .get("locale")
                 .and_then(RawValue::as_str)
-                .map(str::to_owned),
+                .map(Locale::from),
         }
     }
 
@@ -427,7 +432,7 @@ impl Translator {
         #[cfg(feature = "i18n")]
         if let Some(locales) = &self.locales {
             let args = text.fluent_args();
-            return locales.message(self.locale.as_deref(), text.key, &args);
+            return locales.message(self.locale.as_ref(), text.key, &args);
         }
         text.key.to_owned()
     }
@@ -455,13 +460,13 @@ impl Translator {
                     (*name, value)
                 })
                 .collect();
-            if let Some(translated) = locales.find(self.locale.as_deref(), text.key, &args) {
+            if let Some(translated) = locales.find(self.locale.as_ref(), text.key, &args) {
                 return translated;
             }
         }
         if let Some(builtin) = self
             .locale
-            .as_deref()
+            .as_ref()
             .and_then(|locale| builtin(locale, text))
         {
             return builtin;
@@ -484,9 +489,9 @@ impl Translator {
 /// RDA's built-in translation of `text` for `locale`, if it has one.
 // Used by the interaction framework (feature `framework`).
 #[cfg_attr(not(feature = "framework"), allow(dead_code))]
-fn builtin(locale: &str, text: &Text) -> Option<String> {
+fn builtin(locale: &Locale, text: &Text) -> Option<String> {
     match locale {
-        "de" => german(text),
+        Locale::De => german(text),
         _ => None,
     }
 }
@@ -943,7 +948,7 @@ mod tests {
         );
         let translator = |locales: crate::i18n::Locales, locale: &str| Translator {
             locales: Some(std::sync::Arc::new(locales)),
-            locale: Some(locale.to_owned()),
+            locale: Some(locale.into()),
         };
         let english = || "built-in English".to_owned();
 
@@ -1014,15 +1019,18 @@ mod tests {
     #[test]
     fn the_permissions_unknown_text_has_a_german_translation() {
         assert_eq!(
-            builtin("de", &text(PERMISSIONS_UNKNOWN, Vec::new())).as_deref(),
+            builtin(&Locale::De, &text(PERMISSIONS_UNKNOWN, Vec::new())).as_deref(),
             Some("Der Server ist noch nicht geladen; versuche es gleich noch einmal.")
         );
     }
 
     #[test]
     fn other_locales_have_no_builtin_text() {
-        assert_eq!(builtin("fr", &text(NOT_AVAILABLE, Vec::new())), None);
-        assert!(builtin("de", &text(NOT_AVAILABLE, Vec::new())).is_some());
-        assert_eq!(builtin("de", &text("rda-unknown", Vec::new())), None);
+        assert_eq!(
+            builtin(&Locale::from("fr"), &text(NOT_AVAILABLE, Vec::new())),
+            None
+        );
+        assert!(builtin(&Locale::De, &text(NOT_AVAILABLE, Vec::new())).is_some());
+        assert_eq!(builtin(&Locale::De, &text("rda-unknown", Vec::new())), None);
     }
 }

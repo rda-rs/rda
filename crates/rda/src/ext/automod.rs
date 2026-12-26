@@ -312,7 +312,7 @@ pub enum AutoModAction {
     /// Posts the offending content to a channel, for moderators.
     Alert(ChannelId),
     /// Times the author out for up to 28 days. Only keyword and mention
-    /// spam rules can time out, and the bot needs Moderate Members.
+    /// spam rules can time out, and the bot needs Timeout Members.
     Timeout(Duration),
     /// Keeps the member from using text, voice or other interactions in
     /// the guild until a moderator steps in or the member fixes what
@@ -612,7 +612,7 @@ impl IntoFuture for CreateAutoModRule {
     /// outside its limits or one its kind of rule does not have, a
     /// timeout on a member profile, spam or preset rule, or more than 20 exempt roles or
     /// 50 exempt channels; a `MissingPermissions` user error when the
-    /// preflight knows the bot lacks Manage Guild (and Moderate Members
+    /// preflight knows the bot lacks Manage Guild (and Timeout Members
     /// for a timeout); otherwise when Discord rejects it, for example
     /// when the guild already has as many rules of this kind as it can.
     fn into_future(self) -> Self::IntoFuture {
@@ -778,7 +778,7 @@ impl IntoFuture for EditAutoModRule {
     /// [`CreateAutoModRule`] (a timeout is checked against the rule's kind
     /// only when [`trigger`](EditAutoModRule::trigger) is set); a
     /// `MissingPermissions` user error when the preflight knows the bot
-    /// lacks Manage Guild (and Moderate Members for a timeout); otherwise
+    /// lacks Manage Guild (and Timeout Members for a timeout); otherwise
     /// when Discord rejects it, for example for an unknown rule.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {

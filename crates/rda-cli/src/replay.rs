@@ -37,7 +37,10 @@ Options of dump:
                      1500, 1500ms, 90s, 2m or 1h)
   --to <TIME>        Only entries before TIME
   --json             Print the matching lines as they are in the file
-  -h, --help         Show this help";
+  -h, --help         Show this help
+
+Exit codes: 0 on success, 2 for usage errors or a file that is no
+recording.";
 
 /// The newest recording format version this tool knows.
 const VERSION: u64 = 2;

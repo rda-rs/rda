@@ -172,6 +172,13 @@ impl<T: RoleMetadata> LinkedRoles<T> {
     /// It completes the authorization ([`OAuthManager::callback`]), reads
     /// the user, stores their token when the manager has a token store,
     /// computes their values with the resolver and pushes them.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails with the errors of [`OAuthManager::callback`], or
+    /// when the user cannot be read. The resolver and the push come last:
+    /// when one of them fails the user's token is stored already, so
+    /// [`push`](Self::push) can be tried again without a new verification.
     pub fn complete<'a>(&'a self, query: &str) -> Complete<'a, T> {
         Complete {
             linked: self,

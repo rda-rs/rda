@@ -41,10 +41,16 @@ use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;
 use rda_http::client::Http;
 use rda_http::route::Method;
-use rda_model::id::MessageId;
+use rda_model::command::OptionKind;
+use rda_model::id::marker::{
+    AttachmentMarker, ChannelMarker, GuildMarker, MessageMarker, RoleMarker, SkuMarker, UserMarker,
+};
+use rda_model::id::{MessageId, ToId};
+use rda_model::interaction::{ApplicationCommandOptionType, InteractionCallbackType};
 use rda_model::json::FromJson as _;
 use rda_model::monetization::Entitlement;
 use rda_model::secret::Token;
+use rda_model::user::Locale;
 use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -314,7 +320,13 @@ impl TestBot {
     /// assert_eq!(outcome, Redemption::Credited);
     /// # Ok(()) }
     /// ```
-    pub fn grant_entitlement(&self, sku: u64, user: u64) -> Entitlement {
+    pub fn grant_entitlement(
+        &self,
+        sku: impl ToId<SkuMarker>,
+        user: impl ToId<UserMarker>,
+    ) -> Entitlement {
+        let sku = sku.to_id().get();
+        let user = user.to_id().get();
         let mut granted = lock(&self.entitlements);
         let id = FIRST_GRANTED + granted.len() as u64;
         // discord: developers/resources/entitlement.mdx, "Entitlement
@@ -622,11 +634,17 @@ impl<'a> Invocation<'a> {
         self
     }
 
-    /// Adds an option of type `kind` (Discord's option type number, such
-    /// as 9 for MENTIONABLE) with `value`, for option types the other
-    /// helpers do not cover. Add the objects it names with
+    /// Adds an option of type `kind`, such as
+    /// [`OptionKind::Mentionable`](rda_model::command::OptionKind::Mentionable),
+    /// with `value`, for option types the other helpers do not cover. Add the objects it names with
     /// [`resolved`](Self::resolved).
-    pub fn typed_option(mut self, name: &str, kind: u8, value: impl Into<Value>) -> Self {
+    pub fn typed_option(
+        mut self,
+        name: &str,
+        kind: impl Into<ApplicationCommandOptionType>,
+        value: impl Into<Value>,
+    ) -> Self {
+        let kind = kind.into().value();
         if let Some(Value::Array(options)) = self.payload.pointer_mut(&self.leaf) {
             options.push(json!({"name": name, "type": kind, "value": value.into()}));
         }
@@ -646,8 +664,9 @@ impl<'a> Invocation<'a> {
     /// Adds a USER option naming `user`, with the user (username
     /// `user-<user>`) in the resolved data. For a server member, use
     /// [`member_option`](Self::member_option).
-    pub fn user_option(self, name: &str, user: u64) -> Self {
-        self.typed_option(name, 6, user.to_string())
+    pub fn user_option(self, name: &str, user: impl ToId<UserMarker>) -> Self {
+        let user = user.to_id().get();
+        self.typed_option(name, OptionKind::User, user.to_string())
             .resolved("users", user, sample_user(user))
     }
 
@@ -655,7 +674,8 @@ impl<'a> Invocation<'a> {
     /// user (username `user-<user>`) and a membership without nickname
     /// or roles, joined on 2026-01-01, in the resolved data. Discord sends
     /// members only in servers; use it with [`guild`](Self::guild).
-    pub fn member_option(self, name: &str, user: u64) -> Self {
+    pub fn member_option(self, name: &str, user: impl ToId<UserMarker>) -> Self {
+        let user = user.to_id().get();
         let member = json!({
             "nick": null, "roles": [], "joined_at": "2026-01-01T00:00:00Z",
             "flags": 0, "pending": false, "permissions": "0"
@@ -666,14 +686,15 @@ impl<'a> Invocation<'a> {
 
     /// Adds a ROLE option naming `role`, with the role (named
     /// `role-<role>`, no permissions) in the resolved data.
-    pub fn role_option(self, name: &str, role: u64) -> Self {
+    pub fn role_option(self, name: &str, role: impl ToId<RoleMarker>) -> Self {
+        let role = role.to_id().get();
         let object = json!({
             "id": role.to_string(), "name": format!("role-{role}"), "color": 0,
             "colors": {"primary_color": 0, "secondary_color": null, "tertiary_color": null},
             "hoist": false, "icon": null, "unicode_emoji": null, "position": 1,
             "permissions": "0", "managed": false, "mentionable": true, "flags": 0
         });
-        self.typed_option(name, 8, role.to_string())
+        self.typed_option(name, OptionKind::Role, role.to_string())
             .resolved("roles", role, object)
     }
 
@@ -683,9 +704,10 @@ impl<'a> Invocation<'a> {
     pub fn channel_option(
         self,
         name: &str,
-        channel: u64,
+        channel: impl ToId<ChannelMarker>,
         kind: rda_model::channel::ChannelType,
     ) -> Self {
+        let channel = channel.to_id().get();
         let mut object = json!({
             "id": channel.to_string(), "name": format!("channel-{channel}"),
             "type": kind.value(), "guild_id": "1", "parent_id": null, "permissions": "0",
@@ -698,7 +720,7 @@ impl<'a> Invocation<'a> {
                 "archive_timestamp": "2026-01-01T00:00:00Z", "locked": false
             });
         }
-        self.typed_option(name, 7, channel.to_string())
+        self.typed_option(name, OptionKind::Channel, channel.to_string())
             .resolved("channels", channel, object)
     }
 
@@ -708,17 +730,18 @@ impl<'a> Invocation<'a> {
     pub fn attachment_option(
         self,
         name: &str,
-        attachment: u64,
+        attachment: impl ToId<AttachmentMarker>,
         filename: &str,
         content_type: &str,
     ) -> Self {
+        let attachment = attachment.to_id().get();
         let object = json!({
             "id": attachment.to_string(), "filename": filename, "size": 1024,
             "url": format!("https://cdn.discordapp.com/attachments/1/{attachment}/{filename}"),
             "proxy_url": format!("https://media.discordapp.net/attachments/1/{attachment}/{filename}"),
             "content_type": content_type
         });
-        self.typed_option(name, 11, attachment.to_string())
+        self.typed_option(name, OptionKind::Attachment, attachment.to_string())
             .resolved("attachments", attachment, object)
     }
 
@@ -732,7 +755,8 @@ impl<'a> Invocation<'a> {
     }
 
     /// Sends it as user `user`.
-    pub fn user(mut self, user: u64) -> Self {
+    pub fn user(mut self, user: impl ToId<UserMarker>) -> Self {
+        let user = user.to_id().get();
         // In a guild the user is `member.user`; elsewhere `user`.
         if self.payload.get("member").is_some() {
             self.payload["member"]["user"]["id"] = Value::from(user.to_string());
@@ -752,7 +776,8 @@ impl<'a> Invocation<'a> {
     /// without an end date. It belongs to the user who sends the
     /// interaction. Call it again for several SKUs; each entitlement has an
     /// ID of its own.
-    pub fn entitlement(mut self, sku: u64) -> Self {
+    pub fn entitlement(mut self, sku: impl ToId<SkuMarker>) -> Self {
+        let sku = sku.to_id().get();
         // discord: developers/resources/entitlement.mdx, "Entitlement
         // Structure"; type 1 is PURCHASE.
         let given = self.payload["entitlements"].as_array().map_or(0, Vec::len) as u64;
@@ -779,25 +804,25 @@ impl<'a> Invocation<'a> {
         self
     }
 
-    /// Sends it from a user whose Discord is set to `locale` (a Discord
-    /// locale tag such as `de`).
-    pub fn locale(mut self, locale: &str) -> Self {
-        self.payload["locale"] = Value::from(locale);
+    /// Sends it from a user whose Discord is set to `locale`, such as
+    /// [`Locale::De`] or `"de"`.
+    pub fn locale(mut self, locale: impl Into<Locale>) -> Self {
+        self.payload["locale"] = Value::from(locale.into().value());
         self
     }
 
     /// Sends it with `locale` as the guild's preferred language
-    /// (`guild_locale`, a Discord locale tag such as `de`), which Discord
-    /// sends with interactions from a guild.
+    /// (`guild_locale`), which Discord sends with interactions from a guild.
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Interaction Structure": `guild_locale`, if invoked in a guild.
-    pub fn guild_locale(mut self, locale: &str) -> Self {
-        self.payload["guild_locale"] = Value::from(locale);
+    pub fn guild_locale(mut self, locale: impl Into<Locale>) -> Self {
+        self.payload["guild_locale"] = Value::from(locale.into().value());
         self
     }
 
     /// Sends the interaction from channel `channel` (`channel_id`).
-    pub fn channel(mut self, channel: u64) -> Self {
+    pub fn channel(mut self, channel: impl ToId<ChannelMarker>) -> Self {
+        let channel = channel.to_id().get();
         self.payload["channel_id"] = Value::from(channel.to_string());
         self
     }
@@ -807,7 +832,12 @@ impl<'a> Invocation<'a> {
     /// type, which Discord sends with every interaction from a channel.
     /// Use it where the handler cares about the channel's kind (a thread,
     /// a DM); [`channel`](Self::channel) sends the ID alone.
-    pub fn channel_of_kind(mut self, channel: u64, kind: rda_model::channel::ChannelType) -> Self {
+    pub fn channel_of_kind(
+        mut self,
+        channel: impl ToId<ChannelMarker>,
+        kind: rda_model::channel::ChannelType,
+    ) -> Self {
+        let channel = channel.to_id().get();
         // discord: developers/interactions/receiving-and-responding.mdx,
         // "Interaction Structure": `channel` is a partial channel object.
         self.payload["channel_id"] = Value::from(channel.to_string());
@@ -824,7 +854,8 @@ impl<'a> Invocation<'a> {
     /// [`member_roles`](Self::member_roles),
     /// [`member_permissions`](Self::member_permissions) and
     /// [`app_permissions`](Self::app_permissions).
-    pub fn guild(mut self, guild: u64) -> Self {
+    pub fn guild(mut self, guild: impl ToId<GuildMarker>) -> Self {
+        let guild = guild.to_id().get();
         let user = self.payload["user"].take();
         if let Value::Object(object) = &mut self.payload {
             object.remove("user");
@@ -891,7 +922,8 @@ impl<'a> Invocation<'a> {
     ///     .await;
     /// # }
     /// ```
-    pub fn on_message(mut self, message: u64) -> Self {
+    pub fn on_message(mut self, message: impl ToId<MessageMarker>) -> Self {
+        let message = message.to_id().get();
         self.payload["message"] = json!({"id": message.to_string()});
         self
     }
@@ -1156,7 +1188,8 @@ macro_rules! interactions {
             /// Starts the user context-menu command `name` used on the user
             /// `target` (sent in the interaction's resolved data with the name
             /// `user-<target>`).
-            pub fn user_menu(&self, name: &str, target: u64) -> Invocation<'_> {
+            pub fn user_menu(&self, name: &str, target: impl ToId<UserMarker>) -> Invocation<'_> {
+                let target = target.to_id().get();
                 let id = target.to_string();
                 let user = sample_user(target);
                 Invocation::new(
@@ -1173,7 +1206,8 @@ macro_rules! interactions {
 
             /// Starts the message context-menu command `name` used on message
             /// `target` with the text `content` in channel 20.
-            pub fn message_menu(&self, name: &str, target: u64, content: &str) -> Invocation<'_> {
+            pub fn message_menu(&self, name: &str, target: impl ToId<MessageMarker>, content: &str) -> Invocation<'_> {
+                let target = target.to_id().get();
                 let id = target.to_string();
                 let message = json!({
                     "id": id, "channel_id": "20", "type": 0, "content": content,
@@ -1191,7 +1225,8 @@ macro_rules! interactions {
 
             /// Starts a click on the button or menu item with `custom_id` on
             /// message `message`.
-            pub fn click(&self, custom_id: &str, message: u64) -> Invocation<'_> {
+            pub fn click(&self, custom_id: &str, message: impl ToId<MessageMarker>) -> Invocation<'_> {
+                let message = message.to_id().get();
                 let mut invocation = Invocation::new(
                     self,
                     3,
@@ -1205,7 +1240,8 @@ macro_rules! interactions {
             /// message `message`. For user, role, mentionable and channel selects
             /// the values are IDs, and
             /// [`select_kind`](Invocation::select_kind) says which it is.
-            pub fn select(&self, custom_id: &str, message: u64, values: &[&str]) -> Invocation<'_> {
+            pub fn select(&self, custom_id: &str, message: impl ToId<MessageMarker>, values: &[&str]) -> Invocation<'_> {
+                let message = message.to_id().get();
                 let mut invocation = Invocation::new(
                     self,
                     3,
@@ -1318,7 +1354,7 @@ impl TestOutcome {
                     (Some(text), _) => {
                         format!("{} {}: {text:?}", response.method, response.template)
                     }
-                    (None, Some(kind)) => format!("callback of type {kind} without text"),
+                    (None, Some(kind)) => format!("callback {kind:?} without text"),
                     (None, None) => {
                         format!("{} {} without text", response.method, response.template)
                     }
@@ -1363,18 +1399,23 @@ impl TestOutcome {
 
     /// Whether the interaction was deferred (type 5 or 6).
     pub fn deferred(&self) -> bool {
-        self.responses
-            .iter()
-            .any(|response| matches!(response.callback_type(), Some(5 | 6)))
+        self.responses.iter().any(|response| {
+            matches!(
+                response.callback_type(),
+                Some(
+                    InteractionCallbackType::DeferredChannelMessageWithSource
+                        | InteractionCallbackType::DeferredUpdateMessage
+                )
+            )
+        })
     }
 
     /// The autocomplete suggestions sent, as `(name, value)`.
     pub fn suggestions(&self) -> Vec<(String, Value)> {
-        let Some(response) = self
-            .responses
-            .iter()
-            .find(|response| response.callback_type() == Some(8))
-        else {
+        let Some(response) = self.responses.iter().find(|response| {
+            response.callback_type()
+                == Some(InteractionCallbackType::ApplicationCommandAutocompleteResult)
+        }) else {
             return Vec::new();
         };
         let choices = response.body["data"]["choices"]
@@ -1394,7 +1435,7 @@ impl TestOutcome {
     pub fn modal(&self) -> Option<&Value> {
         self.responses
             .iter()
-            .find(|response| response.callback_type() == Some(9))
+            .find(|response| response.callback_type() == Some(InteractionCallbackType::Modal))
             .and_then(|response| response.body.get("data"))
     }
 }
@@ -1438,17 +1479,21 @@ impl Response {
     }
 
     /// The interaction callback type, for an initial response.
-    pub fn callback_type(&self) -> Option<u64> {
+    pub fn callback_type(&self) -> Option<InteractionCallbackType> {
         (self.template == CALLBACK)
-            .then(|| self.body.get("type")?.as_u64())
+            .then(|| self.body.get("type")?.as_i64())
             .flatten()
+            .map(InteractionCallbackType::from_value)
     }
 
     /// The message object this response sends, if it sends one.
     pub fn message(&self) -> Option<&Value> {
         match self.template {
             CALLBACK => match self.callback_type() {
-                Some(4 | 7) => self.body.get("data"),
+                Some(
+                    InteractionCallbackType::ChannelMessageWithSource
+                    | InteractionCallbackType::UpdateMessage,
+                ) => self.body.get("data"),
                 _ => None,
             },
             _ if matches!(self.method, Method::Delete | Method::Get) => None,

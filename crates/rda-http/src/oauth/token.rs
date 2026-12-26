@@ -289,8 +289,8 @@ impl TokenGrant {
     ///
     /// Pass the time from your [`Clock`](rda_base::time::Clock), for
     /// example the one of the [`Http`](crate::client::Http) client.
-    pub fn expires_within(&self, now: Wall, margin: Duration) -> bool {
-        now.saturating_add(margin) >= self.expires_at
+    pub fn expires_within(&self, now: impl Into<Wall>, margin: Duration) -> bool {
+        now.into().saturating_add(margin) >= self.expires_at
     }
 
     /// The webhook created by the `webhook.incoming` scope; store its ID

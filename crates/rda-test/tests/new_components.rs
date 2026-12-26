@@ -6,6 +6,7 @@ use rda::builders::component::{MenuItem, OverflowMenu};
 use rda::builders::modal::{ColorPicker, Modal};
 use rda::interaction::modal::ModalCtx;
 use rda::prelude::*;
+use rda_model::message::MessageFlags;
 use rda_test::bot::TestBot;
 use serde_json::json;
 
@@ -42,9 +43,8 @@ async fn choosing_a_menu_item_reaches_the_component_handler() {
     let bot = TestBot::new(|router| router.register(case).register_component(case_action));
     let out = bot.slash("case").send().await;
     let reply = out.reply().unwrap().sent().unwrap();
-    // discord: developers/resources/message.mdx, "Message Flags":
-    // IS_COMPONENTS_V2 is 1 << 15; an overflow menu needs it.
-    assert_ne!(reply.flags & (1 << 15), 0);
+    // An overflow menu needs it.
+    assert!(reply.flags.contains(MessageFlags::IS_COMPONENTS_V2));
     let ban = reply.menu_item("Ban").unwrap().custom_id.clone().unwrap();
     assert_eq!(reply.custom_ids(), [ban.as_str()]);
 

@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rda::config::{Config, ConfigError, ConfigLoader, ShardRange};
+use rda::config::{Config, ConfigError, ConfigLoader, LogFormat, ShardRange};
 
 /// A new, empty directory for one test's files.
 fn directory() -> PathBuf {
@@ -51,13 +51,13 @@ fn later_layers_override_earlier_ones() {
     let (loader, _directory) = with_file(file, &[]);
     let config = loader.load().unwrap();
     assert_eq!(config.dev_guild().map(|guild| guild.get()), Some(1));
-    assert_eq!(config.log_format(), Some("json"));
+    assert_eq!(config.log_format(), Some(LogFormat::Json));
     assert_eq!(config.log_filter(), Some("warn"));
 
     let env = [("RDA_DEV_GUILD", "2"), ("RDA_LOG_FORMAT", "Pretty")];
     let config = loader.clone().env(env).load().unwrap();
     assert_eq!(config.dev_guild().map(|guild| guild.get()), Some(2));
-    assert_eq!(config.log_format(), Some("pretty"), "lowercased");
+    assert_eq!(config.log_format(), Some(LogFormat::Pretty), "lowercased");
     assert_eq!(config.log_filter(), Some("warn"), "kept from the file");
 
     let config = loader
@@ -68,7 +68,7 @@ fn later_layers_override_earlier_ones() {
         .unwrap();
     assert_eq!(config.dev_guild().map(|guild| guild.get()), Some(3));
     assert_eq!(config.log_filter(), Some("debug"));
-    assert_eq!(config.log_format(), Some("pretty"));
+    assert_eq!(config.log_format(), Some(LogFormat::Pretty));
 
     // An empty variable counts as unset.
     let config = loader.env([("RDA_DEV_GUILD", " ")]).load().unwrap();
@@ -361,7 +361,7 @@ fn shard_ranges_parse() {
 #[cfg(feature = "telemetry")]
 #[test]
 fn telemetry_takes_the_log_settings() {
-    use rda::telemetry::{LogFormat, Telemetry};
+    use rda::telemetry::Telemetry;
 
     let config = without_file(&[("RDA_LOG_FORMAT", "json")], &["--log-filter=debug"])
         .load()

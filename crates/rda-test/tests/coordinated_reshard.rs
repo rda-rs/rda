@@ -96,7 +96,7 @@ impl Process {
 
     /// Makes `GET /gateway/bot` recommend `total` shards from now on.
     fn recommend(&self, total: u32) {
-        // discord: topics/gateway.mdx, "Get Gateway Bot" response shape.
+        // discord: developers/events/gateway.mdx, "Get Gateway Bot" response shape.
         let body = format!(
             r#"{{"url": "{}", "shards": {total}, "session_start_limit":
                 {{"total": 1000, "remaining": 999, "reset_after": 3600000,

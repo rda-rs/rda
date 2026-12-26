@@ -107,12 +107,12 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--partitions",
         "RDA_PROXY_PARTITIONS",
-        "Broker partitions; the workers use the same [default: 256]",
+        "Broker partitions; the workers use the same, at most 65536 [default: 256]",
     ),
     (
         "--stream-max-len",
         "RDA_PROXY_STREAM_MAX_LEN",
-        "Entries each partition stream keeps [default: 10000]",
+        "Entries each partition stream keeps, at least 1 [default: 10000]",
     ),
     (
         "--mac-key-file",
@@ -202,7 +202,7 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--projection-ttl",
         "RDA_PROXY_PROJECTION_TTL",
-        "Seconds a guild stays in the projection after its last event [default: 86400]",
+        "Seconds a guild stays in the projection after its last event, at least 60 [default: 86400]",
     ),
     crate::telemetry::OTLP_OPTION,
 ];
@@ -312,7 +312,7 @@ impl Shards {
     /// Whether the range owns whole identify buckets for
     /// `max_concurrency`.
     pub(crate) fn is_aligned(self, max_concurrency: u32) -> bool {
-        // discord: topics/gateway.mdx, "Max Concurrency": the identify
+        // discord: developers/events/gateway.mdx, "Max Concurrency": the identify
         // bucket of a shard is `shard_id % max_concurrency`.
         let concurrency = max_concurrency.max(1);
         self.start.is_multiple_of(concurrency)

@@ -584,8 +584,9 @@ impl Recording {
     }
 
     /// The next received frame of a recorded user, or `None` once the call
-    /// has ended. Frames that are not taken in time (more than about ten
-    /// seconds of audio) are dropped.
+    /// has ended. Take them without long pauses: only the last 512 frames
+    /// are kept, for all recorded users together, which is about ten seconds
+    /// when one person speaks and two when five do.
     pub async fn next(&mut self) -> Option<Arc<VoiceFrame>> {
         self.live.recv().await
     }

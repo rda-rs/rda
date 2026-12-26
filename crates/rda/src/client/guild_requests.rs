@@ -31,7 +31,7 @@ const REQUEST_CHANNEL_INFO: u32 = 43;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GatewayRequestError {
-    /// The client is not running, or has no shard for the guild.
+    /// The client is not running, so there is no shard to ask.
     NotRunning,
     /// Discord refused the request because too many were sent.
     RateLimited {

@@ -5,6 +5,8 @@
 use rda::interaction::IncomingInteraction;
 use rda::interaction::command::Command;
 use rda_http::builders::Reply;
+use rda_model::command::OptionKind;
+use rda_model::interaction::InteractionCallbackType;
 use rda_test::bot::TestBot;
 
 /// Rolls a die
@@ -470,7 +472,7 @@ async fn components_route_by_template_and_parse_placeholders() {
     let out = bot.click(note_id.as_str(), 100).send().await;
     assert_eq!(
         out.reply().unwrap().callback_type(),
-        Some(7),
+        Some(InteractionCallbackType::UpdateMessage),
         "update edits the message"
     );
     assert_eq!(out.reply().unwrap().content(), Some("9: a:b"));
@@ -923,7 +925,10 @@ async fn a_command_can_await_its_modal() {
             .deliver();
     };
     let (out, ()) = tokio::join!(bot.slash("ask-feedback").send(), submit);
-    assert_eq!(out.responses()[0].callback_type(), Some(9));
+    assert_eq!(
+        out.responses()[0].callback_type(),
+        Some(InteractionCallbackType::Modal)
+    );
     assert_eq!(out.reply().unwrap().content(), Some("Got “Crash on start”"));
 
     // Closed without sending: the wait times out and nothing is shown.
@@ -1082,7 +1087,10 @@ async fn an_entry_point_launches_the_activity() {
     let bot = TestBot::new(|router| router.register(launch));
     let out = bot.entry_point("Launch").send().await;
     assert_eq!(out.responses().len(), 1);
-    assert_eq!(out.responses()[0].callback_type(), Some(12));
+    assert_eq!(
+        out.responses()[0].callback_type(),
+        Some(InteractionCallbackType::LaunchActivity)
+    );
 }
 
 #[tokio::test]
@@ -1230,15 +1238,15 @@ async fn integer_and_number_choices() {
     let bot = TestBot::new(|router| router.register(pizza));
     let out = bot
         .slash("pizza")
-        .typed_option("size", 4, 40)
-        .typed_option("heat", 10, 2.0)
+        .typed_option("size", OptionKind::Integer, 40)
+        .typed_option("heat", OptionKind::Number, 2.0)
         .send()
         .await;
     assert_eq!(out.reply().unwrap().content(), Some("40 cm, 2"));
     let unknown = bot
         .slash("pizza")
-        .typed_option("size", 4, 33)
-        .typed_option("heat", 10, 0.5)
+        .typed_option("size", OptionKind::Integer, 33)
+        .typed_option("heat", OptionKind::Number, 0.5)
         .send()
         .await;
     assert!(
@@ -1279,13 +1287,13 @@ async fn defer_reply_opens_a_new_message_for_a_slow_click() {
     let out = bot.click("report:7", 77).send().await;
     assert_eq!(
         out.responses()[0].callback_type(),
-        Some(5),
+        Some(InteractionCallbackType::DeferredChannelMessageWithSource),
         "deferred with a message"
     );
     let out = bot.click("refresh-slow", 77).send().await;
     assert_eq!(
         out.responses()[0].callback_type(),
-        Some(6),
+        Some(InteractionCallbackType::DeferredUpdateMessage),
         "the default acknowledges"
     );
 }

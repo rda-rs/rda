@@ -1156,7 +1156,6 @@ impl From<Error> for anyhow::Error {
     }
 }
 
-/// The kind of a converted error, read from the known error types.
 /// "permission" or "permissions", by how many names `missing` has.
 fn permission_args(missing: rda_model::permissions::Permissions) -> Vec<(&'static str, Value)> {
     vec![
@@ -1176,6 +1175,7 @@ fn permission_noun(missing: rda_model::permissions::Permissions) -> &'static str
     }
 }
 
+/// The kind of a converted error, read from the known error types.
 fn classify(error: &(dyn StdError + 'static)) -> ErrorKind {
     if let Some(error) = error.downcast_ref::<HttpError>() {
         return match error {

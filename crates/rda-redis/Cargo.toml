@@ -16,7 +16,7 @@ categories = ["api-bindings", "database"]
 # Gateway events over Redis Streams (`rda_redis::broker`): a publisher for
 # gateway processes and an event source for workers. Unstable: it exposes
 # rda-gateway's event source API and may change in a minor release.
-unstable-broker = ["dep:rda-gateway", "rda-gateway/unstable-event-source", "dep:bytes"]
+unstable-broker = ["dep:rda-gateway", "rda-gateway/unstable-event-source", "dep:rda-model", "dep:bytes"]
 # A read-only copy of guild data for processes without the gateway
 # events (`RedisCacheProjection`), readable as an `rda_cache::ExternalStore`.
 projection = ["dep:rda-cache", "dep:rda-model"]

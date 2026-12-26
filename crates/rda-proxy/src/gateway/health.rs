@@ -281,7 +281,7 @@ impl GatewayManagement {
         let encoded = tokio::task::spawn_blocking(move || {
             cache
                 .snapshot_partition(partition, partitions, |guild| {
-                    PartitionKey::Guild(guild.get()).partition(partitions) == partition
+                    PartitionKey::Guild(guild).partition(partitions) == partition
                 })
                 .encode()
         })
@@ -341,6 +341,7 @@ impl Handler for GatewayManagement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rda_model::id::GuildId;
 
     async fn get(management: &Arc<GatewayManagement>, path: &str) -> (StatusCode, String) {
         let request = Request::get(path).body(Bytes::new()).unwrap();
@@ -450,7 +451,8 @@ mod tests {
         {
             cache.apply_at(&event, rda_cache::EventPosition::new(7, 1));
         }
-        let partition = PartitionKey::Guild(81_384_788_765_712_384).partition(4);
+        let partition =
+            PartitionKey::Guild(GuildId::new(81_384_788_765_712_384).unwrap()).partition(4);
         let management = Arc::new(
             GatewayManagement::new(Arc::new(GatewayStats::default())).snapshots(Snapshots {
                 cache,

@@ -7,6 +7,10 @@
 //! data: keep one per guild (for example in a map in your state) and call
 //! [`Queue::advance`] from your `TrackEnd` event handler.
 //!
+//! A [`Player`](crate::Player) has a queue of its own that does this for
+//! you ([`Player::enqueue`](crate::Player::enqueue)). Use [`Queue`] when the
+//! bot decides by itself what comes next.
+//!
 //! # Examples
 //!
 //! ```

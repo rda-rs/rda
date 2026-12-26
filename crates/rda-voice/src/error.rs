@@ -94,8 +94,7 @@ impl fmt::Display for DisconnectReason {
 #[non_exhaustive]
 pub enum VoiceError {
     /// The voice manager has no way to send voice states yet: it was not
-    /// given to a running client (`ClientBuilder::voice_connector` in
-    /// `rda`), or the client has not started.
+    /// given to a running client (`ClientBuilder::voice` in `rda`), or the client has not started.
     NotAttached,
     /// The voice state could not be sent on the main gateway.
     Send(VoiceSendError),

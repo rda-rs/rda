@@ -1,5 +1,6 @@
 use std::sync::Mutex;
 
+use rda_base::time::Wall;
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -13,7 +14,11 @@ fn ctx(cron: &str) -> ScheduledCtx {
     let (http, _limiter) = Http::builder(Token::new("abc.def").unwrap())
         .build(&runtime, clock)
         .unwrap();
-    ScheduledCtx::new(http, cron, Wall::from_unix_millis(1_800_000_000_000))
+    ScheduledCtx::new(
+        http,
+        cron,
+        Timestamp::from_unix_millis(1_800_000_000_000).unwrap(),
+    )
 }
 
 #[tokio::test]
@@ -47,7 +52,7 @@ async fn schedules_run_their_handlers_in_order() {
     assert_eq!(log.lock().unwrap()[0].1, "*/30 * * * *");
     assert_eq!(
         log.lock().unwrap()[0].2,
-        Wall::from_unix_millis(1_800_000_000_000)
+        Timestamp::from_unix_millis(1_800_000_000_000).unwrap()
     );
     assert_eq!(triggers.run(ctx(" 0 4 * * * ")).await.unwrap(), 1);
     assert_eq!(triggers.run(ctx("0 5 * * *")).await.unwrap(), 0);

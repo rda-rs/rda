@@ -41,7 +41,7 @@ impl<C> Chunk<C> {
 }
 
 /// How far a [bulk job](JobCtx::bulk) has got: saved as its checkpoint
-/// after every chunk, and returned when the work is complete.
+/// after every chunk but the last, and returned when the work is complete.
 ///
 /// The checkpoint is the JSON array `[done, total, cursor]` (`total` and
 /// `cursor` may be `null`); read it with

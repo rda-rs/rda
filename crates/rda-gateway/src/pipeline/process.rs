@@ -323,19 +323,13 @@ impl Stages {
         if let (Some(cache), Payload::Unknown(raw)) = (&self.cache, &payload)
             && raw.t == crate::source::control::SHARD_GUILDS
         {
-            if let Some(list) = crate::source::control::ShardGuilds::from_data(&raw.d)
-                && let Some(user) = rda_model::id::UserId::new(list.user_id)
-            {
-                let guilds: Vec<rda_model::id::GuildId> = list
-                    .guilds
-                    .iter()
-                    .filter_map(|&id| rda_model::id::GuildId::new(id))
-                    .collect();
+            if let Some(list) = crate::source::control::ShardGuilds::from_data(&raw.d) {
                 let at = seq
                     .and_then(SeqToken::cache_position)
                     .map(|(major, minor)| rda_cache::EventPosition::new(major, minor));
-                cache.sync_shard_guilds(user, (list.shard, list.total), &guilds, at, |guild| {
-                    list.covers(guild.get())
+                let shard = (list.shard, list.total);
+                cache.sync_shard_guilds(list.user_id, shard, &list.guilds, at, |guild| {
+                    list.covers(guild)
                 });
             }
             return (payload, Old::default());

@@ -110,11 +110,11 @@ pub enum ConnectedAccountProvider {
     ///
     /// Discord value: `"domain"`.
     Domain,
-    /// Amazon Music (source: discord-api-docs developers/resources/user.mdx, Services).
+    /// Amazon Music.
     ///
     /// Discord value: `"amazon-music"`.
     AmazonMusic,
-    /// Crunchyroll (source: discord-api-docs developers/resources/user.mdx, Services).
+    /// Crunchyroll.
     ///
     /// Discord value: `"crunchyroll"`.
     Crunchyroll,
@@ -298,139 +298,139 @@ impl<'de> crate::de::Decode<'de> for ConnectedAccountVisibility {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Locale {
-    /// The ar locale.
+    /// Arabic. Discord takes no translations for it: see [`is_supported`](Self::is_supported).
     ///
     /// Discord value: `"ar"`.
     Ar,
-    /// The bg locale.
+    /// Bulgarian.
     ///
     /// Discord value: `"bg"`.
     Bg,
-    /// The cs locale.
+    /// Czech.
     ///
     /// Discord value: `"cs"`.
     Cs,
-    /// The da locale.
+    /// Danish.
     ///
     /// Discord value: `"da"`.
     Da,
-    /// The de locale.
+    /// German.
     ///
     /// Discord value: `"de"`.
     De,
-    /// The el locale.
+    /// Greek.
     ///
     /// Discord value: `"el"`.
     El,
-    /// The en-GB locale.
+    /// English (UK).
     ///
     /// Discord value: `"en-GB"`.
     EnGb,
-    /// The en-US locale.
+    /// English (US).
     ///
     /// Discord value: `"en-US"`.
     EnUs,
-    /// The es-419 locale.
+    /// Spanish (Latin America).
     ///
     /// Discord value: `"es-419"`.
     Es419,
-    /// The es-ES locale.
+    /// Spanish.
     ///
     /// Discord value: `"es-ES"`.
     EsEs,
-    /// The fi locale.
+    /// Finnish.
     ///
     /// Discord value: `"fi"`.
     Fi,
-    /// The fr locale.
+    /// French.
     ///
     /// Discord value: `"fr"`.
     Fr,
-    /// The he locale.
+    /// Hebrew. Discord takes no translations for it: see [`is_supported`](Self::is_supported).
     ///
     /// Discord value: `"he"`.
     He,
-    /// The hi locale.
+    /// Hindi.
     ///
     /// Discord value: `"hi"`.
     Hi,
-    /// The hr locale.
+    /// Croatian.
     ///
     /// Discord value: `"hr"`.
     Hr,
-    /// The hu locale.
+    /// Hungarian.
     ///
     /// Discord value: `"hu"`.
     Hu,
-    /// The id locale.
+    /// Indonesian.
     ///
     /// Discord value: `"id"`.
     Id,
-    /// The it locale.
+    /// Italian.
     ///
     /// Discord value: `"it"`.
     It,
-    /// The ja locale.
+    /// Japanese.
     ///
     /// Discord value: `"ja"`.
     Ja,
-    /// The ko locale.
+    /// Korean.
     ///
     /// Discord value: `"ko"`.
     Ko,
-    /// The lt locale.
+    /// Lithuanian.
     ///
     /// Discord value: `"lt"`.
     Lt,
-    /// The nl locale.
+    /// Dutch.
     ///
     /// Discord value: `"nl"`.
     Nl,
-    /// The no locale.
+    /// Norwegian.
     ///
     /// Discord value: `"no"`.
     No,
-    /// The pl locale.
+    /// Polish.
     ///
     /// Discord value: `"pl"`.
     Pl,
-    /// The pt-BR locale.
+    /// Portuguese (Brazil).
     ///
     /// Discord value: `"pt-BR"`.
     PtBr,
-    /// The ro locale.
+    /// Romanian.
     ///
     /// Discord value: `"ro"`.
     Ro,
-    /// The ru locale.
+    /// Russian.
     ///
     /// Discord value: `"ru"`.
     Ru,
-    /// The sv-SE locale.
+    /// Swedish.
     ///
     /// Discord value: `"sv-SE"`.
     SvSe,
-    /// The th locale.
+    /// Thai.
     ///
     /// Discord value: `"th"`.
     Th,
-    /// The tr locale.
+    /// Turkish.
     ///
     /// Discord value: `"tr"`.
     Tr,
-    /// The uk locale.
+    /// Ukrainian.
     ///
     /// Discord value: `"uk"`.
     Uk,
-    /// The vi locale.
+    /// Vietnamese.
     ///
     /// Discord value: `"vi"`.
     Vi,
-    /// The zh-CN locale.
+    /// Chinese (China).
     ///
     /// Discord value: `"zh-CN"`.
     ZhCn,
-    /// The zh-TW locale.
+    /// Chinese (Taiwan).
     ///
     /// Discord value: `"zh-TW"`.
     ZhTw,
@@ -1467,9 +1467,8 @@ pub struct User {
     /// The four-digit tag that used to follow the username; `"0"` for users who
     /// moved to the unique username system.
     pub discriminator: crate::str::Str,
-    /// The flags of the user's account as a raw bit set, such as `1 << 0`
-    /// Discord staff or `1 << 16` verified bot; `None` when Discord leaves them
-    /// out, which does not mean that no flags are set.
+    /// The flags of the user's account, such as Discord staff or a verified bot;
+    /// `None` when Discord leaves them out, which does not mean that none are set.
     pub flags: Option<crate::flags::UserFlags>,
     /// The user's display name, shown instead of the username where set; `None`
     /// when the user has not set one.
@@ -1479,19 +1478,18 @@ pub struct User {
     /// The server tag the user shows next to their name, from their primary
     /// guild; `None` when they show none.
     pub primary_guild: Option<crate::user::UserPrimaryGuild>,
-    /// The flags of the user's account that are shown on their profile, as a
-    /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
-    /// bot developer; `None` when Discord leaves them out, which does not mean
-    /// that no flags are set.
+    /// The flags of the user's account that are shown on their profile, such as a
+    /// verified bot or an early verified bot developer; `None` when Discord leaves
+    /// them out, which does not mean that none are set.
     pub public_flags: Option<crate::flags::UserFlags>,
     /// Whether the user is an official Discord system user, which sends urgent
     /// messages; `None` means it is not.
     pub system: Option<bool>,
     /// The user's username; it is not guaranteed to be unique across Discord.
     pub username: crate::str::Str,
-    /// The email address of the account; sent only with the `email` OAuth2 scope (and in `READY`) and may be `null` (source: discord-api-docs developers/resources/user.mdx, User Object).
+    /// The email address of the account; sent only with the `email` OAuth2 scope (and in `READY`) and may be `null`.
     pub email: Option<crate::str::Str>,
-    /// Whether the email address of the account is verified; sent only with the `email` OAuth2 scope (source: discord-api-docs developers/resources/user.mdx, User Object).
+    /// Whether the email address of the account is verified; sent only with the `email` OAuth2 scope.
     pub verified: Option<bool>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2189,31 +2187,30 @@ pub struct UserPii {
     /// The user's email address; only set with the `email` OAuth2 scope, and
     /// `None` when the account has no email address.
     pub email: Option<crate::str::Str>,
-    /// The flags of the user's account as a raw bit set, such as `1 << 0`
-    /// Discord staff or `1 << 16` verified bot; `None` when Discord leaves them
-    /// out, which does not mean that no flags are set.
+    /// The flags of the user's account, such as Discord staff or a verified bot;
+    /// `None` when Discord leaves them out, which does not mean that none are set.
     pub flags: Option<crate::flags::UserFlags>,
     /// The user's display name, shown instead of the username where set; `None`
     /// when the user has not set one.
     pub global_name: Option<crate::str::Str>,
     /// The ID of the user.
     pub id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The language the user chose for their Discord client; an unknown locale
-    /// without a name when Discord does not say.
+    /// The language the user chose for their Discord client; `None` when Discord
+    /// does not say.
     pub locale: Option<crate::user::Locale>,
-    /// Whether the user has two-factor authentication turned on; also `false`
-    /// when Discord does not say.
+    /// Whether the user has two-factor authentication turned on; `None` when
+    /// Discord does not say.
     pub mfa_enabled: Option<bool>,
-    /// The kind of Nitro subscription the user has; `None` when Discord leaves
-    /// it out.
+    /// The kind of Nitro subscription the user has; `None` when Discord leaves it
+    /// out. For another user's OAuth2 token, it needs the scope
+    /// [`IdentifyPremium`](crate::application::OAuth2Scope::IdentifyPremium).
     pub premium_type: Option<crate::user::PremiumType>,
     /// The server tag the user shows next to their name, from their primary
     /// guild; `None` when they show none.
     pub primary_guild: Option<crate::user::UserPrimaryGuild>,
-    /// The flags of the user's account that are shown on their profile, as a
-    /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
-    /// bot developer; `None` when Discord leaves them out, which does not mean
-    /// that no flags are set.
+    /// The flags of the user's account that are shown on their profile, such as a
+    /// verified bot or an early verified bot developer; `None` when Discord leaves
+    /// them out, which does not mean that none are set.
     pub public_flags: Option<crate::flags::UserFlags>,
     /// Whether the user is an official Discord system user, which sends urgent
     /// messages; `None` means it is not.

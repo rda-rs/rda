@@ -356,7 +356,8 @@ impl Connection {
         }
     }
 
-    /// Reads until the shard sends opcode `op` and returns its JSON text.
+    /// Reads the next payload the shard sends, which must have the opcode
+    /// `op`, and returns its JSON text. Heartbeats are answered and skipped.
     ///
     /// # Errors
     ///

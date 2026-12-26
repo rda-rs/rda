@@ -112,7 +112,8 @@ impl EntitlementEvent {
     ///   the entitlement (or wait for reconciliation) to decide.
     ///
     /// Take `now` from the client's clock (`event.as_http().clock().wall()`).
-    pub fn is_active(&self, now: Wall) -> Option<bool> {
+    pub fn is_active(&self, now: impl Into<Wall>) -> Option<bool> {
+        let now = now.into();
         let entitlement = &self.entitlement;
         if self.change == EntitlementChange::Deleted
             || entitlement.deleted

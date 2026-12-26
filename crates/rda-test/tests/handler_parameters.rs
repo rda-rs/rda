@@ -3,6 +3,7 @@
 
 #![cfg(all(feature = "gateway", feature = "cache"))]
 
+use rda_model::interaction::InteractionCallbackType;
 use std::sync::{Arc, Mutex};
 
 use rda::context::FromContext;
@@ -184,7 +185,7 @@ async fn report(
     services: Services,
 ) -> Result {
     let guild = guild_id();
-    let _ = (http.api(), ctx.scheduled_at());
+    let _ = (http.api(), ctx.scheduled_for());
     assert!(Arc::ptr_eq(&cache, &ctx.cache()?));
     let role = resolver.role(guild, guild.everyone_role()).await?;
     let name = cache.guild_name(guild).unwrap_or_default();
@@ -264,7 +265,11 @@ async fn one_chosen_value_and_one_drawing_function() {
         .member_permissions(here)
         .send()
         .await;
-    assert_eq!(out.responses()[0].callback_type(), Some(7), "an update");
+    assert_eq!(
+        out.responses()[0].callback_type(),
+        Some(InteractionCallbackType::UpdateMessage),
+        "an update"
+    );
     assert_eq!(out.reply().unwrap().content(), Some("3 true"));
     assert_eq!(answer!(bot.select("maybe", 900, &["4"])), "4 false");
     assert_eq!(answer!(bot.select("maybe", 900, &[])), "no color false");

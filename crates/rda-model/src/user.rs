@@ -23,7 +23,56 @@ impl PartialOrd for Locale {
     }
 }
 
+/// Reads the tag, such as `de`; one RDA does not know is kept in
+/// [`Unknown`](Locale::Unknown).
+impl From<&str> for Locale {
+    fn from(tag: &str) -> Self {
+        Self::from_value(tag)
+    }
+}
+
+/// Reads the tag, as from a `&str`.
+impl From<String> for Locale {
+    fn from(tag: String) -> Self {
+        Self::from_value(&tag)
+    }
+}
+
+/// A copy.
+impl From<&Locale> for Locale {
+    fn from(locale: &Locale) -> Self {
+        locale.clone()
+    }
+}
+
+/// The tag, such as `pt-BR`.
+impl std::fmt::Display for Locale {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.pad(self.value())
+    }
+}
+
 impl Locale {
+    /// Whether the locale is in the list of languages Discord documents for
+    /// its apps. Commands can be translated into these, and a user's language
+    /// is one of them.
+    ///
+    /// `false` for a tag RDA does not know, and for one that Discord knows
+    /// but does not offer as a language, such as Arabic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::user::Locale;
+    ///
+    /// assert!(Locale::from("de").is_supported());
+    /// assert!(!Locale::from("german").is_supported());
+    /// ```
+    // discord: developers/reference.mdx, "Locales".
+    pub const fn is_supported(&self) -> bool {
+        !matches!(self, Self::Ar | Self::He | Self::Unknown(_))
+    }
+
     /// The language's name in English, such as "German", for a log, a list or
     /// a menu; `None` for a locale this version of RDA does not know, whose tag
     /// [`value`](Self::value) has.
@@ -276,8 +325,24 @@ impl Mentionable for User {
 }
 
 #[cfg(test)]
-mod boost_tests {
-    use super::PremiumGuildTier;
+mod tests {
+    use super::{Locale, PremiumGuildTier};
+
+    #[test]
+    fn a_locale_reads_from_text_and_knows_whether_discord_takes_it() {
+        let german = Locale::from("de");
+        assert_eq!(german, Locale::De);
+        assert_eq!(Locale::from(&german), Locale::from("de".to_owned()));
+        assert_eq!(Locale::from("pt-BR").to_string(), "pt-BR");
+        assert!(german.is_supported());
+        // In the API description, but not in Discord's list of locales.
+        assert!(!Locale::Ar.is_supported());
+        assert!(!Locale::He.is_supported());
+        // Discord's tags are exact.
+        let short = Locale::from("en");
+        assert_eq!(short.value(), "en");
+        assert!(!short.is_supported());
+    }
 
     #[test]
     fn a_boost_level_never_has_less_than_the_one_before() {

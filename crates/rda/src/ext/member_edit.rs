@@ -45,7 +45,7 @@ enum TimeoutEnd {
 /// | [`deafen`](Self::deafen) | Deafen Members |
 /// | [`move_to`](Self::move_to) | Move Members, and Connect in the new channel |
 /// | [`disconnect`](Self::disconnect) | Move Members |
-/// | [`timeout`](Self::timeout), [`timeout_until`](Self::timeout_until), [`clear_timeout`](Self::clear_timeout) | Moderate Members |
+/// | [`timeout`](Self::timeout), [`timeout_until`](Self::timeout_until), [`clear_timeout`](Self::clear_timeout) | Timeout Members |
 ///
 /// The voice changes ([`mute`](Self::mute), [`deafen`](Self::deafen),
 /// [`move_to`](Self::move_to)) only work while the member is in a voice

@@ -11,6 +11,7 @@
 //! must not change between versions, or a rolling upgrade would split a
 //! guild over two partitions; the tests pin it.
 
+use rda_model::id::{ChannelId, GuildId};
 use serde::Deserialize;
 
 use crate::shard::peek::peek;
@@ -23,9 +24,9 @@ pub const DEFAULT_PARTITIONS: u32 = 256;
 #[non_exhaustive]
 pub enum PartitionKey {
     /// A guild's events.
-    Guild(u64),
+    Guild(GuildId),
     /// A channel outside guilds (direct messages).
-    Channel(u64),
+    Channel(ChannelId),
     /// Events of a shard that belong to no guild or channel.
     Shard(u32),
 }
@@ -45,7 +46,7 @@ impl PartitionKey {
         let Some(data) = envelope.data(frame) else {
             return Self::Shard(shard);
         };
-        // discord: topics/gateway-events.mdx, "Guild Create", "Guild
+        // discord: developers/events/gateway-events.mdx, "Guild Create", "Guild
         // Update" and "Guild Delete": `d` is the guild (or an unavailable
         // guild), so its `id` is the guild ID.
         let is_guild = matches!(
@@ -55,14 +56,13 @@ impl PartitionKey {
         let Ok(ids) = serde_json::from_slice::<Ids<'_>>(data) else {
             return Self::Shard(shard);
         };
-        let parse = |id: Option<&str>| id.and_then(|id| id.parse::<u64>().ok());
-        if is_guild && let Some(id) = parse(ids.id) {
+        if is_guild && let Some(id) = ids.id.and_then(|id| id.parse().ok()) {
             return Self::Guild(id);
         }
-        if let Some(id) = parse(ids.guild_id) {
+        if let Some(id) = ids.guild_id.and_then(|id| id.parse().ok()) {
             return Self::Guild(id);
         }
-        if let Some(id) = parse(ids.channel_id) {
+        if let Some(id) = ids.channel_id.and_then(|id| id.parse().ok()) {
             return Self::Channel(id);
         }
         Self::Shard(shard)
@@ -71,10 +71,10 @@ impl PartitionKey {
     /// The partition of this key among `partitions` (at least 1).
     pub fn partition(self, partitions: u32) -> u32 {
         let value = match self {
-            Self::Guild(id) => id,
+            Self::Guild(id) => id.get(),
             // Distinct from guild IDs, so a DM channel and a guild with the
             // same number need not collide.
-            Self::Channel(id) => id ^ 0x5bd1_e995_c3a5_c85c,
+            Self::Channel(id) => id.get() ^ 0x5bd1_e995_c3a5_c85c,
             Self::Shard(number) => u64::from(number) ^ 0x9e37_79b9_7f4a_7c15,
         };
         u32::try_from(mix(value) % u64::from(partitions.max(1))).unwrap_or(0)
@@ -104,6 +104,14 @@ fn mix(mut value: u64) -> u64 {
 mod tests {
     use super::*;
 
+    fn guild(id: u64) -> PartitionKey {
+        PartitionKey::Guild(GuildId::new(id).unwrap())
+    }
+
+    fn channel(id: u64) -> PartitionKey {
+        PartitionKey::Channel(ChannelId::new(id).unwrap())
+    }
+
     fn frame(t: &str, d: &str) -> Vec<u8> {
         format!(r#"{{"op":0,"s":1,"t":"{t}","d":{d}}}"#).into_bytes()
     }
@@ -116,25 +124,25 @@ mod tests {
                 "MESSAGE_CREATE",
                 r#"{"id":"9","channel_id":"2","guild_id":"1"}"#
             ),
-            PartitionKey::Guild(1)
+            guild(1)
         );
         assert_eq!(
             key(
                 "GUILD_CREATE",
                 r#"{"id":"7","name":"g","channels":[{"id":"8","guild_id":"6"}]}"#
             ),
-            PartitionKey::Guild(7)
+            guild(7)
         );
         assert_eq!(
             key("GUILD_DELETE", r#"{"id":"7","unavailable":true}"#),
-            PartitionKey::Guild(7)
+            guild(7)
         );
         assert_eq!(
             key(
                 "MESSAGE_CREATE",
                 r#"{"id":"9","channel_id":"2","guild_id":null}"#
             ),
-            PartitionKey::Channel(2)
+            channel(2)
         );
         assert_eq!(
             key("READY", r#"{"v":10,"user":{"id":"3"}}"#),
@@ -147,21 +155,15 @@ mod tests {
     #[test]
     fn the_partition_mapping_is_stable() {
         // Pinned: changing these splits guilds across a rolling upgrade.
-        assert_eq!(
-            PartitionKey::Guild(81_384_788_765_712_384).partition(256),
-            253
-        );
-        assert_eq!(
-            PartitionKey::Channel(81_384_788_765_712_384).partition(256),
-            141
-        );
+        assert_eq!(guild(81_384_788_765_712_384).partition(256), 253);
+        assert_eq!(channel(81_384_788_765_712_384).partition(256), 141);
         assert_eq!(PartitionKey::Shard(0).partition(256), 175);
-        assert_eq!(PartitionKey::Guild(1).partition(1), 0);
-        assert_eq!(PartitionKey::Guild(1).partition(0), 0);
+        assert_eq!(guild(1).partition(1), 0);
+        assert_eq!(guild(1).partition(0), 0);
         // Spread: consecutive snowflakes do not pile into a few partitions.
         let mut used = std::collections::HashSet::new();
         for n in 0..1024u64 {
-            used.insert(PartitionKey::Guild((n << 22) | 1).partition(64));
+            used.insert(guild((n << 22) | 1).partition(64));
         }
         assert_eq!(used.len(), 64);
     }

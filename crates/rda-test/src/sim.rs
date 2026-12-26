@@ -222,9 +222,9 @@ impl Faults {
 /// simulation.
 ///
 /// If a thread panics while it holds the last handle (and the panic did
-/// not already go through [`run`](Self::run)), the seed and the last trace
-/// entries are written to standard error, so a failing test can always be
-/// reproduced.
+/// not already go through [`run`](Self::run)), the seed is written to
+/// standard error, so a failing test can always be reproduced.
+/// [`failure_report`](Self::failure_report) also has the last trace entries.
 #[derive(Clone)]
 pub struct Sim(Arc<Inner>);
 

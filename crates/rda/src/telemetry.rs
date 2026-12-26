@@ -104,6 +104,8 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::{EnvFilter, Layer, Registry};
 
+pub use crate::log_format::{LogFormat, ParseLogFormatError};
+
 #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
 mod otlp;
 #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
@@ -125,19 +127,6 @@ pub const DEFAULT_TRACE_FILTER: &str = "warn,rda=info,rda::executor=debug,rda_ht
 
 /// A layer of the subscriber `init_with` builds.
 type BoxedLayer = Box<dyn Layer<Registry> + Send + Sync>;
-
-/// How log lines are written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum LogFormat {
-    /// One readable line per event, with the span context and fields.
-    #[default]
-    Text,
-    /// Several indented lines per event, easier to read while developing.
-    Pretty,
-    /// One JSON object per line, for log collectors.
-    Json,
-}
 
 /// Settings for [`init_with`]. Start from [`text`](Self::text),
 /// [`pretty`](Self::pretty), [`json`](Self::json) or
@@ -190,6 +179,16 @@ impl Telemetry {
         }
     }
 
+    /// The settings of [`text`](Self::text), [`pretty`](Self::pretty) or
+    /// [`json`](Self::json).
+    fn formatted(format: LogFormat) -> Self {
+        match format {
+            LogFormat::Text => Self::text(),
+            LogFormat::Pretty => Self::pretty(),
+            LogFormat::Json => Self::json(),
+        }
+    }
+
     /// The format named by the `RDA_LOG_FORMAT` environment variable:
     /// `text` (the default when it is unset), `pretty` or `json`.
     ///
@@ -220,13 +219,11 @@ impl Telemetry {
     /// [`from_env`](Self::from_env) with the variables `variable` looks up.
     fn from_variables(variable: &dyn Fn(&str) -> Option<String>) -> Result<Self, TelemetryError> {
         let telemetry = match variable("RDA_LOG_FORMAT") {
-            None => Self::text(),
-            Some(value) => match value.trim().to_ascii_lowercase().as_str() {
-                "" | "text" => Self::text(),
-                "pretty" => Self::pretty(),
-                "json" => Self::json(),
-                _ => return Err(TelemetryError(Kind::Format(value))),
+            Some(value) if !value.trim().is_empty() => match value.parse() {
+                Ok(format) => Self::formatted(format),
+                Err(_) => return Err(TelemetryError(Kind::Format(value))),
             },
+            _ => Self::text(),
         };
         #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
         let telemetry = {
@@ -287,11 +284,7 @@ impl Telemetry {
     /// ```
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn from_config(config: &crate::config::Config) -> Self {
-        let telemetry = match config.log_format() {
-            Some("pretty") => Self::pretty(),
-            Some("json") => Self::json(),
-            _ => Self::text(),
-        };
+        let telemetry = Self::formatted(config.log_format().unwrap_or_default());
         match config.log_filter() {
             Some(filter) => telemetry.filter(filter),
             None => telemetry,

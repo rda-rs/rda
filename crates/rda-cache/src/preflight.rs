@@ -135,8 +135,9 @@ impl Cache {
         guild: Option<GuildId>,
         channel: ChannelId,
         action: ChannelAction,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> Preflight {
+        let now = now.into();
         let Some(guild) = guild.or_else(|| self.guild_of_channel(channel)) else {
             return Preflight::Unknown(UnknownReason::ChannelMissing);
         };
@@ -150,7 +151,13 @@ impl Cache {
     }
 
     /// Whether the bot may do the guild-wide `action` in `guild`.
-    pub fn preflight_guild(&self, guild: GuildId, action: GuildAction, now: Wall) -> Preflight {
+    pub fn preflight_guild(
+        &self,
+        guild: GuildId,
+        action: GuildAction,
+        now: impl Into<Wall>,
+    ) -> Preflight {
+        let now = now.into();
         self.with_bot(guild, guild.cast(), |_, view, bot| {
             check_guild(view, &bot.view(), action, now)
         })
@@ -169,8 +176,9 @@ impl Cache {
         guild: GuildId,
         target: Target<'_>,
         action: MemberAction,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> Preflight {
+        let now = now.into();
         self.with_bot(guild, guild.cast(), |cache, view, bot| {
             let cached = match target {
                 Target::Unknown(user) => cache.member(user),
@@ -190,8 +198,9 @@ impl Cache {
         guild: GuildId,
         role: RoleId,
         action: RoleAction,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> Preflight {
+        let now = now.into();
         self.with_bot(guild, guild.cast(), |_, view, bot| {
             check_role(view, &bot.view(), role, action, now)
         })
@@ -220,8 +229,9 @@ impl Cache {
         guild: GuildId,
         target: &MemberView<'_>,
         action: ModerationAction,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> Result<Option<ModerationBlock>, UnknownReason> {
+        let now = now.into();
         let cache = self.structured(guild)?;
         let bot = self
             .current_user_id()
@@ -249,8 +259,9 @@ impl Cache {
         actor: &MemberView<'_>,
         target: &MemberView<'_>,
         action: ModerationAction,
-        now: Wall,
+        now: impl Into<Wall>,
     ) -> Result<Option<ModerationBlock>, UnknownReason> {
+        let now = now.into();
         let cache = self.structured(guild)?;
         check_moderation(&*cache.structure(), actor, target, action, now)
     }

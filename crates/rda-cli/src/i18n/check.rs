@@ -10,14 +10,6 @@ use fluent_bundle::FluentResource;
 
 use super::scan::{Entry, scan};
 
-/// Discord's locale tags; a locale folder must be named after one.
-// discord: developers/reference.mdx, "Locales".
-pub(crate) const DISCORD_LOCALES: [&str; 32] = [
-    "id", "da", "de", "en-GB", "en-US", "es-ES", "es-419", "fr", "hr", "it", "lt", "hu", "nl",
-    "no", "pl", "pt-BR", "ro", "fi", "sv-SE", "vi", "tr", "cs", "el", "bg", "ru", "uk", "hi", "th",
-    "zh-CN", "ja", "zh-TW", "ko",
-];
-
 /// Prefixes of keys whose default text is written in code, so they need
 /// not exist in the default locale: command translations
 /// (`cmd-roll-name`, `user-cmd-report-name`, ...) and RDA's own texts
@@ -227,7 +219,7 @@ impl Locale {
 /// cannot be read. A file that is not UTF-8 is a finding, not an error.
 pub(crate) fn check(options: &Options) -> Result<Report, CheckError> {
     let default = options.default_locale.as_str();
-    if !DISCORD_LOCALES.contains(&default) {
+    if !rda_model::user::Locale::from(default).is_supported() {
         return Err(CheckError::UnknownDefault(default.to_owned()));
     }
     let mut findings = Vec::new();
@@ -240,7 +232,7 @@ pub(crate) fn check(options: &Options) -> Result<Report, CheckError> {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        if !DISCORD_LOCALES.contains(&tag.as_str()) {
+        if !rda_model::user::Locale::from(tag.as_str()).is_supported() {
             findings.push(Finding {
                 message: format!(
                     "the folder `{tag}` is not named after a Discord locale, so loading the \

@@ -9,9 +9,9 @@
 //! that returns `Ok` without answering gets a short ephemeral note, or its
 //! unfilled "thinking..." placeholder removed.
 //!
-//! A handler that runs past its time limit (see
-//! [`WorkerConfig::timeout`](super::WorkerConfig::timeout)) is cancelled
-//! and treated like one that returned an
+//! A handler that runs past its time limit (14 minutes, or what the HTTP-mode
+//! builder's `handler_timeout` says) is cancelled and treated like one that
+//! returned an
 //! [`ErrorKind::HandlerTimeout`] error.
 //!
 //! A handler that panics 20 times within a minute is switched off for a
@@ -856,8 +856,10 @@ impl Catalog {
 }
 
 /// Routes interactions to handlers by command name or custom ID prefix.
-/// Build it, then give it to the
-/// [`InteractionWorker`](super::InteractionWorker) as its handler.
+///
+/// The client builder and the HTTP-mode builder have one inside and offer the
+/// same methods; build one yourself for the commands of a
+/// [scope](super::scope).
 #[must_use]
 pub struct Router {
     clock: Arc<dyn Clock>,
@@ -1360,6 +1362,7 @@ impl Router {
         fallback: ResponseSettings,
     ) -> rda_redis::broker::claims::DeferRegistry {
         use super::command::Defer;
+        use rda_model::interaction::ApplicationCommandType;
         use rda_redis::broker::claims::{DeferMode, DeferRegistry};
         let mut registry = DeferRegistry::new();
         for (target, settings) in &self.defer_hints {
@@ -1376,7 +1379,10 @@ impl Router {
                 }
             };
             match target {
-                DeferTarget::Command(kind, name) => registry.command(*kind, name, mode),
+                DeferTarget::Command(kind, name) => {
+                    let kind = kind.map(|kind| ApplicationCommandType::from_value(kind.into()));
+                    registry.command(kind, name, mode);
+                }
                 DeferTarget::Component(prefix) => registry.component(prefix, mode),
                 DeferTarget::Modal(prefix) => registry.modal(prefix, mode),
             }
@@ -2630,6 +2636,7 @@ mod tests {
         use super::super::builder::{CommandBuilder, GroupBuilder};
         use super::super::command::Defer;
         use super::super::ctx::Ctx;
+        use rda_model::interaction::{ApplicationCommandType, InteractionType};
         use rda_redis::broker::claims::{ClaimHolder, InteractionFacts};
 
         let handler = async |_: Ctx| Ok(());
@@ -2654,9 +2661,8 @@ mod tests {
             .component("vote:", raw);
         let registry = router.defer_registry(ResponseSettings::new().defer(Defer::Auto));
         let decide = |kind: u8, name: Option<&str>, custom_id: Option<&str>| {
-            let mut facts = InteractionFacts::default();
-            facts.kind = kind;
-            facts.command_type = Some(1);
+            let mut facts = InteractionFacts::new(InteractionType::from_value(kind.into()));
+            facts.command_type = Some(ApplicationCommandType::Chat);
             facts.name = name;
             facts.custom_id = custom_id;
             facts.has_message = kind == 3;
@@ -2678,8 +2684,7 @@ mod tests {
 
         // With the worker's automatic defer off, nothing is deferred.
         let off = router.defer_registry(ResponseSettings::new().defer(Defer::Off));
-        let mut facts = InteractionFacts::default();
-        facts.kind = 2;
+        let mut facts = InteractionFacts::new(InteractionType::ApplicationCommand);
         facts.name = Some("stats");
         assert_eq!(off.defer_for(&facts), None);
     }

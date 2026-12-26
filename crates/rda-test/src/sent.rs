@@ -14,7 +14,7 @@
 use bytes::Bytes;
 use rda_model::component::MessageComponentType;
 use rda_model::id::{ChannelId, MessageId};
-use rda_model::message::MessageEmbed;
+use rda_model::message::{MessageEmbed, MessageFlags};
 use serde_json::Value;
 
 /// A message a bot sent, as Discord received it: the body of a create or
@@ -65,9 +65,9 @@ pub struct SentMessage {
     /// media galleries, files and separators. A section's accessory
     /// follows its texts.
     pub components: Vec<SentComponent>,
-    /// The message flags as raw bits (`0` when unset); see
+    /// The message flags, empty when unset; see
     /// [`ephemeral`](Self::ephemeral).
-    pub flags: u64,
+    pub flags: MessageFlags,
     /// The files sent with it, as `(file name, contents)`, in order.
     pub files: Vec<(String, Bytes)>,
     /// The whole JSON body, for anything else (`null` for none).
@@ -99,6 +99,7 @@ impl SentMessage {
             }
         }
         let flags = body.get("flags").and_then(Value::as_u64).unwrap_or(0);
+        let flags = MessageFlags::from_bits_retain(flags);
         Self {
             id: None,
             channel_id: None,
@@ -114,9 +115,7 @@ impl SentMessage {
     /// Whether the message is ephemeral: only the user who used the
     /// command sees it.
     pub fn ephemeral(&self) -> bool {
-        // discord: developers/resources/message.mdx, "Message Flags":
-        // EPHEMERAL is 1 << 6.
-        self.flags & (1 << 6) != 0
+        self.flags.contains(MessageFlags::EPHEMERAL)
     }
 
     /// The custom IDs of the interactive components (buttons and menu items

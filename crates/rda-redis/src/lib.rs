@@ -243,7 +243,8 @@ impl RedisStore {
     /// Connects to the server at `url` with the default settings.
     ///
     /// `url` is `redis://host:port/db`, with `user:password@` when the
-    /// server needs it, or `rediss://` for TLS with the feature `tls`. A
+    /// server needs it, or `rediss://` for TLS with the feature
+    /// `tls-aws-lc` or `tls-ring`. A
     /// Redis Cluster (feature `cluster`) is named by
     /// `redis+cluster://host:port,host:port` (or `rediss+cluster://`): some
     /// of its nodes, separated by commas, from which the store learns the

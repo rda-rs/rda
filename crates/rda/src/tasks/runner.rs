@@ -518,7 +518,9 @@ fn record_run(http: Option<&Http>, name: &str, outcome: &str) {
 fn wall_after(trigger: &Trigger, after: Wall) -> Option<Wall> {
     match trigger {
         #[cfg(feature = "cron")]
-        Trigger::Cron(cron) => cron.next_after(after),
+        Trigger::Cron(cron) => cron
+            .next_after(after)
+            .map(rda_model::timestamp::Timestamp::to_wall),
         _ => {
             let _ = after;
             None

@@ -35,7 +35,7 @@ use rda_http::api::{CreateMessageInteractionCallbackRequest, IncomingWebhookInte
 use rda_http::client::Http;
 use rda_http::error::codes::INTERACTION_ALREADY_ACKNOWLEDGED;
 use rda_model::id::InteractionId;
-use rda_model::interaction::InteractionCallbackType;
+use rda_model::interaction::{ApplicationCommandType, InteractionCallbackType, InteractionType};
 use rda_model::message::MessageFlags;
 use rda_redis::broker::EntryId;
 use rda_redis::broker::claims::{
@@ -181,9 +181,10 @@ struct Data {
 impl Interaction {
     fn facts(&self) -> InteractionFacts<'_> {
         let data = self.data.as_ref();
-        let mut facts = InteractionFacts::default();
-        facts.kind = self.kind;
-        facts.command_type = data.and_then(|data| data.kind);
+        let mut facts = InteractionFacts::new(InteractionType::from_value(self.kind.into()));
+        facts.command_type = data
+            .and_then(|data| data.kind)
+            .map(|kind| ApplicationCommandType::from_value(kind.into()));
         facts.name = data.and_then(|data| data.name.as_deref());
         facts.custom_id = data.and_then(|data| data.custom_id.as_deref());
         facts.has_message = self.message.is_some();
@@ -360,7 +361,7 @@ impl Deferrer {
             stats.count(Outcome::Late);
             return;
         }
-        match self.claims.claim(id.get(), holder).await {
+        match self.claims.claim(id, holder).await {
             Ok(ClaimOutcome::Taken) => {}
             Ok(_) => {
                 stats.count(Outcome::Answered);
@@ -409,7 +410,7 @@ impl Deferrer {
                     interaction = id.get(),
                     "deferred an interaction no worker had read in time"
                 );
-                if let Err(error) = self.claims.confirm(id.get(), holder).await {
+                if let Err(error) = self.claims.confirm(id, holder).await {
                     // Workers that find the claim still being sent take
                     // it as held once they waited long enough.
                     tracing::debug!(interaction = id.get(), %error, "cannot confirm the interaction's claim");
@@ -441,7 +442,7 @@ impl Deferrer {
     /// worker can still answer; a claim that no longer holds the proxy's
     /// value being sent is left alone.
     async fn release(&self, id: InteractionId, holder: ClaimHolder) {
-        match self.claims.release(id.get(), holder).await {
+        match self.claims.release(id, holder).await {
             Ok(_) => {}
             Err(error) => tracing::debug!(
                 interaction = id.get(),
@@ -626,11 +627,23 @@ mod tests {
         // Confirmed once Discord accepted them.
         let claims = setup.broker.interaction_claims();
         assert_eq!(
-            claims.claim(11, ClaimHolder::Worker).await.unwrap(),
+            claims
+                .claim(
+                    rda_model::id::InteractionId::new(11).unwrap(),
+                    ClaimHolder::Worker
+                )
+                .await
+                .unwrap(),
             ClaimOutcome::Held(ClaimHolder::Deferred { ephemeral: false })
         );
         assert_eq!(
-            claims.claim(12, ClaimHolder::Worker).await.unwrap(),
+            claims
+                .claim(
+                    rda_model::id::InteractionId::new(12).unwrap(),
+                    ClaimHolder::Worker
+                )
+                .await
+                .unwrap(),
             ClaimOutcome::Held(ClaimHolder::DeferredUpdate)
         );
         setup.cancel.cancel();
@@ -671,7 +684,13 @@ mod tests {
         let claims = setup.broker.interaction_claims();
         for id in [31, 32] {
             assert_eq!(
-                claims.claim(id, ClaimHolder::Worker).await.unwrap(),
+                claims
+                    .claim(
+                        rda_model::id::InteractionId::new(id).unwrap(),
+                        ClaimHolder::Worker
+                    )
+                    .await
+                    .unwrap(),
                 ClaimOutcome::Taken,
                 "interaction {id}"
             );
@@ -697,7 +716,13 @@ mod tests {
         // Answered: the worker holds the claim.
         let claims = setup.broker.interaction_claims();
         assert_eq!(
-            claims.claim(21, ClaimHolder::Worker).await.unwrap(),
+            claims
+                .claim(
+                    rda_model::id::InteractionId::new(21).unwrap(),
+                    ClaimHolder::Worker
+                )
+                .await
+                .unwrap(),
             ClaimOutcome::Taken
         );
         publish(

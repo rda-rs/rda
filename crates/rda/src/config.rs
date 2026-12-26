@@ -89,6 +89,7 @@ pub use self::live::SectionWatch;
 pub(crate) use self::load::dev_guild_from_lookup;
 pub use self::load::{Config, ConfigError, ConfigLoader, DEFAULT_FILE, Mode, ShardRange};
 use crate::interaction::ctx::{Ctx, Extract};
+pub use crate::log_format::{LogFormat, ParseLogFormatError};
 use crate::store::Store;
 
 /// How often [`GuildConfig::update`] retries after losing a race to

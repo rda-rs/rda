@@ -30,10 +30,10 @@ const VERIFIER_LEN: std::ops::RangeInclusive<usize> = 43..=128;
 /// carries a verifier, which is what public clients (desktop apps, CLIs,
 /// Activities) rely on.
 ///
-/// RDA has no random number generator of its own: pass bytes from a
-/// cryptographically secure source, such as the operating system's
-/// (`getrandom`, `aws_lc_rs::rand::SystemRandom`, `ring::rand`). Never use
-/// a fast, predictable generator such as `fastrand` here.
+/// Pass bytes from a cryptographically secure source: `fill_random` of
+/// `rda-rt`, or the operating system's (`getrandom`). Never use a fast,
+/// predictable generator such as `fastrand` here. The `OAuthManager` of the
+/// `rda` crate makes the verifier itself.
 ///
 /// `Debug` hides the verifier and it is wiped from memory on drop.
 ///

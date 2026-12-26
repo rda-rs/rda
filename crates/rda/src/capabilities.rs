@@ -180,14 +180,13 @@ impl Capabilities {
         ]
     }
 
-    /// The privileged intents in `requested` that are not enabled, by
-    /// their Discord names.
-    pub fn missing_intents(&self, requested: Intents) -> Vec<&'static str> {
+    /// The privileged intents in `requested` that are not enabled; empty when
+    /// the bot may use all of them.
+    pub fn missing_intents(&self, requested: Intents) -> Intents {
         self.privileged()
             .into_iter()
             .filter(|(intent, approval, _)| requested.contains(*intent) && !approval.allowed())
-            .map(|(_, _, name)| name)
-            .collect()
+            .fold(Intents::empty(), |missing, (intent, ..)| missing | intent)
     }
 
     /// Problems for a gateway bot requesting `intents`, as sentences that
@@ -200,7 +199,11 @@ impl Capabilities {
                 "the privileged intents {} are not enabled, so the gateway would close with \
                  4014; enable them in the Developer Portal under Bot > Privileged Gateway \
                  Intents, or stop requesting them",
-                missing.join(", ")
+                missing
+                    .iter_names()
+                    .map(|(name, _)| name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         if self.interactions_endpoint {
@@ -270,7 +273,7 @@ mod tests {
         assert!(!capabilities.interactions_endpoint);
         assert_eq!(
             capabilities.missing_intents(Intents::GUILD_PRESENCES | Intents::GUILD_MEMBERS),
-            ["GUILD_PRESENCES"]
+            Intents::GUILD_PRESENCES
         );
         assert!(capabilities.warnings(Intents::GUILD_MEMBERS).is_empty());
         let warnings = capabilities.warnings(Intents::GUILD_PRESENCES | Intents::MESSAGE_CONTENT);

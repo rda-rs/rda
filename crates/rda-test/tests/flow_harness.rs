@@ -4,6 +4,7 @@
 
 #![cfg(feature = "flows")]
 
+use rda_model::interaction::InteractionCallbackType;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -151,7 +152,10 @@ async fn the_whole_flow_runs_and_records_every_step() {
 
     let sized = harness.select(&started, "size", &["l"]).send().await;
     let prompt = sized.reply().unwrap();
-    assert_eq!(prompt.callback_type(), Some(7));
+    assert_eq!(
+        prompt.callback_type(),
+        Some(InteractionCallbackType::UpdateMessage)
+    );
     assert_eq!(prompt.content(), Some("Order 1: buy l?"));
     assert_eq!(
         effects.take(),
@@ -254,7 +258,10 @@ async fn an_answer_to_an_instance_without_a_record_is_told_it_expired() {
     let answered = harness.select(&started, "size", &["s"]).send().await;
     assert!(says_expired(&answered));
     // Its components are removed, as for any flow that is over.
-    assert_eq!(answered.reply().unwrap().callback_type(), Some(7));
+    assert_eq!(
+        answered.reply().unwrap().callback_type(),
+        Some(InteractionCallbackType::UpdateMessage)
+    );
     assert_eq!(effects.take(), ["size"], "the body did not run again");
 }
 
@@ -332,7 +339,10 @@ async fn a_click_goes_on_with_a_flow_whose_process_died() {
 
         // Another process may still be at it: nothing runs twice.
         let early = harness.click(&started, "yes").send().await;
-        assert_eq!(early.responses()[0].callback_type(), Some(6));
+        assert_eq!(
+            early.responses()[0].callback_type(),
+            Some(InteractionCallbackType::DeferredUpdateMessage)
+        );
         assert_eq!(effects.charged.load(Ordering::SeqCst), 1);
         harness.advance(mins(2)).await;
         // The recorded answer counts, not the button clicked now.
@@ -371,7 +381,10 @@ async fn an_older_prompt_of_a_running_flow_is_acknowledged_and_ignored() {
     // The first prompt again while the flow waits for the second.
     let stale = harness.select(&started, "size", &["l"]).send().await;
     assert_eq!(stale.responses().len(), 1);
-    assert_eq!(stale.responses()[0].callback_type(), Some(6));
+    assert_eq!(
+        stale.responses()[0].callback_type(),
+        Some(InteractionCallbackType::DeferredUpdateMessage)
+    );
     let state = harness.instance(&started).await.unwrap();
     assert_eq!(state.waiting_for.as_deref(), Some("confirm"));
     assert_eq!(state.steps, ["size", "reserve"]);

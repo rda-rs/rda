@@ -11,6 +11,7 @@
 use std::fmt;
 
 use bytes::Bytes;
+use rda_base::time::Wall;
 /// The bot's voice state, as every voice backend asks for it.
 pub use rda_model::gateway::voice::VoiceStateRequest;
 use rda_model::gateway::{ActivityType, Intents, PresenceStatus};
@@ -282,10 +283,13 @@ impl BotPresence {
         self
     }
 
-    /// When the bot went idle, in Unix milliseconds. Default: not idle.
+    /// When the bot went idle, a [`Wall`] or a
+    /// [`Timestamp`](rda_model::timestamp::Timestamp). Default: not idle. A
+    /// time before 1970 counts as 1970.
     #[must_use]
-    pub fn since(mut self, unix_millis: u64) -> Self {
-        self.since = Some(unix_millis);
+    pub fn since(mut self, idle_since: impl Into<Wall>) -> Self {
+        let millis = idle_since.into().as_unix_millis();
+        self.since = Some(u64::try_from(millis).unwrap_or(0));
         self
     }
 
@@ -806,7 +810,7 @@ mod tests {
             ))
             .activity(BotActivity::custom("Über alles erhaben"))
             .afk(true)
-            .since(91_879_201);
+            .since(Wall::from_unix_millis(91_879_201));
         assert_eq!(
             text(&presence.payload().unwrap()),
             json!({"op": 3, "d": {

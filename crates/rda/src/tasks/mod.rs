@@ -139,7 +139,8 @@
 //! Every run of a plain or [singleton](TaskOptions::singleton) task is a
 //! `task.run` span that starts a trace of its own (nothing outside asked
 //! for the run), recording the task's name (`task`), its own `trace_id`
-//! and its `outcome` (`ok` or `error`, with the span status `ERROR`). The
+//! and its `outcome` (`ok`, or `error` or `panic` with the span status
+//! `ERROR`). The
 //! run's log lines and REST requests carry that trace. An occurrence of
 //! a cluster task runs as a job, so its trace starts with the job's
 //! `job.run` span (see [`jobs`](crate::jobs#tracing)), with a `task.run`
@@ -290,7 +291,7 @@ pub enum TaskMisfire {
     /// Drops them: the task runs at its next occurrence. For work that
     /// makes no sense late, like a "good morning" post.
     Skip,
-    /// Runs each of the newest `max` missed occurrences (at least 1), the
+    /// Runs each of the newest `max` missed occurrences (1 to 1000), the
     /// others are dropped. For work where each occurrence counts.
     FireAll {
         /// How many missed occurrences to run at most.

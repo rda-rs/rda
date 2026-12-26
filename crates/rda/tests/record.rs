@@ -152,7 +152,8 @@ async fn a_recording_stops_at_its_size_limit_and_old_ones_expire() {
     std::fs::write(&old, "").unwrap();
     let unrelated = dir.join("notes.txt");
     std::fs::write(&unrelated, "").unwrap();
-    let far_future = Wall::from_unix_millis(i64::MAX / 4);
+    // 2100-01-01.
+    let far_future = Wall::from_unix_millis(4_102_444_800_000);
     let clock = Arc::new(TestClock::new(far_future));
     let recorder =
         Recorder::start_with_clock(RecordOptions::new(&dir).max_bytes(400), clock).unwrap();
@@ -194,7 +195,7 @@ fn unknown_versions_and_torn_lines_are_handled() {
         r#"{"at":2,"kind":"rest","method":"GE"#,
     ))
     .unwrap();
-    assert_eq!(recording.started_at, Wall::from_unix_millis(5));
+    assert_eq!(recording.started_at.as_unix_millis(), 5);
     assert_eq!(recording.version, 1, "version 1 files still load");
     assert_eq!(recording.entries.len(), 1, "the torn last line is ignored");
 }

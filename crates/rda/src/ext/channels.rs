@@ -527,8 +527,6 @@ impl IntoFuture for CreateThread {
     }
 }
 
-/// A new post in a forum or media channel: a thread with its first
-/// message, from [`ChannelIdExt::create_post`](super::ChannelIdExt::create_post);
 /// A new thread that starts from a message, from
 /// [`MessageExt::create_thread`](super::MessageExt::create_thread); await it
 /// for the thread.
@@ -640,6 +638,8 @@ impl IntoFuture for CreateMessageThread {
     }
 }
 
+/// A new post in a forum or media channel: a thread with its first
+/// message, from [`ChannelIdExt::create_post`](super::ChannelIdExt::create_post);
 /// await it for the post's thread.
 #[must_use = "no post is created until it is awaited"]
 pub struct CreatePost {

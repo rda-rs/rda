@@ -487,7 +487,7 @@ async fn jobs_move_to_the_dead_set_after_their_last_attempt() {
     let errors: Vec<_> = job.errors.iter().map(|e| e.attempt).collect();
     assert_eq!(errors, [1, 2, 3], "every failed attempt is recorded");
     assert!(job.errors[0].message.contains("not yet"));
-    assert_eq!(job.died_at, Wall::from_unix_millis(START + 3000));
+    assert_eq!(job.died_at.as_unix_millis(), START + 3000);
 }
 
 #[tokio::test(start_paused = true)]
@@ -1366,7 +1366,7 @@ async fn jobs_are_listed_by_name_and_state_and_counted() {
     assert_eq!(scheduled.len(), 1);
     assert_eq!(scheduled[0].payload_as::<String>().unwrap(), "later");
     assert_eq!(scheduled[0].name.as_deref(), Some("probe"));
-    assert_eq!(scheduled[0].due_at, Wall::from_unix_millis(START + 60_000));
+    assert_eq!(scheduled[0].due_at.as_unix_millis(), START + 60_000);
     let other = jobs.list(&JobFilter::new().name("other")).await.unwrap();
     assert_eq!(other.items[1].payload_as::<u32>().unwrap(), 2);
 
@@ -1409,13 +1409,13 @@ async fn dead_jobs_page_and_are_retried_together() {
     );
 
     assert_eq!(s.jobs.retry_all_dead(Some("other"), None).await.unwrap(), 0);
-    let later = s.clock.wall().saturating_add(secs(1));
+    let later = timestamp(s.clock.wall().saturating_add(secs(1)));
     assert_eq!(
         s.jobs.retry_all_dead(None, Some(later)).await.unwrap(),
         0,
         "none died since"
     );
-    let start = Some(Wall::from_unix_millis(START));
+    let start = Timestamp::from_unix_millis(START);
     assert_eq!(
         s.jobs.retry_all_dead(Some("probe"), start).await.unwrap(),
         3
@@ -2214,7 +2214,10 @@ mod drain {
             .unwrap();
         let report = jobs.drain(test_http()).run().await.unwrap();
         assert_eq!((report.handled, report.more), (1, false));
-        assert_eq!(report.next_due, Some(clock.wall().saturating_add(mins(5))));
+        assert_eq!(
+            report.next_due,
+            Some(timestamp(clock.wall().saturating_add(mins(5))))
+        );
         assert_eq!(log.lock().unwrap().len(), 1);
 
         clock.advance(mins(5)).await;
@@ -2229,7 +2232,10 @@ mod drain {
         jobs.enqueue_as::<Probe>("job".into()).await.unwrap();
         let report = jobs.drain(test_http()).run().await.unwrap();
         // The first failure waits one second (the backoff without jitter).
-        assert_eq!(report.next_due, Some(clock.wall().saturating_add(secs(1))));
+        assert_eq!(
+            report.next_due,
+            Some(timestamp(clock.wall().saturating_add(secs(1))))
+        );
         assert!(jobs.dead(10).await.unwrap().is_empty());
 
         clock.advance(secs(1)).await;
@@ -2255,7 +2261,10 @@ mod drain {
         let taken = leases.acquire(slot, "other", mins(1)).await;
         let report = jobs.drain(test_http()).run().await.unwrap();
         assert_eq!((report.handled, report.more), (0, false));
-        assert_eq!(report.next_due, Some(clock.wall().saturating_add(secs(2))));
+        assert_eq!(
+            report.next_due,
+            Some(timestamp(clock.wall().saturating_add(secs(2))))
+        );
 
         leases.release(&taken.unwrap().unwrap()).await.unwrap();
         let report = jobs.drain(test_http()).run().await.unwrap();
@@ -2320,7 +2329,10 @@ mod drain {
         let started = clock.wall();
         let report = jobs.drain(test_http()).run().await.unwrap();
         assert_eq!(clock.wall(), started.saturating_add(secs(10)));
-        assert_eq!(report.next_due, Some(clock.wall().saturating_add(secs(1))));
+        assert_eq!(
+            report.next_due,
+            Some(timestamp(clock.wall().saturating_add(secs(1))))
+        );
         assert_eq!(jobs.counters().retried, 1);
     }
 
@@ -2344,7 +2356,10 @@ mod drain {
         other.enqueue_as::<Noop<0>>(()).await.unwrap();
         let report = jobs.drain(test_http()).run().await.unwrap();
         assert_eq!(report.handled, 1);
-        assert_eq!(report.next_due, Some(clock.wall().saturating_add(mins(1))));
+        assert_eq!(
+            report.next_due,
+            Some(timestamp(clock.wall().saturating_add(mins(1))))
+        );
         assert!(log.lock().unwrap().is_empty());
         let listed = jobs.list(&JobFilter::new()).await.unwrap();
         assert_eq!(listed.items[0].attempt, 0);

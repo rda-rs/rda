@@ -12,7 +12,10 @@ use super::{Event, EventImpl};
 /// also when the client leaves out the bot's own messages.
 ///
 /// It needs the intent for messages where the poll is (Guild Messages or
-/// Direct Messages), which registering a handler adds. The full per-answer
+/// Direct Messages), which registering a handler adds. The result is in an
+/// embed of that message, which Discord hides without the privileged
+/// Message Content intent: without it, only the ends of the bot's own polls
+/// and of polls in DMs arrive here. The full per-answer
 /// counts are on the poll message itself: fetch it with
 /// `http.api().get_message(event.channel_id, event.poll_message_id)`.
 #[derive(Clone, Debug, PartialEq, Eq)]

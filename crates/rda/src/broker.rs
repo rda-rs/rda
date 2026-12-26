@@ -524,7 +524,7 @@ mod warm {
         fn acquired(&self, partition: u32, partitions: u32) -> BoxFuture<'static, ()> {
             // What this worker cached of the partition before is stale.
             let removed = self.cache.remove_guilds(|guild| {
-                PartitionKey::Guild(guild.get()).partition(partitions) == partition
+                PartitionKey::Guild(guild).partition(partitions) == partition
             });
             if removed > 0 {
                 tracing::debug!(
@@ -572,7 +572,7 @@ mod warm {
 
         fn released(&self, partition: u32, partitions: u32) {
             self.cache.remove_guilds(|guild| {
-                PartitionKey::Guild(guild.get()).partition(partitions) == partition
+                PartitionKey::Guild(guild).partition(partitions) == partition
             });
         }
     }
@@ -687,7 +687,7 @@ impl ClaimLink {
                 let Some(claims) = claims else {
                     return Claim::Won;
                 };
-                match claims.claim(interaction.get(), ClaimHolder::Worker).await {
+                match claims.claim(interaction, ClaimHolder::Worker).await {
                     Ok(ClaimOutcome::Held(holder)) => Claim::Lost(by(holder)),
                     Ok(ClaimOutcome::Sending(holder)) => Claim::Sending(by(holder)),
                     Ok(_) => Claim::Won,

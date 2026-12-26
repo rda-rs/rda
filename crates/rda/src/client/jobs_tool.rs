@@ -20,6 +20,7 @@
 //! | `id` | the job of `inspect`, `retry`, `cancel` and `delete` |
 //! | `older_than_secs` | the age of the dead jobs `purge` deletes |
 //! | `died_within_secs` | `retry_all` puts back only the dead jobs that died this recently |
+//! | `from_start` | `"1"` makes `retry` forget the job's checkpoint |
 //! | `shards` | the bot's shard count, for shard-affine queues |
 //!
 //! The response is `{"format": 1, "ok": true, "result": ...}` or
@@ -31,10 +32,11 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
-use rda_base::time::Wall;
+use rda_model::timestamp::Timestamp;
 use rda_store::queue::AttemptError;
 
 use super::Client;
+use crate::context::timestamp;
 use crate::error::{Error, Result};
 use crate::jobs::{
     DeadJob, Enqueued, JobFilter, JobId, JobPage, JobState, JobStats, Jobs, QueuedJob,
@@ -187,7 +189,8 @@ async fn answer(
                     let age = age
                         .parse()
                         .map_err(|_| format!("`died_within_secs` is not a number: {age}"))?;
-                    Some(jobs.store_now().saturating_sub(Duration::from_secs(age)))
+                    let since = jobs.store_now().saturating_sub(Duration::from_secs(age));
+                    Some(timestamp(since))
                 }
                 None => None,
             };
@@ -345,7 +348,7 @@ fn queued_json(job: QueuedJob) -> Json {
             Json::Str(format!("{:?}", job.priority).to_lowercase()),
         ),
         ("state", Json::Str(state.to_owned())),
-        ("due_at_ms", wall(job.due_at)),
+        ("due_at_ms", time(job.due_at)),
         ("errors", errors_json(&job.errors)),
         (
             "checkpoint",
@@ -364,7 +367,7 @@ fn dead_json(job: DeadJob) -> Json {
         ("attempt", Json::Int(job.attempt.into())),
         ("reason", Json::Str(job.reason.as_str().to_owned())),
         ("errors", errors_json(&job.errors)),
-        ("died_at_ms", wall(job.died_at)),
+        ("died_at_ms", time(job.died_at)),
     ])
 }
 
@@ -375,7 +378,7 @@ fn errors_json(errors: &[AttemptError]) -> Json {
             .map(|error| {
                 Json::object([
                     ("attempt", Json::Int(error.attempt.into())),
-                    ("at_ms", wall(error.at)),
+                    ("at_ms", time(timestamp(error.at))),
                     ("message", Json::Str(error.message.to_string())),
                 ])
             })
@@ -383,7 +386,7 @@ fn errors_json(errors: &[AttemptError]) -> Json {
     )
 }
 
-fn wall(at: Wall) -> Json {
+fn time(at: Timestamp) -> Json {
     Json::Int(at.as_unix_millis().into())
 }
 

@@ -70,9 +70,10 @@ pub enum GatewayCommandError {
     QueueFull,
     /// The shard has stopped (or was never started).
     ShardStopped,
-    /// The command is not one that may be forwarded to a shard of another
-    /// process: only presence updates, voice state updates and member
-    /// requests are.
+    /// Not possible for a shard of another process: only presence updates,
+    /// voice state updates and requests for members, channel info and
+    /// soundboard sounds are forwarded to it, and what is left of its limit
+    /// is not known here.
     Unsupported,
     /// The command could not be handed to the process that runs the shard,
     /// because the broker between them cannot be reached. Try again later.
@@ -106,8 +107,8 @@ impl fmt::Display for GatewayCommandError {
             ),
             Self::ShardStopped => f.write_str("the shard is not running; start the client first"),
             Self::Unsupported => f.write_str(
-                "only presence updates, voice state updates and member requests can be sent to \
-                 the shards of a gateway process",
+                "the shard runs in a gateway process, which takes only presence updates, voice \
+                 state updates and requests for members, channel info and soundboard sounds",
             ),
             Self::Unavailable => f.write_str(
                 "the broker to the gateway process cannot be reached; the command was not sent, \

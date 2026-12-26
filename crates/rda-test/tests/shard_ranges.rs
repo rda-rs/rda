@@ -79,7 +79,7 @@ async fn start_with_starts(
     );
     discord.respond_always(Method::Get, COMMANDS, MockResponse::json(200, "[]"));
     discord.respond_always(Method::Put, COMMANDS, MockResponse::json(200, "[]"));
-    // discord: topics/gateway.mdx, "Get Gateway Bot" response shape.
+    // discord: developers/events/gateway.mdx, "Get Gateway Bot" response shape.
     let bot_gateway = format!(
         r#"{{"url": "{}", "shards": {total}, "session_start_limit":
             {{"total": 1000, "remaining": {remaining}, "reset_after": {reset_after_ms},
@@ -185,7 +185,7 @@ async fn two_processes_share_the_pacing(first: ClientBuilder, second: ClientBuil
     let (_two_connections, shards, two_at) = identified(&two, 2).await;
     assert_eq!(shards, [2, 3], "the second process runs shards 2 and 3");
     let waited = two_at.saturating_duration_since(started);
-    // discord: topics/gateway.mdx, "Max Concurrency": one identify per
+    // discord: developers/events/gateway.mdx, "Max Concurrency": one identify per
     // bucket every 5 seconds.
     assert!(
         waited >= Duration::from_millis(4500),

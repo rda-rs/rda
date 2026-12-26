@@ -98,7 +98,7 @@ async fn start(client: Client) -> Process {
     );
     discord.respond_always(Method::Get, COMMANDS, MockResponse::json(200, "[]"));
     discord.respond_always(Method::Put, COMMANDS, MockResponse::json(200, REGISTERED));
-    // discord: topics/gateway.mdx, "Get Gateway Bot" response shape.
+    // discord: developers/events/gateway.mdx, "Get Gateway Bot" response shape.
     let bot_gateway = format!(
         r#"{{"url": "{}", "shards": 1, "session_start_limit":
             {{"total": 1000, "remaining": 999, "reset_after": 0, "max_concurrency": 1}}}}"#,

@@ -174,9 +174,7 @@ pub struct Playlist {
 impl Playlist {
     /// The track the link pointed at, if it named one.
     pub fn selected(&self) -> Option<&Track> {
-        usize::try_from(self.info.selected_track)
-            .ok()
-            .and_then(|index| self.tracks.get(index))
+        self.tracks.get(self.info.selected_track?)
     }
 }
 
@@ -188,13 +186,16 @@ pub struct PlaylistInfo {
     /// The playlist's name.
     #[serde(default)]
     pub name: String,
-    /// The index of the track the link pointed at; `-1` for none.
-    #[serde(default = "no_selection")]
-    pub selected_track: i64,
+    /// The index in [`Playlist::tracks`] of the track the link pointed at;
+    /// `None` when it pointed at the playlist only.
+    #[serde(deserialize_with = "selection", default)]
+    pub selected_track: Option<usize>,
 }
 
-fn no_selection() -> i64 {
-    -1
+/// Reads an index, where `-1` means none.
+fn selection<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<usize>, D::Error> {
+    let index = Option::<i64>::deserialize(deserializer)?;
+    Ok(index.and_then(|index| usize::try_from(index).ok()))
 }
 
 /// Why loading or playing a track failed, from Lavalink.

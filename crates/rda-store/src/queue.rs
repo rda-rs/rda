@@ -617,8 +617,8 @@ impl DeadJob {
 /// over), [`delete_dead`](Self::delete_dead) and [`purge_dead`](Self::purge_dead)
 /// remove dead jobs. These methods have default implementations for
 /// backends without a dead set: `fail` is `release`, `bury` is `complete`
-/// (the job is dropped), and the dead set is always empty. `Memory` and
-/// `LocalStore` keep a dead set.
+/// (the job is dropped), and the dead set is always empty. All
+/// backends that come with RDA keep a dead set.
 ///
 /// # Contract
 ///

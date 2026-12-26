@@ -94,8 +94,8 @@ impl CatchUp {
     /// Enters catch-up mode when the oldest due job has waited longer than
     /// `threshold` (default: twice the worker's poll interval). Lag is
     /// measured on the store's clock, from the time a job became due (its
-    /// run time, or the lapse of an earlier claim) to its claim. A zero
-    /// threshold is raised to one second.
+    /// run time, or the lapse of an earlier claim) to its claim. A
+    /// threshold under one second is raised to that.
     #[must_use]
     pub const fn lag(mut self, threshold: Duration) -> Self {
         self.lag = Some(threshold);

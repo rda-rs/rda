@@ -60,7 +60,7 @@ impl fmt::Display for TraceKind {
 /// a description.
 ///
 /// Its text form is `<millis>ms <kind> <text>`, for example
-/// `120ms http GET /channels/{channel_id} /api/v10/channels/10 -> 200`.
+/// `120ms http GET /api/v10/channels/10 -> 200 after 40ms`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TraceEntry {
     at: Duration,

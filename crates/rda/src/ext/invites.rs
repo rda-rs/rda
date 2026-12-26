@@ -180,11 +180,12 @@ impl IntoFuture for CreateInvite {
     ///
     /// # Errors
     ///
-    /// A user error, before anything is sent, for more than 100 uses; a
-    /// `MissingPermissions` user error when the preflight knows the bot
-    /// lacks Create Instant Invite in the channel; otherwise when Discord rejects
-    /// it, for example for a `max_age` that is too long or a channel that
-    /// is not in a guild.
+    /// A user error, before anything is sent, for more than 100 uses, more
+    /// than 1000 users or a `max_age` over 7 days; a `MissingPermissions`
+    /// user error when the preflight knows the bot lacks Create Instant
+    /// Invite in the channel, or Manage Roles for an invite that gives
+    /// roles; otherwise when Discord rejects it, for example for a channel
+    /// that is not in a guild.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             if self.max_uses.is_some_and(|uses| uses > MAX_USES) {

@@ -10,6 +10,7 @@ use std::time::Duration;
 use rda_base::metrics::MetricsSink;
 use rda_base::time::Wall;
 use rda_http::client::Http;
+use rda_model::timestamp::Timestamp;
 #[cfg(not(target_arch = "wasm32"))]
 use rda_rt::tokio::Cancellation;
 #[cfg(target_arch = "wasm32")]
@@ -19,6 +20,7 @@ use tracing::Instrument as _;
 
 use super::settle::{self, Finished, Outcome, Start};
 use super::{JobCtx, Jobs, cap, random, span, store_time};
+use crate::context::timestamp;
 use crate::error::{Error, Result};
 use crate::interaction::ctx::States;
 use crate::sync::{Either, first};
@@ -93,7 +95,7 @@ pub struct DrainReport {
     pub more: bool,
     /// When the next job becomes due (possibly in the past when
     /// [`more`](Self::more) is set), or `None` when the queues are empty.
-    pub next_due: Option<Wall>,
+    pub next_due: Option<Timestamp>,
 }
 
 impl std::fmt::Debug for Drain {
@@ -252,7 +254,7 @@ impl Drain {
         Ok(DrainReport {
             handled,
             more: stopped && next_due.is_some_and(|due| due <= now),
-            next_due,
+            next_due: next_due.map(timestamp),
         })
     }
 

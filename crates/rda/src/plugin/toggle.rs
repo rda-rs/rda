@@ -15,8 +15,8 @@
 //! stay registered with Discord. To hide a command too, combine this with
 //! per-guild command updates.
 //!
-//! The gate is a command and component middleware of the plugin's scope
-//! and runs in registration order with the plugin's own middleware:
+//! The gate is a middleware of the plugin's scope for commands,
+//! components, modals and autocomplete, and runs in registration order with the plugin's own middleware:
 //! call [`App::toggleable`](super::App::toggleable) before
 //! [`App::middleware`](super::App::middleware), so that no middleware of
 //! the plugin runs where it is off.

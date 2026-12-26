@@ -8,8 +8,8 @@
 //! ```
 //!
 //! Then try `/account`, `/hex` and `/palette`. While developing, sync to
-//! one test server instead (see `dev_guild` in the `slash_options`
-//! example).
+//! one test server instead (set
+//! `RDA_DEV_GUILD` to its ID).
 
 // An example prints to the terminal; the library itself never does.
 #![allow(clippy::print_stdout)]

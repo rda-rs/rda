@@ -25,8 +25,7 @@
 //!   proxy of connections to Discord, from the environment or the bot's
 //!   settings.
 //!
-//! The health endpoint follows. Bot authors normally use these
-//! through the `rda` crate.
+//! Bot authors normally use these through the `rda` crate.
 #![doc(
     html_logo_url = "https://rda.rs/brand/mark.svg",
     html_favicon_url = "https://rda.rs/brand/favicon.svg"

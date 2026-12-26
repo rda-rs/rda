@@ -1,5 +1,9 @@
 //! The transactional consumable ledger: a credit and the record that it
 //! was given commit together, in one Postgres transaction.
+//!
+//! IDs are bare numbers here, because this crate knows nothing of Discord's
+//! types; pass them with `Id::get`. An owner may be any ID your balances
+//! belong to: a user, a server, or one of your own.
 
 use std::sync::PoisonError;
 use std::time::Duration;

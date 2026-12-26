@@ -2547,11 +2547,7 @@ pub trait MessageExt: AsMessage {
     /// final votes and posts a poll result message, which arrives as a
     /// [`PollEnded`] event.
     ///
-    /// The bot can end only the polls it sent itself. Ending a poll that
-    /// has already ended, or a message without a poll, is rejected by
-    /// Discord; this does not check first, because a message received
-    /// without the Message Content intent shows no poll even when it has
-    /// one.
+    /// The bot can end only the polls it sent itself.
     ///
     /// # Examples
     ///
@@ -3047,12 +3043,12 @@ pub trait GuildIdExt: crate::sealed::Sealed {
 
     /// Times member `user` out for `duration` (more than zero, at most 28
     /// days): they cannot send messages, react or speak until it ends.
-    /// Needs the Moderate Members permission (shown as Timeout Members);
+    /// Needs the Timeout Members permission (shown as Timeout Members);
     /// the owner and administrators cannot be timed out. A new timeout
     /// replaces a running one.
     fn timeout(self, via: &impl AsHttp, user: UserId, duration: Duration) -> Moderation;
 
-    /// Ends member `user`'s timeout now. Needs the Moderate Members
+    /// Ends member `user`'s timeout now. Needs the Timeout Members
     /// permission.
     fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation;
 
@@ -3996,8 +3992,6 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// # Ok(()) }
     /// ```
     // discord: developers/resources/sticker.mdx, "Create Guild Sticker".
-    // A default body keeps the trait open to implementations written
-    // before this method existed.
     fn create_sticker(
         self,
         via: &impl AsHttp,
@@ -4329,7 +4323,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// exempt roles and channels and set an audit log reason on the
     /// returned [`CreateAutoModRule`], then await it for the rule.
     ///
-    /// Needs the Manage Guild permission, and Moderate Members for a
+    /// Needs the Manage Guild permission, and Timeout Members for a
     /// [timeout](AutoModAction::Timeout) action; with the permission
     /// preflight on, they are checked first. A guild can have up to 6
     /// keyword rules and one rule of each other kind.

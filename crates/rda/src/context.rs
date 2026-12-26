@@ -937,6 +937,20 @@ pub(crate) fn timestamp_now(clock: &dyn rda_base::time::Clock) -> Timestamp {
     Timestamp::from_wall(clock.wall()).unwrap_or(EPOCH)
 }
 
+/// `at` as a [`Timestamp`], for a time shown to the user. One outside the
+/// years 0000 to 9999 becomes the nearest a timestamp has.
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
+pub(crate) fn timestamp(at: rda_base::time::Wall) -> Timestamp {
+    Timestamp::from_wall(at).unwrap_or(if at < Timestamp::MIN.to_wall() {
+        Timestamp::MIN
+    } else {
+        Timestamp::MAX
+    })
+}
+
 /// Adds the inherent `now` to a context type whose clock `$clock`
 /// computes from `$ctx`.
 macro_rules! now {

@@ -39,7 +39,8 @@ impl CommandSyncPolicy {
     /// sync with a log line.
     ///
     /// The lease is taken per command set: its key is the lease's name,
-    /// the sync target (global or the dev guild) and a fingerprint of the
+    /// the sync target (global, the dev guild, or a server with commands of
+    /// its own) and a fingerprint of the
     /// normalized commands. So a deployment that changes the commands
     /// syncs again at once, and a process of the same version skips the
     /// sync for the lease's [TTL](LeaderLease::ttl). The leader does not

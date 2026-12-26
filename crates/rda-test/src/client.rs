@@ -51,6 +51,8 @@ use rda_base::time::Clock as _;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::gateway::Intents;
+use rda_model::id::marker::{ChannelMarker, GuildMarker, RoleMarker, UserMarker};
+use rda_model::id::{MessageId, ToId};
 use rda_model::permissions::Permissions;
 use rda_model::secret::Token;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
@@ -349,10 +351,19 @@ impl TestClient {
     /// # Panics
     ///
     /// As [`dispatch`](Self::dispatch).
-    pub async fn say(&self, guild: u64, channel: u64, user: u64, content: &str) -> u64 {
+    pub async fn say(
+        &self,
+        guild: impl ToId<GuildMarker>,
+        channel: impl ToId<ChannelMarker>,
+        user: impl ToId<UserMarker>,
+        content: &str,
+    ) -> MessageId {
+        let guild = guild.to_id().get();
+        let channel = channel.to_id().get();
+        let user = user.to_id().get();
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         if !self.intents.contains(Intents::GUILD_MESSAGES) {
-            return id;
+            return id.to_id();
         }
         let mentioned = [
             format!("<@{APPLICATION_ID}>"),
@@ -378,7 +389,7 @@ impl TestClient {
         message["guild_id"] = json!(guild.to_string());
         message["member"] = member;
         self.dispatch("MESSAGE_CREATE", &message).await;
-        id
+        id.to_id()
     }
 
     /// Runs the recurring task `name` now instead of at its time, and waits
@@ -702,7 +713,8 @@ pub struct TestGuild {
 
 impl TestGuild {
     /// A server with the ID `id`.
-    pub fn new(id: u64) -> Self {
+    pub fn new(id: impl ToId<GuildMarker>) -> Self {
+        let id = id.to_id().get();
         // discord: developers/resources/guild.mdx, "Guild Object", and
         // developers/events/gateway-events.mdx, "Guild Create Extra Fields".
         let json = json!({
@@ -737,7 +749,8 @@ impl TestGuild {
     /// Makes the user `user` the owner. Adds them as a member too, if they
     /// are none.
     #[must_use]
-    pub fn owner(self, user: u64) -> Self {
+    pub fn owner(self, user: impl ToId<UserMarker>) -> Self {
+        let user = user.to_id().get();
         let id = user.to_string();
         let known = self.json["members"]
             .as_array()
@@ -748,7 +761,8 @@ impl TestGuild {
 
     /// Adds a text channel, below the others.
     #[must_use]
-    pub fn channel(self, id: u64, name: &str) -> Self {
+    pub fn channel(self, id: impl ToId<ChannelMarker>, name: &str) -> Self {
+        let id = id.to_id().get();
         self.edit(|guild| {
             let position = guild["channels"].as_array().map_or(0, Vec::len);
             push(
@@ -761,7 +775,8 @@ impl TestGuild {
 
     /// Adds a role: above the ones added before, below the bot's.
     #[must_use]
-    pub fn role(self, id: u64, name: &str, permissions: Permissions) -> Self {
+    pub fn role(self, id: impl ToId<RoleMarker>, name: &str, permissions: Permissions) -> Self {
+        let id = id.to_id().get();
         self.edit(|guild| {
             // Before the bot's role, which is the last one and moves up.
             if let Some(roles) = guild["roles"].as_array_mut() {
@@ -774,7 +789,8 @@ impl TestGuild {
 
     /// Adds the user `id`, named `user-<id>`, with `roles`.
     #[must_use]
-    pub fn member(self, id: u64, roles: &[u64]) -> Self {
+    pub fn member(self, id: impl ToId<UserMarker>, roles: &[u64]) -> Self {
+        let id = id.to_id().get();
         let user = sample_user(id, &format!("user-{id}"));
         self.edit(|guild| push(&mut guild["members"], member(user, roles)))
     }

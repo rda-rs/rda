@@ -45,7 +45,7 @@ pub trait AttachmentExt: crate::sealed::Sealed {
     fn bytes(&self, via: &impl AsHttp) -> DownloadAttachment;
 
     /// Downloads the file and writes it to `path`, replacing a file that
-    /// is there; await the returned [`DownloadAttachment`]. The file is
+    /// is there; await the returned [`SaveAttachment`]. The file is
     /// written in one blocking call once the download is complete, so
     /// for large files on a busy runtime, prefer [`bytes`](Self::bytes)
     /// and an asynchronous write of your own. Not on `wasm32`, which has

@@ -77,7 +77,7 @@
 //!
 //! [`HttpBotBuilder::webhook_events`]: crate::http_mode::HttpBotBuilder::webhook_events
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -85,12 +85,16 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
-use rda_model::application::ApplicationIntegrationType;
+use rda_model::application::{
+    ApplicationIntegrationType, ApplicationWebhookEventType, OAuth2Scope,
+};
+use rda_model::guild::Guild;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, LobbyId, MessageId, UserId};
 use rda_model::json::FromJson;
-use rda_model::message::MessageType;
+use rda_model::message::{MessageFlags, MessageType};
 use rda_model::monetization::Entitlement;
 use rda_model::raw::{RawError, RawValue};
+use rda_model::str::Str;
 use rda_model::timestamp::Timestamp;
 use rda_model::user::User;
 use rda_rt::crypto::{PublicKey, RequestVerifier, SIGNATURE_HEADER, TIMESTAMP_HEADER};
@@ -123,14 +127,20 @@ pub const DEDUP_WINDOW: Duration = Duration::from_secs(15 * 60);
 pub struct WebhookEvent {
     /// The app the event is for.
     pub application_id: ApplicationId,
-    /// The event type, such as `APPLICATION_AUTHORIZED`.
-    pub kind: String,
-    /// When the event happened, as Discord wrote it (ISO 8601, without a
-    /// time zone in Discord's examples). [`time`](Self::time) reads it.
-    pub timestamp: String,
+    /// The event type, such as
+    /// [`ApplicationAuthorized`](ApplicationWebhookEventType::ApplicationAuthorized).
+    pub kind: ApplicationWebhookEventType,
+    /// When the event happened. `None` when Discord sent no time, or text
+    /// that is none.
+    ///
+    /// Discord writes this time without a time zone; it is read as UTC, like
+    /// all of Discord's times.
+    pub timestamp: Option<Timestamp>,
     /// The event's data, whose shape depends on [`kind`](Self::kind);
     /// `None` for events without data.
     pub data: Option<RawValue>,
+    /// The time as Discord wrote it, which a retry repeats to the last digit.
+    sent_at: String,
 }
 
 impl WebhookEvent {
@@ -158,7 +168,9 @@ impl WebhookEvent {
     ///     "discriminator": "0"}}}}"#.to_vec();
     /// let envelope = RawValue::from_json(&mut body).expect("JSON");
     /// let event = WebhookEvent::from_envelope(&envelope).expect("an event");
-    /// assert_eq!(event.kind, "APPLICATION_DEAUTHORIZED");
+    /// assert_eq!(event.kind.value(), "APPLICATION_DEAUTHORIZED");
+    /// let time = event.timestamp.expect("a time");
+    /// assert_eq!(time.to_string(), "2024-10-18T14:42:53.000+00:00");
     /// let typed = ApplicationDeauthorized::from_webhook_event(&event)
     ///     .expect("a deauthorization")
     ///     .expect("its expected shape");
@@ -167,42 +179,17 @@ impl WebhookEvent {
     #[must_use]
     pub fn from_envelope(envelope: &RawValue) -> Option<Self> {
         let event = envelope.get("event")?;
+        let sent_at = event
+            .get("timestamp")
+            .and_then(RawValue::as_str)
+            .unwrap_or_default();
         Some(Self {
             application_id: envelope.get("application_id")?.as_str()?.parse().ok()?,
-            kind: event.get("type")?.as_str()?.to_owned(),
-            timestamp: event
-                .get("timestamp")
-                .and_then(RawValue::as_str)
-                .unwrap_or_default()
-                .to_owned(),
+            kind: ApplicationWebhookEventType::from_value(event.get("type")?.as_str()?),
+            timestamp: event_time(sent_at),
             data: event.get("data").filter(|data| !data.is_null()).cloned(),
+            sent_at: sent_at.to_owned(),
         })
-    }
-
-    /// When the event happened: [`timestamp`](Self::timestamp) as a
-    /// [`Timestamp`]. `None` when Discord sent no time, or text that is none.
-    ///
-    /// Discord writes this time without a time zone; it is read as UTC, like
-    /// all of Discord's times. The typed events have the same method.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use rda::webhook_events::WebhookEvent;
-    /// use rda_model::json::FromJson;
-    /// use rda_model::raw::RawValue;
-    ///
-    /// let mut body = br#"{"version": 1, "application_id": "1234560123453231555", "type": 1,
-    ///     "event": {"type": "QUEST_USER_ENROLLMENT",
-    ///     "timestamp": "2024-10-18T14:42:53.064834"}}"#.to_vec();
-    /// let envelope = RawValue::from_json(&mut body).expect("JSON");
-    /// let event = WebhookEvent::from_envelope(&envelope).expect("an event");
-    /// let time = event.time().expect("a time");
-    /// assert_eq!(time.to_string(), "2024-10-18T14:42:53.064+00:00");
-    /// ```
-    #[must_use]
-    pub fn time(&self) -> Option<Timestamp> {
-        event_time(&self.timestamp)
     }
 
     /// The key that recognizes a retry of this event: its type, timestamp
@@ -230,7 +217,7 @@ impl WebhookEvent {
                 field(&["integration_type"])
             ),
         };
-        format!("{}|{}|{}", self.kind, self.timestamp, entity)
+        format!("{}|{}|{}", self.kind.value(), self.sent_at, entity)
     }
 
     /// The data, or `null` when there is none.
@@ -254,7 +241,7 @@ impl WebhookEvent {
             let what = key.map_or_else(String::new, |key| format!("the `{key}` field of "));
             Error::internal(format!(
                 "{what}the {} webhook event does not have the expected shape: {error}",
-                self.kind
+                self.kind.value()
             ))
         })
     }
@@ -284,34 +271,37 @@ impl FromWebhookEvent for WebhookEvent {
 pub struct ApplicationAuthorized {
     /// The user who authorized the app.
     pub user: User,
-    /// The OAuth2 scopes the user granted, such as `applications.commands`.
-    pub scopes: Vec<String>,
+    /// The OAuth2 scopes the user granted, such as
+    /// [`ApplicationsCommands`](OAuth2Scope::ApplicationsCommands).
+    pub scopes: Vec<OAuth2Scope>,
     /// Where the app was installed: to a server (guild install) or to the
     /// user's account (user install); `None` if Discord did not say.
     pub integration_type: Option<ApplicationIntegrationType>,
     /// The server the app was added to, for a guild install.
     pub guild_id: Option<GuildId>,
-    /// The whole guild object Discord sent, for a guild install.
-    pub guild: Option<RawValue>,
+    /// The server the app was added to, for a guild install. `None` also when
+    /// RDA could not read what Discord sent: the server's ID is in
+    /// [`guild_id`](Self::guild_id) and the object in the
+    /// [`WebhookEvent`]'s [`data`](WebhookEvent::data).
+    pub guild: Option<Guild>,
     /// When it happened (see [`WebhookEvent::timestamp`]).
-    pub timestamp: String,
+    pub timestamp: Option<Timestamp>,
 }
 
 // discord: developers/events/webhook-events.mdx, "Application Authorized
 // Structure": integration_type?, user, scopes, guild? (for guild installs).
 impl FromWebhookEvent for ApplicationAuthorized {
     fn from_webhook_event(event: &WebhookEvent) -> Option<Result<Self>> {
-        (event.kind == "APPLICATION_AUTHORIZED").then(|| {
+        (event.kind == ApplicationWebhookEventType::ApplicationAuthorized).then(|| {
             let guild = event
                 .data
                 .as_ref()
                 .and_then(|data| data.get("guild"))
-                .filter(|guild| !guild.is_null())
-                .cloned();
+                .filter(|guild| !guild.is_null());
             Ok(Self {
                 user: event.shaped(Some("user"), event.field("user").into_typed())?,
                 scopes: event
-                    .shaped::<Option<Vec<String>>>(
+                    .shaped::<Option<Vec<OAuth2Scope>>>(
                         Some("scopes"),
                         event.field("scopes").into_typed(),
                     )?
@@ -320,11 +310,10 @@ impl FromWebhookEvent for ApplicationAuthorized {
                     Some("integration_type"),
                     event.field("integration_type").into_typed(),
                 )?,
-                guild_id: guild
-                    .as_ref()
-                    .and_then(|guild| guild.get("id")?.as_str()?.parse().ok()),
-                guild,
-                timestamp: event.timestamp.clone(),
+                guild_id: guild.and_then(|guild| guild.get("id")?.as_str()?.parse().ok()),
+                // An extra: one RDA cannot read does not cost the event.
+                guild: guild.and_then(|guild| guild.to_typed().ok()),
+                timestamp: event.timestamp,
             })
         })
     }
@@ -340,24 +329,24 @@ pub struct ApplicationDeauthorized {
     /// The user who deauthorized the app.
     pub user: User,
     /// When it happened (see [`WebhookEvent::timestamp`]).
-    pub timestamp: String,
+    pub timestamp: Option<Timestamp>,
 }
 
 // discord: developers/events/webhook-events.mdx, "Application
 // Deauthorized Structure": user.
 impl FromWebhookEvent for ApplicationDeauthorized {
     fn from_webhook_event(event: &WebhookEvent) -> Option<Result<Self>> {
-        (event.kind == "APPLICATION_DEAUTHORIZED").then(|| {
+        (event.kind == ApplicationWebhookEventType::ApplicationDeauthorized).then(|| {
             Ok(Self {
                 user: event.shaped(Some("user"), event.field("user").into_typed())?,
-                timestamp: event.timestamp.clone(),
+                timestamp: event.timestamp,
             })
         })
     }
 }
 
 macro_rules! entitlement_events {
-    ($($(#[$doc:meta])* $name:ident = $kind:literal;)*) => {$(
+    ($($(#[$doc:meta])* $name:ident;)*) => {$(
         $(#[$doc])*
         #[derive(Clone, Debug, PartialEq)]
         #[non_exhaustive]
@@ -365,17 +354,17 @@ macro_rules! entitlement_events {
             /// The entitlement.
             pub entitlement: Entitlement,
             /// When it happened (see [`WebhookEvent::timestamp`]).
-            pub timestamp: String,
+            pub timestamp: Option<Timestamp>,
         }
 
         // discord: developers/events/webhook-events.mdx, "Entitlement
         // Create/Update/Delete Structure": the data is an entitlement.
         impl FromWebhookEvent for $name {
             fn from_webhook_event(event: &WebhookEvent) -> Option<Result<Self>> {
-                (event.kind == $kind).then(|| {
+                (event.kind == ApplicationWebhookEventType::$name).then(|| {
                     Ok(Self {
                         entitlement: event.shaped(None, event.data_or_null().into_typed())?,
-                        timestamp: event.timestamp.clone(),
+                        timestamp: event.timestamp,
                     })
                 })
             }
@@ -386,12 +375,12 @@ macro_rules! entitlement_events {
 entitlement_events! {
     /// A user or guild was granted one of the app's SKUs, by buying it or
     /// otherwise (`ENTITLEMENT_CREATE`).
-    EntitlementCreate = "ENTITLEMENT_CREATE";
-    /// An entitlement changed, for example its subscription renewed or
-    /// ended (`ENTITLEMENT_UPDATE`).
-    EntitlementUpdate = "ENTITLEMENT_UPDATE";
+    EntitlementCreate;
+    /// An entitlement changed (`ENTITLEMENT_UPDATE`). For a subscription,
+    /// that happens when it ends, not when it renews.
+    EntitlementUpdate;
     /// An entitlement was deleted (`ENTITLEMENT_DELETE`).
-    EntitlementDelete = "ENTITLEMENT_DELETE";
+    EntitlementDelete;
 }
 
 /// A message of a game that uses the Discord Social SDK: one of a lobby, or
@@ -417,10 +406,10 @@ pub struct GameMessage {
     pub lobby_id: Option<LobbyId>,
     /// The application the message was sent with, if Discord names it.
     pub application_id: Option<ApplicationId>,
-    /// The message flags as a number; 0 when Discord left them out.
-    pub flags: i64,
+    /// The message flags; empty when Discord left them out.
+    pub flags: MessageFlags,
     /// The key-value pairs the game attached to a lobby message.
-    pub metadata: Option<RawValue>,
+    pub metadata: Option<BTreeMap<Str, Str>>,
     /// The kind of message; `None` when Discord left it out, as its own
     /// examples of direct messages do.
     pub kind: Option<MessageType>,
@@ -455,10 +444,10 @@ impl GameMessage {
             channel_id: field(event, "channel_id")?,
             lobby_id: field(event, "lobby_id")?,
             application_id: field(event, "application_id")?,
-            flags: field::<Option<i64>>(event, "flags")?.unwrap_or_default(),
-            metadata: Some(event.field("metadata")).filter(|value| !value.is_null()),
+            flags: field::<Option<MessageFlags>>(event, "flags")?.unwrap_or_default(),
             // Only extras: one in an unexpected shape does not cost the
             // message.
+            metadata: event.field("metadata").into_typed().ok().flatten(),
             kind: event.field("type").into_typed().ok(),
             recipient_id: event.field("recipient_id").into_typed().ok(),
             sent_at: message_time(event, "timestamp"),
@@ -468,7 +457,7 @@ impl GameMessage {
 }
 
 macro_rules! game_message_events {
-    ($($(#[$doc:meta])* $name:ident = $kind:literal;)*) => {$(
+    ($($(#[$doc:meta])* $name:ident;)*) => {$(
         $(#[$doc])*
         #[derive(Clone, Debug, PartialEq)]
         #[non_exhaustive]
@@ -476,15 +465,15 @@ macro_rules! game_message_events {
             /// The message.
             pub message: GameMessage,
             /// When it happened (see [`WebhookEvent::timestamp`]).
-            pub timestamp: String,
+            pub timestamp: Option<Timestamp>,
         }
 
         impl FromWebhookEvent for $name {
             fn from_webhook_event(event: &WebhookEvent) -> Option<Result<Self>> {
-                (event.kind == $kind).then(|| {
+                (event.kind == ApplicationWebhookEventType::$name).then(|| {
                     Ok(Self {
                         message: GameMessage::read(event)?,
-                        timestamp: event.timestamp.clone(),
+                        timestamp: event.timestamp,
                     })
                 })
             }
@@ -494,17 +483,17 @@ macro_rules! game_message_events {
 
 game_message_events! {
     /// A message was sent in a lobby of the app (`LOBBY_MESSAGE_CREATE`).
-    LobbyMessageCreate = "LOBBY_MESSAGE_CREATE";
+    LobbyMessageCreate;
     /// A message in a lobby of the app was edited (`LOBBY_MESSAGE_UPDATE`).
-    LobbyMessageUpdate = "LOBBY_MESSAGE_UPDATE";
+    LobbyMessageUpdate;
     /// A direct message was sent while a player had the game open
     /// (`GAME_DIRECT_MESSAGE_CREATE`).
-    GameDirectMessageCreate = "GAME_DIRECT_MESSAGE_CREATE";
+    GameDirectMessageCreate;
     /// Such a direct message was edited (`GAME_DIRECT_MESSAGE_UPDATE`).
-    GameDirectMessageUpdate = "GAME_DIRECT_MESSAGE_UPDATE";
+    GameDirectMessageUpdate;
     /// Such a direct message was deleted (`GAME_DIRECT_MESSAGE_DELETE`);
     /// Discord sends the message as it was.
-    GameDirectMessageDelete = "GAME_DIRECT_MESSAGE_DELETE";
+    GameDirectMessageDelete;
 }
 
 /// A message in a lobby of the app was deleted (`LOBBY_MESSAGE_DELETE`).
@@ -516,18 +505,18 @@ pub struct LobbyMessageDelete {
     /// The lobby it was in.
     pub lobby_id: LobbyId,
     /// When it happened (see [`WebhookEvent::timestamp`]).
-    pub timestamp: String,
+    pub timestamp: Option<Timestamp>,
 }
 
 // discord: developers/events/webhook-events.mdx, "Lobby Message Delete
 // Structure": id, lobby_id.
 impl FromWebhookEvent for LobbyMessageDelete {
     fn from_webhook_event(event: &WebhookEvent) -> Option<Result<Self>> {
-        (event.kind == "LOBBY_MESSAGE_DELETE").then(|| {
+        (event.kind == ApplicationWebhookEventType::LobbyMessageDelete).then(|| {
             Ok(Self {
                 id: event.shaped(Some("id"), event.field("id").into_typed())?,
                 lobby_id: event.shaped(Some("lobby_id"), event.field("lobby_id").into_typed())?,
-                timestamp: event.timestamp.clone(),
+                timestamp: event.timestamp,
             })
         })
     }
@@ -543,39 +532,12 @@ fn event_time(text: &str) -> Option<Timestamp> {
         .ok()
 }
 
-macro_rules! event_times {
-    ($($name:ident),* $(,)?) => {$(
-        impl $name {
-            /// When it happened: [`timestamp`](Self::timestamp) as a
-            /// [`Timestamp`], read like [`WebhookEvent::time`].
-            #[must_use]
-            pub fn time(&self) -> Option<Timestamp> {
-                event_time(&self.timestamp)
-            }
-        }
-    )*};
-}
-
-event_times!(
-    ApplicationAuthorized,
-    ApplicationDeauthorized,
-    EntitlementCreate,
-    EntitlementUpdate,
-    EntitlementDelete,
-    LobbyMessageCreate,
-    LobbyMessageUpdate,
-    LobbyMessageDelete,
-    GameDirectMessageCreate,
-    GameDirectMessageUpdate,
-    GameDirectMessageDelete,
-);
-
 /// A registered handler, taking every event and running only for its type.
 type Handler = Arc<dyn Fn(&WebhookEvent) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
 
 /// What happens to an error a handler returns (or a panic): the error and
 /// the event type.
-type ErrorHandler = Arc<dyn Fn(&Error, &str) + Send + Sync>;
+type ErrorHandler = Arc<dyn Fn(&Error, &ApplicationWebhookEventType) + Send + Sync>;
 
 /// Receives webhook events and runs their handlers. See the
 /// [module docs](self) for the setup and what happens to each request.
@@ -614,7 +576,7 @@ impl WebhookEvents {
             window: None,
             handlers: Vec::new(),
             on_error: Arc::new(|error, kind| {
-                tracing::error!(event = kind, %error, "a webhook event handler failed");
+                tracing::error!(event = kind.value(), %error, "a webhook event handler failed");
             }),
             #[cfg(feature = "framework")]
             entitlement_streams: Vec::new(),
@@ -641,7 +603,7 @@ impl WebhookEvents {
     ///         Ok(())
     ///     })
     ///     .on(|event: WebhookEvent| async move {
-    ///         tracing::debug!(kind = %event.kind, "webhook event");
+    ///         tracing::debug!(kind = event.kind.value(), "webhook event");
     ///         Ok(())
     ///     })
     /// # }
@@ -696,7 +658,10 @@ impl WebhookEvents {
     /// Handles the errors handlers return, the panics of handlers, and
     /// events whose data has an unexpected shape: `handler` gets the error
     /// and the event type. Default: an error-level log line.
-    pub fn on_error(mut self, handler: impl Fn(&Error, &str) + Send + Sync + 'static) -> Self {
+    pub fn on_error(
+        mut self,
+        handler: impl Fn(&Error, &ApplicationWebhookEventType) + Send + Sync + 'static,
+    ) -> Self {
         self.on_error = Arc::new(handler);
         self
     }
@@ -1093,7 +1058,10 @@ impl Receiver {
         if fresh {
             self.dispatch(&event);
         } else {
-            tracing::debug!(event = %event.kind, "ignored a repeated webhook event");
+            tracing::debug!(
+                event = event.kind.value(),
+                "ignored a repeated webhook event"
+            );
         }
         Response::empty("204 No Content")
     }
@@ -1110,7 +1078,10 @@ impl Receiver {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => on_error(&error, &kind),
                     Err(panic) => on_error(
-                        &Error::internal(format!("the handler for {kind} panicked{panic}")),
+                        &Error::internal(format!(
+                            "the handler for {} panicked{panic}",
+                            kind.value()
+                        )),
                         &kind,
                     ),
                 }
@@ -1159,7 +1130,10 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(typed.user.id.get(), 80_351_110_224_678_912);
-        assert_eq!(typed.scopes, ["applications.commands", "bot"]);
+        assert_eq!(
+            typed.scopes,
+            [OAuth2Scope::ApplicationsCommands, OAuth2Scope::Bot]
+        );
         assert_eq!(
             typed.integration_type,
             Some(ApplicationIntegrationType::GuildInstall)
@@ -1168,6 +1142,9 @@ mod tests {
             typed.guild_id.map(|id| id.get()),
             Some(41_771_983_423_143_937)
         );
+        assert_eq!(typed.timestamp, event.timestamp);
+        let time = event.timestamp.map(|time| time.to_string());
+        assert!(time.is_some_and(|time| time.starts_with("2024-10-18T")));
         assert!(ApplicationDeauthorized::from_webhook_event(&event).is_none());
         assert!(EntitlementCreate::from_webhook_event(&event).is_none());
     }
@@ -1199,12 +1176,12 @@ mod tests {
         assert_eq!(message.kind, Some(MessageType::Default));
         assert_eq!((message.sent_at, message.edited_at), (None, None));
         // Text that is no time.
-        assert_eq!(lobby.time(), None);
+        assert_eq!(lobby.timestamp, None);
         assert_eq!(message.lobby_id.map(LobbyId::get), Some(6));
         assert_eq!(message.channel_id.map(ChannelId::get), Some(7));
-        assert_eq!(message.flags, 65536);
-        let team = message.metadata.as_ref().and_then(|data| data.get("team"));
-        assert_eq!(team.and_then(RawValue::as_str), Some("red"));
+        assert_eq!(message.flags.bits(), 65536);
+        let metadata = message.metadata.as_ref().unwrap();
+        assert_eq!(metadata.get("team").map(|team| &**team), Some("red"));
         assert!(LobbyMessageUpdate::from_webhook_event(&lobby).is_none());
 
         // Discord's own example of an edit has no flags and no type.
@@ -1220,7 +1197,8 @@ mod tests {
         let edited = GameDirectMessageUpdate::from_webhook_event(&edited)
             .unwrap()
             .unwrap();
-        assert_eq!((edited.message.flags, edited.message.lobby_id), (0, None));
+        assert_eq!(edited.message.flags, MessageFlags::empty());
+        assert_eq!(edited.message.lobby_id, None);
         assert_eq!(edited.message.kind, None);
         assert_eq!(edited.message.recipient_id.map(UserId::get), Some(7));
         let time = |time: Option<Timestamp>| time.map(|time| time.to_string());
@@ -1234,7 +1212,7 @@ mod tests {
         );
         // The time of the event has no offset; it is UTC.
         assert_eq!(
-            time(edited.time()).as_deref(),
+            time(edited.timestamp).as_deref(),
             Some("2025-08-05T20:39:19.587+00:00")
         );
 

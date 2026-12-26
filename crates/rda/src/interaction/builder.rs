@@ -198,9 +198,8 @@ impl CommandBuilder {
     /// such as a configuration file.
     ///
     /// Either way the choice is set on the command: with `false` its
-    /// answers are public even when its group or the
-    /// [worker settings](super::worker::WorkerConfig) make answers
-    /// ephemeral. A handler can still choose per reply.
+    /// answers are public even when its group makes answers ephemeral. A
+    /// handler can still choose per reply.
     pub fn ephemeral_if(mut self, condition: bool) -> Self {
         self.settings = self.settings.ephemeral(condition);
         self
@@ -911,9 +910,7 @@ impl GroupBuilder {
     }
 
     /// Makes answers ephemeral for subcommands that do not say otherwise if
-    /// `condition` is true, and public for them if it is false (also when
-    /// the [worker settings](super::worker::WorkerConfig) make answers
-    /// ephemeral).
+    /// `condition` is true, and public for them if it is false.
     pub fn ephemeral_if(mut self, condition: bool) -> Self {
         self.settings = self.settings.ephemeral(condition);
         self

@@ -219,7 +219,8 @@ impl PostgresStore {
     ///
     /// [`StoreError`] (`Unavailable`) when the URL is invalid, the server
     /// cannot be reached or refuses the login, or the tables cannot be
-    /// created. The message never contains the password.
+    /// created; (`Corrupt`) when the schema was written by a newer version
+    /// of this crate. The message never contains the password.
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
         Self::builder(url).connect().await
     }
@@ -498,7 +499,8 @@ impl PostgresStoreBuilder {
         if names_prefer(&self.url) {
             return Err(StoreError::invalid(
                 "postgres: `sslmode=prefer` is not supported, as it would fall back to an \
-                 unencrypted connection without saying so; use `sslmode=require` (feature `tls`) \
+                 unencrypted connection without saying so; use `sslmode=require` (feature `tls-aws-lc` \
+                 or `tls-ring`) \
                  for TLS or `sslmode=disable` for a plain connection",
             ));
         }
@@ -603,8 +605,8 @@ fn tls(config: &mut tokio_postgres::Config) -> Result<Tls, StoreError> {
     }
     #[cfg(not(feature = "tls"))]
     Err(StoreError::invalid(
-        "postgres: the URL asks for TLS (`sslmode=require`), which needs the feature `tls` of \
-         rda-postgres",
+        "postgres: the URL asks for TLS (`sslmode=require`), which needs the feature \
+         `tls-aws-lc` or `tls-ring` of rda-postgres",
     ))
 }
 
@@ -833,6 +835,9 @@ mod tests {
         let error = PostgresStore::connect("postgres://localhost/db?sslmode=require")
             .await
             .unwrap_err();
-        assert!(error.to_string().contains("feature `tls`"), "{error}");
+        assert!(
+            error.to_string().contains("`tls-aws-lc` or `tls-ring`"),
+            "{error}"
+        );
     }
 }

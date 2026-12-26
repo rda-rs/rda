@@ -404,6 +404,7 @@ use rda_base::trace::TraceContext;
 use rda_http::client::Priority;
 use rda_model::id::GuildId;
 use rda_model::json::{DeserializeOwned, Serialize};
+use rda_model::timestamp::Timestamp;
 use rda_store::queue::NewJob;
 pub use rda_store::queue::{AttemptError, Enqueued, JobId, JobPriority};
 use tracing::Instrument as _;
@@ -426,6 +427,7 @@ pub(crate) use self::settle::already_done;
 pub(crate) use self::worker::PURGE_INTERVAL;
 #[cfg(not(target_arch = "wasm32"))]
 pub use self::worker::Worker;
+use crate::context::timestamp;
 use crate::error::{Error, Result};
 use crate::store::Store;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -600,7 +602,7 @@ impl std::error::Error for Unregistered {}
 pub enum DeadReason {
     /// Every attempt failed ([`JobOptions::max_attempts`]), or the runs
     /// that used them up never finished (the process stopped while they
-    /// ran).
+    /// ran), or an outage held the job back for longer than its limit.
     AttemptsExhausted,
     /// A run returned [`GiveUp`].
     GaveUp,
@@ -689,7 +691,7 @@ pub struct DeadJob {
     /// [`MAX_ERRORS`](rda_store::queue::MAX_ERRORS).
     pub errors: Vec<AttemptError>,
     /// When the job died (store time).
-    pub died_at: Wall,
+    pub died_at: Timestamp,
 }
 
 impl DeadJob {
@@ -703,7 +705,7 @@ impl DeadJob {
             attempt: dead.attempt,
             reason: DeadReason::parse(&dead.reason),
             errors: dead.errors,
-            died_at: dead.died_at,
+            died_at: timestamp(dead.died_at),
         }
     }
 

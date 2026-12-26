@@ -2,9 +2,12 @@
 //!
 //! `main` only dispatches: each command lives in its own module and
 //! returns its exit code, so the commands stay testable without a
-//! process. Exit codes are the same for every command: 0 for success,
-//! 1 when a check found errors, 2 for a usage error or an input that
-//! cannot be read.
+//! process. Exit codes: 0 for success, 1 when the command ran and the
+//! answer is no (a check found something, the bot or Discord refused a
+//! change), 2 for a usage error or an input that cannot be read. A command
+//! that has a check of its own, such as `rda skus pull --check`, returns 2
+//! for a failed request, so that a CI job can tell the two apart. The help of
+//! each command lists its codes.
 //!
 //! Commands:
 //!
@@ -33,6 +36,10 @@
 //!   events (see [`webhooks`]).
 //! - `rda jobs`: lists, inspects, retries, cancels and purges the bot's
 //!   durable jobs through the bot's own binary (see [`jobs`]).
+//! - `rda reshard status|request`: shows or changes the shard count of
+//!   processes that reshard together (see [`reshard`]).
+//! - `rda fatal status|clear`: shows or removes the marker a bot leaves
+//!   when it stopped for good (see [`fatal`]).
 //! - `rda replay summary|dump`: inspects a recording of a bot's traffic
 //!   (see [`replay`]).
 

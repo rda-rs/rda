@@ -10,7 +10,7 @@
 //! `HttpBuilder::rest_proxy`.
 //!
 //! `rda-proxy gateway` runs a range of shards and publishes their events to
-//! a Redis broker (`rda_redis::broker`), where worker processes consume
+//! a broker (Redis, NATS JetStream or Kafka), where worker processes consume
 //! them: the gateway sessions survive worker deploys, and the proxy itself
 //! resumes its sessions after a restart.
 //!
@@ -72,7 +72,7 @@ Usage: rda-proxy <COMMAND> [OPTIONS]
 
 Commands:
   rest     Forward Discord REST requests with shared rate limits
-  gateway  Run shards and publish their events to a Redis broker
+  gateway  Run shards and publish their events to a broker
   fatal    Show or delete the gateway proxy's fatal error marker
   help     Show this help
 
@@ -223,7 +223,7 @@ fn rest_usage() -> String {
 /// The help text of `rda-proxy gateway`, from the option table.
 fn gateway_usage() -> String {
     let mut text = String::from(
-        "rda-proxy gateway: run shards and publish their events to a Redis broker\n\n\
+        "rda-proxy gateway: run shards and publish their events to a broker\n\n\
          Usage: rda-proxy gateway [OPTIONS]\n\n\
          The bot token comes from RDA_TOKEN, RDA_TOKEN_FILE or DISCORD_TOKEN.\n\n\
          Options (each also read from its variable):\n",

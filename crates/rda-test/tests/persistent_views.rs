@@ -3,6 +3,7 @@
 
 #![cfg(feature = "gateway")]
 
+use rda_model::interaction::InteractionCallbackType;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -249,7 +250,10 @@ async fn a_view_keeps_working_after_a_restart() {
     assert!(id.starts_with("P:") && id.len() <= 100, "{id}");
 
     let clicked = bot.click(&id, MESSAGE).send().await;
-    assert_eq!(clicked.reply().unwrap().callback_type(), Some(7));
+    assert_eq!(
+        clicked.reply().unwrap().callback_type(),
+        Some(InteractionCallbackType::UpdateMessage)
+    );
     assert_eq!(clicked.reply().unwrap().content(), Some("Count: 1"));
     let id = button(&clicked);
     drop(bot);

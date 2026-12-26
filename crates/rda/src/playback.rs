@@ -153,7 +153,8 @@ impl PlaybackState {
 
 /// The playback commands RDA's two voice backends share.
 ///
-/// Implemented for [`rda_voice::TrackHandle`] (feature `voice`) and
+/// Implemented for [`rda_voice::TrackHandle`] and [`rda_voice::Queue`], which
+/// controls its current song (feature `voice`), and for
 /// [`rda_lavalink::Player`] (feature `lavalink`); you can implement it for
 /// your own handle too, for example a fake in tests (see
 /// [`PlaybackState::new`]). Every command is

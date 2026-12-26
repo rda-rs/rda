@@ -31,6 +31,7 @@ use std::task::Poll;
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
+use rda_model::id::GuildId;
 use rda_rt::tokio::Cancellation;
 use serde_json::Value;
 
@@ -71,7 +72,7 @@ impl CommandKind {
     // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
     // "Gateway Opcodes": 3 Presence Update, 4 Voice State Update, 8 Request
     // Guild Members, 31 Request Soundboard Sounds, 43 Request Channel Info.
-    pub fn from_opcode(op: u64) -> Option<Self> {
+    pub fn from_opcode(op: u8) -> Option<Self> {
         match op {
             3 => Some(Self::Presence),
             4 => Some(Self::VoiceState),
@@ -111,7 +112,7 @@ pub struct ShardCommand {
     /// bytes.
     pub payload: Bytes,
     /// When the worker sent it (the worker's wall clock). The gateway
-    /// process drops member requests and voice states that waited too long.
+    /// process drops one that waited over a minute, except a presence update.
     pub sent_at: Wall,
     /// For a member request: the partition the answer's chunks should be
     /// published to, one the requesting worker reads, instead of the
@@ -131,6 +132,7 @@ impl ShardCommand {
         check_size(&payload)?;
         let kind = parse(&payload)
             .and_then(|value| value.get("op").and_then(Value::as_u64))
+            .and_then(|op| u8::try_from(op).ok())
             .and_then(CommandKind::from_opcode)
             .ok_or(GatewayCommandError::Unsupported)?;
         Ok(Self {
@@ -151,13 +153,13 @@ impl ShardCommand {
 
     /// The guild a voice state, member or channel information request is
     /// for.
-    pub fn guild_id(&self) -> Option<u64> {
+    pub fn guild_id(&self) -> Option<GuildId> {
         let value = parse(&self.payload)?;
         let guild = value.get("d")?.get("guild_id")?;
         guild
             .as_str()
             .and_then(|id| id.parse().ok())
-            .or_else(|| guild.as_u64())
+            .or_else(|| GuildId::new(guild.as_u64()?))
     }
 
     /// A member request's nonce, the one its chunks carry.
@@ -421,7 +423,7 @@ mod tests {
     fn commands_round_trip_with_and_without_a_mac() {
         let command = members();
         assert_eq!(command.kind, CommandKind::RequestMembers);
-        assert_eq!(command.guild_id(), Some(41));
+        assert_eq!(command.guild_id(), GuildId::new(41));
         assert_eq!(command.nonce().as_deref(), Some("n-1"));
         assert_eq!(decode(&encode(&command, None), None).unwrap(), command);
         let signed = encode(&command, Some(&keys(1, 7)));
@@ -457,7 +459,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(voice.kind, CommandKind::VoiceState);
-        assert_eq!(voice.guild_id(), Some(5));
+        assert_eq!(voice.guild_id(), GuildId::new(5));
         assert_eq!(voice.nonce(), None);
         // A forged kind byte that disagrees with the payload is refused.
         let mut bytes = encode(&voice, None);

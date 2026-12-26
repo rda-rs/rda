@@ -38,12 +38,13 @@
 //! `next().await` is not lost. A wait built from a handler's context
 //! registers when it is awaited (or [`stream`](CollectComponents::stream)
 //! is called), with every filter set by then, so no click is taken under
-//! a filter that was still being set; send the message first, then wait. The [`InteractionWorker`](super::InteractionWorker) offers every
-//! interaction to the registry before any handler sees it; an interaction a
-//! collector takes does not reach the handler, and one no collector takes
-//! goes on to the handlers as usual. Collectors always have a timeout (at
-//! most 15 minutes), run on the client's clock, unregister when dropped and
-//! end at once when the client shuts down.
+//! a filter that was still being set; send the message first, then wait.
+//!
+//! The client offers every interaction to the registry before any handler
+//! sees it; an interaction a collector takes does not reach the handler, and
+//! one no collector takes goes on to the handlers as usual. Collectors
+//! always have a timeout (at most 15 minutes), run on the client's clock,
+//! unregister when dropped and end at once when the client shuts down.
 //!
 //! A prefix command that runs again because its message was edited ends the
 //! waits of the run before, as if their time was up: that run's message now
@@ -650,7 +651,7 @@ pub struct CollectComponents {
     pending: Result<Pending>,
     timeout: Duration,
     idle: Option<Duration>,
-    max: usize,
+    max: u32,
 }
 
 impl CollectComponents {
@@ -665,14 +666,14 @@ impl CollectComponents {
             pending,
             timeout: DEFAULT_COLLECTOR_TIMEOUT,
             idle: None,
-            max: usize::MAX,
+            max: u32::MAX,
         }
     }
 
     component_filters!();
 
     /// Ends after `max` clicks.
-    pub fn max(mut self, max: usize) -> Self {
+    pub fn max(mut self, max: u32) -> Self {
         self.max = max;
         self
     }
@@ -747,7 +748,7 @@ pub struct ComponentStream {
     clock: Arc<dyn Clock>,
     deadline: Mono,
     idle: Option<Duration>,
-    left: usize,
+    left: u32,
     taker: Taker,
     run: Option<Run>,
     end: Option<EndReason>,
@@ -755,12 +756,7 @@ pub struct ComponentStream {
 
 impl ComponentStream {
     /// Registers the wait `pending` describes, with all its filters.
-    fn new(
-        pending: Pending,
-        timeout: Duration,
-        idle: Option<Duration>,
-        max: usize,
-    ) -> Result<Self> {
+    fn new(pending: Pending, timeout: Duration, idle: Option<Duration>, max: u32) -> Result<Self> {
         let Pending {
             waiters,
             source,

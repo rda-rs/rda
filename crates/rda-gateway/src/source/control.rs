@@ -18,6 +18,7 @@
 //! key never equals an event's.
 
 use bytes::Bytes;
+use rda_model::id::{GuildId, UserId};
 use serde::Deserialize;
 
 use super::partition::PartitionKey;
@@ -33,7 +34,7 @@ pub const SHARD_GUILDS: &str = "rda.shard_guilds";
 #[non_exhaustive]
 pub struct ShardGuilds {
     /// The bot's user ID, from `READY`.
-    pub user_id: u64,
+    pub user_id: UserId,
     /// The shard.
     pub shard: u32,
     /// The shard count.
@@ -43,7 +44,7 @@ pub struct ShardGuilds {
     /// The partition count.
     pub partitions: u32,
     /// The guilds of the shard in this partition.
-    pub guilds: Vec<u64>,
+    pub guilds: Vec<GuildId>,
 }
 
 /// What a `READY` payload says about the guilds.
@@ -99,7 +100,7 @@ impl ShardGuilds {
             })
             .collect();
         for guild in ready.guilds {
-            let Ok(id) = guild.id.parse::<u64>() else {
+            let Ok(id) = guild.id.parse::<GuildId>() else {
                 continue;
             };
             let partition = PartitionKey::Guild(id).partition(partitions);
@@ -120,7 +121,7 @@ impl ShardGuilds {
             user_id: self.user_id.to_string(),
             shard: [self.shard, self.total],
             partition: [self.partition, self.partitions],
-            guilds: self.guilds.iter().map(u64::to_string).collect(),
+            guilds: self.guilds.iter().map(GuildId::to_string).collect(),
         };
         let data = serde_json::to_string(&wire).unwrap_or_default();
         Bytes::from(format!(
@@ -147,7 +148,7 @@ impl ShardGuilds {
     }
 
     /// Whether the guild `guild` belongs to this list's partition.
-    pub fn covers(&self, guild: u64) -> bool {
+    pub fn covers(&self, guild: GuildId) -> bool {
         PartitionKey::Guild(guild).partition(self.partitions) == self.partition
     }
 }
@@ -161,11 +162,14 @@ mod tests {
         let ready = br#"{"op":0,"s":1,"t":"READY","d":{"v":10,"user":{"id":"42","username":"bot"},"session_id":"s","shard":[3,8],"guilds":[{"id":"1","unavailable":true},{"id":"2","unavailable":true},{"id":"3","unavailable":true}]}}"#;
         let lists = ShardGuilds::from_ready(ready, 0, 1, 4).unwrap();
         assert_eq!(lists.len(), 4);
-        let mut all: Vec<u64> = lists.iter().flat_map(|list| list.guilds.clone()).collect();
+        let mut all: Vec<u64> = lists
+            .iter()
+            .flat_map(|list| list.guilds.iter().map(|guild| guild.get()))
+            .collect();
         all.sort_unstable();
         assert_eq!(all, [1, 2, 3]);
         for list in &lists {
-            assert_eq!((list.user_id, list.shard, list.total), (42, 3, 8));
+            assert_eq!((list.user_id.get(), list.shard, list.total), (42, 3, 8));
             assert!(list.guilds.iter().all(|&guild| list.covers(guild)));
             let frame = list.frame();
             let envelope = peek(&frame).unwrap();
@@ -185,12 +189,12 @@ mod tests {
         // version. New fields must be optional.
         const RELEASED: &[u8] = br#"{"op":0,"s":null,"t":"rda.shard_guilds","d":{"user_id":"42","shard":[3,8],"partition":[1,4],"guilds":["1","22"]}}"#;
         let list = ShardGuilds {
-            user_id: 42,
+            user_id: UserId::new(42).unwrap(),
             shard: 3,
             total: 8,
             partition: 1,
             partitions: 4,
-            guilds: vec![1, 22],
+            guilds: vec![GuildId::new(1).unwrap(), GuildId::new(22).unwrap()],
         };
         assert_eq!(list.frame(), RELEASED);
         let data = peek(RELEASED).unwrap().data(RELEASED).unwrap();
