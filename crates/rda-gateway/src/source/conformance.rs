@@ -46,7 +46,10 @@ use tokio::sync::mpsc;
 
 use super::command::{CommandKind, CommandSink, ShardCommand};
 use super::partition::PartitionKey;
-use super::{Deliveries, Delivery, EnvelopeKeys, EventEnvelope, EventSource, PartitionHooks};
+use super::{
+    Deliveries, Delivery, EnvelopeKeys, EventEnvelope, EventSource, PartitionHooks,
+    QuarantinedEvent,
+};
 use crate::shard::command::{BotActivity, BotPresence};
 
 /// How long the suite waits for a condition.
@@ -100,6 +103,17 @@ pub trait TestBroker: Send + Sync {
         shards: Range<u32>,
         keys: Option<&'a EnvelopeKeys>,
     ) -> BoxFuture<'a, Box<dyn TestCommandReader>>;
+
+    /// The events in quarantine, at most `limit`.
+    fn list_quarantined(&self, limit: usize) -> BoxFuture<'_, Vec<QuarantinedEvent>>;
+
+    /// Publishes the quarantined event `id` of `partition` again; `false`
+    /// when there is none.
+    fn replay<'a>(&'a self, partition: u32, id: &'a str) -> BoxFuture<'a, bool>;
+
+    /// Gives the quarantined event `id` of `partition` up; `false` when
+    /// there is none.
+    fn discard<'a>(&'a self, partition: u32, id: &'a str) -> BoxFuture<'a, bool>;
 
     /// Removes what the test left in the broker.
     fn cleanup(&self) -> BoxFuture<'_, ()>;
@@ -399,7 +413,8 @@ pub async fn crash_redelivery(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
 }
 
 /// With one allowed attempt, an event whose consumer died is quarantined
-/// by the next owner instead of being delivered again.
+/// by the next owner instead of being delivered again, until it is
+/// replayed.
 ///
 /// # Panics
 ///
@@ -432,6 +447,20 @@ pub async fn quarantine(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
         "the quarantined event is not delivered"
     );
     drop(after);
+
+    // It can be looked at and, with its cause fixed, handled after all.
+    let listed = broker.list_quarantined(10).await;
+    assert_eq!(listed.len(), 1);
+    let (partition, id) = (listed[0].partition, &listed[0].id);
+    assert_eq!(listed[0].event.as_ref().map(|event| event.seq), Ok(1));
+    assert!(!broker.replay(partition, "99999999999").await);
+    assert!(broker.replay(partition, id).await);
+    let replayed = next.next(clock).await;
+    assert_eq!(replayed.envelope.seq, 1, "the event is published again");
+    drop(replayed);
+    assert!(broker.list_quarantined(10).await.is_empty());
+    assert!(!broker.replay(partition, id).await, "it is gone");
+    assert!(!broker.discard(partition, id).await, "it is gone");
     next.stop().await;
     broker.cleanup().await;
 }
@@ -910,6 +939,27 @@ impl TestBroker for LogTestBroker {
                 .await
                 .expect("a command reader opens");
             Box::new(LogReaderProbe(reader)) as Box<dyn TestCommandReader>
+        })
+    }
+
+    fn list_quarantined(&self, limit: usize) -> BoxFuture<'_, Vec<QuarantinedEvent>> {
+        Box::pin(async move {
+            let listed = self.broker.quarantined(limit).await;
+            listed.expect("the quarantine is read")
+        })
+    }
+
+    fn replay<'a>(&'a self, partition: u32, id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let replayed = self.broker.replay(partition, id).await;
+            replayed.expect("the event is replayed")
+        })
+    }
+
+    fn discard<'a>(&'a self, partition: u32, id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let discarded = self.broker.discard(partition, id).await;
+            discarded.expect("the event is discarded")
         })
     }
 

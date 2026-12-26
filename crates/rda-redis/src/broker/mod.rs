@@ -29,7 +29,8 @@
 //! handler finished with it; a worker that crashes leaves its events
 //! pending, and the next owner of the partition claims and handles them.
 //! An event whose handling failed this way [three times](RedisConsumer::max_attempts)
-//! is moved to the partition's quarantine stream instead. A handled event
+//! is moved to the partition's quarantine stream instead; once the cause is
+//! fixed, [`RedisBroker::replay`] publishes it again. A handled event
 //! is remembered for a [while](RedisConsumer::dedup_window) by its shard,
 //! session and sequence number, so a repeat (a publisher that retried, a
 //! claim racing a slow worker) is acknowledged without running the
@@ -105,6 +106,7 @@
 pub mod claims;
 mod command;
 mod consumer;
+mod quarantine;
 
 pub use claims::InteractionClaims;
 pub use command::{CommandReader, RedisCommands};

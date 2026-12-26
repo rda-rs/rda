@@ -112,6 +112,46 @@ impl EventEnvelope {
     }
 }
 
+/// An event a broker set aside: one whose handling did not finish too often,
+/// or one in a format the consumer could not read.
+///
+/// `RedisBroker` and [`LogBroker`](log::LogBroker) list them with
+/// `quarantined`; `replay` publishes one again once its cause is fixed, and
+/// `discard` gives it up. Both take its [`partition`](Self::partition) and
+/// [`id`](Self::id).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct QuarantinedEvent {
+    /// The partition the event belongs to.
+    pub partition: u32,
+    /// Its ID in the quarantine of the partition: the stream entry ID on
+    /// Redis, the offset in a log.
+    pub id: Box<str>,
+    /// How often it was handed to a worker; `None` for a log broker, which
+    /// does not keep it.
+    pub attempts: Option<u32>,
+    /// The event, or why it cannot be read with the broker's keys and this
+    /// release.
+    pub event: Result<EventEnvelope, DecodeError>,
+}
+
+impl QuarantinedEvent {
+    /// The quarantined `event` with its place; for brokers.
+    pub fn new(
+        partition: u32,
+        id: impl Into<Box<str>>,
+        attempts: Option<u32>,
+        event: Result<EventEnvelope, DecodeError>,
+    ) -> Self {
+        Self {
+            partition,
+            id: id.into(),
+            attempts,
+            event,
+        }
+    }
+}
+
 impl fmt::Debug for EventEnvelope {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // The frame is user content; its size is enough here.

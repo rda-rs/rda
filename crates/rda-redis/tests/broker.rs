@@ -13,12 +13,12 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
-use rda_gateway::source::EventEnvelope;
 use rda_gateway::source::command::{CommandSink, ShardCommand};
 use rda_gateway::source::conformance::{
     self, BrokerFactory, ConsumerProbe, ConsumerSetup, PARTITIONS, TestBroker, TestCommandReader,
     TestConsumer,
 };
+use rda_gateway::source::{EventEnvelope, QuarantinedEvent};
 use rda_redis::RedisStore;
 use rda_redis::broker::{CommandReader, ConsumerStats, EnvelopeKeys, RedisBroker};
 use rda_rt::tokio::RealClock;
@@ -135,6 +135,18 @@ impl TestBroker for Harness {
 
     fn send_unsigned<'a>(&'a self, command: &'a ShardCommand) -> BoxFuture<'a, ()> {
         Box::pin(async move { self.broker.send_command(command).await.unwrap() })
+    }
+
+    fn list_quarantined(&self, limit: usize) -> BoxFuture<'_, Vec<QuarantinedEvent>> {
+        Box::pin(async move { self.broker.quarantined(limit).await.unwrap() })
+    }
+
+    fn replay<'a>(&'a self, partition: u32, id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move { self.broker.replay(partition, id).await.unwrap() })
+    }
+
+    fn discard<'a>(&'a self, partition: u32, id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move { self.broker.discard(partition, id).await.unwrap() })
     }
 
     fn last_presence<'a>(

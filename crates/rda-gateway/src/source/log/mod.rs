@@ -29,12 +29,13 @@
 //! | Acknowledgement | A dropped token marks its offset done; the committed offset advances over the done prefix after each batch |
 //! | Crash redelivery | The next owner reads from the committed offset; offsets done above it are skipped |
 //! | Delivery count | The commit record holds how far events were handed out and how often the oldest unfinished one was |
-//! | Quarantine | The oldest unfinished event, once handed out too often, is copied to the quarantine log and skipped |
+//! | Quarantine | The oldest unfinished event, once handed out too often, is copied to the quarantine log and skipped; [`LogBroker::quarantined`] lists it and [`LogBroker::replay`] publishes it again |
 //! | Repeats | The log's own deduplication by message ID when it has one (JetStream `Nats-Msg-Id`), plus a per-partition window of recent `(shard, session, seq)` keys |
 
 mod broker;
 mod consumer;
 mod memory;
+mod quarantine;
 mod record;
 
 pub use broker::{LogBroker, LogCommandReader, LogCommands};

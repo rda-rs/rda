@@ -1285,6 +1285,7 @@ impl Run {
                 id,
                 data,
                 traceparent,
+                ..
             } in entries(claimed)?
             {
                 let attempts = foreign
@@ -1936,6 +1937,8 @@ pub(super) struct StreamEntry {
     pub(super) data: Option<Vec<u8>>,
     /// The `traceparent` field, when the publisher set one and it is text.
     pub(super) traceparent: Option<String>,
+    /// The `attempts` field of an entry in quarantine.
+    pub(super) attempts: Option<u32>,
 }
 
 /// An `XREADGROUP` reply: each stream's name and entries.
@@ -1962,7 +1965,7 @@ pub(super) fn streams(value: Value) -> Result<Vec<(String, Items)>, StoreError> 
 
 /// Stream entries `[[id, [field, value, ..]], ..]`; an entry without a body
 /// (trimmed) has no data.
-fn entries(value: Value) -> Result<Items, StoreError> {
+pub(super) fn entries(value: Value) -> Result<Items, StoreError> {
     let mut out = Vec::new();
     for entry in reply::array(value, "stream entries")? {
         let mut parts = reply::array(entry, "stream entry")?.into_iter();
@@ -1970,6 +1973,7 @@ fn entries(value: Value) -> Result<Items, StoreError> {
         let id = reply::text(id, "stream entry")?;
         let mut data = None;
         let mut traceparent = None;
+        let mut attempts = None;
         if let Some(fields) = parts.next().filter(|fields| *fields != Value::Nil) {
             let mut fields = reply::array(fields, "stream entry")?.into_iter();
             while let (Some(name), Some(value)) = (fields.next(), fields.next()) {
@@ -1979,6 +1983,10 @@ fn entries(value: Value) -> Result<Items, StoreError> {
                 } else if name == TRACEPARENT.as_bytes() {
                     // A value that is not text is ignored, like an invalid one.
                     traceparent = String::from_utf8(reply::bytes(value, "stream entry")?).ok();
+                } else if name == b"attempts" {
+                    attempts = String::from_utf8(reply::bytes(value, "stream entry")?)
+                        .ok()
+                        .and_then(|count| count.parse().ok());
                 }
             }
         }
@@ -1986,6 +1994,7 @@ fn entries(value: Value) -> Result<Items, StoreError> {
             id,
             data,
             traceparent,
+            attempts,
         });
     }
     Ok(out)
