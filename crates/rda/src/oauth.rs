@@ -7,7 +7,8 @@
 //! one request, kept in the bot's [`Store`]:
 //!
 //! - **Pending authorizations.** [`OAuthManager::authorize`] makes a
-//!   random `state` (128 bits) and a PKCE verifier, keeps both in the
+//!   random `state` (128 bits) and, where Discord allows it, a PKCE
+//!   verifier, keeps both in the
 //!   store for ten minutes and returns the URL to send the user to.
 //!   [`OAuthManager::callback`] takes the pending authorization back,
 //!   exactly once, checks the `state`, the issuer (`iss`, RFC 9207) and
@@ -54,7 +55,7 @@
 //! // GET /login: send the user to Discord.
 //! let authorization = manager
 //!     .authorize()
-//!     .scopes([OAuth2Scope::Identify, OAuth2Scope::RoleConnectionsWrite])
+//!     .scopes([OAuth2Scope::Identify, OAuth2Scope::Guilds])
 //!     .await?;
 //! let redirect_to = authorization.url();
 //! # let _ = redirect_to;

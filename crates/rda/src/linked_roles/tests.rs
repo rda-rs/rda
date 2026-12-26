@@ -63,6 +63,8 @@ async fn verification_stores_the_token_and_pushes_the_values() {
         param(authorization.url(), "scope"),
         "identify%20role_connections.write"
     );
+    // Discord does not allow PKCE with this scope.
+    assert!(!authorization.url().contains("code_challenge"));
 
     setup
         .script

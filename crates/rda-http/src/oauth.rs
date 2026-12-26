@@ -440,7 +440,8 @@ impl AuthorizationUrl {
         Ok(url)
     }
 
-    fn has_scope(&self, scope: &OAuth2Scope) -> bool {
+    /// Whether the link asks for `scope`.
+    pub fn has_scope(&self, scope: &OAuth2Scope) -> bool {
         self.scopes.contains(scope)
     }
 
@@ -509,6 +510,15 @@ impl AuthorizationUrl {
             && self.has_scope(&OAuth2Scope::RoleConnectionsWrite)
         {
             return Err(AuthorizationUrlError::ScopeNotAllowedWithImplicitGrant {
+                scope: OAuth2Scope::RoleConnectionsWrite,
+            });
+        }
+
+        // discord: developers/topics/oauth2.mdx, "Authorization Code Grant
+        // with PKCE": "The `role_connections.write` scope cannot be
+        // requested with PKCE, even if you also use a client secret."
+        if self.code_challenge.is_some() && self.has_scope(&OAuth2Scope::RoleConnectionsWrite) {
+            return Err(AuthorizationUrlError::ScopeNotAllowedWithPkce {
                 scope: OAuth2Scope::RoleConnectionsWrite,
             });
         }
@@ -591,6 +601,13 @@ pub enum AuthorizationUrlError {
         /// The scope, such as `"role_connections.write"`.
         scope: OAuth2Scope,
     },
+    /// A scope that Discord does not allow with PKCE was requested together
+    /// with a code challenge. Leave the challenge out; the code exchange then
+    /// needs the client secret.
+    ScopeNotAllowedWithPkce {
+        /// The scope, such as `"role_connections.write"`.
+        scope: OAuth2Scope,
+    },
     /// A PKCE code challenge was set without [`ResponseType::Code`].
     CodeChallengeWithoutCodeGrant,
     /// The PKCE code challenge is not 43 base64url characters, the length of
@@ -635,6 +652,12 @@ impl fmt::Display for AuthorizationUrlError {
                 f,
                 "Discord does not allow the `{}` scope with the implicit grant; \
                  use `ResponseType::Code`",
+                scope.value()
+            ),
+            Self::ScopeNotAllowedWithPkce { scope } => write!(
+                f,
+                "Discord does not allow the `{}` scope with PKCE; leave out the code \
+                 challenge and exchange the code with the client secret",
                 scope.value()
             ),
             Self::CodeChallengeWithoutCodeGrant => f.write_str(

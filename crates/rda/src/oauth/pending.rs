@@ -38,7 +38,7 @@ impl OAuthManager {
             manager: self,
             url: self.inner.oauth.authorization_url(),
             redirect_uri: None,
-            pkce: true,
+            pkce: None,
             data: None,
         }
     }
@@ -84,7 +84,8 @@ pub struct AuthorizeBuilder<'a> {
     manager: &'a OAuthManager,
     url: AuthorizationUrl,
     redirect_uri: Option<String>,
-    pkce: bool,
+    /// `None`: on where Discord allows it.
+    pkce: Option<bool>,
     data: Option<Vec<u8>>,
 }
 
@@ -113,15 +114,17 @@ impl AuthorizeBuilder<'_> {
         self
     }
 
-    /// Whether the link carries a PKCE challenge (S256); on by default.
+    /// Whether the link carries a PKCE challenge (S256). By default it does,
+    /// except when it asks for the `role_connections.write` scope, which
+    /// Discord does not allow with PKCE.
     ///
     /// PKCE binds the code to this pending authorization, so a code that
     /// leaks on the way cannot be exchanged by anyone else. It is
-    /// required for public clients (no client secret) and does no harm
-    /// to confidential ones; turn it off only for a client that cannot
-    /// send a verifier.
+    /// required for public clients (no client secret), so linked roles need
+    /// a client with a secret. Turn it off yourself only for a client that
+    /// cannot send a verifier.
     pub fn pkce(mut self, enabled: bool) -> Self {
-        self.pkce = enabled;
+        self.pkce = Some(enabled);
         self
     }
 
@@ -152,8 +155,14 @@ impl<'a> IntoFuture for AuthorizeBuilder<'a> {
         Box::pin(async move {
             let manager = self.manager;
             let state = state_from_random_bytes(random()?);
+            // discord: developers/topics/oauth2.mdx, "Authorization Code
+            // Grant with PKCE": not with `role_connections.write`. Without a
+            // client secret there is no other way, and the link's own check
+            // says so.
+            let allowed = !self.url.has_scope(&OAuth2Scope::RoleConnectionsWrite)
+                || !manager.inner.oauth.has_client_secret();
             let mut url = self.url.state(state.clone());
-            let verifier = if self.pkce {
+            let verifier = if self.pkce.unwrap_or(allowed) {
                 let verifier = CodeVerifier::from_random_bytes(random()?);
                 url = url.pkce(&verifier);
                 Some(verifier)

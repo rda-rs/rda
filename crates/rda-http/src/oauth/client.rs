@@ -223,6 +223,11 @@ impl OAuth {
         &self.http
     }
 
+    /// Whether this client has a secret; without one it is a public client.
+    pub fn has_client_secret(&self) -> bool {
+        self.secret.is_some()
+    }
+
     /// An authorization code grant URL for this application, with the
     /// redirect URI set. Add the scopes, a `state` and PKCE, then build it.
     pub fn authorization_url(&self) -> AuthorizationUrl {

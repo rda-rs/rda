@@ -337,6 +337,29 @@ async fn without_pkce_no_verifier_is_sent() {
     assert!(form.contains("redirect_uri=https%3A%2F%2Fexample.com%2Fother"));
 }
 
+/// However the scope got into the link, and an explicit wish for PKCE is an
+/// error instead of a link that Discord refuses.
+#[tokio::test(start_paused = true)]
+async fn pkce_is_left_out_where_discord_does_not_allow_it() {
+    let setup = Setup::new();
+    let manager = setup.manager();
+    let scope = OAuth2Scope::RoleConnectionsWrite;
+    let mapped = manager.authorize().map_url(|url| url.scope(scope.clone()));
+    assert!(!mapped.await.unwrap().url().contains("code_challenge"));
+
+    let wanted = manager.authorize().scopes([scope.clone()]).pkce(true);
+    let error = wanted.await.unwrap_err();
+    assert!(
+        matches!(
+            error,
+            OAuthError::Url(AuthorizationUrlError::ScopeNotAllowedWithPkce { .. })
+        ),
+        "{error:?}"
+    );
+    let usual = manager.authorize().scopes([OAuth2Scope::Identify]);
+    assert!(usual.await.unwrap().url().contains("code_challenge"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn states_are_random_and_not_stored_in_the_clear() {
     let setup = Setup::new();

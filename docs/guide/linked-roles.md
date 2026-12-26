@@ -1,6 +1,7 @@
 # Linked roles
 
-You need: the OAuth2 login from [OAuth2](oauth2.md).
+You need: the OAuth2 login from [OAuth2](oauth2.md), with a client secret:
+Discord does not allow PKCE here.
 
 A server can require a value from your application for a role: "level 10
 or higher", "verified account". Setting this up has three parts.

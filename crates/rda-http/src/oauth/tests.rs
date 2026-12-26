@@ -257,6 +257,21 @@ fn role_connections_are_refused_with_the_implicit_grant() {
 }
 
 #[test]
+fn role_connections_are_refused_with_pkce() {
+    let verifier = CodeVerifier::from_random_bytes([7; 32]);
+    let url = AuthorizationUrl::code(app()).scope(OAuth2Scope::RoleConnectionsWrite);
+    assert!(url.clone().build().is_ok());
+    let error = url.pkce(&verifier).build().unwrap_err();
+    assert_eq!(
+        error,
+        AuthorizationUrlError::ScopeNotAllowedWithPkce {
+            scope: OAuth2Scope::RoleConnectionsWrite
+        }
+    );
+    assert!(error.to_string().contains("with PKCE"), "{error}");
+}
+
+#[test]
 fn code_challenge_needs_the_code_grant() {
     let error = AuthorizationUrl::new(app())
         .response_type(ResponseType::Token)

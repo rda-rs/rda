@@ -160,6 +160,10 @@ impl<T: RoleMetadata> LinkedRoles<T> {
     /// [`data`](AuthorizeBuilder::data)), then `.await` it for the URL to
     /// redirect the user to and the `state` to keep in their browser
     /// session.
+    ///
+    /// Discord does not allow PKCE with this scope, so the link has none and
+    /// the [`OAuth`](rda_http::oauth::OAuth) client needs its client secret;
+    /// without one, awaiting it fails with [`OAuthError::Url`].
     pub fn start(&self) -> AuthorizeBuilder<'_> {
         self.manager
             .authorize()
