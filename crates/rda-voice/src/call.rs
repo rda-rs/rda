@@ -218,6 +218,8 @@ pub(crate) struct Own {
     /// The latest round trip to the voice gateway in nanoseconds; 0 while
     /// it was not measured.
     latency: AtomicU64,
+    /// Whether the voice server was asked over UDP and has not answered.
+    awaiting_udp: AtomicBool,
 }
 
 impl Own {
@@ -227,6 +229,12 @@ impl Own {
             self.mute.load(Ordering::Relaxed),
             self.deaf.load(Ordering::Relaxed),
         )
+    }
+
+    /// Whether Discord gave the call a voice server that has not answered
+    /// over UDP so far.
+    pub(crate) fn awaits_udp(&self) -> bool {
+        self.awaiting_udp.load(Ordering::Relaxed)
     }
 }
 
@@ -1117,6 +1125,7 @@ impl Driver {
         self.spare_server = None;
         self.reuse_at = None;
         self.awaiting_channel = true;
+        self.own.awaiting_udp.store(false, Ordering::Relaxed);
         self.established = false;
         self.asked = false;
         // They wanted another channel.
@@ -1364,9 +1373,22 @@ impl Driver {
         ));
     }
 
+    /// Why there is no connection to the voice server.
+    fn unreachable(&self) -> DisconnectReason {
+        if self.own.awaits_udp() {
+            DisconnectReason::NoUdp
+        } else {
+            DisconnectReason::Unreachable
+        }
+    }
+
     fn on_connection(&mut self, event: Event) -> bool {
         match event {
+            // It stays set when the attempt fails, so that a join which gives
+            // up between two attempts knows what it waited for.
+            Event::Discovering => self.own.awaiting_udp.store(true, Ordering::Relaxed),
             Event::Ready(session) => {
+                self.own.awaiting_udp.store(false, Ordering::Relaxed);
                 self.ready_at = Some(self.settings.clock.mono());
                 #[cfg(feature = "dave")]
                 {
@@ -1446,12 +1468,12 @@ impl Driver {
                         }
                         self.failed_sessions += 1;
                         if self.failed_sessions > MAX_NEW_SESSIONS {
-                            return self.finish(DisconnectReason::Unreachable, true);
+                            return self.finish(self.unreachable(), true);
                         }
                         // Fresh credentials come from the main gateway.
                         self.server = None;
                         self.fresh_server = false;
-                        self.wait_for_server(DisconnectReason::Unreachable);
+                        self.wait_for_server(self.unreachable());
                         self.ask_again();
                     }
                     CloseAction::WaitForServer => {

@@ -44,6 +44,8 @@ pub(crate) struct State {
     pub(crate) on_resume: OnResume,
     /// Closes every new connection with this code right after Identify.
     pub(crate) on_identify: Option<u16>,
+    /// Never answers over UDP, like behind a firewall.
+    pub(crate) udp_blocked: bool,
     /// The heartbeat interval announced in Hello, in milliseconds.
     pub(crate) heartbeat_ms: f64,
     /// Every JSON message clients sent, in order.
@@ -105,6 +107,7 @@ impl FakeVoice {
                 modes: vec!["aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize"],
                 on_resume: OnResume::Accept,
                 on_identify: None,
+                udp_blocked: false,
                 heartbeat_ms: 41_250.0,
                 received: Vec::new(),
                 connections: 0,
@@ -191,6 +194,9 @@ impl FakeVoice {
         let socket = Arc::clone(&self.socket);
         let mut buffer = [0; 2048];
         while let Ok((len, from)) = socket.recv_from(&mut buffer).await {
+            if self.state().udp_blocked {
+                continue;
+            }
             let packet = &buffer[..len];
             if len == crate::udp::DISCOVERY_LEN && packet[..2] == [0, 1] {
                 #[cfg(feature = "receive")]

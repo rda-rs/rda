@@ -345,6 +345,8 @@ impl Voice {
     /// - [`VoiceError::Send`] when the voice state cannot be sent.
     /// - [`VoiceError::Timeout`] when Discord does not answer or the
     ///   connection is not ready within the join timeout.
+    /// - [`VoiceError::NoUdp`] when Discord answered, but the voice server
+    ///   did not over UDP: a firewall keeps the bot from sending audio.
     /// - [`VoiceError::Disconnected`] when the connection ends while
     ///   joining, for example with [`DisconnectReason::DaveRequired`](crate::DisconnectReason::DaveRequired).
     pub async fn join(&self, guild: GuildId, channel: ChannelId) -> Result<Call, VoiceError> {
@@ -412,12 +414,17 @@ impl Voice {
             }
             Some(_) => Ok(pending.keep()),
             None => {
+                let no_udp = call.own().awaits_udp();
                 pending.undo().await;
                 // It may have gone back to the very channel.
                 if call.state() == CallState::Connected && call.channel_id() == Some(channel) {
                     return Ok(call);
                 }
-                Err(VoiceError::Timeout { guild })
+                Err(if no_udp {
+                    VoiceError::NoUdp { guild }
+                } else {
+                    VoiceError::Timeout { guild }
+                })
             }
         }
     }

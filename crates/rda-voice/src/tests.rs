@@ -278,6 +278,19 @@ async fn joining_needs_a_running_client_and_an_answer() {
 }
 
 #[tokio::test]
+async fn a_blocked_udp_connection_is_named() {
+    let Setup { fake, voice, .. } = setup(Duration::from_millis(500)).await;
+    fake.state().udp_blocked = true;
+    let refused = voice.join(guild(), channel(CHANNEL)).await.unwrap_err();
+    assert_eq!(refused, VoiceError::NoUdp { guild: guild() });
+    assert!(refused.to_string().contains("allow outgoing UDP"));
+    assert!(voice.call(guild()).is_none());
+
+    fake.state().udp_blocked = false;
+    voice.join(guild(), channel(CHANNEL)).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_channel_that_requires_dave_ends_the_join() {
     let Setup {
         fake,

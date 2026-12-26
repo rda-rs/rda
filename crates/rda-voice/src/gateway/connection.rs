@@ -147,6 +147,9 @@ pub(crate) struct Session {
 /// What the connection tells its driver.
 #[derive(Debug)]
 pub(crate) enum Event {
+    /// Asks the voice server over UDP for the bot's own address; only its
+    /// answer leads to [`Ready`](Self::Ready).
+    Discovering,
     /// The session is set up.
     Ready(Session),
     /// The websocket dropped and is being resumed; UDP keeps working.
@@ -516,6 +519,7 @@ impl Task {
                         Ok(ip) => SocketAddr::new(ip, ready.port),
                         Err(_) => return Outcome::Fatal(DisconnectReason::Unreachable),
                     };
+                    let _ = self.events.send(Event::Discovering);
                     let setup = async {
                         let (udp, sender) = udp::connect(server)?;
                         let found = udp::discover(&udp, ready.ssrc, &*self.clock).await?;
@@ -526,7 +530,10 @@ impl Task {
                         setup = setup => match setup {
                             Ok(setup) => setup,
                             Err(error) => {
-                                tracing::debug!(%error, "voice UDP setup failed");
+                                tracing::warn!(
+                                    %error,
+                                    "could not set up the UDP connection to the voice server"
+                                );
                                 return Outcome::Closed(None);
                             }
                         },
@@ -789,7 +796,8 @@ mod tests {
         }
     }
 
-    /// The next event, member changes skipped.
+    /// The next event; member changes and the start of the IP discovery are
+    /// skipped.
     async fn next(connection: &mut Connection) -> Event {
         let clock = RealClock::new();
         loop {
@@ -797,7 +805,7 @@ mod tests {
                 event = connection.events.recv() => event.expect("the connection task ended"),
                 () = clock.sleep(Duration::from_secs(5)) => panic!("no connection event"),
             };
-            if !matches!(event, Event::Member(_)) {
+            if !matches!(event, Event::Member(_) | Event::Discovering) {
                 return event;
             }
         }

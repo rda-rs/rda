@@ -45,6 +45,11 @@ pub enum DisconnectReason {
     /// The voice server could not be reached, or the connection kept
     /// failing after several attempts.
     Unreachable,
+    /// The voice server did not answer over UDP, which carries the audio,
+    /// although its websocket did. Outgoing UDP is blocked where the bot
+    /// runs: allow it in the firewall, or in the settings of the container
+    /// or the hosting service.
+    NoUdp,
     /// The shard that serves the guild stopped for good.
     ShardClosed,
     /// Nobody else was in the channel for the time set with
@@ -82,6 +87,10 @@ impl fmt::Display for DisconnectReason {
                  error; this is a bug in rda-voice, please report it"
             ),
             Self::Unreachable => f.write_str("the voice server could not be reached"),
+            Self::NoUdp => f.write_str(
+                "the voice server did not answer over UDP; allow outgoing UDP connections where \
+                 the bot runs",
+            ),
             Self::ShardClosed => f.write_str("the shard serving the guild stopped"),
             Self::Empty => f.write_str("the bot left because nobody else was in the channel"),
         }
@@ -103,6 +112,14 @@ pub enum VoiceError {
     /// A full channel (without `MOVE_MEMBERS`) or missing `CONNECT`
     /// permission are common causes: Discord sends no answer then.
     Timeout {
+        /// The guild.
+        guild: GuildId,
+    },
+    /// Discord let the bot join, but the voice server did not answer over
+    /// UDP within the join timeout, so there is no way for the audio.
+    /// Outgoing UDP is blocked where the bot runs: allow it in the
+    /// firewall, or in the settings of the container or the hosting service.
+    NoUdp {
         /// The guild.
         guild: GuildId,
     },
@@ -128,6 +145,11 @@ impl fmt::Display for VoiceError {
                 f,
                 "joining voice in guild {guild} timed out; check that the bot may connect to the \
                  channel and that the channel is not full"
+            ),
+            Self::NoUdp { guild } => write!(
+                f,
+                "the voice server of guild {guild} did not answer over UDP; allow outgoing UDP \
+                 connections where the bot runs (firewall, container or hosting service)"
             ),
             Self::Disconnected { guild, reason } => {
                 write!(f, "the voice connection in guild {guild} ended: {reason}")
