@@ -417,6 +417,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let timeout = args.timeout.as_ref().map(|timeout| {
         quote! {
             fn timeout(&self) -> ::core::option::Option<::core::time::Duration> {
+                #[allow(unused_imports)]
+                use #private::{hours, ms, mins, secs};
                 ::core::option::Option::Some(#timeout)
             }
         }

@@ -1245,6 +1245,13 @@ need none of it.
   `HttpError::InvalidRequest`, as documented, not as `InvalidBody`.
 - The accessibility advice for embed images names the method that exists,
   `EmbedImage::description`.
+- `i18n!`: a message that shows another one (`{ intro }`) also asks for the
+  variables of that message. They were missing from its struct, so the text
+  could not fill them in.
+- `#[job]`, `#[task]`, `#[choice]`, `#[modal]` and `#[meta]` refuse a key that
+  is given twice; the last one won without a word. A mistake in a `#[job]` or
+  `#[task]` no longer causes further errors where the function is used.
+- `#[view(timeout = mins(2))]` works without importing `mins`.
 
 ## [0.1.1] - 2026-12-23
 

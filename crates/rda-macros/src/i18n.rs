@@ -70,6 +70,9 @@ impl Parse for Input {
 struct Message {
     key: String,
     variables: Vec<String>,
+    /// The messages its text shows with `{ other-message }`, whose variables
+    /// it needs as well.
+    references: Vec<String>,
     /// The first line of its text in the first file it was found in.
     text: String,
 }
@@ -280,10 +283,14 @@ fn analyze(locales: &[LocaleFiles], default: &str) -> Result<Vec<Message>, Strin
     let scanned: Vec<(&str, Vec<Message>)> = locales
         .iter()
         .map(|locale| {
-            let messages = locale
+            let mut messages: Vec<Message> = locale
                 .files
                 .iter()
                 .flat_map(|(_, source)| scan(source))
+                .collect();
+            add_referenced_variables(&mut messages);
+            let messages = messages
+                .into_iter()
                 .filter(|message| {
                     !RESERVED_PREFIXES
                         .iter()
@@ -320,6 +327,32 @@ fn analyze(locales: &[LocaleFiles], default: &str) -> Result<Vec<Message>, Strin
     Ok(messages)
 }
 
+/// Gives each message the variables of the messages it shows, and of those
+/// that these show in turn: Fluent formats them with the same arguments.
+fn add_referenced_variables(messages: &mut [Message]) {
+    loop {
+        let mut grown = false;
+        for index in 0..messages.len() {
+            let missing: Vec<String> = messages
+                .iter()
+                .filter(|other| messages[index].references.contains(&other.key))
+                .flat_map(|other| &other.variables)
+                .filter(|variable| !messages[index].variables.contains(variable))
+                .cloned()
+                .collect();
+            for variable in missing {
+                if !messages[index].variables.contains(&variable) {
+                    messages[index].variables.push(variable);
+                    grown = true;
+                }
+            }
+        }
+        if !grown {
+            return;
+        }
+    }
+}
+
 /// The messages in a Fluent source, in order, with their variables.
 fn scan(source: &str) -> Vec<Message> {
     let mut messages: Vec<Message> = Vec::new();
@@ -339,6 +372,7 @@ fn scan(source: &str) -> Vec<Message> {
                             messages.push(Message {
                                 key: key.to_owned(),
                                 variables: Vec::new(),
+                                references: Vec::new(),
                                 text: String::new(),
                             });
                             messages.len() - 1
@@ -368,12 +402,15 @@ fn scan(source: &str) -> Vec<Message> {
 
 /// `key = rest` at the start of a line.
 fn message_start(line: &str) -> Option<(&str, &str)> {
-    let end = line
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-        .unwrap_or(line.len());
-    let (key, rest) = line.split_at(end);
+    let (key, rest) = line.split_at(name_end(line));
     let rest = rest.trim_start_matches([' ', '\t']).strip_prefix('=')?;
     Some((key, rest))
+}
+
+/// Where the Fluent name at the start of `text` ends.
+fn name_end(text: &str) -> usize {
+    text.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .unwrap_or(text.len())
 }
 
 /// Where the scanner is inside `{ ... }` placeables, across lines.
@@ -381,6 +418,8 @@ fn message_start(line: &str) -> Option<(&str, &str)> {
 struct Placeables {
     depth: usize,
     in_string: bool,
+    /// Right after a `{`, where a name is a message (or a function).
+    opened: bool,
 }
 
 impl Placeables {
@@ -403,16 +442,27 @@ impl Placeables {
                 }
                 continue;
             }
+            if self.opened && !c.is_whitespace() {
+                self.opened = false;
+                let rest = &text[at..];
+                let (name, after) = rest.split_at(name_end(rest));
+                if c.is_ascii_alphabetic()
+                    && !after.trim_start().starts_with('(')
+                    && !message.references.iter().any(|known| known == name)
+                {
+                    message.references.push(name.to_owned());
+                }
+            }
             match c {
-                '{' => self.depth += 1,
+                '{' => {
+                    self.depth += 1;
+                    self.opened = true;
+                }
                 '}' => self.depth = self.depth.saturating_sub(1),
                 '"' if self.depth > 0 => self.in_string = true,
                 '$' if self.depth > 0 => {
                     let rest = &text[at + 1..];
-                    let end = rest
-                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-                        .unwrap_or(rest.len());
-                    let name = &rest[..end];
+                    let name = &rest[..name_end(rest)];
                     if name.starts_with(|c: char| c.is_ascii_alphabetic())
                         && !message.variables.iter().any(|known| known == name)
                     {
@@ -497,6 +547,25 @@ cmd-roll-name = roll
         );
         assert_eq!(messages[1].text, "{ $user } rolled { $number }. Cost: $5");
         assert_eq!(messages[2].text, "{ $count ->");
+    }
+
+    #[test]
+    fn a_message_needs_the_variables_of_the_messages_it_shows() {
+        let source = r#"
+greeting = { intro } { NUMBER($count) } { -brand } { "text" }
+intro = Hi { $user }, { place.title }
+place = Place
+    .title = {
+        room
+    }
+room = Room { $number } of { intro }
+"#;
+        let messages = analyze(&[locale("en-US", source)], "en-US").unwrap();
+        let mut variables = messages[0].variables.clone();
+        variables.sort();
+        assert_eq!(messages[0].references, ["intro"]);
+        assert_eq!(variables, ["count", "number", "user"]);
+        assert_eq!(messages[3].variables, ["number", "user"], "a cycle ends");
     }
 
     #[test]

@@ -16,6 +16,7 @@ use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::{Data, DeriveInput, Fields, LitStr, Path};
 
+use crate::command::Seen;
 use crate::limits::{CHOICE_NAME, COMMAND_CHOICES};
 
 // discord: developers/interactions/application-commands.mdx, "Application
@@ -59,15 +60,21 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
 fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut krate: Path = syn::parse_quote!(::rda);
     let mut kind = Kind::String;
+    let mut seen = Seen::default();
     for attr in input
         .attrs
         .iter()
         .filter(|attr| attr.path().is_ident("choice"))
     {
         attr.parse_nested_meta(|meta| {
+            seen.check(&meta)?;
             if meta.path.is_ident("crate") {
                 krate = meta.value()?.parse()?;
                 Ok(())
+            } else if kind != Kind::String
+                && (meta.path.is_ident("integer") || meta.path.is_ident("number"))
+            {
+                Err(meta.error("a choice's values are `integer` or `number`, not both"))
             } else if meta.path.is_ident("integer") {
                 kind = Kind::Integer;
                 Ok(())
@@ -120,12 +127,14 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
             ident: variant.ident.clone(),
             span: variant.ident.span(),
         };
+        let mut seen = Seen::default();
         for attr in variant
             .attrs
             .iter()
             .filter(|attr| attr.path().is_ident("choice"))
         {
             let result = attr.parse_nested_meta(|meta| {
+                seen.check(&meta)?;
                 if meta.path.is_ident("name") {
                     parsed.name = meta.value()?.parse::<LitStr>()?.value();
                 } else if meta.path.is_ident("value") {

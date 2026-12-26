@@ -16,7 +16,7 @@ use syn::parse::ParseStream;
 use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Fields, LitStr, Path, Token};
 
-use crate::command::{Errors, doc_description};
+use crate::command::{Errors, Seen, doc_description};
 use crate::i18n::DISCORD_LOCALES;
 use crate::limits::{
     ROLE_CONNECTION_METADATA_DESCRIPTION, ROLE_CONNECTION_METADATA_KEY,
@@ -291,9 +291,14 @@ fn parse_field(field: &syn::Field, errors: &mut Errors) -> Option<Role> {
     let mut name_localizations = Vec::new();
     let mut description_localizations = Vec::new();
     let mut failed = false;
+    let mut seen = Seen::default();
     for attr in attrs {
         let result = attr.parse_nested_meta(|meta| {
             let path = &meta.path;
+            // These two add up.
+            if !path.is_ident("name_localizations") && !path.is_ident("description_localizations") {
+                seen.check(&meta)?;
+            }
             if let Some((_, found)) = KINDS.iter().find(|(word, _)| path.is_ident(word)) {
                 if kind.is_some() {
                     return Err(meta.error("a field has one comparison"));

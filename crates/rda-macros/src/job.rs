@@ -8,7 +8,7 @@ use syn::parse::Parse;
 use syn::spanned::Spanned;
 use syn::{Expr, FnArg, GenericArgument, ItemFn, LitInt, LitStr, Path, PathArguments, Type};
 
-use crate::command::Errors;
+use crate::command::{Errors, Seen, private, stub};
 
 /// The parsed `#[job(..)]` keys.
 struct Args {
@@ -52,7 +52,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         unique_args: false,
         krate: syn::parse_quote!(::rda),
     };
+    let mut seen = Seen::default();
     let parser = syn::meta::parser(|meta| {
+        seen.check(&meta)?;
         let key = meta.path.get_ident().map(ToString::to_string);
         match key.as_deref() {
             Some("name") => args.name = Some(meta.value()?.parse()?),
@@ -117,11 +119,34 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         Ok(function) => function,
         Err(error) => return error.to_compile_error(),
     };
+    let (vis, ident) = (function.vis.clone(), function.sig.ident.clone());
+    let payload = match function.sig.inputs.iter().nth(1) {
+        Some(FnArg::Typed(payload)) => payload_type(&payload.ty),
+        _ => None,
+    };
     let output = generate(&args, function, &mut errors);
-    match errors.0 {
-        Some(error) => error.to_compile_error(),
-        None => output,
-    }
+    let Some(error) = errors.0 else {
+        return output;
+    };
+    let private = private(&args.krate);
+    // Without its payload type the stub would only add errors of its own.
+    let imp = payload.map(|payload| {
+        quote! {
+            impl #private::JobHandler for #ident {
+                type Payload = #payload;
+                const NAME: &'static str = "";
+
+                fn run(
+                    &self,
+                    _: #private::JobCtx,
+                    _: Self::Payload,
+                ) -> #private::BoxFuture<'static, #private::Result> {
+                    ::core::unimplemented!()
+                }
+            }
+        }
+    });
+    stub(&error, &vis, &ident, &imp.unwrap_or_default())
 }
 
 fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStream {
@@ -409,6 +434,31 @@ mod tests {
         assert!(output.contains(r#"queue ("mail")"#), "{output}");
         assert!(output.contains("JobPriority :: Low"), "{output}");
         assert!(output.contains("Misfire :: skip ()"), "{output}");
+    }
+
+    #[test]
+    fn a_job_with_an_error_leaves_a_stub() {
+        let output = expand(
+            quote!(queue = "a", queue = "b"),
+            quote!(
+                pub async fn mail(ctx: JobCtx, Job(x): Job<Letter>) -> Result {
+                    Ok(())
+                }
+            ),
+        )
+        .to_string();
+        assert!(output.contains("`queue` is given twice"), "{output}");
+        assert!(output.contains("pub struct mail ;"), "{output}");
+        assert!(output.contains("type Payload = Letter ;"), "{output}");
+        let output = expand(
+            quote!(),
+            quote!(
+                async fn mail(ctx: JobCtx) {}
+            ),
+        )
+        .to_string();
+        assert!(output.contains("struct mail ;"), "{output}");
+        assert!(!output.contains("JobHandler for mail"), "{output}");
     }
 
     #[test]

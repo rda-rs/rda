@@ -7,7 +7,7 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Expr, FnArg, ItemFn, LitStr, Path, Type};
 
-use crate::command::Errors;
+use crate::command::{Errors, Seen, private, stub};
 
 /// The parsed `#[task(..)]` keys.
 struct Args {
@@ -58,7 +58,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         after: None,
         krate: syn::parse_quote!(::rda),
     };
+    let mut seen = Seen::default();
     let parser = syn::meta::parser(|meta| {
+        seen.check(&meta)?;
         let Some(key) = meta.path.get_ident().cloned() else {
             return Err(meta.error(format!("unknown `#[task]` key; expected {KEYS}")));
         };
@@ -128,11 +130,29 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         Ok(function) => function,
         Err(error) => return error.to_compile_error(),
     };
+    let (vis, ident) = (function.vis.clone(), function.sig.ident.clone());
     let output = generate(&args, function, &mut errors);
-    match errors.0 {
-        Some(error) => error.to_compile_error(),
-        None => output,
-    }
+    let Some(error) = errors.0 else {
+        return output;
+    };
+    let private = private(&args.krate);
+    let imp = quote! {
+        impl #private::TaskHandler for #ident {
+            const NAME: &'static str = "";
+
+            fn options(&self) -> #private::TaskOptions {
+                ::core::unimplemented!()
+            }
+
+            fn run(
+                &self,
+                _: #private::TaskCtx,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                ::core::unimplemented!()
+            }
+        }
+    };
+    stub(&error, &vis, &ident, &imp)
 }
 
 fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStream {
@@ -492,6 +512,22 @@ mod tests {
             hooked.contains(". count (3) . before (warm_up) . after (report :: done)"),
             "{hooked}"
         );
+    }
+
+    #[test]
+    fn a_task_with_an_error_leaves_a_stub() {
+        let output = expand(
+            quote!(every = secs(1), jitter = secs(1), jitter = secs(2)),
+            quote!(
+                pub async fn poll(ctx: TaskCtx) -> Result {
+                    Ok(())
+                }
+            ),
+        )
+        .to_string();
+        assert!(output.contains("`jitter` is given twice"), "{output}");
+        assert!(output.contains("pub struct poll ;"), "{output}");
+        assert!(output.contains("TaskHandler for poll"), "{output}");
     }
 
     #[test]

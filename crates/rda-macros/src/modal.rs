@@ -97,12 +97,14 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
     let mut errors = Errors::default();
     let mut title: Option<LitStr> = None;
     let mut krate: Path = syn::parse_quote!(::rda);
+    let mut seen = Seen::default();
     for attr in input
         .attrs
         .iter()
         .filter(|attr| attr.path().is_ident("modal"))
     {
         let result = attr.parse_nested_meta(|meta| {
+            seen.check(&meta)?;
             if meta.path.is_ident("title") {
                 title = Some(meta.value()?.parse()?);
             } else if meta.path.is_ident("crate") {
