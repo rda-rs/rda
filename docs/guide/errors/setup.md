@@ -16,10 +16,12 @@ or right at the start. The message says what:
   or on the command line cannot be used; the message names it.
 - **"syncing the commands to the dev guild .."**: Discord does not let the
   bot into that server. The ID is wrong, or the bot was never invited.
-- **"refusing to remove 12 of 20 registered commands"**: the new version of
-  the bot has far fewer commands than Discord knows, which usually means
-  that a `.commands(..)` line is missing.
 - **a shard setup** that Discord would refuse.
+
+One message of this kind does not stop the bot: **"refusing to remove 12 of 20
+registered commands"**. The new version of the bot has far fewer commands than
+Discord knows, which usually means that a `.commands(..)` line is missing. The
+bot runs and leaves the registered commands as they are.
 
 ## What to do
 

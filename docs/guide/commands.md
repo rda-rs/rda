@@ -133,11 +133,11 @@ Each handler kind has its own context type (`Ctx`, `ComponentCtx`,
 `ModalCtx`, `EventCtx`, `TaskCtx`, ...). To write a helper once for
 several of them, take one of the context traits from the prelude:
 
-- `Context`, on every context: `http()` (the REST client, which every
-  context has), `state::<T>()` and `cache()`.
+- `Context`, on every context: `http()` (the REST client), `state::<T>()`,
+  `cache()`, `now()`, `spawn(..)`, `guild_config(..)` and more.
 - `InteractionContext`, on `Ctx`, `ComponentCtx` and `ModalCtx`:
   `user_id()`, `user()`, `member()`, `guild_id()`, `channel_id()`,
-  `locale()`, `user_permissions()`, `voice_channel()`, `reply(..)`,
+  `locale()`, `guild_locale()`, `user_permissions()`, `app_permissions()`, `voice_channel()`, `reply(..)`,
   `followup(..)` and `defer()`.
 - `CanUpdate`, on `ComponentCtx` and `ModalCtx`: `update(..)`, for a panel
   that buttons and forms redraw.

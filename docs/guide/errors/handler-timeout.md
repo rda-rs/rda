@@ -4,9 +4,16 @@ Code: `handler-timeout` · `ErrorKind::HandlerTimeout { limit }` · the user see
 
 ## What happens
 
-An interaction handler ran longer than its time limit (`limit`) and was
-cancelled. The limit is 14 minutes, a little less than the 15 minutes in
-which Discord accepts answers. It keeps a handler that hangs (a lost connection, a
+A handler ran longer than its time limit (`limit`) and was cancelled. The
+limit is
+
+- 14 minutes for an interaction, a little less than the 15 minutes in which
+  Discord accepts answers,
+- one minute for an event handler and a prefix command.
+  [Waiting](../waiting.md) for a user does not count. Change it with
+  `ClientBuilder::event_handler_timeout(..)`.
+
+It keeps a handler that hangs (a lost connection, a
 deadlock) from holding resources forever.
 
 ## What to do

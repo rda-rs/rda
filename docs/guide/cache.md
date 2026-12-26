@@ -72,10 +72,6 @@ let policy = CachePolicy::default()
 Client::from_env()?.cache(policy)
 ```
 
-`.members(..)` replaces the default, which keeps the bot's own membership.
-Permission checks need it, so start with `MemberPolicy::own()` and add to
-it with `.or(..)`.
-
 Discord sends no channel update for every message or pin: a cached
 channel's `last_message_id` and `last_pin_timestamp`, a thread's message
 count and a scheduled event's `user_count` are those of the last event

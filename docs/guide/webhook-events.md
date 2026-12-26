@@ -35,9 +35,8 @@ events.serve(([0, 0, 0, 0], 8081), rda::shutdown_signal()).await?;
 // HttpBot::builder(key).commands(ping).webhook_events(events)
 ```
 
-`event.time()` gives when it happened as a `Timestamp`. A message of a game
-also has `sent_at`, `edited_at`, `kind` and `recipient_id`, where Discord
-names them.
+`event.timestamp` says when it happened. A message of a game also has
+`sent_at`, `edited_at`, `kind` and `recipient_id`, where Discord names them.
 
 Once the endpoint runs, set its URL and turn the events on, in the
 Developer Portal or with

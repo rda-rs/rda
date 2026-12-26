@@ -63,7 +63,7 @@ async fn the_poll_offers_two_buttons() -> rda::Result {
 
 ## Where a command is used
 
-An interaction comes from the user 7 in a direct message with the bot, or in a
+An interaction comes from the user 42 in a direct message with the bot, or in a
 server after `guild(5)`. Set the rest as the command needs it:
 
 | Call | What it says |

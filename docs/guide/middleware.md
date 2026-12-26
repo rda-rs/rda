@@ -27,13 +27,16 @@ Client::from_env()?
 
 ## Buttons, forms and events
 
-Each kind of handler has its own middleware, so a block list needs three:
+The example blocks commands only: each kind of handler has its own middleware.
+A block list for everything uses `middleware::interaction`:
 
 | Function | Runs around |
 |---|---|
+| `middleware::interaction` | everything a user does with the bot: commands, clicks, forms and autocomplete |
 | `middleware::command` | commands, also those with a prefix |
 | `middleware::component` | clicks on buttons and menus |
 | `middleware::modal` | submitted forms |
+| `middleware::autocomplete` | requests for suggestions |
 | `middleware::event` | the handlers of an event |
 | `middleware::outgoing` | every message the bot sends; it can change the text |
 
@@ -47,5 +50,5 @@ Each kind of handler has its own middleware, so a block list needs three:
 ## For some commands only
 
 `#[command(middleware = ..)]` puts one around a single command, and
-`app.middleware(..)` in a [plugin](plugins.md#plugins) around the plugin's
-commands.
+`app.middleware(..)` in a [plugin](plugins.md#plugins) around what the plugin
+registers. Only `middleware::interaction` always runs for the whole bot.

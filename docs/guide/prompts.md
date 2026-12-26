@@ -28,10 +28,10 @@ let pages = vec![
 ctx.paginate(pages).await?;
 ```
 
-Options go on the builders: `confirm(..).no(..).timeout(..).ephemeral(..)`,
+Options go on the builders: `confirm(..).no(..).timeout(..).ephemeral()`,
 and `Paginator::new(pages)` with `timeout` (time without clicks),
 `only_invoker`, `start_at` and `ephemeral`. Both also take
-`ephemeral_if(..)`, the name it has on a reply. `Paginator::lazy(count, f)`
+`ephemeral_if(condition)`. `Paginator::lazy(count, f)`
 makes each page only when it is shown. Both answer every click, turn
 away other users' clicks with "This menu isn't yours.", and disable or
 remove their buttons when they end, also when a time limit stops the

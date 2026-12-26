@@ -127,7 +127,8 @@ async fn status_updates(ctx: Ctx, on: bool) -> Result {
     } else {
         control.pause()?;
     }
-    ctx.reply(format!("Next update: {:?}", control.next_run())).await?;
+    let next = control.next_run().map(|at| at.relative().to_string());
+    ctx.reply(format!("Next update: {}", next.as_deref().unwrap_or("paused"))).await?;
     Ok(())
 }
 ```
@@ -141,7 +142,7 @@ async fn status_updates(ctx: Ctx, on: bool) -> Result {
 - `set_every(mins(1))` changes the period of an `every` or `fixed_delay`
   task; the next run comes one new period after the last one.
   `set_cron(..)` switches an `every` or cron task to a cron pattern.
-- `is_paused()`, `next_run()` (a wall-clock time, `None` while paused or
+- `is_paused()`, `next_run()` (`None` while paused or
   not scheduled here) and `runs()` (how many runs started in this
   process) tell how the task is doing.
 

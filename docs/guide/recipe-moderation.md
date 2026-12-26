@@ -6,7 +6,7 @@ members with the matching permission, and refuse members the moderator
 does not outrank.
 
 **Needs:** no intents. The bot needs **Ban Members**, **Kick Members** and
-**Moderate Members** (for timeouts), and its highest role must be above the
+**Timeout Members** (for timeouts), and its highest role must be above the
 target's highest role: see
 [Give the bot a permission](how-do-i.md#give-the-bot-a-permission).
 

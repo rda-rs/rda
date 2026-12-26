@@ -90,10 +90,6 @@ means that the setup is wrong, for example a rejected token; restarting
 does not help then, so systemd leaves the bot stopped. `%d` needs systemd
 250 or newer.
 
-`StateDirectory` gives the bot a folder it may write to,
-`/var/lib/suggestion-box`. This bot saves nothing yet, but a bot with
-[settings](settings.md) keeps its file there.
-
 ## 5. Read the log
 
 ```sh

@@ -57,8 +57,8 @@ async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result {
 
 - The template starts with a fixed prefix (`vote:`) that routes the click.
   Each `{name}` placeholder is a parameter of the same name, parsed back
-  from the custom ID. Integers, `bool` and IDs (`UserId`, `MessageId`,
-  ...) work as placeholders.
+  from the custom ID. Integers, `bool`, IDs (`UserId`, `MessageId`,
+  ...) and enums with `#[derive(Choice)]` work as placeholders.
 - The macro generates `vote::id(number, yes)`, which builds the matching
   custom ID with the right types, so building and parsing cannot drift
   apart.

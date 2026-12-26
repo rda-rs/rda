@@ -5,12 +5,46 @@ of a *user*, within the permissions (scopes) the user grants: read who
 they are, list their servers, or store values for
 [linked roles](linked-roles.md). This
 chapter walks through the authorization code grant, using the user's
-token, and linked roles. Everything here lives in `rda::http::oauth`; the `oauth` feature adds `rda::oauth`
-for user authorizations that are kept.
+token, and linked roles. Turn on the feature `oauth`.
 
 You need the application's **client ID** and **client secret** (the OAuth2
 page of the Developer Portal) and at least one **redirect URI** registered
 there: the address Discord sends the user back to.
+
+## The short way
+
+`OAuthManager` does the whole flow and keeps what it needs in the bot's
+[store](settings.md#a-store): the random `state`, the checks, the encrypted
+tokens and their refresh.
+
+```rust
+use rda::http::oauth::{ClientSecret, OAuth};
+use rda::model::application::OAuth2Scope;
+use rda::oauth::{OAuthManager, TokenKey};
+# let (http, application_id): (Http, rda::model::id::ApplicationId) = any();
+# let (store, query): (rda::store::Store, &str) = any();
+
+let oauth = OAuth::new(&http, application_id)
+    .client_secret(ClientSecret::new(std::env::var("DISCORD_CLIENT_SECRET")?))
+    .redirect_uri("https://example.com/callback");
+let manager = OAuthManager::builder(oauth, &store)
+    .token_key(TokenKey::from_env("OAUTH_TOKEN_KEY")?)
+    .build();
+
+// The login page: send the user to `login.url()`.
+let login = manager.authorize().scopes([OAuth2Scope::Identify, OAuth2Scope::Guilds]).await?;
+
+// The redirect page: `query` is the query string of the request.
+let grant = manager.callback(query).await?;
+let me = grant.http().get_my_user().await?;
+manager.save(me.id, grant.token()).await?;
+
+// Later: act as the user, with a token that is refreshed when needed.
+let guilds = manager.http(me.id).await?.list_my_guilds().await?;
+```
+
+`OAuthError::Reauthorize` means that the user has to log in again. The rest of
+this page explains each step, for an application that does it all itself.
 
 ## The flow at a glance
 
@@ -79,12 +113,7 @@ let url = oauth
 // then redirect the user to `url`.
 ```
 
-RDA has no random number generator of its own, so the bytes come from
-you. Do not use a fast, predictable generator for them.
-
-`build` checks the parameters before anyone opens the link, for example a
-user scope without a response type, or `role_connections.write` with the
-implicit grant, and says how to fix the problem.
+Do not use a fast, predictable generator for these bytes.
 
 ## Step 2 and 3: the redirect and the code exchange
 
@@ -114,13 +143,10 @@ let grant = oauth.exchange(&code).code_verifier(&verifier).await?;
   Cancel,
 - there is no code.
 
-Codes are single-use and expire quickly, so the exchange is never retried
-after a network error. Delete the stored `state` once it was used.
+A code works once. Delete the stored `state` once it was used.
 
 The returned `TokenGrant` holds the access token, the refresh token, the
-granted scopes (they can be fewer than you asked for) and the expiry,
-counted from the client's clock. For a `bot` authorization it also has the
-server the bot was added to; for `webhook.incoming`, the new webhook.
+granted scopes (they can be fewer than you asked for) and the expiry.
 
 ## Step 4: acting as the user
 
@@ -153,8 +179,6 @@ What the client does for you:
   `HttpError::MissingScope` and is not sent. (A client made with
   `with_http` from a bare access token does not know its scopes; add them
   with `with_scopes`.)
-- Each user is rate limited on their own, and requests made with user
-  tokens do not count against the bot's global limit.
 - When Discord rejects the token (expired or revoked), the request fails
   with `HttpError::Reauthorize`, and so does every later request of that
   client, without being sent. The bot's own token is not affected.
@@ -177,7 +201,7 @@ if joined.is_none() {
 }
 ```
 
-A website has no `ctx`: pass the bot's `Http` client instead.
+Without a `ctx`, pass the bot's `Http` client.
 
 ## Step 5: keeping tokens fresh
 
@@ -204,11 +228,10 @@ if grant.expires_within(http.clock().wall(), secs(60)) {
 }
 ```
 
-Discord may hand out a new refresh token with each refresh, and the old
-one may stop working. Never refresh the same token twice at the same time.
+Never refresh the same token twice at the same time: the old one may stop
+working.
 
-When a user disconnects your application on your side, revoke the token
-with `oauth.revoke_refresh_token(..)` (or `revoke_access_token`); Discord
-revokes the whole authorization.
+When a user disconnects your application on your side, call
+`oauth.revoke_refresh_token(..)`: Discord revokes the whole authorization.
 
 To choose who may use a command, get [your own token](oauth2-own-token.md).

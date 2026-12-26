@@ -5,67 +5,60 @@ You need: the OAuth2 login from [OAuth2](oauth2.md).
 A server can require a value from your application for a role: "level 10
 or higher", "verified account". Setting this up has three parts.
 
-**1. Register the metadata records** once, with the bot token. An
-application has at most five; each has a type that says how servers
-compare the value:
+**1. Say which values there are.** A struct with
+`#[derive(RoleConnectionMetadata)]` has a field for each, at most five, with
+the comparison servers can require:
 
 ```rust
-use rda::http::oauth::RoleConnectionMetadata;
-use rda::model::application::MetadataItemType;
-use rda::model::user::Locale;
-# let (http, application_id): (Http, rda::model::id::ApplicationId) = any();
+use rda::linked_roles::{LinkedRoles, RoleConnectionMetadata};
+# let (http, manager): (Http, rda::oauth::OAuthManager) = any();
+# async fn level_of(_: UserId) -> Result<i64> { Ok(7) }
 
-http.api().update_application_role_connections_metadata(
-    application_id,
-    [
-        RoleConnectionMetadata::new(
-            MetadataItemType::IntegerGreaterThanEqual,
-            "level",
-            "Level",
-            "Reached at least this level",
-        )
-        .name_localization(Locale::De, "Stufe"),
-        RoleConnectionMetadata::new(
-            MetadataItemType::BooleanEqual,
-            "verified",
-            "Verified",
-            "Has a verified account",
-        ),
-    ],
-)
-.await?;
+#[derive(RoleConnectionMetadata)]
+struct Rank {
+    /// Reached at least this level
+    #[meta(integer_gte, name = "Level", name_localizations("de" = "Stufe"))]
+    level: i64,
+    /// Has a verified account
+    #[meta(boolean_eq)]
+    verified: bool,
+}
+
+// `manager` is the `OAuthManager` from the OAuth2 page.
+let linked = LinkedRoles::<Rank>::new(manager)
+    .platform_name("Example Game")
+    .resolve(async |user| Ok(Rank { level: level_of(user).await?, verified: true }));
+
+linked.register_metadata(&http).await?; // once, when the struct changes
 ```
 
-The call replaces all records. RDA checks Discord's limits first (at most
-five records, keys of `a-z`, `0-9` and `_`, name and description lengths)
-and sends nothing if one is broken.
+`resolve` computes the values of one user, for example from your database.
 
 **2. Set the verification URL** (`role_connections_verification_url`) in
-the Developer Portal to a page of your server that starts the
-[authorization flow](oauth2.md) with the `role_connections.write` scope (and `identify`, to know who the user is).
-
-**3. Store each user's values** after the code exchange, and again
-whenever they change:
+the Developer Portal to a page of your server. It has two routes:
 
 ```rust
-use rda::http::oauth::{OAuthHttp, RoleConnection};
-# let (http, grant, application_id): (Http, rda::http::oauth::TokenGrant, rda::model::id::ApplicationId) = any();
+# #[derive(rda::RoleConnectionMetadata)]
+# struct Rank {
+#     #[meta(integer_gte, description = "Level")]
+#     level: i64,
+# }
+# let linked: rda::linked_roles::LinkedRoles<Rank> = any();
+# let (query, cookie): (&str, &str) = any();
+// The verification URL: send the user to `login.url()`, and keep
+// `login.state()` in an HTTP-only cookie.
+let login = linked.start().await?;
 
-let user = OAuthHttp::from_grant(&http, &grant);
-user.update_application_user_role_connection(
-    application_id,
-    &RoleConnection::new()
-        .platform_name("Example Game")
-        .platform_username("Nelly")
-        .integer("level", 42)
-        .boolean("verified", true),
-)
-.await?;
+// The redirect URI: stores the user's token and sends their values.
+let done = linked.complete(query).session_state(cookie).await?;
 ```
 
-Values are strings on the wire; `integer`, `boolean` and `datetime` write
-them in the form each metadata type expects. Values are checked against
-Discord's limits before sending.
+**3. Send the values again when they change:** `linked.push(user).await?` uses
+the stored token. To do that for all users every day, register
+`linked.push_job()` with the bot's [jobs](jobs.md) and
+`linked.refresh_task(..)` with its [tasks](tasks.md).
 
-Updating values later needs the user's access token, so keep the refresh
-token of every user whose values you keep up to date.
+Without the manager, the same requests are
+`update_application_role_connections_metadata` on `http.api()` and
+`update_application_user_role_connection` on an
+[`OAuthHttp`](oauth2.md#step-4-acting-as-the-user).

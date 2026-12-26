@@ -141,7 +141,7 @@ guild
 ```
 
 Each change needs its own permission (Manage Nicknames, Manage Roles,
-Mute, Deafen or Move Members, Moderate Members), and the preflight
+Mute, Deafen or Move Members, Timeout Members), and the preflight
 checks each one, with the role hierarchy for the nickname, the roles
 that change and the timeout. Voice changes only work while the member is
 in a voice channel. For one change, the shortcuts read better:

@@ -39,7 +39,7 @@ kind.
 |---|---|
 | `AutoModAction::block()`, `block_with(text)` | Blocks the message, optionally telling the author why (150 characters) |
 | `AutoModAction::alert(channel)` | Posts the flagged content to a channel |
-| `AutoModAction::timeout(duration)` | Times the author out, up to 28 days; only on keyword and mention spam rules, and the bot needs Moderate Members |
+| `AutoModAction::timeout(duration)` | Times the author out, up to 28 days; only on keyword and mention spam rules, and the bot needs Timeout Members |
 | `AutoModAction::block_interactions()` | Keeps the member from using text, voice and other interactions; the usual action of a member profile rule |
 
 `edit_automod_rule(rule)` changes the name, the trigger's settings (the

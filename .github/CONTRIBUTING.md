@@ -107,8 +107,9 @@ details.
 - **New dependencies** need a maintainer's approval. Explain why in the pull request.
 - **Public API changes** are discussed in an issue first.
   [Stability and support](https://rda.rs/guide/stability.html) says what counts as
-  a breaking change; a change to a covered item needs a deprecation with a
-  replacement first, and anything new that may still change goes behind an
+  a breaking change. Before 1.0 only a new minor version (0.x) may have one;
+  where it is possible, the old item is deprecated with a replacement first.
+  Anything new that may still change goes behind an
   `unstable-*` feature. CI compares every published crate with its latest
   release (`cargo semver-checks`); a breaking change only passes together
   with the version bump that allows it (`0.1.x` to `0.2.0` in the workspace

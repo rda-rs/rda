@@ -175,7 +175,7 @@ simulated interaction:
 
 ```rust
 # let (bot, PRO): (rda_test::bot::TestBot, rda::model::id::SkuId) = any();
-let out = bot.slash("export").entitlement(PRO.get()).send().await;
+let out = bot.slash("export").entitlement(PRO).send().await;
 assert_eq!(out.reply().unwrap().content(), Some("Exported"));
 ```
 
@@ -191,7 +191,7 @@ gateway, so pass it to the code under test yourself:
 # let (bot, store, COINS): (rda_test::bot::TestBot, Store, rda::model::id::SkuId) = any();
 use rda::monetization::{ConsumableLedger, Redemption};
 
-let bought = bot.grant_entitlement(COINS.get(), rda_test::bot::DEFAULT_USER_ID);
+let bought = bot.grant_entitlement(COINS, rda_test::bot::DEFAULT_USER_ID);
 let ledger = ConsumableLedger::new(store);
 let outcome = ledger.redeem(bot.http(), &bought, async |_| Ok(())).await?;
 assert_eq!(outcome, Redemption::Credited);

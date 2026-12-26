@@ -43,8 +43,8 @@ subcommands. See the
 ## Context menus
 
 A context menu command appears in the **Apps** menu of a user or message.
-It takes no options; name it with `user_menu` or `message_menu` (the name
-may contain spaces and capitals):
+It takes no options; name it with `user_menu = ".."` or `message_menu = ".."`.
+The name may contain spaces and capitals.
 
 Take the user or message the menu was opened on as a `Target<User>` or
 `Target<Message>` parameter; it derefs to the value, and Discord sends it

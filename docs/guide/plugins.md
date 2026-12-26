@@ -50,8 +50,8 @@ A closure is a plugin too, added with `plugin_fn`:
   custom ID prefix, job, flow or persistent View, the message names both.
 - `app.intents(..)` only adds intents: the intents of all plugins and
   the builder are combined.
-- Its error handler and middleware apply to its own commands and
-  components only. The next section lists what does not.
+- Its error handler and middleware apply only to what it registers. The
+  next section lists what does not.
 
 RDA has one plugin of its own, `ReactionRoles`
 ([recipe](recipe-reaction-roles.md)). For a server log, welcome messages, a

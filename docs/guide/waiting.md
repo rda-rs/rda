@@ -55,8 +55,9 @@ naming the intent to add (`listen::<E>()` on the builder adds it).
 A slash command can wait for up to 14 minutes. A longer wait ends shortly
 before that, as if its own time were over, so the command can still answer.
 An event handler or a
-[prefix command](prefix-answers.md#commands-that-take-a-while) is stopped after
-60 seconds, and holds up its channel until then. Wait longer in the background:
+[prefix command](prefix-answers.md#commands-that-take-a-while) may wait longer:
+only its own work counts toward its limit of 60 seconds. To let the handler
+end while the wait goes on, spawn it:
 
 ```rust
 # Client::from_env()?

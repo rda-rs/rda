@@ -141,10 +141,6 @@ Notes:
   (`ctx.interaction().member()`), so no request is needed to compare.
   `GuildIdExt::add_role` and `remove_role` send one change each, with the
   reason in the audit log.
-- `check_role_choice` refuses roles that nobody can give, that are not
-  below the bot's highest role, or that the member who runs the command
-  could not give. Without it, a moderator could post a menu with a role
-  above their own and pick it.
 - If the bot's role is moved below an offered role later, Discord refuses
   the change; the user then sees RDA's "Something went wrong" message and
   the error is in your logs. Move the bot's role above the offered roles.

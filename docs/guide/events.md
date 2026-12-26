@@ -56,7 +56,8 @@ Client::from_env()?
   `GuildDelete::is_unavailable()` tells an outage from the bot leaving.
 - A handler returns `rda::Result`, so `?` works as in commands. What happens to
   an error is described [below](#when-a-handler-fails).
-- A handler may work for one minute; one that takes longer is dropped. Long
+- A handler may work for one minute; one that takes longer is dropped
+  (`ClientBuilder::event_handler_timeout` changes that). Long
   work belongs in a [job](jobs.md) or a task of its own.
   [Waiting](waiting.md) does not count.
 - `MessageCreate` answers with `message.reply(..)`, which needs no

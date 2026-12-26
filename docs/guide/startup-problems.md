@@ -10,8 +10,7 @@ again.
   Portal (the message names it),
 - the [setup is wrong](errors/setup.md), such as two commands with the
   same name or a test server the bot is not in,
-- command sync fails, for example because of the
-  [removal guard](command-sync.md),
+- Discord refuses the bot's [commands](command-sync.md),
 - a gateway connection stops for good, for example after the token was
   reset while the bot was running,
 - starting the shards would use the reserve of the daily

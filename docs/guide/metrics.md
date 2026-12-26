@@ -40,7 +40,7 @@ returns the same text, for serving it from your own HTTP server instead.
 
 [Every metric of the bot](metrics-list.md) says what there is and what it counts.
 
-The `handler` label is the command name, or the registered custom ID
+The `handler` label is the whole command (`tag add` for a subcommand), or the registered custom ID
 prefix of a component or modal handler (never the whole custom ID), or
 the event name for event handlers. Durations are histograms with fixed
 buckets from 5 ms to 5 minutes. A metric keeps at most 1,000 series;
