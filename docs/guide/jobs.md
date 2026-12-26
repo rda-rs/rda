@@ -115,6 +115,9 @@ async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String
 - `.unique(key)` enqueues only if no job of the same type with that key
   is waiting or running, and returns the existing job's ID otherwise:
   one reminder per user with `.unique(user_id.to_string())`.
+  A job that is already running may have read its data before your change;
+  when that matters, answer `Enqueued::Existing` with a second job under
+  another key.
 - `#[job(unique = args)]` does the same with the payload itself as
   the key: a job is not enqueued twice with an equal payload.
 - Awaiting gives `Enqueued::Created(id)` or `Enqueued::Existing(id)`.
