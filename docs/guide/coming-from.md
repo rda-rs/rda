@@ -168,7 +168,7 @@ The keys mostly keep their meaning:
 | `pre_command`, `post_command` | Command [middleware](middleware.md), which runs around the handler |
 | `ctx.set_invocation_data(..)`, `ctx.invocation_data::<T>()` | `ctx.insert_extension(..)`, an `Extension<T>` parameter ([Hand a value to the command](checks.md#hand-a-value-to-the-command)) |
 | `subcommand_required` | Always so: a group itself does nothing, and `!tag` alone lists its subcommands. `default = show` on the group runs a subcommand instead ([A default subcommand](prefix-commands.md#a-default-subcommand)) |
-| `track_edits`, `EditTracker`, `invoke_on_edit` | `.edit_tracking(EditTracking::new(..))` for the whole bot. **The other way round:** commands run again on an edit unless they set `rerun_on_edit = false` ([Re-running edited commands](prefix-edits.md)) |
+| `track_edits`, `EditTracker`, `invoke_on_edit` | `.edit_tracking(EditTracking::new(..))` for the whole bot, and `rerun_on_edit` on each command that runs again ([Re-running edited commands](prefix-edits.md)) |
 | `track_deletion` | `EditTracking::track_deletion()` |
 | `PrefixFrameworkOptions::ignore_bots = false` | `.allow_bots([..])` with the IDs of the bots and webhooks ([Choose the prefix](prefix-triggers.md)) |
 | `#[autocomplete = "fn"]` | `#[option(autocomplete = fn)]` |

@@ -648,6 +648,22 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                      `Target<User>`, `Target<Member>` or `Target<Message>` parameter",
                 );
             }
+            // A doc comment is fine: it is for the reader of the code.
+            let unused = [
+                (
+                    &args.name,
+                    "`name` has no use here: members see the name in `user_menu` or `message_menu`",
+                ),
+                (
+                    &args.desc,
+                    "`desc` has no use here: Discord shows no description for a menu command",
+                ),
+            ];
+            for (key, message) in unused {
+                if let Some(key) = key {
+                    errors.at(key.span(), message);
+                }
+            }
             let method = match &args.kind {
                 Kind::UserMenu(_) => format_ident!("user"),
                 _ => format_ident!("message"),
@@ -1800,6 +1816,14 @@ mod tests {
             (quote!(aliases = ["r"]), "add `prefix` too"),
             (quote!(prefix, aliases = ["two words"]), "one word"),
             (quote!(prefix, user_menu = "Roll"), "only slash commands"),
+            (
+                quote!(user_menu = "Roll", name = "roll"),
+                "`name` has no use here",
+            ),
+            (
+                quote!(message_menu = "Roll", desc = "Rolls"),
+                "`desc` has no use here",
+            ),
             (quote!(typing), "add `prefix`"),
             (quote!(rerun_on_edit = false), "add `prefix` too"),
             (quote!(desc = " "), "cannot be empty"),

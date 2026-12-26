@@ -61,8 +61,8 @@
 //!
 //! | Registered with | Applies to |
 //! |---|---|
-//! | [`App::on_error`]; [`App::on_event_failure`]; [`App::event_middleware`]; [`App::middleware`] of commands, components, modals, autocomplete and replies; [`App::toggleable`] | what this plugin and the plugins it adds register, and the Views and flows opened from there |
-//! | [`App::middleware`] of events | every event of the bot |
+//! | [`App::on_error`]; [`App::on_event_failure`]; [`App::middleware`]; [`App::toggleable`] | what this plugin and the plugins it adds register, and the Views and flows opened from there |
+//! | [`App::middleware`] of the point `Interaction` | every interaction of the bot |
 //! | [`App::state`], [`App::jobs`] | the whole bot: one value per type, one name per job |
 //! | [`App::tasks`] | the whole bot; a taken name gets the plugin's in front, and the registry's `on_error` stays with its tasks |
 //! | [`App::on`], [`App::on_stopped`] | the whole bot, also where the plugin is off; use [`App::on_enabled`] for the first |
@@ -817,39 +817,6 @@ impl App<'_> {
         self
     }
 
-    /// Adds an event middleware that runs only around the event handlers of
-    /// this plugin and of the plugins it adds, inside the bot's own. One that
-    /// does not call `next` keeps the event from these handlers and from no
-    /// others, unlike one given to [`middleware`](Self::middleware).
-    ///
-    /// It runs once for each of the plugin's handlers of an event, not once
-    /// for all of them, and its time counts toward the handler's limit. As
-    /// with [`ClientBuilder::middleware`], it runs for events Discord sends,
-    /// not for those the client makes itself.
-    ///
-    /// ```
-    /// use rda::middleware::IgnoreBots;
-    /// use rda::prelude::*;
-    ///
-    /// struct Leveling;
-    ///
-    /// impl Plugin for Leveling {
-    ///     fn build(self, app: &mut App) -> Result {
-    ///         // Bots earn no points; a server log still sees them.
-    ///         app.event_middleware(IgnoreBots)
-    ///             .on(async |_: MessageCreate| Ok(()));
-    ///         Ok(())
-    ///     }
-    /// }
-    /// ```
-    pub fn event_middleware(&mut self, middleware: impl Middleware<point::Event>) -> &mut Self {
-        self.builder
-            .router_mut()
-            .plugin_scope_mut(self.scope)
-            .add_any_middleware(middleware);
-        self
-    }
-
     /// Runs `handler` when the bot has stopped, like
     /// [`ClientBuilder::on_stopped`].
     pub fn on_stopped<F, Fut>(&mut self, handler: F) -> &mut Self
@@ -861,41 +828,42 @@ impl App<'_> {
         self
     }
 
-    /// Adds a middleware for this plugin's interactions.
+    /// Adds a middleware for what this plugin, and the plugins it adds,
+    /// register: their event handlers, commands, components and modals, by
+    /// the [point](crate::middleware::point) it is for. It runs inside the
+    /// bot's global middleware ([`ClientBuilder::middleware`]) and outside
+    /// the middleware of groups and commands. Within the plugin they run in
+    /// registration order. See [`scope`](crate::interaction::scope) for the
+    /// whole order.
     ///
-    /// A [command](crate::middleware::point::Command),
-    /// [component](crate::middleware::point::Component) or
-    /// [outgoing](crate::middleware::point::Outgoing) middleware runs only
-    /// for the commands, components and modals this plugin (or a plugin
-    /// it adds) registers, inside the bot's global middleware and outside
-    /// the middleware of its groups and commands. Within the plugin they
-    /// run in registration order. See [`scope`](crate::interaction::scope)
-    /// for the whole order.
+    /// An [event](crate::middleware::point::Event) middleware that does not
+    /// call `next` keeps the event from the plugin's handlers and from no
+    /// others. It runs once for each of these handlers, not once for all of
+    /// them, and its time counts toward the handler's limit. As with
+    /// [`ClientBuilder::middleware`], it runs for events Discord sends, not
+    /// for those the client makes itself.
     ///
-    /// An [event](crate::middleware::point::Event) middleware is the
-    /// exception: it runs around every event of the bot, like one added with
-    /// [`ClientBuilder::middleware`], and one that drops an event keeps it
-    /// from every plugin. That a plugin added one is logged at INFO. Use
-    /// [`event_middleware`](Self::event_middleware) for this plugin's
-    /// handlers only.
+    /// Only an [interaction](crate::middleware::point::Interaction)
+    /// middleware runs around every interaction of the bot, since it runs
+    /// before it is known whose command or button was used.
     ///
-    /// An [interaction](crate::middleware::point::Interaction) middleware
-    /// runs around every interaction of the bot too, since it runs before it
-    /// is known whose command or button was used.
+    /// ```
+    /// use rda::middleware::IgnoreBots;
+    /// use rda::prelude::*;
+    ///
+    /// struct Leveling;
+    ///
+    /// impl Plugin for Leveling {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         // Bots earn no points; a server log still sees them.
+    ///         app.middleware(IgnoreBots)
+    ///             .on(async |_: MessageCreate| Ok(()));
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     pub fn middleware<I: Invocation>(&mut self, middleware: impl Middleware<I>) -> &mut Self {
-        let everywhere = [
-            TypeId::of::<point::Event>(),
-            TypeId::of::<point::Interaction>(),
-        ];
-        if everywhere.contains(&TypeId::of::<I>()) {
-            if TypeId::of::<I>() == TypeId::of::<point::Event>() {
-                tracing::info!(
-                    "the plugin `{}` adds an event middleware with `App::middleware`, which \
-                     runs around the event handlers of the whole bot; `App::event_middleware` is \
-                     for its own",
-                    self.name()
-                );
-            }
+        if TypeId::of::<I>() == TypeId::of::<point::Interaction>() {
             self.builder.add_middleware(middleware);
         } else {
             self.builder

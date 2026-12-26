@@ -225,7 +225,7 @@ fn restricted(group: &PrefixSpec, child: &PrefixSpec) -> PrefixSpec {
         (Some(group), Some(child)) => Some(group | child),
         (group, child) => group.or(child),
     };
-    spec.rerun_on_edit &= group.rerun_on_edit;
+    spec.rerun_on_edit = child.rerun_on_edit.or(group.rerun_on_edit);
     spec
 }
 
@@ -534,10 +534,11 @@ impl PrefixDispatch {
         let rerun = tracked
             .as_ref()
             .is_some_and(|tracked| tracked.has_run(&route.spec.name, &path));
-        if rerun && !used.spec.rerun_on_edit {
+        if rerun && used.spec.rerun_on_edit != Some(true) {
             tracing::debug!(
                 command = route.spec.name,
-                "the message of a command that runs once was edited; it does not run again"
+                "the message of a command that already ran was edited; it runs again only with \
+                 `rerun_on_edit`"
             );
             return Box::pin(async { Ok(()) });
         }

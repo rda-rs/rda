@@ -69,7 +69,7 @@ async fn counter(ctx: Ctx) -> Result {
 }
 
 /// Asks first
-#[command(prefix_only)]
+#[command(prefix_only, rerun_on_edit)]
 async fn wipe(ctx: Ctx, #[option(rest)] _note: Option<String>) -> Result {
     let answer = ctx.confirm("Wipe it?").timeout(secs(20)).answer().await?;
     ctx.followup(format!("answer: {answer:?}")).await?;

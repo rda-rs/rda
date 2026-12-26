@@ -40,7 +40,7 @@ What the bot exports, and where each value comes from:
 | | `rda_executor_key_stuck_total` | per event handler that held its key longer than 3 seconds; move slow work into a task |
 | | `rda_rest_dry_run_blocked_total{method}` | per request a [dry run](debugging.md#dry-runs) refused |
 | Tooling | `rda_dry_run`, `rda_recording_active`, `rda_recording_dropped_total` | at start-up and on each scrape |
-| Handlers | `rda_handler_duration_seconds{handler}`, `rda_handler_errors_total{handler,kind}`, `rda_handler_panics_total{handler}`, `rda_events_unknown_total`, `rda_events_parse_failed_total{event}` | per handler run or event |
+| Handlers | `rda_handler_duration_seconds{handler}`, `rda_handler_errors_total{handler,kind}`, `rda_handler_panics_total{handler}`, `rda_events_unknown_total`, `rda_events_parse_failed_total{event}` | per handler run or event. The handler of a subcommand is its whole command, `tag add` |
 | | `rda_handler_circuit_open{handler}` | `1` when an interaction handler's panic breaker opens (20 panics within a minute), `0` once its cooldown is over; read again on each scrape. Only handlers whose breaker opened have a series |
 | Payload drift | `rda_model_missing_field_total{type,field}` | per field a received message, guild, channel, member, user, role, emoji or sticker lacked although RDA expects it; the field has its default then |
 | | `rda_model_elements_degraded_total{type,reason}` | per list element left out because it did not parse (`dropped`), and per enum value or object shape this version does not know (`unknown_value`, `unknown_variant`). Rising counts: update RDA |

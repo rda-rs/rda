@@ -58,6 +58,9 @@ use crate::sync::SharedFn;
 use crate::unwind::CatchPanic;
 
 const UNAVAILABLE: &str = "This is temporarily unavailable. Please try again later.";
+/// The metric label of what no registered handler has.
+const UNKNOWN_LABEL: &str = "unknown";
+
 const UNKNOWN: &str = "This isn't available right now.";
 const EXPIRED: &str = "This menu expired.";
 const BREAKER_PANICS: usize = 20;
@@ -1935,8 +1938,8 @@ impl Router {
         }
     }
 
-    /// The `handler` label of the route `core` goes to: the command's
-    /// name, or the registered custom ID prefix of a component or modal
+    /// The `handler` label of the route `core` goes to, without a
+    /// subcommand: the command's name, or the registered custom ID prefix of a component or modal
     /// (never the whole custom ID, which may carry data), or `unknown`, also
     /// for the commands [`unknown_command`](Self::unknown_command) gets.
     fn metric_label(&self, core: &InteractionCore) -> String {
@@ -1967,7 +1970,7 @@ impl Router {
             InteractionType::ModalSubmit => by_prefix(&self.modals),
             _ => None,
         };
-        label.unwrap_or_else(|| "unknown".to_owned())
+        label.unwrap_or_else(|| UNKNOWN_LABEL.to_owned())
     }
 
     /// Whether each handler whose panic breaker ever opened has it open at
@@ -2100,7 +2103,6 @@ impl InteractionHandler for Router {
         let clock = Arc::clone(&self.clock);
         let translator = Translator::new(&interaction.states, &interaction.payload);
         let label = self.metric_label(&interaction.core);
-        // The metric label has few values; the log names the subcommand.
         let shown = interaction
             .command_path()
             .map_or_else(|| label.clone(), std::borrow::Cow::into_owned);
@@ -2108,6 +2110,13 @@ impl InteractionHandler for Router {
             let origin = self.origin(route, &interaction, &label, scopes);
             interaction.origin = Some(Arc::new(origin));
         }
+        // Each subcommand is a handler of its own. Names that servers chose
+        // stay `unknown`: there can be any number of them.
+        let label = if label == UNKNOWN_LABEL {
+            label
+        } else {
+            shown.clone()
+        };
         let notices = Arc::clone(&self.notices);
         Box::pin(async move {
             let responder = interaction.responder.clone();

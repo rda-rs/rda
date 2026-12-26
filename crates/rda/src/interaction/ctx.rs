@@ -532,7 +532,7 @@ impl Ctx {
     ///
     /// Use it to do only what an edit should do again, for example to
     /// change the entry the first run made instead of adding another one.
-    /// To never run twice, set `rerun_on_edit = false` on the command
+    /// A command runs again only with the key `rerun_on_edit`
     /// ([`PrefixSpec::rerun_on_edit`](super::prefix::PrefixSpec::rerun_on_edit)).
     ///
     /// `false` for interactions, without edit tracking, for the first run,

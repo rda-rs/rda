@@ -30,7 +30,7 @@ const TEXT: u64 = 41_771_983_423_143_937;
 const MOD: u64 = 30;
 
 /// Rolls a die
-#[command(prefix, aliases = ["r"])]
+#[command(prefix, aliases = ["r"], rerun_on_edit)]
 async fn roll(ctx: Ctx, #[option(min = 2, max = 100, default = 6)] sides: i64) -> Result {
     let from = match ctx.origin() {
         Origin::Message(message) => format!("message {}", message.id),
@@ -426,7 +426,6 @@ async fn a_prefix_reply_is_edited_and_deleted_through_its_handle() {
 }
 
 #[derive(Choice, Clone, Copy, Debug)]
-#[choice(prefix)]
 enum Unit {
     Celsius,
     #[choice(name = "°F")]
@@ -2188,14 +2187,14 @@ async fn a_typo_in_the_arguments_costs_no_cooldown() {
 }
 
 /// Pays coins
-#[command(prefix, rerun_on_edit = false)]
+#[command(prefix)]
 async fn pay(ctx: Ctx, coins: u32) -> Result {
     ctx.reply(format!("paid {coins}")).await?;
     Ok(())
 }
 
 /// Remembers a text
-#[command(prefix)]
+#[command(prefix, rerun_on_edit)]
 async fn remember(ctx: Ctx, #[option(rest)] text: String) -> Result {
     let verb = if ctx.is_rerun() { "changed" } else { "added" };
     ctx.reply(format!("{verb} {text}")).await?;
@@ -2254,6 +2253,53 @@ async fn wiki_show(ctx: Ctx, #[option(rest)] name: Option<String>) -> Result {
 async fn wiki_add(ctx: Ctx, name: String) -> Result {
     ctx.reply(format!("added {name}")).await?;
     Ok(())
+}
+
+/// Shows a note
+#[command(name = "show", prefix)]
+async fn note_show(ctx: Ctx, id: u32) -> Result {
+    ctx.reply(format!("note {id}")).await?;
+    Ok(())
+}
+
+/// Deletes a note
+#[command(name = "delete", prefix, rerun_on_edit = false)]
+async fn note_delete(ctx: Ctx, id: u32) -> Result {
+    ctx.reply(format!("deleted {id}")).await?;
+    Ok(())
+}
+
+/// Keeps notes
+#[group(prefix, subcommands(note_show, note_delete), rerun_on_edit)]
+pub struct jotter;
+
+#[tokio::test]
+async fn a_group_lets_its_subcommands_run_again() {
+    use rda::interaction::prefix::EditTracking;
+
+    let tracking = EditTracking::new(std::time::Duration::from_secs(600));
+    let client = builder(PrefixConfig::new().prefix("!").edit_tracking(tracking))
+        .commands(jotter)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    running.discord.respond_always(
+        Method::Patch,
+        MESSAGE,
+        MockResponse::json(200, message(900, &user(1), "edited", "")),
+    );
+    send(&mut running, 100, 40, "!jotter delete 1", "").await;
+    posted(&running, 1).await;
+    edit(&mut running, 100, "!jotter delete 2").await;
+    edit(&mut running, 100, "!jotter show 3").await;
+    edit(&mut running, 100, "!jotter show 4").await;
+    let patches = calls(&running, Method::Patch, MESSAGE, 2).await;
+    let content = |index: usize| {
+        let body: serde_json::Value = serde_json::from_slice(&patches[index].body).unwrap();
+        body["content"].as_str().unwrap().to_owned()
+    };
+    assert_eq!((content(0), content(1)), ("note 3".into(), "note 4".into()));
+    running.stop_within(LIMIT).await;
 }
 
 /// Reads and writes pages

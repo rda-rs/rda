@@ -67,6 +67,24 @@ need none of it.
 - `rda::executor` and `InteractionWorker` with its settings are no longer
   public: they are the inside of the client. The default limits of event
   handlers are in `rda::client`.
+- **An edited message does not run its command twice.** With edit tracking,
+  a prefix command that already ran runs again only with the new key
+  `rerun_on_edit` on `#[command(prefix)]` or its `#[group(prefix)]`, for
+  commands that show something. Before, `!pay 50` corrected to `!pay 60` paid
+  both. A command that could not run before the edit still runs, and
+  `Ctx::is_rerun` tells a command that it ran for an earlier text of the
+  message.
+- **`App::middleware` of a plugin covers its own event handlers**, as it does
+  for commands and buttons. Before, a plugin that dropped an event kept it
+  from every other plugin. Add a middleware for the whole bot with
+  `ClientBuilder::middleware`.
+- `#[derive(Choice)]` also implements `FromArg` and `IdSegment` and adds
+  `CHOICES`, `select_option()` and `select_options()`. Remove your own if you
+  wrote them by hand.
+- The `handler` label of the metrics has the whole command: `tag add` instead
+  of `tag` for each subcommand of `tag`.
+- `name` and `desc` on a menu command (`user_menu`, `message_menu`) are an
+  error. They were ignored.
 - `count_guild_scheduled_event_users` and `get_guild_widget_png` have setters
   for their query parameters.
 - These can be missing and are an `Option`: `UserPii::locale` and
@@ -278,8 +296,6 @@ need none of it.
 - `on_event_failure` on `ClientBuilder` and `App` hears of the errors of event
   handlers, `async` and with an `EventErrorCtx` that names the event, the
   plugin and the function. A plugin's own comes first.
-- `App::event_middleware` adds an event middleware for the plugin's own
-  handlers.
 - The `handler` span of an interaction has a `command` field with the whole
   command, subcommands included.
 - `GuildJoined`: an event for the bot being added to a server. `GuildCreate`
@@ -468,11 +484,6 @@ need none of it.
 - `GuildChannel::has_same_overwrites` and `GuildStructure::is_in_sync` tell
   whether a channel has the permissions of its category.
 - `Preflighter::member_updates` for a `Preflighter` made by hand.
-- `rerun_on_edit = false` on a `#[command(prefix)]` or `#[group(prefix)]`:
-  with edit tracking on, editing the message does not run the command a second
-  time. For commands that pay, ban or add something. `Ctx::is_rerun` tells a
-  command that it ran for an earlier text of the message. Without either,
-  commands run again as before.
 - `default = show` on a `#[group(prefix)]` names the subcommand that runs when
   a message names none: `!tag rules` works like `!tag show rules`.
 - `PrefixConfig::allow_bots` lets bots and webhooks you run yourself invoke
@@ -506,10 +517,8 @@ need none of it.
   `From` and `TryFrom` for `i64` and `u64`; `Id::created()` is the time of the
   ID as a `Timestamp`. `rda::model::id::as_u64` saves an ID as a number in
   formats such as postcard.
-- `#[choice(prefix)]` lets a `Choice` enum be typed in prefix commands, by
-  value or name. `#[choice(list)]` adds `CHOICES` and `select_options()`, and
-  `#[choice(id)]` lets it stand in a custom ID. In 0.2 every `Choice` will
-  have all three.
+- A `Choice` enum can be typed in prefix commands, by value or name, and stand
+  in a custom ID, and has `CHOICES` and `select_options()`.
 - `#[task]` and `#[job]` functions take `Arc<Cache>`, `Resolver` and `Http`,
   and types of your own that implement `context::FromContext`.
 - `ctx.cache()` in every context. The error for `State<Cache>` says to take an

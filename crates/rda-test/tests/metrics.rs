@@ -50,6 +50,10 @@ async fn broken(_ctx: Ctx) -> rda::Result {
     Err(rda::Error::internal("the command is broken"))
 }
 
+/// For the staff
+#[rda::group(subcommands(broken))]
+struct staff;
+
 /// A job that succeeds.
 #[rda::job]
 async fn probe(_ctx: JobCtx, Job(_note): Job<String>) -> rda::Result {
@@ -131,7 +135,7 @@ async fn metrics_show_what_the_bot_did() {
     jobs.enqueue(probe, "now".to_owned()).await.unwrap();
     let client = Client::builder(Token::new("test.token").unwrap())
         .commands(ping)
-        .commands(broken)
+        .commands(staff)
         .store(store)
         .jobs(jobs.clone())
         .health_server(([127, 0, 0, 1], 0))
@@ -164,11 +168,13 @@ async fn metrics_show_what_the_bot_did() {
         .unwrap()
         .unwrap();
     connection.ready("session-1", gateway.url()).await.unwrap();
-    for (id, name) in [("50", "ping"), ("51", "broken")] {
+    let subcommand = r#"[{"name": "broken", "type": 1, "options": []}]"#;
+    for (id, name, options) in [("50", "ping", "[]"), ("51", "staff", subcommand)] {
         let interaction = format!(
             r#"{{"id": "{id}", "application_id": "3", "type": 2, "token": "tok{id}",
                 "version": 1, "user": {{"id": "7", "username": "tester", "discriminator": "0"}},
-                "data": {{"id": "1{id}", "name": "{name}", "type": 1}}}}"#
+                "data": {{"id": "1{id}", "name": "{name}", "type": 1,
+                "options": {options}}}}}"#
         );
         connection
             .dispatch("INTERACTION_CREATE", &interaction)
@@ -308,7 +314,7 @@ async fn metrics_show_what_the_bot_did() {
     );
     expect(r#"rda_handler_duration_seconds_count{handler="ping"}"#, 1.0);
     expect(
-        r#"rda_handler_errors_total{handler="broken",kind="internal"}"#,
+        r#"rda_handler_errors_total{handler="staff broken",kind="internal"}"#,
         1.0,
     );
     // Jobs.

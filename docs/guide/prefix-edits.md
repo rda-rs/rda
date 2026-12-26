@@ -4,12 +4,14 @@ You need this page when users correct a [prefix command](prefix-commands.md)
 by editing their message.
 
 With edit tracking on, a user who fixes a command message gets the
-answer fixed too: the command runs again and edits the bot's earlier
-answer instead of posting a second one.
+answer fixed too: the command runs and edits the bot's earlier answer
+instead of posting a second one.
 
-> **The command runs again in full.** `!pay @Sam 50` corrected to
-> `!pay @Sam 60` pays both amounts. Put `rerun_on_edit = false` on every
-> command that must not do its work twice.
+- A command that did not run yet runs now: its name had a typo, a value
+  could not be read, or a check refused it.
+- A command that already ran runs again only with the key
+  `rerun_on_edit`. Give it to commands that show something. Without it,
+  `!pay @Sam 50` corrected to `!pay @Sam 60` pays once, the 50.
 
 ```rust
 use std::time::Duration;
@@ -21,17 +23,16 @@ let config = PrefixConfig::new()
 ```
 
 ```rust
-/// Pays coins to a member
-#[command(prefix, rerun_on_edit = false)]
-async fn pay(ctx: Ctx, to: UserId, coins: u32) -> Result {
-    ctx.reply(format!("Paid {coins} coins to {}.", to.mention())).await?;
+/// Adds two numbers
+#[command(prefix, rerun_on_edit)]
+async fn add(ctx: Ctx, a: i32, b: i32) -> Result {
+    ctx.reply(format!("{a} + {b} = {}", a + b)).await?;
     Ok(())
 }
 ```
 
-- With `rerun_on_edit = false` an edit still runs the command if it did
-  not run before: the name had a typo, a value could not be read, or a
-  check refused it. On a group the key covers every subcommand.
+- On a group the key covers every subcommand; `rerun_on_edit = false`
+  takes one out.
 - `ctx.is_rerun()` tells a command that it ran for this message before,
   for example to change the entry it made instead of adding another one.
 - Only edits within the window (here five minutes after sending) count,

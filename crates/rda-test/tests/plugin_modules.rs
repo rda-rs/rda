@@ -766,7 +766,7 @@ async fn event_middleware_of_a_plugin_is_for_its_own_handlers() {
         client
             .state(state)
             .plugin(named("levels", |app| {
-                app.event_middleware(Nothing)
+                app.middleware(Nothing)
                     .on(async |_: MessageCreate, ctx: EventCtx| see(&ctx, "levels"))
                     .plugin(named("streaks", |app| {
                         app.on(async |_: MessageCreate, ctx: EventCtx| see(&ctx, "streaks"));

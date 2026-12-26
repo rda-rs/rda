@@ -1120,7 +1120,7 @@ fn one_bound_keeps_the_other() {
 
 /// How large a pizza is
 #[derive(Clone, Copy, Debug, PartialEq, Eq, rda::Choice)]
-#[choice(integer, prefix, list, id)]
+#[choice(integer)]
 enum Size {
     Small = 25,
     #[choice(name = "Family size")]
@@ -1129,7 +1129,7 @@ enum Size {
 
 /// How spicy a dish is
 #[derive(Clone, Copy, Debug, PartialEq, rda::Choice)]
-#[choice(number, prefix)]
+#[choice(number)]
 enum Heat {
     #[choice(value = 0.5)]
     Mild,
@@ -1138,7 +1138,6 @@ enum Heat {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, rda::Choice)]
-#[choice(prefix, list, id)]
 enum Tone {
     Friendly,
     VeryFormal,

@@ -547,9 +547,9 @@ pub use rda_base::metrics;
 /// hand an error on), `middleware = path` (repeatable: an `async fn(Ctx,
 /// Next<point::Command>) -> rda::Result` that runs around the command's
 /// uses only, inside the global, plugin and group middleware; see
-/// [`scope`](crate::interaction::scope) for the order), `rerun_on_edit =
-/// false` (with `prefix`: editing the message does not run the command a
-/// second time; for commands that pay, ban or add something, see
+/// [`scope`](crate::interaction::scope) for the order), `rerun_on_edit`
+/// (with `prefix`: editing the message runs the command a second time; for
+/// commands that only show something, see
 /// [`PrefixSpec::rerun_on_edit`](crate::interaction::prefix::PrefixSpec::rerun_on_edit)),
 /// `crate = path`.
 /// The same keys work on `#[group]`, where checks run before every
@@ -668,25 +668,22 @@ pub use rda_macros::command;
 ///
 /// # More uses of the same enum
 ///
-/// Three keys on the enum make it fit in more places. They are asked for by
-/// name because an enum may already have the same impls written by hand; from
-/// 0.2 on, every `Choice` has them.
+/// Every `Choice` fits in more places than a slash command:
 ///
-/// - `prefix`: the enum is an option of commands with a prefix form too
+/// - It is an option of commands with a prefix form too
 ///   ([`FromArg`](crate::model::utils::args::FromArg)). Users type the value
 ///   or the name of a choice, in any case; a name with spaces needs quotes.
-/// - `list`: adds `CHOICES`, a slice of all variants, and `select_options()`,
-///   the same as options of a select menu (`select_option()` for one of
-///   them).
-/// - `id`: the enum can be a placeholder of a custom ID
+/// - `CHOICES` is a slice of all variants, and `select_options()` gives them
+///   as options of a select menu (`select_option()` for one of them).
+/// - It can be a placeholder of a custom ID
 ///   ([`IdSegment`](crate::interaction::component::IdSegment)), written as
-///   its value. A value with a `:` in it is refused at compile time.
+///   its value. An enum with a `:` in a value cannot, since that separates
+///   the parts of the ID.
 ///
 /// ```
 /// use rda::prelude::*;
 ///
 /// #[derive(Choice, Clone, Copy, Debug, PartialEq)]
-/// #[choice(prefix, list, id)]
 /// enum Unit {
 ///     Celsius,
 ///     Fahrenheit,

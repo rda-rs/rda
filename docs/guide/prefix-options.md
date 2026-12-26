@@ -79,9 +79,8 @@ with RDA's argument reader (`rda::model::utils::args`):
 - Text that does not fit gets a reply explaining what is wrong, such as
   "Argument 1: expected an integer, got `abc`."
 
-A `#[derive(Choice)]` enum needs the key `prefix`: `#[choice(prefix)]`.
-Users then type a choice's value or its name, in any case; a name with
-spaces needs quotes.
+For a `#[derive(Choice)]` enum, users type a choice's value or its name, in
+any case; a name with spaces needs quotes.
 
 Option types must work both ways: strings, integers, `f64`, `bool`,
 `Duration`, `UserId`, `ChannelId` and `RoleId` (a mention or an ID),

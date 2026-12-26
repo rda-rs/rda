@@ -6,6 +6,7 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::meta::ParseNestedMeta;
 use syn::punctuated::Punctuated;
+use syn::spanned::Spanned as _;
 use syn::{Expr, Ident, LitBool, LitStr, Token};
 
 use crate::command::Errors;
@@ -51,8 +52,8 @@ pub(crate) struct TopLevel {
     /// `middleware = path` (repeatable): `async fn(Ctx, Next) -> Result`s
     /// that run around the command's (or every subcommand's) uses.
     middleware: Vec<syn::Path>,
-    /// `rerun_on_edit = false`: an edit of the message does not run the
-    /// prefix command again.
+    /// `rerun_on_edit`: an edit of the message runs the prefix command again;
+    /// `rerun_on_edit = false` for a subcommand of a group that has the key.
     pub(crate) rerun_on_edit: Option<LitBool>,
 }
 
@@ -221,7 +222,13 @@ impl TopLevel {
                 self.on_error = Some(meta.value()?.parse()?);
             }
             "middleware" => self.middleware.push(meta.value()?.parse()?),
-            "rerun_on_edit" => self.rerun_on_edit = Some(meta.value()?.parse()?),
+            "rerun_on_edit" => {
+                self.rerun_on_edit = Some(if meta.input.peek(Token![=]) {
+                    meta.value()?.parse()?
+                } else {
+                    LitBool::new(true, meta.path.span())
+                });
+            }
             "cooldown" => {
                 let expr: Expr = meta.value()?.parse()?;
                 if !starts_with_call(&expr) {

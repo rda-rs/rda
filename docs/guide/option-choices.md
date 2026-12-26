@@ -39,11 +39,10 @@ async fn greet(
 `tone.choice_name()` gives the name shown for a value. An enum can have at
 most 25 variants; use autocomplete for longer lists.
 
-Three keys on the enum let you use it in more places:
+The enum also works in other places:
 
 ```rust
 #[derive(Choice, Clone, Copy, Debug)]
-#[choice(prefix, list, id)]
 enum Size {
     Small,
     Large,
@@ -52,11 +51,10 @@ enum Size {
 let menu = Select::string("size").options(Size::select_options());
 ```
 
-- `prefix`: the enum also works in [prefix commands](prefix-options.md).
-- `list`: adds `Size::CHOICES` with all variants, and
-  `Size::select_options()` for a select menu. The menu's handler takes
-  `SelectedOne(size): SelectedOne<Size>`.
-- `id`: the enum can stand in a custom ID: `#[component("buy:{size}")]`.
+- It is an option of [prefix commands](prefix-options.md).
+- `Size::CHOICES` has all variants, and `Size::select_options()` fills a
+  select menu. The menu's handler takes `SelectedOne(size): SelectedOne<Size>`.
+- It can stand in a custom ID: `#[component("buy:{size}")]`.
 
 ## Option groups
 

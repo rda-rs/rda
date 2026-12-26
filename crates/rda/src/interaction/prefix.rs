@@ -250,9 +250,9 @@ pub struct PrefixSpec {
     pub args: Option<Vec<PrefixArg>>,
     /// Whether [edit tracking](PrefixConfig::edit_tracking) runs the
     /// command again when the user edits the message after the command
-    /// ran. On by default; it changes nothing without edit tracking. See
-    /// [`rerun_on_edit`](Self::rerun_on_edit).
-    pub rerun_on_edit: bool,
+    /// ran. `None` (the default) takes the setting of its group, and is off
+    /// without one. See [`rerun_on_edit`](Self::rerun_on_edit).
+    pub rerun_on_edit: Option<bool>,
     /// For a group, the name of the subcommand that runs when the message
     /// names none. `None` (the default) answers with the list of
     /// subcommands. See [`default_subcommand`](Self::default_subcommand).
@@ -270,7 +270,7 @@ impl PrefixSpec {
             nsfw: false,
             default_permissions: None,
             args: None,
-            rerun_on_edit: true,
+            rerun_on_edit: None,
             default_subcommand: None,
         }
     }
@@ -377,19 +377,19 @@ impl PrefixSpec {
     /// Sets whether an edit of the message runs the command again after it
     /// ran, for a bot with [edit tracking](PrefixConfig::edit_tracking).
     ///
-    /// Turn it off for a command whose effect must not happen twice, such
-    /// as a payment, a ban or an entry in a list: with edit tracking, `!pay
+    /// Without this it does not. Turn it on for a command that only shows
+    /// something, such as a search or a calculation; the edit then changes
+    /// the answer. Leave it off where the effect must not happen twice: `!pay
     /// @Sam 50` corrected to `!pay @Sam 60` would pay both amounts. The
-    /// `#[command]` key is `rerun_on_edit = false`; on a group it covers
-    /// every subcommand.
+    /// `#[command]` key is `rerun_on_edit`; on a group it covers every
+    /// subcommand that does not say `rerun_on_edit = false`.
     ///
-    /// An edit still runs the command when it did not run before: the name
-    /// had a typo, a parameter could not be read, or a check refused the
-    /// use. A command that stays on can tell the runs apart with
-    /// [`Ctx::is_rerun`].
+    /// Whatever is set, an edit runs a command that did not run before: the
+    /// name had a typo, a parameter could not be read, or a check refused the
+    /// use. A command can tell the runs apart with [`Ctx::is_rerun`].
     #[must_use]
     pub fn rerun_on_edit(mut self, on: bool) -> Self {
-        self.rerun_on_edit = on;
+        self.rerun_on_edit = Some(on);
         self
     }
 
@@ -868,11 +868,10 @@ impl PrefixConfig {
     /// Message edits arrive with the `GUILD_MESSAGES` and
     /// `DIRECT_MESSAGES` intents, as new messages do.
     ///
-    /// **A command that ran runs again in full**: one that pays, bans or
-    /// adds something does it a second time. Set
-    /// `rerun_on_edit = false` on such commands
-    /// ([`PrefixSpec::rerun_on_edit`]), or let the command decide with
-    /// [`Ctx::is_rerun`].
+    /// A command that already ran runs again only with the key
+    /// `rerun_on_edit` ([`PrefixSpec::rerun_on_edit`]), and then in full: one
+    /// that pays, bans or adds something would do it a second time.
+    /// [`Ctx::is_rerun`] tells it.
     #[must_use]
     pub fn edit_tracking(mut self, tracking: EditTracking) -> Self {
         self.edit_tracking = Some(tracking);
