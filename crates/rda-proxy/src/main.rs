@@ -17,6 +17,8 @@
 //! `rda-proxy fatal status|clear`, with the options of `rda-proxy
 //! gateway`, shows or deletes the fatal error marker that makes a restart
 //! of the gateway proxy wait after a rejected token or refused intents.
+//! `rda-proxy quarantine list|replay|discard` looks after the events the
+//! workers could not finish.
 //!
 //! Exit codes: 0 after a clean shutdown, 1 when serving failed, 2 for a
 //! usage error, 75 when `rda-proxy gateway` cannot start its shards before
@@ -74,6 +76,8 @@ Commands:
   rest     Forward Discord REST requests with shared rate limits
   gateway  Run shards and publish their events to a broker
   fatal    Show or delete the gateway proxy's fatal error marker
+  quarantine
+           List, replay or discard the events the workers could not finish
   help     Show this help
 
 Run `rda-proxy <COMMAND> --help` for its options.";
@@ -99,6 +103,11 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("fatal") => ExitCode::from(fatal(&args[1..])),
+        Some("quarantine") if args[1..].iter().any(|arg| arg == "-h" || arg == "--help") => {
+            say(&mut std::io::stdout(), format_args!("{QUARANTINE_USAGE}"));
+            ExitCode::SUCCESS
+        }
+        Some("quarantine") => ExitCode::from(quarantine(&args[1..])),
         Some("help" | "-h" | "--help") => {
             say(&mut std::io::stdout(), format_args!("{USAGE}"));
             ExitCode::SUCCESS
@@ -170,6 +179,59 @@ fn fatal(args: &[String]) -> u8 {
         Ok(config) => config,
         Err(code) => return code,
     };
+    print_result(gateway::fatal::manage(&config, action))
+}
+
+/// The help text of `rda-proxy quarantine`.
+const QUARANTINE_USAGE: &str = "\
+rda-proxy quarantine: look after the events the workers could not finish
+
+Usage: rda-proxy quarantine list [OPTIONS of rda-proxy gateway]
+       rda-proxy quarantine replay <all | ID...> [OPTIONS]
+       rda-proxy quarantine discard <all | ID...> [OPTIONS]
+
+An event whose worker died on it several times is set aside in the
+broker, so it cannot stop the workers for good. `list` shows these events
+with their IDs. Once the cause is fixed, `replay` hands them to the
+workers again; `discard` gives them up. Use the proxy's settings (the same
+options and RDA_PROXY_* variables). Only Redis and the broker are
+contacted, never Discord. `all` takes up to 1000 events at once.
+
+Exit codes: 0 on success, 1 when Redis or the broker failed, 2 for a
+wrong command line, 78 for a wrong setting.";
+
+/// Runs `rda-proxy quarantine` and returns the exit code.
+fn quarantine(args: &[String]) -> u8 {
+    use gateway::quarantine::{Manage, Which};
+
+    // The events come before the options.
+    let options = args.iter().position(|arg| arg.starts_with("--"));
+    let (words, options) = args.split_at(options.unwrap_or(args.len()));
+    let action = match words {
+        [list] if list == "list" => Ok(Manage::List),
+        [replay, events @ ..] if replay == "replay" => Which::parse(events).map(Manage::Replay),
+        [discard, events @ ..] if discard == "discard" => Which::parse(events).map(Manage::Discard),
+        _ => Err("the quarantine command is `list`, `replay` or `discard`".to_owned()),
+    };
+    let action = match action {
+        Ok(action) => action,
+        Err(error) => {
+            say(
+                &mut std::io::stderr(),
+                format_args!("error: {error}\n\n{QUARANTINE_USAGE}"),
+            );
+            return EXIT_USAGE;
+        }
+    };
+    let config = match load_gateway_config(options) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    print_result(gateway::quarantine::manage(&config, &action))
+}
+
+/// Runs `command`, prints what it returns and gives the exit code.
+fn print_result(command: impl Future<Output = Result<String, String>>) -> u8 {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -183,7 +245,7 @@ fn fatal(args: &[String]) -> u8 {
             return EXIT_FAILED;
         }
     };
-    match runtime.block_on(gateway::fatal::manage(&config, action)) {
+    match runtime.block_on(command) {
         Ok(text) => {
             let _ = std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes());
             0

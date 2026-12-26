@@ -45,6 +45,7 @@ pub(crate) mod health;
 mod leases;
 mod presence;
 mod publish;
+pub(crate) mod quarantine;
 mod reshard;
 #[cfg(test)]
 mod reshard_tests;
@@ -77,7 +78,7 @@ use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
 use rda_gateway::source::log::{LogBroker, PartitionLog};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
-use rda_kafka::{Identity, KafkaLog, SaslMechanism, TrustRoots};
+use rda_kafka::{KafkaLog, SaslMechanism};
 use rda_model::gateway::GatewayBotSessionStartLimit;
 use rda_nats::NatsLog;
 use rda_redis::broker::RedisBroker;
@@ -133,14 +134,9 @@ pub(crate) async fn run(
     stats: Arc<GatewayStats>,
     signal: impl Future<Output = ()>,
 ) -> Stopped {
-    let store = match RedisStore::builder(&config.redis_url)
-        .prefix(&config.prefix)
-        .connect()
-        .await
-    {
+    let store = match connect(&config).await {
         Ok(store) => store,
-        // The error never holds the URL, so never its password.
-        Err(error) => return Stopped::Failed(format!("cannot connect to Redis: {error}")),
+        Err(error) => return Stopped::Failed(error),
     };
     let markers = fatal::markers(&config, &store);
     let mut signal = std::pin::pin!(signal);
@@ -975,6 +971,7 @@ async fn broker(
         BrokerChoice::Nats {
             url,
             credentials,
+            tls,
             stream,
             subject,
         } => {
@@ -984,6 +981,16 @@ async fn broker(
                 .max_len(config.max_len);
             if let Some(path) = credentials {
                 log = log.credentials_file(path);
+            }
+            if let Some(tls) = tls {
+                let invalid = |error| Stopped::Failed(format!("cannot use TLS for NATS: {error}"));
+                let (roots, identity) = tls.read().map_err(invalid)?;
+                if let Some(roots) = roots {
+                    log = log.tls_roots(roots);
+                }
+                if let Some(identity) = identity {
+                    log = log.tls_identity(identity);
+                }
             }
             // The error never holds the URL, so never its password.
             let log = log
@@ -1012,13 +1019,13 @@ async fn broker(
             }
             if let Some(tls) = tls {
                 let invalid = |error| Stopped::Failed(format!("cannot use TLS for Kafka: {error}"));
+                let (roots, identity) = tls.read().map_err(invalid)?;
                 log = log.tls();
-                if let Some(ca) = &tls.ca {
-                    log = log.tls_roots(TrustRoots::from_pem(ca.as_bytes()).map_err(invalid)?);
+                if let Some(roots) = roots {
+                    log = log.tls_roots(roots);
                 }
-                if let Some((chain, key)) = &tls.identity {
-                    let identity = Identity::from_pem(chain.as_bytes(), key.as_bytes());
-                    log = log.tls_identity(identity.map_err(invalid)?);
+                if let Some(identity) = identity {
+                    log = log.tls_identity(identity);
                 }
             }
             let log = log
@@ -1028,6 +1035,24 @@ async fn broker(
             Ok(Bus::Log(log_broker(Arc::new(log), config, store, clock)))
         }
     }
+}
+
+/// Connects to the proxy's Redis server; the message of a failure otherwise.
+pub(crate) async fn connect(config: &GatewayConfig) -> Result<RedisStore, String> {
+    let (roots, identity) = config
+        .redis_tls
+        .read()
+        .map_err(|error| format!("cannot use TLS for Redis: {error}"))?;
+    let mut store = RedisStore::builder(&config.redis_url).prefix(&config.prefix);
+    if let Some(roots) = roots {
+        store = store.tls_roots(roots);
+    }
+    if let Some(identity) = identity {
+        store = store.tls_identity(identity);
+    }
+    // The error never holds the URL, so never its password.
+    let store = store.connect().await;
+    store.map_err(|error| format!("cannot connect to Redis: {error}"))
 }
 
 /// The log broker on `log`, coordinated through `store`.

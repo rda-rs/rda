@@ -89,12 +89,7 @@ pub(crate) enum Manage {
 ///
 /// A message when Redis cannot be reached or fails.
 pub(crate) async fn manage(config: &GatewayConfig, action: Manage) -> Result<String, String> {
-    let store = RedisStore::builder(&config.redis_url)
-        .prefix(&config.prefix)
-        .connect()
-        .await
-        // The error never holds the URL, so never its password.
-        .map_err(|error| format!("cannot connect to Redis: {error}"))?;
+    let store = super::connect(config).await?;
     let markers = markers(config, &store);
     let failed = |error| format!("Redis failed: {error}");
     match action {
