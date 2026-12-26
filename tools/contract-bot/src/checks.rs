@@ -37,6 +37,10 @@ use crate::unknown::{UnknownField, scan_response};
 
 /// The name of the guild command the command checks overwrite.
 pub const COMMAND_NAME: &str = "contract-check";
+/// The name of the guild sticker the sticker check uploads and deletes.
+const STICKER_NAME: &str = "contract check";
+/// Its file: a circle of 320 x 320 pixels.
+const STICKER: &[u8] = include_bytes!("sticker.png");
 
 /// Where the checks run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -468,6 +472,48 @@ impl Walker {
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(((), scan("GET /guilds/{guild_id}/messages/search", &found)))
+        })
+        .await;
+
+        // REST: a guild sticker, from a file to its deletion.
+        walk.check("rest.sticker", async {
+            let sticker = target
+                .guild
+                .create_sticker(&http, STICKER_NAME, "wave", STICKER)
+                .description("An RDA contract check")
+                .await
+                .map_err(|e| e.to_string())?;
+            let mut drift = scan("POST /guilds/{guild_id}/stickers", &sticker);
+            let edited = target
+                .guild
+                .edit_sticker(&http, sticker.id)
+                .description("An RDA contract check, edited")
+                .await
+                .map_err(|e| e.to_string());
+            let listed = target
+                .guild
+                .fetch_stickers(&http)
+                .await
+                .map_err(|e| e.to_string());
+            // Whatever failed: it takes one of the guild's few places.
+            target
+                .guild
+                .delete_sticker(&http, sticker.id)
+                .await
+                .map_err(|e| e.to_string())?;
+            let (edited, listed) = (edited?, listed?);
+            drift.extend(scan(
+                "PATCH /guilds/{guild_id}/stickers/{sticker_id}",
+                &edited,
+            ));
+            drift.extend(scan("GET /guilds/{guild_id}/stickers", &listed));
+            ensure(sticker.name.as_str() == STICKER_NAME, || {
+                format!("the sticker came back as {sticker:?}")
+            })?;
+            ensure(listed.iter().any(|one| one.id == sticker.id), || {
+                "the sticker is not in the guild's list".to_owned()
+            })?;
+            Ok(((), drift))
         })
         .await;
 

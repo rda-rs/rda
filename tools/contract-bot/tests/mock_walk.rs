@@ -167,6 +167,35 @@ fn discord(gateway_url: &str) -> MockDiscord {
             r#"{"doing_deep_historical_index": false, "messages": [], "total_results": 0}"#,
         ),
     );
+    let sticker = |description: &str| {
+        format!(
+            r#"{{"id": "950", "guild_id": "{GUILD}", "name": "contract check", "tags": "wave",
+            "type": 2, "format_type": 1, "available": true, "description": "{description}"}}"#
+        )
+    };
+    always(
+        Method::Post,
+        "/guilds/{guild_id}/stickers",
+        MockResponse::json(201, sticker("An RDA contract check")),
+    );
+    always(
+        Method::Patch,
+        "/guilds/{guild_id}/stickers/{sticker_id}",
+        MockResponse::json(200, sticker("An RDA contract check, edited")),
+    );
+    always(
+        Method::Get,
+        "/guilds/{guild_id}/stickers",
+        MockResponse::json(
+            200,
+            format!("[{}]", sticker("An RDA contract check, edited")),
+        ),
+    );
+    always(
+        Method::Delete,
+        "/guilds/{guild_id}/stickers/{sticker_id}",
+        MockResponse::no_content(),
+    );
     let edited = r#", "embeds": [], "attachments": [], "edited_timestamp": "2026-01-01T00:00:01Z""#;
     always(
         Method::Patch,
@@ -343,6 +372,7 @@ async fn a_run_walks_every_check_and_reports_drift() {
             "rest.message.components_v2",
             "rest.message.menus",
             "rest.message.search",
+            "rest.sticker",
             "rest.commands.list",
             "rest.commands.overwrite",
             "rest.commands.read_back",
