@@ -715,6 +715,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `Ffmpeg`: an FFmpeg that was installed by a package manager such as
+  Chocolatey or Scoop, which put a small program in front of it, could run on
+  after its track was dropped. It now ends with the track.
 - A button whose template separates numbers with `-`, such as
   `move:{x}-{y}`, was "no longer valid" when the first number was negative.
 - A job is not run again when Discord did what it asked for and only the

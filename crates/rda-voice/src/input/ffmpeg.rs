@@ -409,8 +409,11 @@ impl fmt::Debug for Producer {
 }
 
 impl Producer {
-    /// Starts the process at `position`.
+    /// Starts the process at `position`, unless the track is gone.
     fn start(&mut self, position: Duration) -> Result<(), InputError> {
+        if self.slot.state().closed {
+            return Ok(());
+        }
         let settings = &self.settings;
         let mut command = Command::new(&settings.program);
         command
@@ -442,6 +445,7 @@ impl Producer {
             (child.stdin.take(), child.stdout.take(), child.stderr.take());
         {
             let mut state = self.slot.state();
+            // The track may have ended meanwhile.
             if state.closed {
                 let _ = child.kill();
             }
@@ -530,6 +534,15 @@ impl Produce for Producer {
     type Unit = f32;
 
     fn next(&mut self, output: &mut Vec<f32>) -> Result<bool, InputError> {
+        if self.slot.state().closed {
+            // Ended here, whatever still writes: the program may be one that
+            // only starts FFmpeg, as those of some package managers, and
+            // ending it leaves the real one running. Without a reader, that
+            // ends at its next write.
+            self.running = None;
+            self.slot.end();
+            return Ok(false);
+        }
         let Some(running) = &mut self.running else {
             return Ok(false);
         };
@@ -732,6 +745,11 @@ mod tests {
         drop(playing);
 
         // The same with a view of the process.
+        ends_with_its_track(ffmpeg);
+    }
+
+    /// Plays a sound without an end, and drops the track.
+    fn ends_with_its_track(ffmpeg: Ffmpeg) {
         let slot = Arc::new(Slot::default());
         let mut producer = Producer {
             settings: ffmpeg,
@@ -740,15 +758,53 @@ mod tests {
             running: None,
             buffer: vec![0; BLOCK * SAMPLE],
         };
+        // What is still in the pipe may come, and then the end.
+        let to_the_end = |producer: &mut Producer| {
+            let mut samples = Vec::new();
+            for _ in 0..2_000 {
+                samples.clear();
+                if !matches!(producer.next(&mut samples), Ok(true)) {
+                    return;
+                }
+            }
+            panic!("the process outlives its track");
+        };
         producer.start(Duration::ZERO).unwrap();
         assert!(producer.next(&mut Vec::new()).unwrap());
         drop(Guard(Arc::clone(&slot)));
-        let mut samples = Vec::new();
-        while let Ok(true) = producer.next(&mut samples) {}
+        to_the_end(&mut producer);
         assert!(slot.state().child.is_none(), "the process was waited for");
         // Nothing starts for a track that is gone.
         producer.start(Duration::ZERO).unwrap();
-        while let Ok(true) = producer.next(&mut samples) {}
+        to_the_end(&mut producer);
+        assert!(slot.state().child.is_none(), "nothing started");
+    }
+
+    /// Package managers put a small program in front of FFmpeg that starts
+    /// the real one. Ending it does not end the other.
+    #[test]
+    fn a_process_behind_another_one_ends_with_the_track() {
+        if !installed() {
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("rda-ffmpeg-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (name, script) = if cfg!(windows) {
+            ("front.cmd", "@ffmpeg %*\r\n")
+        } else {
+            ("front.sh", "#!/bin/sh\nffmpeg \"$@\" &\nwait\n")
+        };
+        let front = folder.join(name);
+        std::fs::write(&front, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::Permissions::from_mode(0o700);
+            std::fs::set_permissions(&front, mode).unwrap();
+        }
+        let ffmpeg = Ffmpeg::new().program(&front).input_args(["-f", "lavfi"]);
+        ends_with_its_track(ffmpeg);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[tokio::test]
