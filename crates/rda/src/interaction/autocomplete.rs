@@ -19,7 +19,6 @@ use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_http::api::ApplicationCommandAutocompleteCallbackRequest;
 use rda_model::command::ChoiceValue;
 use rda_model::id::{ChannelId, GuildId, UserId};
-use rda_model::interaction::InteractionCallbackType;
 use rda_model::raw::RawValue;
 use rda_model::str::Str;
 
@@ -392,10 +391,7 @@ fn body(suggestions: impl IntoSuggestions) -> ApplicationCommandAutocompleteCall
         })
         .collect();
     let data = RawValue::Object(vec![(Str::from("choices"), RawValue::Array(choices))]);
-    ApplicationCommandAutocompleteCallbackRequest::new(
-        data,
-        InteractionCallbackType::ApplicationCommandAutocompleteResult,
-    )
+    ApplicationCommandAutocompleteCallbackRequest::new(data)
 }
 
 /// Answers an autocomplete request with `suggestions`: at most 25 are

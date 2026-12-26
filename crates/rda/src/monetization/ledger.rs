@@ -599,7 +599,7 @@ async fn consume_on_discord(
     // Entitlement" (204 No Content).
     match http
         .api()
-        .consume_entitlement(entitlement.application_id, entitlement.id.cast())
+        .consume_entitlement(entitlement.application_id, entitlement.id)
         .await
     {
         Ok(()) => Ok(Finish::Consumed),

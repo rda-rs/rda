@@ -1102,7 +1102,7 @@ pub struct ExternalScheduledEvent {
     pub user_count: Option<i64>,
     /// The current user's RSVP to the event; `None` when they have none or
     /// Discord leaves it out.
-    pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+    pub user_rsvp: Option<Box<crate::scheduled_event::ScheduledEventUser>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -1272,7 +1272,9 @@ impl ExternalScheduledEvent {
                     crate::scheduled_event::GuildScheduledEventStatus,
                 > = None;
                 let mut field_17: Option<i64> = None;
-                let mut field_18: Option<crate::scheduled_event::ScheduledEventUser> = None;
+                let mut field_18: Option<
+                    Box<crate::scheduled_event::ScheduledEventUser>,
+                > = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -1356,9 +1358,11 @@ impl ExternalScheduledEvent {
 #[non_exhaustive]
 pub struct GuildScheduledEventException {
     /// The ID of the exception, which identifies the occurrence it changes.
-    pub event_exception_id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub event_exception_id: crate::id::Id<
+        crate::id::marker::ScheduledEventExceptionMarker,
+    >,
     /// The ID of the recurring scheduled event the exception belongs to.
-    pub event_id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub event_id: crate::id::Id<crate::id::marker::ScheduledEventMarker>,
     /// Whether the occurrence is canceled.
     pub is_canceled: bool,
     /// The new end time of the occurrence; `None` when the end time is unchanged.
@@ -1453,10 +1457,10 @@ impl GuildScheduledEventException {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ScheduledEventExceptionMarker>,
                 > = None;
                 let mut field_1: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ScheduledEventMarker>,
                 > = None;
                 let mut field_2: Option<bool> = None;
                 let mut field_3: Option<crate::timestamp::Timestamp> = None;
@@ -1748,7 +1752,7 @@ pub struct ScheduledEvent {
     pub user_count: Option<i64>,
     /// The current user's RSVP to the event; `None` when they have none or
     /// Discord leaves it out.
-    pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+    pub user_rsvp: Option<Box<crate::scheduled_event::ScheduledEventUser>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -1911,7 +1915,9 @@ impl ScheduledEvent {
                     crate::scheduled_event::GuildScheduledEventStatus,
                 > = None;
                 let mut field_16: Option<i64> = None;
-                let mut field_17: Option<crate::scheduled_event::ScheduledEventUser> = None;
+                let mut field_17: Option<
+                    Box<crate::scheduled_event::ScheduledEventUser>,
+                > = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -1992,7 +1998,7 @@ pub struct ScheduledEventUser {
     /// The ID of the single occurrence of a recurring event the RSVP is for;
     /// `None` when it applies to the whole event.
     pub guild_scheduled_event_exception_id: Option<
-        crate::id::Id<crate::id::marker::GenericMarker>,
+        crate::id::Id<crate::id::marker::ScheduledEventExceptionMarker>,
     >,
     /// The ID of the scheduled event the user subscribed to.
     pub guild_scheduled_event_id: crate::id::Id<crate::id::marker::ScheduledEventMarker>,
@@ -2099,7 +2105,7 @@ impl ScheduledEventUser {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ScheduledEventExceptionMarker>,
                 > = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::ScheduledEventMarker>,
@@ -2329,7 +2335,7 @@ pub struct StageScheduledEvent {
     pub user_count: Option<i64>,
     /// The current user's RSVP to the event; `None` when they have none or
     /// Discord leaves it out.
-    pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+    pub user_rsvp: Option<Box<crate::scheduled_event::ScheduledEventUser>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -2499,7 +2505,9 @@ impl StageScheduledEvent {
                     crate::scheduled_event::GuildScheduledEventStatus,
                 > = None;
                 let mut field_17: Option<i64> = None;
-                let mut field_18: Option<crate::scheduled_event::ScheduledEventUser> = None;
+                let mut field_18: Option<
+                    Box<crate::scheduled_event::ScheduledEventUser>,
+                > = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -2626,7 +2634,7 @@ pub struct VoiceScheduledEvent {
     pub user_count: Option<i64>,
     /// The current user's RSVP to the event; `None` when they have none or
     /// Discord leaves it out.
-    pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+    pub user_rsvp: Option<Box<crate::scheduled_event::ScheduledEventUser>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -2794,7 +2802,9 @@ impl VoiceScheduledEvent {
                     crate::scheduled_event::GuildScheduledEventStatus,
                 > = None;
                 let mut field_17: Option<i64> = None;
-                let mut field_18: Option<crate::scheduled_event::ScheduledEventUser> = None;
+                let mut field_18: Option<
+                    Box<crate::scheduled_event::ScheduledEventUser>,
+                > = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -3031,7 +3041,9 @@ impl AnyScheduledEvent {
                     crate::scheduled_event::GuildScheduledEventStatus,
                 > = None;
                 let mut field_17: Option<i64> = None;
-                let mut field_18: Option<crate::scheduled_event::ScheduledEventUser> = None;
+                let mut field_18: Option<
+                    Box<crate::scheduled_event::ScheduledEventUser>,
+                > = None;
                 let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?

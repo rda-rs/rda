@@ -42,6 +42,7 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("image_hash", Layer::Core),
     ("json", Layer::Core),
     ("limits", Layer::Core),
+    ("flags", Layer::Core),
     ("patch", Layer::Core),
     ("permissions", Layer::Core),
     ("raw", Layer::Core),
@@ -71,9 +72,8 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     // Gateway events use every area, glue included (audit log entries,
     // invites, ...).
     ("gateway", Layer::Events),
-    // The flag types of objects of every area, gateway events included.
-    ("flags", Layer::Events),
-    // Likewise the colors and times that Discord sends as numbers.
+    // Reads the colors and times that Discord sends as numbers, of objects of
+    // every area.
     ("color_fields", Layer::Events),
     ("gateway_times", Layer::Events),
     // The generated part of `gateway`: events, intents and keys.

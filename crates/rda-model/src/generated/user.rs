@@ -847,6 +847,88 @@ impl<'de> crate::de::Decode<'de> for PremiumType {
         Ok(value)
     }
 }
+/// A user's online status.
+///
+/// Values this version of RDA does not know are kept in
+/// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PresenceStatus {
+    /// Online.
+    ///
+    /// Discord value: `"online"`.
+    Online,
+    /// Do not disturb.
+    ///
+    /// Discord value: `"dnd"`.
+    Dnd,
+    /// Idle (away).
+    ///
+    /// Discord value: `"idle"`.
+    Idle,
+    /// Invisible: shown as offline. Only sent, never received.
+    ///
+    /// Discord value: `"invisible"`.
+    Invisible,
+    /// Offline.
+    ///
+    /// Discord value: `"offline"`.
+    Offline,
+    /// A value this version of RDA does not know.
+    Unknown(UnknownValue<Str>),
+}
+impl PresenceStatus {
+    /// The raw value Discord uses for this variant.
+    pub fn value(&self) -> &str {
+        match self {
+            Self::Online => "online",
+            Self::Dnd => "dnd",
+            Self::Idle => "idle",
+            Self::Invisible => "invisible",
+            Self::Offline => "offline",
+            Self::Unknown(value) => value.get(),
+        }
+    }
+    /// The variant for a raw value; unknown values become
+    /// [`Unknown`](Self::Unknown).
+    pub fn from_value(value: &str) -> Self {
+        match value {
+            "online" => Self::Online,
+            "dnd" => Self::Dnd,
+            "idle" => Self::Idle,
+            "invisible" => Self::Invisible,
+            "offline" => Self::Offline,
+            other => Self::Unknown(UnknownValue::new(Str::new(other))),
+        }
+    }
+}
+impl serde_core::Serialize for PresenceStatus {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.value())
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for PresenceStatus {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        crate::de::string(deserializer, Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for PresenceStatus {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "PresenceStatus");
+        }
+        Ok(value)
+    }
+}
 /// Whether a guild's members are notified of every message or only of mentions by default.
 ///
 /// Values this version of RDA does not know are kept in
@@ -1117,7 +1199,7 @@ pub struct ConnectedAccountGuild {
     /// The hash of the guild's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
     /// The ID of the guild.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The name of the guild.
     pub name: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -1200,9 +1282,7 @@ impl ConnectedAccountGuild {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::image_hash::ImageHash> = None;
-                let mut field_1: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -1390,7 +1470,7 @@ pub struct User {
     /// The flags of the user's account as a raw bit set, such as `1 << 0`
     /// Discord staff or `1 << 16` verified bot; `None` when Discord leaves them
     /// out, which does not mean that no flags are set.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::UserFlags>,
     /// The user's display name, shown instead of the username where set; `None`
     /// when the user has not set one.
     pub global_name: Option<crate::str::Str>,
@@ -1403,7 +1483,7 @@ pub struct User {
     /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
     /// bot developer; `None` when Discord leaves them out, which does not mean
     /// that no flags are set.
-    pub public_flags: Option<i64>,
+    pub public_flags: Option<crate::flags::UserFlags>,
     /// Whether the user is an official Discord system user, which sends urgent
     /// messages; `None` means it is not.
     pub system: Option<bool>,
@@ -1552,11 +1632,11 @@ impl User {
                 let mut field_4: Option<bool> = None;
                 let mut field_5: Option<crate::user::UserCollectibles> = None;
                 let mut field_6: Option<crate::str::Str> = None;
-                let mut field_7: Option<i64> = None;
+                let mut field_7: Option<crate::flags::UserFlags> = None;
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_10: Option<crate::user::UserPrimaryGuild> = None;
-                let mut field_11: Option<i64> = None;
+                let mut field_11: Option<crate::flags::UserFlags> = None;
                 let mut field_12: Option<bool> = None;
                 let mut field_13: Option<crate::str::Str> = None;
                 let mut field_14: Option<crate::str::Str> = None;
@@ -2249,7 +2329,7 @@ pub struct UserPii {
     /// The flags of the user's account as a raw bit set, such as `1 << 0`
     /// Discord staff or `1 << 16` verified bot; `None` when Discord leaves them
     /// out, which does not mean that no flags are set.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::UserFlags>,
     /// The user's display name, shown instead of the username where set; `None`
     /// when the user has not set one.
     pub global_name: Option<crate::str::Str>,
@@ -2257,10 +2337,10 @@ pub struct UserPii {
     pub id: crate::id::Id<crate::id::marker::UserMarker>,
     /// The language the user chose for their Discord client; an unknown locale
     /// without a name when Discord does not say.
-    pub locale: crate::user::Locale,
+    pub locale: Option<crate::user::Locale>,
     /// Whether the user has two-factor authentication turned on; also `false`
     /// when Discord does not say.
-    pub mfa_enabled: bool,
+    pub mfa_enabled: Option<bool>,
     /// The kind of Nitro subscription the user has; `None` when Discord leaves
     /// it out.
     pub premium_type: Option<crate::user::PremiumType>,
@@ -2271,7 +2351,7 @@ pub struct UserPii {
     /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
     /// bot developer; `None` when Discord leaves them out, which does not mean
     /// that no flags are set.
-    pub public_flags: Option<i64>,
+    pub public_flags: Option<crate::flags::UserFlags>,
     /// Whether the user is an official Discord system user, which sends urgent
     /// messages; `None` means it is not.
     pub system: Option<bool>,
@@ -2322,8 +2402,12 @@ impl serde_core::Serialize for UserPii {
             state.serialize_entry("global_name", value)?;
         }
         state.serialize_entry("id", &self.id)?;
-        state.serialize_entry("locale", &self.locale)?;
-        state.serialize_entry("mfa_enabled", &self.mfa_enabled)?;
+        if let Some(value) = &self.locale {
+            state.serialize_entry("locale", value)?;
+        }
+        if let Some(value) = &self.mfa_enabled {
+            state.serialize_entry("mfa_enabled", value)?;
+        }
         if let Some(value) = &self.premium_type {
             state.serialize_entry("premium_type", value)?;
         }
@@ -2425,14 +2509,14 @@ impl UserPii {
                 let mut field_5: Option<crate::user::UserCollectibles> = None;
                 let mut field_6: Option<crate::str::Str> = None;
                 let mut field_7: Option<crate::str::Str> = None;
-                let mut field_8: Option<i64> = None;
+                let mut field_8: Option<crate::flags::UserFlags> = None;
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_11: Option<crate::user::Locale> = None;
                 let mut field_12: Option<bool> = None;
                 let mut field_13: Option<crate::user::PremiumType> = None;
                 let mut field_14: Option<crate::user::UserPrimaryGuild> = None;
-                let mut field_15: Option<i64> = None;
+                let mut field_15: Option<crate::flags::UserFlags> = None;
                 let mut field_16: Option<bool> = None;
                 let mut field_17: Option<crate::str::Str> = None;
                 let mut field_18: Option<bool> = None;
@@ -2480,8 +2564,8 @@ impl UserPii {
                         global_name: field_9,
                         id: field_10
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                        locale: field_11.unwrap_or(crate::user::Locale::from_value("")),
-                        mfa_enabled: field_12.unwrap_or(false),
+                        locale: field_11,
+                        mfa_enabled: field_12,
                         premium_type: field_13,
                         primary_guild: field_14,
                         public_flags: field_15,
@@ -2923,7 +3007,7 @@ impl UserSelectComponent {
 #[non_exhaustive]
 pub struct UserSelectDefaultValue {
     /// The ID of the user selected by default.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::UserMarker>,
     /// The kind of value; always a user here.
     pub kind: crate::component::SnowflakeSelectDefaultValueType,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -3003,9 +3087,7 @@ impl UserSelectDefaultValue {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_0: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_1: Option<
                     crate::component::SnowflakeSelectDefaultValueType,
                 > = None;

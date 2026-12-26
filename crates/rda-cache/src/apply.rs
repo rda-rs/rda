@@ -1525,7 +1525,7 @@ pub(crate) fn automod_rule_ids(
         AutoModerationRule::MlSpam(rule) => (rule.guild_id, rule.id),
         AutoModerationRule::MentionSpam(rule) => (rule.guild_id, rule.id),
         // The API description types this ID loosely; it is a rule ID.
-        AutoModerationRule::UserProfile(rule) => (rule.guild_id, rule.id.cast()),
+        AutoModerationRule::UserProfile(rule) => (rule.guild_id, rule.id),
         _ => return None,
     })
 }

@@ -10,8 +10,6 @@ use rda_http::api::PruneGuildRequest;
 use rda_http::client::Http;
 use rda_model::guild::GuildMember;
 use rda_model::id::{GuildId, RoleId};
-use rda_model::raw::RawValue;
-use rda_model::str::Str;
 
 use super::Gate;
 use crate::error::{Error, Result};
@@ -197,12 +195,7 @@ impl IntoFuture for Prune {
                 body = body.days(i64::from(days));
             }
             if !self.roles.is_empty() {
-                let roles = self
-                    .roles
-                    .iter()
-                    .map(|role| RawValue::String(Str::from(role.get().to_string())))
-                    .collect();
-                body = body.include_roles(RawValue::Array(roles));
+                body = body.include_roles(self.roles);
             }
             if !self.compute_prune_count {
                 body = body.compute_prune_count(false);
@@ -258,7 +251,7 @@ async fn count(prune: &Prune) -> Result<u64> {
     if !prune.roles.is_empty() {
         // discord: developers/resources/guild.mdx, "Get Guild Prune
         // Count": include_roles is a comma-delimited list here.
-        request = request.with_include_roles(prune.roles.iter().copied());
+        request = request.include_roles(prune.roles.iter().copied());
     }
     let result = request.await?;
     result

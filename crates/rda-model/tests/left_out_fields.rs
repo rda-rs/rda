@@ -173,13 +173,13 @@ fn components_read_without_their_optional_fields() {
 #[test]
 fn an_unreadable_component_does_not_cost_the_message() {
     let mut message: Value = serde_json::from_str(MESSAGE).unwrap();
-    // Media without the `id` that only the API description knows.
-    let media = json!({"url": "https://example.com/a.png"});
+    // Media without the address that all media have.
+    let media = json!({"id": "1"});
     message["components"] = json!([
         {"type": 10, "id": 1, "content": "hi"},
         {"type": 13, "id": 2, "file": media, "name": "a", "size": 1, "spoiler": false},
         {"type": 12, "id": 3, "items": [{"media": media, "spoiler": false},
-            {"media": {"id": "1", "url": "https://example.com/a.png"}, "spoiler": true}]},
+            {"media": {"url": "https://example.com/a.png"}, "spoiler": true}]},
         {"type": 17, "id": 4, "spoiler": false, "components": [
             {"type": 13, "id": 5, "file": media, "name": "a", "size": 1, "spoiler": false},
             {"type": 10, "id": 6, "content": "in"}]}
@@ -195,7 +195,9 @@ fn an_unreadable_component_does_not_cost_the_message() {
     else {
         panic!("unexpected components: {:?}", message.components);
     };
+    // The `id` of a media item is only in the API description.
     assert_eq!(gallery.items.len(), 1);
+    assert_eq!(gallery.items[0].media.id, None);
     assert!(matches!(
         container.components.as_slice(),
         [ContainerChild::TextDisplay(_)]
@@ -262,14 +264,11 @@ fn an_integration_without_a_user_is_kept() {
     let mut new = old.clone();
     new["user"] = json!({"id": "5", "username": "x", "discriminator": "0"});
     let list: Vec<Integration> = read(json!([old, bot, new]));
-    let Integration::Unknown { raw, .. } = &list[0] else {
+    let Integration::ExternalConnection(twitch) = &list[0] else {
         panic!("unexpected integration: {:?}", list[0]);
     };
-    assert_eq!(raw.get("id").and_then(|id| id.as_str()), Some("1"));
-    assert_eq!(
-        raw.get("name").and_then(|name| name.as_str()),
-        Some("stream")
-    );
+    assert_eq!(&*twitch.id, "1");
+    assert_eq!(twitch.user, None);
     assert_eq!(serde_json::to_value(&list[0]).unwrap(), old);
     assert!(matches!(list[1], Integration::Discord(_)));
     assert!(matches!(list[2], Integration::ExternalConnection(_)));
@@ -289,12 +288,13 @@ fn counts_and_flags_discord_does_not_document_as_required_read_as_zero() {
         "guild_id": "2", "name": "t", "owner_id": "3", "parent_id": "4", "thread_metadata":
         {"archived": false, "auto_archive_duration": 1440, "locked": false,
             "archive_timestamp": "2026-01-01T00:00:00+00:00"}}));
-    assert_eq!((thread.flags, thread.message_count), (0, 0));
+    assert!(thread.flags.is_empty());
+    assert_eq!(thread.message_count, 0);
 
     // discord: developers/interactions/application-commands.mdx, "Example
     // Interaction" of user commands: a resolved member without `flags`.
     let member: rda_model::guild::BasicGuildMember = read(json!({"avatar": null, "nick": null,
         "joined_at": "2021-02-12T18:25:07.972000+00:00", "pending": false,
         "premium_since": null, "roles": []}));
-    assert_eq!(member.flags, 0);
+    assert!(member.flags.is_empty());
 }

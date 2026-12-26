@@ -195,10 +195,7 @@ impl EntitlementExt for Entitlement {
         Box::pin(async move {
             // discord: developers/resources/entitlement.mdx, "Consume an
             // Entitlement" (204 No Content).
-            Ok(http
-                .api()
-                .consume_entitlement(application, id.cast())
-                .await?)
+            Ok(http.api().consume_entitlement(application, id).await?)
         })
     }
 }

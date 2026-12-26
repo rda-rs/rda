@@ -9,11 +9,10 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_http::api::CreateGuildInviteRequest;
 use rda_http::client::Http;
-use rda_model::id::{ApplicationId, ChannelId, Id, RoleId, ScheduledEventId, UserId};
+use rda_model::id::{ApplicationId, ChannelId, RoleId, ScheduledEventId, UserId};
 use rda_model::invite::{GuildInvite, Invite, InviteTargetType};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
-use rda_model::raw::RawValue;
 use rda_model::utils::args::InviteCode;
 
 use super::{AsHttp, Gate, whole_seconds};
@@ -157,12 +156,6 @@ enum Target {
     Stream(UserId),
 }
 
-/// The IDs as a JSON array of strings.
-fn raw_ids<M>(ids: &[Id<M>]) -> RawValue {
-    let id = |id: &Id<M>| RawValue::String(id.to_string().into());
-    RawValue::Array(ids.iter().map(id).collect())
-}
-
 impl fmt::Debug for CreateInvite {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CreateInvite")
@@ -235,10 +228,10 @@ impl IntoFuture for CreateInvite {
                 body = body.unique(unique);
             }
             if !self.users.is_empty() {
-                body = body.target_user_ids(raw_ids(&self.users));
+                body = body.target_user_ids(self.users);
             }
             if !self.roles.is_empty() {
-                body = body.role_ids(raw_ids(&self.roles));
+                body = body.role_ids(self.roles);
             }
             body = match self.target {
                 Some(Target::Activity(application)) => body

@@ -1937,7 +1937,7 @@ pub struct ApplicationCommandInteractionMetadata {
     /// that user may differ from the one who triggered the interaction.
     pub authorizing_integration_owners: crate::interaction::AuthorizingIntegrationOwners,
     /// The ID of the interaction.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::InteractionMarker>,
     /// The ID of the first response message to the interaction; only set on
     /// follow-up messages, `None` on the first response itself.
     pub original_response_message_id: Option<
@@ -2058,7 +2058,7 @@ impl ApplicationCommandInteractionMetadata {
                     crate::interaction::AuthorizingIntegrationOwners,
                 > = None;
                 let mut field_1: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::InteractionMarker>,
                 > = None;
                 let mut field_2: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
@@ -4359,7 +4359,7 @@ pub struct EmbeddedActivityInstance {
     /// Where the instance runs: a channel in a guild or a private channel.
     pub location: crate::guild::ActivityLocation,
     /// The IDs of the users currently connected to the instance.
-    pub users: Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+    pub users: Vec<crate::id::Id<crate::id::marker::UserMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -4450,7 +4450,7 @@ impl EmbeddedActivityInstance {
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::guild::ActivityLocation> = None;
                 let mut field_4: Option<
-                    Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+                    Vec<crate::id::Id<crate::id::marker::UserMarker>>,
                 > = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -4908,7 +4908,7 @@ pub struct ModalSubmitInteractionMetadata {
     /// that user may differ from the one who triggered the interaction.
     pub authorizing_integration_owners: crate::interaction::AuthorizingIntegrationOwners,
     /// The ID of the interaction.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::InteractionMarker>,
     /// The ID of the first response message to the interaction; only set on
     /// follow-up messages, `None` on the first response itself.
     pub original_response_message_id: Option<
@@ -4916,7 +4916,9 @@ pub struct ModalSubmitInteractionMetadata {
     >,
     /// What the message records about the interaction that opened the modal: a
     /// command or a component interaction.
-    pub triggering_interaction_metadata: crate::interaction::TriggeringInteractionMetadata,
+    pub triggering_interaction_metadata: Box<
+        crate::interaction::TriggeringInteractionMetadata,
+    >,
     /// The kind of interaction; always a modal submission here.
     pub kind: crate::interaction::InteractionType,
     /// The user who triggered the interaction; `None` when Discord leaves it
@@ -5023,13 +5025,13 @@ impl ModalSubmitInteractionMetadata {
                     crate::interaction::AuthorizingIntegrationOwners,
                 > = None;
                 let mut field_1: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::InteractionMarker>,
                 > = None;
                 let mut field_2: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
                 let mut field_3: Option<
-                    crate::interaction::TriggeringInteractionMetadata,
+                    Box<crate::interaction::TriggeringInteractionMetadata>,
                 > = None;
                 let mut field_4: Option<crate::interaction::InteractionType> = None;
                 let mut field_5: Option<crate::user::User> = None;
@@ -6377,7 +6379,7 @@ impl InteractionMetadata {
                     crate::interaction::AuthorizingIntegrationOwners,
                 > = None;
                 let mut field_1: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::InteractionMarker>,
                 > = None;
                 let mut field_2: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
@@ -6392,7 +6394,7 @@ impl InteractionMetadata {
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
                 let mut field_8: Option<
-                    crate::interaction::TriggeringInteractionMetadata,
+                    Box<crate::interaction::TriggeringInteractionMetadata>,
                 > = None;
                 let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
@@ -7312,7 +7314,7 @@ impl TriggeringInteractionMetadata {
                     crate::interaction::AuthorizingIntegrationOwners,
                 > = None;
                 let mut field_1: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::InteractionMarker>,
                 > = None;
                 let mut field_2: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,

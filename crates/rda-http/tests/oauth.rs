@@ -538,7 +538,7 @@ async fn command_permissions_are_set_with_the_user_token() {
 
     let owner = OAuthHttp::from_grant(&http, &grant(SCOPE));
     let set = owner
-        .set_guild_application_command_permissions(app(), guild, command.cast(), [rule()])
+        .set_guild_application_command_permissions(app(), guild, command, [rule()])
         .await
         .unwrap();
     assert_eq!(set.permissions.len(), 1);
@@ -559,13 +559,13 @@ async fn command_permissions_are_set_with_the_user_token() {
 
     let many = std::iter::repeat_with(rule).take(101);
     let error = owner
-        .set_guild_application_command_permissions(app(), guild, command.cast(), many)
+        .set_guild_application_command_permissions(app(), guild, command, many)
         .await
         .unwrap_err();
     assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
     let other = OAuthHttp::from_grant(&http, &grant("identify"));
     let error = other
-        .set_guild_application_command_permissions(app(), guild, command.cast(), [rule()])
+        .set_guild_application_command_permissions(app(), guild, command, [rule()])
         .await
         .unwrap_err();
     assert!(

@@ -234,7 +234,7 @@ impl EditMember {
     ///
     /// ctx.guild_id()?
     ///     .edit_member(&ctx, member.user.id)
-    ///     .flags(member.flag_set() | MemberFlags::BYPASSES_VERIFICATION)
+    ///     .flags(member.flags | MemberFlags::BYPASSES_VERIFICATION)
     ///     .await?;
     /// # Ok(()) }
     /// ```
@@ -283,7 +283,7 @@ impl EditMember {
         if let Some(flags) = flags {
             // Discord accepts any of several permissions for it, so the
             // preflight leaves the check to Discord.
-            body = body.flags(flags.into());
+            body = body.flags(flags);
         }
 
         if let Some(nick) = &nick {

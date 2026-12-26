@@ -11,8 +11,7 @@ use http::HeaderValue;
 use rda_base::rt::{BoxFuture, MaybeSend};
 use rda_model::application::{ApplicationUserRoleConnection, OAuth2Scope};
 use rda_model::guild::{GuildMember, MyGuild};
-use rda_model::id::marker::GenericMarker;
-use rda_model::id::{ApplicationId, GuildId, Id, LobbyId, SkuId};
+use rda_model::id::{ApplicationId, CommandId, GuildId, LobbyId, SkuId};
 use rda_model::interaction::CommandPermissions;
 use rda_model::lobby::LobbyMessage;
 use rda_model::monetization::Entitlement;
@@ -363,7 +362,7 @@ impl OAuthHttp {
     ///         ApplicationCommandPermissionType::Role,
     ///     ),
     /// ];
-    /// user.set_guild_application_command_permissions(app, guild, command.cast(), rules)
+    /// user.set_guild_application_command_permissions(app, guild, command, rules)
     ///     .await?;
     /// # Ok(()) }
     /// ```
@@ -373,7 +372,7 @@ impl OAuthHttp {
         &self,
         application_id: ApplicationId,
         guild_id: GuildId,
-        command_id: Id<GenericMarker>,
+        command_id: CommandId,
         permissions: impl IntoIterator<Item = ApplicationCommandPermission>,
     ) -> BearerRequest<'_, CommandPermissions> {
         let permissions: Vec<_> = permissions.into_iter().collect();

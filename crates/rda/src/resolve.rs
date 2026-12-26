@@ -663,11 +663,7 @@ impl Resolver {
         {
             return Ok(Arc::new(found));
         }
-        let found = self
-            .http
-            .api()
-            .get_guild_sticker(guild, sticker.cast())
-            .await?;
+        let found = self.http.api().get_guild_sticker(guild, sticker).await?;
         Ok(Arc::new(found))
     }
 

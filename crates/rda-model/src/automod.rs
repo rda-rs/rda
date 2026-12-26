@@ -26,11 +26,11 @@ impl AutoModerationRule {
     /// The ID of the rule.
     pub fn id(&self) -> Option<AutoModerationRuleId> {
         match self {
-            Self::DefaultKeywordList(rule) => Some(rule.id.cast()),
-            Self::Keyword(rule) => Some(rule.id.cast()),
-            Self::MlSpam(rule) => Some(rule.id.cast()),
-            Self::MentionSpam(rule) => Some(rule.id.cast()),
-            Self::UserProfile(rule) => Some(rule.id.cast()),
+            Self::DefaultKeywordList(rule) => Some(rule.id),
+            Self::Keyword(rule) => Some(rule.id),
+            Self::MlSpam(rule) => Some(rule.id),
+            Self::MentionSpam(rule) => Some(rule.id),
+            Self::UserProfile(rule) => Some(rule.id),
             Self::Unknown { raw, .. } => raw.get("id")?.to_typed().ok(),
         }
     }

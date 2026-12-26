@@ -197,7 +197,7 @@ then they cannot communicate in the guild. Clearing it ends the timeout
 early. Needs `MODERATE_MEMBERS`; members with `ADMINISTRATOR` and
 the guild owner cannot be timed out (Discord answers 403)."""
 "update_guild_member.flags" = """
-The member's guild member flags. Only `BYPASSES_VERIFICATION` (`1 << 2`)
+The member's guild member flags. Only `BYPASSES_VERIFICATION`
 can be changed. Needs `MANAGE_GUILD`, `MANAGE_ROLES`, or all of
 `MODERATE_MEMBERS`, `KICK_MEMBERS` and `BAN_MEMBERS`."""
 "update_my_guild_member.nick" = """
@@ -2099,8 +2099,7 @@ The Discord user ID of the member."""
 String key/value pairs stored on the membership, at most 1000 characters
 in total."""
 "{LobbyMemberRequest,BulkLobbyMemberRequest,add_lobby_member}.flags" = """
-Lobby member flags as a raw bit field; bit 0 lets the member link a text
-channel to the lobby."""
+What the member may do in the lobby, such as linking a text channel to it."""
 "{LobbyMemberRequest,BulkLobbyMemberRequest,add_lobby_member}.additional_name" = """
 A second display name for the member, such as a character name, 1 to 80
 characters. Only the HTTP API can set it. Leaving it unset keeps an

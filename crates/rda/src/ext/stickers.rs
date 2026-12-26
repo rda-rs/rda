@@ -265,10 +265,10 @@ impl IntoFuture for EditSticker {
                     None => body.clear_description(),
                 };
             }
-            let mut request =
-                self.http
-                    .api()
-                    .update_guild_sticker(self.guild, self.sticker.cast(), body);
+            let mut request = self
+                .http
+                .api()
+                .update_guild_sticker(self.guild, self.sticker, body);
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
@@ -331,7 +331,7 @@ impl IntoFuture for DeleteSticker {
             let mut request = self
                 .http
                 .api()
-                .delete_guild_sticker(self.guild, self.sticker.cast());
+                .delete_guild_sticker(self.guild, self.sticker);
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

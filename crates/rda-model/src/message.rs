@@ -13,6 +13,7 @@ pub use reaction::ReactionEmoji;
 use std::fmt;
 
 use crate::cdn::{CdnUrl, ImageFormat, SignedUrl};
+use crate::flags::AttachmentFlags;
 use crate::str::Str;
 
 /// The CDN format of a sticker with the given format type.
@@ -82,25 +83,6 @@ impl MessageReference {
     // Structure" (`type?`: "If `type` is unset, `DEFAULT` can be assumed").
     pub fn reference_type(&self) -> MessageReferenceType {
         self.kind.unwrap_or(MessageReferenceType::Default)
-    }
-}
-
-impl MessageEmbed {
-    /// The embed's [`kind`](Self::kind) as a type, to match on; `None` when
-    /// Discord left it out.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use rda_model::message::{EmbedType, Message};
-    ///
-    /// fn has_preview(message: &Message) -> bool {
-    ///     let mut embeds = message.embeds.iter();
-    ///     embeds.any(|embed| embed.embed_type().is_some_and(|kind| kind != EmbedType::Rich))
-    /// }
-    /// ```
-    pub fn embed_type(&self) -> Option<EmbedType> {
-        self.kind.as_deref().map(EmbedType::from_value)
     }
 }
 
@@ -312,6 +294,52 @@ impl<'de> serde_core::Deserialize<'de> for MessageFlags {
 
 // Parsed by its `Deserialize` impl inside generated types.
 crate::de::plain!(MessageFlags, Nonce);
+
+impl ContentScanMetadata {
+    /// Whether Discord's content scanning found something: explicit content,
+    /// gore, self-harm or a kind this version of RDA has no name for.
+    /// [`flags`](Self::flags) says what.
+    ///
+    /// An app that posts media from users should look at this in the message it
+    /// sent, and again in each later `MessageUpdate` event of it: a scan can
+    /// take longer than sending, and its result then comes with an update.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::component::UnfurledMedia;
+    ///
+    /// fn must_go(media: &UnfurledMedia) -> bool {
+    ///     let scan = media.content_scan_metadata.as_ref();
+    ///     scan.is_some_and(|scan| scan.is_flagged())
+    /// }
+    /// ```
+    // discord: discord-api-docs developers/components/reference.mdx, "Content
+    // Scan Metadata".
+    pub fn is_flagged(&self) -> bool {
+        !self.flags.is_empty()
+    }
+}
+
+impl Attachment {
+    /// Whether the attachment is blurred until the user clicks it: marked
+    /// with the spoiler flag, or uploaded with a `SPOILER_` file name.
+    pub fn is_spoiler(&self) -> bool {
+        let spoiler = AttachmentFlags::IS_SPOILER;
+        self.flags.is_some_and(|flags| flags.contains(spoiler))
+            || self.filename.starts_with("SPOILER_")
+    }
+}
+
+impl MessageAttachment {
+    /// Whether the attachment is blurred until the user clicks it: marked
+    /// with the spoiler flag, or uploaded with a `SPOILER_` file name.
+    pub fn is_spoiler(&self) -> bool {
+        let spoiler = AttachmentFlags::IS_SPOILER;
+        self.flags.is_some_and(|flags| flags.contains(spoiler))
+            || self.filename.starts_with("SPOILER_")
+    }
+}
 
 #[cfg(test)]
 mod tests {

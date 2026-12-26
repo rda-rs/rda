@@ -453,13 +453,8 @@ impl CreateScheduledEvent {
                     ),
                 )?;
                 fill!(
-                    StageScheduledEventCreateRequest::new(
-                        GuildScheduledEventEntityType::StageInstance,
-                        self.name,
-                        privacy,
-                        self.start,
-                    )
-                    .channel_id(channel)
+                    StageScheduledEventCreateRequest::new(self.name, privacy, self.start,)
+                        .channel_id(channel)
                 )
             }
             EventLocation::Voice(channel) => {
@@ -472,13 +467,8 @@ impl CreateScheduledEvent {
                     ),
                 )?;
                 fill!(
-                    VoiceScheduledEventCreateRequest::new(
-                        GuildScheduledEventEntityType::Voice,
-                        self.name,
-                        privacy,
-                        self.start,
-                    )
-                    .channel_id(channel)
+                    VoiceScheduledEventCreateRequest::new(self.name, privacy, self.start,)
+                        .channel_id(channel)
                 )
             }
             EventLocation::External(location) => {
@@ -490,7 +480,6 @@ impl CreateScheduledEvent {
                 self.gate.guild(self.guild, Permissions::CREATE_EVENTS)?;
                 fill!(ExternalScheduledEventCreateRequest::new(
                     EntityMetadataExternal::new(location),
-                    GuildScheduledEventEntityType::External,
                     self.name,
                     privacy,
                     self.start,

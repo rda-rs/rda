@@ -135,7 +135,6 @@ impl Http {
     ) -> Request<'_, ()> {
         // discord: developers/resources/entitlement.mdx, "Delete Test
         // Entitlement" (204 No Content).
-        self.api()
-            .delete_entitlement(application_id, entitlement.cast())
+        self.api().delete_entitlement(application_id, entitlement)
     }
 }

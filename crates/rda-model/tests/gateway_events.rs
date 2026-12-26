@@ -138,7 +138,7 @@ fn ready_reads_the_documented_application_and_user_fields() {
     assert_eq!(ready.user.verified, Some(true));
     assert_eq!(ready.application.flags_new.as_deref(), Some("4294975488"));
     // Bit 32 only arrives in `flags_new`.
-    assert_eq!(ready.application.all_flags(), (1 << 32) | 8192);
+    assert_eq!(ready.application.all_flags().bits(), (1 << 32) | 8192);
 }
 
 #[test]
@@ -146,9 +146,14 @@ fn application_flags_tolerate_a_missing_or_malformed_flags_new() {
     let read = |json: &str| -> ReadyApplication {
         rda_model::json::from_slice(&mut json.as_bytes().to_vec()).unwrap()
     };
-    assert_eq!(read(r#"{"id": "1", "flags": 8192}"#).all_flags(), 8192);
     assert_eq!(
-        read(r#"{"id": "1", "flags": 8192, "flags_new": "many"}"#).all_flags(),
+        read(r#"{"id": "1", "flags": 8192}"#).all_flags().bits(),
+        8192
+    );
+    assert_eq!(
+        read(r#"{"id": "1", "flags": 8192, "flags_new": "many"}"#)
+            .all_flags()
+            .bits(),
         8192
     );
     let user: rda_model::user::User = rda_model::json::from_slice(

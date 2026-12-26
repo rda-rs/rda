@@ -79,7 +79,7 @@ impl InviteUsers {
         Box::pin(async move {
             let code = invite_code(&invite)?;
             for batch in users.chunks(BATCH) {
-                let body = BulkAddInviteTargetUsersRequest::new(batch.iter().map(|id| id.cast()));
+                let body = BulkAddInviteTargetUsersRequest::new(batch.iter().copied());
                 http.api()
                     .bulk_add_invite_target_users(code.as_str(), body)
                     .await?;
@@ -99,8 +99,7 @@ impl InviteUsers {
         Box::pin(async move {
             let code = invite_code(&invite)?;
             for batch in users.chunks(BATCH) {
-                let body =
-                    BulkRemoveInviteTargetUsersRequest::new(batch.iter().map(|id| id.cast()));
+                let body = BulkRemoveInviteTargetUsersRequest::new(batch.iter().copied());
                 http.api()
                     .bulk_remove_invite_target_users(code.as_str(), body)
                     .await?;

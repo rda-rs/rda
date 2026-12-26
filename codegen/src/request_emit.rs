@@ -12,6 +12,7 @@
 //! (which also serializes) is used.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -478,9 +479,8 @@ fn emit_one(
     let mut params = Vec::new();
     // The docs of the required fields `new` takes, one list item each.
     let mut arguments = Vec::new();
-    // The same for `typed`, which leaves out the fields with one legal value,
-    // and what it passes to `new`.
-    let mut typed = Typed::default();
+    // The fields with one legal value, which `new` fills in by itself.
+    let mut filled = Vec::new();
     let mut inits = Vec::new();
     let mut setters = Vec::new();
     let mut writes = Vec::new();
@@ -502,6 +502,7 @@ fn emit_one(
         };
         let (ty, nullable) = types::resolve(&schema, &ctx)?;
         let ty = request_type(ty, &def.source, json, overrides)?;
+        let ty = field_type(ty, &format!("{}.{json}", def.source), overrides)?;
         overrides.note_raw(&ty, &def.source, json);
         let rust = naming::value_name(json);
         if !idents.insert(rust.clone()) {
@@ -523,21 +524,7 @@ fn emit_one(
                 crate::overrides::REQUEST_DOCS
             ));
         };
-        let mut doc = docs(text);
-        if let Some(kind) = overrides.typed_setter.get(&item) {
-            if !matches!(ty, RustType::Raw) {
-                return Err(format!("[typed_setter] `{item}` is not raw JSON"));
-            }
-            let set = if def.patch && nullable {
-                quote! { rda_model::patch::Patch::Set }
-            } else {
-                quote! { Some }
-            };
-            setters.push(typed_setter(&item, kind, &rust, text, &set)?);
-            doc = docs(&format!(
-                "{text}\n\nTakes raw JSON; [`with_{rust}`](Self::with_{rust}) takes typed values."
-            ));
-        }
+        let doc = docs(text);
         let deprecated = overrides.deprecations.attribute(&item);
         let record = overrides.deprecations.record(&item, &http);
         let required = def.required.iter().any(|r| r == json);
@@ -561,18 +548,17 @@ fn emit_one(
                     .map_err(|error| format!("request field `{item}`: {error}"))?
             };
             if let Some(variant) = fixed {
-                typed.fill(json, &rust, &inner, &variant);
+                filled.push(filled_doc(json, &inner, &variant));
+                let variant = format_ident!("{variant}");
+                inits.push(quote! { #field: #inner::#variant, });
             } else {
-                typed.params.push(quote! { #field: #arg });
-                typed.arguments.push(argument_doc(&rust, text));
-                typed.values.push(quote! { #field });
-            }
-            params.push(quote! { #field: #arg });
-            arguments.push(argument_doc(&rust, text));
-            if field == convert.to_string() {
-                inits.push(quote! { #field, });
-            } else {
-                inits.push(quote! { #field: #convert, });
+                params.push(quote! { #field: #arg });
+                arguments.push(argument_doc(&rust, text));
+                if field == convert.to_string() {
+                    inits.push(quote! { #field, });
+                } else {
+                    inits.push(quote! { #field: #convert, });
+                }
             }
             writes.push(quote! { state.serialize_entry(#json, &self.#field)?; });
         } else if def.patch && nullable {
@@ -633,23 +619,24 @@ fn emit_one(
             }
         }
     }
-    let new_doc = if params.is_empty() {
-        docs("An empty body; set fields with the setters.")
+    let mut new_doc = if params.is_empty() {
+        "An empty body; set fields with the setters.".to_owned()
     } else {
-        let hint = typed.hint();
-        docs(&format!(
-            "A body with the required fields; set the others with the setters.{hint}\n\n\
-             # Arguments\n\n{}",
-            arguments.join("\n")
-        ))
+        "A body with the required fields; set the others with the setters.".to_owned()
     };
-    if !typed.filled.is_empty() && !idents.insert("typed".to_owned()) {
-        return Err(format!(
-            "{}: the field `typed` clashes with the constructor of that name",
-            def.source
-        ));
+    if !filled.is_empty() {
+        write!(
+            new_doc,
+            "\n\nAlready filled in, with the only value Discord takes here: {}.",
+            filled.join(" and ")
+        )
+        .expect("writing to a string cannot fail");
     }
-    let typed_constructor = typed.emit();
+    if !arguments.is_empty() {
+        write!(new_doc, "\n\n# Arguments\n\n{}", arguments.join("\n"))
+            .expect("writing to a string cannot fail");
+    }
+    let new_doc = docs(&new_doc);
     // Only the endpoints that take this body directly call it, so a body
     // used only inside another one leaves it unused.
     let note = (!notes.is_empty()).then(|| {
@@ -710,8 +697,6 @@ fn emit_one(
                 Self { #( #inits )* }
             }
 
-            #typed_constructor
-
             #( #setters )*
         }
 
@@ -730,81 +715,12 @@ fn emit_one(
     })
 }
 
-/// The `typed` constructor of a request struct: `new` without the fields
-/// that have only one legal value.
-#[derive(Default)]
-struct Typed {
-    /// The parameters it still takes.
-    params: Vec<TokenStream>,
-    /// Their docs, one list item each.
-    arguments: Vec<String>,
-    /// What it passes to `new`, in the order of `new`'s parameters.
-    values: Vec<TokenStream>,
-    /// The fields it fills in: the argument of `new` and a doc phrase.
-    filled: Vec<(String, String)>,
-}
-
-impl Typed {
-    /// Fills the field `json` (`rust` in `new`) with `variant` of the enum
-    /// `ty`.
-    fn fill(&mut self, json: &str, rust: &str, ty: &TokenStream, variant: &str) {
-        let path = ty.to_string().replace(' ', "");
-        let name = path.rsplit("::").next().unwrap_or(&path);
-        self.filled.push((
-            rust.to_owned(),
-            format!("`{json}` is\n[`{name}::{variant}`]({path}::{variant})"),
-        ));
-        let variant = format_ident!("{variant}");
-        self.values.push(quote! { #ty::#variant });
-    }
-
-    /// The sentence in the docs of `new` that points here, or nothing.
-    fn hint(&self) -> String {
-        if self.filled.is_empty() {
-            return String::new();
-        }
-        let names: BTreeSet<String> = self
-            .filled
-            .iter()
-            .map(|(rust, _)| format!("`{rust}`"))
-            .collect();
-        format!(
-            "\n\n[`typed`](Self::typed) does the same without {}, which can only have\n\
-             one value here.",
-            list(&names)
-        )
-    }
-
-    /// The constructor, or nothing when every field is a choice.
-    fn emit(&self) -> TokenStream {
-        if self.filled.is_empty() {
-            return TokenStream::new();
-        }
-        let Self {
-            params,
-            arguments,
-            values,
-            filled,
-        } = self;
-        let phrases: Vec<&str> = filled.iter().map(|(_, phrase)| phrase.as_str()).collect();
-        let mut text = format!(
-            "Like [`new`](Self::new), with the only value Discord takes already filled\n\
-             in: {}.",
-            phrases.join(" and ")
-        );
-        if !arguments.is_empty() {
-            text.push_str("\n\n# Arguments\n\n");
-            text.push_str(&arguments.join("\n"));
-        }
-        let doc = docs(&text);
-        quote! {
-            #doc
-            #[allow(clippy::too_many_arguments)]
-            pub fn typed(#( #params ),*) -> Self {
-                Self::new(#( #values ),*)
-            }
-        }
-    }
+/// What the docs of `new` say about the field `json` that it fills in with
+/// `variant` of the enum `ty`.
+fn filled_doc(json: &str, ty: &TokenStream, variant: &str) -> String {
+    let path = ty.to_string().replace(' ', "");
+    let name = path.rsplit("::").next().unwrap_or(&path);
+    format!("`{json}` is\n[`{name}::{variant}`]({path}::{variant})")
 }
 
 /// The variant a field must have, when its schema allows one value of a
@@ -828,50 +744,24 @@ fn only_value(
         .ok_or_else(|| format!("its only value {value} is not a named value of `{name}`"))
 }
 
-/// The second setter `with_<field>` of the raw JSON field `item`, which takes
-/// typed values: `ids:Marker` a list of IDs, `text` a string.
-fn typed_setter(
-    item: &str,
-    kind: &str,
-    rust: &str,
-    text: &str,
-    set: &TokenStream,
-) -> Result<TokenStream, String> {
-    let field = format_ident!("{rust}");
-    let setter = format_ident!("with_{rust}");
-    let doc = docs(&format!(
-        "{text}\n\nSets the same field as [`{rust}`](Self::{rust}), from typed values."
-    ));
-    let (argument, value) = if let Some(marker) = kind.strip_prefix("ids:") {
-        let marker = format_ident!("{marker}Marker");
-        (
-            quote! { impl IntoIterator<Item = rda_model::id::Id<rda_model::id::marker::#marker>> },
-            quote! {
-                rda_model::raw::RawValue::Array(
-                    #field
-                        .into_iter()
-                        .map(|id| rda_model::raw::RawValue::String(id.get().to_string().into()))
-                        .collect(),
-                )
-            },
-        )
-    } else if kind == "text" {
-        (
-            quote! { impl Into<rda_model::str::Str> },
-            quote! { rda_model::raw::RawValue::String(#field.into()) },
-        )
-    } else {
-        return Err(format!(
-            "[typed_setter] `{item}`: `{kind}` is neither `ids:Marker` nor `text`"
-        ));
+/// The type of the request field `item`: `ty`, or what `[request_field_type]`
+/// names for a field whose schema allows more than one JSON type.
+fn field_type(ty: RustType, item: &str, overrides: &Overrides) -> Result<RustType, String> {
+    let Some(kind) = overrides.request_field_type.get(item) else {
+        return Ok(ty);
     };
-    Ok(quote! {
-        #doc
-        pub fn #setter(mut self, #field: #argument) -> Self {
-            self.#field = #set(#value);
-            self
-        }
-    })
+    if !matches!(ty, RustType::Raw) {
+        return Err(format!(
+            "[request_field_type] `{item}` already has a type in the schema"
+        ));
+    }
+    match kind.strip_prefix("ids:") {
+        Some(marker) => Ok(RustType::Vec(Box::new(RustType::Id(marker.to_owned())))),
+        None if kind == "text" => Ok(RustType::Str),
+        None => Err(format!(
+            "[request_field_type] `{item}`: `{kind}` is neither `ids:Marker` nor `text`"
+        )),
+    }
 }
 
 /// A list item for the `# Arguments` section of `new`: the argument name
@@ -1245,21 +1135,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_field_with_one_legal_value_gets_a_constructor_without_it() {
+    fn a_field_with_one_legal_value_is_filled_in() {
         let code = shape_with_type(&[2]).unwrap();
-        // `new` keeps its signature.
         assert!(
-            code.contains(
-                "pub fn new (name : impl Into < rda_model :: str :: Str > , \
-                 kind : rda_model :: shape :: ShapeTypes) -> Self"
-            ),
+            code.contains("pub fn new (name : impl Into < rda_model :: str :: Str >) -> Self"),
             "{code}"
         );
         assert!(
-            code.contains(
-                "pub fn typed (name : impl Into < rda_model :: str :: Str >) -> Self \
-                 { Self :: new (name , rda_model :: shape :: ShapeTypes :: Square) }"
-            ),
+            code.contains("kind : rda_model :: shape :: ShapeTypes :: Square"),
             "{code}"
         );
         assert!(
@@ -1269,9 +1152,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_field_with_a_choice_gets_no_typed_constructor() {
+    fn a_field_with_a_choice_is_an_argument() {
         let code = shape_with_type(&[1, 2]).unwrap();
-        assert!(!code.contains("typed"), "{code}");
+        assert!(
+            code.contains("kind : rda_model :: shape :: ShapeTypes) -> Self"),
+            "{code}"
+        );
         let error = shape_with_type(&[3]).unwrap_err();
         assert!(error.contains("`update_shape.type`"), "{error}");
     }

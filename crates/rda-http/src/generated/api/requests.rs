@@ -74,40 +74,23 @@ pub struct ActionRowComponentForMessageRequest {
 impl ActionRowComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `components`: The row's content: 1 to 5 buttons, or a single select menu.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        components: impl IntoIterator<
-            Item = impl Into<crate::builders::component::Component>,
-        >,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            components: components.into_iter().map(Into::into).collect(),
-            id: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::ActionRow`](rda_model::component::MessageComponentType::ActionRow).
     ///
     /// # Arguments
     ///
     /// - `components`: The row's content: 1 to 5 buttons, or a single select menu.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         components: impl IntoIterator<
             Item = impl Into<crate::builders::component::Component>,
         >,
     ) -> Self {
-        Self::new(components, rda_model::component::MessageComponentType::ActionRow)
+        Self {
+            components: components.into_iter().map(Into::into).collect(),
+            id: None,
+            kind: rda_model::component::MessageComponentType::ActionRow,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -143,42 +126,24 @@ pub struct ActionRowComponentForModalRequest {
 impl ActionRowComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `components`: The text inputs in the row. Action rows with text inputs in modals are
-    ///   deprecated; wrap inputs in a label component instead.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        components: impl IntoIterator<
-            Item = crate::api::TextInputComponentForModalRequest,
-        >,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            components: components.into_iter().collect(),
-            id: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::ActionRow`](rda_model::component::MessageComponentType::ActionRow).
     ///
     /// # Arguments
     ///
     /// - `components`: The text inputs in the row. Action rows with text inputs in modals are
     ///   deprecated; wrap inputs in a label component instead.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         components: impl IntoIterator<
             Item = crate::api::TextInputComponentForModalRequest,
         >,
     ) -> Self {
-        Self::new(components, rda_model::component::MessageComponentType::ActionRow)
+        Self {
+            components: components.into_iter().collect(),
+            id: None,
+            kind: rda_model::component::MessageComponentType::ActionRow,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -265,7 +230,7 @@ impl serde_core::Serialize for AddGroupDmUserRequest {
 #[must_use]
 pub struct AddLobbyMemberRequest {
     additional_name: Option<rda_model::str::Str>,
-    flags: Option<i64>,
+    flags: Option<rda_model::flags::LobbyMemberFlags>,
     metadata: Option<
         std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     >,
@@ -290,9 +255,8 @@ impl AddLobbyMemberRequest {
         self.additional_name = Some(additional_name.into());
         self
     }
-    /// Lobby member flags as a raw bit field; bit 0 lets the member link a text
-    /// channel to the lobby.
-    pub fn flags(mut self, flags: i64) -> Self {
+    /// What the member may do in the lobby, such as linking a text channel to it.
+    pub fn flags(mut self, flags: rda_model::flags::LobbyMemberFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -349,20 +313,18 @@ pub struct ApplicationCommandAttachmentOption {
 impl ApplicationCommandAttachmentOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`ApplicationCommandOptionType::Attachment`](rda_model::interaction::ApplicationCommandOptionType::Attachment).
     ///
     /// # Arguments
     ///
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
     ) -> Self {
         Self {
             description: description.into(),
@@ -371,28 +333,8 @@ impl ApplicationCommandAttachmentOption {
             name: name.into(),
             name_localizations: None,
             required: None,
-            kind,
+            kind: rda_model::interaction::ApplicationCommandOptionType::Attachment,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`ApplicationCommandOptionType::Attachment`](rda_model::interaction::ApplicationCommandOptionType::Attachment).
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::Attachment,
-        )
     }
     /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
@@ -468,33 +410,18 @@ pub struct ApplicationCommandAutocompleteCallbackRequest {
 impl ApplicationCommandAutocompleteCallbackRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `data`: The suggested choices.
-    /// - `kind`: Always the autocomplete result callback type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        data: impl Into<crate::api::AutocompleteCallbackData>,
-        kind: rda_model::interaction::InteractionCallbackType,
-    ) -> Self {
-        Self { data: data.into(), kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`InteractionCallbackType::ApplicationCommandAutocompleteResult`](rda_model::interaction::InteractionCallbackType::ApplicationCommandAutocompleteResult).
     ///
     /// # Arguments
     ///
     /// - `data`: The suggested choices.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(data: impl Into<crate::api::AutocompleteCallbackData>) -> Self {
-        Self::new(
-            data,
-            rda_model::interaction::InteractionCallbackType::ApplicationCommandAutocompleteResult,
-        )
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(data: impl Into<crate::api::AutocompleteCallbackData>) -> Self {
+        Self {
+            data: data.into(),
+            kind: rda_model::interaction::InteractionCallbackType::ApplicationCommandAutocompleteResult,
+        }
     }
 }
 impl serde_core::Serialize for ApplicationCommandAutocompleteCallbackRequest {
@@ -527,32 +454,7 @@ pub struct ApplicationCommandBooleanOption {
 impl ApplicationCommandBooleanOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
-    ) -> Self {
-        Self {
-            description: description.into(),
-            description_localizations: None,
-            name: name.into(),
-            name_localizations: None,
-            required: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`ApplicationCommandOptionType::Boolean`](rda_model::interaction::ApplicationCommandOptionType::Boolean).
     ///
     /// # Arguments
@@ -560,16 +462,19 @@ impl ApplicationCommandBooleanOption {
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
     ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::Boolean,
-        )
+        Self {
+            description: description.into(),
+            description_localizations: None,
+            name: name.into(),
+            name_localizations: None,
+            required: None,
+            kind: rda_model::interaction::ApplicationCommandOptionType::Boolean,
+        }
     }
     /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
@@ -641,20 +546,18 @@ pub struct ApplicationCommandChannelOption {
 impl ApplicationCommandChannelOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`ApplicationCommandOptionType::Channel`](rda_model::interaction::ApplicationCommandOptionType::Channel).
     ///
     /// # Arguments
     ///
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
     ) -> Self {
         Self {
             channel_types: None,
@@ -663,28 +566,8 @@ impl ApplicationCommandChannelOption {
             name: name.into(),
             name_localizations: None,
             required: None,
-            kind,
+            kind: rda_model::interaction::ApplicationCommandOptionType::Channel,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`ApplicationCommandOptionType::Channel`](rda_model::interaction::ApplicationCommandOptionType::Channel).
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::Channel,
-        )
     }
     /// The channel types the user can pick from. Unset allows every channel
     /// type, categories included.
@@ -967,20 +850,18 @@ pub struct ApplicationCommandIntegerOption {
 impl ApplicationCommandIntegerOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`ApplicationCommandOptionType::Integer`](rda_model::interaction::ApplicationCommandOptionType::Integer).
     ///
     /// # Arguments
     ///
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
     ) -> Self {
         Self {
             autocomplete: None,
@@ -992,28 +873,8 @@ impl ApplicationCommandIntegerOption {
             name: name.into(),
             name_localizations: None,
             required: None,
-            kind,
+            kind: rda_model::interaction::ApplicationCommandOptionType::Integer,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`ApplicationCommandOptionType::Integer`](rda_model::interaction::ApplicationCommandOptionType::Integer).
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::Integer,
-        )
     }
     /// Whether the bot suggests values while the user types (through
     /// autocomplete interactions). The user may still send a value that was not
@@ -1127,32 +988,7 @@ pub struct ApplicationCommandMentionableOption {
 impl ApplicationCommandMentionableOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
-    ) -> Self {
-        Self {
-            description: description.into(),
-            description_localizations: None,
-            name: name.into(),
-            name_localizations: None,
-            required: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`ApplicationCommandOptionType::Mentionable`](rda_model::interaction::ApplicationCommandOptionType::Mentionable).
     ///
     /// # Arguments
@@ -1160,16 +996,19 @@ impl ApplicationCommandMentionableOption {
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
     ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::Mentionable,
-        )
+        Self {
+            description: description.into(),
+            description_localizations: None,
+            name: name.into(),
+            name_localizations: None,
+            required: None,
+            kind: rda_model::interaction::ApplicationCommandOptionType::Mentionable,
+        }
     }
     /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
@@ -1244,20 +1083,18 @@ pub struct ApplicationCommandNumberOption {
 impl ApplicationCommandNumberOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`ApplicationCommandOptionType::Number`](rda_model::interaction::ApplicationCommandOptionType::Number).
     ///
     /// # Arguments
     ///
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
     ) -> Self {
         Self {
             autocomplete: None,
@@ -1269,28 +1106,8 @@ impl ApplicationCommandNumberOption {
             name: name.into(),
             name_localizations: None,
             required: None,
-            kind,
+            kind: rda_model::interaction::ApplicationCommandOptionType::Number,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`ApplicationCommandOptionType::Number`](rda_model::interaction::ApplicationCommandOptionType::Number).
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::Number,
-        )
     }
     /// Whether the bot suggests values while the user types (through
     /// autocomplete interactions). The user may still send a value that was not
@@ -1871,32 +1688,7 @@ pub struct ApplicationCommandRoleOption {
 impl ApplicationCommandRoleOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
-    ) -> Self {
-        Self {
-            description: description.into(),
-            description_localizations: None,
-            name: name.into(),
-            name_localizations: None,
-            required: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`ApplicationCommandOptionType::Role`](rda_model::interaction::ApplicationCommandOptionType::Role).
     ///
     /// # Arguments
@@ -1904,16 +1696,19 @@ impl ApplicationCommandRoleOption {
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
     ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::Role,
-        )
+        Self {
+            description: description.into(),
+            description_localizations: None,
+            name: name.into(),
+            name_localizations: None,
+            required: None,
+            kind: rda_model::interaction::ApplicationCommandOptionType::Role,
+        }
     }
     /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
@@ -1988,20 +1783,18 @@ pub struct ApplicationCommandStringOption {
 impl ApplicationCommandStringOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`ApplicationCommandOptionType::String`](rda_model::interaction::ApplicationCommandOptionType::String).
     ///
     /// # Arguments
     ///
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
     ) -> Self {
         Self {
             autocomplete: None,
@@ -2013,28 +1806,8 @@ impl ApplicationCommandStringOption {
             name: name.into(),
             name_localizations: None,
             required: None,
-            kind,
+            kind: rda_model::interaction::ApplicationCommandOptionType::String,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`ApplicationCommandOptionType::String`](rda_model::interaction::ApplicationCommandOptionType::String).
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::String,
-        )
     }
     /// Whether the bot suggests values while the user types (through
     /// autocomplete interactions). The user may still send a value that was not
@@ -2147,20 +1920,18 @@ pub struct ApplicationCommandSubcommandGroupOption {
 impl ApplicationCommandSubcommandGroupOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`ApplicationCommandOptionType::SubCommandGroup`](rda_model::interaction::ApplicationCommandOptionType::SubCommandGroup).
     ///
     /// # Arguments
     ///
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
     ) -> Self {
         Self {
             description: description.into(),
@@ -2169,28 +1940,8 @@ impl ApplicationCommandSubcommandGroupOption {
             name_localizations: None,
             options: None,
             required: None,
-            kind,
+            kind: rda_model::interaction::ApplicationCommandOptionType::SubCommandGroup,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`ApplicationCommandOptionType::SubCommandGroup`](rda_model::interaction::ApplicationCommandOptionType::SubCommandGroup).
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::SubCommandGroup,
-        )
     }
     /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
@@ -2273,20 +2024,18 @@ pub struct ApplicationCommandSubcommandOption {
 impl ApplicationCommandSubcommandOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`ApplicationCommandOptionType::SubCommand`](rda_model::interaction::ApplicationCommandOptionType::SubCommand).
     ///
     /// # Arguments
     ///
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
     ) -> Self {
         Self {
             description: description.into(),
@@ -2295,28 +2044,8 @@ impl ApplicationCommandSubcommandOption {
             name_localizations: None,
             options: None,
             required: None,
-            kind,
+            kind: rda_model::interaction::ApplicationCommandOptionType::SubCommand,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`ApplicationCommandOptionType::SubCommand`](rda_model::interaction::ApplicationCommandOptionType::SubCommand).
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::SubCommand,
-        )
     }
     /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
@@ -2392,7 +2121,7 @@ pub struct ApplicationCommandUpdateRequest {
     >,
     dm_permission: Option<bool>,
     handler: Option<rda_model::interaction::ApplicationCommandHandler>,
-    id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    id: Option<rda_model::id::Id<rda_model::id::marker::CommandMarker>>,
     integration_types: Option<Vec<rda_model::application::ApplicationIntegrationType>>,
     name: rda_model::str::Str,
     name_localizations: Option<
@@ -2487,7 +2216,7 @@ impl ApplicationCommandUpdateRequest {
     /// The ID of the existing command this entry stands for.
     pub fn id(
         mut self,
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
     ) -> Self {
         self.id = Some(id);
         self
@@ -2607,32 +2336,7 @@ pub struct ApplicationCommandUserOption {
 impl ApplicationCommandUserOption {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `description`: What the option is for, 1 to 100 characters.
-    /// - `name`: The option name, 1 to 32 characters, following the slash command name
-    ///   rules. Unique within its list.
-    /// - `kind`: The option type. Each option struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        description: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
-        kind: rda_model::interaction::ApplicationCommandOptionType,
-    ) -> Self {
-        Self {
-            description: description.into(),
-            description_localizations: None,
-            name: name.into(),
-            name_localizations: None,
-            required: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`ApplicationCommandOptionType::User`](rda_model::interaction::ApplicationCommandOptionType::User).
     ///
     /// # Arguments
@@ -2640,16 +2344,19 @@ impl ApplicationCommandUserOption {
     /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
     ) -> Self {
-        Self::new(
-            description,
-            name,
-            rda_model::interaction::ApplicationCommandOptionType::User,
-        )
+        Self {
+            description: description.into(),
+            description_localizations: None,
+            name: name.into(),
+            name_localizations: None,
+            required: None,
+            kind: rda_model::interaction::ApplicationCommandOptionType::User,
+        }
     }
     /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
@@ -2769,44 +2476,23 @@ pub struct ApplicationIdentityProfileMediaFieldRequest {
 impl ApplicationIdentityProfileMediaFieldRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `name`: The key the widget editor refers to; players do not see it. At most 100 characters.
-    /// - `kind`: The kind of the value; always `ApplicationIdentityProfileFieldType::Media`.
-    /// - `value`: The image.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        name: impl Into<rda_model::str::Str>,
-        kind: rda_model::application::ApplicationIdentityProfileFieldType,
-        value: crate::api::ApplicationIdentityProfileMediaRequest,
-    ) -> Self {
-        Self {
-            name: name.into(),
-            kind,
-            value,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`ApplicationIdentityProfileFieldType::Media`](rda_model::application::ApplicationIdentityProfileFieldType::Media).
     ///
     /// # Arguments
     ///
     /// - `name`: The key the widget editor refers to; players do not see it. At most 100 characters.
     /// - `value`: The image.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         name: impl Into<rda_model::str::Str>,
         value: crate::api::ApplicationIdentityProfileMediaRequest,
     ) -> Self {
-        Self::new(
-            name,
-            rda_model::application::ApplicationIdentityProfileFieldType::Media,
+        Self {
+            name: name.into(),
+            kind: rda_model::application::ApplicationIdentityProfileFieldType::Media,
             value,
-        )
+        }
     }
 }
 impl serde_core::Serialize for ApplicationIdentityProfileMediaFieldRequest {
@@ -2861,41 +2547,20 @@ pub struct ApplicationIdentityProfileNumberFieldRequest {
 impl ApplicationIdentityProfileNumberFieldRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `name`: The key the widget editor refers to; players do not see it. At most 100 characters.
-    /// - `kind`: The kind of the value; always `ApplicationIdentityProfileFieldType::Number`.
-    /// - `value`: The number.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        name: impl Into<rda_model::str::Str>,
-        kind: rda_model::application::ApplicationIdentityProfileFieldType,
-        value: f64,
-    ) -> Self {
-        Self {
-            name: name.into(),
-            kind,
-            value,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`ApplicationIdentityProfileFieldType::Number`](rda_model::application::ApplicationIdentityProfileFieldType::Number).
     ///
     /// # Arguments
     ///
     /// - `name`: The key the widget editor refers to; players do not see it. At most 100 characters.
     /// - `value`: The number.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(name: impl Into<rda_model::str::Str>, value: f64) -> Self {
-        Self::new(
-            name,
-            rda_model::application::ApplicationIdentityProfileFieldType::Number,
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(name: impl Into<rda_model::str::Str>, value: f64) -> Self {
+        Self {
+            name: name.into(),
+            kind: rda_model::application::ApplicationIdentityProfileFieldType::Number,
             value,
-        )
+        }
     }
 }
 impl serde_core::Serialize for ApplicationIdentityProfileNumberFieldRequest {
@@ -3144,44 +2809,23 @@ pub struct ApplicationIdentityProfileStringFieldRequest {
 impl ApplicationIdentityProfileStringFieldRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `name`: The key the widget editor refers to; players do not see it. At most 100 characters.
-    /// - `kind`: The kind of the value; always `ApplicationIdentityProfileFieldType::String`.
-    /// - `value`: The text. At most 256 characters.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        name: impl Into<rda_model::str::Str>,
-        kind: rda_model::application::ApplicationIdentityProfileFieldType,
-        value: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self {
-            name: name.into(),
-            kind,
-            value: value.into(),
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`ApplicationIdentityProfileFieldType::String`](rda_model::application::ApplicationIdentityProfileFieldType::String).
     ///
     /// # Arguments
     ///
     /// - `name`: The key the widget editor refers to; players do not see it. At most 100 characters.
     /// - `value`: The text. At most 256 characters.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         name: impl Into<rda_model::str::Str>,
         value: impl Into<rda_model::str::Str>,
     ) -> Self {
-        Self::new(
-            name,
-            rda_model::application::ApplicationIdentityProfileFieldType::String,
-            value,
-        )
+        Self {
+            name: name.into(),
+            kind: rda_model::application::ApplicationIdentityProfileFieldType::String,
+            value: value.into(),
+        }
     }
 }
 impl serde_core::Serialize for ApplicationIdentityProfileStringFieldRequest {
@@ -3435,7 +3079,7 @@ impl serde_core::Serialize for ApplicationRoleConnectionsMetadataItemRequest {
 pub struct ApplicationUpdateFormPartial {
     cover_image: rda_model::patch::Patch<rda_model::str::Str>,
     custom_install_url: rda_model::patch::Patch<rda_model::str::Str>,
-    description: rda_model::patch::Patch<rda_model::raw::RawValue>,
+    description: rda_model::patch::Patch<rda_model::str::Str>,
     event_webhooks_status: rda_model::patch::Patch<
         rda_model::application::ApplicationEventWebhooksStatus,
     >,
@@ -3446,7 +3090,7 @@ pub struct ApplicationUpdateFormPartial {
     explicit_content_filter: rda_model::patch::Patch<
         rda_model::application::ApplicationExplicitContentFilterType,
     >,
-    flags: rda_model::patch::Patch<i64>,
+    flags: rda_model::patch::Patch<rda_model::flags::ApplicationFlags>,
     icon: rda_model::patch::Patch<rda_model::str::Str>,
     install_params: rda_model::patch::Patch<crate::api::ApplicationOAuth2InstallParams>,
     integration_types_config: rda_model::patch::Patch<
@@ -3518,23 +3162,8 @@ impl ApplicationUpdateFormPartial {
     }
     /// The application's description. Discord documents a string; the request
     /// schema declares an object, so the value is passed on as raw JSON.
-    ///
-    /// Sets the same field as [`description`](Self::description), from typed values.
-    pub fn with_description(
-        mut self,
-        description: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        self.description = rda_model::patch::Patch::Set(
-            rda_model::raw::RawValue::String(description.into()),
-        );
-        self
-    }
-    /// The application's description. Discord documents a string; the request
-    /// schema declares an object, so the value is passed on as raw JSON.
-    ///
-    /// Takes raw JSON; [`with_description`](Self::with_description) takes typed values.
-    pub fn description(mut self, description: rda_model::raw::RawValue) -> Self {
-        self.description = rda_model::patch::Patch::Set(description);
+    pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
+        self.description = rda_model::patch::Patch::Set(description.into());
         self
     }
     /// Sends `description` as `null`, which clears it.
@@ -3609,7 +3238,7 @@ impl ApplicationUpdateFormPartial {
     }
     /// The application's public flags. Only the limited gateway intent flags
     /// (presence, guild members and message content) can be changed this way.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::flags::ApplicationFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
@@ -4061,29 +3690,26 @@ pub struct BlockMessageAction {
     kind: rda_model::automod::AutomodActionType,
 }
 impl BlockMessageAction {
-    /// A body with the required fields; set the others with the setters.
+    /// An empty body; set fields with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `kind`: Always the block message action: the message is not posted.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(kind: rda_model::automod::AutomodActionType) -> Self {
-        Self { metadata: None, kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`AutomodActionType::BlockMessage`](rda_model::automod::AutomodActionType::BlockMessage).
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed() -> Self {
-        Self::new(rda_model::automod::AutomodActionType::BlockMessage)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new() -> Self {
+        Self {
+            metadata: None,
+            kind: rda_model::automod::AutomodActionType::BlockMessage,
+        }
     }
     /// An optional explanation shown to the member.
     pub fn metadata(mut self, metadata: crate::api::BlockMessageActionMetadata) -> Self {
         self.metadata = Some(metadata);
         self
+    }
+}
+impl Default for BlockMessageAction {
+    fn default() -> Self {
+        Self::new()
     }
 }
 impl serde_core::Serialize for BlockMessageAction {
@@ -4209,7 +3835,7 @@ impl serde_core::Serialize for BotAccountPatchRequest {
 pub struct BotAddGuildMemberRequest {
     access_token: rda_model::str::Str,
     deaf: Option<bool>,
-    flags: Option<i64>,
+    flags: Option<rda_model::flags::MemberFlags>,
     mute: Option<bool>,
     nick: Option<rda_model::str::Str>,
     roles: Option<Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
@@ -4255,7 +3881,7 @@ impl BotAddGuildMemberRequest {
     /// Guild member flags to give the new member. The only flag apps may set is
     /// `BYPASSES_VERIFICATION` (`1 << 2`), which lets the member talk without
     /// meeting the guild's verification level.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::flags::MemberFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -4315,7 +3941,7 @@ impl serde_core::Serialize for BotAddGuildMemberRequest {
 pub struct BotPartnerSdkTokenRequest {
     external_user_id: rda_model::str::Str,
     preferred_global_name: Option<rda_model::str::Str>,
-    provisional_user_id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    provisional_user_id: Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
 }
 impl BotPartnerSdkTokenRequest {
     /// A body with the required fields; set the others with the setters.
@@ -4345,7 +3971,7 @@ impl BotPartnerSdkTokenRequest {
     /// for.
     pub fn provisional_user_id(
         mut self,
-        provisional_user_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        provisional_user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
     ) -> Self {
         self.provisional_user_id = Some(provisional_user_id);
         self
@@ -4403,7 +4029,7 @@ impl serde_core::Serialize for BotPartnerSdkUnmergeProvisionalAccountRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct BulkAddInviteTargetUsersRequest {
-    user_ids: Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    user_ids: Vec<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
 }
 impl BulkAddInviteTargetUsersRequest {
     /// A body with the required fields; set the others with the setters.
@@ -4415,7 +4041,7 @@ impl BulkAddInviteTargetUsersRequest {
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         user_ids: impl IntoIterator<
-            Item = rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+            Item = rda_model::id::Id<rda_model::id::marker::UserMarker>,
         >,
     ) -> Self {
         Self {
@@ -4522,8 +4148,8 @@ impl serde_core::Serialize for BulkDeleteMessagesRequest {
 #[must_use]
 pub struct BulkLobbyMemberRequest {
     additional_name: Option<rda_model::str::Str>,
-    flags: Option<i64>,
-    id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    flags: Option<rda_model::flags::LobbyMemberFlags>,
+    id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
     metadata: Option<
         std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     >,
@@ -4536,7 +4162,7 @@ impl BulkLobbyMemberRequest {
     ///
     /// - `id`: The Discord user ID of the member.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
+    pub fn new(id: rda_model::id::Id<rda_model::id::marker::UserMarker>) -> Self {
         Self {
             additional_name: None,
             flags: None,
@@ -4555,9 +4181,8 @@ impl BulkLobbyMemberRequest {
         self.additional_name = Some(additional_name.into());
         self
     }
-    /// Lobby member flags as a raw bit field; bit 0 lets the member link a text
-    /// channel to the lobby.
-    pub fn flags(mut self, flags: i64) -> Self {
+    /// What the member may do in the lobby, such as linking a text channel to it.
+    pub fn flags(mut self, flags: rda_model::flags::LobbyMemberFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -4604,7 +4229,7 @@ impl serde_core::Serialize for BulkLobbyMemberRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct BulkRemoveInviteTargetUsersRequest {
-    user_ids: Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    user_ids: Vec<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
 }
 impl BulkRemoveInviteTargetUsersRequest {
     /// A body with the required fields; set the others with the setters.
@@ -4616,7 +4241,7 @@ impl BulkRemoveInviteTargetUsersRequest {
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         user_ids: impl IntoIterator<
-            Item = rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+            Item = rda_model::id::Id<rda_model::id::marker::UserMarker>,
         >,
     ) -> Self {
         Self {
@@ -4639,10 +4264,10 @@ impl serde_core::Serialize for BulkRemoveInviteTargetUsersRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct BulkUpdateGuildChannelsRequestItem {
-    id: rda_model::patch::Patch<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    id: rda_model::patch::Patch<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
     lock_permissions: rda_model::patch::Patch<bool>,
     parent_id: rda_model::patch::Patch<
-        rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     >,
     position: rda_model::patch::Patch<i64>,
 }
@@ -4660,7 +4285,7 @@ impl BulkUpdateGuildChannelsRequestItem {
     /// The channel to move.
     pub fn id(
         mut self,
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> Self {
         self.id = rda_model::patch::Patch::Set(id);
         self
@@ -4689,7 +4314,7 @@ impl BulkUpdateGuildChannelsRequestItem {
     /// `MANAGE_CHANNELS` on the channel and on the destination.
     pub fn parent_id(
         mut self,
-        parent_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        parent_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> Self {
         self.parent_id = rda_model::patch::Patch::Set(parent_id);
         self
@@ -4758,35 +4383,7 @@ pub struct ButtonComponentForMessageRequest {
 impl ButtonComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `style`: The button style. Primary, secondary, success and danger buttons need a
-    ///   [`custom_id`](Self::custom_id); link buttons need a [`url`](Self::url);
-    ///   premium buttons need a [`sku_id`](Self::sku_id). Link and premium buttons
-    ///   do not send interactions.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        style: rda_model::component::ButtonStyleType,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            custom_id: None,
-            disabled: None,
-            emoji: None,
-            id: None,
-            label: None,
-            sku_id: None,
-            style,
-            kind,
-            url: None,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::Button`](rda_model::component::MessageComponentType::Button).
     ///
     /// # Arguments
@@ -4795,9 +4392,19 @@ impl ButtonComponentForMessageRequest {
     ///   [`custom_id`](Self::custom_id); link buttons need a [`url`](Self::url);
     ///   premium buttons need a [`sku_id`](Self::sku_id). Link and premium buttons
     ///   do not send interactions.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(style: rda_model::component::ButtonStyleType) -> Self {
-        Self::new(style, rda_model::component::MessageComponentType::Button)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(style: rda_model::component::ButtonStyleType) -> Self {
+        Self {
+            custom_id: None,
+            disabled: None,
+            emoji: None,
+            id: None,
+            label: None,
+            sku_id: None,
+            style,
+            kind: rda_model::component::MessageComponentType::Button,
+            url: None,
+        }
     }
     /// An ID of the bot's choice, 1 to 100 characters, sent back in the
     /// interaction when a user uses the component; handy for carrying state. No
@@ -4989,20 +4596,16 @@ pub struct ChannelSelectComponentForMessageRequest {
 impl ChannelSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::ChannelSelect`](rda_model::component::MessageComponentType::ChannelSelect).
     ///
     /// # Arguments
     ///
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
             channel_types: None,
             custom_id: custom_id.into(),
@@ -5013,21 +4616,8 @@ impl ChannelSelectComponentForMessageRequest {
             min_values: None,
             placeholder: None,
             required: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::ChannelSelect,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::ChannelSelect`](rda_model::component::MessageComponentType::ChannelSelect).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(custom_id, rda_model::component::MessageComponentType::ChannelSelect)
     }
     /// The channel types the menu offers. Unset offers every type.
     pub fn channel_types(
@@ -5135,20 +4725,16 @@ pub struct ChannelSelectComponentForModalRequest {
 impl ChannelSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::ChannelSelect`](rda_model::component::MessageComponentType::ChannelSelect).
     ///
     /// # Arguments
     ///
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
             channel_types: None,
             custom_id: custom_id.into(),
@@ -5159,21 +4745,8 @@ impl ChannelSelectComponentForModalRequest {
             min_values: None,
             placeholder: None,
             required: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::ChannelSelect,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::ChannelSelect`](rda_model::component::MessageComponentType::ChannelSelect).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(custom_id, rda_model::component::MessageComponentType::ChannelSelect)
     }
     /// The channel types the menu offers. Unset offers every type.
     pub fn channel_types(
@@ -5268,37 +4841,24 @@ impl serde_core::Serialize for ChannelSelectComponentForModalRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ChannelSelectDefaultValue {
-    id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     kind: rda_model::component::SnowflakeSelectDefaultValueType,
 }
 impl ChannelSelectDefaultValue {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `id`: The ID of the channel, role or user to preselect.
-    /// - `kind`: What the ID stands for. Each default value struct accepts only its own
-    ///   kind.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-        kind: rda_model::component::SnowflakeSelectDefaultValueType,
-    ) -> Self {
-        Self { id, kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`SnowflakeSelectDefaultValueType::Channel`](rda_model::component::SnowflakeSelectDefaultValueType::Channel).
     ///
     /// # Arguments
     ///
     /// - `id`: The ID of the channel, role or user to preselect.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
-        Self::new(id, rda_model::component::SnowflakeSelectDefaultValueType::Channel)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>) -> Self {
+        Self {
+            id,
+            kind: rda_model::component::SnowflakeSelectDefaultValueType::Channel,
+        }
     }
 }
 impl serde_core::Serialize for ChannelSelectDefaultValue {
@@ -5325,29 +4885,7 @@ pub struct CheckboxComponentForModalRequest {
 impl CheckboxComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            custom_id: custom_id.into(),
-            default: None,
-            id: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::Checkbox`](rda_model::component::MessageComponentType::Checkbox).
     ///
     /// # Arguments
@@ -5355,9 +4893,14 @@ impl CheckboxComponentForModalRequest {
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(custom_id, rda_model::component::MessageComponentType::Checkbox)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
+        Self {
+            custom_id: custom_id.into(),
+            default: None,
+            id: None,
+            kind: rda_model::component::MessageComponentType::Checkbox,
+        }
     }
     /// Whether the box is checked in advance. A single checkbox cannot be made
     /// required; use a checkbox group with one option for that.
@@ -5406,34 +4949,7 @@ pub struct CheckboxGroupComponentForModalRequest {
 impl CheckboxGroupComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    /// - `options`: The checkboxes, 1 to 10.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        options: impl IntoIterator<Item = crate::api::CheckboxGroupOptionForRequest>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            custom_id: custom_id.into(),
-            id: None,
-            max_values: None,
-            min_values: None,
-            options: options.into_iter().collect(),
-            required: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::CheckboxGroup`](rda_model::component::MessageComponentType::CheckboxGroup).
     ///
     /// # Arguments
@@ -5442,16 +4958,20 @@ impl CheckboxGroupComponentForModalRequest {
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
     /// - `options`: The checkboxes, 1 to 10.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
         options: impl IntoIterator<Item = crate::api::CheckboxGroupOptionForRequest>,
     ) -> Self {
-        Self::new(
-            custom_id,
-            options,
-            rda_model::component::MessageComponentType::CheckboxGroup,
-        )
+        Self {
+            custom_id: custom_id.into(),
+            id: None,
+            max_values: None,
+            min_values: None,
+            options: options.into_iter().collect(),
+            required: None,
+            kind: rda_model::component::MessageComponentType::CheckboxGroup,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -5571,36 +5091,21 @@ pub struct CollapsibleComponentForMessageRequest {
 impl CollapsibleComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `items`: The items users can expand, 1 to 10.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        items: impl IntoIterator<Item = crate::api::CollapsibleItemRequest>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            id: None,
-            items: items.into_iter().collect(),
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::Collapsible`](rda_model::component::MessageComponentType::Collapsible).
     ///
     /// # Arguments
     ///
     /// - `items`: The items users can expand, 1 to 10.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         items: impl IntoIterator<Item = crate::api::CollapsibleItemRequest>,
     ) -> Self {
-        Self::new(items, rda_model::component::MessageComponentType::Collapsible)
+        Self {
+            id: None,
+            items: items.into_iter().collect(),
+            kind: rda_model::component::MessageComponentType::Collapsible,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -5699,30 +5204,7 @@ pub struct ColorPickerComponentForModalRequest {
 impl ColorPickerComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            custom_id: custom_id.into(),
-            default: None,
-            id: None,
-            required: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::ColorPicker`](rda_model::component::MessageComponentType::ColorPicker).
     ///
     /// # Arguments
@@ -5730,9 +5212,15 @@ impl ColorPickerComponentForModalRequest {
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(custom_id, rda_model::component::MessageComponentType::ColorPicker)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
+        Self {
+            custom_id: custom_id.into(),
+            default: None,
+            id: None,
+            required: None,
+            kind: rda_model::component::MessageComponentType::ColorPicker,
+        }
     }
     /// The color chosen when the modal opens, from `0x000000` to `0xFFFFFF`.
     pub fn default(mut self, default: i64) -> Self {
@@ -5777,7 +5265,7 @@ impl serde_core::Serialize for ColorPickerComponentForModalRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ComponentEmojiForRequest {
-    id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    id: Option<rda_model::id::Id<rda_model::id::marker::EmojiMarker>>,
     name: rda_model::str::Str,
 }
 impl ComponentEmojiForRequest {
@@ -5797,7 +5285,7 @@ impl ComponentEmojiForRequest {
     /// The ID of a custom emoji; leave it unset for a standard emoji.
     pub fn id(
         mut self,
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
     ) -> Self {
         self.id = Some(id);
         self
@@ -5830,44 +5318,26 @@ pub struct ContainerComponentForMessageRequest {
 impl ContainerComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `components`: The components inside the container: action rows, text displays,
-    ///   sections, media galleries, separators and files.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        components: impl IntoIterator<
-            Item = impl Into<crate::builders::component::Component>,
-        >,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            accent_color: None,
-            components: components.into_iter().map(Into::into).collect(),
-            id: None,
-            spoiler: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::Container`](rda_model::component::MessageComponentType::Container).
     ///
     /// # Arguments
     ///
     /// - `components`: The components inside the container: action rows, text displays,
     ///   sections, media galleries, separators and files.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         components: impl IntoIterator<
             Item = impl Into<crate::builders::component::Component>,
         >,
     ) -> Self {
-        Self::new(components, rda_model::component::MessageComponentType::Container)
+        Self {
+            accent_color: None,
+            components: components.into_iter().map(Into::into).collect(),
+            id: None,
+            spoiler: None,
+            kind: rda_model::component::MessageComponentType::Container,
+        }
     }
     /// The color of the bar on the container's edge, as RGB from `0x000000` to
     /// `0xFFFFFF`.
@@ -6131,7 +5601,7 @@ pub struct CreateGuildChannelRequest {
     kind: Option<rda_model::channel::ChannelType>,
     user_limit: Option<i64>,
     video_quality_mode: Option<rda_model::channel::VideoQualityMode>,
-    flags: Option<i64>,
+    flags: Option<rda_model::flags::ChannelFlags>,
 }
 impl CreateGuildChannelRequest {
     /// A body with the required fields; set the others with the setters.
@@ -6316,7 +5786,7 @@ impl CreateGuildChannelRequest {
     }
     /// The channel's flags, such as
     /// `1 << 4` for a forum or media channel whose posts must have a tag. (source: discord-api-docs developers/resources/guild.mdx, Create Guild Channel)
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::flags::ChannelFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -6450,13 +5920,13 @@ impl serde_core::Serialize for CreateGuildEmojiRequest {
 pub struct CreateGuildInviteRequest {
     max_age: Option<i64>,
     max_uses: Option<i64>,
-    role_ids: Option<rda_model::raw::RawValue>,
+    role_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
     target_application_id: Option<
         rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
     >,
     target_type: Option<rda_model::invite::InviteTargetType>,
     target_user_id: Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
-    target_user_ids: Option<rda_model::raw::RawValue>,
+    target_user_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::UserMarker>>>,
     temporary: Option<bool>,
     unique: Option<bool>,
 }
@@ -6491,32 +5961,13 @@ impl CreateGuildInviteRequest {
     }
     /// Roles that people who accept the invite are given, up to 250. Needs
     /// `MANAGE_ROLES`, and the roles may not have more permissions than the bot.
-    ///
-    /// Sets the same field as [`role_ids`](Self::role_ids), from typed values.
-    pub fn with_role_ids(
+    pub fn role_ids(
         mut self,
         role_ids: impl IntoIterator<
             Item = rda_model::id::Id<rda_model::id::marker::RoleMarker>,
         >,
     ) -> Self {
-        self.role_ids = Some(
-            rda_model::raw::RawValue::Array(
-                role_ids
-                    .into_iter()
-                    .map(|id| rda_model::raw::RawValue::String(
-                        id.get().to_string().into(),
-                    ))
-                    .collect(),
-            ),
-        );
-        self
-    }
-    /// Roles that people who accept the invite are given, up to 250. Needs
-    /// `MANAGE_ROLES`, and the roles may not have more permissions than the bot.
-    ///
-    /// Takes raw JSON; [`with_role_ids`](Self::with_role_ids) takes typed values.
-    pub fn role_ids(mut self, role_ids: rda_model::raw::RawValue) -> Self {
-        self.role_ids = Some(role_ids);
+        self.role_ids = Some(role_ids.into_iter().collect());
         self
     }
     /// The embedded application the invite opens. Required when the target type
@@ -6551,32 +6002,13 @@ impl CreateGuildInviteRequest {
     }
     /// Limits the invite to these users, at most 1000: only they can see and
     /// accept it.
-    ///
-    /// Sets the same field as [`target_user_ids`](Self::target_user_ids), from typed values.
-    pub fn with_target_user_ids(
+    pub fn target_user_ids(
         mut self,
         target_user_ids: impl IntoIterator<
             Item = rda_model::id::Id<rda_model::id::marker::UserMarker>,
         >,
     ) -> Self {
-        self.target_user_ids = Some(
-            rda_model::raw::RawValue::Array(
-                target_user_ids
-                    .into_iter()
-                    .map(|id| rda_model::raw::RawValue::String(
-                        id.get().to_string().into(),
-                    ))
-                    .collect(),
-            ),
-        );
-        self
-    }
-    /// Limits the invite to these users, at most 1000: only they can see and
-    /// accept it.
-    ///
-    /// Takes raw JSON; [`with_target_user_ids`](Self::with_target_user_ids) takes typed values.
-    pub fn target_user_ids(mut self, target_user_ids: rda_model::raw::RawValue) -> Self {
-        self.target_user_ids = Some(target_user_ids);
+        self.target_user_ids = Some(target_user_ids.into_iter().collect());
         self
     }
     /// Whether the invite only grants temporary membership. Off by default.
@@ -7612,8 +7044,8 @@ pub struct DefaultKeywordListUpsertRequest {
 impl DefaultKeywordListUpsertRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `trigger_type`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `trigger_type` is
+    /// [`AutomodTriggerType::DefaultKeywordList`](rda_model::automod::AutomodTriggerType::DefaultKeywordList).
     ///
     /// # Arguments
     ///
@@ -7621,15 +7053,11 @@ impl DefaultKeywordListUpsertRequest {
     ///   when a member edits their profile.
     /// - `name`: The rule's name, up to 100 characters.
     /// - `trigger_metadata`: The preset word lists to use and the words to allow anyway.
-    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
-    ///   type. A guild may have up to 6 keyword rules and one rule of each other
-    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
         name: impl Into<rda_model::str::Str>,
         trigger_metadata: crate::api::DefaultKeywordListTriggerMetadata,
-        trigger_type: rda_model::automod::AutomodTriggerType,
     ) -> Self {
         Self {
             actions: None,
@@ -7639,31 +7067,8 @@ impl DefaultKeywordListUpsertRequest {
             exempt_roles: None,
             name: name.into(),
             trigger_metadata,
-            trigger_type,
+            trigger_type: rda_model::automod::AutomodTriggerType::DefaultKeywordList,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `trigger_type` is
-    /// [`AutomodTriggerType::DefaultKeywordList`](rda_model::automod::AutomodTriggerType::DefaultKeywordList).
-    ///
-    /// # Arguments
-    ///
-    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
-    ///   when a member edits their profile.
-    /// - `name`: The rule's name, up to 100 characters.
-    /// - `trigger_metadata`: The preset word lists to use and the words to allow anyway.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        event_type: rda_model::automod::AutomodEventType,
-        name: impl Into<rda_model::str::Str>,
-        trigger_metadata: crate::api::DefaultKeywordListTriggerMetadata,
-    ) -> Self {
-        Self::new(
-            event_type,
-            name,
-            trigger_metadata,
-            rda_model::automod::AutomodTriggerType::DefaultKeywordList,
-        )
     }
     /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
@@ -8141,40 +7546,7 @@ pub struct ExternalScheduledEventCreateRequest {
 impl ExternalScheduledEventCreateRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `entity_type`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `entity_metadata`: Where the event takes place.
-    /// - `entity_type`: Always the external entity type: the event takes place somewhere other
-    ///   than a channel of the guild.
-    /// - `name`: The event's name, up to 100 characters.
-    /// - `privacy_level`: Who can see the event; currently only guild members.
-    /// - `scheduled_start_time`: When the event is planned to start.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        entity_metadata: crate::api::EntityMetadataExternal,
-        entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
-        name: impl Into<rda_model::str::Str>,
-        privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
-        scheduled_start_time: rda_model::timestamp::Timestamp,
-    ) -> Self {
-        Self {
-            channel_id: None,
-            description: None,
-            entity_metadata,
-            entity_type,
-            image: None,
-            name: name.into(),
-            privacy_level,
-            recurrence_rule: None,
-            scheduled_end_time: None,
-            scheduled_start_time,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `entity_type` is
+    /// Already filled in, with the only value Discord takes here: `entity_type` is
     /// [`GuildScheduledEventEntityType::External`](rda_model::scheduled_event::GuildScheduledEventEntityType::External).
     ///
     /// # Arguments
@@ -8183,20 +7555,25 @@ impl ExternalScheduledEventCreateRequest {
     /// - `name`: The event's name, up to 100 characters.
     /// - `privacy_level`: Who can see the event; currently only guild members.
     /// - `scheduled_start_time`: When the event is planned to start.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         entity_metadata: crate::api::EntityMetadataExternal,
         name: impl Into<rda_model::str::Str>,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
         scheduled_start_time: rda_model::timestamp::Timestamp,
     ) -> Self {
-        Self::new(
+        Self {
+            channel_id: None,
+            description: None,
             entity_metadata,
-            rda_model::scheduled_event::GuildScheduledEventEntityType::External,
-            name,
+            entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType::External,
+            image: None,
+            name: name.into(),
             privacy_level,
+            recurrence_rule: None,
+            scheduled_end_time: None,
             scheduled_start_time,
-        )
+        }
     }
     /// External events have no channel; Discord expects this to stay unset or
     /// `null`.
@@ -8493,39 +7870,23 @@ pub struct FileComponentForMessageRequest {
 impl FileComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `file`: The uploaded file to show. Only `attachment://filename` references to a
-    ///   file uploaded with the message work here.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        file: crate::api::UnfurledMediaRequestWithAttachmentReferenceRequired,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            file,
-            id: None,
-            spoiler: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::File`](rda_model::component::MessageComponentType::File).
     ///
     /// # Arguments
     ///
     /// - `file`: The uploaded file to show. Only `attachment://filename` references to a
     ///   file uploaded with the message work here.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         file: crate::api::UnfurledMediaRequestWithAttachmentReferenceRequired,
     ) -> Self {
-        Self::new(file, rda_model::component::MessageComponentType::File)
+        Self {
+            file,
+            id: None,
+            spoiler: None,
+            kind: rda_model::component::MessageComponentType::File,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -8573,32 +7934,7 @@ pub struct FileUploadComponentForModalRequest {
 impl FileUploadComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            custom_id: custom_id.into(),
-            file_types: None,
-            id: None,
-            max_values: None,
-            min_values: None,
-            required: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::FileUpload`](rda_model::component::MessageComponentType::FileUpload).
     ///
     /// # Arguments
@@ -8606,9 +7942,17 @@ impl FileUploadComponentForModalRequest {
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(custom_id, rda_model::component::MessageComponentType::FileUpload)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
+        Self {
+            custom_id: custom_id.into(),
+            file_types: None,
+            id: None,
+            max_values: None,
+            min_values: None,
+            required: None,
+            kind: rda_model::component::MessageComponentType::FileUpload,
+        }
     }
     /// The kinds of file accepted, at most 10: `image`, `video`, `audio`, or a
     /// file extension with its dot such as `.pdf`. Only the extension is
@@ -8682,30 +8026,18 @@ pub struct FlagToChannelAction {
 impl FlagToChannelAction {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `metadata`: The channel to log to.
-    /// - `kind`: Always the alert action: the flagged content is logged to a channel.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        metadata: crate::api::FlagToChannelActionMetadata,
-        kind: rda_model::automod::AutomodActionType,
-    ) -> Self {
-        Self { metadata, kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`AutomodActionType::FlagToChannel`](rda_model::automod::AutomodActionType::FlagToChannel).
     ///
     /// # Arguments
     ///
     /// - `metadata`: The channel to log to.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(metadata: crate::api::FlagToChannelActionMetadata) -> Self {
-        Self::new(metadata, rda_model::automod::AutomodActionType::FlagToChannel)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(metadata: crate::api::FlagToChannelActionMetadata) -> Self {
+        Self {
+            metadata,
+            kind: rda_model::automod::AutomodActionType::FlagToChannel,
+        }
     }
 }
 impl serde_core::Serialize for FlagToChannelAction {
@@ -9850,7 +9182,7 @@ pub struct GuildPatchRequestPartial {
         rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     >,
     splash: rda_model::patch::Patch<rda_model::str::Str>,
-    system_channel_flags: rda_model::patch::Patch<i64>,
+    system_channel_flags: rda_model::patch::Patch<rda_model::flags::SystemChannelFlags>,
     system_channel_id: rda_model::patch::Patch<
         rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     >,
@@ -10145,7 +9477,10 @@ impl GuildPatchRequestPartial {
     /// reply button on join messages, `1 << 4` role subscription purchases and
     /// renewals, `1 << 5` the sticker reply button on those. Send the whole set:
     /// bits left out are turned back on.
-    pub fn system_channel_flags(mut self, system_channel_flags: i64) -> Self {
+    pub fn system_channel_flags(
+        mut self,
+        system_channel_flags: rda_model::flags::SystemChannelFlags,
+    ) -> Self {
         self.system_channel_flags = rda_model::patch::Patch::Set(system_channel_flags);
         self
     }
@@ -11337,22 +10672,18 @@ pub struct KeywordUpsertRequest {
 impl KeywordUpsertRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `trigger_type`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `trigger_type` is
+    /// [`AutomodTriggerType::Keyword`](rda_model::automod::AutomodTriggerType::Keyword).
     ///
     /// # Arguments
     ///
     /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
     ///   when a member edits their profile.
     /// - `name`: The rule's name, up to 100 characters.
-    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
-    ///   type. A guild may have up to 6 keyword rules and one rule of each other
-    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
         name: impl Into<rda_model::str::Str>,
-        trigger_type: rda_model::automod::AutomodTriggerType,
     ) -> Self {
         Self {
             actions: None,
@@ -11362,24 +10693,8 @@ impl KeywordUpsertRequest {
             exempt_roles: None,
             name: name.into(),
             trigger_metadata: None,
-            trigger_type,
+            trigger_type: rda_model::automod::AutomodTriggerType::Keyword,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `trigger_type` is
-    /// [`AutomodTriggerType::Keyword`](rda_model::automod::AutomodTriggerType::Keyword).
-    ///
-    /// # Arguments
-    ///
-    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
-    ///   when a member edits their profile.
-    /// - `name`: The rule's name, up to 100 characters.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        event_type: rda_model::automod::AutomodEventType,
-        name: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self::new(event_type, name, rda_model::automod::AutomodTriggerType::Keyword)
     }
     /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
@@ -11602,31 +10917,7 @@ pub struct LabelComponentForModalRequest {
 impl LabelComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `component`: The input the label belongs to: a text input, a select menu, a file
-    ///   upload, a radio group, a checkbox group or a checkbox.
-    /// - `label`: The label text, 1 to 45 characters.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        component: impl Into<crate::api::LabelInputForModalRequest>,
-        label: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            component: component.into(),
-            description: None,
-            id: None,
-            label: label.into(),
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::Label`](rda_model::component::MessageComponentType::Label).
     ///
     /// # Arguments
@@ -11634,12 +10925,18 @@ impl LabelComponentForModalRequest {
     /// - `component`: The input the label belongs to: a text input, a select menu, a file
     ///   upload, a radio group, a checkbox group or a checkbox.
     /// - `label`: The label text, 1 to 45 characters.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         component: impl Into<crate::api::LabelInputForModalRequest>,
         label: impl Into<rda_model::str::Str>,
     ) -> Self {
-        Self::new(component, label, rda_model::component::MessageComponentType::Label)
+        Self {
+            component: component.into(),
+            description: None,
+            id: None,
+            label: label.into(),
+            kind: rda_model::component::MessageComponentType::Label,
+        }
     }
     /// A help text for the input, up to 100 characters; depending on the
     /// platform it is shown above or below the input.
@@ -11681,25 +10978,20 @@ pub struct LaunchActivityInteractionCallbackRequest {
     kind: rda_model::interaction::InteractionCallbackType,
 }
 impl LaunchActivityInteractionCallbackRequest {
-    /// A body with the required fields; set the others with the setters.
+    /// An empty body; set fields with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `kind`: Always the launch activity callback type: opens the app's Activity. Only
-    ///   for apps with Activities enabled.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(kind: rda_model::interaction::InteractionCallbackType) -> Self {
-        Self { kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`InteractionCallbackType::LaunchActivity`](rda_model::interaction::InteractionCallbackType::LaunchActivity).
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed() -> Self {
-        Self::new(rda_model::interaction::InteractionCallbackType::LaunchActivity)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new() -> Self {
+        Self {
+            kind: rda_model::interaction::InteractionCallbackType::LaunchActivity,
+        }
+    }
+}
+impl Default for LaunchActivityInteractionCallbackRequest {
+    fn default() -> Self {
+        Self::new()
     }
 }
 impl serde_core::Serialize for LaunchActivityInteractionCallbackRequest {
@@ -11718,8 +11010,8 @@ impl serde_core::Serialize for LaunchActivityInteractionCallbackRequest {
 #[must_use]
 pub struct LobbyMemberRequest {
     additional_name: Option<rda_model::str::Str>,
-    flags: Option<i64>,
-    id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    flags: Option<rda_model::flags::LobbyMemberFlags>,
+    id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
     metadata: Option<
         std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     >,
@@ -11731,7 +11023,7 @@ impl LobbyMemberRequest {
     ///
     /// - `id`: The Discord user ID of the member.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
+    pub fn new(id: rda_model::id::Id<rda_model::id::marker::UserMarker>) -> Self {
         Self {
             additional_name: None,
             flags: None,
@@ -11749,9 +11041,8 @@ impl LobbyMemberRequest {
         self.additional_name = Some(additional_name.into());
         self
     }
-    /// Lobby member flags as a raw bit field; bit 0 lets the member link a text
-    /// channel to the lobby.
-    pub fn flags(mut self, flags: i64) -> Self {
+    /// What the member may do in the lobby, such as linking a text channel to it.
+    pub fn flags(mut self, flags: rda_model::flags::LobbyMemberFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -11796,36 +11087,21 @@ pub struct MediaGalleryComponentForMessageRequest {
 impl MediaGalleryComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `items`: The media to show in the gallery, 1 to 10.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        items: impl IntoIterator<Item = crate::api::MediaGalleryItemForMessageRequest>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            id: None,
-            items: items.into_iter().collect(),
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::MediaGallery`](rda_model::component::MessageComponentType::MediaGallery).
     ///
     /// # Arguments
     ///
     /// - `items`: The media to show in the gallery, 1 to 10.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         items: impl IntoIterator<Item = crate::api::MediaGalleryItemForMessageRequest>,
     ) -> Self {
-        Self::new(items, rda_model::component::MessageComponentType::MediaGallery)
+        Self {
+            id: None,
+            items: items.into_iter().collect(),
+            kind: rda_model::component::MessageComponentType::MediaGallery,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -11969,22 +11245,18 @@ pub struct MentionSpamUpsertRequest {
 impl MentionSpamUpsertRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `trigger_type`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `trigger_type` is
+    /// [`AutomodTriggerType::MentionSpam`](rda_model::automod::AutomodTriggerType::MentionSpam).
     ///
     /// # Arguments
     ///
     /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
     ///   when a member edits their profile.
     /// - `name`: The rule's name, up to 100 characters.
-    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
-    ///   type. A guild may have up to 6 keyword rules and one rule of each other
-    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
         name: impl Into<rda_model::str::Str>,
-        trigger_type: rda_model::automod::AutomodTriggerType,
     ) -> Self {
         Self {
             actions: None,
@@ -11994,24 +11266,8 @@ impl MentionSpamUpsertRequest {
             exempt_roles: None,
             name: name.into(),
             trigger_metadata: None,
-            trigger_type,
+            trigger_type: rda_model::automod::AutomodTriggerType::MentionSpam,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `trigger_type` is
-    /// [`AutomodTriggerType::MentionSpam`](rda_model::automod::AutomodTriggerType::MentionSpam).
-    ///
-    /// # Arguments
-    ///
-    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
-    ///   when a member edits their profile.
-    /// - `name`: The rule's name, up to 100 characters.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        event_type: rda_model::automod::AutomodEventType,
-        name: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self::new(event_type, name, rda_model::automod::AutomodTriggerType::MentionSpam)
     }
     /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
@@ -12238,20 +11494,16 @@ pub struct MentionableSelectComponentForMessageRequest {
 impl MentionableSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::MentionableSelect`](rda_model::component::MessageComponentType::MentionableSelect).
     ///
     /// # Arguments
     ///
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
             custom_id: custom_id.into(),
             default_values: None,
@@ -12261,24 +11513,8 @@ impl MentionableSelectComponentForMessageRequest {
             min_values: None,
             placeholder: None,
             required: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::MentionableSelect,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::MentionableSelect`](rda_model::component::MessageComponentType::MentionableSelect).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(
-            custom_id,
-            rda_model::component::MessageComponentType::MentionableSelect,
-        )
     }
     /// Items selected in advance, at most 25. Their number must lie between the
     /// menu's minimum and maximum number of values.
@@ -12376,20 +11612,16 @@ pub struct MentionableSelectComponentForModalRequest {
 impl MentionableSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::MentionableSelect`](rda_model::component::MessageComponentType::MentionableSelect).
     ///
     /// # Arguments
     ///
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
             custom_id: custom_id.into(),
             default_values: None,
@@ -12399,24 +11631,8 @@ impl MentionableSelectComponentForModalRequest {
             min_values: None,
             placeholder: None,
             required: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::MentionableSelect,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::MentionableSelect`](rda_model::component::MessageComponentType::MentionableSelect).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(
-            custom_id,
-            rda_model::component::MessageComponentType::MentionableSelect,
-        )
     }
     /// Items selected in advance, at most 25. Their number must lie between the
     /// menu's minimum and maximum number of values.
@@ -12515,18 +11731,14 @@ pub struct MenuActionItemComponentForMessageRequest {
 impl MenuActionItemComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::MenuActionItem`](rda_model::component::MessageComponentType::MenuActionItem).
     ///
     /// # Arguments
     ///
     /// - `label`: The text of the item, 1 to 80 characters.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        label: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
+    pub fn new(label: impl Into<rda_model::str::Str>) -> Self {
         Self {
             custom_id: None,
             description: None,
@@ -12535,20 +11747,9 @@ impl MenuActionItemComponentForMessageRequest {
             id: None,
             label: label.into(),
             style: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::MenuActionItem,
             url: None,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::MenuActionItem`](rda_model::component::MessageComponentType::MenuActionItem).
-    ///
-    /// # Arguments
-    ///
-    /// - `label`: The text of the item, 1 to 80 characters.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(label: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(label, rda_model::component::MessageComponentType::MenuActionItem)
     }
     /// An ID of the bot's choice, 1 to 100 characters, sent back in the
     /// interaction when a user chooses the item. Required unless the item is a
@@ -12720,7 +11921,7 @@ pub struct MessageAttachmentRequest {
     description: Option<rda_model::str::Str>,
     duration_secs: Option<f64>,
     filename: Option<rda_model::str::Str>,
-    id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    id: rda_model::id::Id<rda_model::id::marker::AttachmentMarker>,
     is_spoiler: Option<bool>,
     title: Option<rda_model::str::Str>,
     waveform: Option<rda_model::str::Str>,
@@ -12733,7 +11934,7 @@ impl MessageAttachmentRequest {
     /// - `id`: For a new file, the index `n` of its `files[n]` part in the upload; when
     ///   editing, the ID of an existing attachment to keep.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
+    pub fn new(id: rda_model::id::Id<rda_model::id::marker::AttachmentMarker>) -> Self {
         Self {
             description: None,
             duration_secs: None,
@@ -13296,22 +12497,18 @@ pub struct MlSpamUpsertRequest {
 impl MlSpamUpsertRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `trigger_type`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `trigger_type` is
+    /// [`AutomodTriggerType::MlSpam`](rda_model::automod::AutomodTriggerType::MlSpam).
     ///
     /// # Arguments
     ///
     /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
     ///   when a member edits their profile.
     /// - `name`: The rule's name, up to 100 characters.
-    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
-    ///   type. A guild may have up to 6 keyword rules and one rule of each other
-    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
         name: impl Into<rda_model::str::Str>,
-        trigger_type: rda_model::automod::AutomodTriggerType,
     ) -> Self {
         Self {
             actions: None,
@@ -13321,24 +12518,8 @@ impl MlSpamUpsertRequest {
             exempt_roles: None,
             name: name.into(),
             trigger_metadata: None,
-            trigger_type,
+            trigger_type: rda_model::automod::AutomodTriggerType::MlSpam,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `trigger_type` is
-    /// [`AutomodTriggerType::MlSpam`](rda_model::automod::AutomodTriggerType::MlSpam).
-    ///
-    /// # Arguments
-    ///
-    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
-    ///   when a member edits their profile.
-    /// - `name`: The rule's name, up to 100 characters.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        event_type: rda_model::automod::AutomodEventType,
-        name: impl Into<rda_model::str::Str>,
-    ) -> Self {
-        Self::new(event_type, name, rda_model::automod::AutomodTriggerType::MlSpam)
     }
     /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
@@ -13560,31 +12741,18 @@ pub struct ModalInteractionCallbackRequest {
 impl ModalInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `data`: The modal to show.
-    /// - `kind`: Always the modal callback type. Modals cannot answer a modal submit or a
-    ///   ping.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        data: crate::api::ModalInteractionCallbackRequestData,
-        kind: rda_model::interaction::InteractionCallbackType,
-    ) -> Self {
-        Self { data, kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`InteractionCallbackType::Modal`](rda_model::interaction::InteractionCallbackType::Modal).
     ///
     /// # Arguments
     ///
     /// - `data`: The modal to show.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(data: crate::api::ModalInteractionCallbackRequestData) -> Self {
-        Self::new(data, rda_model::interaction::InteractionCallbackType::Modal)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(data: crate::api::ModalInteractionCallbackRequestData) -> Self {
+        Self {
+            data,
+            kind: rda_model::interaction::InteractionCallbackType::Modal,
+        }
     }
 }
 impl serde_core::Serialize for ModalInteractionCallbackRequest {
@@ -13654,7 +12822,7 @@ pub struct OnboardingPromptOptionRequest {
     emoji_animated: Option<bool>,
     emoji_id: Option<rda_model::id::Id<rda_model::id::marker::EmojiMarker>>,
     emoji_name: Option<rda_model::str::Str>,
-    id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    id: Option<rda_model::id::Id<rda_model::id::marker::OnboardingPromptOptionMarker>>,
     role_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
     title: rda_model::str::Str,
 }
@@ -13717,7 +12885,7 @@ impl OnboardingPromptOptionRequest {
     /// the spec lets it be unset.
     pub fn id(
         mut self,
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        id: rda_model::id::Id<rda_model::id::marker::OnboardingPromptOptionMarker>,
     ) -> Self {
         self.id = Some(id);
         self
@@ -13776,36 +12944,21 @@ pub struct OverflowMenuComponentForMessageRequest {
 impl OverflowMenuComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `groups`: The groups of the menu, 1 to 8, with at most 8 items in all.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        groups: impl IntoIterator<Item = crate::api::OverflowMenuGroupRequest>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            groups: groups.into_iter().collect(),
-            id: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::OverflowMenu`](rda_model::component::MessageComponentType::OverflowMenu).
     ///
     /// # Arguments
     ///
     /// - `groups`: The groups of the menu, 1 to 8, with at most 8 items in all.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         groups: impl IntoIterator<Item = crate::api::OverflowMenuGroupRequest>,
     ) -> Self {
-        Self::new(groups, rda_model::component::MessageComponentType::OverflowMenu)
+        Self {
+            groups: groups.into_iter().collect(),
+            id: None,
+            kind: rda_model::component::MessageComponentType::OverflowMenu,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -13878,7 +13031,7 @@ impl serde_core::Serialize for OverflowMenuGroupRequest {
 #[derive(Clone, PartialEq)]
 #[must_use]
 pub struct PartnerSdkTokenRequest {
-    client_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    client_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
     client_secret: Option<rda_model::str::Str>,
     external_auth_token: rda_model::str::Str,
     external_auth_type: rda_model::application::ApplicationIdentityProviderAuthType,
@@ -13906,7 +13059,7 @@ impl PartnerSdkTokenRequest {
     ///   must be configured for the application first.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        client_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        client_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         external_auth_token: impl Into<rda_model::str::Str>,
         external_auth_type: rda_model::application::ApplicationIdentityProviderAuthType,
     ) -> Self {
@@ -13947,7 +13100,7 @@ impl serde_core::Serialize for PartnerSdkTokenRequest {
 #[derive(Clone, PartialEq)]
 #[must_use]
 pub struct PartnerSdkUnmergeProvisionalAccountRequest {
-    client_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    client_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
     client_secret: Option<rda_model::str::Str>,
     external_auth_token: rda_model::str::Str,
     external_auth_type: rda_model::application::ApplicationIdentityProviderAuthType,
@@ -13975,7 +13128,7 @@ impl PartnerSdkUnmergeProvisionalAccountRequest {
     ///   must be configured for the application first.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        client_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        client_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         external_auth_token: impl Into<rda_model::str::Str>,
         external_auth_type: rda_model::application::ApplicationIdentityProviderAuthType,
     ) -> Self {
@@ -14118,7 +13271,7 @@ impl serde_core::Serialize for PollCreateRequest {
 #[must_use]
 pub struct PollEmoji {
     animated: Option<bool>,
-    id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    id: Option<rda_model::id::Id<rda_model::id::marker::EmojiMarker>>,
     name: Option<rda_model::str::Str>,
 }
 impl PollEmoji {
@@ -14139,7 +13292,7 @@ impl PollEmoji {
     /// The ID of a custom emoji. Set only this for a custom emoji.
     pub fn id(
         mut self,
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
     ) -> Self {
         self.id = Some(id);
         self
@@ -14180,7 +13333,7 @@ impl serde_core::Serialize for PollEmoji {
 #[must_use]
 pub struct PollEmojiCreateRequest {
     animated: Option<bool>,
-    id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    id: Option<rda_model::id::Id<rda_model::id::marker::EmojiMarker>>,
     name: Option<rda_model::str::Str>,
 }
 impl PollEmojiCreateRequest {
@@ -14201,7 +13354,7 @@ impl PollEmojiCreateRequest {
     /// The ID of a custom emoji. Set only this for a custom emoji.
     pub fn id(
         mut self,
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
     ) -> Self {
         self.id = Some(id);
         self
@@ -14334,24 +13487,20 @@ pub struct PongInteractionCallbackRequest {
     kind: rda_model::interaction::InteractionCallbackType,
 }
 impl PongInteractionCallbackRequest {
-    /// A body with the required fields; set the others with the setters.
+    /// An empty body; set fields with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `kind`: Always the pong callback type: the answer to a ping interaction.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(kind: rda_model::interaction::InteractionCallbackType) -> Self {
-        Self { kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`InteractionCallbackType::Pong`](rda_model::interaction::InteractionCallbackType::Pong).
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed() -> Self {
-        Self::new(rda_model::interaction::InteractionCallbackType::Pong)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new() -> Self {
+        Self {
+            kind: rda_model::interaction::InteractionCallbackType::Pong,
+        }
+    }
+}
+impl Default for PongInteractionCallbackRequest {
+    fn default() -> Self {
+        Self::new()
     }
 }
 impl serde_core::Serialize for PongInteractionCallbackRequest {
@@ -14371,7 +13520,7 @@ impl serde_core::Serialize for PongInteractionCallbackRequest {
 pub struct PruneGuildRequest {
     compute_prune_count: Option<bool>,
     days: Option<i64>,
-    include_roles: Option<rda_model::raw::RawValue>,
+    include_roles: Option<Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
 }
 impl PruneGuildRequest {
     /// An empty body; set fields with the setters.
@@ -14400,34 +13549,13 @@ impl PruneGuildRequest {
     /// with any role are kept; with this set, a member is pruned only when all of
     /// their roles are in the list. The spec allows a list of IDs or a
     /// comma-separated string, so the value is raw JSON.
-    ///
-    /// Sets the same field as [`include_roles`](Self::include_roles), from typed values.
-    pub fn with_include_roles(
+    pub fn include_roles(
         mut self,
         include_roles: impl IntoIterator<
             Item = rda_model::id::Id<rda_model::id::marker::RoleMarker>,
         >,
     ) -> Self {
-        self.include_roles = Some(
-            rda_model::raw::RawValue::Array(
-                include_roles
-                    .into_iter()
-                    .map(|id| rda_model::raw::RawValue::String(
-                        id.get().to_string().into(),
-                    ))
-                    .collect(),
-            ),
-        );
-        self
-    }
-    /// Roles whose members may be pruned too, up to 100 IDs. By default members
-    /// with any role are kept; with this set, a member is pruned only when all of
-    /// their roles are in the list. The spec allows a list of IDs or a
-    /// comma-separated string, so the value is raw JSON.
-    ///
-    /// Takes raw JSON; [`with_include_roles`](Self::with_include_roles) takes typed values.
-    pub fn include_roles(mut self, include_roles: rda_model::raw::RawValue) -> Self {
-        self.include_roles = Some(include_roles);
+        self.include_roles = Some(include_roles.into_iter().collect());
         self
     }
 }
@@ -14463,31 +13591,27 @@ pub struct QuarantineUserAction {
     kind: rda_model::automod::AutomodActionType,
 }
 impl QuarantineUserAction {
-    /// A body with the required fields; set the others with the setters.
+    /// An empty body; set fields with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `kind`: Always the block member interaction action: the member can no longer use
-    ///   text, voice or other interactions.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(kind: rda_model::automod::AutomodActionType) -> Self {
-        Self { metadata: None, kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`AutomodActionType::QuarantineUser`](rda_model::automod::AutomodActionType::QuarantineUser).
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed() -> Self {
-        Self::new(rda_model::automod::AutomodActionType::QuarantineUser)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new() -> Self {
+        Self {
+            metadata: None,
+            kind: rda_model::automod::AutomodActionType::QuarantineUser,
+        }
     }
     /// Metadata for the action, which Discord's documentation lists no fields
     /// for; it is passed on as raw JSON.
     pub fn metadata(mut self, metadata: rda_model::raw::RawValue) -> Self {
         self.metadata = Some(metadata);
         self
+    }
+}
+impl Default for QuarantineUserAction {
+    fn default() -> Self {
+        Self::new()
     }
 }
 impl serde_core::Serialize for QuarantineUserAction {
@@ -14517,32 +13641,7 @@ pub struct RadioGroupComponentForModalRequest {
 impl RadioGroupComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    /// - `options`: The options, 2 to 10; the user picks exactly one.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        options: impl IntoIterator<Item = crate::api::RadioGroupOptionForRequest>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            custom_id: custom_id.into(),
-            id: None,
-            options: options.into_iter().collect(),
-            required: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::RadioGroup`](rda_model::component::MessageComponentType::RadioGroup).
     ///
     /// # Arguments
@@ -14551,16 +13650,18 @@ impl RadioGroupComponentForModalRequest {
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
     /// - `options`: The options, 2 to 10; the user picks exactly one.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
         options: impl IntoIterator<Item = crate::api::RadioGroupOptionForRequest>,
     ) -> Self {
-        Self::new(
-            custom_id,
-            options,
-            rda_model::component::MessageComponentType::RadioGroup,
-        )
+        Self {
+            custom_id: custom_id.into(),
+            id: None,
+            options: options.into_iter().collect(),
+            required: None,
+            kind: rda_model::component::MessageComponentType::RadioGroup,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -15608,20 +14709,16 @@ pub struct RoleSelectComponentForMessageRequest {
 impl RoleSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::RoleSelect`](rda_model::component::MessageComponentType::RoleSelect).
     ///
     /// # Arguments
     ///
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
             custom_id: custom_id.into(),
             default_values: None,
@@ -15631,21 +14728,8 @@ impl RoleSelectComponentForMessageRequest {
             min_values: None,
             placeholder: None,
             required: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::RoleSelect,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::RoleSelect`](rda_model::component::MessageComponentType::RoleSelect).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(custom_id, rda_model::component::MessageComponentType::RoleSelect)
     }
     /// Items selected in advance, at most 25. Their number must lie between the
     /// menu's minimum and maximum number of values.
@@ -15741,20 +14825,16 @@ pub struct RoleSelectComponentForModalRequest {
 impl RoleSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::RoleSelect`](rda_model::component::MessageComponentType::RoleSelect).
     ///
     /// # Arguments
     ///
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
             custom_id: custom_id.into(),
             default_values: None,
@@ -15764,21 +14844,8 @@ impl RoleSelectComponentForModalRequest {
             min_values: None,
             placeholder: None,
             required: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::RoleSelect,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::RoleSelect`](rda_model::component::MessageComponentType::RoleSelect).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(custom_id, rda_model::component::MessageComponentType::RoleSelect)
     }
     /// Items selected in advance, at most 25. Their number must lie between the
     /// menu's minimum and maximum number of values.
@@ -15862,37 +14929,24 @@ impl serde_core::Serialize for RoleSelectComponentForModalRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct RoleSelectDefaultValue {
-    id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
     kind: rda_model::component::SnowflakeSelectDefaultValueType,
 }
 impl RoleSelectDefaultValue {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `id`: The ID of the channel, role or user to preselect.
-    /// - `kind`: What the ID stands for. Each default value struct accepts only its own
-    ///   kind.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-        kind: rda_model::component::SnowflakeSelectDefaultValueType,
-    ) -> Self {
-        Self { id, kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`SnowflakeSelectDefaultValueType::Role`](rda_model::component::SnowflakeSelectDefaultValueType::Role).
     ///
     /// # Arguments
     ///
     /// - `id`: The ID of the channel, role or user to preselect.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
-        Self::new(id, rda_model::component::SnowflakeSelectDefaultValueType::Role)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(id: rda_model::id::Id<rda_model::id::marker::RoleMarker>) -> Self {
+        Self {
+            id,
+            kind: rda_model::component::SnowflakeSelectDefaultValueType::Role,
+        }
     }
 }
 impl serde_core::Serialize for RoleSelectDefaultValue {
@@ -16130,49 +15184,26 @@ pub struct SectionComponentForMessageRequest {
 impl SectionComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `accessory`: A button or thumbnail shown next to the text.
-    /// - `components`: The section's text: 1 to 3 text displays.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        accessory: impl Into<crate::builders::component::Component>,
-        components: impl IntoIterator<
-            Item = crate::api::TextDisplayComponentForMessageRequest,
-        >,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            accessory: accessory.into(),
-            components: components.into_iter().collect(),
-            id: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::Section`](rda_model::component::MessageComponentType::Section).
     ///
     /// # Arguments
     ///
     /// - `accessory`: A button or thumbnail shown next to the text.
     /// - `components`: The section's text: 1 to 3 text displays.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         accessory: impl Into<crate::builders::component::Component>,
         components: impl IntoIterator<
             Item = crate::api::TextDisplayComponentForMessageRequest,
         >,
     ) -> Self {
-        Self::new(
-            accessory,
-            components,
-            rda_model::component::MessageComponentType::Section,
-        )
+        Self {
+            accessory: accessory.into(),
+            components: components.into_iter().collect(),
+            id: None,
+            kind: rda_model::component::MessageComponentType::Section,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -16208,29 +15239,18 @@ pub struct SeparatorComponentForMessageRequest {
     kind: rda_model::component::MessageComponentType,
 }
 impl SeparatorComponentForMessageRequest {
-    /// A body with the required fields; set the others with the setters.
+    /// An empty body; set fields with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `kind`: The component type. Each component struct accepts only its own type.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::Separator`](rda_model::component::MessageComponentType::Separator).
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(kind: rda_model::component::MessageComponentType) -> Self {
+    pub fn new() -> Self {
         Self {
             divider: None,
             id: None,
             spacing: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::Separator,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::Separator`](rda_model::component::MessageComponentType::Separator).
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed() -> Self {
-        Self::new(rda_model::component::MessageComponentType::Separator)
     }
     /// Whether a line is drawn. Drawn by default.
     pub fn divider(mut self, divider: bool) -> Self {
@@ -16251,6 +15271,11 @@ impl SeparatorComponentForMessageRequest {
     ) -> Self {
         self.spacing = Some(spacing);
         self
+    }
+}
+impl Default for SeparatorComponentForMessageRequest {
+    fn default() -> Self {
+        Self::new()
     }
 }
 impl serde_core::Serialize for SeparatorComponentForMessageRequest {
@@ -16514,37 +15539,18 @@ pub struct SocialLayerSkuPurchaseEligibilityInteractionCallbackRequest {
 impl SocialLayerSkuPurchaseEligibilityInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `data`: The eligibility answer.
-    /// - `kind`: Always the SKU purchase eligibility callback type, used by the Social
-    ///   SDK. Discord's API reference does not describe it beyond the request
-    ///   schema.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        data: crate::api::SocialLayerSkuPurchaseEligibilityCallbackData,
-        kind: rda_model::interaction::InteractionCallbackType,
-    ) -> Self {
-        Self { data, kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`InteractionCallbackType::SocialLayerSkuPurchaseEligibility`](rda_model::interaction::InteractionCallbackType::SocialLayerSkuPurchaseEligibility).
     ///
     /// # Arguments
     ///
     /// - `data`: The eligibility answer.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        data: crate::api::SocialLayerSkuPurchaseEligibilityCallbackData,
-    ) -> Self {
-        Self::new(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(data: crate::api::SocialLayerSkuPurchaseEligibilityCallbackData) -> Self {
+        Self {
             data,
-            rda_model::interaction::InteractionCallbackType::SocialLayerSkuPurchaseEligibility,
-        )
+            kind: rda_model::interaction::InteractionCallbackType::SocialLayerSkuPurchaseEligibility,
+        }
     }
 }
 impl serde_core::Serialize
@@ -16786,18 +15792,16 @@ pub struct StageScheduledEventCreateRequest {
 impl StageScheduledEventCreateRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `entity_type`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `entity_type` is
+    /// [`GuildScheduledEventEntityType::StageInstance`](rda_model::scheduled_event::GuildScheduledEventEntityType::StageInstance).
     ///
     /// # Arguments
     ///
-    /// - `entity_type`: Always the stage entity type: the event takes place in a stage channel.
     /// - `name`: The event's name, up to 100 characters.
     /// - `privacy_level`: Who can see the event; currently only guild members.
     /// - `scheduled_start_time`: When the event is planned to start.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
         name: impl Into<rda_model::str::Str>,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -16806,7 +15810,7 @@ impl StageScheduledEventCreateRequest {
             channel_id: None,
             description: None,
             entity_metadata: None,
-            entity_type,
+            entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType::StageInstance,
             image: None,
             name: name.into(),
             privacy_level,
@@ -16814,28 +15818,6 @@ impl StageScheduledEventCreateRequest {
             scheduled_end_time: None,
             scheduled_start_time,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `entity_type` is
-    /// [`GuildScheduledEventEntityType::StageInstance`](rda_model::scheduled_event::GuildScheduledEventEntityType::StageInstance).
-    ///
-    /// # Arguments
-    ///
-    /// - `name`: The event's name, up to 100 characters.
-    /// - `privacy_level`: Who can see the event; currently only guild members.
-    /// - `scheduled_start_time`: When the event is planned to start.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        name: impl Into<rda_model::str::Str>,
-        privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
-        scheduled_start_time: rda_model::timestamp::Timestamp,
-    ) -> Self {
-        Self::new(
-            rda_model::scheduled_event::GuildScheduledEventEntityType::StageInstance,
-            name,
-            privacy_level,
-            scheduled_start_time,
-        )
     }
     /// The stage or voice channel the event takes place in. Discord requires it
     /// for these event types even though the request schema marks it
@@ -17149,8 +16131,8 @@ pub struct StringSelectComponentForMessageRequest {
 impl StringSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::StringSelect`](rda_model::component::MessageComponentType::StringSelect).
     ///
     /// # Arguments
     ///
@@ -17158,12 +16140,10 @@ impl StringSelectComponentForMessageRequest {
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
     /// - `options`: The choices in the menu, 1 to 25.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
         options: impl IntoIterator<Item = crate::api::StringSelectOptionForRequest>,
-        kind: rda_model::component::MessageComponentType,
     ) -> Self {
         Self {
             custom_id: custom_id.into(),
@@ -17174,29 +16154,8 @@ impl StringSelectComponentForMessageRequest {
             options: options.into_iter().collect(),
             placeholder: None,
             required: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::StringSelect,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::StringSelect`](rda_model::component::MessageComponentType::StringSelect).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    /// - `options`: The choices in the menu, 1 to 25.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        custom_id: impl Into<rda_model::str::Str>,
-        options: impl IntoIterator<Item = crate::api::StringSelectOptionForRequest>,
-    ) -> Self {
-        Self::new(
-            custom_id,
-            options,
-            rda_model::component::MessageComponentType::StringSelect,
-        )
     }
     /// Whether the menu is shown greyed out and cannot be used. Off by
     /// default.
@@ -17281,8 +16240,8 @@ pub struct StringSelectComponentForModalRequest {
 impl StringSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::StringSelect`](rda_model::component::MessageComponentType::StringSelect).
     ///
     /// # Arguments
     ///
@@ -17290,12 +16249,10 @@ impl StringSelectComponentForModalRequest {
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
     /// - `options`: The choices in the menu, 1 to 25.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
         options: impl IntoIterator<Item = crate::api::StringSelectOptionForRequest>,
-        kind: rda_model::component::MessageComponentType,
     ) -> Self {
         Self {
             custom_id: custom_id.into(),
@@ -17306,29 +16263,8 @@ impl StringSelectComponentForModalRequest {
             options: options.into_iter().collect(),
             placeholder: None,
             required: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::StringSelect,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::StringSelect`](rda_model::component::MessageComponentType::StringSelect).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    /// - `options`: The choices in the menu, 1 to 25.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        custom_id: impl Into<rda_model::str::Str>,
-        options: impl IntoIterator<Item = crate::api::StringSelectOptionForRequest>,
-    ) -> Self {
-        Self::new(
-            custom_id,
-            options,
-            rda_model::component::MessageComponentType::StringSelect,
-        )
     }
     /// Modals cannot contain disabled components: Discord rejects the modal when
     /// this is `true`.
@@ -17476,28 +16412,7 @@ pub struct TextDisplayComponentForMessageRequest {
 impl TextDisplayComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `content`: Markdown text, 1 to 4000 characters. All text displays of a message or
-    ///   modal together may hold at most 4000 characters. In a message, mentions
-    ///   notify according to the message's allowed mentions.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        content: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            content: content.into(),
-            id: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::TextDisplay`](rda_model::component::MessageComponentType::TextDisplay).
     ///
     /// # Arguments
@@ -17505,9 +16420,13 @@ impl TextDisplayComponentForMessageRequest {
     /// - `content`: Markdown text, 1 to 4000 characters. All text displays of a message or
     ///   modal together may hold at most 4000 characters. In a message, mentions
     ///   notify according to the message's allowed mentions.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(content: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(content, rda_model::component::MessageComponentType::TextDisplay)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(content: impl Into<rda_model::str::Str>) -> Self {
+        Self {
+            content: content.into(),
+            id: None,
+            kind: rda_model::component::MessageComponentType::TextDisplay,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -17543,28 +16462,7 @@ pub struct TextDisplayComponentForModalRequest {
 impl TextDisplayComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `content`: Markdown text, 1 to 4000 characters. All text displays of a message or
-    ///   modal together may hold at most 4000 characters. In a message, mentions
-    ///   notify according to the message's allowed mentions.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        content: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            content: content.into(),
-            id: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::TextDisplay`](rda_model::component::MessageComponentType::TextDisplay).
     ///
     /// # Arguments
@@ -17572,9 +16470,13 @@ impl TextDisplayComponentForModalRequest {
     /// - `content`: Markdown text, 1 to 4000 characters. All text displays of a message or
     ///   modal together may hold at most 4000 characters. In a message, mentions
     ///   notify according to the message's allowed mentions.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(content: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(content, rda_model::component::MessageComponentType::TextDisplay)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(content: impl Into<rda_model::str::Str>) -> Self {
+        Self {
+            content: content.into(),
+            id: None,
+            kind: rda_model::component::MessageComponentType::TextDisplay,
+        }
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -17617,8 +16519,8 @@ pub struct TextInputComponentForModalRequest {
 impl TextInputComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::TextInput`](rda_model::component::MessageComponentType::TextInput).
     ///
     /// # Arguments
     ///
@@ -17626,12 +16528,10 @@ impl TextInputComponentForModalRequest {
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
     /// - `style`: Whether the input is a single line or a multi-line paragraph.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
         style: rda_model::component::TextInputStyleType,
-        kind: rda_model::component::MessageComponentType,
     ) -> Self {
         Self {
             custom_id: custom_id.into(),
@@ -17642,30 +16542,9 @@ impl TextInputComponentForModalRequest {
             placeholder: None,
             required: None,
             style,
-            kind,
+            kind: rda_model::component::MessageComponentType::TextInput,
             value: None,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::TextInput`](rda_model::component::MessageComponentType::TextInput).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    /// - `style`: Whether the input is a single line or a multi-line paragraph.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        custom_id: impl Into<rda_model::str::Str>,
-        style: rda_model::component::TextInputStyleType,
-    ) -> Self {
-        Self::new(
-            custom_id,
-            style,
-            rda_model::component::MessageComponentType::TextInput,
-        )
     }
     /// A 32-bit number that identifies the component in interaction payloads.
     /// It must be unique within the message or modal. Unset (or 0) lets Discord
@@ -17754,39 +16633,23 @@ pub struct ThumbnailComponentForMessageRequest {
 impl ThumbnailComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `media`: The image to show: a URL or an `attachment://filename` reference. Only
-    ///   images (including animated GIF and WebP) are supported.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        media: crate::api::UnfurledMediaRequest,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
-        Self {
-            description: None,
-            id: None,
-            media,
-            size: None,
-            spoiler: None,
-            kind,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`MessageComponentType::Thumbnail`](rda_model::component::MessageComponentType::Thumbnail).
     ///
     /// # Arguments
     ///
     /// - `media`: The image to show: a URL or an `attachment://filename` reference. Only
     ///   images (including animated GIF and WebP) are supported.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(media: crate::api::UnfurledMediaRequest) -> Self {
-        Self::new(media, rda_model::component::MessageComponentType::Thumbnail)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(media: crate::api::UnfurledMediaRequest) -> Self {
+        Self {
+            description: None,
+            id: None,
+            media,
+            size: None,
+            spoiler: None,
+            kind: rda_model::component::MessageComponentType::Thumbnail,
+        }
     }
     /// Alt text for the media, up to 1024 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
@@ -18154,7 +17017,7 @@ pub struct UpdateGuildChannelRequestPartial {
         rda_model::channel::ThreadSearchTagSetting,
     >,
     default_thread_rate_limit_per_user: rda_model::patch::Patch<i64>,
-    flags: rda_model::patch::Patch<i64>,
+    flags: rda_model::patch::Patch<rda_model::flags::ChannelFlags>,
     name: Option<rda_model::str::Str>,
     nsfw: rda_model::patch::Patch<bool>,
     parent_id: rda_model::patch::Patch<
@@ -18333,7 +17196,7 @@ impl UpdateGuildChannelRequestPartial {
     /// `HIDE_MEDIA_DOWNLOAD_OPTIONS` (`1 << 15`, media channels only) and
     /// `IS_SPOILER_CHANNEL` (`1 << 21`, members must opt in to see the content;
     /// only when the channel is not age-restricted).
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::flags::ChannelFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
@@ -18646,7 +17509,7 @@ pub struct UpdateGuildMemberRequest {
         rda_model::timestamp::Timestamp,
     >,
     deaf: rda_model::patch::Patch<bool>,
-    flags: rda_model::patch::Patch<i64>,
+    flags: rda_model::patch::Patch<rda_model::flags::MemberFlags>,
     mute: rda_model::patch::Patch<bool>,
     nick: rda_model::patch::Patch<rda_model::str::Str>,
     roles: rda_model::patch::Patch<
@@ -18715,10 +17578,10 @@ impl UpdateGuildMemberRequest {
         self.deaf = rda_model::patch::Patch::Null;
         self
     }
-    /// The member's guild member flags. Only `BYPASSES_VERIFICATION` (`1 << 2`)
+    /// The member's guild member flags. Only `BYPASSES_VERIFICATION`
     /// can be changed. Needs `MANAGE_GUILD`, `MANAGE_ROLES`, or all of
     /// `MODERATE_MEMBERS`, `KICK_MEMBERS` and `BAN_MEMBERS`.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::flags::MemberFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
@@ -19223,7 +18086,7 @@ impl serde_core::Serialize for UpdateMyGuildMemberRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateOnboardingPromptRequest {
-    id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    id: rda_model::id::Id<rda_model::id::marker::OnboardingPromptMarker>,
     in_onboarding: Option<bool>,
     options: Vec<crate::api::OnboardingPromptOptionRequest>,
     required: Option<bool>,
@@ -19241,7 +18104,7 @@ impl UpdateOnboardingPromptRequest {
     /// - `title`: The question, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        id: rda_model::id::Id<rda_model::id::marker::OnboardingPromptMarker>,
         options: impl IntoIterator<Item = crate::api::OnboardingPromptOptionRequest>,
         title: impl Into<rda_model::str::Str>,
     ) -> Self {
@@ -19306,7 +18169,7 @@ impl serde_core::Serialize for UpdateOnboardingPromptRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateRolePositionsRequest {
-    id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    id: Option<rda_model::id::Id<rda_model::id::marker::RoleMarker>>,
     position: Option<i64>,
 }
 impl UpdateRolePositionsRequest {
@@ -19318,7 +18181,7 @@ impl UpdateRolePositionsRequest {
     /// The role to move.
     pub fn id(
         mut self,
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
     ) -> Self {
         self.id = Some(id);
         self
@@ -19701,7 +18564,7 @@ pub struct UpdateThreadRequestPartial {
         rda_model::channel::ThreadAutoArchiveDuration,
     >,
     bitrate: rda_model::patch::Patch<i64>,
-    flags: rda_model::patch::Patch<i64>,
+    flags: rda_model::patch::Patch<rda_model::flags::ChannelFlags>,
     invitable: rda_model::patch::Patch<bool>,
     locked: rda_model::patch::Patch<bool>,
     name: rda_model::patch::Patch<rda_model::str::Str>,
@@ -19789,7 +18652,7 @@ impl UpdateThreadRequestPartial {
     }
     /// The thread's channel flags as a bit set. `PINNED` (`1 << 1`) pins a post
     /// to the top of its forum or media channel and is only allowed there.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::flags::ChannelFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
@@ -19944,7 +18807,7 @@ impl serde_core::Serialize for UpdateThreadRequestPartial {
 pub struct UpdateThreadTagRequest {
     emoji_id: Option<rda_model::id::Id<rda_model::id::marker::EmojiMarker>>,
     emoji_name: Option<rda_model::str::Str>,
-    id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    id: Option<rda_model::id::Id<rda_model::id::marker::TagMarker>>,
     moderated: Option<bool>,
     name: rda_model::str::Str,
 }
@@ -19984,7 +18847,7 @@ impl UpdateThreadTagRequest {
     /// new tag.
     pub fn id(
         mut self,
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        id: rda_model::id::Id<rda_model::id::marker::TagMarker>,
     ) -> Self {
         self.id = Some(id);
         self
@@ -20278,34 +19141,18 @@ pub struct UserCommunicationDisabledAction {
 impl UserCommunicationDisabledAction {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `metadata`: How long the timeout lasts.
-    /// - `kind`: Always the timeout action. Only keyword and mention spam rules can use it,
-    ///   and creating it needs the `MODERATE_MEMBERS` permission.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        metadata: crate::api::UserCommunicationDisabledActionMetadata,
-        kind: rda_model::automod::AutomodActionType,
-    ) -> Self {
-        Self { metadata, kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`AutomodActionType::UserCommunicationDisabled`](rda_model::automod::AutomodActionType::UserCommunicationDisabled).
     ///
     /// # Arguments
     ///
     /// - `metadata`: How long the timeout lasts.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(metadata: crate::api::UserCommunicationDisabledActionMetadata) -> Self {
-        Self::new(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(metadata: crate::api::UserCommunicationDisabledActionMetadata) -> Self {
+        Self {
             metadata,
-            rda_model::automod::AutomodActionType::UserCommunicationDisabled,
-        )
+            kind: rda_model::automod::AutomodActionType::UserCommunicationDisabled,
+        }
     }
 }
 impl serde_core::Serialize for UserCommunicationDisabledAction {
@@ -20447,39 +19294,7 @@ pub struct UserProfileUpsertRequest {
 impl UserProfileUpsertRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `trigger_type`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
-    ///   when a member edits their profile.
-    /// - `name`: The rule's name, up to 100 characters.
-    /// - `trigger_metadata`: The keywords, patterns and allowed words the rule matches against member
-    ///   profiles.
-    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
-    ///   type. A guild may have up to 6 keyword rules and one rule of each other
-    ///   trigger type.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        event_type: rda_model::automod::AutomodEventType,
-        name: impl Into<rda_model::str::Str>,
-        trigger_metadata: crate::api::UserProfileMetadata,
-        trigger_type: rda_model::automod::AutomodTriggerType,
-    ) -> Self {
-        Self {
-            actions: None,
-            enabled: None,
-            event_type,
-            exempt_channels: None,
-            exempt_roles: None,
-            name: name.into(),
-            trigger_metadata,
-            trigger_type,
-        }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `trigger_type` is
+    /// Already filled in, with the only value Discord takes here: `trigger_type` is
     /// [`AutomodTriggerType::UserProfile`](rda_model::automod::AutomodTriggerType::UserProfile).
     ///
     /// # Arguments
@@ -20489,18 +19304,22 @@ impl UserProfileUpsertRequest {
     /// - `name`: The rule's name, up to 100 characters.
     /// - `trigger_metadata`: The keywords, patterns and allowed words the rule matches against member
     ///   profiles.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(
         event_type: rda_model::automod::AutomodEventType,
         name: impl Into<rda_model::str::Str>,
         trigger_metadata: crate::api::UserProfileMetadata,
     ) -> Self {
-        Self::new(
+        Self {
+            actions: None,
+            enabled: None,
             event_type,
-            name,
+            exempt_channels: None,
+            exempt_roles: None,
+            name: name.into(),
             trigger_metadata,
-            rda_model::automod::AutomodTriggerType::UserProfile,
-        )
+            trigger_type: rda_model::automod::AutomodTriggerType::UserProfile,
+        }
     }
     /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
@@ -20718,20 +19537,16 @@ pub struct UserSelectComponentForMessageRequest {
 impl UserSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::UserSelect`](rda_model::component::MessageComponentType::UserSelect).
     ///
     /// # Arguments
     ///
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
             custom_id: custom_id.into(),
             default_values: None,
@@ -20741,21 +19556,8 @@ impl UserSelectComponentForMessageRequest {
             min_values: None,
             placeholder: None,
             required: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::UserSelect,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::UserSelect`](rda_model::component::MessageComponentType::UserSelect).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(custom_id, rda_model::component::MessageComponentType::UserSelect)
     }
     /// Items selected in advance, at most 25. Their number must lie between the
     /// menu's minimum and maximum number of values.
@@ -20851,20 +19653,16 @@ pub struct UserSelectComponentForModalRequest {
 impl UserSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `type` is
+    /// [`MessageComponentType::UserSelect`](rda_model::component::MessageComponentType::UserSelect).
     ///
     /// # Arguments
     ///
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
     ///   interaction when a user uses the component; handy for carrying state. No
     ///   two components of one message or modal may share it.
-    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        custom_id: impl Into<rda_model::str::Str>,
-        kind: rda_model::component::MessageComponentType,
-    ) -> Self {
+    pub fn new(custom_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
             custom_id: custom_id.into(),
             default_values: None,
@@ -20874,21 +19672,8 @@ impl UserSelectComponentForModalRequest {
             min_values: None,
             placeholder: None,
             required: None,
-            kind,
+            kind: rda_model::component::MessageComponentType::UserSelect,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
-    /// [`MessageComponentType::UserSelect`](rda_model::component::MessageComponentType::UserSelect).
-    ///
-    /// # Arguments
-    ///
-    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
-    ///   interaction when a user uses the component; handy for carrying state. No
-    ///   two components of one message or modal may share it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(custom_id: impl Into<rda_model::str::Str>) -> Self {
-        Self::new(custom_id, rda_model::component::MessageComponentType::UserSelect)
     }
     /// Items selected in advance, at most 25. Their number must lie between the
     /// menu's minimum and maximum number of values.
@@ -20972,37 +19757,24 @@ impl serde_core::Serialize for UserSelectComponentForModalRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UserSelectDefaultValue {
-    id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
     kind: rda_model::component::SnowflakeSelectDefaultValueType,
 }
 impl UserSelectDefaultValue {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `kind`, which can only have
-    /// one value here.
-    ///
-    /// # Arguments
-    ///
-    /// - `id`: The ID of the channel, role or user to preselect.
-    /// - `kind`: What the ID stands for. Each default value struct accepts only its own
-    ///   kind.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(
-        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-        kind: rda_model::component::SnowflakeSelectDefaultValueType,
-    ) -> Self {
-        Self { id, kind }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `type` is
+    /// Already filled in, with the only value Discord takes here: `type` is
     /// [`SnowflakeSelectDefaultValueType::User`](rda_model::component::SnowflakeSelectDefaultValueType::User).
     ///
     /// # Arguments
     ///
     /// - `id`: The ID of the channel, role or user to preselect.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
-        Self::new(id, rda_model::component::SnowflakeSelectDefaultValueType::User)
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new(id: rda_model::id::Id<rda_model::id::marker::UserMarker>) -> Self {
+        Self {
+            id,
+            kind: rda_model::component::SnowflakeSelectDefaultValueType::User,
+        }
     }
 }
 impl serde_core::Serialize for UserSelectDefaultValue {
@@ -21035,18 +19807,16 @@ pub struct VoiceScheduledEventCreateRequest {
 impl VoiceScheduledEventCreateRequest {
     /// A body with the required fields; set the others with the setters.
     ///
-    /// [`typed`](Self::typed) does the same without `entity_type`, which can only have
-    /// one value here.
+    /// Already filled in, with the only value Discord takes here: `entity_type` is
+    /// [`GuildScheduledEventEntityType::Voice`](rda_model::scheduled_event::GuildScheduledEventEntityType::Voice).
     ///
     /// # Arguments
     ///
-    /// - `entity_type`: Always the voice entity type: the event takes place in a voice channel.
     /// - `name`: The event's name, up to 100 characters.
     /// - `privacy_level`: Who can see the event; currently only guild members.
     /// - `scheduled_start_time`: When the event is planned to start.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
         name: impl Into<rda_model::str::Str>,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -21055,7 +19825,7 @@ impl VoiceScheduledEventCreateRequest {
             channel_id: None,
             description: None,
             entity_metadata: None,
-            entity_type,
+            entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType::Voice,
             image: None,
             name: name.into(),
             privacy_level,
@@ -21063,28 +19833,6 @@ impl VoiceScheduledEventCreateRequest {
             scheduled_end_time: None,
             scheduled_start_time,
         }
-    }
-    /// Like [`new`](Self::new), with the only value Discord takes already filled
-    /// in: `entity_type` is
-    /// [`GuildScheduledEventEntityType::Voice`](rda_model::scheduled_event::GuildScheduledEventEntityType::Voice).
-    ///
-    /// # Arguments
-    ///
-    /// - `name`: The event's name, up to 100 characters.
-    /// - `privacy_level`: Who can see the event; currently only guild members.
-    /// - `scheduled_start_time`: When the event is planned to start.
-    #[allow(clippy::too_many_arguments)]
-    pub fn typed(
-        name: impl Into<rda_model::str::Str>,
-        privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
-        scheduled_start_time: rda_model::timestamp::Timestamp,
-    ) -> Self {
-        Self::new(
-            rda_model::scheduled_event::GuildScheduledEventEntityType::Voice,
-            name,
-            privacy_level,
-            scheduled_start_time,
-        )
     }
     /// The stage or voice channel the event takes place in. Discord requires it
     /// for these event types even though the request schema marks it

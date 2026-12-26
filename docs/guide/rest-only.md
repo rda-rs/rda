@@ -28,16 +28,16 @@ async fn main() -> Result {
 finish with `.build_default()?`.
 
 A request body is a struct from `rda::http::api`: `new` takes what Discord
-requires and the setters take the rest. When Discord fixes one of the
-required values, mostly the `type`, use `typed`, which fills it in:
+requires and the setters take the rest. A value Discord fixes, mostly the
+`type`, is already filled in:
 
 ```rust
 use rda::http::api::{BlockMessageAction, KeywordUpsertRequest};
 use rda::model::automod::AutomodEventType;
 # let (http, guild): (Http, GuildId) = any();
 
-let rule = KeywordUpsertRequest::typed(AutomodEventType::MessageSend, "No spoilers")
-    .actions([BlockMessageAction::typed()]);
+let rule = KeywordUpsertRequest::new(AutomodEventType::MessageSend, "No spoilers")
+    .actions([BlockMessageAction::new()]);
 http.api().create_auto_moderation_rule(guild, rule.into()).await?;
 ```
 

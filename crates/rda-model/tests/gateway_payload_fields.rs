@@ -305,7 +305,7 @@ fn voice_state_update_reads_a_guest_member_without_a_join_time() {
     };
     let member = state.member.as_ref().unwrap();
     assert_eq!(member.joined_at, None);
-    assert_eq!(member.flags, 16);
+    assert_eq!(member.flags, rda_model::flags::MemberFlags::IS_GUEST);
     // A guest's join time is absent from what is written back.
     let written = serde_json::to_value(member).unwrap();
     assert!(written.get("joined_at").is_none());
@@ -421,7 +421,8 @@ fn message_create_reads_users_without_flags() {
     let json = r#"{"id": "1", "username": "x", "discriminator": "0", "flags": 64,
         "public_flags": 64}"#;
     let user: rda_model::user::User = serde_json::from_str(json).unwrap();
-    assert_eq!((user.flags, user.public_flags), (Some(64), Some(64)));
+    let brave = Some(rda_model::flags::UserFlags::HYPESQUAD_ONLINE_HOUSE_1);
+    assert_eq!((user.flags, user.public_flags), (brave, brave));
 }
 
 #[test]
@@ -519,7 +520,8 @@ fn lobby_members_read_without_flags() {
 
     let json = r#"{"id": "41771983429993000", "metadata": null, "flags": 1}"#;
     let member: rda_model::lobby::LobbyMember = serde_json::from_str(json).unwrap();
-    assert_eq!(member.flags, Some(1));
+    let can_link = rda_model::flags::LobbyMemberFlags::CAN_LINK_LOBBY;
+    assert_eq!(member.flags, Some(can_link));
 }
 
 #[test]
@@ -559,7 +561,7 @@ fn message_create_reads_link_preview_embeds_without_optional_fields() {
     assert_eq!(provider.url.as_deref(), Some("https://example.com"));
 
     let rich = &message.embeds[1];
-    assert_eq!(rich.kind.as_deref(), Some("rich"));
+    assert_eq!(rich.kind, Some(rda_model::message::EmbedType::Rich));
     assert_eq!(rich.provider.as_ref().unwrap().name, None);
     let fields = rich.fields.as_ref().unwrap();
     assert_eq!(fields[0].inline, None);

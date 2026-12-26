@@ -596,14 +596,22 @@ pub mod marker {
         IntegrationMarker;
         /// An interaction.
         InteractionMarker;
+        /// A request to join a guild.
+        JoinRequestMarker;
         /// A lobby.
         LobbyMarker;
         /// A message.
         MessageMarker;
+        /// A question of a guild's onboarding.
+        OnboardingPromptMarker;
+        /// An answer to a question of a guild's onboarding.
+        OnboardingPromptOptionMarker;
         /// A role.
         RoleMarker;
         /// A guild scheduled event.
         ScheduledEventMarker;
+        /// A changed or canceled occurrence of a recurring scheduled event.
+        ScheduledEventExceptionMarker;
         /// A SKU (a purchasable item).
         SkuMarker;
         /// A soundboard sound.
@@ -653,14 +661,23 @@ pub type GuildId = Id<GuildMarker>;
 pub type IntegrationId = Id<IntegrationMarker>;
 /// The ID of an interaction.
 pub type InteractionId = Id<InteractionMarker>;
+/// The ID of a request to join a guild.
+pub type JoinRequestId = Id<JoinRequestMarker>;
 /// The ID of a lobby.
 pub type LobbyId = Id<LobbyMarker>;
 /// The ID of a message.
 pub type MessageId = Id<MessageMarker>;
+/// The ID of a question of a guild's onboarding.
+pub type OnboardingPromptId = Id<OnboardingPromptMarker>;
+/// The ID of an answer to a question of a guild's onboarding.
+pub type OnboardingPromptOptionId = Id<OnboardingPromptOptionMarker>;
 /// The ID of a role.
 pub type RoleId = Id<RoleMarker>;
 /// The ID of a guild scheduled event.
 pub type ScheduledEventId = Id<ScheduledEventMarker>;
+/// The ID of a changed or canceled occurrence of a recurring scheduled
+/// event.
+pub type ScheduledEventExceptionId = Id<ScheduledEventExceptionMarker>;
 /// The ID of a SKU.
 pub type SkuId = Id<SkuMarker>;
 /// The ID of a soundboard sound.

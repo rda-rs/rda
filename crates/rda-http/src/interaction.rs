@@ -109,11 +109,8 @@ impl InteractionResponse {
     /// ```
     /// use rda_http::api::PongInteractionCallbackRequest;
     /// use rda_http::interaction::InteractionResponse;
-    /// use rda_model::interaction::InteractionCallbackType;
     ///
-    /// let pong = InteractionResponse::from(PongInteractionCallbackRequest::new(
-    ///     InteractionCallbackType::Pong,
-    /// ));
+    /// let pong = InteractionResponse::from(PongInteractionCallbackRequest::new());
     /// let body = pong.to_body(&[]).unwrap();
     /// assert_eq!(body.content_type, "application/json");
     /// assert_eq!(&body.bytes[..], br#"{"type":1}"#);

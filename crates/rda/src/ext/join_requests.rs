@@ -10,8 +10,7 @@ use rda_http::client::Http;
 use rda_model::guild::{
     GuildJoinRequest, GuildJoinRequestApplicationStatus, GuildJoinRequestsList,
 };
-use rda_model::id::marker::GenericMarker;
-use rda_model::id::{GuildId, Id};
+use rda_model::id::{GuildId, JoinRequestId};
 
 use crate::error::{Error, Result};
 
@@ -31,8 +30,8 @@ pub struct FetchJoinRequests {
     guild: GuildId,
     status: Option<GuildJoinRequestApplicationStatus>,
     limit: Option<u64>,
-    before: Option<Id<GenericMarker>>,
-    after: Option<Id<GenericMarker>>,
+    before: Option<JoinRequestId>,
+    after: Option<JoinRequestId>,
 }
 
 impl FetchJoinRequests {
@@ -61,13 +60,13 @@ impl FetchJoinRequests {
     }
 
     /// Only requests made before the one with this ID.
-    pub fn before(mut self, request: Id<GenericMarker>) -> Self {
+    pub fn before(mut self, request: JoinRequestId) -> Self {
         self.before = Some(request);
         self
     }
 
     /// Only requests made after the one with this ID.
-    pub fn after(mut self, request: Id<GenericMarker>) -> Self {
+    pub fn after(mut self, request: JoinRequestId) -> Self {
         self.after = Some(request);
         self
     }
@@ -121,7 +120,7 @@ impl IntoFuture for FetchJoinRequests {
 pub(super) fn approve(
     http: Http,
     guild: GuildId,
-    request: Id<GenericMarker>,
+    request: JoinRequestId,
 ) -> BoxFuture<'static, Result<GuildJoinRequest>> {
     Box::pin(async move {
         let body = ActionGuildJoinRequestRequest::new()
@@ -140,12 +139,12 @@ pub(super) fn approve(
 pub struct RejectJoinRequest {
     http: Http,
     guild: GuildId,
-    request: Id<GenericMarker>,
+    request: JoinRequestId,
     because: Option<String>,
 }
 
 impl RejectJoinRequest {
-    pub(super) fn new(http: Http, guild: GuildId, request: Id<GenericMarker>) -> Self {
+    pub(super) fn new(http: Http, guild: GuildId, request: JoinRequestId) -> Self {
         Self {
             http,
             guild,

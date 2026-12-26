@@ -206,17 +206,6 @@ pub fn generate(
     {
         return Err(format!("[droppable] `{entry}` is not a generated type"));
     }
-    if let Some(entry) = overrides.unknown_without.keys().find(|entry| {
-        !union_modules.values().flatten().any(|(def, _)| {
-            def.variants
-                .iter()
-                .any(|variant| **entry == format!("{}.{}", def.name, variant.name))
-        })
-    }) {
-        return Err(format!(
-            "[unknown_without] `{entry}` is not a variant of a generated union"
-        ));
-    }
 
     let mut files = BTreeMap::new();
     let output = PathBuf::from(MODEL_OUTPUT);
@@ -631,10 +620,10 @@ fn check_entries(
             ));
         }
     }
-    for entry in overrides.field_doc.keys() {
-        // A schema field, or a field of an operation's inline request body
-        // (keyed by the operation ID).
-        let found = entry.split_once('.').is_some_and(|(owner, field)| {
+    // A schema field, or a field of an operation's inline request body
+    // (keyed by the operation ID).
+    let is_field = |entry: &str| {
+        entry.split_once('.').is_some_and(|(owner, field)| {
             let has =
                 |properties: &[(String, Schema)]| properties.iter().any(|(name, _)| name == field);
             let in_schema = matches!(spec.schemas.get(owner),
@@ -644,10 +633,24 @@ fn check_entries(
                     operation.id == owner
                         && crate::request_emit::inline_properties(operation).is_some_and(has)
                 })
-        });
-        if !found {
+        })
+    };
+    let docs = overrides.field_doc.keys().map(|key| ("field_doc", key));
+    let flags = overrides.flags_type.keys().map(|key| ("flags_type", key));
+    let typed = overrides
+        .request_field_type
+        .keys()
+        .map(|key| ("request_field_type", key));
+    // A custom type may also name a field of every schema.
+    let custom = overrides
+        .custom_type
+        .keys()
+        .filter(|key| key.contains('.'))
+        .map(|key| ("custom_type", key));
+    for (list, entry) in docs.chain(flags).chain(typed).chain(custom) {
+        if !is_field(entry) {
             return Err(format!(
-                "[field_doc] `{entry}` is not a field of a generated schema or of an \
+                "[{list}] `{entry}` is not a field of a generated schema or of an \
                  inline request body"
             ));
         }
@@ -660,7 +663,11 @@ fn check_entries(
         .missing_value
         .keys()
         .map(|entry| ("missing_value", entry));
-    for (list, entry) in zero.chain(missing) {
+    let boxed = overrides
+        .boxed_field
+        .iter()
+        .map(|entry| ("boxed_field", entry));
+    for (list, entry) in zero.chain(missing).chain(boxed) {
         let found = entry.split_once('.').is_some_and(|(schema, field)| {
             matches!(spec.schemas.get(schema), Some(Schema::Object { properties, .. })
                 if properties.iter().any(|(name, _)| name == field))
@@ -807,6 +814,14 @@ fn struct_def(
                 },
             };
             overrides.note_raw(&ty, spec_name, json);
+            let ty = if overrides
+                .boxed_field
+                .contains(&format!("{spec_name}.{json}"))
+            {
+                types::RustType::Boxed(Box::new(ty))
+            } else {
+                ty
+            };
             let zero_is_none = overrides
                 .zero_is_none
                 .contains(&format!("{spec_name}.{json}"));

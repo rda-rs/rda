@@ -65,10 +65,9 @@ use rda_model::guild::{
     Emoji, GuildBan, GuildJoinRequest, GuildMember, GuildPreview, GuildSticker, GuildTemplate,
     GuildWelcomeScreen, Integration, SoundboardSound, VanityUrl, WidgetSettings,
 };
-use rda_model::id::marker::GenericMarker;
 use rda_model::id::{
-    AutoModerationRuleId, ChannelId, EmojiId, GuildId, Id, IntegrationId, MessageId, RoleId,
-    ScheduledEventId, SoundboardSoundId, StickerId, UserId,
+    AutoModerationRuleId, ChannelId, EmojiId, GuildId, IntegrationId, JoinRequestId, MessageId,
+    RoleId, ScheduledEventExceptionId, ScheduledEventId, SoundboardSoundId, StickerId, UserId,
 };
 use rda_model::invite::Invite;
 use rda_model::message::{Message, MessageFlags, MessageReferenceType, MessageType, ReactionEmoji};
@@ -4638,7 +4637,7 @@ pub trait GuildIdExt {
     fn approve_join_request(
         self,
         via: &impl AsHttp,
-        request: Id<GenericMarker>,
+        request: JoinRequestId,
     ) -> BoxFuture<'static, Result<GuildJoinRequest>>
     where
         Self: Sized + Into<GuildId>,
@@ -4651,7 +4650,7 @@ pub trait GuildIdExt {
     ///
     /// Low-level equivalent: [`Api::action_guild_join_request`](rda_http::client::Api::action_guild_join_request).
     // discord: discord-api-spec openapi.json, `action_guild_join_request`.
-    fn reject_join_request(self, via: &impl AsHttp, request: Id<GenericMarker>) -> RejectJoinRequest
+    fn reject_join_request(self, via: &impl AsHttp, request: JoinRequestId) -> RejectJoinRequest
     where
         Self: Sized + Into<GuildId>,
     {
@@ -4707,7 +4706,7 @@ pub trait GuildIdExt {
         self,
         via: &impl AsHttp,
         event: ScheduledEventId,
-        exception: Id<GenericMarker>,
+        exception: ScheduledEventExceptionId,
     ) -> BoxFuture<'static, Result>
     where
         Self: Sized + Into<GuildId>,

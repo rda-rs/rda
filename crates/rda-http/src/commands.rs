@@ -683,7 +683,7 @@ impl<'a> GuildCommands<'a> {
         };
         self.http
             .api()
-            .delete_guild_application_command(self.application, self.guild, command.id.cast())
+            .delete_guild_application_command(self.application, self.guild, command.id)
             .await?;
         Ok(true)
     }

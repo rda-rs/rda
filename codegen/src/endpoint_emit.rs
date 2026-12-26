@@ -212,15 +212,26 @@ fn range_doc(param: &Param) -> String {
 
 /// A path parameter's Rust type and the expression that renders it into the
 /// path.
-fn path_param(param: &Param, overrides: &Overrides) -> (TokenStream, TokenStream) {
+///
+/// # Errors
+///
+/// Fails for an ID of an unknown kind.
+fn path_param(param: &Param, overrides: &Overrides) -> Result<(TokenStream, TokenStream), String> {
     let name = format_ident!("{}", param.name);
-    match &param.schema {
+    Ok(match &param.schema {
         Schema::Ref(target) if target == "SnowflakeType" => {
-            let marker = overrides
-                .id_marker
-                .field
-                .get(&param.name)
-                .map_or("Generic", String::as_str);
+            let markers = &overrides.id_marker;
+            let marker = match markers.field.get(&param.name) {
+                Some(marker) => marker,
+                None if markers.generic.contains(&param.name) => "Generic",
+                None => {
+                    return Err(format!(
+                        "the path parameter `{}` is an ID of an unknown kind; give it a marker \
+                         under [id_marker.field], or list it in `generic`",
+                        param.name
+                    ));
+                }
+            };
             let marker = format_ident!("{marker}Marker");
             (
                 quote! { rda_model::id::Id<rda_model::id::marker::#marker> },
@@ -231,7 +242,7 @@ fn path_param(param: &Param, overrides: &Overrides) -> (TokenStream, TokenStream
             (quote! { u64 }, quote! { #name })
         }
         _ => (quote! { &str }, quote! { crate::request::segment(#name) }),
-    }
+    })
 }
 
 /// What query parameter types are resolved against: the spec's component
@@ -306,18 +317,16 @@ fn query_param(
     })
 }
 
-/// The second setter `with_<parameter>` of a query parameter that is a
-/// comma-separated list of IDs of `marker`.
+/// The setter of a query parameter that is a comma-separated list of IDs of
+/// `marker`.
 fn ids_setter(key: &str, ident: &proc_macro2::Ident, marker: &str) -> TokenStream {
-    let setter = format_ident!("with_{ident}");
     let marker = format_ident!("{marker}Marker");
     let doc = crate::emit::docs(&format!(
-        "Sets the `{key}` query parameter to a list of IDs, in place of what \
-         [`{ident}`](Self::{ident})\nset. An empty list changes nothing."
+        "Sets the `{key}` query parameter to a list of IDs. An empty list\nchanges nothing."
     ));
     quote! {
         #doc
-        pub fn #setter(
+        pub fn #ident(
             mut self,
             #ident: impl IntoIterator<Item = rda_model::id::Id<rda_model::id::marker::#marker>>,
         ) -> Self {
@@ -413,7 +422,7 @@ fn endpoint(
             .iter()
             .find(|p| p.location == "path" && p.name == name)
             .ok_or_else(|| format!("{}: path parameter `{name}` is not declared", operation.id))?;
-        let (ty, value) = path_param(param, overrides);
+        let (ty, value) = path_param(param, overrides)?;
         let ident = format_ident!("{name}");
         arguments.push(quote! { #ident: #ty });
         pieces.push(quote! { &#value });
@@ -497,6 +506,8 @@ fn endpoint(
         } else if param.required && !generic {
             arguments.push(quote! { #ident: #ty });
             required.push(quote! { .query(#key, #value) });
+        } else if let Some(marker) = overrides.query_ids.get(&format!("{}.{key}", operation.id)) {
+            setters.push(ids_setter(key, &ident, marker));
         } else {
             let mut doc = format!(" Sets the `{key}` query parameter.{}", range_doc(param));
             let mut call = quote! { query };
@@ -516,9 +527,6 @@ fn endpoint(
                     self
                 }
             });
-            if let Some(marker) = overrides.query_ids.get(&format!("{}.{key}", operation.id)) {
-                setters.push(ids_setter(key, &ident, marker));
-            }
         }
     }
 
@@ -565,7 +573,7 @@ fn endpoint(
         overrides.query_default.contains_key(&key)
     });
     if operation.may_be_empty && !defaulted {
-        let optional = if setters.is_empty() || overrides.plain_request.contains(&operation.id) {
+        let optional = if setters.is_empty() {
             "crate::request::Request::optional".to_owned()
         } else {
             format!("{}::optional", naming::pascal_case(&operation.id))
@@ -577,29 +585,6 @@ fn endpoint(
              carried out; call [`.optional()`]({optional}) to get `None` then."
         )
         .expect("writing to a string cannot fail");
-    }
-    if overrides.plain_request.contains(&operation.id) {
-        if setters.is_empty() {
-            return Err(format!(
-                "plain_request: `{}` has no optional query parameters",
-                operation.id
-            ));
-        }
-        setters.clear();
-        for param in &optional {
-            let times = if matches!(param.schema, Schema::Array(_)) {
-                ", once for each value"
-            } else {
-                ""
-            };
-            let name = &param.name;
-            write!(
-                doc,
-                "\n\nSet the optional `{name}` query parameter with\n\
-                 [`.query(\"{name}\", value)`](crate::request::Request::query){times}."
-            )
-            .expect("writing to a string cannot fail");
-        }
     }
     let request = quote! {
         crate::request::Request::new(

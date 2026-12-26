@@ -77,7 +77,7 @@ impl SaveLobby {
     /// [`update_lobby_members`](LobbyIdExt::update_lobby_members) to change
     /// single ones.
     pub fn member(self, user: UserId) -> Self {
-        self.member_with(LobbyMemberRequest::new(user.cast()))
+        self.member_with(LobbyMemberRequest::new(user))
     }
 
     /// Like [`member`](Self::member), with metadata, flags or a name.

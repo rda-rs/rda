@@ -7,6 +7,8 @@ pub use crate::generated::user::*;
 use crate::cdn::{CdnUrl, default_avatar_index};
 use crate::format::{Mention, Mentionable};
 
+crate::flags::all_user_flags!(User, UserPii);
+
 impl Locale {
     /// The language's name in English, such as "German", for a log, a list or
     /// a menu; `None` for a locale this version of RDA does not know, whose tag

@@ -652,7 +652,7 @@ fn encode_member(body: &mut Writer, member: &CachedMember) {
     body.u8(u8::from(member.pending));
     body.u8(u8::from(member.deaf));
     body.u8(u8::from(member.mute));
-    body.i64(member.flags);
+    body.i64(member.flags.into());
 }
 
 /// A decoded guild, not yet in the cache.
@@ -815,7 +815,7 @@ impl MemberFields {
             pending: self.pending,
             deaf: self.deaf,
             mute: self.mute,
-            flags: self.flags,
+            flags: self.flags.into(),
             user,
         }
     }

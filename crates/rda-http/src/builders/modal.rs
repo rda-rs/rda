@@ -2,7 +2,6 @@
 
 use rda_model::color::Color;
 use rda_model::component::{MessageComponentType, TextInputStyleType};
-use rda_model::interaction::InteractionCallbackType;
 use rda_model::str::Str;
 use serde_core::ser::{SerializeMap, Serializer};
 
@@ -853,7 +852,7 @@ impl From<Modal> for ModalInteractionCallbackRequest {
             modal.custom_id,
             modal.title,
         );
-        Self::new(data, InteractionCallbackType::Modal)
+        Self::new(data)
     }
 }
 

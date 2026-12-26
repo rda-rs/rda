@@ -1742,7 +1742,7 @@ pub struct Application {
     /// application may use and badges such as for global commands. `None` when
     /// Discord leaves them out, as it may for a partial application; that does
     /// not mean that no flags are set.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::ApplicationFlags>,
     /// The application's public flags as a decimal string holding every bit,
     /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
     /// when Discord leaves them out.
@@ -1961,7 +1961,7 @@ impl Application {
                 let mut field_4: Option<crate::image_hash::ImageHash> = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<crate::str::Str> = None;
-                let mut field_7: Option<i64> = None;
+                let mut field_7: Option<crate::flags::ApplicationFlags> = None;
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_10: Option<crate::image_hash::ImageHash> = None;
@@ -2180,7 +2180,7 @@ pub struct ApplicationIdentity {
     /// The user's ID in your system.
     pub provider_issued_user_id: crate::str::Str,
     /// The kind of account; `NONE` for an identity that only holds game data.
-    pub provider_type: crate::str::Str,
+    pub provider_type: crate::application::ApplicationIdentityProviderAuthType,
     /// The Discord user.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -2266,7 +2266,9 @@ impl ApplicationIdentity {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
-                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_2: Option<
+                    crate::application::ApplicationIdentityProviderAuthType,
+                > = None;
                 let mut field_3: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -3821,7 +3823,7 @@ pub struct BasicApplicationResponseWithBot {
     /// application may use and badges such as for global commands. `None` when
     /// Discord leaves them out, as it may for a partial application; that does
     /// not mean that no flags are set.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::ApplicationFlags>,
     /// The application's public flags as a decimal string holding every bit,
     /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
     /// when Discord leaves them out.
@@ -3829,7 +3831,7 @@ pub struct BasicApplicationResponseWithBot {
     /// The hash of the application's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
     /// The ID of the application, which is also its OAuth2 client ID.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::ApplicationMarker>,
     /// The name of the application.
     pub name: crate::str::Str,
     /// The ID of the application's game SKU, for a game sold on Discord; `None` otherwise.
@@ -3946,11 +3948,11 @@ impl BasicApplicationResponseWithBot {
                 let mut field_0: Option<crate::user::User> = None;
                 let mut field_1: Option<crate::image_hash::ImageHash> = None;
                 let mut field_2: Option<crate::str::Str> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<crate::flags::ApplicationFlags> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::image_hash::ImageHash> = None;
                 let mut field_6: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
                 let mut field_7: Option<crate::str::Str> = None;
                 let mut field_8: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
@@ -4162,7 +4164,7 @@ pub struct PrivateApplication {
     /// application may use and badges such as for global commands. `None` when
     /// Discord leaves them out, as it may for a partial application; that does
     /// not mean that no flags are set.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::ApplicationFlags>,
     /// The application's public flags as a decimal string holding every bit,
     /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
     /// when Discord leaves them out.
@@ -4452,7 +4454,7 @@ impl PrivateApplication {
                 let mut field_14: Option<
                     crate::application::ApplicationExplicitContentFilterType,
                 > = None;
-                let mut field_15: Option<i64> = None;
+                let mut field_15: Option<crate::flags::ApplicationFlags> = None;
                 let mut field_16: Option<crate::str::Str> = None;
                 let mut field_17: Option<
                     crate::id::Id<crate::id::marker::GuildMarker>,

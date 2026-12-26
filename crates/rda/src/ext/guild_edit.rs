@@ -194,7 +194,7 @@ impl EditGuild {
     /// # Ok(()) }
     /// ```
     pub fn system_channel_flags(mut self, off: SystemChannelFlags) -> Self {
-        self.body = self.body.system_channel_flags(off.into());
+        self.body = self.body.system_channel_flags(off);
         self
     }
 

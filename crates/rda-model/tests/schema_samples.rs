@@ -757,7 +757,7 @@ fn ready() {
     round_trip::<
         rda_model::gateway::Ready,
     >(
-        "{\"application\":{\"flags\":1,\"id\":\"175928847299117063\"},\"guilds\":[{\"id\":\"175928847299117063\"}],\"resume_gateway_url\":\"text\",\"session_id\":\"text\",\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"},\"v\":1}",
+        "{\"application\":{\"id\":\"175928847299117063\"},\"guilds\":[{\"id\":\"175928847299117063\"}],\"resume_gateway_url\":\"text\",\"session_id\":\"text\",\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"},\"v\":1}",
     );
 }
 #[test]

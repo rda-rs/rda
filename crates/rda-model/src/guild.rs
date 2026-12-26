@@ -15,6 +15,8 @@ use crate::format::{Mention, Mentionable};
 use crate::id::{GuildId, RoleId, UserId};
 use crate::timestamp::Timestamp;
 
+crate::flags::all_application_flags!(IntegrationApplication);
+
 impl From<GuildWithCounts> for Guild {
     /// The guild without its approximate member and presence counts.
     fn from(guild: GuildWithCounts) -> Self {
@@ -748,6 +750,16 @@ impl Mentionable for GuildRole {
 impl Mentionable for GuildChannel {
     fn to_mention(&self) -> Mention {
         self.mention()
+    }
+}
+
+impl GuildChannel {
+    /// Whether Discord hid the channel's name and details because the bot
+    /// cannot view it. Only channels from the gateway are marked; do not
+    /// guess from the name.
+    pub fn is_obfuscated(&self) -> bool {
+        self.flags
+            .contains(crate::flags::ChannelFlags::CHANNEL_OBFUSCATED)
     }
 }
 

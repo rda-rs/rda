@@ -658,14 +658,14 @@ pub struct GuildInvite {
     /// The guild invite flags as raw bits; bit 0 (`IS_GUEST_INVITE`) marks a
     /// guest invite that only grants access to a voice channel. `None` when no
     /// flags are set or Discord leaves them out.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::InviteFlags>,
     /// The guild the invite is for, with the public details shown before joining.
     pub guild: crate::invite::InviteGuild,
     /// The ID of the guild the invite is for.
-    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
     /// The scheduled event the invite points to; `None` unless the invite was
     /// fetched with the ID of a valid scheduled event of the guild.
-    pub guild_scheduled_event: Option<crate::scheduled_event::ScheduledEvent>,
+    pub guild_scheduled_event: Option<Box<crate::scheduled_event::ScheduledEvent>>,
     /// The user who created the invite; `None` when Discord leaves it out, such as for a vanity URL invite.
     pub inviter: Option<crate::user::User>,
     /// A flag Discord sends on some invites whose meaning it does not document;
@@ -686,7 +686,7 @@ pub struct GuildInvite {
     pub roles: Option<Vec<crate::invite::InviteGuildRole>>,
     /// The embedded application (Activity) the invite opens; `None` unless the
     /// invite targets an embedded application.
-    pub target_application: Option<crate::invite::InviteApplication>,
+    pub target_application: Option<Box<crate::invite::InviteApplication>>,
     /// The ID of a channel the invite targets; Discord does not document when it
     /// is set. `None` when left out.
     pub target_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
@@ -697,7 +697,7 @@ pub struct GuildInvite {
     /// an embedded application; `None` for an ordinary invite.
     pub target_type: Option<crate::invite::InviteTargetType>,
     /// The user whose stream the invite shows; `None` unless the invite targets a stream.
-    pub target_user: Option<crate::user::User>,
+    pub target_user: Option<Box<crate::user::User>>,
     /// Whether the invite only grants temporary membership: such members are
     /// removed when they disconnect unless they were given a role. `None` unless
     /// the invite comes with its metadata.
@@ -739,7 +739,9 @@ impl serde_core::Serialize for GuildInvite {
             state.serialize_entry("flags", value)?;
         }
         state.serialize_entry("guild", &self.guild)?;
-        state.serialize_entry("guild_id", &self.guild_id)?;
+        if let Some(value) = &self.guild_id {
+            state.serialize_entry("guild_id", value)?;
+        }
         if let Some(value) = &self.guild_scheduled_event {
             state.serialize_entry("guild_scheduled_event", value)?;
         }
@@ -871,17 +873,17 @@ impl GuildInvite {
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<crate::timestamp::Timestamp> = None;
                 let mut field_5: Option<crate::timestamp::Timestamp> = None;
-                let mut field_6: Option<i64> = None;
+                let mut field_6: Option<crate::flags::InviteFlags> = None;
                 let mut field_7: Option<crate::invite::InviteGuild> = None;
                 let mut field_8: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
-                let mut field_9: Option<crate::scheduled_event::ScheduledEvent> = None;
+                let mut field_9: Option<Box<crate::scheduled_event::ScheduledEvent>> = None;
                 let mut field_10: Option<crate::user::User> = None;
                 let mut field_11: Option<bool> = None;
                 let mut field_12: Option<bool> = None;
                 let mut field_13: Option<i64> = None;
                 let mut field_14: Option<i64> = None;
                 let mut field_15: Option<Vec<crate::invite::InviteGuildRole>> = None;
-                let mut field_16: Option<crate::invite::InviteApplication> = None;
+                let mut field_16: Option<Box<crate::invite::InviteApplication>> = None;
                 let mut field_17: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -889,7 +891,7 @@ impl GuildInvite {
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
                 let mut field_19: Option<crate::invite::InviteTargetType> = None;
-                let mut field_20: Option<crate::user::User> = None;
+                let mut field_20: Option<Box<crate::user::User>> = None;
                 let mut field_21: Option<bool> = None;
                 let mut field_22: Option<crate::invite::InviteType> = None;
                 let mut field_23: Option<i64> = None;
@@ -906,7 +908,7 @@ impl GuildInvite {
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
-                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
                         9u16 => field_9 = crate::de::next(&mut map, cx)?,
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
                         11u16 => field_11 = crate::de::next(&mut map, cx)?,
@@ -941,10 +943,7 @@ impl GuildInvite {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "guild",
                             ))?,
-                        guild_id: field_8
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "guild_id",
-                            ))?,
+                        guild_id: field_8,
                         guild_scheduled_event: field_9,
                         inviter: field_10,
                         is_contact: field_11,
@@ -998,7 +997,7 @@ pub struct InviteApplication {
     /// application may use and badges such as for global commands. `None` when
     /// Discord leaves them out, as it may for a partial application; that does
     /// not mean that no flags are set.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::ApplicationFlags>,
     /// The application's public flags as a decimal string holding every bit,
     /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
     /// when Discord leaves them out.
@@ -1217,7 +1216,7 @@ impl InviteApplication {
                 let mut field_4: Option<crate::image_hash::ImageHash> = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<crate::str::Str> = None;
-                let mut field_7: Option<i64> = None;
+                let mut field_7: Option<crate::flags::ApplicationFlags> = None;
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_10: Option<crate::image_hash::ImageHash> = None;
@@ -2255,7 +2254,9 @@ impl Invite {
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<crate::timestamp::Timestamp> = None;
                 let mut field_3: Option<crate::timestamp::Timestamp> = None;
-                let mut field_4: Option<i64> = None;
+                let mut field_4: Option<crate::raw::RawValue> = None;
+                let mut field_4_0: Option<i64> = None;
+                let mut field_4_1: Option<crate::flags::InviteFlags> = None;
                 let mut field_5: Option<i64> = None;
                 let mut field_6: Option<crate::user::User> = None;
                 let mut field_7: Option<bool> = None;
@@ -2269,10 +2270,10 @@ impl Invite {
                 let mut field_15: Option<
                     crate::id::Id<crate::id::marker::GuildMarker>,
                 > = None;
-                let mut field_16: Option<crate::scheduled_event::ScheduledEvent> = None;
+                let mut field_16: Option<Box<crate::scheduled_event::ScheduledEvent>> = None;
                 let mut field_17: Option<bool> = None;
                 let mut field_18: Option<Vec<crate::invite::InviteGuildRole>> = None;
-                let mut field_19: Option<crate::invite::InviteApplication> = None;
+                let mut field_19: Option<Box<crate::invite::InviteApplication>> = None;
                 let mut field_20: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -2280,7 +2281,7 @@ impl Invite {
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
                 let mut field_22: Option<crate::invite::InviteTargetType> = None;
-                let mut field_23: Option<crate::user::User> = None;
+                let mut field_23: Option<Box<crate::user::User>> = None;
                 let mut field_24: Option<bool> = None;
                 let mut variant: Option<u16> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
@@ -2300,7 +2301,16 @@ impl Invite {
                             field_3 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(4u16) => {
-                            field_4 = crate::de::next(&mut map, cx)?;
+                            match variant {
+                                Some(0) => field_4_0 = crate::de::next(&mut map, cx)?,
+                                Some(2) => field_4_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_4 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(5u16) => {
                             field_5 = crate::de::next(&mut map, cx)?;
@@ -2388,7 +2398,12 @@ impl Invite {
                                         ))?,
                                     created_at: field_2,
                                     expires_at: field_3,
-                                    flags: field_4,
+                                    flags: match field_4_0 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<i64, A::Error>(field_4, cx)?
+                                        }
+                                    },
                                     friends_count: field_5,
                                     inviter: field_6,
                                     is_contact: field_7,
@@ -2426,15 +2441,20 @@ impl Invite {
                                         ))?,
                                     created_at: field_2,
                                     expires_at: field_3,
-                                    flags: field_4,
+                                    flags: match field_4_1 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::flags::InviteFlags,
+                                                A::Error,
+                                            >(field_4, cx)?
+                                        }
+                                    },
                                     guild: field_14
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "guild",
                                         ))?,
-                                    guild_id: field_15
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "guild_id",
-                                        ))?,
+                                    guild_id: field_15,
                                     guild_scheduled_event: field_16,
                                     inviter: field_6,
                                     is_contact: field_7,

@@ -295,7 +295,7 @@ impl From<Poll> for PollCreateRequest {
                     media = media.emoji(PollEmojiCreateRequest::new().name(name));
                 }
                 Some(AnswerEmoji::Custom(id)) => {
-                    media = media.emoji(PollEmojiCreateRequest::new().id(id.cast()));
+                    media = media.emoji(PollEmojiCreateRequest::new().id(id));
                 }
                 None => {}
             }

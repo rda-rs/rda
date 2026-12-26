@@ -9,8 +9,7 @@ use rda_http::api::{
     GuildScheduledEventExceptionCreateRequest, GuildScheduledEventExceptionPatchRequestPartial,
 };
 use rda_http::client::Http;
-use rda_model::id::marker::GenericMarker;
-use rda_model::id::{GuildId, Id, ScheduledEventId};
+use rda_model::id::{GuildId, ScheduledEventExceptionId, ScheduledEventId};
 use rda_model::scheduled_event::GuildScheduledEventException;
 use rda_model::timestamp::Timestamp;
 
@@ -25,7 +24,7 @@ pub enum Occurrence {
     Start(Timestamp),
     /// One that was changed before, by the
     /// [ID of its exception](GuildScheduledEventException::event_exception_id).
-    Changed(Id<GenericMarker>),
+    Changed(ScheduledEventExceptionId),
 }
 
 impl From<Timestamp> for Occurrence {
@@ -178,7 +177,7 @@ pub(super) fn restore(
     http: Http,
     guild: GuildId,
     event: ScheduledEventId,
-    exception: Id<GenericMarker>,
+    exception: ScheduledEventExceptionId,
 ) -> BoxFuture<'static, Result> {
     Box::pin(async move {
         http.api()

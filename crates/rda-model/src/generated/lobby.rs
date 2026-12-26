@@ -278,9 +278,9 @@ pub struct LobbyMember {
     /// The member's flags as raw bits; bit 0 (`CanLinkLobby`) lets the member
     /// link a text channel to the lobby. `None` when Discord leaves them out,
     /// which means unknown rather than no flags.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::LobbyMemberFlags>,
     /// The ID of the user.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Key-value pairs the application stores on the member, at most 1000
     /// characters in total; `None` when there are none.
     pub metadata: Option<std::collections::BTreeMap<crate::str::Str, crate::str::Str>>,
@@ -370,10 +370,8 @@ impl LobbyMember {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
-                let mut field_1: Option<i64> = None;
-                let mut field_2: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_1: Option<crate::flags::LobbyMemberFlags> = None;
+                let mut field_2: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_3: Option<
                     std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
                 > = None;

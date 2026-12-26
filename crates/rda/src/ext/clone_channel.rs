@@ -12,6 +12,7 @@ use rda_http::api::{
 };
 use rda_http::client::Http;
 use rda_model::channel::Channel;
+use rda_model::flags::ChannelFlags;
 use rda_model::guild::GuildChannel;
 use rda_model::id::ChannelId;
 use rda_model::permissions::Permissions;
@@ -82,7 +83,9 @@ impl fmt::Debug for CloneChannel {
 /// `HIDE_MEDIA_DOWNLOAD_OPTIONS` and `IS_SPOILER_CHANNEL`. The others are
 /// about one thread or set by Discord.
 // discord: developers/resources/channel.mdx, "Channel Flags".
-const COPIED_FLAGS: i64 = 1 << 4 | 1 << 15 | 1 << 21;
+const COPIED_FLAGS: ChannelFlags = ChannelFlags::REQUIRE_TAG
+    .union(ChannelFlags::HIDE_MEDIA_DOWNLOAD_OPTIONS)
+    .union(ChannelFlags::IS_SPOILER_CHANNEL);
 
 /// The permission overwrites of `channel`, to send for another one.
 fn overwrites_of(
@@ -196,7 +199,7 @@ impl IntoFuture for CloneChannel {
             }
             let copy = request.await?;
             let flags = original.flags & COPIED_FLAGS;
-            if flags == 0 {
+            if flags.is_empty() {
                 return Ok(copy);
             }
             // The endpoint that creates a channel takes no flags.

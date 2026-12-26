@@ -1588,7 +1588,7 @@ pub struct BasicGuildMember {
     /// The member's flags as a raw bit set, `0` when none are set: for example
     /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
     /// bypasses verification and `1 << 4` a guest.
-    pub flags: i64,
+    pub flags: crate::flags::MemberFlags,
     /// When the user joined the guild; `None` when Discord sends `null`, as it
     /// does for a member invited as a guest.
     pub joined_at: Option<crate::timestamp::Timestamp>,
@@ -1720,7 +1720,7 @@ impl BasicGuildMember {
                 let mut field_2: Option<crate::image_hash::ImageHash> = None;
                 let mut field_3: Option<crate::user::UserCollectibles> = None;
                 let mut field_4: Option<crate::timestamp::Timestamp> = None;
-                let mut field_5: Option<i64> = None;
+                let mut field_5: Option<crate::flags::MemberFlags> = None;
                 let mut field_6: Option<crate::timestamp::Timestamp> = None;
                 let mut field_7: Option<crate::str::Str> = None;
                 let mut field_8: Option<bool> = None;
@@ -1754,7 +1754,7 @@ impl BasicGuildMember {
                         banner: field_2,
                         collectibles: field_3,
                         communication_disabled_until: field_4,
-                        flags: field_5.unwrap_or(0),
+                        flags: field_5.unwrap_or_default(),
                         joined_at: field_6,
                         nick: field_7,
                         pending: field_8,
@@ -2273,7 +2273,7 @@ pub struct ExternalConnectionIntegration {
     /// connection, or a guild subscription.
     pub kind: crate::guild::IntegrationType,
     /// The user whose external account the integration connects.
-    pub user: crate::user::User,
+    pub user: Option<crate::user::User>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -2318,7 +2318,9 @@ impl serde_core::Serialize for ExternalConnectionIntegration {
             state.serialize_entry("syncing", value)?;
         }
         state.serialize_entry("type", &self.kind)?;
-        state.serialize_entry("user", &self.user)?;
+        if let Some(value) = &self.user {
+            state.serialize_entry("user", value)?;
+        }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
                 state.serialize_entry(key, value)?;
@@ -2427,7 +2429,7 @@ impl ExternalConnectionIntegration {
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
                         11u16 => field_11 = crate::de::next(&mut map, cx)?,
                         12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
-                        13u16 => field_13 = Some(crate::de::next(&mut map, cx)?),
+                        13u16 => field_13 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2456,10 +2458,7 @@ impl ExternalConnectionIntegration {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
                             ))?,
-                        user: field_13
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "user",
-                            ))?,
+                        user: field_13,
                         extra: extra.finish(),
                     }),
                 )
@@ -2581,7 +2580,7 @@ pub struct Guild {
     /// `1 << 0` member joins, `1 << 1` boosts, `1 << 2` setup tips, `1 << 3`
     /// join sticker replies, `1 << 4` role subscription purchases and `1 << 5`
     /// their sticker replies.
-    pub system_channel_flags: i64,
+    pub system_channel_flags: crate::flags::SystemChannelFlags,
     /// The ID of the channel Discord posts system messages to, such as member
     /// joins and boosts; `None` when none is set.
     pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
@@ -2857,7 +2856,7 @@ impl Guild {
                 > = None;
                 let mut field_33: Option<crate::image_hash::ImageHash> = None;
                 let mut field_34: Option<Vec<crate::guild::GuildSticker>> = None;
-                let mut field_35: Option<i64> = None;
+                let mut field_35: Option<crate::flags::SystemChannelFlags> = None;
                 let mut field_36: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -3172,7 +3171,7 @@ pub struct GuildChannel {
     pub default_thread_rate_limit_per_user: Option<i64>,
     /// The channel's flags as a raw bit set, such as `1 << 4` (`REQUIRE_TAG`)
     /// for a forum or media channel whose posts must have a tag.
-    pub flags: i64,
+    pub flags: crate::flags::ChannelFlags,
     /// The ID of the guild the channel is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The ID of the channel.
@@ -3387,7 +3386,7 @@ impl GuildChannel {
                 let mut field_5: Option<crate::channel::ThreadSortOrder> = None;
                 let mut field_6: Option<crate::channel::ThreadSearchTagSetting> = None;
                 let mut field_7: Option<i64> = None;
-                let mut field_8: Option<i64> = None;
+                let mut field_8: Option<crate::flags::ChannelFlags> = None;
                 let mut field_9: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_10: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -3509,7 +3508,7 @@ pub struct GuildChannelLocation {
     /// The ID of the guild channel the activity runs in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
     /// The ID of the guild of the channel.
-    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
     /// The unique identifier of the location.
     pub id: crate::str::Str,
     /// The kind of location: here a guild channel.
@@ -3528,7 +3527,9 @@ impl serde_core::Serialize for GuildChannelLocation {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("channel_id", &self.channel_id)?;
-        state.serialize_entry("guild_id", &self.guild_id)?;
+        if let Some(value) = &self.guild_id {
+            state.serialize_entry("guild_id", value)?;
+        }
         state.serialize_entry("id", &self.id)?;
         state.serialize_entry("kind", &self.kind)?;
         if let Some(extra) = &self.extra {
@@ -3607,7 +3608,7 @@ impl GuildChannelLocation {
                 {
                     match key {
                         0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
-                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
@@ -3619,10 +3620,7 @@ impl GuildChannelLocation {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "channel_id",
                             ))?,
-                        guild_id: field_1
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "guild_id",
-                            ))?,
+                        guild_id: field_1,
                         id: field_2
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                         kind: field_3
@@ -3927,7 +3925,7 @@ pub struct GuildJoinRequest {
     /// The ID of the guild the request is for.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The ID of the join request.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::JoinRequestMarker>,
     /// Why the request was rejected; only set when it was.
     pub rejection_reason: Option<crate::str::Str>,
     /// When a moderator reviewed the request; `None` while it is not reviewed.
@@ -4047,7 +4045,7 @@ impl GuildJoinRequest {
                 let mut field_3: Option<Vec<crate::guild::VerificationFormField>> = None;
                 let mut field_4: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_5: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::JoinRequestMarker>,
                 > = None;
                 let mut field_6: Option<crate::str::Str> = None;
                 let mut field_7: Option<crate::timestamp::Timestamp> = None;
@@ -4237,7 +4235,7 @@ pub struct GuildMember {
     /// The member's flags as a raw bit set, `0` when none are set: for example
     /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
     /// bypasses verification and `1 << 4` a guest.
-    pub flags: i64,
+    pub flags: crate::flags::MemberFlags,
     /// When the user joined the guild; `None` when Discord sends `null`, as it
     /// does for a member invited as a guest (for example in the member of a
     /// voice state).
@@ -4383,7 +4381,7 @@ impl GuildMember {
                 let mut field_3: Option<crate::user::UserCollectibles> = None;
                 let mut field_4: Option<crate::timestamp::Timestamp> = None;
                 let mut field_5: Option<bool> = None;
-                let mut field_6: Option<i64> = None;
+                let mut field_6: Option<crate::flags::MemberFlags> = None;
                 let mut field_7: Option<crate::timestamp::Timestamp> = None;
                 let mut field_8: Option<bool> = None;
                 let mut field_9: Option<crate::str::Str> = None;
@@ -5076,7 +5074,7 @@ pub struct GuildRole {
     pub colors: crate::guild::GuildRoleColors,
     /// The role's flags as a raw bit set; `1 << 0` (`IN_PROMPT`) marks a role
     /// members can pick in an onboarding prompt.
-    pub flags: i64,
+    pub flags: crate::flags::RoleFlags,
     /// Whether members with the role are shown apart from online members in the member list.
     pub hoist: bool,
     /// The hash of the role's icon; `None` when it has none.
@@ -5208,7 +5206,7 @@ impl GuildRole {
                 let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<crate::guild::GuildRoleColors> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<crate::flags::RoleFlags> = None;
                 let mut field_3: Option<bool> = None;
                 let mut field_4: Option<crate::image_hash::ImageHash> = None;
                 let mut field_5: Option<crate::id::Id<crate::id::marker::RoleMarker>> = None;
@@ -7024,7 +7022,7 @@ pub struct GuildTemplateSnapshot {
     /// The guild's roles; the `@everyone` role has the placeholder ID 0.
     pub roles: Vec<crate::guild::GuildTemplateRole>,
     /// The system messages turned off for the system channel, as a raw bit set.
-    pub system_channel_flags: i64,
+    pub system_channel_flags: crate::flags::SystemChannelFlags,
     /// The placeholder ID of the system message channel in
     /// [`channels`](Self::channels); `None` when none is set.
     pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
@@ -7151,7 +7149,7 @@ impl GuildTemplateSnapshot {
                 let mut field_7: Option<crate::user::Locale> = None;
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<Vec<crate::guild::GuildTemplateRole>> = None;
-                let mut field_10: Option<i64> = None;
+                let mut field_10: Option<crate::flags::SystemChannelFlags> = None;
                 let mut field_11: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -7595,7 +7593,7 @@ pub struct GuildWithCounts {
     /// `1 << 0` member joins, `1 << 1` boosts, `1 << 2` setup tips, `1 << 3`
     /// join sticker replies, `1 << 4` role subscription purchases and `1 << 5`
     /// their sticker replies.
-    pub system_channel_flags: i64,
+    pub system_channel_flags: crate::flags::SystemChannelFlags,
     /// The ID of the channel Discord posts system messages to, such as member
     /// joins and boosts; `None` when none is set.
     pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
@@ -7879,7 +7877,7 @@ impl GuildWithCounts {
                 > = None;
                 let mut field_35: Option<crate::image_hash::ImageHash> = None;
                 let mut field_36: Option<Vec<crate::guild::GuildSticker>> = None;
-                let mut field_37: Option<i64> = None;
+                let mut field_37: Option<crate::flags::SystemChannelFlags> = None;
                 let mut field_38: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -8098,7 +8096,7 @@ pub struct IntegrationApplication {
     /// The application's public flags as a bit set, in the legacy integer form
     /// that holds no bits above 30; `None` when Discord leaves them out, which
     /// does not mean that no flags are set.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::ApplicationFlags>,
     /// The application's public flags as a decimal string holding every bit,
     /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
     /// when Discord leaves them out.
@@ -8223,7 +8221,7 @@ impl IntegrationApplication {
                 let mut field_0: Option<crate::user::User> = None;
                 let mut field_1: Option<crate::image_hash::ImageHash> = None;
                 let mut field_2: Option<crate::str::Str> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<crate::flags::ApplicationFlags> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::image_hash::ImageHash> = None;
                 let mut field_6: Option<
@@ -8887,7 +8885,7 @@ impl NewMemberAction {
 #[non_exhaustive]
 pub struct OnboardingPrompt {
     /// The ID of the prompt.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::OnboardingPromptMarker>,
     /// Whether the prompt is part of the onboarding flow; when `false` it only
     /// appears on the Channels & Roles page.
     pub in_onboarding: bool,
@@ -8987,7 +8985,7 @@ impl OnboardingPrompt {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::OnboardingPromptMarker>,
                 > = None;
                 let mut field_1: Option<bool> = None;
                 let mut field_2: Option<Vec<crate::guild::OnboardingPromptOption>> = None;
@@ -9057,7 +9055,7 @@ pub struct OnboardingPromptOption {
     /// The emoji shown with the option.
     pub emoji: crate::guild::SettingsEmoji,
     /// The ID of the option.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::OnboardingPromptOptionMarker>,
     /// The IDs of the roles a member gets when they pick the option.
     pub role_ids: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
     /// The text of the option.
@@ -9155,7 +9153,7 @@ impl OnboardingPromptOption {
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<crate::guild::SettingsEmoji> = None;
                 let mut field_3: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::OnboardingPromptOptionMarker>,
                 > = None;
                 let mut field_4: Option<
                     Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
@@ -9899,7 +9897,7 @@ pub struct PrivateGuildMember {
     /// The member's flags as a raw bit set, `0` when none are set: for example
     /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
     /// bypasses verification and `1 << 4` a guest.
-    pub flags: i64,
+    pub flags: crate::flags::MemberFlags,
     /// When the user joined the guild; `None` when Discord sends `null`, as it
     /// does for a member invited as a guest.
     pub joined_at: Option<crate::timestamp::Timestamp>,
@@ -10049,7 +10047,7 @@ impl PrivateGuildMember {
                 let mut field_3: Option<crate::user::UserCollectibles> = None;
                 let mut field_4: Option<crate::timestamp::Timestamp> = None;
                 let mut field_5: Option<bool> = None;
-                let mut field_6: Option<i64> = None;
+                let mut field_6: Option<crate::flags::MemberFlags> = None;
                 let mut field_7: Option<crate::timestamp::Timestamp> = None;
                 let mut field_8: Option<bool> = None;
                 let mut field_9: Option<crate::str::Str> = None;
@@ -10956,7 +10954,7 @@ impl VanityUrlError {
 #[non_exhaustive]
 pub struct WelcomeMessage {
     /// The IDs of the members shown as the authors of the welcome message.
-    pub author_ids: Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+    pub author_ids: Vec<crate::id::Id<crate::id::marker::UserMarker>>,
     /// The text of the welcome message.
     pub message: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -11035,7 +11033,7 @@ impl WelcomeMessage {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
-                    Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+                    Vec<crate::id::Id<crate::id::marker::UserMarker>>,
                 > = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
@@ -11073,7 +11071,7 @@ pub struct Widget {
     /// The voice and stage channels that `@everyone` can access.
     pub channels: Vec<crate::guild::WidgetChannel>,
     /// The ID of the guild.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// An invite URL to the widget's invite channel; `None` when the widget offers no invite.
     pub instant_invite: Option<crate::str::Str>,
     /// Online members, as anonymized widget users (at most 100); not every
@@ -11169,9 +11167,7 @@ impl Widget {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::guild::WidgetChannel>> = None;
-                let mut field_1: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<Vec<crate::guild::WidgetMember>> = None;
                 let mut field_4: Option<crate::str::Str> = None;
@@ -11327,7 +11323,7 @@ impl WidgetActivity {
 #[non_exhaustive]
 pub struct WidgetChannel {
     /// The ID of the channel.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
     /// The name of the channel.
     pub name: crate::str::Str,
     /// The sorting position of the channel in the channel list.
@@ -11410,7 +11406,7 @@ impl WidgetChannel {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<i64> = None;
@@ -11471,7 +11467,7 @@ pub struct WidgetMember {
     /// Whether the member muted themselves; `None` when Discord leaves it out.
     pub self_mute: Option<bool>,
     /// The member's online status, such as `online`, `idle` or `dnd`.
-    pub status: crate::str::Str,
+    pub status: crate::user::PresenceStatus,
     /// Whether the member is suppressed (not allowed to speak), as in a stage
     /// channel; `None` when Discord leaves it out.
     pub suppress: Option<bool>,
@@ -11602,7 +11598,7 @@ impl WidgetMember {
                 let mut field_7: Option<bool> = None;
                 let mut field_8: Option<bool> = None;
                 let mut field_9: Option<bool> = None;
-                let mut field_10: Option<crate::str::Str> = None;
+                let mut field_10: Option<crate::user::PresenceStatus> = None;
                 let mut field_11: Option<bool> = None;
                 let mut field_12: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
@@ -11925,10 +11921,7 @@ impl ActivityLocation {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "channel_id",
                                         ))?,
-                                    guild_id: field_1
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "guild_id",
-                                        ))?,
+                                    guild_id: field_1,
                                     id: field_2
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     kind: tag,
@@ -12206,10 +12199,7 @@ impl Integration {
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
                 Ok(
                     O::wrap(
-                        match match variant_of(&tag) {
-                            1u16 if field_7.is_none() => u16::MAX,
-                            index => index,
-                        } {
+                        match variant_of(&tag) {
                             0u16 => {
                                 Integration::Discord(crate::guild::DiscordIntegration {
                                     account: field_0
@@ -12274,10 +12264,7 @@ impl Integration {
                                     synced_at: field_14,
                                     syncing: field_15,
                                     kind: tag,
-                                    user: field_7
-                                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                                            "user",
-                                        ))?,
+                                    user: field_7,
                                     extra: crate::de::extra(other),
                                 })
                             }
@@ -12335,20 +12322,6 @@ impl Integration {
                                         ));
                                 }
                                 if let Some(value) = &field_3 {
-                                    entries
-                                        .push((
-                                            crate::str::Str::new("id"),
-                                            crate::de::to_raw::<_, A::Error>(value)?,
-                                        ));
-                                }
-                                if let Some(value) = &field_3_0 {
-                                    entries
-                                        .push((
-                                            crate::str::Str::new("id"),
-                                            crate::de::to_raw::<_, A::Error>(value)?,
-                                        ));
-                                }
-                                if let Some(value) = &field_3_1 {
                                     entries
                                         .push((
                                             crate::str::Str::new("id"),

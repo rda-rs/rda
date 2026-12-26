@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use super::read::{Field, Fields, Reader, enum_value};
 use crate::channel::{ChannelType, Thread, ThreadMetadata};
 use crate::decode::DecodeReport;
+use crate::flags::ChannelFlags;
 use crate::guild::GuildChannel;
 use crate::guild::{BasicGuildMember, GuildRole};
 use crate::id::{AttachmentId, ChannelId, GuildId, MessageId, RoleId, UserId};
@@ -146,8 +147,8 @@ pub struct ResolvedChannel {
     pub position: Option<i64>,
     /// The slowmode delay in seconds (0 or `None`: none).
     pub rate_limit_per_user: Option<i64>,
-    /// The channel's flags, as bits.
-    pub flags: i64,
+    /// The channel's flags.
+    pub flags: ChannelFlags,
     /// The ID of the last message sent in the channel.
     pub last_message_id: Option<MessageId>,
     /// When the last message was pinned.
@@ -187,7 +188,7 @@ impl ResolvedChannel {
             nsfw: r.bool(fields.take("nsfw")).unwrap_or(false),
             position: r.int(fields.take("position")),
             rate_limit_per_user: r.int(fields.take("rate_limit_per_user")),
-            flags: r.int(fields.take("flags")).unwrap_or(0),
+            flags: r.int(fields.take("flags")).unwrap_or(0).into(),
             last_message_id: r.id(fields.take("last_message_id")),
             last_pin_timestamp: r.typed(fields.take("last_pin_timestamp")),
             thread_metadata: r.typed(fields.take("thread_metadata")),

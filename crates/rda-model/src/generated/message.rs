@@ -1614,7 +1614,7 @@ impl<'de> crate::de::Decode<'de> for StickerType {
 #[non_exhaustive]
 pub struct Attachment {
     /// For a clip from a stream, the application that was streamed, if Discord recognized it.
-    pub application: Option<crate::application::Application>,
+    pub application: Option<Box<crate::application::Application>>,
     /// For a clip from a stream, when the clip was made.
     pub clip_created_at: Option<crate::timestamp::Timestamp>,
     /// For a clip from a stream, the users who were in the stream.
@@ -1635,7 +1635,7 @@ pub struct Attachment {
     /// `1 << 1` a media channel thread thumbnail, `1 << 2` edited with remix,
     /// `1 << 3` a spoiler, `1 << 5` an animated image, and `1 << 4`, `1 << 6` and
     /// `1 << 7` flagged as explicit, gore or self-harm by Discord's scanning.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::AttachmentFlags>,
     /// The height in pixels, for an image or video; `None` for other files.
     pub height: Option<i64>,
     /// The ID of the attachment.
@@ -1797,7 +1797,7 @@ impl Attachment {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<crate::application::Application> = None;
+                let mut field_0: Option<Box<crate::application::Application>> = None;
                 let mut field_1: Option<crate::timestamp::Timestamp> = None;
                 let mut field_2: Option<Vec<crate::user::User>> = None;
                 let mut field_3: Option<crate::str::Str> = None;
@@ -1805,7 +1805,7 @@ impl Attachment {
                 let mut field_5: Option<f64> = None;
                 let mut field_6: Option<bool> = None;
                 let mut field_7: Option<crate::str::Str> = None;
-                let mut field_8: Option<i64> = None;
+                let mut field_8: Option<crate::flags::AttachmentFlags> = None;
                 let mut field_9: Option<i64> = None;
                 let mut field_10: Option<
                     crate::id::Id<crate::id::marker::AttachmentMarker>,
@@ -1901,9 +1901,9 @@ pub struct BasicMessage {
     pub activity: Option<crate::message::MessageActivity>,
     /// The user who caused the message when that is not the author, such as the
     /// user who added the bot for the notice of a bot joining.
-    pub actor: Option<crate::user::User>,
+    pub actor: Option<Box<crate::user::User>>,
     /// The application behind a Rich Presence activity invitation in the message.
-    pub application: Option<crate::application::BasicApplicationResponseWithBot>,
+    pub application: Option<Box<crate::application::BasicApplicationResponseWithBot>>,
     /// The ID of the application that sent the message, for an interaction
     /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
@@ -1918,7 +1918,7 @@ pub struct BasicMessage {
     /// tell the two apart.
     pub author: crate::user::User,
     /// The call a `CALL` message in a direct message channel is about.
-    pub call: Option<crate::message::MessageCall>,
+    pub call: Option<Box<crate::message::MessageCall>>,
     /// The ID of the channel the message was sent in; for a message in a thread,
     /// the thread's ID.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -1948,11 +1948,11 @@ pub struct BasicMessage {
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// The interaction this message answers; deprecated by Discord in favor of
     /// [`interaction_metadata`](Self::interaction_metadata).
-    pub interaction: Option<crate::message::MessageInteraction>,
+    pub interaction: Option<Box<crate::message::MessageInteraction>>,
     /// Details of the interaction that produced this message, such as who
     /// started it and on which message or user; `None` for messages not sent in
     /// answer to an interaction.
-    pub interaction_metadata: Option<crate::interaction::InteractionMetadata>,
+    pub interaction_metadata: Option<Box<crate::interaction::InteractionMetadata>>,
     /// The author's lobby member data captured when the message was sent, for a
     /// message in a lobby; `None` when the author had no additional name.
     pub lobby_member: Option<crate::message::MessageLobbyMember>,
@@ -1987,21 +1987,21 @@ pub struct BasicMessage {
     pub pinned: bool,
     /// The poll in the message; `None` when there is none, and also left out
     /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
-    pub poll: Option<crate::message::Poll>,
+    pub poll: Option<Box<crate::message::Poll>>,
     /// The approximate position of the message in its thread: it usually grows
     /// with every message but may have gaps or repeats. Together with the
     /// thread's `total_message_sent` it can estimate where a message sits.
     pub position: Option<i64>,
     /// The purchase a `PURCHASE_NOTIFICATION` message announces.
-    pub purchase_notification: Option<crate::message::PurchaseNotification>,
+    pub purchase_notification: Option<Box<crate::message::PurchaseNotification>>,
     /// The users, members, channels and roles the message refers to, such as the
     /// values chosen in a select menu it carries.
-    pub resolved: Option<crate::interaction::ResolvedObjects>,
+    pub resolved: Option<Box<crate::interaction::ResolvedObjects>>,
     /// The role subscription purchase or renewal a `ROLE_SUBSCRIPTION_PURCHASE`
     /// message announces.
-    pub role_subscription_data: Option<crate::message::MessageRoleSubscriptionData>,
+    pub role_subscription_data: Option<Box<crate::message::MessageRoleSubscriptionData>>,
     /// The custom client theme shared through the message.
-    pub shared_client_theme: Option<crate::message::CustomClientTheme>,
+    pub shared_client_theme: Option<Box<crate::message::CustomClientTheme>>,
     /// The stickers sent with the message, in their short form; `None` when there are none.
     pub sticker_items: Option<Vec<crate::message::MessageStickerItem>>,
     /// The stickers sent with the message as full sticker objects; deprecated by
@@ -2009,7 +2009,7 @@ pub struct BasicMessage {
     pub stickers: Option<Vec<crate::guild::Sticker>>,
     /// The thread started from this message, with the bot's thread member
     /// object; `None` when no thread was started from it.
-    pub thread: Option<crate::channel::Thread>,
+    pub thread: Option<Box<crate::channel::Thread>>,
     /// When the message was sent.
     pub timestamp: crate::timestamp::Timestamp,
     /// Whether the message was sent as text-to-speech.
@@ -2217,16 +2217,16 @@ impl BasicMessage {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::message::MessageActivity> = None;
-                let mut field_1: Option<crate::user::User> = None;
+                let mut field_1: Option<Box<crate::user::User>> = None;
                 let mut field_2: Option<
-                    crate::application::BasicApplicationResponseWithBot,
+                    Box<crate::application::BasicApplicationResponseWithBot>,
                 > = None;
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
                 let mut field_4: Option<Vec<crate::message::MessageAttachment>> = None;
                 let mut field_5: Option<crate::user::User> = None;
-                let mut field_6: Option<crate::message::MessageCall> = None;
+                let mut field_6: Option<Box<crate::message::MessageCall>> = None;
                 let mut field_7: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -2238,8 +2238,8 @@ impl BasicMessage {
                 let mut field_13: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
-                let mut field_14: Option<crate::message::MessageInteraction> = None;
-                let mut field_15: Option<crate::interaction::InteractionMetadata> = None;
+                let mut field_14: Option<Box<crate::message::MessageInteraction>> = None;
+                let mut field_15: Option<Box<crate::interaction::InteractionMetadata>> = None;
                 let mut field_16: Option<crate::message::MessageLobbyMember> = None;
                 let mut field_17: Option<Vec<crate::message::MessageMentionChannel>> = None;
                 let mut field_18: Option<bool> = None;
@@ -2251,15 +2251,17 @@ impl BasicMessage {
                 let mut field_22: Option<Vec<crate::message::MessageSnapshot>> = None;
                 let mut field_23: Option<crate::message::Nonce> = None;
                 let mut field_24: Option<bool> = None;
-                let mut field_25: Option<crate::message::Poll> = None;
+                let mut field_25: Option<Box<crate::message::Poll>> = None;
                 let mut field_26: Option<i64> = None;
-                let mut field_27: Option<crate::message::PurchaseNotification> = None;
-                let mut field_28: Option<crate::interaction::ResolvedObjects> = None;
-                let mut field_29: Option<crate::message::MessageRoleSubscriptionData> = None;
-                let mut field_30: Option<crate::message::CustomClientTheme> = None;
+                let mut field_27: Option<Box<crate::message::PurchaseNotification>> = None;
+                let mut field_28: Option<Box<crate::interaction::ResolvedObjects>> = None;
+                let mut field_29: Option<
+                    Box<crate::message::MessageRoleSubscriptionData>,
+                > = None;
+                let mut field_30: Option<Box<crate::message::CustomClientTheme>> = None;
                 let mut field_31: Option<Vec<crate::message::MessageStickerItem>> = None;
                 let mut field_32: Option<Vec<crate::guild::Sticker>> = None;
-                let mut field_33: Option<crate::channel::Thread> = None;
+                let mut field_33: Option<Box<crate::channel::Thread>> = None;
                 let mut field_34: Option<crate::timestamp::Timestamp> = None;
                 let mut field_35: Option<bool> = None;
                 let mut field_36: Option<crate::message::MessageType> = None;
@@ -2447,7 +2449,7 @@ pub struct ContentScanMetadata {
     /// The scan results as a raw bit set: `1 << 0` explicit, `1 << 1` gore and
     /// `1 << 2` self-harm content. Scanning can finish after the message is sent,
     /// so the result may arrive in a later update.
-    pub flags: i64,
+    pub flags: crate::flags::ContentScanFlags,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -2521,7 +2523,7 @@ impl ContentScanMetadata {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<crate::flags::ContentScanFlags> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -2689,9 +2691,9 @@ pub struct Message {
     pub activity: Option<crate::message::MessageActivity>,
     /// The user who caused the message when that is not the author, such as the
     /// user who added the bot for the notice of a bot joining.
-    pub actor: Option<crate::user::User>,
+    pub actor: Option<Box<crate::user::User>>,
     /// The application behind a Rich Presence activity invitation in the message.
-    pub application: Option<crate::application::BasicApplicationResponseWithBot>,
+    pub application: Option<Box<crate::application::BasicApplicationResponseWithBot>>,
     /// The ID of the application that sent the message, for an interaction
     /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
@@ -2706,7 +2708,7 @@ pub struct Message {
     /// tell the two apart.
     pub author: crate::user::User,
     /// The call a `CALL` message in a direct message channel is about.
-    pub call: Option<crate::message::MessageCall>,
+    pub call: Option<Box<crate::message::MessageCall>>,
     /// The ID of the channel the message was sent in; for a message in a thread,
     /// the thread's ID.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -2736,11 +2738,11 @@ pub struct Message {
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// The interaction this message answers; deprecated by Discord in favor of
     /// [`interaction_metadata`](Self::interaction_metadata).
-    pub interaction: Option<crate::message::MessageInteraction>,
+    pub interaction: Option<Box<crate::message::MessageInteraction>>,
     /// Details of the interaction that produced this message, such as who
     /// started it and on which message or user; `None` for messages not sent in
     /// answer to an interaction.
-    pub interaction_metadata: Option<crate::interaction::InteractionMetadata>,
+    pub interaction_metadata: Option<Box<crate::interaction::InteractionMetadata>>,
     /// The author's lobby member data captured when the message was sent, for a
     /// message in a lobby; `None` when the author had no additional name.
     pub lobby_member: Option<crate::message::MessageLobbyMember>,
@@ -2775,13 +2777,13 @@ pub struct Message {
     pub pinned: bool,
     /// The poll in the message; `None` when there is none, and also left out
     /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
-    pub poll: Option<crate::message::Poll>,
+    pub poll: Option<Box<crate::message::Poll>>,
     /// The approximate position of the message in its thread: it usually grows
     /// with every message but may have gaps or repeats. Together with the
     /// thread's `total_message_sent` it can estimate where a message sits.
     pub position: Option<i64>,
     /// The purchase a `PURCHASE_NOTIFICATION` message announces.
-    pub purchase_notification: Option<crate::message::PurchaseNotification>,
+    pub purchase_notification: Option<Box<crate::message::PurchaseNotification>>,
     /// The reactions on the message, one entry per emoji; `None` when there are none.
     pub reactions: Option<Vec<crate::message::MessageReaction>>,
     /// The message this one refers to, for a reply (`REPLY`), a thread starter
@@ -2791,15 +2793,15 @@ pub struct Message {
     /// `None` either when Discord did not load that message (its state is then
     /// unknown) or when it was deleted or, for a thread starter, cannot be seen;
     /// the two cases cannot be told apart here.
-    pub referenced_message: Option<crate::message::BasicMessage>,
+    pub referenced_message: Option<Box<crate::message::BasicMessage>>,
     /// The users, members, channels and roles the message refers to, such as the
     /// values chosen in a select menu it carries.
-    pub resolved: Option<crate::interaction::ResolvedObjects>,
+    pub resolved: Option<Box<crate::interaction::ResolvedObjects>>,
     /// The role subscription purchase or renewal a `ROLE_SUBSCRIPTION_PURCHASE`
     /// message announces.
-    pub role_subscription_data: Option<crate::message::MessageRoleSubscriptionData>,
+    pub role_subscription_data: Option<Box<crate::message::MessageRoleSubscriptionData>>,
     /// The custom client theme shared through the message.
-    pub shared_client_theme: Option<crate::message::CustomClientTheme>,
+    pub shared_client_theme: Option<Box<crate::message::CustomClientTheme>>,
     /// The stickers sent with the message, in their short form; `None` when there are none.
     pub sticker_items: Option<Vec<crate::message::MessageStickerItem>>,
     /// The stickers sent with the message as full sticker objects; deprecated by
@@ -2807,7 +2809,7 @@ pub struct Message {
     pub stickers: Option<Vec<crate::guild::Sticker>>,
     /// The thread started from this message, with the bot's thread member
     /// object; `None` when no thread was started from it.
-    pub thread: Option<crate::channel::Thread>,
+    pub thread: Option<Box<crate::channel::Thread>>,
     /// When the message was sent.
     pub timestamp: crate::timestamp::Timestamp,
     /// Whether the message was sent as text-to-speech.
@@ -3023,16 +3025,16 @@ impl Message {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::message::MessageActivity> = None;
-                let mut field_1: Option<crate::user::User> = None;
+                let mut field_1: Option<Box<crate::user::User>> = None;
                 let mut field_2: Option<
-                    crate::application::BasicApplicationResponseWithBot,
+                    Box<crate::application::BasicApplicationResponseWithBot>,
                 > = None;
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
                 let mut field_4: Option<Vec<crate::message::MessageAttachment>> = None;
                 let mut field_5: Option<crate::user::User> = None;
-                let mut field_6: Option<crate::message::MessageCall> = None;
+                let mut field_6: Option<Box<crate::message::MessageCall>> = None;
                 let mut field_7: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -3044,8 +3046,8 @@ impl Message {
                 let mut field_13: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
-                let mut field_14: Option<crate::message::MessageInteraction> = None;
-                let mut field_15: Option<crate::interaction::InteractionMetadata> = None;
+                let mut field_14: Option<Box<crate::message::MessageInteraction>> = None;
+                let mut field_15: Option<Box<crate::interaction::InteractionMetadata>> = None;
                 let mut field_16: Option<crate::message::MessageLobbyMember> = None;
                 let mut field_17: Option<Vec<crate::message::MessageMentionChannel>> = None;
                 let mut field_18: Option<bool> = None;
@@ -3057,17 +3059,19 @@ impl Message {
                 let mut field_22: Option<Vec<crate::message::MessageSnapshot>> = None;
                 let mut field_23: Option<crate::message::Nonce> = None;
                 let mut field_24: Option<bool> = None;
-                let mut field_25: Option<crate::message::Poll> = None;
+                let mut field_25: Option<Box<crate::message::Poll>> = None;
                 let mut field_26: Option<i64> = None;
-                let mut field_27: Option<crate::message::PurchaseNotification> = None;
+                let mut field_27: Option<Box<crate::message::PurchaseNotification>> = None;
                 let mut field_28: Option<Vec<crate::message::MessageReaction>> = None;
-                let mut field_29: Option<crate::message::BasicMessage> = None;
-                let mut field_30: Option<crate::interaction::ResolvedObjects> = None;
-                let mut field_31: Option<crate::message::MessageRoleSubscriptionData> = None;
-                let mut field_32: Option<crate::message::CustomClientTheme> = None;
+                let mut field_29: Option<Box<crate::message::BasicMessage>> = None;
+                let mut field_30: Option<Box<crate::interaction::ResolvedObjects>> = None;
+                let mut field_31: Option<
+                    Box<crate::message::MessageRoleSubscriptionData>,
+                > = None;
+                let mut field_32: Option<Box<crate::message::CustomClientTheme>> = None;
                 let mut field_33: Option<Vec<crate::message::MessageStickerItem>> = None;
                 let mut field_34: Option<Vec<crate::guild::Sticker>> = None;
-                let mut field_35: Option<crate::channel::Thread> = None;
+                let mut field_35: Option<Box<crate::channel::Thread>> = None;
                 let mut field_36: Option<crate::timestamp::Timestamp> = None;
                 let mut field_37: Option<bool> = None;
                 let mut field_38: Option<crate::message::MessageType> = None;
@@ -3354,7 +3358,7 @@ impl MessageActivity {
 #[non_exhaustive]
 pub struct MessageAttachment {
     /// For a clip from a stream, the application that was streamed, if Discord recognized it.
-    pub application: Option<crate::application::Application>,
+    pub application: Option<Box<crate::application::Application>>,
     /// For a clip from a stream, when the clip was made.
     pub clip_created_at: Option<crate::timestamp::Timestamp>,
     /// For a clip from a stream, the users who were in the stream.
@@ -3375,7 +3379,7 @@ pub struct MessageAttachment {
     /// `1 << 1` a media channel thread thumbnail, `1 << 2` edited with remix,
     /// `1 << 3` a spoiler, `1 << 5` an animated image, and `1 << 4`, `1 << 6` and
     /// `1 << 7` flagged as explicit, gore or self-harm by Discord's scanning.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::AttachmentFlags>,
     /// The height in pixels, for an image or video; `None` for other files.
     pub height: Option<i64>,
     /// The ID of the attachment.
@@ -3537,7 +3541,7 @@ impl MessageAttachment {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<crate::application::Application> = None;
+                let mut field_0: Option<Box<crate::application::Application>> = None;
                 let mut field_1: Option<crate::timestamp::Timestamp> = None;
                 let mut field_2: Option<Vec<crate::user::User>> = None;
                 let mut field_3: Option<crate::str::Str> = None;
@@ -3545,7 +3549,7 @@ impl MessageAttachment {
                 let mut field_5: Option<f64> = None;
                 let mut field_6: Option<bool> = None;
                 let mut field_7: Option<crate::str::Str> = None;
-                let mut field_8: Option<i64> = None;
+                let mut field_8: Option<crate::flags::AttachmentFlags> = None;
                 let mut field_9: Option<i64> = None;
                 let mut field_10: Option<
                     crate::id::Id<crate::id::marker::AttachmentMarker>,
@@ -3638,7 +3642,7 @@ pub struct MessageCall {
     /// When the call ended; `None` while it is still going on.
     pub ended_timestamp: Option<crate::timestamp::Timestamp>,
     /// The IDs of the users who took part in the call.
-    pub participants: Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+    pub participants: Vec<crate::id::Id<crate::id::marker::UserMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -3718,7 +3722,7 @@ impl MessageCall {
                 let cx = self.0;
                 let mut field_0: Option<crate::timestamp::Timestamp> = None;
                 let mut field_1: Option<
-                    Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+                    Vec<crate::id::Id<crate::id::marker::UserMarker>>,
                 > = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -3765,7 +3769,7 @@ pub struct MessageEmbed {
     /// to an activity card, and `1 << 4`, `1 << 6` and `1 << 7` media flagged as
     /// explicit, gore or self-harm by Discord's scanning. Scanning can finish
     /// after the message is sent, so these flags may arrive in a later update.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::EmbedFlags>,
     /// The footer of the embed.
     pub footer: Option<crate::message::MessageEmbedFooter>,
     /// The large image of the embed.
@@ -3782,7 +3786,7 @@ pub struct MessageEmbed {
     /// `link`, `poll_result` or `components`; embeds sent by bots and webhooks are
     /// always `rich`. `None` when Discord leaves it out, as it may for link
     /// previews and embeds from other bots.
-    pub kind: Option<crate::str::Str>,
+    pub kind: Option<crate::message::EmbedType>,
     /// The URL the title links to.
     pub url: Option<crate::str::Str>,
     /// The video of the embed, usually on embeds Discord generated from a link.
@@ -3928,14 +3932,14 @@ impl MessageEmbed {
                 let mut field_3: Option<Vec<crate::component::ContainerComponent>> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<Vec<crate::message::MessageEmbedField>> = None;
-                let mut field_6: Option<i64> = None;
+                let mut field_6: Option<crate::flags::EmbedFlags> = None;
                 let mut field_7: Option<crate::message::MessageEmbedFooter> = None;
                 let mut field_8: Option<crate::message::MessageEmbedImage> = None;
                 let mut field_9: Option<crate::message::MessageEmbedProvider> = None;
                 let mut field_10: Option<crate::message::MessageEmbedImage> = None;
                 let mut field_11: Option<crate::timestamp::Timestamp> = None;
                 let mut field_12: Option<crate::str::Str> = None;
-                let mut field_13: Option<crate::str::Str> = None;
+                let mut field_13: Option<crate::message::EmbedType> = None;
                 let mut field_14: Option<crate::str::Str> = None;
                 let mut field_15: Option<crate::message::MessageEmbedVideo> = None;
                 let mut extra = crate::de::Extra::default();
@@ -4501,7 +4505,7 @@ pub struct MessageEmbedImage {
     /// The alt text of the image.
     pub description: Option<crate::str::Str>,
     /// The image's flags as a raw bit set; `1 << 5` marks an animated image.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::EmbedMediaFlags>,
     /// The height of the image in pixels.
     pub height: Option<i64>,
     /// A ThumbHash preview of the image, to show while it loads.
@@ -4623,7 +4627,7 @@ impl MessageEmbedImage {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<crate::flags::EmbedMediaFlags> = None;
                 let mut field_3: Option<i64> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<i64> = None;
@@ -4786,7 +4790,7 @@ pub struct MessageEmbedVideo {
     /// The alt text of the video.
     pub description: Option<crate::str::Str>,
     /// The video's flags as a raw bit set; `1 << 5` marks animated media.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::EmbedMediaFlags>,
     /// The height of the video in pixels.
     pub height: Option<i64>,
     /// A ThumbHash preview of the video, to show while it loads.
@@ -4908,7 +4912,7 @@ impl MessageEmbedVideo {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<crate::flags::EmbedMediaFlags> = None;
                 let mut field_3: Option<i64> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<i64> = None;
@@ -7677,9 +7681,9 @@ pub struct SearchMessage {
     pub activity: Option<crate::message::MessageActivity>,
     /// The user who caused the message when that is not the author, such as the
     /// user who added the bot for the notice of a bot joining.
-    pub actor: Option<crate::user::User>,
+    pub actor: Option<Box<crate::user::User>>,
     /// The application behind a Rich Presence activity invitation in the message.
-    pub application: Option<crate::application::BasicApplicationResponseWithBot>,
+    pub application: Option<Box<crate::application::BasicApplicationResponseWithBot>>,
     /// The ID of the application that sent the message, for an interaction
     /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
@@ -7696,7 +7700,7 @@ pub struct SearchMessage {
     /// A count about the author Discord sends with search results but does not document; `None` when left out.
     pub author_restriction_count: Option<i64>,
     /// The call a `CALL` message in a direct message channel is about.
-    pub call: Option<crate::message::MessageCall>,
+    pub call: Option<Box<crate::message::MessageCall>>,
     /// The ID of the channel the message was sent in; for a message in a thread,
     /// the thread's ID.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -7731,11 +7735,11 @@ pub struct SearchMessage {
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// The interaction this message answers; deprecated by Discord in favor of
     /// [`interaction_metadata`](Self::interaction_metadata).
-    pub interaction: Option<crate::message::MessageInteraction>,
+    pub interaction: Option<Box<crate::message::MessageInteraction>>,
     /// Details of the interaction that produced this message, such as who
     /// started it and on which message or user; `None` for messages not sent in
     /// answer to an interaction.
-    pub interaction_metadata: Option<crate::interaction::InteractionMetadata>,
+    pub interaction_metadata: Option<Box<crate::interaction::InteractionMetadata>>,
     /// The author's lobby member data captured when the message was sent, for a
     /// message in a lobby; `None` when the author had no additional name.
     pub lobby_member: Option<crate::message::MessageLobbyMember>,
@@ -7770,13 +7774,13 @@ pub struct SearchMessage {
     pub pinned: bool,
     /// The poll in the message; `None` when there is none, and also left out
     /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
-    pub poll: Option<crate::message::Poll>,
+    pub poll: Option<Box<crate::message::Poll>>,
     /// The approximate position of the message in its thread: it usually grows
     /// with every message but may have gaps or repeats. Together with the
     /// thread's `total_message_sent` it can estimate where a message sits.
     pub position: Option<i64>,
     /// The purchase a `PURCHASE_NOTIFICATION` message announces.
-    pub purchase_notification: Option<crate::message::PurchaseNotification>,
+    pub purchase_notification: Option<Box<crate::message::PurchaseNotification>>,
     /// The reactions on the message, one entry per emoji; `None` when there are none.
     pub reactions: Option<Vec<crate::message::MessageReaction>>,
     /// The message this one refers to, for a reply (`REPLY`), a thread starter
@@ -7786,17 +7790,17 @@ pub struct SearchMessage {
     /// `None` either when Discord did not load that message (its state is then
     /// unknown) or when it was deleted or, for a thread starter, cannot be seen;
     /// the two cases cannot be told apart here.
-    pub referenced_message: Option<crate::message::BasicMessage>,
+    pub referenced_message: Option<Box<crate::message::BasicMessage>>,
     /// The users, members, channels and roles the message refers to, such as the
     /// values chosen in a select menu it carries.
-    pub resolved: Option<crate::interaction::ResolvedObjects>,
+    pub resolved: Option<Box<crate::interaction::ResolvedObjects>>,
     /// A count Discord sends with search results but does not document; `None` when left out.
     pub restriction_count: Option<i64>,
     /// The role subscription purchase or renewal a `ROLE_SUBSCRIPTION_PURCHASE`
     /// message announces.
-    pub role_subscription_data: Option<crate::message::MessageRoleSubscriptionData>,
+    pub role_subscription_data: Option<Box<crate::message::MessageRoleSubscriptionData>>,
     /// The custom client theme shared through the message.
-    pub shared_client_theme: Option<crate::message::CustomClientTheme>,
+    pub shared_client_theme: Option<Box<crate::message::CustomClientTheme>>,
     /// A count about the author of a forwarded message's source that Discord
     /// sends with search results but does not document; `None` when left out.
     pub source_author_restriction_count: Option<i64>,
@@ -7807,7 +7811,7 @@ pub struct SearchMessage {
     pub stickers: Option<Vec<crate::guild::Sticker>>,
     /// The thread started from this message, with the bot's thread member
     /// object; `None` when no thread was started from it.
-    pub thread: Option<crate::channel::Thread>,
+    pub thread: Option<Box<crate::channel::Thread>>,
     /// When the message was sent.
     pub timestamp: crate::timestamp::Timestamp,
     /// Whether the message was sent as text-to-speech.
@@ -8041,9 +8045,9 @@ impl SearchMessage {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::message::MessageActivity> = None;
-                let mut field_1: Option<crate::user::User> = None;
+                let mut field_1: Option<Box<crate::user::User>> = None;
                 let mut field_2: Option<
-                    crate::application::BasicApplicationResponseWithBot,
+                    Box<crate::application::BasicApplicationResponseWithBot>,
                 > = None;
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
@@ -8051,7 +8055,7 @@ impl SearchMessage {
                 let mut field_4: Option<Vec<crate::message::MessageAttachment>> = None;
                 let mut field_5: Option<crate::user::User> = None;
                 let mut field_6: Option<i64> = None;
-                let mut field_7: Option<crate::message::MessageCall> = None;
+                let mut field_7: Option<Box<crate::message::MessageCall>> = None;
                 let mut field_8: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -8065,8 +8069,8 @@ impl SearchMessage {
                 let mut field_16: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
-                let mut field_17: Option<crate::message::MessageInteraction> = None;
-                let mut field_18: Option<crate::interaction::InteractionMetadata> = None;
+                let mut field_17: Option<Box<crate::message::MessageInteraction>> = None;
+                let mut field_18: Option<Box<crate::interaction::InteractionMetadata>> = None;
                 let mut field_19: Option<crate::message::MessageLobbyMember> = None;
                 let mut field_20: Option<Vec<crate::message::MessageMentionChannel>> = None;
                 let mut field_21: Option<bool> = None;
@@ -8078,19 +8082,21 @@ impl SearchMessage {
                 let mut field_25: Option<Vec<crate::message::MessageSnapshot>> = None;
                 let mut field_26: Option<crate::message::Nonce> = None;
                 let mut field_27: Option<bool> = None;
-                let mut field_28: Option<crate::message::Poll> = None;
+                let mut field_28: Option<Box<crate::message::Poll>> = None;
                 let mut field_29: Option<i64> = None;
-                let mut field_30: Option<crate::message::PurchaseNotification> = None;
+                let mut field_30: Option<Box<crate::message::PurchaseNotification>> = None;
                 let mut field_31: Option<Vec<crate::message::MessageReaction>> = None;
-                let mut field_32: Option<crate::message::BasicMessage> = None;
-                let mut field_33: Option<crate::interaction::ResolvedObjects> = None;
+                let mut field_32: Option<Box<crate::message::BasicMessage>> = None;
+                let mut field_33: Option<Box<crate::interaction::ResolvedObjects>> = None;
                 let mut field_34: Option<i64> = None;
-                let mut field_35: Option<crate::message::MessageRoleSubscriptionData> = None;
-                let mut field_36: Option<crate::message::CustomClientTheme> = None;
+                let mut field_35: Option<
+                    Box<crate::message::MessageRoleSubscriptionData>,
+                > = None;
+                let mut field_36: Option<Box<crate::message::CustomClientTheme>> = None;
                 let mut field_37: Option<i64> = None;
                 let mut field_38: Option<Vec<crate::message::MessageStickerItem>> = None;
                 let mut field_39: Option<Vec<crate::guild::Sticker>> = None;
-                let mut field_40: Option<crate::channel::Thread> = None;
+                let mut field_40: Option<Box<crate::channel::Thread>> = None;
                 let mut field_41: Option<crate::timestamp::Timestamp> = None;
                 let mut field_42: Option<bool> = None;
                 let mut field_43: Option<crate::message::MessageType> = None;

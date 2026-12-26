@@ -1,4 +1,5 @@
 use rda_base::time::Wall;
+use rda_model::flags::MemberFlags;
 use rda_model::gateway::EventKind;
 use rda_model::id::{ChannelId, EntitlementId, RoleId, UserId};
 use rda_model::permissions::{
@@ -523,7 +524,7 @@ fn a_member_update_keeps_the_fields_it_leaves_out() {
     cache.apply(&event(EventKind::GuildMemberUpdate, &full));
     let member = cache.current_member(guild_id()).unwrap();
     assert!(member.deaf && member.mute && member.pending);
-    assert_eq!(member.flags, 2);
+    assert_eq!(member.flags, MemberFlags::COMPLETED_ONBOARDING);
 
     // A nickname change without `deaf`, `mute`, `pending` and `flags`.
     let renamed = format!(
@@ -535,7 +536,11 @@ fn a_member_update_keeps_the_fields_it_leaves_out() {
     assert!(member.deaf, "still deafened");
     assert!(member.mute, "still muted");
     assert!(member.pending, "still pending");
-    assert_eq!(member.flags, 2, "flags kept");
+    assert_eq!(
+        member.flags,
+        MemberFlags::COMPLETED_ONBOARDING,
+        "flags kept"
+    );
 
     // Fields that are sent replace the cached ones.
     let undeafened = renamed.replace(r#""joined_at":null"#, r#""joined_at":null,"deaf":false"#);
@@ -1207,7 +1212,7 @@ fn a_guest_in_voice_is_cached_without_a_join_time() {
     let guild = cache.guild(guild_id()).unwrap();
     let member = guild.member(UserId::new(5).unwrap()).unwrap();
     assert_eq!(member.joined_at, None);
-    assert_eq!(member.flags, 16);
+    assert_eq!(member.flags, MemberFlags::IS_GUEST);
 }
 
 #[test]

@@ -1087,7 +1087,7 @@ fields.application = "ReadyApplication"
 doc = "The ID and flags of the bot's application."
 id_marker = "Application"
 fields.id = "snowflake"
-fields.flags = "integer"
+fields."flags?" = "integer"
 
 [schema.ThreadCreate]
 doc = "A created thread."
@@ -1206,16 +1206,6 @@ values = [
   { name = "WATCHING", value = 3, doc = "Watching something." },
   { name = "CUSTOM", value = 4, doc = "A custom status." },
   { name = "COMPETING", value = 5, doc = "Competing in something." },
-]
-
-[enum.PresenceStatus]
-type = "string"
-values = [
-  { name = "ONLINE", value = "online", doc = "Online." },
-  { name = "DND", value = "dnd", doc = "Do not disturb." },
-  { name = "IDLE", value = "idle", doc = "Idle (away)." },
-  { name = "INVISIBLE", value = "invisible", doc = "Invisible: shown as offline. Only sent, never received." },
-  { name = "OFFLINE", value = "offline", doc = "Offline." },
 ]
 
 # discord: discord-api-docs developers/events/gateway-events.mdx, "Status

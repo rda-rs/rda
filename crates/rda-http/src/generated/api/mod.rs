@@ -2389,7 +2389,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn get_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         crate::request::Request::new(
             self.http,
@@ -2415,7 +2415,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn delete_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
             self.http,
@@ -2444,7 +2444,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn update_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
         body: crate::api::ApplicationCommandPatchRequestPartial,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         crate::request::Request::new(
@@ -2646,7 +2646,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn get_entitlement(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        entitlement_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        entitlement_id: rda_model::id::Id<rda_model::id::marker::EntitlementMarker>,
     ) -> crate::request::Request<'a, rda_model::monetization::Entitlement> {
         crate::request::Request::new(
             self.http,
@@ -2674,7 +2674,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn delete_entitlement(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        entitlement_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        entitlement_id: rda_model::id::Id<rda_model::id::marker::EntitlementMarker>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
             self.http,
@@ -2703,7 +2703,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn consume_entitlement(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        entitlement_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        entitlement_id: rda_model::id::Id<rda_model::id::marker::EntitlementMarker>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
             self.http,
@@ -2854,7 +2854,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         crate::request::Request::new(
             self.http,
@@ -2883,7 +2883,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
             self.http,
@@ -2915,7 +2915,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
         body: crate::api::ApplicationCommandPatchRequestPartial,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         crate::request::Request::new(
@@ -2948,7 +2948,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
     ) -> crate::request::Request<'a, rda_model::interaction::CommandPermissions> {
         crate::request::Request::new(
             self.http,
@@ -2984,7 +2984,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
         body: crate::api::SetGuildApplicationCommandPermissionsRequest,
     ) -> crate::request::Request<'a, rda_model::interaction::CommandPermissions> {
         crate::request::Request::new(
@@ -5618,7 +5618,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn action_guild_join_request(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        request_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        request_id: rda_model::id::Id<rda_model::id::marker::JoinRequestMarker>,
         body: crate::api::ActionGuildJoinRequestRequest,
     ) -> crate::request::Request<'a, rda_model::guild::GuildJoinRequest> {
         crate::request::Request::new(
@@ -5956,7 +5956,9 @@ impl<'a> crate::client::Api<'a> {
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
-        exception_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        exception_id: rda_model::id::Id<
+            rda_model::id::marker::ScheduledEventExceptionMarker,
+        >,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
             self.http,
@@ -5989,7 +5991,9 @@ impl<'a> crate::client::Api<'a> {
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
-        exception_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        exception_id: rda_model::id::Id<
+            rda_model::id::marker::ScheduledEventExceptionMarker,
+        >,
         body: crate::api::GuildScheduledEventExceptionPatchRequestPartial,
     ) -> crate::request::Request<
         'a,
@@ -6055,34 +6059,30 @@ impl<'a> crate::client::Api<'a> {
     /// Discord does not document this endpoint.
     ///
     /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users/counts` (`count_guild_scheduled_event_users`)
-    ///
-    /// Set the optional `guild_scheduled_event_exception_ids` query parameter with
-    /// [`.query("guild_scheduled_event_exception_ids", value)`](crate::request::Request::query), once for each value.
     pub fn count_guild_scheduled_event_users(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
-    ) -> crate::request::Request<
-        'a,
-        rda_model::scheduled_event::ScheduledEventUserCount,
-    > {
-        crate::request::Request::new(
-            self.http,
-            crate::route::Route::new(
-                crate::route::Method::Get,
-                "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users/counts",
-                crate::route::Major::Guild(guild_id.get()),
-                crate::route::RouteKind::Standard,
-                crate::request::join(
-                    &[
-                        &"/guilds/",
-                        &guild_id.get(),
-                        &"/scheduled-events/",
-                        &guild_scheduled_event_id.get(),
-                        &"/users/counts",
-                    ],
+    ) -> CountGuildScheduledEventUsers<'a> {
+        CountGuildScheduledEventUsers(
+            crate::request::Request::new(
+                self.http,
+                crate::route::Route::new(
+                    crate::route::Method::Get,
+                    "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users/counts",
+                    crate::route::Major::Guild(guild_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[
+                            &"/guilds/",
+                            &guild_id.get(),
+                            &"/scheduled-events/",
+                            &guild_scheduled_event_id.get(),
+                            &"/users/counts",
+                        ],
+                    ),
                 ),
             ),
         )
@@ -6099,7 +6099,7 @@ impl<'a> crate::client::Api<'a> {
             rda_model::id::marker::ScheduledEventMarker,
         >,
         guild_scheduled_event_exception_id: rda_model::id::Id<
-            rda_model::id::marker::GenericMarker,
+            rda_model::id::marker::ScheduledEventExceptionMarker,
         >,
     ) -> ListGuildScheduledEventExceptionUsers<'a> {
         ListGuildScheduledEventExceptionUsers(
@@ -6285,7 +6285,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn get_guild_sticker(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        sticker_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        sticker_id: rda_model::id::Id<rda_model::id::marker::StickerMarker>,
     ) -> crate::request::Request<'a, rda_model::guild::GuildSticker> {
         crate::request::Request::new(
             self.http,
@@ -6309,7 +6309,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn delete_guild_sticker(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        sticker_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        sticker_id: rda_model::id::Id<rda_model::id::marker::StickerMarker>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
             self.http,
@@ -6333,7 +6333,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn update_guild_sticker(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        sticker_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        sticker_id: rda_model::id::Id<rda_model::id::marker::StickerMarker>,
         body: crate::api::UpdateGuildStickerRequest,
     ) -> crate::request::Request<'a, rda_model::guild::GuildSticker> {
         crate::request::Request::new(
@@ -6748,21 +6748,20 @@ impl<'a> crate::client::Api<'a> {
     /// Read it with [`RawResponse::bytes`](crate::client::RawResponse::bytes).
     ///
     /// `GET /guilds/{guild_id}/widget.png` (`get_guild_widget_png`)
-    ///
-    /// Set the optional `style` query parameter with
-    /// [`.query("style", value)`](crate::request::Request::query).
     pub fn get_guild_widget_png(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'a, crate::client::RawResponse> {
-        crate::request::Request::new(
-            self.http,
-            crate::route::Route::new(
-                crate::route::Method::Get,
-                "/guilds/{guild_id}/widget.png",
-                crate::route::Major::Guild(guild_id.get()),
-                crate::route::RouteKind::Standard,
-                crate::request::join(&[&"/guilds/", &guild_id.get(), &"/widget.png"]),
+    ) -> GetGuildWidgetPng<'a> {
+        GetGuildWidgetPng(
+            crate::request::Request::new(
+                self.http,
+                crate::route::Route::new(
+                    crate::route::Method::Get,
+                    "/guilds/{guild_id}/widget.png",
+                    crate::route::Major::Guild(guild_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(&[&"/guilds/", &guild_id.get(), &"/widget.png"]),
+                ),
             ),
         )
     }
@@ -7399,8 +7398,8 @@ impl<'a> crate::client::Api<'a> {
     /// `PUT /partner-sdk/dms/{user_id_1}/{user_id_2}/messages/{message_id}/moderation-metadata` (`update_user_message_external_moderation_metadata`)
     pub fn update_user_message_external_moderation_metadata(
         self,
-        user_id_1: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-        user_id_2: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        user_id_1: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+        user_id_2: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
@@ -7532,7 +7531,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn get_sku_subscription(
         self,
         sku_id: rda_model::id::Id<rda_model::id::marker::SkuMarker>,
-        subscription_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        subscription_id: rda_model::id::Id<rda_model::id::marker::SubscriptionMarker>,
     ) -> GetSkuSubscription<'a> {
         GetSkuSubscription(
             crate::request::Request::new(
@@ -7693,7 +7692,7 @@ impl<'a> crate::client::Api<'a> {
     /// `GET /stickers/{sticker_id}` (`get_sticker`)
     pub fn get_sticker(
         self,
-        sticker_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        sticker_id: rda_model::id::Id<rda_model::id::marker::StickerMarker>,
     ) -> crate::request::Request<'a, rda_model::guild::Sticker> {
         crate::request::Request::new(
             self.http,
@@ -8551,14 +8550,9 @@ impl<'a> GetEntitlements<'a> {
         self.0 = self.0.query("user_id", user_id.get());
         self
     }
-    /// Sets the `sku_ids` query parameter.
-    pub fn sku_ids(mut self, sku_ids: &str) -> Self {
-        self.0 = self.0.query("sku_ids", sku_ids);
-        self
-    }
-    /// Sets the `sku_ids` query parameter to a list of IDs, in place of what [`sku_ids`](Self::sku_ids)
-    /// set. An empty list changes nothing.
-    pub fn with_sku_ids(
+    /// Sets the `sku_ids` query parameter to a list of IDs. An empty list
+    /// changes nothing.
+    pub fn sku_ids(
         mut self,
         sku_ids: impl IntoIterator<
             Item = rda_model::id::Id<rda_model::id::marker::SkuMarker>,
@@ -10450,14 +10444,9 @@ impl<'a> PreviewPruneGuild<'a> {
         self.0 = self.0.query("days", days);
         self
     }
-    /// Sets the `include_roles` query parameter.
-    pub fn include_roles(mut self, include_roles: &str) -> Self {
-        self.0 = self.0.query("include_roles", include_roles);
-        self
-    }
-    /// Sets the `include_roles` query parameter to a list of IDs, in place of what [`include_roles`](Self::include_roles)
-    /// set. An empty list changes nothing.
-    pub fn with_include_roles(
+    /// Sets the `include_roles` query parameter to a list of IDs. An empty list
+    /// changes nothing.
+    pub fn include_roles(
         mut self,
         include_roles: impl IntoIterator<
             Item = rda_model::id::Id<rda_model::id::marker::RoleMarker>,
@@ -10886,6 +10875,94 @@ impl<'a> std::future::IntoFuture for ListGuildScheduledEventUsers<'a> {
         self.0.into_future()
     }
 }
+/// The request built by [`Api::count_guild_scheduled_event_users`](crate::client::Api::count_guild_scheduled_event_users).
+#[must_use = "a request does nothing until it is awaited"]
+#[derive(Debug)]
+pub struct CountGuildScheduledEventUsers<'a>(
+    crate::request::Request<'a, rda_model::scheduled_event::ScheduledEventUserCount>,
+);
+impl<'a> CountGuildScheduledEventUsers<'a> {
+    /// Adds values of the `guild_scheduled_event_exception_ids` query parameter, which is sent once for each value.
+    pub fn guild_scheduled_event_exception_ids<M>(
+        mut self,
+        guild_scheduled_event_exception_ids: impl IntoIterator<
+            Item = rda_model::id::Id<M>,
+        >,
+    ) -> Self {
+        for value in guild_scheduled_event_exception_ids {
+            self.0 = self.0.query("guild_scheduled_event_exception_ids", value.get());
+        }
+        self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<
+                rda_model::scheduled_event::ScheduledEventUserCount,
+                crate::error::HttpError,
+            >,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
+    /// How long to wait for the rate limit (see
+    /// [`Request::max_wait`](crate::request::Request::max_wait)).
+    pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
+        self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::scheduled_event::ScheduledEventUserCount>,
+    > {
+        self.0.with_headers()
+    }
+}
+impl<'a> std::future::IntoFuture for CountGuildScheduledEventUsers<'a> {
+    type Output = Result<
+        rda_model::scheduled_event::ScheduledEventUserCount,
+        crate::error::HttpError,
+    >;
+    type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
+    fn into_future(self) -> Self::IntoFuture {
+        self.0.into_future()
+    }
+}
 /// The request built by [`Api::list_guild_scheduled_event_exception_users`](crate::client::Api::list_guild_scheduled_event_exception_users).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
@@ -10977,6 +11054,81 @@ impl<'a> std::future::IntoFuture for ListGuildScheduledEventExceptionUsers<'a> {
         Vec<rda_model::scheduled_event::ScheduledEventUser>,
         crate::error::HttpError,
     >;
+    type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
+    fn into_future(self) -> Self::IntoFuture {
+        self.0.into_future()
+    }
+}
+/// The request built by [`Api::get_guild_widget_png`](crate::client::Api::get_guild_widget_png).
+#[must_use = "a request does nothing until it is awaited"]
+#[derive(Debug)]
+pub struct GetGuildWidgetPng<'a>(
+    crate::request::Request<'a, crate::client::RawResponse>,
+);
+impl<'a> GetGuildWidgetPng<'a> {
+    /// Sets the `style` query parameter.
+    pub fn style(mut self, style: rda_model::guild::WidgetImageStyle) -> Self {
+        self.0 = self.0.query("style", style.value());
+        self
+    }
+    /// Fails with
+    /// [`HttpError::RateLimited`](crate::error::HttpError::RateLimited)
+    /// instead of waiting for the rate limit (see
+    /// [`Request::reject_on_ratelimit`](crate::request::Request::reject_on_ratelimit)).
+    pub fn reject_on_ratelimit(mut self) -> Self {
+        self.0 = self.0.reject_on_ratelimit();
+        self
+    }
+    /// Sends one more header (see
+    /// [`Request::header`](crate::request::Request::header)).
+    pub fn header(mut self, name: http::HeaderName, value: http::HeaderValue) -> Self {
+        self.0 = self.0.header(name, value);
+        self
+    }
+    /// Appends a query parameter that has no method here (see
+    /// [`Request::query`](crate::request::Request::query)).
+    pub fn query(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.0 = self.0.query(name, value);
+        self
+    }
+    /// Also returns how the rate limit affected the request (see
+    /// [`Request::send_with_stats`](crate::request::Request::send_with_stats)).
+    pub fn send_with_stats(
+        self,
+    ) -> rda_base::rt::BoxFuture<
+        'a,
+        (
+            Result<crate::client::RawResponse, crate::error::HttpError>,
+            crate::ratelimit::RateLimitStats,
+        ),
+    > {
+        self.0.send_with_stats()
+    }
+    /// How long to wait for the rate limit (see
+    /// [`Request::max_wait`](crate::request::Request::max_wait)).
+    pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
+        self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<crate::client::RawResponse>,
+    > {
+        self.0.with_headers()
+    }
+}
+impl<'a> std::future::IntoFuture for GetGuildWidgetPng<'a> {
+    type Output = Result<crate::client::RawResponse, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
         self.0.into_future()

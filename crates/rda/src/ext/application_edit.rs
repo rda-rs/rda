@@ -69,7 +69,7 @@ impl EditApplication {
     /// Sets the description, shown as "About Me" on the bot's profile. An
     /// empty text removes it.
     pub fn description(mut self, description: impl Into<Str>) -> Self {
-        self.body = self.body.with_description(description);
+        self.body = self.body.description(description);
         self
     }
 

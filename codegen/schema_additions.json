@@ -745,6 +745,37 @@
         }
       },
       "required": []
+    },
+    "PresenceStatus": {
+      "type": "string",
+      "description": "discord-api-docs developers/events/gateway-events.mdx, Status Types",
+      "oneOf": [
+        {
+          "title": "ONLINE",
+          "description": "Online.",
+          "const": "online"
+        },
+        {
+          "title": "DND",
+          "description": "Do not disturb.",
+          "const": "dnd"
+        },
+        {
+          "title": "IDLE",
+          "description": "Idle (away).",
+          "const": "idle"
+        },
+        {
+          "title": "INVISIBLE",
+          "description": "Invisible: shown as offline. Only sent, never received.",
+          "const": "invisible"
+        },
+        {
+          "title": "OFFLINE",
+          "description": "Offline.",
+          "const": "offline"
+        }
+      ]
     }
   }
 }

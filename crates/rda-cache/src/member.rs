@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use rda_model::flags::MemberFlags;
 use rda_model::gateway::{GuildMemberAdd, GuildMemberUpdate};
 use rda_model::guild::GuildMember;
 use rda_model::id::{ChannelId, RoleId, UserId};
@@ -47,8 +48,8 @@ pub struct CachedMember {
     pub deaf: bool,
     /// Whether the member is muted in voice channels.
     pub mute: bool,
-    /// The member's flags, as Discord's raw bit field.
-    pub flags: i64,
+    /// The member's flags.
+    pub flags: MemberFlags,
     pub(crate) user: Arc<UserEntry>,
 }
 
@@ -178,7 +179,7 @@ impl CachedMember {
                 .unwrap_or_else(|| old.is_some_and(|old| old.mute)),
             flags: update
                 .flags
-                .unwrap_or_else(|| old.map_or(0, |old| old.flags)),
+                .unwrap_or_else(|| old.map_or(MemberFlags::empty(), |old| old.flags)),
             user,
         }
     }

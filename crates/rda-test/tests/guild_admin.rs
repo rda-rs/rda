@@ -260,7 +260,8 @@ async fn a_channel_is_copied_with_its_settings() {
         .reason("Second one")
         .await
         .unwrap();
-    assert_eq!((copied.id.get(), copied.flags), (6, 16));
+    assert_eq!(copied.id.get(), 6);
+    assert_eq!(copied.flags, rda_model::flags::ChannelFlags::REQUIRE_TAG);
     // Tags are required in the copy too; other flags stay behind.
     let flags = &discord.calls_to(Method::Patch, CHANNEL)[0];
     assert_eq!(flags.json(), json!({"flags": 16}));

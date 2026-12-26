@@ -2401,7 +2401,7 @@ pub struct UserProfileRule {
     /// The ID of the guild the rule belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The ID of the rule.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
     /// The name of the rule.
     pub name: crate::str::Str,
     /// The keywords and regular expressions the rule looks for in member profiles and the words it never triggers on.
@@ -2513,7 +2513,7 @@ impl UserProfileRule {
                 > = None;
                 let mut field_6: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_7: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
                 > = None;
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::user::UserProfileMetadata> = None;
@@ -2976,12 +2976,8 @@ impl AutoModerationRule {
                     Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
                 > = None;
                 let mut field_6: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
-                let mut field_7: Option<crate::raw::RawValue> = None;
-                let mut field_7_0: Option<
+                let mut field_7: Option<
                     crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                > = None;
-                let mut field_7_1: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
                 > = None;
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::raw::RawValue> = None;
@@ -3020,16 +3016,7 @@ impl AutoModerationRule {
                             field_6 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(7u16) => {
-                            match variant {
-                                Some(0..=3) => field_7_0 = crate::de::next(&mut map, cx)?,
-                                Some(4) => field_7_1 = crate::de::next(&mut map, cx)?,
-                                None | Some(u16::MAX) => {
-                                    field_7 = map.next_value::<Option<crate::raw::RawValue>>()?;
-                                }
-                                Some(_) => {
-                                    map.next_value::<serde_core::de::IgnoredAny>()?;
-                                }
-                            }
+                            field_7 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(8u16) => {
                             field_8 = crate::de::next(&mut map, cx)?;
@@ -3103,15 +3090,7 @@ impl AutoModerationRule {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "guild_id",
                                         ))?,
-                                    id: match field_7_0 {
-                                        Some(value) => Some(value),
-                                        None => {
-                                            crate::de::from_raw_in::<
-                                                crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                                A::Error,
-                                            >(field_7, cx)?
-                                        }
-                                    }
+                                    id: field_7
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     name: field_8
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -3163,15 +3142,7 @@ impl AutoModerationRule {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "guild_id",
                                         ))?,
-                                    id: match field_7_0 {
-                                        Some(value) => Some(value),
-                                        None => {
-                                            crate::de::from_raw_in::<
-                                                crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                                A::Error,
-                                            >(field_7, cx)?
-                                        }
-                                    }
+                                    id: field_7
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     name: field_8
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -3223,15 +3194,7 @@ impl AutoModerationRule {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "guild_id",
                                         ))?,
-                                    id: match field_7_0 {
-                                        Some(value) => Some(value),
-                                        None => {
-                                            crate::de::from_raw_in::<
-                                                crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                                A::Error,
-                                            >(field_7, cx)?
-                                        }
-                                    }
+                                    id: field_7
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     name: field_8
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -3283,15 +3246,7 @@ impl AutoModerationRule {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "guild_id",
                                         ))?,
-                                    id: match field_7_0 {
-                                        Some(value) => Some(value),
-                                        None => {
-                                            crate::de::from_raw_in::<
-                                                crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                                A::Error,
-                                            >(field_7, cx)?
-                                        }
-                                    }
+                                    id: field_7
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     name: field_8
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -3343,15 +3298,7 @@ impl AutoModerationRule {
                                         .ok_or_else(|| serde_core::de::Error::missing_field(
                                             "guild_id",
                                         ))?,
-                                    id: match field_7_1 {
-                                        Some(value) => Some(value),
-                                        None => {
-                                            crate::de::from_raw_in::<
-                                                crate::id::Id<crate::id::marker::GenericMarker>,
-                                                A::Error,
-                                            >(field_7, cx)?
-                                        }
-                                    }
+                                    id: field_7
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     name: field_8
                                         .ok_or_else(|| serde_core::de::Error::missing_field(

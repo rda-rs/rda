@@ -19,8 +19,7 @@ use rda_http::api::{
 };
 use rda_http::client::Http;
 use rda_model::automod::{
-    AutoModerationRule, AutomodActionType, AutomodEventType, AutomodKeywordPresetType,
-    AutomodTriggerType,
+    AutoModerationRule, AutomodEventType, AutomodKeywordPresetType, AutomodTriggerType,
 };
 use rda_model::id::{AutoModerationRuleId, ChannelId, GuildId, RoleId};
 use rda_model::limits;
@@ -370,15 +369,11 @@ impl AutoModAction {
                     }
                     metadata = metadata.custom_message(message.as_str());
                 }
-                BlockMessageAction::new(AutomodActionType::BlockMessage)
-                    .metadata(metadata)
-                    .into()
+                BlockMessageAction::new().metadata(metadata).into()
             }
-            Self::Alert(channel) => FlagToChannelAction::new(
-                FlagToChannelActionMetadata::new(*channel),
-                AutomodActionType::FlagToChannel,
-            )
-            .into(),
+            Self::Alert(channel) => {
+                FlagToChannelAction::new(FlagToChannelActionMetadata::new(*channel)).into()
+            }
             Self::Timeout(duration) => {
                 if duration.is_zero() || *duration > TIMEOUT_MAX {
                     return Err(Error::user(
@@ -388,13 +383,10 @@ impl AutoModAction {
                 let seconds = whole_seconds(*duration);
                 UserCommunicationDisabledAction::new(
                     UserCommunicationDisabledActionMetadata::new().duration_seconds(seconds),
-                    AutomodActionType::UserCommunicationDisabled,
                 )
                 .into()
             }
-            Self::BlockInteractions => {
-                QuarantineUserAction::new(AutomodActionType::QuarantineUser).into()
-            }
+            Self::BlockInteractions => QuarantineUserAction::new().into(),
         })
     }
 }
@@ -649,38 +641,28 @@ impl IntoFuture for CreateAutoModRule {
             let name = self.name;
             let body: CreateAutoModerationRuleRequest = match trigger.kind {
                 AutomodTriggerType::Keyword => apply!(
-                    KeywordUpsertRequest::new(event, name, trigger.kind)
+                    KeywordUpsertRequest::new(event, name)
                         .trigger_metadata(trigger.keyword_metadata()),
                     checked
                 )
                 .into(),
                 AutomodTriggerType::DefaultKeywordList => apply!(
-                    DefaultKeywordListUpsertRequest::new(
-                        event,
-                        name,
-                        trigger.preset_metadata(),
-                        trigger.kind
-                    ),
+                    DefaultKeywordListUpsertRequest::new(event, name, trigger.preset_metadata()),
                     checked
                 )
                 .into(),
                 AutomodTriggerType::MentionSpam => apply!(
-                    MentionSpamUpsertRequest::new(event, name, trigger.kind)
+                    MentionSpamUpsertRequest::new(event, name)
                         .trigger_metadata(trigger.mention_metadata()),
                     checked
                 )
                 .into(),
                 AutomodTriggerType::UserProfile => apply!(
-                    UserProfileUpsertRequest::new(
-                        event,
-                        name,
-                        trigger.profile_metadata(),
-                        trigger.kind
-                    ),
+                    UserProfileUpsertRequest::new(event, name, trigger.profile_metadata()),
                     checked
                 )
                 .into(),
-                _ => apply!(MlSpamUpsertRequest::new(event, name, trigger.kind), checked).into(),
+                _ => apply!(MlSpamUpsertRequest::new(event, name), checked).into(),
             };
             let mut request = self
                 .http

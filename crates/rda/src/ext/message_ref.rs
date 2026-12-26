@@ -282,14 +282,14 @@ impl AsMessage for Message {
             guild_id: None,
             author_id: Some(self.author.id),
             flags: Some(self.flags),
-            poll: PollState::of(self.poll.as_ref()),
+            poll: PollState::of(self.poll.as_deref()),
         }
     }
 
     fn reference(&self) -> Reference {
         Reference::of(
             self.message_reference.as_ref(),
-            self.referenced_message.as_ref(),
+            self.referenced_message.as_deref(),
         )
     }
 }
@@ -302,7 +302,7 @@ impl AsMessage for rda_model::message::SearchMessage {
             guild_id: None,
             author_id: Some(self.author.id),
             flags: Some(self.flags),
-            poll: PollState::of(self.poll.as_ref()),
+            poll: PollState::of(self.poll.as_deref()),
         }
     }
 }
@@ -315,14 +315,14 @@ impl AsMessage for rda_model::gateway::MessageCreate {
             guild_id: self.guild_id,
             author_id: Some(self.author.id),
             flags: Some(self.flags),
-            poll: PollState::of(self.poll.as_ref()),
+            poll: PollState::of(self.poll.as_deref()),
         }
     }
 
     fn reference(&self) -> Reference {
         Reference::of(
             self.message_reference.as_ref(),
-            self.referenced_message.as_ref(),
+            self.referenced_message.as_deref(),
         )
     }
 }

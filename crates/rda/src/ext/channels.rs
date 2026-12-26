@@ -1198,7 +1198,7 @@ impl CreateChannel {
         } else {
             ChannelFlags::empty()
         };
-        self.body = self.body.flags(flags.into());
+        self.body = self.body.flags(flags);
         self
     }
 
@@ -1789,9 +1789,9 @@ impl IntoFuture for EditChannel {
                 body = body.permission_overwrites(self.merged_overwrites(current));
             }
             if let (Some(required), Some(current)) = (self.require_tag, &current) {
-                let mut flags = ChannelFlags::from(current.flags);
+                let mut flags = current.flags;
                 flags.set(ChannelFlags::REQUIRE_TAG, required);
-                body = body.flags(flags.into());
+                body = body.flags(flags);
             }
             if let Some(topic) = topic {
                 body = body.topic(topic);

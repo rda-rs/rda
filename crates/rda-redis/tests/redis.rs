@@ -1138,7 +1138,7 @@ mod projection {
         let member = kept(6).await.unwrap().unwrap();
         assert_eq!(member.nick.as_deref(), Some("m"));
         assert!(member.deaf, "still deafened");
-        assert_eq!(member.flags, 2, "flags kept");
+        assert_eq!(member.flags.bits(), 2, "flags kept");
 
         // The bot leaves: everything goes, the index too.
         let gone = format!(r#"{{"id":"{GUILD}"}}"#);

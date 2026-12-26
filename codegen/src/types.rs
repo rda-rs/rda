@@ -155,7 +155,13 @@ pub struct Context<'a> {
 }
 
 impl Context<'_> {
-    fn id_marker(&self) -> String {
+    /// The marker of the ID in this field.
+    ///
+    /// # Errors
+    ///
+    /// Fails for an ID that is neither given a marker nor listed as generic,
+    /// so that a new field gets its type before it is published.
+    fn id_marker(&self) -> Result<String, String> {
         let markers = &self.overrides.id_marker;
         let marker = if let Some(marker) = markers
             .owner_field
@@ -167,7 +173,15 @@ impl Context<'_> {
         } else {
             markers.field.get(self.field)
         };
-        marker.cloned().unwrap_or_else(|| "Generic".to_owned())
+        let place = format!("{}.{}", self.owner, self.field);
+        match marker {
+            Some(marker) => Ok(marker.clone()),
+            None if markers.generic.contains(&place) => Ok("Generic".to_owned()),
+            None => Err(format!(
+                "`{place}` is an ID of an unknown kind; give it a marker under [id_marker], or \
+                 list it in `generic` there"
+            )),
+        }
     }
 }
 
@@ -180,7 +194,7 @@ pub fn resolve(schema: &Schema, ctx: &Context<'_>) -> Result<(RustType, bool), S
     let is_null = |s: &Schema| matches!(s, Schema::Primitive { types, .. } if types == &["null"]);
     Ok(match schema {
         Schema::Ref(name) => match name.as_str() {
-            "SnowflakeType" => (RustType::Id(ctx.id_marker()), false),
+            "SnowflakeType" => (RustType::Id(ctx.id_marker()?), false),
             "Int53Type" | "UInt32Type" => (RustType::Int, false),
             other => {
                 let location = ctx.locations.get(other).ok_or_else(|| {
@@ -312,8 +326,13 @@ mod tests {
     use super::*;
 
     fn resolve_field(field: &str, schema: &Schema) -> (RustType, bool) {
+        try_resolve(field, schema).unwrap()
+    }
+
+    fn try_resolve(field: &str, schema: &Schema) -> Result<(RustType, bool), String> {
         let overrides: Overrides = toml::from_str(
-            "[field_type]\navatar = \"image_hash\"\n[id_marker.field]\nguild_id = \"Guild\"\n\
+            "[field_type]\navatar = \"image_hash\"\n\
+             [id_marker]\ngeneric = [\"UserResponse.target_id\"]\n[id_marker.field]\nguild_id = \"Guild\"\n\
              [id_marker.owner]\nUserResponse = \"User\"\n",
         )
         .unwrap();
@@ -326,7 +345,7 @@ mod tests {
             owner: "UserResponse",
             field,
         };
-        resolve(schema, &ctx).unwrap()
+        resolve(schema, &ctx)
     }
 
     fn primitive(types: &[&str], format: Option<&str>) -> Schema {
@@ -348,9 +367,12 @@ mod tests {
             (RustType::Id("Guild".to_owned()), false)
         );
         assert_eq!(
-            resolve_field("other_id", &snowflake),
+            resolve_field("target_id", &snowflake),
             (RustType::Id("Generic".to_owned()), false)
         );
+        // An ID nobody decided about is an error, not a generic one.
+        let error = try_resolve("other_id", &snowflake).unwrap_err();
+        assert!(error.contains("`UserResponse.other_id`"), "{error}");
     }
 
     #[test]

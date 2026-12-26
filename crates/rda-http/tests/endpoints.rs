@@ -15,9 +15,7 @@ use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::transport::{Transport, TransportError};
-use rda_model::application::{
-    ApplicationIdentityProfileField, ApplicationIdentityProfileFieldType,
-};
+use rda_model::application::ApplicationIdentityProfileField;
 use rda_model::guild::GuildJoinRequestApplicationStatus;
 use rda_model::id::{
     ApplicationId, ChannelId, GuildId, MessageId, RoleId, SkuId, UserId, WebhookId,
@@ -135,19 +133,15 @@ async fn comma_separated_ids_are_taken_as_ids() {
     let (http, transport) = client(200, "[]");
     let skus = [SkuId::new(1).unwrap(), SkuId::new(2).unwrap()];
     let app = ApplicationId::new(10).unwrap();
-    // The IDs replace a text that was set before.
+    // A second list replaces the first.
     http.api()
         .get_entitlements(app)
-        .sku_ids("9")
+        .sku_ids([SkuId::new(9).unwrap()])
         .limit(5)
-        .with_sku_ids(skus)
+        .sku_ids(skus)
         .await
         .unwrap();
-    http.api()
-        .get_entitlements(app)
-        .with_sku_ids([])
-        .await
-        .unwrap();
+    http.api().get_entitlements(app).sku_ids([]).await.unwrap();
     let base = "https://discord.test/api/v10/applications/10/entitlements";
     {
         let seen = transport.seen.lock().unwrap();
@@ -158,7 +152,7 @@ async fn comma_separated_ids_are_taken_as_ids() {
     let (http, transport) = client(200, r#"{"pruned": 0}"#);
     http.api()
         .preview_prune_guild(GuildId::new(10).unwrap())
-        .with_include_roles([RoleId::new(3).unwrap()])
+        .include_roles([RoleId::new(3).unwrap()])
         .await
         .unwrap();
     assert_eq!(
@@ -238,24 +232,19 @@ async fn bodies_are_sent_as_json_without_unset_fields() {
 }
 
 #[test]
-fn typed_fills_in_the_only_value_a_field_can_have() {
-    use rda_http::api::{ApplicationCommandStringOption, BlockMessageAction, KeywordUpsertRequest};
-    use rda_model::automod::{AutomodActionType, AutomodEventType, AutomodTriggerType};
-    use rda_model::interaction::ApplicationCommandOptionType;
+fn the_only_value_a_field_can_have_is_filled_in() {
+    use rda_http::api::{BlockMessageAction, KeywordUpsertRequest};
+    use rda_model::automod::AutomodEventType;
 
     assert_eq!(
-        BlockMessageAction::typed(),
-        BlockMessageAction::new(AutomodActionType::BlockMessage)
+        serde_json::to_string(&BlockMessageAction::new()).unwrap(),
+        r#"{"type":1}"#
     );
+    // The field with a choice stays a parameter.
+    let rule = KeywordUpsertRequest::new(AutomodEventType::MessageSend, "No spoilers");
     assert_eq!(
-        ApplicationCommandStringOption::typed("Why", "reason"),
-        ApplicationCommandStringOption::new("Why", "reason", ApplicationCommandOptionType::String)
-    );
-    // The fields with a choice stay parameters, in the same order.
-    let event = AutomodEventType::MessageSend;
-    assert_eq!(
-        KeywordUpsertRequest::typed(event, "No spoilers"),
-        KeywordUpsertRequest::new(event, "No spoilers", AutomodTriggerType::Keyword)
+        serde_json::to_string(&rule).unwrap(),
+        r#"{"event_type":1,"name":"No spoilers","trigger_type":1}"#
     );
 }
 
@@ -266,11 +255,9 @@ fn request_unions_serialize_their_variant() {
         ApplicationCommandStringOption,
     };
     use rda_http::builders::component::{Button, Component};
-    use rda_model::interaction::ApplicationCommandOptionType;
     use rda_model::message::Nonce;
 
-    let option =
-        ApplicationCommandStringOption::new("Why", "reason", ApplicationCommandOptionType::String);
+    let option = ApplicationCommandStringOption::new("Why", "reason");
     let command = ApplicationCommandCreateRequest::new("ban-member").options([option]);
     assert_eq!(
         serde_json::to_string(&command).unwrap(),
@@ -321,11 +308,12 @@ async fn union_bodies_are_sent_as_their_variant() {
 #[tokio::test(start_paused = true)]
 async fn list_bodies_are_sent_as_json_arrays() {
     use rda_http::api::BulkLobbyMemberRequest;
+    use rda_model::flags::LobbyMemberFlags;
     use rda_model::id::Id;
 
     let (http, transport) = client(200, "[]");
     let members = vec![
-        BulkLobbyMemberRequest::new(Id::new(5).unwrap()).flags(1),
+        BulkLobbyMemberRequest::new(Id::new(5).unwrap()).flags(LobbyMemberFlags::CAN_LINK_LOBBY),
         BulkLobbyMemberRequest::new(Id::new(6).unwrap()).remove_member(true),
     ];
     let updated = http
@@ -543,9 +531,9 @@ async fn adding_a_member_who_is_there_already_is_no_error() {
 }
 
 #[test]
-fn raw_fields_have_typed_setters() {
+fn a_list_of_ids_is_sent_as_text() {
     let invite = CreateGuildInviteRequest::new()
-        .with_role_ids([RoleId::new(4).unwrap(), RoleId::new(5).unwrap()]);
+        .role_ids([RoleId::new(4).unwrap(), RoleId::new(5).unwrap()]);
     assert_eq!(
         serde_json::to_string(&invite).unwrap(),
         r#"{"role_ids":["4","5"]}"#
@@ -568,9 +556,7 @@ async fn identity_profiles_are_written_and_read() {
                 .total_wins(57),
         )
         .dynamic([ApplicationIdentityProfileNumberFieldRequest::new(
-            "speed",
-            ApplicationIdentityProfileFieldType::Number,
-            1.5,
+            "speed", 1.5,
         )]);
     let stored = http
         .api()

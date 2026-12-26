@@ -116,7 +116,7 @@ fn must_go(media: &UnfurledMedia) -> bool {
 ```
 
 Look at the message you sent, and again at each `MessageUpdate` of it: a
-scan can end after the message was sent. `scan.flag_set()` names what was
+scan can end after the message was sent. `scan.flags` names what was
 found (`ContentScanFlags`).
 
 ## Accessibility

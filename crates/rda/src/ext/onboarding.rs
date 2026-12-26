@@ -15,7 +15,9 @@ use rda_model::guild::{
     GuildOnboarding, GuildOnboardingMode, GuildWelcomeScreen, OnboardingPrompt,
     OnboardingPromptOption, OnboardingPromptType,
 };
-use rda_model::id::{ChannelId, EmojiId, GenericId, GuildId, RoleId};
+use rda_model::id::{
+    ChannelId, EmojiId, GuildId, OnboardingPromptId, OnboardingPromptOptionId, RoleId,
+};
 use rda_model::limits;
 use rda_model::permissions::Permissions;
 use rda_model::utils::args::CustomEmoji;
@@ -87,7 +89,7 @@ impl ShownEmoji {
 /// it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PromptOptionDraft {
-    id: Option<GenericId>,
+    id: Option<OnboardingPromptOptionId>,
     title: String,
     description: Option<String>,
     channels: Vec<ChannelId>,
@@ -213,7 +215,7 @@ impl From<&OnboardingPromptOption> for PromptOptionDraft {
 /// change it while keeping its ID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PromptDraft {
-    id: Option<GenericId>,
+    id: Option<OnboardingPromptId>,
     title: String,
     options: Vec<PromptOptionDraft>,
     kind: Option<OnboardingPromptType>,
@@ -280,7 +282,7 @@ impl PromptDraft {
         self
     }
 
-    fn request(self, id: GenericId) -> Result<UpdateOnboardingPromptRequest> {
+    fn request(self, id: OnboardingPromptId) -> Result<UpdateOnboardingPromptRequest> {
         check_text(&self.title, PROMPT_TITLE_MAX, "An onboarding prompt title")?;
         if self.options.is_empty() || self.options.len() > OPTIONS_MAX {
             return Err(Error::user("An onboarding prompt has 1 to 50 options."));
@@ -439,7 +441,7 @@ impl IntoFuture for EditOnboarding {
                 let mut requests = Vec::with_capacity(prompts.len());
                 for (index, prompt) in (1u64..).zip(prompts) {
                     let id = prompt.id.unwrap_or_else(|| {
-                        GenericId::from_nonzero(NonZeroU64::MIN.saturating_add(index - 1))
+                        OnboardingPromptId::from_nonzero(NonZeroU64::MIN.saturating_add(index - 1))
                     });
                     requests.push(prompt.request(id)?);
                 }

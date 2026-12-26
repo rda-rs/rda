@@ -194,7 +194,7 @@ pub(super) async fn finish_pending(
         // discord: developers/resources/entitlement.mdx, "Get Entitlement".
         // Fetched first: one consumed meanwhile (by an earlier try whose
         // record failed) or deleted is only recorded.
-        let outcome = match http.api().get_entitlement(application, id.cast()).await {
+        let outcome = match http.api().get_entitlement(application, id).await {
             Ok(entitlement) => consume_on_discord(http, &entitlement).await,
             Err(error) if error.code() == Some(UNKNOWN_ENTITLEMENT) => Ok(Finish::Deleted),
             Err(error) => Err(error.into()),

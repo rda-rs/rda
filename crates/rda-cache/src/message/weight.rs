@@ -48,7 +48,7 @@ pub(super) fn embeds(embeds: &[MessageEmbed]) -> usize {
 }
 
 fn embed(embed: &MessageEmbed) -> usize {
-    let mut bytes = texts([&embed.title, &embed.description, &embed.url, &embed.kind]);
+    let mut bytes = texts([&embed.title, &embed.description, &embed.url]);
     if let Some(fields) = &embed.fields {
         bytes += list(fields, |field| text(&field.name) + text(&field.value));
     }

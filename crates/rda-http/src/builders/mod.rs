@@ -353,7 +353,7 @@ impl Reply {
         let kept = self.kept_files.take()?;
         Some(
             kept.into_iter()
-                .map(|id| MessageAttachmentRequest::new(id.cast()))
+                .map(MessageAttachmentRequest::new)
                 .collect(),
         )
     }

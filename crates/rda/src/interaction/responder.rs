@@ -1007,8 +1007,7 @@ impl Responder {
         }
         // discord: interactions/receiving-and-responding.mdx, "Interaction
         // Callback Type": LAUNCH_ACTIVITY (12).
-        let body =
-            LaunchActivityInteractionCallbackRequest::new(InteractionCallbackType::LaunchActivity);
+        let body = LaunchActivityInteractionCallbackRequest::new();
         let next = ResponseState::ActivityLaunched;
         self.send_callback(state, body.into(), next, wanted, Vec::new())
             .await
@@ -1840,7 +1839,6 @@ mod tests {
             claimed_responder(&discord, InteractionKind::Autocomplete, false, lost);
         let choices = ApplicationCommandAutocompleteCallbackRequest::new(
             rda_model::raw::RawValue::Object(Vec::new()),
-            InteractionCallbackType::ApplicationCommandAutocompleteResult,
         );
         responder.autocomplete(choices).await.unwrap();
         assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 0);

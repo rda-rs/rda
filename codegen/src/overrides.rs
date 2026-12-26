@@ -1,6 +1,6 @@
 //! `overrides.toml`: naming and placement decisions layered on top of the schema.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Deserialize;
@@ -27,6 +27,11 @@ pub struct Overrides {
     /// the size of every value of the union.
     #[serde(default)]
     pub boxed_variant: Vec<String>,
+    /// Fields that hold their value in a `Box`, as `Schema.field` or
+    /// `{A,B}.field`, so a large part that is rarely there does not set the
+    /// size of every value of the struct.
+    #[serde(default, deserialize_with = "field_list")]
+    pub boxed_field: BTreeSet<String>,
     /// Request unions, keyed by one `Schema.field` that uses them (or an
     /// operation ID for a whole request body). The value is either the name
     /// of the enum to generate in `rda_http::api`, or a path starting with
@@ -38,12 +43,6 @@ pub struct Overrides {
     /// is generated for them.
     #[serde(default)]
     pub hand_written_endpoints: Vec<String>,
-    /// Operations whose method keeps returning a plain `Request` although
-    /// they have optional query parameters, by operation ID. They were
-    /// published that way, and a builder would change the return type; their
-    /// docs name the parameters to set with `Request::query`.
-    #[serde(default)]
-    pub plain_request: Vec<String>,
     /// Modules for unions that should not live with their first variant, by
     /// union name.
     #[serde(default)]
@@ -73,14 +72,14 @@ pub struct Overrides {
     /// The raw JSON items this run met.
     #[serde(skip)]
     raw_seen: std::cell::RefCell<std::collections::BTreeSet<String>>,
-    /// Raw JSON request fields that get a second setter, `with_<field>`,
-    /// taking typed values: `ids:Marker` for a list of IDs, `text` for a
-    /// string. The first setter was published taking raw JSON.
+    /// Types of request fields whose schema allows more than one JSON type,
+    /// by `Schema.field`: `ids:Marker` for a list of IDs, `text` for a
+    /// string.
     #[serde(default)]
-    pub typed_setter: BTreeMap<String, String>,
-    /// Query parameters published as text that hold a comma-separated list
-    /// of IDs, by `operation_id.parameter`, with the marker of the IDs. They
-    /// get a second setter, `with_<parameter>`, that takes the IDs.
+    pub request_field_type: BTreeMap<String, String>,
+    /// Query parameters that are a comma-separated list of IDs, by
+    /// `operation_id.parameter`, with the marker of the IDs. Their setter
+    /// takes the IDs.
     #[serde(default)]
     pub query_ids: BTreeMap<String, String>,
     /// Values sent for a query parameter that was not set, by
@@ -124,11 +123,6 @@ pub struct Overrides {
     /// their missing fields do not fall back to a default.
     #[serde(default)]
     pub droppable: Vec<String>,
-    /// Union variants (`Union.Variant`) that need a field Discord's
-    /// documentation says may be missing: without it the object parses as
-    /// the union's `Unknown`, which keeps it whole.
-    #[serde(default)]
-    pub unknown_without: BTreeMap<String, String>,
     /// Request schemas that are edit (`PATCH`) bodies although no `PATCH`
     /// operation refers to them directly, such as the variants of a union
     /// body. Like a direct `PATCH` body, their nullable optional fields
@@ -196,6 +190,25 @@ where
     expand_fields("field_doc", "doc", raw).map_err(serde::de::Error::custom)
 }
 
+/// Reads a list of fields, expanding `{A,B}.field` entries.
+fn field_list<'de, D>(deserializer: D) -> Result<BTreeSet<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let entries = Vec::<String>::deserialize(deserializer)?;
+    let mut fields = BTreeSet::new();
+    for entry in entries {
+        for field in expand_key("boxed_field", &entry).map_err(serde::de::Error::custom)? {
+            if !fields.insert(field.clone()) {
+                return Err(serde::de::Error::custom(format!(
+                    "[boxed_field] `{field}` is listed twice"
+                )));
+            }
+        }
+    }
+    Ok(fields)
+}
+
 /// Reads the `[missing_value]` table, expanding `{A,B}.field` keys.
 fn missing_values<'de, D>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error>
 where
@@ -215,23 +228,27 @@ fn expand_fields(
 ) -> Result<BTreeMap<String, String>, String> {
     let mut docs = BTreeMap::new();
     for (key, doc) in raw {
-        let keys: Vec<String> = match key.strip_prefix('{').and_then(|k| k.split_once("}.")) {
-            Some((schemas, field)) => schemas
-                .split(',')
-                .map(|schema| match schema.trim() {
-                    "" => Err(format!("[{table}] `{key}` names an empty schema")),
-                    schema => Ok(format!("{schema}.{field}")),
-                })
-                .collect::<Result<_, _>>()?,
-            None => vec![key.clone()],
-        };
-        for expanded in keys {
+        for expanded in expand_key(table, &key)? {
             if docs.insert(expanded.clone(), doc.clone()).is_some() {
                 return Err(format!("[{table}] `{expanded}` has more than one {what}"));
             }
         }
     }
     Ok(docs)
+}
+
+/// The `Schema.field` keys that `{A,B}.field` stands for.
+fn expand_key(table: &str, key: &str) -> Result<Vec<String>, String> {
+    match key.strip_prefix('{').and_then(|k| k.split_once("}.")) {
+        Some((schemas, field)) => schemas
+            .split(',')
+            .map(|schema| match schema.trim() {
+                "" => Err(format!("[{table}] `{key}` names an empty schema")),
+                schema => Ok(format!("{schema}.{field}")),
+            })
+            .collect(),
+        None => Ok(vec![key.to_owned()]),
+    }
 }
 
 /// A special type for a string field.
@@ -258,6 +275,10 @@ pub struct IdMarkers {
     /// precedence over `owner` and `field`.
     #[serde(default)]
     pub owner_field: BTreeMap<String, String>,
+    /// Fields (`"Schema.field"`) and path parameters that stay `GenericId`:
+    /// the ID of one of several things, or of something without a marker.
+    #[serde(default)]
+    pub generic: Vec<String>,
 }
 
 /// An enum constant the schema is missing.

@@ -11,18 +11,10 @@
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_model::application::{ApplicationEventWebhooksStatus, PrivateApplication};
+use rda_model::flags::ApplicationFlags;
 use rda_model::gateway::Intents;
 use rda_model::id::{ApplicationId, UserId};
 
-// discord: developers/resources/application.mdx, "Application Flags".
-const VERIFICATION_PENDING_GUILD_LIMIT: u64 = 1 << 16;
-const EMBEDDED: u64 = 1 << 17;
-const PRESENCE: u64 = 1 << 12;
-const PRESENCE_LIMITED: u64 = 1 << 13;
-const GUILD_MEMBERS: u64 = 1 << 14;
-const GUILD_MEMBERS_LIMITED: u64 = 1 << 15;
-const MESSAGE_CONTENT: u64 = 1 << 18;
-const MESSAGE_CONTENT_LIMITED: u64 = 1 << 19;
 /// From this many servers on, a bot is warned that its privileged intents
 /// will need an approval. Discord counts the users who can see the bot,
 /// which it does not tell; the servers are only a hint.
@@ -46,10 +38,14 @@ pub enum Approval {
 }
 
 impl Approval {
-    fn from_flags(flags: u64, approved: u64, limited: u64) -> Self {
-        if flags & approved != 0 {
+    fn from_flags(
+        flags: ApplicationFlags,
+        approved: ApplicationFlags,
+        limited: ApplicationFlags,
+    ) -> Self {
+        if flags.contains(approved) {
             Self::Approved
-        } else if flags & limited != 0 {
+        } else if flags.contains(limited) {
             Self::Limited
         } else {
             Self::Off
@@ -90,7 +86,7 @@ pub struct Capabilities {
     /// About how many servers the app is in.
     pub guild_count: u64,
     /// All application flags, `flags_new` included.
-    pub flags: u64,
+    pub flags: ApplicationFlags,
     /// The users who own the application: for an application owned by a
     /// team, the team's owner and its accepted members with the admin or
     /// developer role (not read-only members); otherwise the application's
@@ -132,23 +128,26 @@ fn owners_of(application: &PrivateApplication) -> Vec<UserId> {
 impl Capabilities {
     /// Reads the capabilities from an application object.
     pub fn from_application(application: &PrivateApplication) -> Self {
-        // `flags` stops at 31 bits; newer bits are only in the `flags_new`
-        // string. Either may be missing; what is missing adds no bits.
-        let flags = application
-            .flags_new
-            .as_deref()
-            .and_then(|flags| flags.parse::<u64>().ok())
-            .unwrap_or(0)
-            | application
-                .flags
-                .and_then(|flags| u64::try_from(flags).ok())
-                .unwrap_or(0);
+        use ApplicationFlags as Flag;
+        let flags = application.all_flags();
         Self {
             application_id: application.id,
             name: application.name.to_string(),
-            presence: Approval::from_flags(flags, PRESENCE, PRESENCE_LIMITED),
-            guild_members: Approval::from_flags(flags, GUILD_MEMBERS, GUILD_MEMBERS_LIMITED),
-            message_content: Approval::from_flags(flags, MESSAGE_CONTENT, MESSAGE_CONTENT_LIMITED),
+            presence: Approval::from_flags(
+                flags,
+                Flag::GATEWAY_PRESENCE,
+                Flag::GATEWAY_PRESENCE_LIMITED,
+            ),
+            guild_members: Approval::from_flags(
+                flags,
+                Flag::GATEWAY_GUILD_MEMBERS,
+                Flag::GATEWAY_GUILD_MEMBERS_LIMITED,
+            ),
+            message_content: Approval::from_flags(
+                flags,
+                Flag::GATEWAY_MESSAGE_CONTENT,
+                Flag::GATEWAY_MESSAGE_CONTENT_LIMITED,
+            ),
             interactions_endpoint: application
                 .interactions_endpoint_url
                 .as_ref()
@@ -159,8 +158,8 @@ impl Capabilities {
                 .integration_types_config
                 .as_ref()
                 .is_some_and(|config| config.contains_key(USER_INSTALL)),
-            embedded: flags & EMBEDDED != 0,
-            verification_pending: flags & VERIFICATION_PENDING_GUILD_LIMIT != 0,
+            embedded: flags.contains(Flag::EMBEDDED),
+            verification_pending: flags.contains(Flag::VERIFICATION_PENDING_GUILD_LIMIT),
             guild_count: u64::try_from(application.approximate_guild_count).unwrap_or(0),
             flags,
             owners: owners_of(application),
@@ -240,7 +239,7 @@ pub async fn capabilities(http: &Http) -> Result<Capabilities, HttpError> {
 mod tests {
     use super::*;
 
-    fn application(flags: u64, endpoint: &str) -> PrivateApplication {
+    fn application(flags: ApplicationFlags, endpoint: &str) -> PrivateApplication {
         let json = format!(
             r#"{{"id": "3", "name": "Bot", "description": "", "flags": {low}, "flags_new": "{flags}",
             "interactions_endpoint_url": "{endpoint}", "verify_key": "k", "redirect_uris": [],
@@ -248,7 +247,8 @@ mod tests {
             "approximate_guild_count": 120, "approximate_user_install_count": 0,
             "approximate_user_authorization_count": 0, "explicit_content_filter": 0, "eligible_oauth2_scopes": [],
             "integration_types_config": {{"0": {{}}, "1": {{}}}}, "event_webhooks_status": 2}}"#,
-            low = flags & 0x7FFF_FFFF,
+            flags = flags.bits(),
+            low = flags.bits() & 0x7FFF_FFFF,
         );
         <PrivateApplication as rda_model::json::FromJson>::from_json(&mut json.into_bytes())
             .expect("a valid application")
@@ -257,7 +257,8 @@ mod tests {
     #[test]
     fn flags_become_approvals_and_warnings() {
         let capabilities = Capabilities::from_application(&application(
-            MESSAGE_CONTENT_LIMITED | GUILD_MEMBERS,
+            ApplicationFlags::GATEWAY_MESSAGE_CONTENT_LIMITED
+                | ApplicationFlags::GATEWAY_GUILD_MEMBERS,
             "",
         ));
         assert_eq!(capabilities.message_content, Approval::Limited);
@@ -274,14 +275,17 @@ mod tests {
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         assert!(warnings[0].contains("4014") && warnings[1].contains("10,000 users"));
 
-        let endpoint = Capabilities::from_application(&application(0, "https://example.com/i"));
+        let endpoint = Capabilities::from_application(&application(
+            ApplicationFlags::empty(),
+            "https://example.com/i",
+        ));
         assert!(endpoint.warnings(Intents::empty())[0].contains("Interactions Endpoint URL"));
     }
 
     #[test]
     fn owners_are_the_team_owner_admins_and_developers_or_the_owner() {
         assert_eq!(
-            Capabilities::from_application(&application(0, "")).owners,
+            Capabilities::from_application(&application(ApplicationFlags::empty(), "")).owners,
             [UserId::new(1).unwrap()]
         );
         let member = |id: u64, state: u8, role: &str| {
@@ -331,7 +335,7 @@ mod tests {
         )
         .expect("an application without flags");
         let capabilities = Capabilities::from_application(&application);
-        assert_eq!(capabilities.flags, 0);
+        assert!(capabilities.flags.is_empty());
         assert_eq!(capabilities.message_content, Approval::Off);
     }
 }

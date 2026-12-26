@@ -167,16 +167,11 @@ pub enum CachedChannel {
     Obfuscated(ObfuscatedChannel),
 }
 
-// discord: developers/resources/channel.mdx, "Channel Flags"
-// (CHANNEL_OBFUSCATED) and "Obfuscated Channels"
-/// The channel flag Discord sets on channels whose metadata it obfuscated.
-const CHANNEL_OBFUSCATED: i64 = 1 << 17;
-
 impl CachedChannel {
     /// Caches `channel`, keeping only the reliable fields if Discord
     /// obfuscated it.
     pub(crate) fn from_channel(channel: &GuildChannel) -> Self {
-        if channel.flags & CHANNEL_OBFUSCATED != 0 {
+        if channel.is_obfuscated() {
             Self::Obfuscated(ObfuscatedChannel {
                 id: channel.id,
                 kind: channel.kind,

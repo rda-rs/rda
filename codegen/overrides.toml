@@ -88,6 +88,14 @@ secret = [
 # developers/resources/sticker.mdx, "Sticker Structure": `available?`);
 # reading that as `false` would call a usable emoji unavailable, so it is
 # `None` and the `is_available` helpers read it as usable, as discord.py does.
+# An integration may leave out its user (discord:
+# developers/resources/guild.mdx, "Integration Structure": `user?`), the
+# signed-in user its language and two-factor setting (discord:
+# developers/resources/user.mdx, "User Structure": `locale?`,
+# `mfa_enabled?`), and the location of an activity its guild (discord:
+# developers/resources/application.mdx, "Activity Location Object":
+# `guild_id? ?snowflake`). The ID of the guild next to an invite's guild, and
+# that of a media item, are in the spec only.
 nullable = [
     "ApplicationIncomingWebhookResponse.name",
     "ApplicationResponse.flags",
@@ -100,9 +108,12 @@ nullable = [
     "ChannelFollowerWebhookResponse.name",
     "EmojiResponse.available",
     "EntitlementResponse.user_id",
+    "ExternalConnectionIntegrationResponse.user",
     "GroupDMInviteResponse.channel",
+    "GuildChannelLocation.guild_id",
     "GuildIncomingWebhookResponse.name",
     "GuildInviteResponse.channel",
+    "GuildInviteResponse.guild_id",
     "GuildMemberResponse.joined_at",
     "GuildResponse.max_members",
     "GuildResponse.max_stage_video_channel_users",
@@ -137,7 +148,10 @@ nullable = [
     "PrivateGuildMemberResponse.pending",
     "ThreadMemberResponse.id",
     "ThreadMemberResponse.user_id",
+    "UnfurledMediaResponse.id",
     "UserPIIResponse.flags",
+    "UserPIIResponse.locale",
+    "UserPIIResponse.mfa_enabled",
     "UserPIIResponse.public_flags",
     "UserResponse.flags",
     "UserResponse.public_flags",
@@ -230,6 +244,34 @@ boxed_variant = [
     "MessageComponent.Section",
 ]
 
+# Large parts that most values of a type do not have: held in a `Box`, so an
+# ordinary message, attachment, thread, invite or event does not carry room for
+# all of them. A message with everything inline is over 12 KB, most of it empty.
+boxed_field = [
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.actor",
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.application",
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.call",
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.interaction",
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.interaction_metadata",
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.poll",
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.purchase_notification",
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.resolved",
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.role_subscription_data",
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.shared_client_theme",
+    "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.thread",
+    "{MessageResponse,SearchMessageResponse,MessageCreate}.referenced_message",
+    "{MessageAttachmentResponse,AttachmentResponse}.application",
+    "GuildInviteResponse.guild_scheduled_event",
+    "GuildInviteResponse.target_application",
+    "GuildInviteResponse.target_user",
+    "InviteCreate.target_application",
+    "InviteCreate.target_user",
+    "ModalSubmitInteractionMetadataResponse.triggering_interaction_metadata",
+    "ThreadMemberResponse.member",
+    "{ThreadResponse,CreatedThreadResponse,ThreadCreate}.member",
+    "{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.user_rsvp",
+]
+
 # Operations rda-http implements by hand: the interaction callback takes the
 # hand-written `InteractionResponse` and also has a `with_response` form; the
 # role connection metadata update validates the records before sending; the
@@ -245,18 +287,13 @@ hand_written_endpoints = [
     "upload_application_attachment",
 ]
 
-# Published in 0.1.0 as plain requests, before the generator knew the types of
-# their query parameters. Remove them with the next breaking release.
-plain_request = ["count_guild_scheduled_event_users", "get_guild_widget_png"]
-
 # Type names the automatic cleanup gets wrong. The cleanup strips a `Response` or
 # `Enum` suffix, turns a `Types` suffix into `Type` and writes acronyms as words
 # (`GuildMFALevel` becomes `GuildMfaLevel`); plural names are fixed here.
 # Fields the spec marks required that Discord's documentation marks optional,
-# with what they hold when they are missing. New fields of this kind become an
-# `Option` (see `nullable`); these were published as plain values.
-# discord: developers/resources/user.mdx, "User Structure": `mfa_enabled?` and
-# `locale?`; developers/resources/auto-moderation.mdx, "Auto Moderation Action
+# with what they hold when they are missing. A field without such a value is an
+# `Option` (see `nullable`).
+# discord: developers/resources/auto-moderation.mdx, "Auto Moderation Action
 # Structure": `metadata?` (no field of it is required for these actions);
 # developers/resources/message.mdx, "Shared Client Theme Object": `base_theme?`
 # is `?base theme`, and "Base Theme Types" (0 is unset);
@@ -267,7 +304,8 @@ plain_request = ["count_guild_scheduled_event_users", "get_guild_widget_png"]
 # channel in a template, at all, and its example
 # of a resolved member has no `flags`.
 [missing_value]
-"{BasicGuildMemberResponse,LobbyResponse}.flags" = "0"
+"BasicGuildMemberResponse.flags" = "Default::default()"
+"LobbyResponse.flags" = "0"
 "GuildTemplateChannelResponse.template" = "Default::default()"
 "BlockMessageActionResponse.metadata" = "crate::automod::BlockMessageActionMetadata { custom_message: None, extra: None }"
 "QuarantineUserActionResponse.metadata" = "crate::automod::QuarantineUserActionMetadata { extra: None }"
@@ -279,14 +317,6 @@ plain_request = ["count_guild_scheduled_event_users", "get_guild_widget_png"]
 "{ContainerComponentResponse,FileComponentResponse,MediaGalleryItemResponse,ThumbnailComponentResponse}.spoiler" = "false"
 "SeparatorComponentResponse.divider" = "true"
 "SeparatorComponentResponse.spacing" = "crate::component::MessageComponentSeparatorSpacingSize::Small"
-"UserPIIResponse.locale" = 'crate::user::Locale::from_value("")'
-"UserPIIResponse.mfa_enabled" = "false"
-
-# An external integration needs its user, but "some older integrations may not
-# have an attached user" (discord: developers/resources/guild.mdx, "Integration
-# Object"); such a one is kept as `Integration::Unknown`.
-[unknown_without]
-"Integration.ExternalConnection" = "user"
 
 [rename]
 MenuActionItemStyleTypes = "MenuActionItemStyle"
@@ -640,6 +670,18 @@ nonce = "message::Nonce"
 # (color code of the embed, an integer). Only the request body: other
 # `color` fields include strings.
 "RichEmbed.color" = "color::Color"
+# discord: discord-api-docs developers/resources/message.mdx, "Embed Types".
+"MessageEmbedResponse.type" = "message::EmbedType"
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Status
+# Display Types" and "Animation Types" (the events are listed in events.toml).
+"Activity.status_display_type" = "gateway::StatusDisplayType"
+"VoiceChannelEffectSend.animation_type" = "gateway::VoiceChannelEffectAnimationType"
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild Widget
+# Object" (a user's status, as in a presence).
+"WidgetMember.status" = "user::PresenceStatus"
+# discord: discord-api-docs developers/resources/application-identity-profile.mdx
+# (one of the ways to sign in, or `NONE`).
+"ApplicationIdentityResponse.provider_type" = "application::ApplicationIdentityProviderAuthType"
 
 # Hand-written bit set types for integer fields, by `Schema.field`:
 # `module::Type`. Missing fields of tolerant schemas fall back to the empty set.
@@ -648,15 +690,11 @@ nonce = "message::Nonce"
 # update cannot turn a typed field into raw JSON unnoticed.
 [raw_json]
 "ApplicationIdentityProfileResponse.metadata" = "the game's own data, of any shape"
-"ApplicationUpdateFormPartial.description" = "published this way; `with_description` takes the text"
 "AuditLogObjectChangeResponse.new_value" = "its type depends on the change's key"
 "AuditLogObjectChangeResponse.old_value" = "its type depends on the change's key"
-"CreateGuildInviteRequest.role_ids" = "published this way; `with_role_ids` takes IDs"
-"CreateGuildInviteRequest.target_user_ids" = "published this way; `with_target_user_ids` takes IDs"
 "GithubIssue.pull_request" = "only whether it is there matters"
 "MLSpamUpsertRequest.trigger_metadata" = "an object without fields"
 "MLSpamUpsertRequestPartial.trigger_metadata" = "an object without fields"
-"PruneGuildRequest.include_roles" = "published this way; `with_include_roles` takes IDs"
 "QuarantineUserAction.metadata" = "an object without fields"
 "StageScheduledEventCreateRequest.entity_metadata" = "an object without fields"
 "StageScheduledEventPatchRequestPartial.entity_metadata" = "an object without fields"
@@ -665,7 +703,7 @@ nonce = "message::Nonce"
 execute_slack_compatible_webhook = "answers with the text `ok`"
 get_guild_widget_png = "an image"
 get_invite_target_users = "a CSV file"
-guild_role_member_counts = "a map from role ID to count; published this way"
+guild_role_member_counts = "a map with role IDs as keys"
 
 # Values sent for query parameters that were not set.
 [query_default]
@@ -674,16 +712,16 @@ guild_role_member_counts = "a map from role ID to count; published this way"
 # message the method returns.
 "execute_webhook.wait" = "true"
 
-# Raw JSON request fields that get a second setter `with_<field>` with typed
-# values: `ids:Marker` for a list of IDs, `text` for a string.
-[typed_setter]
+# Request fields whose schema allows more than one JSON type: `ids:Marker` for
+# a list of IDs, `text` for a string.
+[request_field_type]
 "ApplicationUpdateFormPartial.description" = "text"
 "CreateGuildInviteRequest.role_ids" = "ids:Role"
 "CreateGuildInviteRequest.target_user_ids" = "ids:User"
 "PruneGuildRequest.include_roles" = "ids:Role"
 
-# Query parameters published as text that hold a comma-separated list of IDs:
-# the marker for a second setter `with_<parameter>` that takes the IDs.
+# Query parameters that are a comma-separated list of IDs, with the marker of
+# the IDs.
 # discord: discord-api-docs developers/resources/entitlement.mdx, "List
 # Entitlements" ("comma-delimited set of snowflakes"); developers/resources/
 # guild.mdx, "Get Guild Prune Count" ("comma-delimited array of snowflakes").
@@ -710,6 +748,69 @@ guild_role_member_counts = "a map from role ID to count; published this way"
 "MinimalContentMessageResponse.flags" = "message::MessageFlags"
 "SDKMessageRequest.flags" = "message::MessageFlags"
 "SearchMessageResponse.flags" = "message::MessageFlags"
+# discord: discord-api-docs developers/resources/channel.mdx, "Channel Flags".
+"CreatedThreadResponse.flags" = "flags::ChannelFlags"
+"GuildChannelResponse.flags" = "flags::ChannelFlags"
+"PrivateChannelResponse.flags" = "flags::ChannelFlags"
+"CreateGuildChannelRequest.flags" = "flags::ChannelFlags"
+"PrivateGroupChannelResponse.flags" = "flags::ChannelFlags"
+"ThreadCreate.flags" = "flags::ChannelFlags"
+"ThreadResponse.flags" = "flags::ChannelFlags"
+"UpdateGuildChannelRequestPartial.flags" = "flags::ChannelFlags"
+"UpdateThreadRequestPartial.flags" = "flags::ChannelFlags"
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild Member Flags".
+"BasicGuildMemberResponse.flags" = "flags::MemberFlags"
+"BotAddGuildMemberRequest.flags" = "flags::MemberFlags"
+"GuildMemberAdd.flags" = "flags::MemberFlags"
+"GuildMemberResponse.flags" = "flags::MemberFlags"
+"GuildMemberUpdate.flags" = "flags::MemberFlags"
+"PartialMember.flags" = "flags::MemberFlags"
+"PrivateGuildMemberResponse.flags" = "flags::MemberFlags"
+"update_guild_member.flags" = "flags::MemberFlags"
+# discord: discord-api-docs developers/resources/guild.mdx, "System Channel Flags".
+"AvailableGuild.system_channel_flags" = "flags::SystemChannelFlags"
+"GuildPatchRequestPartial.system_channel_flags" = "flags::SystemChannelFlags"
+"GuildResponse.system_channel_flags" = "flags::SystemChannelFlags"
+"GuildTemplateSnapshotResponse.system_channel_flags" = "flags::SystemChannelFlags"
+"GuildWithCountsResponse.system_channel_flags" = "flags::SystemChannelFlags"
+# discord: discord-api-docs developers/topics/permissions.mdx, "Role Flags".
+"GuildRoleResponse.flags" = "flags::RoleFlags"
+# discord: discord-api-docs developers/resources/user.mdx, "User Flags".
+"UserPIIResponse.flags" = "flags::UserFlags"
+"UserPIIResponse.public_flags" = "flags::UserFlags"
+"UserResponse.flags" = "flags::UserFlags"
+"UserResponse.public_flags" = "flags::UserFlags"
+"UserWithMember.flags" = "flags::UserFlags"
+"UserWithMember.public_flags" = "flags::UserFlags"
+# discord: discord-api-docs developers/resources/application.mdx, "Application Flags".
+"ApplicationResponse.flags" = "flags::ApplicationFlags"
+"ApplicationUpdateFormPartial.flags" = "flags::ApplicationFlags"
+"BasicApplicationResponseWithBot.flags" = "flags::ApplicationFlags"
+"IntegrationApplicationResponse.flags" = "flags::ApplicationFlags"
+"InviteApplicationResponse.flags" = "flags::ApplicationFlags"
+"PartialApplication.flags" = "flags::ApplicationFlags"
+"PrivateApplicationResponse.flags" = "flags::ApplicationFlags"
+"ReadyApplication.flags" = "flags::ApplicationFlags"
+# discord: discord-api-docs developers/resources/message.mdx, "Attachment Flags",
+# "Embed Flags" and "Embed Media Flags".
+"AttachmentResponse.flags" = "flags::AttachmentFlags"
+"MessageAttachmentResponse.flags" = "flags::AttachmentFlags"
+"MessageEmbedResponse.flags" = "flags::EmbedFlags"
+"MessageEmbedImageResponse.flags" = "flags::EmbedMediaFlags"
+"MessageEmbedVideoResponse.flags" = "flags::EmbedMediaFlags"
+# discord: discord-api-docs developers/components/reference.mdx, "Content Scan
+# Metadata Flags" and "Unfurled Media Item Flags".
+"ContentScanMetadataResponse.flags" = "flags::ContentScanFlags"
+"UnfurledMediaResponse.flags" = "flags::UnfurledMediaFlags"
+# discord: discord-api-docs developers/resources/lobby.mdx, "Lobby Member Flags".
+"BulkLobbyMemberRequest.flags" = "flags::LobbyMemberFlags"
+"LobbyMemberRequest.flags" = "flags::LobbyMemberFlags"
+"LobbyMemberResponse.flags" = "flags::LobbyMemberFlags"
+"add_lobby_member.flags" = "flags::LobbyMemberFlags"
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Activity Flags".
+"Activity.flags" = "flags::ActivityFlags"
+# discord: discord-api-docs developers/resources/invite.mdx, "Guild Invite Flags".
+"GuildInviteResponse.flags" = "flags::InviteFlags"
 
 # Docs for fields, by `Schema.field`, for fields whose meaning or shape the
 # name alone does not explain. Gateway shapes of events.toml can be named too;
@@ -4548,16 +4649,65 @@ splash = "image_hash"
 
 # Marker types for snowflake fields. `owner` gives the marker of an object's own
 # `id`; `field` gives the marker for a field name anywhere (`<name>` or a list of
-# them). Snowflakes not covered here are `GenericId`, which is safe but untyped.
+# them). An ID covered by none of the tables is a generation error, unless it
+# is listed in `generic` and stays a `GenericId`: the ID of a user or a role (an
+# overwrite, a command permission), of a command or an application (the
+# permissions of one), of a stage or whatever else an event has, of what an
+# audit log entry is about, or of something this library has no marker for.
+[id_marker]
+generic = [
+    "ApplicationCommandInteractionMetadataResponse.authorizing_integration_owners",
+    "ApplicationCommandPermission.id",
+    "ApplicationCommandResponse.version",
+    "ApplicationResponse.conjure_project_id",
+    "ApplicationResponse.vibegrations_project_id",
+    "AuditLogEntryResponse.target_id",
+    "ChannelPermissionOverwriteRequest.id",
+    "ChannelPermissionOverwriteResponse.id",
+    "CommandPermissionResponse.id",
+    "CommandPermissionsResponse.id",
+    "EntitlementResponse.parent_id",
+    "ExternalScheduledEventResponse.entity_id",
+    "GuildAuditLogEntryCreate.target_id",
+    "GuildProductPurchaseResponse.listing_id",
+    "GuildRoleTagsResponse.subscription_listing_id",
+    "InviteApplicationResponse.conjure_project_id",
+    "InviteApplicationResponse.vibegrations_project_id",
+    "MessageComponentInteractionMetadataResponse.authorizing_integration_owners",
+    "MessageRoleSubscriptionDataResponse.role_subscription_listing_id",
+    "ModalSubmitInteractionMetadataResponse.authorizing_integration_owners",
+    "PrivateApplicationResponse.conjure_project_id",
+    "PrivateApplicationResponse.vibegrations_project_id",
+    "ScheduledEventResponse.entity_id",
+    "StageScheduledEventResponse.entity_id",
+    "StickerPackResponse.banner_asset_id",
+    "UnfurledMediaResponse.id",
+    "VoiceScheduledEventResponse.entity_id",
+    "overwrite_id",
+]
+
 [id_marker.owner]
+GuildJoinRequestResponse = "JoinRequest"
+OnboardingPromptOptionRequest = "OnboardingPromptOption"
+OnboardingPromptOptionResponse = "OnboardingPromptOption"
+OnboardingPromptResponse = "OnboardingPrompt"
+UpdateOnboardingPromptRequest = "OnboardingPrompt"
+ApplicationCommandInteractionMetadataResponse = "Interaction"
 ApplicationCommandResponse = "Command"
+ApplicationCommandUpdateRequest = "Command"
 ApplicationIncomingWebhookResponse = "Webhook"
 ApplicationResponse = "Application"
 AttachmentResponse = "Attachment"
 AuditLogEntryResponse = "AuditLogEntry"
+BasicApplicationResponseWithBot = "Application"
 BasicMessageResponse = "Message"
+BulkLobbyMemberRequest = "User"
 ChannelFollowerWebhookResponse = "Webhook"
+ChannelSelectDefaultValue = "Channel"
+ChannelSelectDefaultValueResponse = "Channel"
+ComponentEmojiForRequest = "Emoji"
 ComponentEmojiResponse = "Emoji"
+ConnectedAccountGuildResponse = "Guild"
 CreatedThreadResponse = "Channel"
 DefaultKeywordRuleResponse = "AutoModerationRule"
 DiscordIntegrationResponse = "Integration"
@@ -4581,23 +4731,32 @@ InviteChannelResponse = "Channel"
 InviteGuildResponse = "Guild"
 InviteGuildRoleResponse = "Role"
 KeywordRuleResponse = "AutoModerationRule"
+LobbyMemberRequest = "User"
+LobbyMemberResponse = "User"
 LobbyMessageResponse = "Message"
 LobbyResponse = "Lobby"
 MLSpamRuleResponse = "AutoModerationRule"
 MentionSpamRuleResponse = "AutoModerationRule"
+MessageAttachmentRequest = "Attachment"
 MessageAttachmentResponse = "Attachment"
+MessageComponentInteractionMetadataResponse = "Interaction"
 MessageInteractionResponse = "Interaction"
 MessageMentionChannelResponse = "Channel"
 MessageReactionEmojiResponse = "Emoji"
 MessageResponse = "Message"
 MessageStickerItemResponse = "Sticker"
+ModalSubmitInteractionMetadataResponse = "Interaction"
 MyGuildResponse = "Guild"
 PartialDiscordIntegrationResponse = "Integration"
 PartialExternalConnectionIntegrationResponse = "Integration"
 PartialGuildSubscriptionIntegrationResponse = "Integration"
+PollEmoji = "Emoji"
+PollEmojiCreateRequest = "Emoji"
 PrivateApplicationResponse = "Application"
 PrivateChannelResponse = "Channel"
 PrivateGroupChannelResponse = "Channel"
+RoleSelectDefaultValue = "Role"
+RoleSelectDefaultValueResponse = "Role"
 ScheduledEventResponse = "ScheduledEvent"
 SearchMessageResponse = "Message"
 SettingsEmojiResponse = "Emoji"
@@ -4609,11 +4768,19 @@ SubscriptionResponse = "Subscription"
 TeamResponse = "Team"
 ThreadMemberResponse = "Channel"
 ThreadResponse = "Channel"
+UpdateRolePositionsRequest = "Role"
+UpdateThreadTagRequest = "Tag"
 UserPIIResponse = "User"
+UserProfileRuleResponse = "AutoModerationRule"
 UserResponse = "User"
+UserSelectDefaultValue = "User"
+UserSelectDefaultValueResponse = "User"
 VoiceScheduledEventResponse = "ScheduledEvent"
 WebhookSourceChannelResponse = "Channel"
 WebhookSourceGuildResponse = "Guild"
+WidgetChannel = "Channel"
+WidgetResponse = "Guild"
+bulk_update_guild_channels = "Channel"
 
 # Markers for single fields where the field name alone is ambiguous.
 [id_marker.owner_field]
@@ -4621,6 +4788,10 @@ WebhookSourceGuildResponse = "Guild"
 "GuildChannelResponse.parent_id" = "Channel"
 "GuildTemplateChannelResponse.parent_id" = "Channel"
 "ThreadResponse.parent_id" = "Channel"
+"EmbeddedActivityInstance.users" = "User"
+"GuildScheduledEventExceptionResponse.event_id" = "ScheduledEvent"
+"MessageCallResponse.participants" = "User"
+"WelcomeMessageResponse.author_ids" = "User"
 # Request bodies: typed so callers pass a `ChannelId`, `UserId`, ... without
 # casting.
 "BaseCreateMessageCreateRequest.sticker_ids" = "Sticker"
@@ -4636,9 +4807,25 @@ WebhookSourceGuildResponse = "Guild"
 "SDKMessageRequest.sticker_ids" = "Sticker"
 "UpdateGuildChannelRequestPartial.parent_id" = "Channel"
 "bulk_delete_messages.messages" = "Message"
+"bot_partner_sdk_token.provisional_user_id" = "User"
+"bulk_add_invite_target_users.user_ids" = "User"
+"bulk_remove_invite_target_users.user_ids" = "User"
+"bulk_update_guild_channels.parent_id" = "Channel"
+"partner_sdk_token.client_id" = "Application"
+"partner_sdk_unmerge_provisional_account.client_id" = "Application"
 "follow_channel.webhook_channel_id" = "Channel"
 
 [id_marker.field]
+event_exception_id = "ScheduledEventException"
+exception_id = "ScheduledEventException"
+guild_scheduled_event_exception_id = "ScheduledEventException"
+request_id = "JoinRequest"
+command_id = "Command"
+entitlement_id = "Entitlement"
+sticker_id = "Sticker"
+subscription_id = "Subscription"
+user_id_1 = "User"
+user_id_2 = "User"
 alert_system_message_id = "Message"
 ids = "Message"
 message_author_id = "User"
@@ -4706,6 +4893,7 @@ widget_channel_id = "Channel"
 # matches applies. A schema that matches
 # nothing is a generation error, so every new type gets a deliberate home.
 [domain.exact]
+PresenceStatus = "user"
 AccountResponse = "guild"
 ActionTypes = "application"
 ActivitiesAttachmentResponse = "application"

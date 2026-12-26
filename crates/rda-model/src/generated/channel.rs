@@ -1190,7 +1190,7 @@ impl ChannelSelectComponent {
 #[non_exhaustive]
 pub struct ChannelSelectDefaultValue {
     /// The ID of the channel selected by default.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
     /// The kind of value; always a channel here.
     pub kind: crate::component::SnowflakeSelectDefaultValueType,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -1271,7 +1271,7 @@ impl ChannelSelectDefaultValue {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_1: Option<
                     crate::component::SnowflakeSelectDefaultValueType,
@@ -1313,7 +1313,7 @@ pub struct CreatedThread {
     pub bitrate: Option<i64>,
     /// The thread's channel flags as a raw bit set; `1 << 1` (`PINNED`) marks a
     /// post pinned to the top of its forum or media channel.
-    pub flags: i64,
+    pub flags: crate::flags::ChannelFlags,
     /// The ID of the guild the thread is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The ID of the thread. A thread started from a message has the same ID as
@@ -1326,7 +1326,7 @@ pub struct CreatedThread {
     pub last_pin_timestamp: Option<crate::timestamp::Timestamp>,
     /// The bot's own thread member object, if it has joined the thread; only some
     /// endpoints include it.
-    pub member: Option<crate::channel::ThreadMember>,
+    pub member: Option<Box<crate::channel::ThreadMember>>,
     /// About how many users are in the thread; Discord stops counting at 50.
     pub member_count: i64,
     /// How many messages the thread has, without its first message and without deleted messages.
@@ -1504,7 +1504,7 @@ impl CreatedThread {
                     Vec<crate::id::Id<crate::id::marker::TagMarker>>,
                 > = None;
                 let mut field_1: Option<i64> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<crate::flags::ChannelFlags> = None;
                 let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_4: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -1513,7 +1513,7 @@ impl CreatedThread {
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
                 let mut field_6: Option<crate::timestamp::Timestamp> = None;
-                let mut field_7: Option<crate::channel::ThreadMember> = None;
+                let mut field_7: Option<Box<crate::channel::ThreadMember>> = None;
                 let mut field_8: Option<i64> = None;
                 let mut field_9: Option<i64> = None;
                 let mut field_10: Option<crate::str::Str> = None;
@@ -1882,7 +1882,7 @@ impl ForumTag {
 #[non_exhaustive]
 pub struct PrivateChannel {
     /// The channel's flags as a raw bit set.
-    pub flags: i64,
+    pub flags: crate::flags::ChannelFlags,
     /// The ID of the channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
     /// The ID of the last message sent in the channel; `None` when there is none.
@@ -1984,7 +1984,7 @@ impl PrivateChannel {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<crate::flags::ChannelFlags> = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -2180,7 +2180,7 @@ pub struct PrivateGroupChannel {
     /// The ID of the application that created the group, if one did.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
     /// The channel's flags as a raw bit set.
-    pub flags: i64,
+    pub flags: crate::flags::ChannelFlags,
     /// The hash of the group's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
     /// The ID of the channel.
@@ -2311,7 +2311,7 @@ impl PrivateGroupChannel {
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<crate::flags::ChannelFlags> = None;
                 let mut field_2: Option<crate::image_hash::ImageHash> = None;
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -2572,7 +2572,7 @@ pub struct Thread {
     pub bitrate: Option<i64>,
     /// The thread's channel flags as a raw bit set; `1 << 1` (`PINNED`) marks a
     /// post pinned to the top of its forum or media channel.
-    pub flags: i64,
+    pub flags: crate::flags::ChannelFlags,
     /// The ID of the guild the thread is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The ID of the thread. A thread started from a message has the same ID as
@@ -2585,7 +2585,7 @@ pub struct Thread {
     pub last_pin_timestamp: Option<crate::timestamp::Timestamp>,
     /// The bot's own thread member object, if it has joined the thread; only some
     /// endpoints include it.
-    pub member: Option<crate::channel::ThreadMember>,
+    pub member: Option<Box<crate::channel::ThreadMember>>,
     /// About how many users are in the thread; Discord stops counting at 50.
     pub member_count: i64,
     /// How many messages the thread has, without its first message and without deleted messages.
@@ -2763,7 +2763,7 @@ impl Thread {
                     Vec<crate::id::Id<crate::id::marker::TagMarker>>,
                 > = None;
                 let mut field_1: Option<i64> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<crate::flags::ChannelFlags> = None;
                 let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_4: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -2772,7 +2772,7 @@ impl Thread {
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
                 let mut field_6: Option<crate::timestamp::Timestamp> = None;
-                let mut field_7: Option<crate::channel::ThreadMember> = None;
+                let mut field_7: Option<Box<crate::channel::ThreadMember>> = None;
                 let mut field_8: Option<i64> = None;
                 let mut field_9: Option<i64> = None;
                 let mut field_10: Option<crate::str::Str> = None;
@@ -2888,7 +2888,7 @@ pub struct ThreadMember {
     pub join_timestamp: crate::timestamp::Timestamp,
     /// The guild member data of the user; only set when it was asked for with
     /// `with_member` when listing or fetching thread members.
-    pub member: Option<crate::guild::GuildMember>,
+    pub member: Option<Box<crate::guild::GuildMember>>,
     /// The ID of the user who joined the thread.
     pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -2983,7 +2983,7 @@ impl ThreadMember {
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_2: Option<crate::timestamp::Timestamp> = None;
-                let mut field_3: Option<crate::guild::GuildMember> = None;
+                let mut field_3: Option<Box<crate::guild::GuildMember>> = None;
                 let mut field_4: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -3718,7 +3718,7 @@ impl Channel {
                 let mut field_5: Option<crate::channel::ThreadSortOrder> = None;
                 let mut field_6: Option<crate::channel::ThreadSearchTagSetting> = None;
                 let mut field_7: Option<i64> = None;
-                let mut field_8: Option<i64> = None;
+                let mut field_8: Option<crate::flags::ChannelFlags> = None;
                 let mut field_9: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_10: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -3753,7 +3753,7 @@ impl Channel {
                 let mut field_30: Option<
                     Vec<crate::id::Id<crate::id::marker::TagMarker>>,
                 > = None;
-                let mut field_31: Option<crate::channel::ThreadMember> = None;
+                let mut field_31: Option<Box<crate::channel::ThreadMember>> = None;
                 let mut field_32: Option<i64> = None;
                 let mut field_33: Option<i64> = None;
                 let mut field_34: Option<crate::channel::ThreadMetadata> = None;
@@ -4422,7 +4422,7 @@ impl DmChannel {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<i64> = None;
+                let mut field_0: Option<crate::flags::ChannelFlags> = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;

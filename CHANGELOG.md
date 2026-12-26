@@ -8,6 +8,49 @@ All crates in the workspace share one version and one changelog.
 
 ## [Unreleased]
 
+### Breaking
+
+What to change in your code. Most bots that use commands, buttons and forms
+need none of it.
+
+- **IDs know what they belong to.** About 60 fields and arguments that were a
+  `GenericId` are a `StickerId`, `CommandId`, `EntitlementId` and so on:
+  remove the `.cast()` there. New are `JoinRequestId`,
+  `ScheduledEventExceptionId`, `OnboardingPromptId` and
+  `OnboardingPromptOptionId`. A `GenericId` is left only where the kind
+  depends on something else, such as the target of an audit log entry.
+- **A message is 1 KB instead of 12 KB.** Its large parts that most messages
+  do not have are in a `Box`: `referenced_message`, `interaction_metadata`,
+  `interaction`, `thread`, `poll`, `application`, `resolved`, `call`, `actor`,
+  `purchase_notification`, `role_subscription_data` and `shared_client_theme`.
+  Reading them stays the same (`if let Some(poll) = &message.poll`); write
+  `as_deref()` instead of `as_ref()` for an `Option<&Poll>`. The same goes for
+  the `application` of an attachment, the `member` of a thread, the targets
+  and the event of an invite, and the `user_rsvp` of a scheduled event.
+- **`flags` fields are typed sets**: `member.flags.contains(MemberFlags::..)`
+  instead of `member.flag_set()` or a number. `.bits()` gives the number.
+  Users and applications, whose flags come in two fields, have `all_flags()`.
+  Setters that took a number take the set. New sets are `ContentScanFlags`
+  (with `ContentScanMetadata::is_flagged`), `UnfurledMediaFlags` and
+  `LobbyMemberFlags`. `Capabilities::flags` is an `ApplicationFlags`.
+- **Fields with named values are enums**: `MessageEmbed::kind` (`EmbedType`),
+  `Activity::status_display_type`, `VoiceChannelEffectSend::animation_type`,
+  `WidgetMember::status` and `ApplicationIdentity::provider_type`.
+- **`new` of a request body no longer asks for a value Discord fixes**:
+  `BlockMessageAction::new()`,
+  `ApplicationCommandStringOption::new("Why", "reason")`.
+- Lists of IDs are taken as IDs: `sku_ids` of `get_entitlements`,
+  `include_roles` of both prune requests, `role_ids` and `target_user_ids` of
+  `CreateGuildInviteRequest`. The `description` of
+  `ApplicationUpdateFormPartial` is a text.
+- `count_guild_scheduled_event_users` and `get_guild_widget_png` have setters
+  for their query parameters.
+- These can be missing and are an `Option`: `UserPii::locale` and
+  `mfa_enabled`, `UnfurledMedia::id`, `ExternalConnectionIntegration::user`,
+  `GuildInvite::guild_id`, `GuildChannelLocation::guild_id`. Old integrations
+  of Twitch and YouTube without a user no longer make the list of all
+  integrations fail.
+
 ### Added
 
 - The `rda` tool as a ready-made program for Linux, Windows and macOS, on the
@@ -126,9 +169,6 @@ All crates in the workspace share one version and one changelog.
   `Paginator` (`ephemeral`), and `push_strikethrough`, `push_code_block` and
   `push_quote` on `MessageBuilder` (`push_strike`, `push_codeblock`, `quote`).
 - `attach_files` on `ctx.reply(..)` and on replies to a message, as on `Reply`.
-- `typed` makes a request body whose `type` can only have one value without
-  asking for it: `BlockMessageAction::typed()`,
-  `ApplicationCommandStringOption::typed("Why", "reason")`.
 - `JobHandler::FORMER_NAMES` and `#[job(former_names = ["old"])]`: jobs saved
   under a name the job had before still run.
 - `Jobs::restart_dead` and `rda jobs retry <ID> --from-start` put a dead job
@@ -253,8 +293,6 @@ All crates in the workspace share one version and one changelog.
   and roles, `accent_color_value()` on users and containers,
   `burst_color_values()` on reactions and `color_values()` on a shared client
   theme.
-- `with_sku_ids` of `get_entitlements` and `with_include_roles` of
-  `preview_prune_guild` take IDs instead of a comma-separated text.
 - An HTTP proxy between the bot and the internet: REST requests and gateway
   connections go through the proxy of `HTTPS_PROXY` or `ALL_PROXY`, except for
   the hosts in `NO_PROXY`. `ClientBuilder::network_proxy`,
@@ -296,15 +334,6 @@ All crates in the workspace share one version and one changelog.
 - `name()` on every enum of numbers gives Discord's name of the value, such as
   `GUILD_TEXT`, for logs. `Locale::language_name` gives the language in
   English.
-- `ContentScanFlags`, with `flag_set()` and `is_flagged()` on
-  `ContentScanMetadata`: what Discord's scan found in the media of a message.
-- `UnfurledMediaFlags` and `LobbyMemberFlags`, and `flag_set()` on
-  `ResolvedChannel`, `UnfurledMedia`, `LobbyMember`, `IntegrationApplication`,
-  `InviteApplication` and `BasicApplicationResponseWithBot`.
-- Fields that hold a plain text or number can be read as an enum:
-  `MessageEmbed::embed_type`, `Activity::status_display`,
-  `VoiceChannelEffectSend::animation`, `WidgetMember::presence_status` and
-  `ApplicationIdentity::provider`.
 - Audit log entries have `rule_trigger_type`, `application_id`, `prune_days`,
   `overwrite_id`, `overwrite_kind`, `integration_type` and `voice_status`.
 - `rda::model::limits` has the limits of polls, bulk deletes, members, roles,
@@ -622,9 +651,6 @@ All crates in the workspace share one version and one changelog.
   links without their query.
 - The moderation template, example and recipe show members' names as plain
   text, so a name cannot look like a link or a mention.
-- An integration of Twitch or YouTube without a user, which Discord documents
-  for old ones, is an `Integration::Unknown` with the whole object in `raw`.
-  Before, the list of all integrations failed.
 - Requests to addresses with `http://` never go through a proxy. `HTTP_PROXY`
   was used for them before, and showed the proxy the bot token.
 - A `HTTPS_PROXY` or `ALL_PROXY` that RDA cannot use, such as a SOCKS proxy,
@@ -982,8 +1008,6 @@ All crates in the workspace share one version and one changelog.
   conflict with itself.
 - The settings cache of a store looked through all its entries at each read
   once it had more than 4096 fresh ones.
-- `flag_set()` of an application includes the flags that Discord sends only in
-  `flags_new`.
 - The `old` member of an event shows the username, global name and avatar from
   before the event, also when a presence update told the change first. It
   showed the new ones.

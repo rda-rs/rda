@@ -2308,7 +2308,7 @@ pub struct MessageComponentInteractionMetadata {
     /// that user may differ from the one who clicked the component.
     pub authorizing_integration_owners: crate::interaction::AuthorizingIntegrationOwners,
     /// The ID of the interaction.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::InteractionMarker>,
     /// The ID of the message that holds the component the user used.
     pub interacted_message_id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// The ID of the first response message to the interaction; only set on
@@ -2417,7 +2417,7 @@ impl MessageComponentInteractionMetadata {
                     crate::interaction::AuthorizingIntegrationOwners,
                 > = None;
                 let mut field_1: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::InteractionMarker>,
                 > = None;
                 let mut field_2: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
@@ -2872,7 +2872,7 @@ impl RoleSelectComponent {
 #[non_exhaustive]
 pub struct RoleSelectDefaultValue {
     /// The ID of the role selected by default.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: crate::id::Id<crate::id::marker::RoleMarker>,
     /// The kind of value; always a role here.
     pub kind: crate::component::SnowflakeSelectDefaultValueType,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -2952,9 +2952,7 @@ impl RoleSelectDefaultValue {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_0: Option<crate::id::Id<crate::id::marker::RoleMarker>> = None;
                 let mut field_1: Option<
                     crate::component::SnowflakeSelectDefaultValueType,
                 > = None;
@@ -4175,11 +4173,11 @@ pub struct UnfurledMedia {
     pub content_type: Option<crate::str::Str>,
     /// The raw flag bits of the media item; bit 0 (`IS_ANIMATED`) marks an
     /// animated image. `None` when no flags are set.
-    pub flags: Option<i64>,
+    pub flags: Option<crate::flags::UnfurledMediaFlags>,
     /// The height of an image or video in pixels; `None` for other media or when unknown.
     pub height: Option<i64>,
     /// The ID Discord gave the media item.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
     /// A [ThumbHash](https://evanw.github.io/thumbhash/) of an image or video,
     /// for showing a blurred preview while it loads; `None` for other media.
     pub placeholder: Option<crate::str::Str>,
@@ -4221,7 +4219,9 @@ impl serde_core::Serialize for UnfurledMedia {
         if let Some(value) = &self.height {
             state.serialize_entry("height", value)?;
         }
-        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.id {
+            state.serialize_entry("id", value)?;
+        }
         if let Some(value) = &self.placeholder {
             state.serialize_entry("placeholder", value)?;
         }
@@ -4309,7 +4309,7 @@ impl UnfurledMedia {
                 > = None;
                 let mut field_1: Option<crate::message::ContentScanMetadata> = None;
                 let mut field_2: Option<crate::str::Str> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<crate::flags::UnfurledMediaFlags> = None;
                 let mut field_4: Option<i64> = None;
                 let mut field_5: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
@@ -4329,7 +4329,7 @@ impl UnfurledMedia {
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
-                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = crate::de::next(&mut map, cx)?,
                         8u16 => field_8 = crate::de::next(&mut map, cx)?,
@@ -4345,8 +4345,7 @@ impl UnfurledMedia {
                         content_type: field_2,
                         flags: field_3,
                         height: field_4,
-                        id: field_5
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        id: field_5,
                         placeholder: field_6,
                         placeholder_version: field_7,
                         proxy_url: field_8,
@@ -5913,8 +5912,12 @@ impl MentionableDefaultValue {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_0_0: Option<
+                    crate::id::Id<crate::id::marker::RoleMarker>,
+                > = None;
+                let mut field_0_1: Option<
+                    crate::id::Id<crate::id::marker::UserMarker>,
                 > = None;
                 let mut field_1: Option<
                     crate::component::SnowflakeSelectDefaultValueType,
@@ -5925,7 +5928,16 @@ impl MentionableDefaultValue {
                 {
                     match key {
                         crate::de::UnionKey::Field(0u16) => {
-                            field_0 = crate::de::next(&mut map, cx)?;
+                            match variant {
+                                Some(0) => field_0_0 = crate::de::next(&mut map, cx)?,
+                                Some(1) => field_0_1 = crate::de::next(&mut map, cx)?,
+                                None | Some(u16::MAX) => {
+                                    field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                                }
+                                Some(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                            }
                         }
                         crate::de::UnionKey::Field(1u16) => {
                             if variant.is_some() {
@@ -5949,7 +5961,15 @@ impl MentionableDefaultValue {
                         match variant_of(&tag) {
                             0u16 => {
                                 MentionableDefaultValue::Role(crate::component::RoleSelectDefaultValue {
-                                    id: field_0
+                                    id: match field_0_0 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::id::Id<crate::id::marker::RoleMarker>,
+                                                A::Error,
+                                            >(field_0, cx)?
+                                        }
+                                    }
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     kind: tag,
                                     extra: crate::de::extra(other),
@@ -5957,7 +5977,15 @@ impl MentionableDefaultValue {
                             }
                             1u16 => {
                                 MentionableDefaultValue::User(crate::user::UserSelectDefaultValue {
-                                    id: field_0
+                                    id: match field_0_1 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::id::Id<crate::id::marker::UserMarker>,
+                                                A::Error,
+                                            >(field_0, cx)?
+                                        }
+                                    }
                                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                     kind: tag,
                                     extra: crate::de::extra(other),

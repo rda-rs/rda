@@ -83,7 +83,7 @@ fn every_documented_entitlement_type_is_named() {
 }
 
 #[test]
-fn fields_with_plain_values_can_be_read_as_types() {
+fn fields_with_named_values_are_enums() {
     use rda_model::application::{ApplicationIdentity, ApplicationIdentityProviderAuthType};
     use rda_model::gateway::{
         Activity, PresenceStatus, StatusDisplayType, VoiceChannelEffectAnimationType,
@@ -93,7 +93,7 @@ fn fields_with_plain_values_can_be_read_as_types() {
     use rda_model::message::{EmbedType, MessageEmbed};
 
     let embed = |json: &str| -> MessageEmbed { serde_json::from_str(json).unwrap() };
-    let kind = |json: &str| embed(json).embed_type();
+    let kind = |json: &str| embed(json).kind;
     assert_eq!(kind(r#"{"type": "gifv"}"#), Some(EmbedType::Gifv));
     assert_eq!(
         kind(r#"{"type": "poll_result"}"#),
@@ -109,13 +109,13 @@ fn fields_with_plain_values_can_be_read_as_types() {
         r#"{"name": "a", "type": 2, "created_at": 1, "status_display_type": 1}"#,
     )
     .unwrap();
-    assert_eq!(activity.status_display(), Some(StatusDisplayType::State));
+    assert_eq!(activity.status_display_type, Some(StatusDisplayType::State));
     let effect: VoiceChannelEffectSend = serde_json::from_str(
         r#"{"channel_id": "1", "guild_id": "2", "user_id": "3", "animation_type": 0}"#,
     )
     .unwrap();
     assert_eq!(
-        effect.animation(),
+        effect.animation_type,
         Some(VoiceChannelEffectAnimationType::Premium)
     );
     let member: WidgetMember = serde_json::from_str(
@@ -123,13 +123,13 @@ fn fields_with_plain_values_can_be_read_as_types() {
             "status": "dnd", "avatar_url": "https://example.com/a.png"}"#,
     )
     .unwrap();
-    assert_eq!(member.presence_status(), PresenceStatus::Dnd);
+    assert_eq!(member.status, PresenceStatus::Dnd);
     let identity: ApplicationIdentity = serde_json::from_str(
         r#"{"user_id": "1", "provider_type": "NONE", "provider_issued_user_id": "a"}"#,
     )
     .unwrap();
     assert_eq!(
-        identity.provider(),
+        identity.provider_type,
         ApplicationIdentityProviderAuthType::None
     );
 }

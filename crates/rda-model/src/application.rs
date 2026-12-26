@@ -6,6 +6,12 @@ pub use crate::generated::application::*;
 
 use crate::cdn::CdnUrl;
 
+crate::flags::all_application_flags!(
+    Application,
+    PrivateApplication,
+    BasicApplicationResponseWithBot
+);
+
 impl Application {
     /// The URL of the application's icon, or `None` if it has none.
     pub fn icon_url(&self) -> Option<CdnUrl> {
@@ -18,15 +24,6 @@ impl Application {
     pub fn cover_url(&self) -> Option<CdnUrl> {
         let hash = self.cover_image.as_ref()?;
         Some(CdnUrl::application_cover(self.id, hash))
-    }
-}
-
-impl ApplicationIdentity {
-    /// The kind of account, [`provider_type`](Self::provider_type), as a type:
-    /// [`None`](ApplicationIdentityProviderAuthType::None) for an identity
-    /// that only holds game data.
-    pub fn provider(&self) -> ApplicationIdentityProviderAuthType {
-        ApplicationIdentityProviderAuthType::from_value(&self.provider_type)
     }
 }
 

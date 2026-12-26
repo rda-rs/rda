@@ -666,7 +666,7 @@ pub struct Entitlements {
     application: ApplicationId,
     user: Option<UserId>,
     guild: Option<GuildId>,
-    skus: String,
+    skus: Vec<SkuId>,
     exclude_ended: Option<bool>,
     exclude_deleted: Option<bool>,
     pages: Paginator<Entitlement>,
@@ -695,12 +695,7 @@ impl Entitlements {
     /// Only entitlements to one of `skus`. Calling it again adds to the
     /// list.
     pub fn skus(mut self, skus: impl IntoIterator<Item = SkuId>) -> Self {
-        for sku in skus {
-            if !self.skus.is_empty() {
-                self.skus.push(',');
-            }
-            self.skus.push_str(&sku.get().to_string());
-        }
+        self.skus.extend(skus);
         self
     }
 
@@ -756,7 +751,7 @@ impl Entitlements {
             request = request.guild_id(guild);
         }
         if !self.skus.is_empty() {
-            request = request.sku_ids(&self.skus);
+            request = request.sku_ids(self.skus.iter().copied());
         }
         if let Some(exclude) = self.exclude_ended {
             request = request.exclude_ended(exclude);
@@ -1167,7 +1162,7 @@ impl Http {
             application,
             user: None,
             guild: None,
-            skus: String::new(),
+            skus: Vec::new(),
             exclude_ended: None,
             exclude_deleted: None,
             pages: Paginator::new(
