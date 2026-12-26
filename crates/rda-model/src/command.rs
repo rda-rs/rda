@@ -394,6 +394,38 @@ impl CommandOption {
         self
     }
 
+    /// Adds a predefined choice like [`choice`](Self::choice) with
+    /// translations of its name. Users whose language has none see `name`;
+    /// the bot gets `value` in every language.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::command::{ChoiceValue, CommandOption, CommandSpec};
+    /// use rda_model::user::Locale;
+    ///
+    /// let color = CommandOption::string("color", "The color of the role").choice_localized(
+    ///     "Red",
+    ///     ChoiceValue::String("red".into()),
+    ///     [(Locale::De, "Rot"), (Locale::Fr, "Rouge")],
+    /// );
+    /// let paint = CommandSpec::slash("paint", "Paints a role").option(color);
+    /// assert!(paint.validate().is_ok());
+    /// ```
+    pub fn choice_localized(
+        mut self,
+        name: impl Into<String>,
+        value: ChoiceValue,
+        translations: impl IntoIterator<Item = (Locale, impl Into<String>)>,
+    ) -> Self {
+        let mut name = Text::new(name);
+        for (locale, text) in translations {
+            name.localized.insert(locale, text.into());
+        }
+        self.choices.push((name, value));
+        self
+    }
+
     /// Adds a parameter of a subcommand, or a subcommand of a group.
     pub fn option(mut self, option: CommandOption) -> Self {
         self.options.push(option);
@@ -1129,7 +1161,8 @@ pub fn localization_prefix(kind: CommandKind) -> &'static str {
 /// into `-` and every character other than an ASCII letter, digit, `-` or
 /// `_` into `_` (Fluent keys are ASCII). `"Report user"` becomes
 /// `report-user`. Different names can share a key part when they differ
-/// only in such characters; give one of them its translations in code.
+/// only in such characters; give one of them its translations in code, with
+/// [`CommandSpec::name_localization`] or [`CommandOption::choice_localized`].
 pub fn localization_key(text: &str) -> String {
     text.chars()
         .map(|c| match c {
@@ -1240,6 +1273,7 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
             return Err(CommandError::new(&path, "option names must be unique"));
         }
         check_name(&option.name, &path)?;
+        check_translated_names(option, options, &path)?;
         check_description(&option.description, &path)?;
         let nested_ok = match option.kind {
             OptionKind::SubCommandGroup => depth == 0,
@@ -1318,6 +1352,36 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
             }
         }
         check_options(&option.options, &path, depth + 1)?;
+    }
+    Ok(())
+}
+
+/// Checks that no translated name of `option` is the default name of another
+/// option in `options`, or its name in the same language.
+// discord: developers/interactions/application-commands.mdx, "Localization":
+// localized option names "must be distinct from all other default option
+// names of that command, as well as all other option names within that
+// locale".
+fn check_translated_names(
+    option: &CommandOption,
+    options: &[CommandOption],
+    path: &str,
+) -> Result<(), CommandError> {
+    let others = || {
+        options
+            .iter()
+            .filter(|other| other.name.default != option.name.default)
+    };
+    for (locale, text) in &option.name.localized {
+        if others().any(|other| {
+            other.name.default == *text || other.name.localized.get(locale) == Some(text)
+        }) {
+            return Err(CommandError::new(
+                path,
+                "a translated option name is also the name of another option, by default or in \
+                 the same language",
+            ));
+        }
     }
     Ok(())
 }
@@ -2195,5 +2259,58 @@ mod tests {
         assert!(option(&["image/png"]).validate().is_err());
         assert!(option(&["pdf"]).validate().is_err());
         assert!(option(&[".a"; 11]).validate().is_err());
+    }
+
+    #[test]
+    fn translated_option_names_differ_from_the_other_options() {
+        let command = |first: CommandOption, second: CommandOption| {
+            CommandSpec::slash("move", "Moves")
+                .option(first)
+                .option(second)
+                .validate()
+        };
+        let from = || CommandOption::string("from", "From where");
+        let to = || CommandOption::string("to", "To where");
+        assert!(
+            command(
+                from().name_localization(Locale::De, "von"),
+                to().name_localization(Locale::De, "nach"),
+            )
+            .is_ok()
+        );
+        // The same text in two languages is fine.
+        assert!(
+            command(
+                from().name_localization(Locale::De, "ort"),
+                to().name_localization(Locale::Fr, "ort"),
+            )
+            .is_ok()
+        );
+        for (first, second) in [
+            (from().name_localization(Locale::De, "to"), to()),
+            (from(), to().name_localization(Locale::De, "from")),
+            (
+                from().name_localization(Locale::De, "ort"),
+                to().name_localization(Locale::De, "ort"),
+            ),
+        ] {
+            let error = command(first, second).unwrap_err().to_string();
+            assert!(error.contains("translated option name"), "{error}");
+        }
+    }
+
+    #[test]
+    fn choices_take_translations_in_code() {
+        let spec = CommandSpec::slash("paint", "Paints").option(
+            CommandOption::string("color", "Which").choice_localized(
+                "Red",
+                ChoiceValue::String("red".into()),
+                [(Locale::De, "Rot")],
+            ),
+        );
+        let json = spec.normalized();
+        let choice = &json.as_value()["options"][0]["choices"][0];
+        assert_eq!(choice["name_localizations"]["de"], "Rot");
+        assert_eq!(choice["value"], "red");
     }
 }

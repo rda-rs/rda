@@ -6,7 +6,7 @@ use rda_model::str::Str;
 use serde_core::ser::{SerializeMap, Serializer};
 
 use super::ValidationError;
-use super::component::{Component, MAX_CUSTOM_ID_CHARS, Select};
+use super::component::{Component, MAX_CUSTOM_ID_CHARS, Select, TextDisplay, component_ids};
 use crate::api::{ModalInteractionCallbackRequest, ModalInteractionCallbackRequestData};
 
 // discord: developers/interactions/receiving-and-responding.mdx, "Modal":
@@ -53,13 +53,14 @@ pub enum ModalComponent {
     /// A field with a label above it.
     Label(Label),
     /// Markdown text.
-    Text(Str),
+    Text(TextDisplay),
 }
 
 /// A labelled field of a [`Modal`].
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Label {
+    id: Option<u32>,
     label: Str,
     description: Option<Str>,
     input: ModalInput,
@@ -69,6 +70,7 @@ impl Label {
     /// A field labelled `label` (up to 45 characters) with `input`.
     pub fn new(label: impl Into<Str>, input: impl Into<ModalInput>) -> Self {
         Self {
+            id: None,
             label: label.into(),
             description: None,
             input: input.into(),
@@ -81,6 +83,16 @@ impl Label {
         self
     }
 }
+
+component_ids!(
+    Label,
+    FileUpload,
+    RadioGroup,
+    CheckboxGroup,
+    Checkbox,
+    ColorPicker,
+    TextInput,
+);
 
 /// What a [`Label`] holds.
 #[derive(Clone, Debug, PartialEq)]
@@ -142,6 +154,7 @@ const MAX_OPTION_CHARS: usize = 100;
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct FileUpload {
+    id: Option<u32>,
     custom_id: Str,
     min_values: Option<u8>,
     max_values: Option<u8>,
@@ -153,6 +166,7 @@ impl FileUpload {
     /// A picker for one file, sending `custom_id`.
     pub fn new(custom_id: impl Into<Str>) -> Self {
         Self {
+            id: None,
             custom_id: custom_id.into(),
             min_values: None,
             max_values: None,
@@ -248,6 +262,7 @@ impl ChoiceOption {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct RadioGroup {
+    id: Option<u32>,
     custom_id: Str,
     options: Vec<ChoiceOption>,
     required: bool,
@@ -257,6 +272,7 @@ impl RadioGroup {
     /// A group of `options` sending `custom_id`.
     pub fn new(custom_id: impl Into<Str>, options: impl IntoIterator<Item = ChoiceOption>) -> Self {
         Self {
+            id: None,
             custom_id: custom_id.into(),
             options: options.into_iter().collect(),
             required: true,
@@ -281,6 +297,7 @@ impl RadioGroup {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CheckboxGroup {
+    id: Option<u32>,
     custom_id: Str,
     options: Vec<ChoiceOption>,
     min_values: Option<u8>,
@@ -292,6 +309,7 @@ impl CheckboxGroup {
     /// A group of `options` sending `custom_id`.
     pub fn new(custom_id: impl Into<Str>, options: impl IntoIterator<Item = ChoiceOption>) -> Self {
         Self {
+            id: None,
             custom_id: custom_id.into(),
             options: options.into_iter().collect(),
             min_values: None,
@@ -335,6 +353,7 @@ impl CheckboxGroup {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Checkbox {
+    id: Option<u32>,
     custom_id: Str,
     default: bool,
 }
@@ -343,6 +362,7 @@ impl Checkbox {
     /// An unchecked box sending `custom_id`.
     pub fn new(custom_id: impl Into<Str>) -> Self {
         Self {
+            id: None,
             custom_id: custom_id.into(),
             default: false,
         }
@@ -392,6 +412,7 @@ impl Checkbox {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ColorPicker {
+    id: Option<u32>,
     custom_id: Str,
     initial: Option<Color>,
     required: bool,
@@ -401,6 +422,7 @@ impl ColorPicker {
     /// A picker without a chosen color, sending `custom_id`.
     pub fn new(custom_id: impl Into<Str>) -> Self {
         Self {
+            id: None,
             custom_id: custom_id.into(),
             initial: None,
             required: true,
@@ -506,6 +528,7 @@ impl From<Select> for ModalInput {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct TextInput {
+    id: Option<u32>,
     custom_id: Str,
     style: TextInputStyleType,
     min_length: Option<u16>,
@@ -518,6 +541,7 @@ pub struct TextInput {
 impl TextInput {
     fn new(custom_id: impl Into<Str>, style: TextInputStyleType) -> Self {
         Self {
+            id: None,
             custom_id: custom_id.into(),
             style,
             min_length: None,
@@ -609,8 +633,9 @@ impl Modal {
         self
     }
 
-    /// Adds markdown text.
-    pub fn text(mut self, content: impl Into<Str>) -> Self {
+    /// Adds markdown text: a string, or a [`TextDisplay`] to give it an
+    /// [`id`](TextDisplay::id).
+    pub fn text(mut self, content: impl Into<TextDisplay>) -> Self {
         self.components.push(ModalComponent::Text(content.into()));
         self
     }
@@ -665,7 +690,11 @@ impl Modal {
             let label = match component {
                 ModalComponent::Label(label) => label,
                 ModalComponent::Text(text) => {
-                    within("text characters (1 to 4000)", MAX_TEXT_CHARS, text)?;
+                    within(
+                        "text characters (1 to 4000)",
+                        MAX_TEXT_CHARS,
+                        text.content(),
+                    )?;
                     continue;
                 }
             };
@@ -859,10 +888,13 @@ impl From<Modal> for ModalInteractionCallbackRequest {
 impl serde_core::Serialize for ModalComponent {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
-            Self::Text(content) => Component::text(content.clone()).serialize(serializer),
+            Self::Text(text) => Component::from(text.clone()).serialize(serializer),
             Self::Label(label) => {
                 let mut map = serializer.serialize_map(None)?;
                 map.serialize_entry("type", &MessageComponentType::Label)?;
+                if let Some(id) = label.id {
+                    map.serialize_entry("id", &id)?;
+                }
                 map.serialize_entry("label", &label.label)?;
                 if let Some(description) = &label.description {
                     map.serialize_entry("description", description)?;
@@ -890,6 +922,9 @@ impl serde_core::Serialize for TextInput {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("type", &MessageComponentType::TextInput)?;
+        if let Some(id) = self.id {
+            map.serialize_entry("id", &id)?;
+        }
         map.serialize_entry("custom_id", &self.custom_id)?;
         map.serialize_entry("style", &self.style)?;
         if let Some(min) = self.min_length {
@@ -915,6 +950,9 @@ impl serde_core::Serialize for FileUpload {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("type", &MessageComponentType::FileUpload)?;
+        if let Some(id) = self.id {
+            map.serialize_entry("id", &id)?;
+        }
         map.serialize_entry("custom_id", &self.custom_id)?;
         if let Some(min) = self.min_values {
             map.serialize_entry("min_values", &min)?;
@@ -951,6 +989,9 @@ impl serde_core::Serialize for RadioGroup {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("type", &MessageComponentType::RadioGroup)?;
+        if let Some(id) = self.id {
+            map.serialize_entry("id", &id)?;
+        }
         map.serialize_entry("custom_id", &self.custom_id)?;
         map.serialize_entry("options", &self.options)?;
         if !self.required {
@@ -964,6 +1005,9 @@ impl serde_core::Serialize for CheckboxGroup {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("type", &MessageComponentType::CheckboxGroup)?;
+        if let Some(id) = self.id {
+            map.serialize_entry("id", &id)?;
+        }
         map.serialize_entry("custom_id", &self.custom_id)?;
         map.serialize_entry("options", &self.options)?;
         if let Some(min) = self.min_values {
@@ -983,6 +1027,9 @@ impl serde_core::Serialize for Checkbox {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("type", &MessageComponentType::Checkbox)?;
+        if let Some(id) = self.id {
+            map.serialize_entry("id", &id)?;
+        }
         map.serialize_entry("custom_id", &self.custom_id)?;
         if self.default {
             map.serialize_entry("default", &true)?;
@@ -995,6 +1042,9 @@ impl serde_core::Serialize for ColorPicker {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("type", &MessageComponentType::ColorPicker)?;
+        if let Some(id) = self.id {
+            map.serialize_entry("id", &id)?;
+        }
         map.serialize_entry("custom_id", &self.custom_id)?;
         if !self.required {
             map.serialize_entry("required", &false)?;
@@ -1272,5 +1322,19 @@ mod tests {
             .label("Label", TextInput::short("i".repeat(100)))
             .validate()
             .unwrap();
+    }
+
+    #[test]
+    fn components_carry_their_ids() {
+        let modal = Modal::new("form", "Form")
+            .text(TextDisplay::new("Read this").id(1))
+            .field(Label::new("Name", TextInput::short("name").id(3)).id(2))
+            .field(Label::new("Agree", Checkbox::new("agree")));
+        let json = serde_json::to_value(&modal.components).unwrap();
+        assert_eq!(json[0]["id"], 1);
+        assert_eq!(json[1]["id"], 2);
+        assert_eq!(json[1]["component"]["id"], 3);
+        assert!(json[2].get("id").is_none());
+        assert!(json[2]["component"].get("id").is_none());
     }
 }

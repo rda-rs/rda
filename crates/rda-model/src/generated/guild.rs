@@ -412,6 +412,20 @@ impl GuildFeature {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for GuildFeature {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for GuildFeature {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for GuildFeature {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -488,6 +502,20 @@ impl GuildJoinRequestApplicationStatus {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for GuildJoinRequestApplicationStatus {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for GuildJoinRequestApplicationStatus {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for GuildJoinRequestApplicationStatus {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -562,6 +590,20 @@ impl GuildMemberVerificationFormFieldType {
             "MULTIPLE_CHOICE" => Self::MultipleChoice,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
+    }
+}
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for GuildMemberVerificationFormFieldType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for GuildMemberVerificationFormFieldType {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
     }
 }
 impl serde_core::Serialize for GuildMemberVerificationFormFieldType {
@@ -1045,6 +1087,20 @@ impl IntegrationType {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for IntegrationType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for IntegrationType {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for IntegrationType {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -1370,6 +1426,20 @@ impl WidgetImageStyle {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for WidgetImageStyle {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for WidgetImageStyle {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for WidgetImageStyle {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -1426,6 +1496,20 @@ impl WidgetUserDiscriminator {
             "0000" => Self::Zeroes,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
+    }
+}
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for WidgetUserDiscriminator {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for WidgetUserDiscriminator {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
     }
 }
 impl serde_core::Serialize for WidgetUserDiscriminator {

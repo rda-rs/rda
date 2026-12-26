@@ -3,6 +3,7 @@
 //! The types here are generated from Discord's OpenAPI schema.
 
 pub use crate::generated::automod::*;
+pub use crate::generated::user::{UserCommunicationDisabledActionMetadata, UserProfileMetadata};
 
 use crate::id::{AutoModerationRuleId, ChannelId, GuildId, RoleId, UserId};
 

@@ -318,6 +318,20 @@ impl ApplicationIdentityProviderAuthType {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for ApplicationIdentityProviderAuthType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for ApplicationIdentityProviderAuthType {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for ApplicationIdentityProviderAuthType {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -989,6 +1003,20 @@ impl ApplicationWebhookEventType {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for ApplicationWebhookEventType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for ApplicationWebhookEventType {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for ApplicationWebhookEventType {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -1057,6 +1085,20 @@ impl EmbeddedActivityLocationKind {
             "party" => Self::Party,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
+    }
+}
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for EmbeddedActivityLocationKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for EmbeddedActivityLocationKind {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
     }
 }
 impl serde_core::Serialize for EmbeddedActivityLocationKind {
@@ -1453,6 +1495,20 @@ impl OAuth2Scope {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for OAuth2Scope {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for OAuth2Scope {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for OAuth2Scope {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -1521,6 +1577,20 @@ impl TeamMemberRole {
             "read_only" => Self::ReadOnly,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
+    }
+}
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for TeamMemberRole {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for TeamMemberRole {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
     }
 }
 impl serde_core::Serialize for TeamMemberRole {

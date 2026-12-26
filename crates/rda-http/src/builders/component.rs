@@ -149,10 +149,10 @@ macro_rules! component_ids {
     ($($name:ident),+ $(,)?) => {$(
         impl $name {
             /// Numbers the component, so that you can find it again when
-            /// Discord sends the message back. Discord numbers components
-            /// without an ID itself; 0 means the same as no ID. IDs must
-            /// be unique within a message. This is not the custom ID,
-            /// which names what a click means.
+            /// Discord sends the message or the form back. Discord numbers
+            /// components without an ID itself; 0 means the same as no ID.
+            /// IDs must be unique within a message or form. This is not the
+            /// custom ID, which names what a click means.
             pub fn id(mut self, id: u32) -> Self {
                 self.id = Some(id);
                 self
@@ -160,6 +160,7 @@ macro_rules! component_ids {
         }
     )+};
 }
+pub(super) use component_ids;
 component_ids!(
     ActionRow,
     TextDisplay,
@@ -574,11 +575,11 @@ impl Check {
                         texts.len(),
                     ));
                 }
-                if texts.iter().any(|text| text.is_empty()) {
+                if section.texts().any(str::is_empty) {
                     return Err(ValidationError::invalid(path, "a text display needs text"));
                 }
                 self.count += texts.len();
-                self.text_chars += texts.iter().map(|text| text.chars().count()).sum::<usize>();
+                self.text_chars += texts.map(|text| text.chars().count()).sum::<usize>();
                 self.visit(
                     &section.accessory,
                     &format!("{path}.accessory"),
@@ -724,6 +725,25 @@ impl TextDisplay {
             id: None,
             content: content.into(),
         }
+    }
+}
+
+macro_rules! text_from {
+    ($($text:ty),*) => {$(
+        impl From<$text> for TextDisplay {
+            /// A text without an [`id`](TextDisplay::id).
+            fn from(content: $text) -> Self {
+                Self::new(content)
+            }
+        }
+    )*};
+}
+
+text_from!(&str, String, Str);
+
+impl TextDisplay {
+    pub(super) fn content(&self) -> &str {
+        &self.content
     }
 }
 
@@ -1395,14 +1415,25 @@ impl Select {
 #[must_use]
 pub struct Section {
     id: Option<u32>,
-    texts: Vec<Str>,
+    texts: Vec<TextDisplay>,
     accessory: Box<Component>,
 }
 
 impl Section {
-    /// A section of `texts` (one to three) next to `accessory`.
+    /// A section of `texts` (one to three) next to `accessory`. A text is a
+    /// string, or a [`TextDisplay`] to give it an [`id`](TextDisplay::id).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::component::{Button, Section, TextDisplay};
+    ///
+    /// let score = Section::new([TextDisplay::new("0 points").id(10)], Button::primary("+1", "add"))
+    ///     .text("Press the button to score.");
+    /// # let _ = score;
+    /// ```
     pub fn new(
-        texts: impl IntoIterator<Item = impl Into<Str>>,
+        texts: impl IntoIterator<Item = impl Into<TextDisplay>>,
         accessory: impl Into<Component>,
     ) -> Self {
         Self {
@@ -1413,13 +1444,13 @@ impl Section {
     }
 
     /// Adds a text below the others; a section holds up to three.
-    pub fn text(mut self, text: impl Into<Str>) -> Self {
+    pub fn text(mut self, text: impl Into<TextDisplay>) -> Self {
         self.texts.push(text.into());
         self
     }
 
-    pub(crate) fn texts(&self) -> &[Str] {
-        &self.texts
+    pub(crate) fn texts(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.texts.iter().map(|text| &*text.content)
     }
 }
 
@@ -1795,7 +1826,7 @@ impl serde_core::Serialize for Component {
                 map.serialize_entry("content", &text.content)?;
             }
             Self::Section(section) => {
-                let texts: Vec<_> = section.texts.iter().cloned().map(Component::text).collect();
+                let texts: Vec<_> = section.texts.iter().cloned().map(Component::from).collect();
                 map.serialize_entry("type", &MessageComponentType::Section)?;
                 map.serialize_entry("components", &texts)?;
                 map.serialize_entry("accessory", &*section.accessory)?;
@@ -2379,5 +2410,22 @@ mod tests {
                 .disable_components(),
             Reply::new().component(menu(MenuItem::disabled))
         );
+    }
+
+    #[test]
+    fn texts_of_a_section_and_menu_items_carry_their_ids() {
+        use crate::builders::component::{MenuItem, OverflowMenu};
+
+        let section = Component::from(
+            Section::new(
+                [TextDisplay::new("0 votes").id(10)],
+                OverflowMenu::new([MenuItem::new("Close", "close").id(12)]),
+            )
+            .text("Vote now"),
+        );
+        let json = serde_json::to_value(&section).unwrap();
+        assert_eq!(json["components"][0]["id"], 10);
+        assert!(json["components"][1].get("id").is_none());
+        assert_eq!(json["accessory"]["groups"][0]["components"][0]["id"], 12);
     }
 }

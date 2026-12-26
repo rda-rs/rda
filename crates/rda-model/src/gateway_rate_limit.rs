@@ -1,6 +1,8 @@
 //! [`RateLimitMetadata`], the request-specific part of a `RATE_LIMITED`
 //! event.
 
+use core::time::Duration;
+
 use super::{RateLimited, RequestGuildMembersRateLimit};
 use crate::raw::RawValue;
 use crate::unknown::UnknownValue;
@@ -70,6 +72,12 @@ impl RateLimitMetadata {
 }
 
 impl RateLimited {
+    /// How long to wait before sending the same request again:
+    /// [`retry_after`](Self::retry_after) as a `Duration`.
+    pub fn wait(&self) -> Duration {
+        Duration::try_from_secs_f64(self.retry_after).unwrap_or_default()
+    }
+
     /// The metadata of a refused Request Guild Members: `Some` only when the
     /// event is for opcode 8 and its metadata has that shape.
     ///

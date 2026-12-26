@@ -514,6 +514,10 @@ pub struct Entitlement {
     /// none. A purchase for a guild can name both the buyer here and the guild in
     /// [`guild_id`](Self::guild_id).
     pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
+    /// The ID of the subscription that gives the entitlement; `None` for one that
+    /// comes from no subscription, such as a one-time purchase or a test
+    /// entitlement.
+    pub subscription_id: Option<crate::id::Id<crate::id::marker::SubscriptionMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -558,6 +562,9 @@ impl serde_core::Serialize for Entitlement {
         state.serialize_entry("type", &self.kind)?;
         if let Some(value) = &self.user_id {
             state.serialize_entry("user_id", value)?;
+        }
+        if let Some(value) = &self.subscription_id {
+            state.serialize_entry("subscription_id", value)?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -613,6 +620,7 @@ impl Entitlement {
                 "starts_at" => 11u16,
                 "type" => 12u16,
                 "user_id" => 13u16,
+                "subscription_id" => 14u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
@@ -653,6 +661,9 @@ impl Entitlement {
                 let mut field_11: Option<crate::timestamp::Timestamp> = None;
                 let mut field_12: Option<crate::monetization::EntitlementType> = None;
                 let mut field_13: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_14: Option<
+                    crate::id::Id<crate::id::marker::SubscriptionMarker>,
+                > = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -672,6 +683,7 @@ impl Entitlement {
                         11u16 => field_11 = crate::de::next(&mut map, cx)?,
                         12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
                         13u16 => field_13 = crate::de::next(&mut map, cx)?,
+                        14u16 => field_14 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -704,6 +716,7 @@ impl Entitlement {
                                 "type",
                             ))?,
                         user_id: field_13,
+                        subscription_id: field_14,
                         extra: extra.finish(),
                     }),
                 )

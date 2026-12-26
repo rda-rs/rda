@@ -141,6 +141,20 @@ impl AllowedMentionType {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for AllowedMentionType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for AllowedMentionType {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for AllowedMentionType {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -227,6 +241,20 @@ impl AuthorType {
             "-webhook" => Self::NoWebhook,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
+    }
+}
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for AuthorType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for AuthorType {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
     }
 }
 impl serde_core::Serialize for AuthorType {
@@ -428,6 +456,20 @@ impl EmbedType {
             "components" => Self::Components,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
+    }
+}
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for EmbedType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for EmbedType {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
     }
 }
 impl serde_core::Serialize for EmbedType {
@@ -1210,6 +1252,20 @@ impl SearchHasOption {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for SearchHasOption {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for SearchHasOption {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for SearchHasOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -1274,6 +1330,20 @@ impl SearchSortingMode {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for SearchSortingMode {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for SearchSortingMode {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for SearchSortingMode {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -1336,6 +1406,20 @@ impl SearchSortingOrder {
             "desc" => Self::Desc,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
+    }
+}
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for SearchSortingOrder {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for SearchSortingOrder {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
     }
 }
 impl serde_core::Serialize for SearchSortingOrder {
@@ -1418,6 +1502,20 @@ impl SearchableEmbedType {
             "article" => Self::Article,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
+    }
+}
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for SearchableEmbedType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for SearchableEmbedType {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
     }
 }
 impl serde_core::Serialize for SearchableEmbedType {

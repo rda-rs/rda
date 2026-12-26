@@ -265,6 +265,23 @@ pub fn emit_enum(def: &EnumDef) -> Result<TokenStream, String> {
                     }
                 }
 
+                /// The raw value, as [`value`](Self::value) returns it.
+                impl core::fmt::Display for #name {
+                    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                        f.pad(self.value())
+                    }
+                }
+
+                /// Reads the raw value, like [`from_value`](Self::from_value);
+                /// it never fails.
+                impl core::str::FromStr for #name {
+                    type Err = core::convert::Infallible;
+
+                    fn from_str(value: &str) -> Result<Self, Self::Err> {
+                        Ok(Self::from_value(value))
+                    }
+                }
+
                 impl serde_core::Serialize for #name {
                     fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
                         serializer.serialize_str(self.value())

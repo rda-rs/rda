@@ -3,6 +3,7 @@
 // discord: discord-api-docs topics/rate-limits.mdx (Header Format, Exceeding A
 // Rate Limit, Invalid Request Limit)
 
+use std::fmt;
 use std::time::Duration;
 
 /// The value of `X-RateLimit-Scope`.
@@ -16,6 +17,17 @@ pub enum Scope {
     /// A limit shared by everyone using the resource; does not count as an
     /// invalid request.
     Shared,
+}
+
+/// The header's value: `user`, `global` or `shared`.
+impl fmt::Display for Scope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::User => "user",
+            Self::Global => "global",
+            Self::Shared => "shared",
+        })
+    }
 }
 
 /// The rate limit headers of one response.

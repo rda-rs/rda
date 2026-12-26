@@ -129,6 +129,51 @@ impl Channel {
         }
     }
 
+    /// The type of the channel.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::channel::{Channel, ChannelType};
+    ///
+    /// fn can_talk(channel: &Channel) -> bool {
+    ///     channel.kind() == ChannelType::GuildVoice
+    /// }
+    /// # let _ = can_talk;
+    /// ```
+    pub fn kind(&self) -> ChannelType {
+        match self {
+            Self::Guild(channel) => channel.kind,
+            Self::Dm(channel) => channel.kind,
+            Self::GroupDm(channel) => channel.kind,
+            Self::Thread(channel) => channel.kind,
+            Self::Unknown { kind, .. } => *kind,
+        }
+    }
+
+    /// The name of the channel or thread; `None` for a DM and for a group DM
+    /// nobody named.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Self::Guild(channel) => Some(&channel.name),
+            Self::Thread(channel) => Some(&channel.name),
+            Self::GroupDm(channel) => channel.name.as_deref(),
+            Self::Dm(_) => None,
+            Self::Unknown { raw, .. } => raw.get("name")?.as_str(),
+        }
+    }
+
+    /// The category a channel is in, or the channel a thread belongs to;
+    /// `None` without one.
+    pub fn parent_id(&self) -> Option<ChannelId> {
+        match self {
+            Self::Guild(channel) => channel.parent_id,
+            Self::Thread(channel) => channel.parent_id,
+            Self::Dm(_) | Self::GroupDm(_) => None,
+            Self::Unknown { raw, .. } => raw.get("parent_id")?.to_typed().ok(),
+        }
+    }
+
     /// The channel's mention, `<#id>`: a link to the channel; `None` when
     /// the [ID](Self::id) is unknown.
     ///
@@ -155,6 +200,22 @@ impl Channel {
 impl Mentionable for Thread {
     fn to_mention(&self) -> Mention {
         self.mention()
+    }
+}
+
+impl crate::generated::channel::ThreadAutoArchiveDuration {
+    /// The time without activity as a `Duration`; Discord counts it in
+    /// minutes.
+    ///
+    /// ```
+    /// use rda_model::channel::ThreadAutoArchiveDuration;
+    ///
+    /// let time = ThreadAutoArchiveDuration::OneDay.duration();
+    /// assert_eq!(time.as_secs(), 24 * 60 * 60);
+    /// ```
+    pub fn duration(self) -> core::time::Duration {
+        let minutes = u64::try_from(self.value()).unwrap_or(0);
+        core::time::Duration::from_secs(minutes.saturating_mul(60))
     }
 }
 

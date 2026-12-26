@@ -85,6 +85,8 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("gateway_activity", Layer::Events),
     // `gateway::RateLimitMetadata`, the metadata of `RATE_LIMITED`.
     ("gateway_rate_limit", Layer::Events),
+    // `gateway::GatewayCloseCode`, why Discord closed a connection.
+    ("gateway_close", Layer::Events),
     // `gateway::DedupKey`, the key of a repeated event.
     ("gateway_dedup", Layer::Events),
     ("invite", Layer::Glue),

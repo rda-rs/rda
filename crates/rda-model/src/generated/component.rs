@@ -531,6 +531,20 @@ impl SnowflakeSelectDefaultValueType {
         }
     }
 }
+/// The raw value, as [`value`](Self::value) returns it.
+impl core::fmt::Display for SnowflakeSelectDefaultValueType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.value())
+    }
+}
+/// Reads the raw value, like [`from_value`](Self::from_value);
+/// it never fails.
+impl core::str::FromStr for SnowflakeSelectDefaultValueType {
+    type Err = core::convert::Infallible;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from_value(value))
+    }
+}
 impl serde_core::Serialize for SnowflakeSelectDefaultValueType {
     fn serialize<S: serde_core::Serializer>(
         &self,

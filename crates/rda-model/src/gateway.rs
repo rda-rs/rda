@@ -19,6 +19,8 @@ pub mod voice;
 
 #[path = "gateway_activity.rs"]
 mod activity;
+#[path = "gateway_close.rs"]
+mod close;
 #[path = "gateway_dedup.rs"]
 mod dedup;
 #[path = "gateway_rate_limit.rs"]
@@ -27,6 +29,7 @@ mod rate_limit;
 pub use crate::generated::gateway::*;
 pub use crate::generated::gateway_events::*;
 pub use activity::ActivityButton;
+pub use close::GatewayCloseCode;
 pub use dedup::{DedupKey, SessionHash};
 pub use rate_limit::RateLimitMetadata;
 
@@ -420,6 +423,15 @@ impl From<&AvailableGuild> for crate::guild::Guild {
             widget_enabled: guild.widget_enabled,
             extra: guild.extra.clone(),
         }
+    }
+}
+
+impl GatewayBotSessionStartLimit {
+    /// The time until [`remaining`](Self::remaining) is back at
+    /// [`total`](Self::total): [`reset_after`](Self::reset_after) as a
+    /// `Duration`.
+    pub fn resets_in(&self) -> core::time::Duration {
+        core::time::Duration::from_millis(u64::try_from(self.reset_after).unwrap_or(0))
     }
 }
 

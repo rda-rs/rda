@@ -230,9 +230,9 @@ impl serde_core::Serialize for AddGroupDmUserRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct AddLobbyMemberRequest {
-    additional_name: Option<rda_model::str::Str>,
-    flags: Option<rda_model::flags::LobbyMemberFlags>,
-    metadata: Option<
+    additional_name: rda_model::patch::Patch<rda_model::str::Str>,
+    flags: rda_model::patch::Patch<rda_model::flags::LobbyMemberFlags>,
+    metadata: rda_model::patch::Patch<
         std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     >,
 }
@@ -241,9 +241,9 @@ impl AddLobbyMemberRequest {
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new() -> Self {
         Self {
-            additional_name: None,
-            flags: None,
-            metadata: None,
+            additional_name: rda_model::patch::Patch::Absent,
+            flags: rda_model::patch::Patch::Absent,
+            metadata: rda_model::patch::Patch::Absent,
         }
     }
     /// A second display name for the member, such as a character name, 1 to 80
@@ -253,12 +253,24 @@ impl AddLobbyMemberRequest {
         mut self,
         additional_name: impl Into<rda_model::str::Str>,
     ) -> Self {
-        self.additional_name = Some(additional_name.into());
+        self.additional_name = rda_model::patch::Patch::Set(additional_name.into());
+        self
+    }
+    /// Sends `additional_name` as `null`, which clears it.
+    /// See [`additional_name`](Self::additional_name) for what the field holds.
+    pub fn clear_additional_name(mut self) -> Self {
+        self.additional_name = rda_model::patch::Patch::Null;
         self
     }
     /// What the member may do in the lobby, such as linking a text channel to it.
     pub fn flags(mut self, flags: rda_model::flags::LobbyMemberFlags) -> Self {
-        self.flags = Some(flags);
+        self.flags = rda_model::patch::Patch::Set(flags);
+        self
+    }
+    /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
+    pub fn clear_flags(mut self) -> Self {
+        self.flags = rda_model::patch::Patch::Null;
         self
     }
     /// String key/value pairs stored on the membership, at most 1000 characters
@@ -267,7 +279,13 @@ impl AddLobbyMemberRequest {
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     ) -> Self {
-        self.metadata = Some(metadata);
+        self.metadata = rda_model::patch::Patch::Set(metadata);
+        self
+    }
+    /// Sends `metadata` as `null`, which clears it.
+    /// See [`metadata`](Self::metadata) for what the field holds.
+    pub fn clear_metadata(mut self) -> Self {
+        self.metadata = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -283,14 +301,14 @@ impl serde_core::Serialize for AddLobbyMemberRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.additional_name {
-            state.serialize_entry("additional_name", value)?;
+        if !self.additional_name.is_absent() {
+            state.serialize_entry("additional_name", &self.additional_name)?;
         }
-        if let Some(value) = &self.flags {
-            state.serialize_entry("flags", value)?;
+        if !self.flags.is_absent() {
+            state.serialize_entry("flags", &self.flags)?;
         }
-        if let Some(value) = &self.metadata {
-            state.serialize_entry("metadata", value)?;
+        if !self.metadata.is_absent() {
+            state.serialize_entry("metadata", &self.metadata)?;
         }
         state.end()
     }
@@ -4147,13 +4165,13 @@ impl serde_core::Serialize for BulkDeleteMessagesRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct BulkLobbyMemberRequest {
-    additional_name: Option<rda_model::str::Str>,
-    flags: Option<rda_model::flags::LobbyMemberFlags>,
+    additional_name: rda_model::patch::Patch<rda_model::str::Str>,
+    flags: rda_model::patch::Patch<rda_model::flags::LobbyMemberFlags>,
     id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    metadata: Option<
+    metadata: rda_model::patch::Patch<
         std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     >,
-    remove_member: Option<bool>,
+    remove_member: rda_model::patch::Patch<bool>,
 }
 impl BulkLobbyMemberRequest {
     /// A body with the required fields; set the others with the setters.
@@ -4164,11 +4182,11 @@ impl BulkLobbyMemberRequest {
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(id: rda_model::id::Id<rda_model::id::marker::UserMarker>) -> Self {
         Self {
-            additional_name: None,
-            flags: None,
+            additional_name: rda_model::patch::Patch::Absent,
+            flags: rda_model::patch::Patch::Absent,
             id,
-            metadata: None,
-            remove_member: None,
+            metadata: rda_model::patch::Patch::Absent,
+            remove_member: rda_model::patch::Patch::Absent,
         }
     }
     /// A second display name for the member, such as a character name, 1 to 80
@@ -4178,12 +4196,24 @@ impl BulkLobbyMemberRequest {
         mut self,
         additional_name: impl Into<rda_model::str::Str>,
     ) -> Self {
-        self.additional_name = Some(additional_name.into());
+        self.additional_name = rda_model::patch::Patch::Set(additional_name.into());
+        self
+    }
+    /// Sends `additional_name` as `null`, which clears it.
+    /// See [`additional_name`](Self::additional_name) for what the field holds.
+    pub fn clear_additional_name(mut self) -> Self {
+        self.additional_name = rda_model::patch::Patch::Null;
         self
     }
     /// What the member may do in the lobby, such as linking a text channel to it.
     pub fn flags(mut self, flags: rda_model::flags::LobbyMemberFlags) -> Self {
-        self.flags = Some(flags);
+        self.flags = rda_model::patch::Patch::Set(flags);
+        self
+    }
+    /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
+    pub fn clear_flags(mut self) -> Self {
+        self.flags = rda_model::patch::Patch::Null;
         self
     }
     /// String key/value pairs stored on the membership, at most 1000 characters
@@ -4192,13 +4222,25 @@ impl BulkLobbyMemberRequest {
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     ) -> Self {
-        self.metadata = Some(metadata);
+        self.metadata = rda_model::patch::Patch::Set(metadata);
+        self
+    }
+    /// Sends `metadata` as `null`, which clears it.
+    /// See [`metadata`](Self::metadata) for what the field holds.
+    pub fn clear_metadata(mut self) -> Self {
+        self.metadata = rda_model::patch::Patch::Null;
         self
     }
     /// Whether the user is removed from the lobby instead of added or updated.
     /// Off by default.
     pub fn remove_member(mut self, remove_member: bool) -> Self {
-        self.remove_member = Some(remove_member);
+        self.remove_member = rda_model::patch::Patch::Set(remove_member);
+        self
+    }
+    /// Sends `remove_member` as `null`, which clears it.
+    /// See [`remove_member`](Self::remove_member) for what the field holds.
+    pub fn clear_remove_member(mut self) -> Self {
+        self.remove_member = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -4209,18 +4251,18 @@ impl serde_core::Serialize for BulkLobbyMemberRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.additional_name {
-            state.serialize_entry("additional_name", value)?;
+        if !self.additional_name.is_absent() {
+            state.serialize_entry("additional_name", &self.additional_name)?;
         }
-        if let Some(value) = &self.flags {
-            state.serialize_entry("flags", value)?;
+        if !self.flags.is_absent() {
+            state.serialize_entry("flags", &self.flags)?;
         }
         state.serialize_entry("id", &self.id)?;
-        if let Some(value) = &self.metadata {
-            state.serialize_entry("metadata", value)?;
+        if !self.metadata.is_absent() {
+            state.serialize_entry("metadata", &self.metadata)?;
         }
-        if let Some(value) = &self.remove_member {
-            state.serialize_entry("remove_member", value)?;
+        if !self.remove_member.is_absent() {
+            state.serialize_entry("remove_member", &self.remove_member)?;
         }
         state.end()
     }
@@ -11012,10 +11054,10 @@ impl serde_core::Serialize for LaunchActivityInteractionCallbackRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct LobbyMemberRequest {
-    additional_name: Option<rda_model::str::Str>,
-    flags: Option<rda_model::flags::LobbyMemberFlags>,
+    additional_name: rda_model::patch::Patch<rda_model::str::Str>,
+    flags: rda_model::patch::Patch<rda_model::flags::LobbyMemberFlags>,
     id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    metadata: Option<
+    metadata: rda_model::patch::Patch<
         std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     >,
 }
@@ -11028,10 +11070,10 @@ impl LobbyMemberRequest {
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(id: rda_model::id::Id<rda_model::id::marker::UserMarker>) -> Self {
         Self {
-            additional_name: None,
-            flags: None,
+            additional_name: rda_model::patch::Patch::Absent,
+            flags: rda_model::patch::Patch::Absent,
             id,
-            metadata: None,
+            metadata: rda_model::patch::Patch::Absent,
         }
     }
     /// A second display name for the member, such as a character name, 1 to 80
@@ -11041,12 +11083,24 @@ impl LobbyMemberRequest {
         mut self,
         additional_name: impl Into<rda_model::str::Str>,
     ) -> Self {
-        self.additional_name = Some(additional_name.into());
+        self.additional_name = rda_model::patch::Patch::Set(additional_name.into());
+        self
+    }
+    /// Sends `additional_name` as `null`, which clears it.
+    /// See [`additional_name`](Self::additional_name) for what the field holds.
+    pub fn clear_additional_name(mut self) -> Self {
+        self.additional_name = rda_model::patch::Patch::Null;
         self
     }
     /// What the member may do in the lobby, such as linking a text channel to it.
     pub fn flags(mut self, flags: rda_model::flags::LobbyMemberFlags) -> Self {
-        self.flags = Some(flags);
+        self.flags = rda_model::patch::Patch::Set(flags);
+        self
+    }
+    /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
+    pub fn clear_flags(mut self) -> Self {
+        self.flags = rda_model::patch::Patch::Null;
         self
     }
     /// String key/value pairs stored on the membership, at most 1000 characters
@@ -11055,7 +11109,13 @@ impl LobbyMemberRequest {
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     ) -> Self {
-        self.metadata = Some(metadata);
+        self.metadata = rda_model::patch::Patch::Set(metadata);
+        self
+    }
+    /// Sends `metadata` as `null`, which clears it.
+    /// See [`metadata`](Self::metadata) for what the field holds.
+    pub fn clear_metadata(mut self) -> Self {
+        self.metadata = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -11066,15 +11126,15 @@ impl serde_core::Serialize for LobbyMemberRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.additional_name {
-            state.serialize_entry("additional_name", value)?;
+        if !self.additional_name.is_absent() {
+            state.serialize_entry("additional_name", &self.additional_name)?;
         }
-        if let Some(value) = &self.flags {
-            state.serialize_entry("flags", value)?;
+        if !self.flags.is_absent() {
+            state.serialize_entry("flags", &self.flags)?;
         }
         state.serialize_entry("id", &self.id)?;
-        if let Some(value) = &self.metadata {
-            state.serialize_entry("metadata", value)?;
+        if !self.metadata.is_absent() {
+            state.serialize_entry("metadata", &self.metadata)?;
         }
         state.end()
     }

@@ -45,13 +45,6 @@ impl From<&Locale> for Locale {
     }
 }
 
-/// The tag, such as `pt-BR`.
-impl std::fmt::Display for Locale {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.pad(self.value())
-    }
-}
-
 impl Locale {
     /// Whether the locale is in the list of languages Discord documents for
     /// its apps. Commands can be translated into these, and a user's language
@@ -319,6 +312,92 @@ impl User {
 }
 
 impl Mentionable for User {
+    fn to_mention(&self) -> Mention {
+        self.mention()
+    }
+}
+
+impl From<UserPii> for User {
+    /// The user without the settings only they can read: their language,
+    /// whether they use two-factor authentication, and their Nitro
+    /// subscription.
+    fn from(user: UserPii) -> Self {
+        Self {
+            accent_color: user.accent_color,
+            avatar: user.avatar,
+            avatar_decoration_data: user.avatar_decoration_data,
+            banner: user.banner,
+            bot: user.bot,
+            collectibles: user.collectibles,
+            discriminator: user.discriminator,
+            flags: user.flags,
+            global_name: user.global_name,
+            id: user.id,
+            primary_guild: user.primary_guild,
+            public_flags: user.public_flags,
+            system: user.system,
+            username: user.username,
+            email: user.email,
+            verified: user.verified,
+            extra: user.extra,
+        }
+    }
+}
+
+impl UserPii {
+    /// Whether the user is a bot; see [`User::is_bot`].
+    pub fn is_bot(&self) -> bool {
+        self.bot == Some(true)
+    }
+
+    /// The name Discord shows for the user: their display name if they set
+    /// one, otherwise their username.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::user::UserPii;
+    ///
+    /// let me: UserPii = serde_json::from_str(
+    ///     r#"{"id": "80351110224678912", "username": "nelly", "discriminator": "0",
+    ///         "global_name": "Nelly", "avatar": null, "flags": 0, "mfa_enabled": true,
+    ///         "locale": "en-US", "public_flags": 0}"#,
+    /// )
+    /// .unwrap();
+    /// assert_eq!(me.display_name(), "Nelly");
+    /// ```
+    pub fn display_name(&self) -> &str {
+        self.global_name.as_deref().unwrap_or(&self.username)
+    }
+
+    /// The URL of the user's avatar, or `None` if they have not set one; see
+    /// [`User::avatar_url`].
+    pub fn avatar_url(&self) -> Option<CdnUrl> {
+        let hash = self.avatar.as_ref()?;
+        Some(CdnUrl::user_avatar(self.id, hash))
+    }
+
+    /// The URL of the avatar Discord displays for the user: their avatar if
+    /// set, otherwise their default avatar.
+    pub fn display_avatar_url(&self) -> CdnUrl {
+        self.avatar_url().unwrap_or_else(|| {
+            CdnUrl::default_user_avatar(default_avatar_index(self.id, &self.discriminator))
+        })
+    }
+
+    /// The URL of the user's profile banner, or `None` if they have none.
+    pub fn banner_url(&self) -> Option<CdnUrl> {
+        let hash = self.banner.as_ref()?;
+        Some(CdnUrl::user_banner(self.id, hash))
+    }
+
+    /// The user's mention, `<@id>`; see [`User::mention`].
+    pub fn mention(&self) -> Mention {
+        self.id.mention()
+    }
+}
+
+impl Mentionable for UserPii {
     fn to_mention(&self) -> Mention {
         self.mention()
     }

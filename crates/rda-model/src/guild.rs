@@ -5,6 +5,7 @@
 mod placeholder;
 
 pub use crate::generated::guild::*;
+pub use crate::generated::user::{PremiumGuildTier, UserNotificationSettings};
 pub use placeholder::PlaceholderId;
 
 use std::borrow::{Borrow, Cow};
@@ -15,8 +16,9 @@ use crate::cdn::CdnUrl;
 use crate::channel::ChannelPermissionOverwrite;
 use crate::color::Color;
 use crate::format::{Mention, Mentionable};
-use crate::id::{GuildId, RoleId, UserId};
+use crate::id::{GuildId, IntegrationId, RoleId, UserId};
 use crate::timestamp::Timestamp;
+use crate::user::User;
 
 crate::flags::all_application_flags!(IntegrationApplication);
 
@@ -725,6 +727,19 @@ impl GuildChannel {
     }
 }
 
+impl AfkTimeout {
+    /// The idle time as a `Duration`.
+    ///
+    /// ```
+    /// use rda_model::guild::AfkTimeout;
+    ///
+    /// assert_eq!(AfkTimeout::FiveMinutes.duration().as_secs(), 300);
+    /// ```
+    pub fn duration(self) -> core::time::Duration {
+        core::time::Duration::from_secs(u64::try_from(self.value()).unwrap_or(0))
+    }
+}
+
 #[cfg(test)]
 mod incident_and_role_tag_tests {
     use super::*;
@@ -785,5 +800,140 @@ mod role_color_tests {
         assert_eq!(RoleColors::from(&colors), RoleColors::HOLOGRAPHIC);
         let unknown = [GuildFeature::from_value("SOMETHING_ELSE")];
         assert!(!RoleColors::HOLOGRAPHIC.allowed_in(&unknown));
+    }
+}
+
+impl MyGuild {
+    /// The URL of the guild's icon, or `None` if it has none.
+    pub fn icon_url(&self) -> Option<CdnUrl> {
+        let hash = self.icon.as_ref()?;
+        Some(CdnUrl::guild_icon(self.id, hash))
+    }
+
+    /// The URL of the guild's banner, or `None` if it has none.
+    pub fn banner_url(&self) -> Option<CdnUrl> {
+        let hash = self.banner.as_ref()?;
+        Some(CdnUrl::guild_banner(self.id, hash))
+    }
+}
+
+impl GuildPreview {
+    /// The URL of the guild's icon, or `None` if it has none.
+    pub fn icon_url(&self) -> Option<CdnUrl> {
+        let hash = self.icon.as_ref()?;
+        Some(CdnUrl::guild_icon(self.id, hash))
+    }
+
+    /// The URL of the guild's invite splash image, or `None` if it has none.
+    pub fn splash_url(&self) -> Option<CdnUrl> {
+        let hash = self.splash.as_ref()?;
+        Some(CdnUrl::guild_splash(self.id, hash))
+    }
+
+    /// The URL of the guild's image in Server Discovery, or `None` if it has
+    /// none.
+    pub fn discovery_splash_url(&self) -> Option<CdnUrl> {
+        let hash = self.discovery_splash.as_ref()?;
+        Some(CdnUrl::guild_discovery_splash(self.id, hash))
+    }
+}
+
+impl IntegrationApplication {
+    /// The URL of the application's icon, or `None` if it has none.
+    pub fn icon_url(&self) -> Option<CdnUrl> {
+        let hash = self.icon.as_ref()?;
+        Some(CdnUrl::application_icon(self.id, hash))
+    }
+}
+
+impl PrivateGuildMember {
+    /// The URL of the member's avatar in the guild, or `None` if they have
+    /// none of their own there.
+    pub fn avatar_url(&self, guild: GuildId) -> Option<CdnUrl> {
+        let hash = self.avatar.as_ref()?;
+        Some(CdnUrl::guild_member_avatar(guild, self.user.id, hash))
+    }
+
+    /// The URL of the member's banner in the guild, or `None` if they have
+    /// none of their own there.
+    pub fn banner_url(&self, guild: GuildId) -> Option<CdnUrl> {
+        let hash = self.banner.as_ref()?;
+        Some(CdnUrl::guild_member_banner(guild, self.user.id, hash))
+    }
+
+    /// The URL of the avatar Discord displays for the member in the guild:
+    /// their avatar there, else the one of their account.
+    pub fn display_avatar_url(&self, guild: GuildId) -> CdnUrl {
+        self.avatar_url(guild)
+            .unwrap_or_else(|| self.user.display_avatar_url())
+    }
+
+    /// The member's mention, `<@id>`.
+    pub fn mention(&self) -> Mention {
+        self.user.id.mention()
+    }
+}
+
+impl Mentionable for PrivateGuildMember {
+    fn to_mention(&self) -> Mention {
+        self.mention()
+    }
+}
+
+impl Integration {
+    /// The ID of the integration; `None` only for one of a kind this version
+    /// of RDA does not know without a readable `id`.
+    pub fn id(&self) -> Option<IntegrationId> {
+        match self {
+            Self::Discord(integration) => Some(integration.id),
+            Self::ExternalConnection(integration) => Some(integration.id),
+            Self::GuildSubscription(integration) => Some(integration.id),
+            Self::Unknown { raw, .. } => raw.get("id")?.to_typed().ok(),
+        }
+    }
+
+    /// What the integration connects: a Discord app, Twitch, YouTube or
+    /// role subscriptions.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::{Integration, IntegrationType};
+    ///
+    /// let integration: Integration = serde_json::from_str(
+    ///     r#"{"id": "5", "type": "guild_subscription", "name": "Tiers", "enabled": true,
+    ///         "account": {"id": "1", "name": "Tiers"}}"#,
+    /// )
+    /// .unwrap();
+    /// assert_eq!(integration.kind(), &IntegrationType::GuildSubscription);
+    /// assert_eq!(integration.name(), Some("Tiers"));
+    /// ```
+    pub fn kind(&self) -> &IntegrationType {
+        match self {
+            Self::Discord(integration) => &integration.kind,
+            Self::ExternalConnection(integration) => &integration.kind,
+            Self::GuildSubscription(integration) => &integration.kind,
+            Self::Unknown { kind, .. } => kind,
+        }
+    }
+
+    /// The name of the integration, if Discord sent it.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Self::Discord(integration) => integration.name.as_deref(),
+            Self::ExternalConnection(integration) => integration.name.as_deref(),
+            Self::GuildSubscription(integration) => integration.name.as_deref(),
+            Self::Unknown { raw, .. } => raw.get("name")?.as_str(),
+        }
+    }
+
+    /// The user who added the integration, if Discord sent it. Role
+    /// subscriptions have none.
+    pub fn user(&self) -> Option<&User> {
+        match self {
+            Self::Discord(integration) => integration.user.as_ref(),
+            Self::ExternalConnection(integration) => integration.user.as_ref(),
+            Self::GuildSubscription(_) | Self::Unknown { .. } => None,
+        }
     }
 }

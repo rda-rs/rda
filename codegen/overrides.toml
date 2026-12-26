@@ -238,6 +238,12 @@ patch_body = [
     "UpdateThreadRequestPartial",
     "VoiceScheduledEventPatchRequestPartial",
     "update_voice_channel_status",
+    # Adding a member who is in the lobby already changes it, and `null`
+    # clears a value (discord: developers/resources/lobby.mdx, "Add a Member
+    # to a Lobby").
+    "BulkLobbyMemberRequest",
+    "LobbyMemberRequest",
+    "add_lobby_member",
 ]
 
 # Union variants (`Union.Variant`) that hold their struct in a `Box`. A
@@ -566,6 +572,16 @@ field = "icon_hash"
 type = "string | null"
 description = "The hash of the guild's icon; `None` when it has none"
 source = "discord-api-docs developers/resources/guild.mdx, Guild Object (`icon_hash?`, returned when in the template object)"
+
+[[extra_field]]
+schema = "EntitlementResponse"
+field = "subscription_id"
+type = "snowflake | null"
+description = """
+The ID of the subscription that gives the entitlement; `None` for one that
+comes from no subscription, such as a one-time purchase or a test
+entitlement."""
+source = "discord-api-docs developers/resources/entitlement.mdx, Entitlement Example and List Entitlements"
 
 [[extra_field]]
 schema = "SDKMessageRequest"

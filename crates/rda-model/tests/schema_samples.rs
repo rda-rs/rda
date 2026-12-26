@@ -1632,7 +1632,7 @@ fn entitlement() {
     round_trip::<
         rda_model::monetization::Entitlement,
     >(
-        "{\"application_id\":\"175928847299117063\",\"consumed\":true,\"deleted\":true,\"ends_at\":\"2026-01-02T03:04:05.678+00:00\",\"fulfilled_at\":\"2026-01-02T03:04:05.678+00:00\",\"fulfillment_status\":0,\"gifter_user_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"sku_id\":\"175928847299117063\",\"starts_at\":\"2026-01-02T03:04:05.678+00:00\",\"type\":8,\"user_id\":\"175928847299117063\"}",
+        "{\"application_id\":\"175928847299117063\",\"consumed\":true,\"deleted\":true,\"ends_at\":\"2026-01-02T03:04:05.678+00:00\",\"fulfilled_at\":\"2026-01-02T03:04:05.678+00:00\",\"fulfillment_status\":0,\"gifter_user_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"sku_id\":\"175928847299117063\",\"starts_at\":\"2026-01-02T03:04:05.678+00:00\",\"subscription_id\":\"175928847299117063\",\"type\":8,\"user_id\":\"175928847299117063\"}",
     );
     round_trip::<
         rda_model::monetization::Entitlement,
@@ -1645,7 +1645,7 @@ fn entitlement_list() {
     round_trip::<
         Vec<rda_model::monetization::Entitlement>,
     >(
-        "[{\"application_id\":\"175928847299117063\",\"consumed\":true,\"deleted\":true,\"ends_at\":\"2026-01-02T03:04:05.678+00:00\",\"fulfilled_at\":\"2026-01-02T03:04:05.678+00:00\",\"fulfillment_status\":0,\"gifter_user_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"sku_id\":\"175928847299117063\",\"starts_at\":\"2026-01-02T03:04:05.678+00:00\",\"type\":8,\"user_id\":\"175928847299117063\"}]",
+        "[{\"application_id\":\"175928847299117063\",\"consumed\":true,\"deleted\":true,\"ends_at\":\"2026-01-02T03:04:05.678+00:00\",\"fulfilled_at\":\"2026-01-02T03:04:05.678+00:00\",\"fulfillment_status\":0,\"gifter_user_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"sku_id\":\"175928847299117063\",\"starts_at\":\"2026-01-02T03:04:05.678+00:00\",\"subscription_id\":\"175928847299117063\",\"type\":8,\"user_id\":\"175928847299117063\"}]",
     );
     round_trip::<
         Vec<rda_model::monetization::Entitlement>,

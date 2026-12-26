@@ -172,6 +172,7 @@ impl OverflowMenu {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct MenuItem {
+    id: Option<u32>,
     style: MenuActionItemStyle,
     pub(super) label: Str,
     pub(super) custom_id: Option<Str>,
@@ -184,6 +185,7 @@ pub struct MenuItem {
 impl MenuItem {
     fn styled(style: MenuActionItemStyle, label: Str) -> Self {
         Self {
+            id: None,
             style,
             label,
             custom_id: None,
@@ -282,6 +284,8 @@ impl MenuItem {
     }
 }
 
+super::component::component_ids!(MenuItem);
+
 impl Serialize for OverflowMenu {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
@@ -309,6 +313,9 @@ impl Serialize for MenuItem {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("type", &MessageComponentType::MenuActionItem)?;
+        if let Some(id) = self.id {
+            map.serialize_entry("id", &id)?;
+        }
         map.serialize_entry("style", &self.style)?;
         map.serialize_entry("label", &self.label)?;
         if let Some(custom_id) = &self.custom_id {
