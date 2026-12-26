@@ -12,6 +12,7 @@ use rda_model::gateway::voice::{
     ShardSessionChange, VoiceConnector, VoiceShardSender, VoiceStateRequest,
 };
 use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::patch::Patch;
 use rda_model::voice::VoiceState;
 use rda_rt::tokio::{Cancellation, RealClock};
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
@@ -106,6 +107,7 @@ pub struct LavalinkBuilder {
     transport: Option<Arc<dyn Transport>>,
     clock: Option<Arc<dyn Clock>>,
     voice_timeout: Duration,
+    self_deaf: bool,
     client_name: String,
 }
 
@@ -155,6 +157,14 @@ impl LavalinkBuilder {
         self
     }
 
+    /// Whether the bot shows as deafened in voice channels. Default `true`:
+    /// members see that it does not listen, and Discord need not send it
+    /// their audio.
+    pub fn self_deaf(mut self, deaf: bool) -> Self {
+        self.self_deaf = deaf;
+        self
+    }
+
     /// Builds the client. Nodes connect once the bot's user ID is known
     /// and a Tokio runtime runs.
     ///
@@ -193,6 +203,7 @@ impl LavalinkBuilder {
                     .clock
                     .unwrap_or_else(|| Arc::new(RealClock::new()) as Arc<dyn Clock>),
                 voice_timeout: self.voice_timeout,
+                self_deaf: self.self_deaf,
                 client_name: self.client_name,
                 events,
                 signal_sender,
@@ -262,6 +273,8 @@ pub(crate) struct Slot {
     pub(crate) self_deaf: bool,
     /// What plays, to restore the player on another node.
     pub(crate) track: Option<Track>,
+    /// Where `track` stops before its end, to restore it as well.
+    pub(crate) end_time: Option<Duration>,
     /// Counts the changes of `track`: the node's answer to an older update
     /// does not bring back a track that has ended since.
     pub(crate) track_changes: u64,
@@ -291,6 +304,8 @@ pub(crate) struct Slot {
 #[derive(Debug)]
 pub(crate) struct Skipped {
     pub(crate) track: Track,
+    /// Its [`end_time`](Slot::end_time).
+    pub(crate) end_time: Option<Duration>,
     /// The [`track_changes`](Slot::track_changes) after the replacement, to
     /// tell it from a later one.
     pub(crate) change: u64,
@@ -342,7 +357,7 @@ fn is_refused(error: &Error) -> bool {
 }
 
 impl Slot {
-    fn new(node: usize) -> Self {
+    fn new(node: usize, self_deaf: bool) -> Self {
         Self {
             node,
             channel: None,
@@ -363,8 +378,9 @@ impl Slot {
             voice_pending: false,
             voice_generation: 0,
             voice_turn: Arc::default(),
-            self_deaf: true,
+            self_deaf,
             track: None,
+            end_time: None,
             track_changes: 0,
             skipped: None,
             paused: false,
@@ -458,6 +474,7 @@ impl Slot {
     /// Makes `track` the current one.
     pub(crate) fn set_track(&mut self, track: Option<Track>) {
         self.track = track;
+        self.end_time = None;
         self.track_changes += 1;
     }
 
@@ -466,10 +483,12 @@ impl Slot {
     /// of the replacement.
     pub(crate) fn replace(&mut self, next: Track) -> u64 {
         let replaced = self.track.take();
+        let end_time = self.end_time;
         self.set_track(Some(next));
         let change = self.track_changes;
         self.skipped = replaced.map(|track| Skipped {
             track,
+            end_time,
             change,
             ended: false,
         });
@@ -507,6 +526,11 @@ impl Slot {
             self.state.position = self.position(now);
             self.state_at = Some(now);
             self.paused = info.paused;
+        }
+        if let Patch::Set(end_time) = update.end_time
+            && self.track_changes == track_changes
+        {
+            self.end_time = Some(end_time);
         }
         if update.volume.is_some() {
             self.volume = info.volume;
@@ -565,6 +589,7 @@ pub(crate) struct Inner {
     nodes: Vec<Arc<Node>>,
     pub(crate) clock: Arc<dyn Clock>,
     voice_timeout: Duration,
+    self_deaf: bool,
     client_name: String,
     events: broadcast::Sender<LavalinkEvent>,
     signal_sender: mpsc::UnboundedSender<Signal>,
@@ -626,6 +651,7 @@ impl Lavalink {
             clock: None,
             voice_timeout: Duration::from_secs(10),
             client_name: format!("rda-lavalink/{}", env!("CARGO_PKG_VERSION")),
+            self_deaf: true,
         }
     }
 
@@ -657,6 +683,45 @@ impl Lavalink {
     pub async fn load(&self, identifier: &str) -> Result<LoadResult, Error> {
         let node = self.best_node().ok_or(Error::NoNodes)?;
         self.inner.nodes[node].rest.load_tracks(identifier).await
+    }
+
+    /// Reads a track kept in its [`encoded`](Track::encoded) form: for a
+    /// queue or a playlist saved in a database, where the encoded text is
+    /// all that needs saving. To only play it again no reading is needed;
+    /// this gives its title and length to show.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoNodes`] when no node is connected, or the request's error,
+    /// as when the node lacks the plugin the track came from.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(lavalink: rda_lavalink::Lavalink, saved: Vec<String>)
+    /// # -> Result<(), rda_lavalink::Error> {
+    /// for track in lavalink.decode_tracks(&saved).await? {
+    ///     println!("{} by {}", track.info.title, track.info.author);
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn decode_track(&self, encoded: &str) -> Result<Track, Error> {
+        self.start();
+        let node = self.best_node().ok_or(Error::NoNodes)?;
+        self.inner.nodes[node].rest.decode_track(encoded).await
+    }
+
+    /// Reads several saved tracks with one request, in order; see
+    /// [`decode_track`](Self::decode_track).
+    ///
+    /// # Errors
+    ///
+    /// As [`decode_track`](Self::decode_track). One track the node cannot
+    /// read fails the whole request.
+    pub async fn decode_tracks<T: AsRef<str>>(&self, encoded: &[T]) -> Result<Vec<Track>, Error> {
+        self.start();
+        let node = self.best_node().ok_or(Error::NoNodes)?;
+        self.inner.nodes[node].rest.decode_tracks(encoded).await
     }
 
     /// The player of `guild`, if the bot joined voice there through this
@@ -692,7 +757,8 @@ impl Lavalink {
 
     /// Joins `channel` of `guild` (or moves there) and returns the guild's
     /// player once its node has the voice connection. The bot joins
-    /// deafened, as music bots do.
+    /// deafened, as music bots do, unless the builder's
+    /// [`self_deaf`](LavalinkBuilder::self_deaf) says otherwise.
     ///
     /// When the player is connected in `channel` already, this returns at
     /// once and changes nothing, so a play command can call it every time.
@@ -721,7 +787,8 @@ impl Lavalink {
             state.joins += 1;
             let number = state.joins;
             if let std::collections::hash_map::Entry::Vacant(entry) = state.players.entry(guild) {
-                entry.insert(Slot::new(best.ok_or(Error::NoNodes)?));
+                let node = best.ok_or(Error::NoNodes)?;
+                entry.insert(Slot::new(node, self.inner.self_deaf));
             }
             let slot = state
                 .players
@@ -741,8 +808,9 @@ impl Lavalink {
         };
         sent.mark_unchanged();
         if send
-            && let Err(error) =
-                sender.update_voice_state(VoiceStateRequest::join(guild, channel).self_deaf(true))
+            && let Err(error) = sender.update_voice_state(
+                VoiceStateRequest::join(guild, channel).self_deaf(self.inner.self_deaf),
+            )
         {
             pending.undo().await;
             return Err(error.into());
@@ -1182,6 +1250,7 @@ impl Lavalink {
                     user_data: track.user_data.clone(),
                 }),
                 position: slot.track.as_ref().map(|_| slot.restore_position(now)),
+                end_time: slot.end_time.map_or(Patch::Absent, Patch::Set),
                 volume: Some(slot.volume),
                 paused: Some(slot.paused),
                 filters: slot.filters.clone(),

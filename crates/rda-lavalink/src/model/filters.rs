@@ -84,6 +84,58 @@ impl Filters {
         self
     }
 
+    /// Sets the karaoke filter, which takes the vocals out.
+    #[must_use]
+    pub fn karaoke(mut self, karaoke: Karaoke) -> Self {
+        self.karaoke = Some(karaoke);
+        self
+    }
+
+    /// Sets the tremolo filter: the volume goes up and down.
+    #[must_use]
+    pub fn tremolo(mut self, tremolo: Oscillation) -> Self {
+        self.tremolo = Some(tremolo);
+        self
+    }
+
+    /// Sets the vibrato filter: the pitch goes up and down.
+    #[must_use]
+    pub fn vibrato(mut self, vibrato: Oscillation) -> Self {
+        self.vibrato = Some(vibrato);
+        self
+    }
+
+    /// Sets the rotation filter ("8D audio").
+    #[must_use]
+    pub fn rotation(mut self, rotation: Rotation) -> Self {
+        self.rotation = Some(rotation);
+        self
+    }
+
+    /// Sets the distortion filter.
+    #[must_use]
+    pub fn distortion(mut self, distortion: Distortion) -> Self {
+        self.distortion = Some(distortion);
+        self
+    }
+
+    /// Sets the channel mix filter.
+    #[must_use]
+    pub fn channel_mix(mut self, channel_mix: ChannelMix) -> Self {
+        self.channel_mix = Some(channel_mix);
+        self
+    }
+
+    /// Sets the settings of the filter of a Lavalink plugin, by the name the
+    /// plugin gives it. The filters of other plugins stay.
+    #[must_use]
+    pub fn plugin(mut self, name: impl Into<String>, settings: impl Into<Value>) -> Self {
+        self.plugin_filters
+            .get_or_insert_default()
+            .insert(name.into(), settings.into());
+        self
+    }
+
     /// Sets the low-pass filter.
     #[must_use]
     pub fn low_pass(mut self, low_pass: LowPass) -> Self {
@@ -227,6 +279,40 @@ pub struct Distortion {
     pub scale: f32,
 }
 
+impl Distortion {
+    /// Sets the offset and the scale of the sine part.
+    #[must_use]
+    pub const fn sin(mut self, offset: f32, scale: f32) -> Self {
+        self.sin_offset = offset;
+        self.sin_scale = scale;
+        self
+    }
+
+    /// Sets the offset and the scale of the cosine part.
+    #[must_use]
+    pub const fn cos(mut self, offset: f32, scale: f32) -> Self {
+        self.cos_offset = offset;
+        self.cos_scale = scale;
+        self
+    }
+
+    /// Sets the offset and the scale of the tangent part.
+    #[must_use]
+    pub const fn tan(mut self, offset: f32, scale: f32) -> Self {
+        self.tan_offset = offset;
+        self.tan_scale = scale;
+        self
+    }
+
+    /// Sets the offset and the scale of the whole.
+    #[must_use]
+    pub const fn overall(mut self, offset: f32, scale: f32) -> Self {
+        self.offset = offset;
+        self.scale = scale;
+        self
+    }
+}
+
 /// The channel mix filter: how much of each channel goes to each side,
 /// each 0.0 to 1.0. All four at 0.5 make the sound mono.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -288,6 +374,27 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn every_filter_has_a_setter() {
+        let filters = Filters::default()
+            .karaoke(Karaoke::new(1.0, 1.0, 220.0, 100.0))
+            .tremolo(Oscillation::new(2.0, 0.5))
+            .vibrato(Oscillation::new(2.0, 0.5))
+            .rotation(Rotation::new(0.25))
+            .distortion(Distortion::default().sin(0.5, 1.0).overall(0.0, 2.0))
+            .channel_mix(ChannelMix::new(0.5, 0.5, 0.5, 0.5))
+            .plugin("echo", json!({"delay": 1.5}))
+            .plugin("reverb", true);
+        let sent = serde_json::to_value(&filters).unwrap();
+        assert_eq!(sent["distortion"]["sinOffset"], 0.5);
+        assert_eq!(sent["distortion"]["scale"], 2.0);
+        assert_eq!(
+            sent["pluginFilters"],
+            json!({"echo": {"delay": 1.5}, "reverb": true})
+        );
+        assert_eq!(sent.as_object().unwrap().len(), 7);
+    }
 
     #[test]
     fn only_set_filters_are_sent() {

@@ -1,9 +1,12 @@
 //! The player of one guild.
 
 use std::fmt;
+use std::future::IntoFuture;
 use std::time::Duration;
 
+use rda_base::rt::BoxFuture;
 use rda_model::id::{ChannelId, GuildId};
+use rda_model::patch::Patch;
 use serde_json::Value;
 
 use crate::client::Lavalink;
@@ -69,6 +72,117 @@ pub struct PlayerSnapshot {
     pub volume: u16,
     /// Whether the node is connected to the Discord voice server.
     pub connected: bool,
+    /// The round trip between the node and the Discord voice server; `None`
+    /// while it is not connected.
+    pub ping: Option<Duration>,
+    /// The filters that are on.
+    pub filters: Filters,
+    /// What happens when the track finishes.
+    pub repeat: Repeat,
+}
+
+/// A track to play, from [`Player::play`]; await it to play it.
+#[must_use = "nothing plays until it is awaited"]
+pub struct Play<'a> {
+    player: &'a Player,
+    track: Track,
+    start_at: Option<Duration>,
+    end_at: Option<Duration>,
+    paused: bool,
+}
+
+impl Play<'_> {
+    /// Starts at `position` instead of the beginning: to go on where a
+    /// listener stopped, or to skip an intro.
+    pub fn start_at(mut self, position: Duration) -> Self {
+        self.start_at = Some(position);
+        self
+    }
+
+    /// Ends the track at `position`, as if it were over there: the next
+    /// queued track starts.
+    pub fn end_at(mut self, position: Duration) -> Self {
+        self.end_at = Some(position);
+        self
+    }
+
+    /// Loads the track without playing it yet;
+    /// [`pause(false)`](Player::pause) starts it.
+    pub fn paused(mut self) -> Self {
+        self.paused = true;
+        self
+    }
+
+    /// Attaches `user_data`, which comes back in the track's events (for
+    /// example who asked for it), instead of the track's own.
+    pub fn user_data(mut self, user_data: Value) -> Self {
+        self.track.user_data = user_data;
+        self
+    }
+
+    async fn send(self) -> Result<PlayerInfo, Error> {
+        let Self { player, track, .. } = &self;
+        let guild = player.guild;
+        // The current track at once: the event that it has ended can
+        // overtake the node's answer.
+        let change = player
+            .client
+            .with_slot_mut(guild, |slot| slot.replace(track.clone()))
+            .ok_or(Error::NoPlayer { guild })?;
+        let mut update = play_update(track);
+        update.position = self.start_at;
+        update.end_time = self.end_at.map_or(Patch::Absent, Patch::Set);
+        update.paused = Some(self.paused);
+        let played = player.send(update).await;
+        if played.is_ok() {
+            player
+                .client
+                .with_slot_mut(guild, |slot| slot.replaced(change));
+        } else {
+            player.take_back(change, None);
+        }
+        played
+    }
+}
+
+impl fmt::Debug for Play<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Play")
+            .field("guild", &self.player.guild)
+            .field("track", &self.track.info.title)
+            .field("start_at", &self.start_at)
+            .field("end_at", &self.end_at)
+            .field("paused", &self.paused)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> IntoFuture for Play<'a> {
+    type Output = Result<PlayerInfo, Error>;
+    type IntoFuture = BoxFuture<'a, Self::Output>;
+
+    /// Plays the track.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoPlayer`] after the player was destroyed,
+    /// [`Error::NoSession`] while its node reconnects, or the request's
+    /// error.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.send())
+    }
+}
+
+/// The update that plays `track`.
+fn play_update(track: &Track) -> PlayerUpdate {
+    PlayerUpdate {
+        track: Some(TrackUpdate::Play {
+            encoded: track.encoded.clone(),
+            user_data: track.user_data.clone(),
+        }),
+        paused: Some(false),
+        ..PlayerUpdate::default()
+    }
 }
 
 impl Player {
@@ -92,6 +206,9 @@ impl Player {
             paused: slot.paused,
             volume: slot.volume,
             connected: slot.state.connected,
+            ping: slot.state.ping,
+            filters: slot.filters.clone().unwrap_or_default(),
+            repeat: slot.queue.repeat(),
         })
     }
 
@@ -104,52 +221,36 @@ impl Player {
     /// Its [`user_data`](Track::user_data) is sent along. When this fails,
     /// the current track plays on.
     ///
-    /// # Errors
+    /// Await it, or say first where to start and to end:
     ///
-    /// [`Error::NoPlayer`] after the player was destroyed,
-    /// [`Error::NoSession`] while its node reconnects, or the request's
-    /// error.
-    pub async fn play(&self, track: &Track) -> Result<PlayerInfo, Error> {
-        self.play_with(track, track.user_data.clone()).await
+    /// ```no_run
+    /// # async fn run(player: rda_lavalink::Player, track: rda_lavalink::model::Track)
+    /// # -> Result<(), rda_lavalink::Error> {
+    /// use std::time::Duration;
+    ///
+    /// player.play(&track).start_at(Duration::from_secs(90)).await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn play(&self, track: &Track) -> Play<'_> {
+        Play {
+            player: self,
+            track: track.clone(),
+            start_at: None,
+            end_at: None,
+            paused: false,
+        }
     }
 
     /// Plays `track` like [`play`](Self::play) with `user_data` attached,
     /// which comes back in the track's events (for example who asked for
     /// it), instead of the track's own.
-    ///
-    /// # Errors
-    ///
-    /// As [`play`](Self::play).
-    pub async fn play_with(&self, track: &Track, user_data: Value) -> Result<PlayerInfo, Error> {
-        let mut track = track.clone();
-        track.user_data = user_data;
-        // The current track at once: the event that it has ended can
-        // overtake the node's answer.
-        let change = self
-            .client
-            .with_slot_mut(self.guild, |slot| slot.replace(track.clone()))
-            .ok_or(Error::NoPlayer { guild: self.guild })?;
-        let played = self.start(&track).await;
-        if played.is_ok() {
-            self.client
-                .with_slot_mut(self.guild, |slot| slot.replaced(change));
-        } else {
-            self.take_back(change, None);
-        }
-        played
+    pub fn play_with(&self, track: &Track, user_data: Value) -> Play<'_> {
+        self.play(track).user_data(user_data)
     }
 
     /// Sends `track`, which is the current one already, to the node.
     pub(crate) async fn start(&self, track: &Track) -> Result<PlayerInfo, Error> {
-        self.send(PlayerUpdate {
-            track: Some(TrackUpdate::Play {
-                encoded: track.encoded.clone(),
-                user_data: track.user_data.clone(),
-            }),
-            paused: Some(false),
-            ..PlayerUpdate::default()
-        })
-        .await
+        self.send(play_update(track)).await
     }
 
     /// Pauses (`true`) or resumes (`false`) playback.
@@ -396,6 +497,7 @@ impl Player {
             match (skipped, skipped_to) {
                 (Some(skipped), next) if !skipped.ended => {
                     slot.set_track(Some(skipped.track));
+                    slot.end_time = skipped.end_time;
                     if let Some(next) = next {
                         slot.queue.push_front(next);
                     }

@@ -1077,6 +1077,58 @@ async fn a_pause_is_not_played_time() {
 }
 
 #[tokio::test]
+async fn a_track_can_start_and_end_where_asked() {
+    let setup = setup(2).await;
+    let player = join(&setup).await;
+    let song = load(&setup, "Song").await;
+    player
+        .play(&song)
+        .start_at(Duration::from_secs(60))
+        .end_at(Duration::from_secs(90))
+        .paused()
+        .user_data(json!({"by": 1}))
+        .await
+        .unwrap();
+    let snapshot = player.snapshot().unwrap();
+    assert!(snapshot.paused);
+    assert_eq!(snapshot.position, Duration::from_secs(60));
+    assert_eq!(snapshot.track.unwrap().user_data, json!({"by": 1}));
+    assert_eq!(snapshot.repeat, crate::queue::Repeat::Off);
+
+    // The other node ends it there as well.
+    let sent = |node: usize| setup.nodes[node].requests(&Method::PATCH, "/v4/sessions/");
+    let first = usize::from(sent(0).is_empty());
+    let last = sent(first).pop().unwrap();
+    assert_eq!(last.body["position"], 60_000);
+    assert_eq!(last.body["endTime"], 90_000);
+    setup.nodes[first].kill();
+    until("the player on the other node", || {
+        sent(1 - first)
+            .iter()
+            .any(|request| request.body["endTime"] == 90_000)
+    })
+    .await;
+
+    // The next track has none of it.
+    player.play(&song).await.unwrap();
+    let last = sent(1 - first).pop().unwrap();
+    assert_eq!(last.body["paused"], false);
+    assert!(last.body.get("endTime").is_none());
+}
+
+#[tokio::test]
+async fn saved_tracks_are_read_again() {
+    let setup = setup(1).await;
+    let song = load(&setup, "Übung").await;
+    let read = setup.lavalink.decode_track(&song.encoded).await.unwrap();
+    assert_eq!(read, song);
+    let saved = [&*song.encoded, "enc-other"];
+    let read = setup.lavalink.decode_tracks(&saved).await.unwrap();
+    assert_eq!(read[1].info.title, "other");
+    assert!(setup.lavalink.decode_track("broken").await.is_err());
+}
+
+#[tokio::test]
 async fn a_join_lost_in_an_outage_is_sent_again() {
     let setup = setup(1).await;
     let waiting = joining(&setup, channel()).await;

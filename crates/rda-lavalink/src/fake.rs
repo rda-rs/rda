@@ -172,6 +172,15 @@ impl FakeNode {
                 let identifier = decode(path.split("identifier=").nth(1).unwrap_or(""));
                 (StatusCode::OK, load(&identifier))
             }
+            (&Method::GET, ["", "v4", "decodetrack"]) => {
+                let encoded = decode(path.split("encodedTrack=").nth(1).unwrap_or(""));
+                decoded(&encoded)
+            }
+            (&Method::POST, ["", "v4", "decodetracks"]) => {
+                let tracks = body.as_array().unwrap().iter();
+                let tracks = tracks.map(|track| decoded(track.as_str().unwrap()).1);
+                (StatusCode::OK, tracks.collect())
+            }
             (&Method::GET, ["", "v4", "info"]) => (
                 StatusCode::OK,
                 json!({"version": {"semver": "4.0.8", "major": 4, "minor": 0, "patch": 8},
@@ -224,6 +233,14 @@ impl FakeNode {
 
 fn error(status: u16, message: &str) -> Value {
     json!({"timestamp": 0, "status": status, "error": message, "message": message, "path": "/"})
+}
+
+/// The track of an encoded form, which begins with `enc-` here.
+fn decoded(encoded: &str) -> (StatusCode, Value) {
+    match encoded.strip_prefix("enc-") {
+        Some(title) => (StatusCode::OK, track_json(title)),
+        None => (StatusCode::BAD_REQUEST, error(400, "Not a track")),
+    }
 }
 
 fn new_player(guild: &str) -> Value {

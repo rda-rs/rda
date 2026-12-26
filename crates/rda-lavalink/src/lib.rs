@@ -79,4 +79,4 @@ mod tests;
 
 pub use client::{Events, Lavalink, LavalinkBuilder, LavalinkEvent};
 pub use error::Error;
-pub use player::{Enqueued, Player, PlayerSnapshot};
+pub use player::{Enqueued, Play, Player, PlayerSnapshot};

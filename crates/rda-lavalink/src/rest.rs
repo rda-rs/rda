@@ -19,7 +19,7 @@ use serde::de::DeserializeOwned;
 use crate::error::Error;
 use crate::model::message::Stats;
 use crate::model::player::{ErrorResponse, Info, PlayerInfo, PlayerUpdate};
-use crate::model::track::LoadResult;
+use crate::model::track::{LoadResult, Track};
 
 /// The REST client of one node. Cheap to clone.
 #[derive(Clone)]
@@ -70,6 +70,35 @@ impl Rest {
         // GET /v4/loadtracks?identifier=...
         let path = format!("/v4/loadtracks?identifier={}", encode(identifier));
         self.json(Method::GET, &path, None).await
+    }
+
+    /// Reads the track in its [`encoded`](Track::encoded) form, such as one
+    /// kept in a database.
+    ///
+    /// # Errors
+    ///
+    /// [`Error`] when the request fails, or the node cannot read the track,
+    /// for example because the plugin of its source is missing.
+    pub async fn decode_track(&self, encoded: &str) -> Result<Track, Error> {
+        // lavalink: lavalink.dev/api/rest, "Track Decoding":
+        // GET /v4/decodetrack?encodedTrack=...
+        let path = format!("/v4/decodetrack?encodedTrack={}", encode(encoded));
+        self.json(Method::GET, &path, None).await
+    }
+
+    /// Reads several tracks at once, like [`decode_track`](Self::decode_track).
+    ///
+    /// # Errors
+    ///
+    /// As [`decode_track`](Self::decode_track); one track the node cannot
+    /// read fails the request.
+    pub async fn decode_tracks<T: AsRef<str>>(&self, encoded: &[T]) -> Result<Vec<Track>, Error> {
+        // lavalink: lavalink.dev/api/rest, "Track Decoding":
+        // POST /v4/decodetracks with an array of encoded tracks.
+        let encoded: Vec<&str> = encoded.iter().map(AsRef::as_ref).collect();
+        let body = serde_json::to_vec(&encoded)?;
+        self.json(Method::POST, "/v4/decodetracks", Some(body))
+            .await
     }
 
     /// Changes the player of `guild` in `session`, creating it when it does

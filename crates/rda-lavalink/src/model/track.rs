@@ -214,6 +214,10 @@ pub struct Exception {
     /// The cause, as Lavalink describes it.
     #[serde(default)]
     pub cause: String,
+    /// The stack trace of the cause, for the log; `None` from a node that
+    /// does not send it.
+    #[serde(default)]
+    pub cause_stack_trace: Option<String>,
 }
 
 impl fmt::Display for Exception {
