@@ -201,7 +201,7 @@ async fn clearing_sends_nulls() {
 
     guild()
         .edit_member(&http, target())
-        .nick("")
+        .nickname("")
         .disconnect()
         .clear_timeout()
         .roles([])
@@ -225,9 +225,9 @@ async fn nick_is_short_for_nickname() {
     let edit = || guild().edit_member(&http, target());
 
     edit().nickname("Sleepy").await.unwrap();
-    edit().nick("Sleepy").await.unwrap();
+    edit().nickname("Sleepy").await.unwrap();
     edit().clear_nickname().await.unwrap();
-    edit().clear_nick().await.unwrap();
+    edit().clear_nickname().await.unwrap();
 
     let calls = discord.calls_to(Method::Patch, MEMBER);
     let bodies: Vec<_> = calls.iter().map(|call| call.json().to_string()).collect();
@@ -243,7 +243,7 @@ async fn invalid_changes_send_nothing() {
     let edit = || guild().edit_member(&http, target());
 
     assert!(edit().await.is_err(), "an edit without changes is refused");
-    let long = edit().nick("x".repeat(33)).await.unwrap_err();
+    let long = edit().nickname("x".repeat(33)).await.unwrap_err();
     assert!(long.is_user());
     let late = Timestamp::from_unix_millis(29 * 24 * 3600 * 1000).unwrap();
     assert!(edit().timeout_until(late).await.unwrap_err().is_user());
@@ -329,7 +329,7 @@ async fn nickname_and_timeout_apply_the_hierarchy() {
     assert!(denied(
         &guild()
             .edit_member(&via, target())
-            .nick("Calm")
+            .nickname("Calm")
             .await
             .unwrap_err()
     ));
@@ -501,7 +501,7 @@ async fn a_user_joins_after_a_login() {
     assert_eq!(calls[0].json(), body);
 
     // Not sent: the preflight knows.
-    assert!(denied(&add().nick("Ada").await.unwrap_err()));
+    assert!(denied(&add().nickname("Ada").await.unwrap_err()));
     assert!(denied(&add().roles([role_id(MOD)]).await.unwrap_err()));
     assert_eq!(discord.calls().len(), 2);
 }

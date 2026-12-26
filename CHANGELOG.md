@@ -43,6 +43,30 @@ need none of it.
   `include_roles` of both prune requests, `role_ids` and `target_user_ids` of
   `CreateGuildInviteRequest`. The `description` of
   `ApplicationUpdateFormPartial` is a text.
+- **One name for each thing.** Gone are `EditMember::nick` and `clear_nick`
+  (use `nickname`), `EmbedImage::alt` (`description`),
+  `MessageBuilder::push_strike`, `push_codeblock` and `quote`
+  (`push_strikethrough`, `push_code_block`, `push_quote`). `nick` of a member
+  who is added with an OAuth2 token is `nickname`.
+- `Reply::attach_files` is `Reply::files`, like `embeds` and `components`; the
+  files attached so far are in `attached_files()`.
+- `ephemeral()` of a confirmation and of a paginator takes no value, as on a
+  reply. Use `ephemeral_if(..)` for a condition.
+- `AuditQuery::new(guild, actions)` finds entries with any target;
+  `.for_target(id)` asks for one.
+- `wait_for_modal` starts to wait when it is called, not when its future is
+  awaited, so nothing is missed in between.
+- `ModalField` has one `read`, which gets the label of the input.
+- `VoiceShardSender::update_voice_state` takes a `VoiceStateRequest` (now in
+  `rda::model::gateway::voice`, with public fields).
+- The extension traits (`ChannelIdExt`, `MessageExt`, `OrUser` …) can only be
+  implemented by RDA; implement `AsMessage` to give a type of your own the
+  methods of a message. `ImageHash`, `ChoiceValue`, `Nonce` and
+  `paginate::Bound` can get more variants, so a `match` on them needs a `_`
+  arm. The refused color of `InvalidRoleColor` is in `value()`.
+- `rda::executor` and `InteractionWorker` with its settings are no longer
+  public: they are the inside of the client. The default limits of event
+  handlers are in `rda::client`.
 - `count_guild_scheduled_event_users` and `get_guild_widget_png` have setters
   for their query parameters.
 - These can be missing and are an `Option`: `UserPii::locale` and

@@ -135,9 +135,8 @@ impl IntoFuture for CreateWebhook {
 /// token you have can post messages through
 /// [`WebhookHttp`](rda_http::webhook::WebhookHttp), without the bot.
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
-pub trait WebhookIdExt {
+/// Only RDA implements this trait.
+pub trait WebhookIdExt: crate::sealed::Sealed {
     /// Changes the webhook: set its name, avatar or channel on the returned
     /// [`EditWebhook`], then await it for the webhook as it is afterwards.
     /// Needs the Manage Webhooks permission.

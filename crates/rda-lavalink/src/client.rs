@@ -8,7 +8,9 @@ use std::time::Duration;
 use rda_base::time::{Clock, Mono};
 use rda_http::transport::{ReqwestTransport, Transport, TransportConfig};
 use rda_model::gateway::VoiceServerUpdate;
-use rda_model::gateway::voice::{ShardSessionChange, VoiceConnector, VoiceShardSender};
+use rda_model::gateway::voice::{
+    ShardSessionChange, VoiceConnector, VoiceShardSender, VoiceStateRequest,
+};
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::voice::VoiceState;
 use rda_rt::tokio::{Cancellation, RealClock};
@@ -734,7 +736,10 @@ impl Lavalink {
             (sender, sent, pending, send)
         };
         sent.mark_unchanged();
-        if send && let Err(error) = sender.update_voice_state(guild, Some(channel), false, true) {
+        if send
+            && let Err(error) =
+                sender.update_voice_state(VoiceStateRequest::join(guild, channel).self_deaf(true))
+        {
             pending.undo().await;
             return Err(error.into());
         }
@@ -790,7 +795,7 @@ impl Lavalink {
         // The leave goes out before anything is awaited: sent later, it
         // could undo another join that began in the meantime.
         if let Some(sender) = sender {
-            let _ = sender.update_voice_state(guild, None, false, false);
+            let _ = sender.update_voice_state(VoiceStateRequest::leave(guild));
         }
         Some(node)
     }
@@ -812,7 +817,7 @@ impl Lavalink {
         };
         // Before the await, so it cannot undo a join that begins meanwhile.
         let left = match sender {
-            Some(sender) => sender.update_voice_state(guild, None, false, false),
+            Some(sender) => sender.update_voice_state(VoiceStateRequest::leave(guild)),
             None => Ok(()),
         };
         self.destroy_on(slot.node, guild).await;
@@ -1228,7 +1233,9 @@ impl Lavalink {
             (sender, channel, slot.self_deaf)
         };
         tracing::debug!(%guild, code, "asking for a new voice connection for the Lavalink player");
-        if let Err(error) = sender.update_voice_state(guild, Some(channel), false, deaf) {
+        if let Err(error) =
+            sender.update_voice_state(VoiceStateRequest::join(guild, channel).self_deaf(deaf))
+        {
             tracing::warn!(%guild, %error, "could not ask for a new voice connection");
         }
     }
@@ -1504,7 +1511,7 @@ impl Lavalink {
             };
             // Should the join be answered after all.
             if let Some(sender) = sender {
-                let _ = sender.update_voice_state(guild, None, false, false);
+                let _ = sender.update_voice_state(VoiceStateRequest::leave(guild));
             }
             if let Some(node) = node {
                 client.disconnected(node, guild).await;
@@ -1657,7 +1664,9 @@ impl VoiceConnector for Lavalink {
         };
         self.start();
         for (guild, channel, deaf) in rejoin {
-            if let Err(error) = sender.update_voice_state(guild, Some(channel), false, deaf) {
+            if let Err(error) =
+                sender.update_voice_state(VoiceStateRequest::join(guild, channel).self_deaf(deaf))
+            {
                 tracing::warn!(%guild, %error, "could not rejoin voice after a new gateway session");
             }
         }

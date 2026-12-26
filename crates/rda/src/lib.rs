@@ -149,7 +149,7 @@ pub mod error;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod event;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-pub mod executor;
+mod executor;
 #[cfg(feature = "framework")]
 pub mod ext;
 #[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
@@ -213,6 +213,7 @@ pub mod resolve;
     feature = "http-mode"
 ))]
 mod run_mode;
+mod sealed;
 #[cfg(all(
     any(feature = "http-mode", feature = "webhook-events"),
     not(target_arch = "wasm32")
@@ -1502,6 +1503,10 @@ macro_rules! __test_runtime {
 #[cfg(feature = "framework")]
 pub mod __private {
     pub use crate::interaction::worker::Onward;
+    // Runs a `Router` without a client: for `rda-test` and RDA's own tests.
+    pub use crate::interaction::worker::{
+        InteractionHandler, InteractionWorker, WorkerConfig, WorkerStats,
+    };
     pub use rda_base::rt::BoxFuture;
 
     #[cfg(any(feature = "test-util", not(target_arch = "wasm32")))]

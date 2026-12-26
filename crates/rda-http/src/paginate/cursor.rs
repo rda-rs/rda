@@ -272,6 +272,7 @@ impl std::error::Error for CursorError {}
 /// let id = MessageId::new(42 << 22).unwrap();
 /// assert_eq!(Bound::from(id).before_id(), Some(id));
 /// ```
+#[non_exhaustive]
 pub enum Bound<M> {
     /// An ID; the bound is exclusive.
     Id(Id<M>),

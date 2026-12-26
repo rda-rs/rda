@@ -45,13 +45,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rda_base::time::Mono;
 use rda_gateway::dispatch::{Dispatch, Envelope, Lifecycle, Overflow, Payload};
-use rda_gateway::shard::command::VoiceStateRequest;
 use rda_gateway::shard::control::ShardHandle;
 use rda_model::gateway::DispatchEvent;
-use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::id::{GuildId, UserId};
 
 pub use rda_model::gateway::voice::{
-    ShardSessionChange, VoiceConnector, VoiceSendError, VoiceShardSender,
+    ShardSessionChange, VoiceConnector, VoiceSendError, VoiceShardSender, VoiceStateRequest,
 };
 /// RDA's voice client (feature `voice`): see the `rda-voice` crate.
 #[cfg(feature = "voice")]
@@ -67,26 +66,15 @@ pub(crate) struct ShardVoiceSender {
 }
 
 impl VoiceShardSender for ShardVoiceSender {
-    fn update_voice_state(
-        &self,
-        guild: GuildId,
-        channel: Option<ChannelId>,
-        self_mute: bool,
-        self_deaf: bool,
-    ) -> Result<(), VoiceSendError> {
+    fn update_voice_state(&self, state: VoiceStateRequest) -> Result<(), VoiceSendError> {
+        let guild = state.guild_id;
         let shards = (self.shards)();
         let total = NonZeroU32::new(u32::try_from(shards.len()).unwrap_or(u32::MAX))
             .ok_or(VoiceSendError::NotRunning)?;
         let shard = usize::try_from(guild.shard_id(total)).unwrap_or(usize::MAX);
         let handle = shards.get(shard).ok_or(VoiceSendError::NoShard { guild })?;
-        let request = match channel {
-            Some(channel) => VoiceStateRequest::join(guild, channel),
-            None => VoiceStateRequest::leave(guild),
-        }
-        .self_mute(self_mute)
-        .self_deaf(self_deaf);
         handle
-            .queue_voice_state(&request)
+            .queue_voice_state(&state)
             .map_err(|error| VoiceSendError::Refused(error.to_string()))
     }
 
@@ -182,6 +170,8 @@ impl Dispatch for Observed {
 
 #[cfg(test)]
 mod tests {
+    use rda_model::id::ChannelId;
+
     use std::sync::Mutex;
 
     use rda_gateway::shard::control;
@@ -394,17 +384,15 @@ mod tests {
         // (7 >> 22) % 2 == 0: guild 7 is on shard 0.
         let guild = GuildId::new(7).unwrap();
         assert_eq!(sender.shard_of(guild), Some(0));
-        sender
-            .update_voice_state(guild, Some(ChannelId::new(9).unwrap()), false, true)
-            .unwrap();
+        let join = VoiceStateRequest::join(guild, ChannelId::new(9).unwrap()).self_deaf(true);
+        sender.update_voice_state(join).unwrap();
         // Only the guild's shard matters: without shard 1 it still works,
         // without shard 0 the command is refused.
         drop(second_control);
-        let join = Some(ChannelId::new(9).unwrap());
-        assert!(sender.update_voice_state(guild, join, false, true).is_ok());
+        assert!(sender.update_voice_state(join).is_ok());
         drop(first_control);
         assert!(matches!(
-            sender.update_voice_state(guild, join, false, true),
+            sender.update_voice_state(join),
             Err(VoiceSendError::Refused(_))
         ));
 
@@ -412,7 +400,7 @@ mod tests {
             shards: Arc::new(Vec::new),
         };
         assert_eq!(
-            stopped.update_voice_state(guild, None, false, false),
+            stopped.update_voice_state(VoiceStateRequest::leave(guild)),
             Err(VoiceSendError::NotRunning)
         );
         assert_eq!(stopped.shard_of(guild), None);

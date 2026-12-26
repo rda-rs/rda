@@ -107,9 +107,8 @@ impl TypingTask {
 
 /// Starts a lasting typing indicator in a channel; in the prelude.
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
-pub trait TypingExt {
+/// Only RDA implements this trait.
+pub trait TypingExt: crate::sealed::Sealed {
     /// Shows the typing indicator in the channel until the returned guard
     /// is dropped; see [`TypingGuard`]. `via` is the context whose client
     /// runs the task (a handler's, a task's or a job's).

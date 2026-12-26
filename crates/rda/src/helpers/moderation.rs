@@ -79,8 +79,7 @@ use crate::error::{Error, Result};
 /// and with the "This only works in a server." user error
 /// outside a guild.
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
+/// Every [`MemberData`] has these methods.
 pub trait ModerationExt: MemberData {
     /// Whether the bot may ban this member: `BAN_MEMBERS`, the member is
     /// neither the bot nor the owner, and the member's highest role is

@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
-use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
+use rda::__private::{InteractionWorker, WorkerConfig};
+use rda::interaction::IncomingInteraction;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::{InteractionFrame, channel};
@@ -99,7 +100,7 @@ const DETAILED: &str = r#"{"id":"7","application_id":"3","type":2,"token":"tok",
 
 /// Runs one interaction through a worker and returns it as the handler
 /// saw it, with the worker's counters.
-async fn received(payload: &str) -> (IncomingInteraction, rda::interaction::WorkerStats) {
+async fn received(payload: &str) -> (IncomingInteraction, rda::__private::WorkerStats) {
     let discord = MockDiscord::new();
     discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
     let seen = Arc::new(Mutex::new(None));

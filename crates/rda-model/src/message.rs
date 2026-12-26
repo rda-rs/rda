@@ -129,6 +129,7 @@ impl Attachment {
 /// assert_eq!(nonce, Nonce::Integer(42));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Nonce {
     /// An integer nonce.
     Integer(i64),

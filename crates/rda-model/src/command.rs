@@ -117,6 +117,7 @@ impl OptionKind {
 
 /// The value of a predefined choice.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum ChoiceValue {
     /// For a [`String`](OptionKind::String) option.
     String(String),
@@ -124,6 +125,17 @@ pub enum ChoiceValue {
     Integer(i64),
     /// For a [`Number`](OptionKind::Number) option.
     Number(f64),
+}
+
+/// The JSON value that Discord takes for the choice.
+impl From<ChoiceValue> for crate::raw::RawValue {
+    fn from(value: ChoiceValue) -> Self {
+        match value {
+            ChoiceValue::String(text) => Self::String(text.into()),
+            ChoiceValue::Integer(number) => Self::Int(number),
+            ChoiceValue::Number(number) => Self::Float(number),
+        }
+    }
 }
 
 /// A localized text: the default and its translations by Discord locale.

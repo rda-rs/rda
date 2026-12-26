@@ -8,7 +8,7 @@ use std::time::Duration;
 use rda_base::time::Clock;
 use rda_model::gateway::VoiceServerUpdate;
 use rda_model::gateway::voice::{
-    ShardSessionChange, VoiceConnector, VoiceSendError, VoiceShardSender,
+    ShardSessionChange, VoiceConnector, VoiceSendError, VoiceShardSender, VoiceStateRequest,
 };
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::voice::VoiceState;
@@ -69,13 +69,8 @@ pub(crate) struct Gateway {
 }
 
 impl VoiceShardSender for Gateway {
-    fn update_voice_state(
-        &self,
-        _guild: GuildId,
-        channel: Option<ChannelId>,
-        mute: bool,
-        deaf: bool,
-    ) -> Result<(), VoiceSendError> {
+    fn update_voice_state(&self, state: VoiceStateRequest) -> Result<(), VoiceSendError> {
+        let (channel, mute, deaf) = (state.channel_id, state.self_mute, state.self_deaf);
         let first = self.sent.lock().unwrap().is_empty();
         assert!(
             deaf != self.receive || !first,

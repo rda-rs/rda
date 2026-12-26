@@ -11,8 +11,10 @@
 use std::fmt;
 
 use bytes::Bytes;
+/// The bot's voice state, as every voice backend asks for it.
+pub use rda_model::gateway::voice::VoiceStateRequest;
 use rda_model::gateway::{ActivityType, Intents, PresenceStatus};
-use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::id::{GuildId, UserId};
 use serde_json::{Map, Value, json};
 
 use super::outbound::{GatewayCommandError, check_size};
@@ -598,122 +600,45 @@ impl fmt::Display for MemberRequestError {
 
 impl std::error::Error for MemberRequestError {}
 
-/// Serializes `{"op": op, "d": d}` and checks its size.
-/// The bot's voice state in a guild (opcode 4, Update Voice State): joins,
-/// moves to or leaves a voice channel.
-///
-/// Discord answers a join or move with a `VOICE_STATE_UPDATE` for the bot
-/// and a `VOICE_SERVER_UPDATE`, which a voice backend needs to connect.
-///
-/// # Examples
-///
-/// ```
-/// use rda_gateway::shard::command::VoiceStateRequest;
-/// use rda_model::id::{ChannelId, GuildId};
-///
-/// let guild = GuildId::new(1).unwrap();
-/// let join = VoiceStateRequest::join(guild, ChannelId::new(2).unwrap()).self_deaf(true);
-/// assert!(join.payload().is_ok());
-/// assert_eq!(VoiceStateRequest::leave(guild).channel_id(), None);
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VoiceStateRequest {
-    guild_id: GuildId,
-    channel_id: Option<ChannelId>,
-    self_mute: bool,
-    self_deaf: bool,
+/// The serialized opcode 4 command for `state`.
+pub(crate) fn voice_state_payload(state: &VoiceStateRequest) -> Result<Bytes, GatewayCommandError> {
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Update Voice State": guild_id, channel_id (null to disconnect),
+    // self_mute, self_deaf; developers/topics/opcodes-and-status-codes.mdx:
+    // opcode 4 is Voice State Update.
+    encode(
+        4,
+        json!({
+            "guild_id": state.guild_id.to_string(),
+            "channel_id": state.channel_id.map(|id| id.to_string()),
+            "self_mute": state.self_mute,
+            "self_deaf": state.self_deaf,
+        }),
+    )
 }
 
-impl VoiceStateRequest {
-    /// Joins `channel` of `guild`, or moves there when the bot is already
-    /// in another channel of the guild. Not muted or deafened.
-    pub fn join(guild_id: GuildId, channel_id: ChannelId) -> Self {
-        Self {
-            guild_id,
-            channel_id: Some(channel_id),
-            self_mute: false,
-            self_deaf: false,
-        }
+/// Reads a voice state back from the command that [`voice_state_payload`]
+/// writes: a gateway process receives it from a worker. `None` when `payload`
+/// is not one.
+#[cfg(any(test, feature = "unstable-event-source"))]
+pub(crate) fn voice_state_from_payload(payload: &[u8]) -> Option<VoiceStateRequest> {
+    let value: Value = serde_json::from_slice(payload).ok()?;
+    if value.get("op")?.as_u64()? != 4 {
+        return None;
     }
-
-    /// Leaves voice in `guild`.
-    pub fn leave(guild_id: GuildId) -> Self {
-        Self {
-            guild_id,
-            channel_id: None,
-            self_mute: false,
-            self_deaf: false,
-        }
-    }
-
-    /// Shows the bot as muted (it should then send no audio).
-    #[must_use]
-    pub fn self_mute(mut self, muted: bool) -> Self {
-        self.self_mute = muted;
-        self
-    }
-
-    /// Shows the bot as deafened. Music bots usually set this: it tells
-    /// users the bot does not listen, and does not change what it sends.
-    #[must_use]
-    pub fn self_deaf(mut self, deafened: bool) -> Self {
-        self.self_deaf = deafened;
-        self
-    }
-
-    /// The guild.
-    pub fn guild_id(&self) -> GuildId {
-        self.guild_id
-    }
-
-    /// The channel to join, or `None` to leave.
-    pub fn channel_id(&self) -> Option<ChannelId> {
-        self.channel_id
-    }
-
-    /// Reads a voice state back from its serialized opcode 4 command, as
-    /// [`payload`](Self::payload) writes it: for a process that receives
-    /// the command from elsewhere, such as a gateway process sending a
-    /// worker's voice state. `None` when `payload` is not one.
-    pub fn from_payload(payload: &[u8]) -> Option<Self> {
-        let value: Value = serde_json::from_slice(payload).ok()?;
-        if value.get("op")?.as_u64()? != 4 {
-            return None;
-        }
-        let data = value.get("d")?;
-        let flag = |name: &str| data.get(name).and_then(Value::as_bool).unwrap_or(false);
-        Some(Self {
-            guild_id: data.get("guild_id")?.as_str()?.parse().ok()?,
-            channel_id: match data.get("channel_id")? {
-                Value::Null => None,
-                id => Some(id.as_str()?.parse().ok()?),
-            },
-            self_mute: flag("self_mute"),
-            self_deaf: flag("self_deaf"),
-        })
-    }
-
-    /// The serialized opcode 4 command.
-    ///
-    /// # Errors
-    ///
-    /// Never in practice: the command is far below Discord's size limit.
-    /// The `Result` keeps it in line with the other commands.
-    pub fn payload(&self) -> Result<Bytes, GatewayCommandError> {
-        // discord: discord-api-docs developers/events/gateway-events.mdx,
-        // "Update Voice State": guild_id, channel_id (null to disconnect),
-        // self_mute, self_deaf; developers/topics/opcodes-and-status-codes.mdx:
-        // opcode 4 is Voice State Update.
-        encode(
-            4,
-            json!({
-                "guild_id": self.guild_id.to_string(),
-                "channel_id": self.channel_id.map(|id| id.to_string()),
-                "self_mute": self.self_mute,
-                "self_deaf": self.self_deaf,
-            }),
-        )
-    }
+    let data = value.get("d")?;
+    let flag = |name: &str| data.get(name).and_then(Value::as_bool).unwrap_or(false);
+    let guild = data.get("guild_id")?.as_str()?.parse().ok()?;
+    let channel = match data.get("channel_id")? {
+        Value::Null => None,
+        id => Some(id.as_str()?.parse().ok()?),
+    };
+    let state = VoiceStateRequest::to(guild, channel);
+    Some(
+        state
+            .self_mute(flag("self_mute"))
+            .self_deaf(flag("self_deaf")),
+    )
 }
 
 /// Asks for the voice status and call start of a guild's channels (opcode
@@ -805,6 +730,7 @@ impl SoundboardSoundsRequest {
     }
 }
 
+/// Serializes `{"op": op, "d": d}` and checks its size.
 fn encode(op: u8, d: Value) -> Result<Bytes, GatewayCommandError> {
     let payload = json!({ "op": op, "d": d }).to_string();
     check_size(payload.as_bytes())?;
@@ -813,6 +739,8 @@ fn encode(op: u8, d: Value) -> Result<Bytes, GatewayCommandError> {
 
 #[cfg(test)]
 mod tests {
+    use rda_model::id::ChannelId;
+
     use super::*;
     use crate::shard::outbound::MAX_PAYLOAD;
 
@@ -826,21 +754,21 @@ mod tests {
             .self_deaf(true)
             .self_mute(false);
         assert_eq!(
-            text(&join.payload().unwrap()),
+            text(&voice_state_payload(&join).unwrap()),
             json!({"op": 4, "d": {"guild_id": "41", "channel_id": "9", "self_mute": false, "self_deaf": true}})
         );
         let leave = VoiceStateRequest::leave(guild());
         assert_eq!(
-            text(&leave.payload().unwrap())["d"]["channel_id"],
+            text(&voice_state_payload(&leave).unwrap())["d"]["channel_id"],
             Value::Null
         );
-        assert_eq!(leave.guild_id(), guild());
+        assert_eq!(leave.guild_id, guild());
         for state in [join, leave] {
-            let payload = state.payload().unwrap();
-            assert_eq!(VoiceStateRequest::from_payload(&payload), Some(state));
+            let payload = voice_state_payload(&state).unwrap();
+            assert_eq!(voice_state_from_payload(&payload), Some(state));
         }
         let presence = BotPresence::online().payload().unwrap();
-        assert_eq!(VoiceStateRequest::from_payload(&presence), None);
+        assert_eq!(voice_state_from_payload(&presence), None);
     }
 
     #[test]

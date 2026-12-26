@@ -271,8 +271,8 @@ impl Reply {
         self
     }
 
-    /// The attached files.
-    pub fn files(&self) -> &[upload::Upload] {
+    /// The files attached so far.
+    pub fn attached_files(&self) -> &[upload::Upload] {
         &self.files
     }
 
@@ -502,7 +502,7 @@ impl Reply {
     /// # let (recording, samples): (Vec<u8>, Vec<u8>) = (vec![1; 64], vec![30; 32]);
     /// let voice = VoiceMessage::new(recording, Duration::from_secs(5), samples);
     /// let reply = Reply::new().voice_message(voice);
-    /// assert_eq!(reply.files().len(), 1);
+    /// assert_eq!(reply.attached_files().len(), 1);
     ///
     /// // Text is not allowed next to the recording.
     /// assert!(reply.content("Listen!").validate().is_err());
@@ -590,7 +590,7 @@ impl Reply {
     }
 
     /// Attaches every file of `files`, in order; see [`file`](Self::file).
-    pub fn attach_files(mut self, files: impl IntoIterator<Item = upload::Upload>) -> Self {
+    pub fn files(mut self, files: impl IntoIterator<Item = upload::Upload>) -> Self {
         self.files.extend(files);
         self
     }
@@ -1062,7 +1062,7 @@ impl Reply {
     ///     .file(Upload::bytes("chart.png", vec![0u8; 4]))
     ///     .embed(
     ///         Embed::new()
-    ///             .image(EmbedImage::new("https://example.com/map.png").alt("A map of the event area"))
+    ///             .image(EmbedImage::new("https://example.com/map.png").description("A map of the event area"))
     ///             .thumbnail("https://example.com/logo.png"),
     ///     )
     ///     .component(Component::row([Button::primary("👍", "like")]));
@@ -1610,7 +1610,7 @@ mod tests {
         }
         // Clearing starts over, also for the files attached so far.
         let cleared = kept.file(upload::Upload::bytes("a.txt", "a")).clear_files();
-        assert!(cleared.files().is_empty());
+        assert!(cleared.attached_files().is_empty());
         for body in edits(&cleared.keep_file(id(9))) {
             assert_eq!(body["attachments"], serde_json::json!([{"id": "9"}]));
         }
@@ -1799,12 +1799,12 @@ mod tests {
             .embed(
                 Embed::new()
                     .image("https://example.com/map.png")
-                    .thumbnail(EmbedImage::new("https://example.com/logo.png").alt("   ")),
+                    .thumbnail(EmbedImage::new("https://example.com/logo.png").description("   ")),
             )
             .embed(
                 Embed::new()
-                    .image(EmbedImage::new("https://example.com/map.png").alt("A map"))
-                    .thumbnail(EmbedImage::new("attachment://logo.png").alt("The logo")),
+                    .image(EmbedImage::new("https://example.com/map.png").description("A map"))
+                    .thumbnail(EmbedImage::new("attachment://logo.png").description("The logo")),
             );
         let found: Vec<_> = reply
             .accessibility_issues()

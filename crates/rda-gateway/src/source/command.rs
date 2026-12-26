@@ -35,7 +35,7 @@ use rda_rt::tokio::Cancellation;
 use serde_json::Value;
 
 use super::codec::{self, DecodeError, EnvelopeKeys, FLAG_MAC, Reader};
-use crate::shard::command::{BotPresence, VoiceStateRequest};
+use crate::shard::command::{BotPresence, voice_state_from_payload};
 use crate::shard::control::{self, CommandKind as Queued, Request, ShardControl, ShardHandle};
 use crate::shard::outbound::{GatewayCommandError, check_size};
 
@@ -384,7 +384,7 @@ pub async fn deliver(
             Queued::Presence(presence, command.payload)
         }
         CommandKind::VoiceState => {
-            let state = VoiceStateRequest::from_payload(&command.payload)
+            let state = voice_state_from_payload(&command.payload)
                 .ok_or(GatewayCommandError::Unsupported)?;
             return handle.queue_voice_state(&state);
         }
@@ -398,6 +398,7 @@ pub async fn deliver(
 #[cfg(test)]
 mod tests {
     use rda_model::gateway::PresenceStatus;
+    use rda_model::gateway::voice::VoiceStateRequest;
     use rda_model::id::{ChannelId, GuildId};
     use rda_rt::tokio::RealClock;
     use tokio::sync::Mutex;
@@ -449,7 +450,12 @@ mod tests {
             Err(GatewayCommandError::Unsupported)
         );
         let voice = VoiceStateRequest::join(GuildId::new(5).unwrap(), ChannelId::new(6).unwrap());
-        let voice = ShardCommand::new(0, voice.payload().unwrap(), at).unwrap();
+        let voice = ShardCommand::new(
+            0,
+            crate::shard::command::voice_state_payload(&voice).unwrap(),
+            at,
+        )
+        .unwrap();
         assert_eq!(voice.kind, CommandKind::VoiceState);
         assert_eq!(voice.guild_id(), Some(5));
         assert_eq!(voice.nonce(), None);

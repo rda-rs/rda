@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rda_base::time::{Clock, Mono};
-use rda_model::gateway::voice::VoiceShardSender;
+use rda_model::gateway::voice::{VoiceShardSender, VoiceStateRequest};
 use rda_model::id::{ChannelId, GuildId, UserId};
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
@@ -1067,7 +1067,8 @@ impl Driver {
             return;
         };
         let (mute, deaf) = self.own.flags();
-        if let Err(error) = sender.update_voice_state(self.settings.guild, channel, mute, deaf) {
+        let state = VoiceStateRequest::to(self.settings.guild, channel);
+        if let Err(error) = sender.update_voice_state(state.self_mute(mute).self_deaf(deaf)) {
             tracing::warn!(guild = %self.settings.guild, %error, "could not send the voice state");
         }
     }

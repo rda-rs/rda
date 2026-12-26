@@ -8,7 +8,7 @@ use rda_base::time::Clock;
 use rda_http::transport::Transport;
 use rda_model::gateway::VoiceServerUpdate;
 use rda_model::gateway::voice::{
-    ShardSessionChange, VoiceConnector, VoiceSendError, VoiceShardSender,
+    ShardSessionChange, VoiceConnector, VoiceSendError, VoiceShardSender, VoiceStateRequest,
 };
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::voice::VoiceState;
@@ -26,14 +26,9 @@ struct Sender {
 }
 
 impl VoiceShardSender for Sender {
-    fn update_voice_state(
-        &self,
-        guild: GuildId,
-        channel: Option<ChannelId>,
-        _self_mute: bool,
-        self_deaf: bool,
-    ) -> Result<(), VoiceSendError> {
-        self.sent.lock().unwrap().push((guild, channel, self_deaf));
+    fn update_voice_state(&self, state: VoiceStateRequest) -> Result<(), VoiceSendError> {
+        let sent = (state.guild_id, state.channel_id, state.self_deaf);
+        self.sent.lock().unwrap().push(sent);
         Ok(())
     }
 

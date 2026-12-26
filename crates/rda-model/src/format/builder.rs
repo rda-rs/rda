@@ -82,7 +82,7 @@ impl<T: Mentionable + ?Sized> Mentionable for &T {
 ///     .push_bold(escape_markdown("*star*"))
 ///     .push_safe(" (@everyone)")
 ///     .newline()
-///     .quote("Read the rules first.")
+///     .push_quote("Read the rules first.")
 ///     .build();
 /// assert_eq!(
 ///     text,
@@ -149,12 +149,6 @@ impl MessageBuilder {
         self.push(strikethrough(text.as_ref()))
     }
 
-    /// The same as [`push_strikethrough`](Self::push_strikethrough), under a
-    /// shorter name.
-    pub fn push_strike(&mut self, text: impl AsRef<str>) -> &mut Self {
-        self.push_strikethrough(text)
-    }
-
     /// Appends `text` as a spoiler, hidden until clicked: `||text||`.
     pub fn push_spoiler(&mut self, text: impl AsRef<str>) -> &mut Self {
         self.push(spoiler(text.as_ref()))
@@ -164,12 +158,6 @@ impl MessageBuilder {
     /// [`code`]).
     pub fn push_code(&mut self, text: impl AsRef<str>) -> &mut Self {
         self.push(code(text.as_ref()))
-    }
-
-    /// The same as [`push_code_block`](Self::push_code_block), written as one
-    /// word.
-    pub fn push_codeblock(&mut self, language: &str, text: impl AsRef<str>) -> &mut Self {
-        self.push_code_block(language, text)
     }
 
     /// Appends a code block highlighted as `language` (empty for none),
@@ -189,11 +177,6 @@ impl MessageBuilder {
     pub fn mention(&mut self, target: impl Mentionable) -> &mut Self {
         let mention = target.to_mention();
         self.push(mention.to_string())
-    }
-
-    /// The same as [`push_quote`](Self::push_quote), under a shorter name.
-    pub fn quote(&mut self, text: impl AsRef<str>) -> &mut Self {
-        self.push_quote(text)
     }
 
     /// Appends every line of `text` as a block quote (`> `), on lines of
@@ -270,7 +253,7 @@ mod tests {
         builder
             .push_italic("a")
             .push_underline("b")
-            .push_strike("c")
+            .push_strikethrough("c")
             .push_spoiler("d")
             .push_code("e`f")
             .mention(role)
@@ -287,13 +270,13 @@ mod tests {
     fn blocks_start_on_their_own_line() {
         let text = MessageBuilder::new()
             .push("Result:")
-            .push_codeblock("rs", "let x = 1;")
+            .push_code_block("rs", "let x = 1;")
             .newline()
-            .quote("one\ntwo")
+            .push_quote("one\ntwo")
             .build();
         assert_eq!(text, "Result:\n```rs\nlet x = 1;\n```\n> one\n> two");
-        assert_eq!(MessageBuilder::new().quote("q").build(), "> q");
-        let text: String = MessageBuilder::new().push("a\n").quote("q").into();
+        assert_eq!(MessageBuilder::new().push_quote("q").build(), "> q");
+        let text: String = MessageBuilder::new().push("a\n").push_quote("q").into();
         assert_eq!(text, "a\n> q");
     }
 
@@ -305,9 +288,9 @@ mod tests {
             .push_quote("c")
             .build();
         let short = MessageBuilder::new()
-            .push_strike("a")
-            .push_codeblock("rs", "b")
-            .quote("c")
+            .push_strikethrough("a")
+            .push_code_block("rs", "b")
+            .push_quote("c")
             .build();
         assert_eq!(full, short);
         assert_eq!(full, "~~a~~\n```rs\nb\n```\n> c");

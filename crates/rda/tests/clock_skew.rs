@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
+use rda::__private::{InteractionWorker, WorkerConfig};
+use rda::interaction::IncomingInteraction;
 use rda::skew::ClockSkewTracker;
 use rda_base::skew::ClockSkew;
 use rda_base::time::{Clock, Wall, ms, secs};

@@ -920,12 +920,12 @@ impl MessageReply {
     }
 
     /// Attaches every file of `files`, in order; see
-    /// [`Reply::attach_files`].
-    pub fn attach_files(
+    /// [`Reply::files`].
+    pub fn files(
         self,
         files: impl IntoIterator<Item = rda_http::builders::upload::Upload>,
     ) -> Self {
-        self.with(|reply| reply.attach_files(files))
+        self.with(|reply| reply.files(files))
     }
 
     /// Attaches a poll; see [`Reply::poll`].
@@ -2006,7 +2006,7 @@ impl EventCtx {
         guild: rda_model::id::GuildId,
         actions: &'static [rda_model::audit_log::AuditLogActionType],
     ) -> audit::AuditFor {
-        audit::AuditFor::of_actions(&self.states, self.event, guild, actions)
+        self.audit_for(&audit::AuditQuery::new(guild, actions))
     }
 
     /// The shared value of type `T`, provided with

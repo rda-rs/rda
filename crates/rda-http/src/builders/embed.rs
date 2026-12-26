@@ -319,7 +319,7 @@ impl Embed {
     ///
     /// let plain = Embed::new().image("https://example.com/chart.png");
     /// let described = Embed::new().image(
-    ///     EmbedImage::new("attachment://chart.png").alt("Members per day, rising from 10 to 42"),
+    ///     EmbedImage::new("attachment://chart.png").description("Members per day, rising from 10 to 42"),
     /// );
     /// # let _ = (plain, described);
     /// ```
@@ -750,7 +750,7 @@ impl From<EmbedAuthor> for RichEmbedAuthor {
 /// use rda_http::builders::embed::EmbedImage;
 ///
 /// let embed = Embed::new()
-///     .image(EmbedImage::new("https://example.com/map.png").alt("A map of the event area"))
+///     .image(EmbedImage::new("https://example.com/map.png").description("A map of the event area"))
 ///     .thumbnail("https://example.com/logo.png");
 /// let json = serde_json::to_value(RichEmbed::from(embed)).unwrap();
 /// assert_eq!(json["image"]["description"], "A map of the event area");
@@ -774,35 +774,11 @@ impl EmbedImage {
         }
     }
 
-    /// Sets the alt text (Discord's `description`), up to
-    /// [`MAX_IMAGE_ALT_CHARS`] characters; [`Embed::validate`] and the
-    /// send paths check the length.
-    ///
-    /// [`description`](Self::description) is the same under the name that
-    /// the other images and files have.
-    pub fn alt(mut self, text: impl Into<Str>) -> Self {
-        self.alt = Some(text.into());
+    /// Sets the alt text, up to [`MAX_IMAGE_ALT_CHARS`] characters;
+    /// [`Embed::validate`] and the send paths check the length.
+    pub fn description(mut self, description: impl Into<Str>) -> Self {
+        self.alt = Some(description.into());
         self
-    }
-
-    /// Sets the alt text, as [`alt`](Self::alt) does. This is the name it has
-    /// on an [`Upload`](super::upload::Upload::description), a
-    /// [`Thumbnail`](super::component::Thumbnail::description) and a
-    /// [`MediaItem`](super::component::MediaItem::description).
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use rda_http::builders::embed::EmbedImage;
-    ///
-    /// let map = "https://example.com/map.png";
-    /// assert_eq!(
-    ///     EmbedImage::new(map).description("A map of the event area"),
-    ///     EmbedImage::new(map).alt("A map of the event area"),
-    /// );
-    /// ```
-    pub fn description(self, description: impl Into<Str>) -> Self {
-        self.alt(description)
     }
 }
 
@@ -1054,7 +1030,7 @@ mod tests {
             .inline_field("Online", "7")
             .footer(EmbedFooter::new("Anna").icon("https://example.com/a.png"))
             .author(EmbedAuthor::new("Bot").url("https://example.com/bot"))
-            .image(EmbedImage::new("https://example.com/i.png").alt("A chart"))
+            .image(EmbedImage::new("https://example.com/i.png").description("A chart"))
             .thumbnail("https://example.com/t.png");
         assert_eq!(Embed::from(received(text)), expected);
         // Nothing but what Discord insists on.
@@ -1126,8 +1102,10 @@ mod tests {
     #[test]
     fn images_carry_their_alt_text_as_description() {
         let embed = Embed::new()
-            .image(EmbedImage::new("attachment://chart.png").alt("Votes per option"))
-            .thumbnail(EmbedImage::new(String::from("https://example.com/t.png")).alt("Logo"));
+            .image(EmbedImage::new("attachment://chart.png").description("Votes per option"))
+            .thumbnail(
+                EmbedImage::new(String::from("https://example.com/t.png")).description("Logo"),
+            );
         assert_eq!(
             json(embed),
             serde_json::json!({
@@ -1151,14 +1129,14 @@ mod tests {
     fn alt_text_is_limited_on_its_own() {
         let alt = "x".repeat(MAX_IMAGE_ALT_CHARS);
         let embed = Embed::new()
-            .image(EmbedImage::new("https://example.com/i.png").alt(alt.clone()))
-            .thumbnail(EmbedImage::new("https://example.com/t.png").alt(alt.clone()));
+            .image(EmbedImage::new("https://example.com/i.png").description(alt.clone()))
+            .thumbnail(EmbedImage::new("https://example.com/t.png").description(alt.clone()));
         embed.validate().unwrap();
         assert_eq!(embed.total_chars(), 0, "alt text is not in the total");
 
         let over = format!("{alt} ");
         let error = Embed::new()
-            .thumbnail(EmbedImage::new("https://example.com/t.png").alt(over.clone()))
+            .thumbnail(EmbedImage::new("https://example.com/t.png").description(over.clone()))
             .validate()
             .unwrap_err();
         assert_eq!(error.path, "thumbnail.description");
@@ -1167,8 +1145,9 @@ mod tests {
             (MAX_IMAGE_ALT_CHARS, MAX_IMAGE_ALT_CHARS + 1)
         );
 
-        let reply =
-            Reply::from(Embed::new().image(EmbedImage::new("https://example.com/i.png").alt(over)));
+        let reply = Reply::from(
+            Embed::new().image(EmbedImage::new("https://example.com/i.png").description(over)),
+        );
         let error = reply.validate().unwrap_err();
         assert_eq!(error.path, "embeds[0].image.description");
     }

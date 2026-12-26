@@ -236,9 +236,9 @@ impl<'a> ReplyBuilder<'a> {
     }
 
     /// Attaches every file of `files`, in order; see
-    /// [`Reply::attach_files`].
-    pub fn attach_files(self, files: impl IntoIterator<Item = Upload>) -> Self {
-        self.with(|reply| reply.attach_files(files))
+    /// [`Reply::files`].
+    pub fn files(self, files: impl IntoIterator<Item = Upload>) -> Self {
+        self.with(|reply| reply.files(files))
     }
 
     /// Attaches a poll; see [`Reply::poll`].

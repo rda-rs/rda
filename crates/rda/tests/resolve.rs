@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
+use rda::__private::{InteractionWorker, WorkerConfig};
 use rda::interaction::ctx::Ctx;
 use rda::interaction::router::Router;
-use rda::interaction::{InteractionWorker, WorkerConfig};
 use rda::resolve::Resolver;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};

@@ -9,7 +9,9 @@ use std::time::Duration;
 use rda_base::metrics::MetricsSink;
 use rda_base::time::Clock;
 use rda_model::gateway::VoiceServerUpdate;
-use rda_model::gateway::voice::{ShardSessionChange, VoiceConnector, VoiceShardSender};
+use rda_model::gateway::voice::{
+    ShardSessionChange, VoiceConnector, VoiceShardSender, VoiceStateRequest,
+};
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::voice::VoiceState;
 use tokio::sync::oneshot;
@@ -394,7 +396,8 @@ impl Voice {
         }
         if joining == Joining::Send {
             let (mute, deaf) = call.own().flags();
-            if let Err(error) = sender.update_voice_state(guild, Some(channel), mute, deaf) {
+            let state = VoiceStateRequest::join(guild, channel);
+            if let Err(error) = sender.update_voice_state(state.self_mute(mute).self_deaf(deaf)) {
                 pending.undo().await;
                 return Err(error.into());
             }
@@ -439,7 +442,7 @@ impl Voice {
             }
             None => {
                 let sender = sender.ok_or(VoiceError::NotAttached)?;
-                Ok(sender.update_voice_state(guild, None, false, false)?)
+                Ok(sender.update_voice_state(VoiceStateRequest::leave(guild))?)
             }
         }
     }

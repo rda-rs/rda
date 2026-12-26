@@ -37,10 +37,10 @@ pub enum AccessibilityProblem {
     /// images.
     ImageFileWithoutDescription,
     /// An embed's image has no alt text. Set the image as
-    /// [`EmbedImage::new(url).alt(text)`](super::embed::EmbedImage::alt).
+    /// [`EmbedImage::new(url).description(text)`](super::embed::EmbedImage::description).
     EmbedImageWithoutAlt,
     /// An embed's thumbnail has no alt text. Set the thumbnail as
-    /// [`EmbedImage::new(url).alt(text)`](super::embed::EmbedImage::alt).
+    /// [`EmbedImage::new(url).description(text)`](super::embed::EmbedImage::description).
     EmbedThumbnailWithoutAlt,
     /// A thumbnail component or a media gallery item (Components V2) has
     /// no description. Set one with

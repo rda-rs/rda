@@ -191,9 +191,8 @@ impl IntoFuture for SaveLobby {
 /// Methods on [`LobbyId`]. The bot can use them only for lobbies of its own
 /// application.
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
-pub trait LobbyIdExt {
+/// Only RDA implements this trait.
+pub trait LobbyIdExt: crate::sealed::Sealed {
     /// Fetches the lobby with its members.
     ///
     /// Low-level equivalent: [`Api::get_lobby`](rda_http::client::Api::get_lobby).

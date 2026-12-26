@@ -55,16 +55,83 @@ use crate::gateway::VoiceServerUpdate;
 use crate::id::{ChannelId, GuildId, UserId};
 use crate::voice::VoiceState;
 
+/// The bot's voice state in a guild (opcode 4, Update Voice State): joins,
+/// moves to or leaves a voice channel.
+///
+/// Discord answers a join or move with a `VOICE_STATE_UPDATE` for the bot
+/// and a `VOICE_SERVER_UPDATE`, which a voice backend needs to connect.
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::gateway::voice::VoiceStateRequest;
+/// use rda_model::id::{ChannelId, GuildId};
+///
+/// let guild = GuildId::new(1).unwrap();
+/// let channel = ChannelId::new(2).unwrap();
+/// let join = VoiceStateRequest::join(guild, channel).self_deaf(true);
+/// assert_eq!((join.channel_id, join.self_deaf), (Some(channel), true));
+/// assert_eq!(VoiceStateRequest::leave(guild).channel_id, None);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VoiceStateRequest {
+    /// The guild.
+    pub guild_id: GuildId,
+    /// The channel to join, or `None` to leave.
+    pub channel_id: Option<ChannelId>,
+    /// Whether the bot shows as muted.
+    pub self_mute: bool,
+    /// Whether the bot shows as deafened.
+    pub self_deaf: bool,
+}
+
+impl VoiceStateRequest {
+    /// Joins the channel `channel_id` of `guild_id`, or moves there when the
+    /// bot is already in another channel of the guild. Not muted or deafened.
+    pub const fn join(guild_id: GuildId, channel_id: ChannelId) -> Self {
+        Self::to(guild_id, Some(channel_id))
+    }
+
+    /// Leaves voice in `guild_id`.
+    pub const fn leave(guild_id: GuildId) -> Self {
+        Self::to(guild_id, None)
+    }
+
+    /// Joins `channel_id`, or leaves voice in `guild_id` when it is `None`.
+    pub const fn to(guild_id: GuildId, channel_id: Option<ChannelId>) -> Self {
+        Self {
+            guild_id,
+            channel_id,
+            self_mute: false,
+            self_deaf: false,
+        }
+    }
+
+    /// Shows the bot as muted (it should then send no audio).
+    #[must_use]
+    pub const fn self_mute(mut self, muted: bool) -> Self {
+        self.self_mute = muted;
+        self
+    }
+
+    /// Shows the bot as deafened. Music bots usually set this: it tells
+    /// users the bot does not listen, and does not change what it sends.
+    #[must_use]
+    pub const fn self_deaf(mut self, deafened: bool) -> Self {
+        self.self_deaf = deafened;
+        self
+    }
+}
+
 /// Sends the bot's voice state for a guild over the main gateway (opcode 4,
 /// Update Voice State): joins, moves to or leaves a voice channel.
 ///
 /// Implemented by the code that runs the shards; it picks the shard of the
 /// guild. Voice backends get one through [`VoiceConnector::attach`].
 pub trait VoiceShardSender: MaybeSend + MaybeSync + 'static {
-    /// Asks Discord to put the bot into `channel` of `guild` (or to take it
-    /// out of voice in that guild when `channel` is `None`), muted and
-    /// deafened as given. `self_deaf` only tells other users the bot does not
-    /// listen; it does not change what the bot sends.
+    /// Asks Discord for the voice state `state`: to put the bot into a
+    /// channel, or to take it out of voice in a guild.
     ///
     /// The command is queued on the guild's shard and the call returns at
     /// once: the answer arrives as voice events through
@@ -77,13 +144,7 @@ pub trait VoiceShardSender: MaybeSend + MaybeSync + 'static {
     ///
     /// [`VoiceSendError`] when the command cannot be queued: the client is
     /// not running, or has no shard for the guild.
-    fn update_voice_state(
-        &self,
-        guild: GuildId,
-        channel: Option<ChannelId>,
-        self_mute: bool,
-        self_deaf: bool,
-    ) -> Result<(), VoiceSendError>;
+    fn update_voice_state(&self, state: VoiceStateRequest) -> Result<(), VoiceSendError>;
 
     /// The number of the shard that serves `guild`, or `None` when it is not
     /// known (the client is not running). A backend uses it to find the
@@ -193,13 +254,7 @@ mod tests {
     fn senders_do_not_know_shards_by_default() {
         struct Silent;
         impl VoiceShardSender for Silent {
-            fn update_voice_state(
-                &self,
-                _: GuildId,
-                _: Option<ChannelId>,
-                _: bool,
-                _: bool,
-            ) -> Result<(), VoiceSendError> {
+            fn update_voice_state(&self, _: VoiceStateRequest) -> Result<(), VoiceSendError> {
                 Ok(())
             }
         }

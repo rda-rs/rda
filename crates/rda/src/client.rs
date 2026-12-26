@@ -84,13 +84,14 @@ use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
 use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
 
 use crate::event::{ClientSignal, Dispatcher, Event, EventErrorHandler, EventFn, Handlers};
+pub use crate::executor::{DEFAULT_HANDLER_TIMEOUT, DEFAULT_MAX_CONCURRENT_HANDLERS};
 use crate::executor::{Executor, ExecutorConfig};
 use crate::health::{Health, HealthMonitor};
 use crate::skew::ClockSkewTracker;
 use tokio::sync::mpsc;
 
 use crate::error::{Error, Result};
-use crate::interaction::{InteractionWorker, WorkerConfig};
+use crate::interaction::worker::{InteractionWorker, WorkerConfig};
 
 use crate::interaction::component::Component;
 use crate::interaction::router::{ErrorHandler, Router};
@@ -989,7 +990,7 @@ impl ClientBuilder {
     /// the same channel, server or member wait for it. Long work is better
     /// off in a [job](crate::jobs) or a task of its own.
     ///
-    /// [`DEFAULT_HANDLER_TIMEOUT`]: crate::executor::DEFAULT_HANDLER_TIMEOUT
+    /// [`DEFAULT_HANDLER_TIMEOUT`]: self::DEFAULT_HANDLER_TIMEOUT
     /// [`wait_for`]: crate::event::EventCtx::wait_for
     /// [`collect`]: crate::event::EventCtx::collect
     pub fn event_handler_timeout(mut self, limit: Duration) -> Self {
@@ -1005,7 +1006,7 @@ impl ClientBuilder {
     /// a quarter of them on top of what it has, so a raid in one server
     /// does not hold up the others.
     ///
-    /// [`DEFAULT_MAX_CONCURRENT_HANDLERS`]: crate::executor::DEFAULT_MAX_CONCURRENT_HANDLERS
+    /// [`DEFAULT_MAX_CONCURRENT_HANDLERS`]: self::DEFAULT_MAX_CONCURRENT_HANDLERS
     pub fn max_concurrent_handlers(mut self, limit: NonZeroUsize) -> Self {
         self.max_concurrent_handlers = limit;
         self

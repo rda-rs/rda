@@ -217,9 +217,8 @@ pub use webhooks::{CreateWebhook, DeleteWebhook, EditWebhook, WebhookIdExt};
 /// # Ok::<(), rda_http::oauth::AuthorizationUrlError>(())
 /// ```
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
-pub trait PermissionsExt {
+/// Only RDA implements this trait.
+pub trait PermissionsExt: crate::sealed::Sealed {
     /// The union of the `bot_permissions` of `commands` (one command or a
     /// tuple, as [`ClientBuilder::commands`]
     /// takes), with every subcommand's and group's included: what to
@@ -744,9 +743,8 @@ pub(crate) async fn run_outgoing(
 
 /// Methods on [`ChannelId`].
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
-pub trait ChannelIdExt {
+/// Only RDA implements this trait.
+pub trait ChannelIdExt: crate::sealed::Sealed {
     /// Sends a new message to the channel. Like every outgoing message it
     /// pings nobody unless the [`Reply`] says so. Await it for the sent
     /// message.
@@ -1885,9 +1883,8 @@ impl ChannelIdExt for ChannelId {
 
 /// Methods on [`UserId`].
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
-pub trait UserIdExt {
+/// Only RDA implements this trait.
+pub trait UserIdExt: crate::sealed::Sealed {
     /// Sends the user a direct message, opening the DM channel first.
     /// Fails when the user does not accept DMs from the bot or shares no
     /// server with it, which is common: handle that error (see
@@ -2144,10 +2141,9 @@ async fn dm_channel(http: &Http, user: UserId) -> Result<ChannelId> {
 /// [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
 /// user error, sending nothing, when the bot is known to lack it.
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it. A message type of your own gets them all by implementing
+/// A message type of your own gets all of these methods by implementing
 /// [`AsMessage`].
-pub trait MessageExt {
+pub trait MessageExt: AsMessage {
     /// Edits the message; only what `reply` sets changes. The bot can edit
     /// only its own messages. Files in `reply` replace the message's
     /// attachments; without files they are kept. To keep some of them next
@@ -2237,9 +2233,6 @@ pub trait MessageExt {
     /// 512 characters. Discord logs only the deletion of other users'
     /// messages.
     ///
-    /// Only a type that implements this trait itself, not through
-    /// [`AsMessage`], leaves the reason out.
-    ///
     /// # Errors
     ///
     /// As for [`delete`](Self::delete).
@@ -2247,10 +2240,7 @@ pub trait MessageExt {
         &self,
         via: &impl AsHttp,
         reason: impl Into<String>,
-    ) -> BoxFuture<'static, Result> {
-        let _ = reason.into();
-        self.delete(via)
-    }
+    ) -> BoxFuture<'static, Result>;
 
     /// Deletes the message after the time `after`, in the background: the
     /// call returns at once. Meant for short notes that clean themselves up.
@@ -3004,9 +2994,8 @@ pub(crate) fn react(
 
 /// Methods on [`GuildId`].
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
-pub trait GuildIdExt {
+/// Only RDA implements this trait.
+pub trait GuildIdExt: crate::sealed::Sealed {
     /// Bans `users` from the guild with Discord's bulk endpoint, 200 at a
     /// time. Repeated IDs are dropped. Needs the Ban Members and Manage
     /// Guild permissions. Set how much of their recent messages to delete
@@ -5549,8 +5538,8 @@ impl IntoFuture for Moderation {
                 Act::Nickname(user, nick) => {
                     let edit = EditMember::new(http, gate, guild, user);
                     let edit = match nick {
-                        Some(nick) => edit.nick(nick),
-                        None => edit.clear_nick(),
+                        Some(nick) => edit.nickname(nick),
+                        None => edit.clear_nickname(),
                     };
                     with_reason(edit, reason).send().await?;
                 }

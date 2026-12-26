@@ -208,32 +208,28 @@ impl<'a> Confirm<'a> {
         self
     }
 
-    /// Whether only the invoking user sees the question; default `true`
-    /// for an interaction. When the command was already answered or
-    /// deferred, the question is a followup with this visibility. A
-    /// deferred "thinking..." answer is filled in instead when it has the
-    /// same visibility; one with the other is removed and the question
-    /// sent as a new message.
+    /// Shows the question only to the invoking user, as an interaction does
+    /// anyway; to show it to everyone, use
+    /// [`ephemeral_if(false)`](Self::ephemeral_if).
     ///
-    /// A prefix command's question is a channel message, public by
-    /// default; set to `true` it follows
+    /// When the command was already answered or deferred, the question is a
+    /// followup with this visibility. A deferred "thinking..." answer is
+    /// filled in instead when it has the same visibility; one with the other
+    /// is removed and the question sent as a new message.
+    ///
+    /// A prefix command's question is a channel message, public by default;
+    /// with this it follows
     /// [`PrefixConfig::ephemeral`](super::prefix::PrefixConfig::ephemeral)
     /// like any ephemeral answer.
-    ///
-    /// [`ephemeral_if`](Self::ephemeral_if) is the same under the name that
-    /// replies have.
-    pub fn ephemeral(mut self, ephemeral: bool) -> Self {
-        self.ephemeral = Some(ephemeral);
-        self
+    pub fn ephemeral(self) -> Self {
+        self.ephemeral_if(true)
     }
 
-    /// Shows the question only to the invoking user if `condition` is true and
-    /// to everyone if it is false; the same as [`ephemeral`](Self::ephemeral).
-    /// This is the name it has on a reply
-    /// ([`ReplyBuilder::ephemeral_if`](super::reply::ReplyBuilder::ephemeral_if)),
-    /// whose `ephemeral()` takes no value.
-    pub fn ephemeral_if(self, condition: bool) -> Self {
-        self.ephemeral(condition)
+    /// Shows the question only to the invoking user if `condition` is true
+    /// and to everyone if it is false; see [`ephemeral`](Self::ephemeral).
+    pub fn ephemeral_if(mut self, condition: bool) -> Self {
+        self.ephemeral = Some(condition);
+        self
     }
 
     /// Asks in place: the question replaces the message whose component
@@ -621,22 +617,17 @@ impl Paginator {
         self
     }
 
-    /// Whether only the invoking user sees the message; default `false`.
-    ///
-    /// [`ephemeral_if`](Self::ephemeral_if) is the same under the name that
-    /// replies have.
-    pub fn ephemeral(mut self, ephemeral: bool) -> Self {
-        self.ephemeral = ephemeral;
-        self
+    /// Shows the message only to the invoking user; without this everyone
+    /// sees it.
+    pub fn ephemeral(self) -> Self {
+        self.ephemeral_if(true)
     }
 
     /// Shows the message only to the invoking user if `condition` is true and
-    /// to everyone if it is false; the same as [`ephemeral`](Self::ephemeral).
-    /// This is the name it has on a reply
-    /// ([`ReplyBuilder::ephemeral_if`](super::reply::ReplyBuilder::ephemeral_if)),
-    /// whose `ephemeral()` takes no value.
-    pub fn ephemeral_if(self, condition: bool) -> Self {
-        self.ephemeral(condition)
+    /// to everyone if it is false; see [`ephemeral`](Self::ephemeral).
+    pub fn ephemeral_if(mut self, condition: bool) -> Self {
+        self.ephemeral = condition;
+        self
     }
 
     /// How many pages there are.
@@ -835,7 +826,7 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
             }
         };
         let mut shown = next.clone().replace_message();
-        if next.files().is_empty() && !page.files().is_empty() {
+        if next.attached_files().is_empty() && !page.attached_files().is_empty() {
             // Files stay in an edit that has none: the image of the page
             // before would stay under this one.
             shown = shown.clear_files();
@@ -1125,7 +1116,7 @@ mod tests {
         assert!(Paginator::new(["a"]).ephemeral_if(true).ephemeral);
         assert!(
             !Paginator::new(["a"])
-                .ephemeral(true)
+                .ephemeral()
                 .ephemeral_if(false)
                 .ephemeral
         );

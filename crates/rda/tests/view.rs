@@ -4,9 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use rda::__private::{InteractionWorker, WorkerConfig};
+use rda::interaction::IncomingInteraction;
 use rda::interaction::component::ComponentCtx;
 use rda::interaction::view::{Ui, View, ViewTimeout, Views};
-use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;

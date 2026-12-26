@@ -276,7 +276,7 @@ mod tests {
         let replaced = Reply::new()
             .file(Upload::bytes("old.txt", "x"))
             .voice_message(voice());
-        assert_eq!(replaced.files().len(), 1);
+        assert_eq!(replaced.attached_files().len(), 1);
         replaced.validate().unwrap();
         // And it cannot be edited.
         assert_eq!(reply().validate_edit().unwrap_err().path, "flags");

@@ -39,7 +39,7 @@ enum TimeoutEnd {
 ///
 /// | Change | Permission |
 /// |---|---|
-/// | [`nick`](Self::nick), [`clear_nick`](Self::clear_nick) | Manage Nicknames, and a highest role above the member's |
+/// | [`nickname`](Self::nickname), [`clear_nickname`](Self::clear_nickname) | Manage Nicknames, and a highest role above the member's |
 /// | [`roles`](Self::roles) | Manage Roles; every role added or removed below the bot's highest role |
 /// | [`mute`](Self::mute) | Mute Members |
 /// | [`deafen`](Self::deafen) | Deafen Members |
@@ -139,18 +139,6 @@ impl EditMember {
     pub fn clear_nickname(mut self) -> Self {
         self.nick = Some(None);
         self
-    }
-
-    /// The same as [`nickname`](Self::nickname), under Discord's short name
-    /// for the field.
-    pub fn nick(self, nick: impl Into<String>) -> Self {
-        self.nickname(nick)
-    }
-
-    /// The same as [`clear_nickname`](Self::clear_nickname), under Discord's
-    /// short name for the field.
-    pub fn clear_nick(self) -> Self {
-        self.clear_nickname()
     }
 
     /// Replaces all of the member's roles with `roles` (without

@@ -101,8 +101,8 @@ impl Outbox {
     /// resumes may still have the bot in that channel, and the join alone
     /// would then change nothing and bring no new voice server.
     pub(crate) fn push_voice(&mut self, state: &VoiceStateRequest, payload: Bytes, reply: Reply) {
-        let guild = state.guild_id();
-        let leaves = state.channel_id().is_none();
+        let guild = state.guild_id;
+        let leaves = state.channel_id.is_none();
         self.queue
             .retain(|queued| !matches!(queued.voice, Some((of, leave)) if of == guild && (leaves || !leave)));
         self.enqueue(Queued {
@@ -232,6 +232,7 @@ impl Outbox {
 
 #[cfg(test)]
 mod tests {
+    use super::super::command::voice_state_payload;
     use super::*;
     use crate::shard::peek::peek;
     use crate::shard::session::{SessionConfig, ShardId};
@@ -305,7 +306,7 @@ mod tests {
         let channel = |id| rda_model::id::ChannelId::new(id).unwrap();
         let mut outbox = Outbox::default();
         let queue = |outbox: &mut Outbox, state: VoiceStateRequest| {
-            let payload = state.payload().unwrap();
+            let payload = voice_state_payload(&state).unwrap();
             outbox.push_voice(&state, payload.clone(), oneshot::channel().0);
             payload
         };
@@ -415,7 +416,7 @@ mod tests {
     fn what_a_failed_write_carried_goes_out_on_the_next_connection() {
         let guild = GuildId::new(1).unwrap();
         let join = VoiceStateRequest::join(guild, rda_model::id::ChannelId::new(5).unwrap());
-        let payload = join.payload().unwrap();
+        let payload = voice_state_payload(&join).unwrap();
         let mut outbox = Outbox::default();
         let mut session = connected();
         let fail = |outbox: &mut Outbox, session: &mut Session| match outbox.next(at(1), session) {
@@ -434,7 +435,11 @@ mod tests {
         let (reply, mut joined) = oneshot::channel();
         outbox.push_voice(&join, payload.clone(), reply);
         let leave = VoiceStateRequest::leave(GuildId::new(2).unwrap());
-        outbox.push_voice(&leave, leave.payload().unwrap(), oneshot::channel().0);
+        outbox.push_voice(
+            &leave,
+            voice_state_payload(&leave).unwrap(),
+            oneshot::channel().0,
+        );
         fail(&mut outbox, &mut session);
         outbox.fail_queued();
         assert!(joined.try_recv().is_err(), "not answered yet");

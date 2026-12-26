@@ -33,6 +33,7 @@ const ANIMATED_PREFIX: &str = "a_";
 /// assert_eq!(unusual.to_string(), "not-a-hash");
 /// ```
 #[derive(Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ImageHash {
     /// A standard hash: 16 bytes, written as 32 lowercase hex digits.
     Hex {

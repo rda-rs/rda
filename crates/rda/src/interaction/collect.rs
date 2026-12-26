@@ -217,25 +217,25 @@ pub async fn wait_for_component(
     Ok(collector.next().await)
 }
 
-/// Waits for `user` to submit the modal with `custom_id`. `None` when
-/// `timeout` passes first (the user closed the modal, or never sent it).
+/// Registers a wait for `user` to submit the modal with `custom_id`, and
+/// returns the future of it: `None` when `timeout` passes first (the user
+/// closed the modal, or never sent it).
 ///
-/// The wait is registered when the returned future is first polled (at the
-/// `.await`), not when this function is called. Open the modal, then
-/// `.await` this right away: a person needs longer to fill in the form. A
-/// future that is kept and awaited later misses what was submitted before.
+/// The wait starts with this call, not with the `.await`. Call it, open the
+/// modal, then await the future: however late that is, a submission that came
+/// meanwhile is not missed. Dropping the future ends the wait.
 ///
 /// # Errors
 ///
 /// [`CapacityExceeded`] when too many collectors are open.
-pub async fn wait_for_modal(
+pub fn wait_for_modal(
     waiters: &Registry<IncomingInteraction>,
     custom_id: &str,
     user: UserId,
     timeout: Duration,
-) -> Result<Option<IncomingInteraction>, CapacityExceeded> {
+) -> Result<impl Future<Output = Option<IncomingInteraction>> + use<>, CapacityExceeded> {
     let mut subscription = modal_subscription(waiters, custom_id, user, timeout)?;
-    Ok(crate::waiting::waiting(subscription.next()).await)
+    Ok(async move { crate::waiting::waiting(subscription.next()).await })
 }
 
 /// Registers a wait for `user` to submit the modal with `custom_id`, at

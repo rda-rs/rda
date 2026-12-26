@@ -188,9 +188,8 @@ use crate::endpoint::{MAX_BODY, Refusals, Request, Response, SHUTDOWN_ALLOWANCE,
 #[cfg(not(target_arch = "wasm32"))]
 use crate::error::{Error, Result};
 use crate::interaction::router::{ErrorHandler, Router};
-use crate::interaction::{
-    InitialResponse, InteractionCore, InteractionWorker, Responder, WorkerConfig,
-};
+use crate::interaction::worker::{InteractionWorker, WorkerConfig};
+use crate::interaction::{InitialResponse, InteractionCore, Responder};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::server::Routes;
 pub use crate::setup::{BuildError, IntoCommands, IntoComponents};

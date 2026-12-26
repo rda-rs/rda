@@ -48,45 +48,50 @@ pub const RECENT_ENTRIES: Duration = Duration::from_secs(30);
 /// The most entries kept for matching; older ones are dropped first.
 const RECENT_CAPACITY: usize = 512;
 
-/// What to look for in the audit log: the entry of one of `actions` in
-/// `guild` whose target is `target`.
+/// What to look for in the audit log: an entry of one of `actions` in
+/// `guild`, for a certain target or for any.
 ///
 /// Events that can be explained implement [`AuditSubject`] and build one
 /// themselves; build your own for other cases, such as a webhook deleted
 /// in a channel you watch. A query of your own takes the newest matching
 /// entry of the last [`RECENT_ENTRIES`]; narrow it down with
-/// [`AuditFor::filter`]. For actions whose entries name no target, such as
-/// moving members between voice channels, use
-/// [`EventCtx::audit_entry`](super::EventCtx::audit_entry).
+/// [`AuditFor::filter`], above all one without a target. Entries of some
+/// actions name none, such as moving members between voice channels.
 ///
 /// ```
 /// use rda::event::audit::AuditQuery;
 /// use rda::model::audit_log::AuditLogActionType;
 /// use rda::model::id::{GuildId, WebhookId};
 ///
-/// let query = AuditQuery::new(
-///     GuildId::new(1).unwrap(),
-///     WebhookId::new(2).unwrap(),
-///     &[AuditLogActionType::WebhookDelete],
-/// );
-/// assert_eq!(query.target().get(), 2);
+/// let guild = GuildId::new(1).unwrap();
+/// let webhook = WebhookId::new(2).unwrap();
+/// let query = AuditQuery::new(guild, &[AuditLogActionType::WebhookDelete]).for_target(webhook);
+/// assert_eq!(query.target(), Some(webhook.cast()));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AuditQuery {
     guild: GuildId,
-    target: GenericId,
+    target: Option<GenericId>,
     actions: &'static [AuditLogActionType],
 }
 
 impl AuditQuery {
-    /// Looks for an entry of one of `actions` in `guild` that targets
-    /// `target` (a user, channel, role or other ID).
-    pub fn new<M>(guild: GuildId, target: Id<M>, actions: &'static [AuditLogActionType]) -> Self {
+    /// Looks for an entry of one of `actions` in `guild`, whatever its
+    /// target.
+    pub fn new(guild: GuildId, actions: &'static [AuditLogActionType]) -> Self {
         Self {
             guild,
-            target: target.cast(),
+            target: None,
             actions,
         }
+    }
+
+    /// Takes only an entry whose target is `target`: a user, channel, role
+    /// or other ID.
+    #[must_use]
+    pub fn for_target<M>(mut self, target: Id<M>) -> Self {
+        self.target = Some(target.cast());
+        self
     }
 
     /// The guild.
@@ -94,8 +99,8 @@ impl AuditQuery {
         self.guild
     }
 
-    /// The target the entry must name.
-    pub fn target(&self) -> GenericId {
+    /// The target the entry must name; `None` takes any entry.
+    pub fn target(&self) -> Option<GenericId> {
         self.target
     }
 
@@ -107,7 +112,7 @@ impl AuditQuery {
     /// Whether `entry` answers the query.
     pub fn matches(&self, entry: &GuildAuditLogEntryCreate) -> bool {
         entry.guild_id == self.guild
-            && entry.target_id == Some(self.target)
+            && (self.target.is_none() || entry.target_id == self.target)
             && self.actions.contains(&entry.action_type)
     }
 }
@@ -285,11 +290,10 @@ impl AuditSubject for AuditQuery {
 // object each action's `target_id` names).
 impl AuditSubject for GuildMemberRemove {
     fn audit_query(&self) -> Option<AuditQuery> {
-        Some(AuditQuery::new(
-            self.guild_id,
-            self.user.id,
-            &[AuditLogActionType::MemberKick],
-        ))
+        Some(
+            AuditQuery::new(self.guild_id, &[AuditLogActionType::MemberKick])
+                .for_target(self.user.id),
+        )
     }
 
     fn audit_filter(&self) -> AuditFilter {
@@ -299,11 +303,10 @@ impl AuditSubject for GuildMemberRemove {
 
 impl AuditSubject for GuildBanAdd {
     fn audit_query(&self) -> Option<AuditQuery> {
-        Some(AuditQuery::new(
-            self.guild_id,
-            self.user.id,
-            &[AuditLogActionType::MemberBanAdd],
-        ))
+        Some(
+            AuditQuery::new(self.guild_id, &[AuditLogActionType::MemberBanAdd])
+                .for_target(self.user.id),
+        )
     }
 
     fn audit_filter(&self) -> AuditFilter {
@@ -313,11 +316,10 @@ impl AuditSubject for GuildBanAdd {
 
 impl AuditSubject for GuildBanRemove {
     fn audit_query(&self) -> Option<AuditQuery> {
-        Some(AuditQuery::new(
-            self.guild_id,
-            self.user.id,
-            &[AuditLogActionType::MemberBanRemove],
-        ))
+        Some(
+            AuditQuery::new(self.guild_id, &[AuditLogActionType::MemberBanRemove])
+                .for_target(self.user.id),
+        )
     }
 
     fn audit_filter(&self) -> AuditFilter {
@@ -327,14 +329,16 @@ impl AuditSubject for GuildBanRemove {
 
 impl AuditSubject for GuildMemberUpdate {
     fn audit_query(&self) -> Option<AuditQuery> {
-        Some(AuditQuery::new(
-            self.guild_id,
-            self.user.id,
-            &[
-                AuditLogActionType::MemberUpdate,
-                AuditLogActionType::MemberRoleUpdate,
-            ],
-        ))
+        Some(
+            AuditQuery::new(
+                self.guild_id,
+                &[
+                    AuditLogActionType::MemberUpdate,
+                    AuditLogActionType::MemberRoleUpdate,
+                ],
+            )
+            .for_target(self.user.id),
+        )
     }
 
     fn audit_filter(&self) -> AuditFilter {
@@ -415,11 +419,7 @@ macro_rules! channel_subject {
         impl AuditSubject for $event {
             fn audit_query(&self) -> Option<AuditQuery> {
                 match &**self {
-                    Channel::Guild(channel) => Some(AuditQuery::new(
-                        channel.guild_id,
-                        channel.id,
-                        &[AuditLogActionType::$action],
-                    )),
+                    Channel::Guild(channel) => Some(AuditQuery::new(channel.guild_id, &[AuditLogActionType::$action]).for_target(channel.id)),
                     _ => None,
                 }
             }
@@ -445,11 +445,10 @@ channel_subject! {
 
 impl AuditSubject for GuildRoleCreate {
     fn audit_query(&self) -> Option<AuditQuery> {
-        Some(AuditQuery::new(
-            self.guild_id,
-            self.role.id,
-            &[AuditLogActionType::RoleCreate],
-        ))
+        Some(
+            AuditQuery::new(self.guild_id, &[AuditLogActionType::RoleCreate])
+                .for_target(self.role.id),
+        )
     }
 
     fn audit_filter(&self) -> AuditFilter {
@@ -459,11 +458,10 @@ impl AuditSubject for GuildRoleCreate {
 
 impl AuditSubject for GuildRoleUpdate {
     fn audit_query(&self) -> Option<AuditQuery> {
-        Some(AuditQuery::new(
-            self.guild_id,
-            self.role.id,
-            &[AuditLogActionType::RoleUpdate],
-        ))
+        Some(
+            AuditQuery::new(self.guild_id, &[AuditLogActionType::RoleUpdate])
+                .for_target(self.role.id),
+        )
     }
 
     fn audit_filter(&self) -> AuditFilter {
@@ -476,11 +474,10 @@ impl AuditSubject for GuildRoleUpdate {
 
 impl AuditSubject for GuildRoleDelete {
     fn audit_query(&self) -> Option<AuditQuery> {
-        Some(AuditQuery::new(
-            self.guild_id,
-            self.role_id,
-            &[AuditLogActionType::RoleDelete],
-        ))
+        Some(
+            AuditQuery::new(self.guild_id, &[AuditLogActionType::RoleDelete])
+                .for_target(self.role_id),
+        )
     }
 
     fn audit_filter(&self) -> AuditFilter {
@@ -614,29 +611,12 @@ impl AuditFor {
     pub(super) fn new(states: &States, event: EventMark, subject: &impl AuditSubject) -> Self {
         let lookup = subject.audit_query().map(|query| Lookup {
             guild: query.guild,
-            target: Some(query.target),
+            target: query.target,
             actions: query.actions,
             filter: subject.audit_filter(),
             checks: Vec::new(),
         });
         Self::with_lookup(states, event, lookup)
-    }
-
-    /// The lookup of an entry of one of `actions`, whatever its target.
-    pub(super) fn of_actions(
-        states: &States,
-        event: EventMark,
-        guild: GuildId,
-        actions: &'static [AuditLogActionType],
-    ) -> Self {
-        let lookup = Lookup {
-            guild,
-            target: None,
-            actions,
-            filter: AuditFilter::default(),
-            checks: Vec::new(),
-        };
-        Self::with_lookup(states, event, Some(lookup))
     }
 
     fn with_lookup(states: &States, event: EventMark, lookup: Option<Lookup>) -> Self {
@@ -694,7 +674,7 @@ impl AuditFor {
     /// use rda::prelude::*;
     ///
     /// # async fn run(ctx: EventCtx, guild: GuildId, channel: ChannelId, author: UserId) -> Result {
-    /// let query = AuditQuery::new(guild, author, &[AuditLogActionType::MessageDelete]);
+    /// let query = AuditQuery::new(guild, &[AuditLogActionType::MessageDelete]).for_target(author);
     /// let entry = ctx
     ///     .audit_for(&query)
     ///     .filter(move |entry| entry.channel_id() == Some(channel))
@@ -814,11 +794,8 @@ mod tests {
     }
 
     fn kick(target: u64) -> AuditQuery {
-        AuditQuery::new(
-            GuildId::new(1).unwrap(),
-            rda_model::id::UserId::new(target).unwrap(),
-            &[AuditLogActionType::MemberKick],
-        )
+        AuditQuery::new(GuildId::new(1).unwrap(), &[AuditLogActionType::MemberKick])
+            .for_target(rda_model::id::UserId::new(target).unwrap())
     }
 
     // discord: developers/resources/audit-log.mdx, "Audit Log Events"
@@ -848,7 +825,7 @@ mod tests {
     fn lookup(query: AuditQuery, filter: AuditFilter) -> Lookup {
         Lookup {
             guild: query.guild,
-            target: Some(query.target),
+            target: query.target,
             actions: query.actions,
             filter,
             checks: Vec::new(),

@@ -32,9 +32,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
 use rda::__private::Onward;
+use rda::__private::{InteractionHandler, InteractionWorker, WorkerConfig};
+use rda::interaction::IncomingInteraction;
 use rda::interaction::command::ResponseSettings;
 use rda::interaction::router::Router;
-use rda::interaction::{IncomingInteraction, InteractionHandler, InteractionWorker, WorkerConfig};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;
@@ -369,7 +370,7 @@ impl TestBot {
 
     /// The interaction worker's counters: handled, claimed, malformed and
     /// partly parsed interactions, panics and timeouts.
-    pub fn stats(&self) -> rda::interaction::WorkerStats {
+    pub fn stats(&self) -> rda::__private::WorkerStats {
         self.worker.stats()
     }
 

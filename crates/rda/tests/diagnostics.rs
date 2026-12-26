@@ -8,9 +8,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
+use rda::__private::{InteractionWorker, WorkerConfig};
 use rda::error::ResultExt as _;
+use rda::interaction::IncomingInteraction;
 use rda::interaction::router::Router;
-use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
 use rda::{Error, Result};
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;

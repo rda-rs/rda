@@ -38,9 +38,8 @@ use crate::error::{Error, Result};
 /// # Ok(()) }
 /// ```
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
-pub trait AttachmentExt {
+/// Only RDA implements this trait.
+pub trait AttachmentExt: crate::sealed::Sealed {
     /// Downloads the file; await the returned [`DownloadAttachment`] for
     /// its bytes.
     fn bytes(&self, via: &impl AsHttp) -> DownloadAttachment;

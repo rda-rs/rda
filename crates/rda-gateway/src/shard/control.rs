@@ -18,6 +18,7 @@ use crate::pipeline::watermark::Progress;
 
 use super::command::{
     BotPresence, ChannelInfoRequest, MemberRequest, SoundboardSoundsRequest, VoiceStateRequest,
+    voice_state_payload,
 };
 use super::outbound::{GatewayCommandError, check_size};
 use super::outbox::Reply;
@@ -275,7 +276,7 @@ impl ShardHandle {
         &self,
         request: &VoiceStateRequest,
     ) -> Result<(), GatewayCommandError> {
-        let payload = request.payload()?;
+        let payload = voice_state_payload(request)?;
         self.command(CommandKind::Send(payload)).await
     }
 
@@ -369,7 +370,7 @@ impl ShardHandle {
         &self,
         request: &VoiceStateRequest,
     ) -> Result<(), GatewayCommandError> {
-        let payload = request.payload()?;
+        let payload = voice_state_payload(request)?;
         // Nobody waits for the outcome: the dropped receiver makes the
         // shard's reply a no-op.
         let (reply, _outcome) = oneshot::channel();
@@ -595,7 +596,7 @@ mod tests {
             panic!("expected a voice state");
         };
         assert_eq!(state, join);
-        assert_eq!(payload, join.payload().unwrap());
+        assert_eq!(payload, voice_state_payload(&join).unwrap());
         // Nobody waits for a queued command's outcome.
         assert!(reply.send(Ok(())).is_err());
 

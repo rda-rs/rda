@@ -23,9 +23,6 @@
 //! half its cap) loses its queue, so a few stuck keys cannot take the shard
 //! offline for everyone. The log names such keys, at most once a minute.
 //!
-//! Bot code normally does not use this module directly: the client builds
-//! the executor and registers the handlers.
-//!
 //! Guild-wide events (`GUILD_DELETE`, and the first `GUILD_CREATE` of a guild
 //! this executor sees) are barriers: they run after the guild's earlier events
 //! finished, and the guild's later events wait for them. A barrier waits at
@@ -71,14 +68,14 @@ pub const DEFAULT_HANDLER_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a handler may hold its key before it counts as slow (see
 /// [`ExecutorStats::slow_handlers`]). Work that takes longer should move
 /// off the key, into a task of its own, so the key's later events can run.
-pub const SLOW_HANDLER: Duration = Duration::from_secs(3);
+pub(crate) const SLOW_HANDLER: Duration = Duration::from_secs(3);
 
 /// The default byte cap of one key's queue: 8 MiB, an eighth of the default
 /// per-shard byte cap of the gateway.
-pub const DEFAULT_KEY_CAP: usize = 8 * 1024 * 1024;
+pub(crate) const DEFAULT_KEY_CAP: usize = 8 * 1024 * 1024;
 
 /// The default byte cap of the low-priority lane (presences, typing): 1 MiB.
-pub const DEFAULT_LOW_PRIORITY_CAP: usize = 1024 * 1024;
+pub(crate) const DEFAULT_LOW_PRIORITY_CAP: usize = 1024 * 1024;
 
 /// How many events a drain task runs before it yields, so one hot key does
 /// not monopolize a worker thread.
@@ -97,7 +94,7 @@ const ABANDON_WARNING_EVERY: Duration = Duration::from_secs(60);
 /// [`Envelope`]; the returned future runs as the event's handler. Dropping
 /// the envelope (when the future finishes) completes the event's sequence
 /// number, so keep it until the work for the event is done.
-pub trait EventHandler: Send + Sync + 'static {
+pub(crate) trait EventHandler: Send + Sync + 'static {
     /// The work for `envelope`.
     fn handle(&self, envelope: Envelope) -> BoxFuture<'static, ()>;
 }
@@ -114,18 +111,17 @@ where
 
 /// Settings of an [`Executor`].
 #[derive(Clone, Debug)]
-#[non_exhaustive]
-pub struct ExecutorConfig {
+pub(crate) struct ExecutorConfig {
     /// The most handlers running at once, across all keys. Default 256.
-    pub max_concurrent_handlers: NonZeroUsize,
+    pub(crate) max_concurrent_handlers: NonZeroUsize,
     /// How long a handler may run before it is cancelled. Default 60 s.
-    pub handler_timeout: Duration,
+    pub(crate) handler_timeout: Duration,
     /// The most bytes one key may have waiting; beyond it the key's oldest
     /// events are abandoned. Default 8 MiB.
-    pub key_cap: usize,
+    pub(crate) key_cap: usize,
     /// The most bytes the low-priority lane (presences, typing) may have
     /// waiting; beyond it its oldest events are dropped. Default 1 MiB.
-    pub low_priority_cap: usize,
+    pub(crate) low_priority_cap: usize,
     /// Where the executor reports `rda_executor_key_queue_depth` (on
     /// every queued event, how many events its key then has waiting) and
     /// `rda_executor_key_stuck_total` (each handler that holds its key
@@ -136,7 +132,7 @@ pub struct ExecutorConfig {
     /// future and was started again). Default `None`: nothing is reported,
     /// and [`Executor::stats`] still counts. The bot client sets its own
     /// registry.
-    pub metrics: Option<Arc<dyn MetricsSink>>,
+    pub(crate) metrics: Option<Arc<dyn MetricsSink>>,
 }
 
 impl Default for ExecutorConfig {
@@ -153,34 +149,33 @@ impl Default for ExecutorConfig {
 
 /// Counters of an [`Executor`], from [`Executor::stats`].
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct ExecutorStats {
+pub(crate) struct ExecutorStats {
     /// Keys with queued or running events.
-    pub active_keys: usize,
+    pub(crate) active_keys: usize,
     /// Events waiting across all keys.
-    pub queued: usize,
+    pub(crate) queued: usize,
     /// Events dropped because their key's queue was over its cap or the
     /// backpressure ladder abandoned the key.
-    pub abandoned: u64,
+    pub(crate) abandoned: u64,
     /// Low-priority events (presences, typing) dropped because their lane
     /// was full.
-    pub dropped_low_priority: u64,
+    pub(crate) dropped_low_priority: u64,
     /// Barriers that ran before the guild's earlier events finished, because
     /// one of those was stuck for 10 seconds.
-    pub barrier_timeouts: u64,
+    pub(crate) barrier_timeouts: u64,
     /// Handlers that panicked.
-    pub panics: u64,
+    pub(crate) panics: u64,
     /// Handlers cancelled after the handler timeout.
-    pub timeouts: u64,
+    pub(crate) timeouts: u64,
     /// Handlers that held their key longer than [`SLOW_HANDLER`], so the
     /// key's later events waited. Each handler counts at most once. A rising
     /// count means a handler should move its slow work into a task of its
     /// own.
-    pub slow_handlers: u64,
+    pub(crate) slow_handlers: u64,
     /// Events that were still waiting when the executor stopped, so no
     /// handler ran for them. They are not marked as handled: a session
     /// that is resumed gets them again.
-    pub left_at_shutdown: u64,
+    pub(crate) left_at_shutdown: u64,
 }
 
 /// A queued event, with its admission through its guild's barrier gate.
@@ -395,7 +390,7 @@ struct Inner {
 ///
 /// Cloning gives another handle to the same executor.
 #[derive(Clone)]
-pub struct Executor {
+pub(crate) struct Executor {
     inner: Arc<Inner>,
 }
 
@@ -403,7 +398,7 @@ impl Executor {
     /// An executor that runs `handler` for every event, with drain tasks
     /// tracked by `tracker`. When the tracker is cancelled, drain tasks stop
     /// and the events still queued are dropped.
-    pub fn new(
+    pub(crate) fn new(
         handler: impl EventHandler,
         clock: Arc<dyn Clock>,
         tracker: TaskTracker,
@@ -437,7 +432,7 @@ impl Executor {
     }
 
     /// The executor's counters.
-    pub fn stats(&self) -> ExecutorStats {
+    pub(crate) fn stats(&self) -> ExecutorStats {
         let inner = &self.inner;
         ExecutorStats {
             active_keys: inner.lanes.active_keys(),

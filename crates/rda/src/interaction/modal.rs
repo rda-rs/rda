@@ -154,29 +154,15 @@ pub trait ModalField: Sized {
     fn input(custom_id: &str, current: Option<&Self>) -> ModalInput;
 
     /// Reads the input `custom_id` from a submission: `None` when the user
-    /// left it empty or the submission does not have it.
-    ///
-    /// # Errors
-    ///
-    /// An internal [`Error`] when what was submitted cannot be read.
-    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>>;
-
-    /// [`read`](Self::read), with the input's label, which a user error
-    /// about what was entered can name. A type that reads text implements
-    /// it; the default leaves the label out.
+    /// left it empty or the submission does not have it. `label` is the
+    /// label the input has in the form; name it in an error about what the
+    /// user entered.
     ///
     /// # Errors
     ///
     /// A user [`Error`] when the user entered something the type does not
-    /// take, else as for [`read`](Self::read).
-    fn read_labelled(
-        submission: &ModalSubmitData,
-        custom_id: &str,
-        label: &str,
-    ) -> Result<Option<Self>> {
-        let _ = label;
-        Self::read(submission, custom_id)
-    }
+    /// take, and an internal one when what was submitted cannot be read.
+    fn read(submission: &ModalSubmitData, custom_id: &str, label: &str) -> Result<Option<Self>>;
 }
 
 impl<T: ModalField> ModalField for Option<T> {
@@ -193,16 +179,8 @@ impl<T: ModalField> ModalField for Option<T> {
         }
     }
 
-    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
-        T::read(submission, custom_id).map(Some)
-    }
-
-    fn read_labelled(
-        submission: &ModalSubmitData,
-        custom_id: &str,
-        label: &str,
-    ) -> Result<Option<Self>> {
-        T::read_labelled(submission, custom_id, label).map(Some)
+    fn read(submission: &ModalSubmitData, custom_id: &str, label: &str) -> Result<Option<Self>> {
+        T::read(submission, custom_id, label).map(Some)
     }
 }
 
@@ -249,11 +227,7 @@ macro_rules! number_fields {
                 }
             }
 
-            fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
-                Self::read_labelled(submission, custom_id, custom_id)
-            }
-
-            fn read_labelled(
+            fn read(
                 submission: &ModalSubmitData,
                 custom_id: &str,
                 label: &str,
@@ -291,15 +265,7 @@ impl ModalField for Duration {
         }
     }
 
-    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
-        Self::read_labelled(submission, custom_id, custom_id)
-    }
-
-    fn read_labelled(
-        submission: &ModalSubmitData,
-        custom_id: &str,
-        label: &str,
-    ) -> Result<Option<Self>> {
+    fn read(submission: &ModalSubmitData, custom_id: &str, label: &str) -> Result<Option<Self>> {
         parsed(submission, custom_id, |_| {
             Error::user_text_with(
                 texts::INVALID_DURATION,
@@ -321,15 +287,7 @@ impl ModalField for AnyEmoji {
         }
     }
 
-    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
-        Self::read_labelled(submission, custom_id, custom_id)
-    }
-
-    fn read_labelled(
-        submission: &ModalSubmitData,
-        custom_id: &str,
-        label: &str,
-    ) -> Result<Option<Self>> {
+    fn read(submission: &ModalSubmitData, custom_id: &str, label: &str) -> Result<Option<Self>> {
         parsed(submission, custom_id, |_| {
             Error::user_text_with(
                 texts::INVALID_EMOJI,
@@ -442,7 +400,7 @@ impl ModalField for bool {
             .into()
     }
 
-    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+    fn read(submission: &ModalSubmitData, custom_id: &str, _: &str) -> Result<Option<Self>> {
         Ok(match submission.component(custom_id) {
             Some(ModalComponent::Checkbox { value, .. }) => Some(*value),
             _ => None,
@@ -459,7 +417,7 @@ impl ModalField for Color {
         }
     }
 
-    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+    fn read(submission: &ModalSubmitData, custom_id: &str, _: &str) -> Result<Option<Self>> {
         Ok(match submission.component(custom_id) {
             Some(ModalComponent::ColorPicker { value, .. }) => *value,
             _ => None,
@@ -472,7 +430,7 @@ impl ModalField for Attachment {
         FileUpload::new(custom_id.to_owned()).into()
     }
 
-    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+    fn read(submission: &ModalSubmitData, custom_id: &str, _: &str) -> Result<Option<Self>> {
         Ok(uploaded(submission, custom_id)?.into_iter().next())
     }
 }
@@ -486,7 +444,7 @@ impl ModalField for Vec<Attachment> {
             .into()
     }
 
-    fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+    fn read(submission: &ModalSubmitData, custom_id: &str, _: &str) -> Result<Option<Self>> {
         uploaded(submission, custom_id).map(Some)
     }
 }
@@ -501,8 +459,8 @@ macro_rules! id_fields {
                     .into()
             }
 
-            fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
-                Ok(Vec::<$id>::read(submission, custom_id)?
+            fn read(submission: &ModalSubmitData, custom_id: &str, label: &str) -> Result<Option<Self>> {
+                Ok(Vec::<$id>::read(submission, custom_id, label)?
                     .and_then(|picked| picked.into_iter().next()))
             }
         }
@@ -517,7 +475,7 @@ macro_rules! id_fields {
                     .into()
             }
 
-            fn read(submission: &ModalSubmitData, custom_id: &str) -> Result<Option<Self>> {
+            fn read(submission: &ModalSubmitData, custom_id: &str, _: &str) -> Result<Option<Self>> {
                 let values = submission
                     .component(custom_id)
                     .map(ModalComponent::values)
@@ -597,7 +555,7 @@ pub(crate) fn labelled_field<T: ModalField>(
     let Some(data) = submission.data().as_modal_submit() else {
         return Err(missing(custom_id));
     };
-    let value = T::read_labelled(data, custom_id, label)?;
+    let value = T::read(data, custom_id, label)?;
     if value.is_some() && data.component(custom_id).is_none() {
         not_in_form(custom_id, &T::input(custom_id, None))?;
     }

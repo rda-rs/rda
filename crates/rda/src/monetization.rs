@@ -107,9 +107,8 @@ pub(crate) fn in_force(
 /// # Ok(()) }
 /// ```
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
-pub trait EntitlementExt {
+/// Only RDA implements this trait.
+pub trait EntitlementExt: crate::sealed::Sealed {
     /// Whether the entitlement grants its SKU at `now`: it is not
     /// deleted, not consumed, has started and has not ended. An
     /// entitlement without a start or end date (a test entitlement, a
@@ -235,9 +234,8 @@ impl EntitlementExt for Entitlement {
 /// # Ok(()) }
 /// ```
 ///
-/// Call these methods, but do not implement the trait: later versions add
-/// methods to it.
-pub trait ApplicationIdExt {
+/// Only RDA implements this trait.
+pub trait ApplicationIdExt: crate::sealed::Sealed {
     /// The application's entitlements, oldest first, as a lazy
     /// [`Entitlements`] pager: narrow it to a user, a guild or some SKUs,
     /// leave out ended ones, then read it with `next` or `collect`.

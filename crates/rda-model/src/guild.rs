@@ -492,9 +492,16 @@ impl From<&GuildRoleColors> for RoleColors {
 }
 
 /// A role color above `0xFFFFFF`, from [`RoleColors::solid`] or
-/// [`RoleColors::gradient`]; the value is the rejected color.
+/// [`RoleColors::gradient`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct InvalidRoleColor(pub u32);
+pub struct InvalidRoleColor(u32);
+
+impl InvalidRoleColor {
+    /// The color that was refused.
+    pub const fn value(self) -> u32 {
+        self.0
+    }
+}
 
 impl fmt::Display for InvalidRoleColor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -57,8 +57,8 @@ impl AddMember {
 
     /// The nickname the user joins with, up to 32 characters. Needs the
     /// Manage Nicknames permission.
-    pub fn nick(mut self, nick: impl Into<String>) -> Self {
-        self.nick = Some(nick.into());
+    pub fn nickname(mut self, nickname: impl Into<String>) -> Self {
+        self.nick = Some(nickname.into());
         self
     }
 

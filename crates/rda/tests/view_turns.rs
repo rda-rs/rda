@@ -7,11 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
+use rda::__private::{InteractionWorker, WorkerConfig};
+use rda::interaction::IncomingInteraction;
 use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::router::Router;
 use rda::interaction::view::{Ui, View, ViewTimeout, Views};
-use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;
 use rda_gateway::waiter::Registry;

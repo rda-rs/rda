@@ -44,7 +44,9 @@ use std::time::Duration;
 
 use rda_base::time::Clock;
 use rda_model::gateway::VoiceServerUpdate;
-use rda_model::gateway::voice::{VoiceConnector, VoiceSendError, VoiceShardSender};
+use rda_model::gateway::voice::{
+    VoiceConnector, VoiceSendError, VoiceShardSender, VoiceStateRequest,
+};
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::voice::VoiceState;
 use rda_rt::tokio::RealClock;
@@ -268,13 +270,8 @@ impl Server {
 }
 
 impl VoiceShardSender for Server {
-    fn update_voice_state(
-        &self,
-        guild: GuildId,
-        channel: Option<ChannelId>,
-        _: bool,
-        _: bool,
-    ) -> Result<(), VoiceSendError> {
+    fn update_voice_state(&self, state: VoiceStateRequest) -> Result<(), VoiceSendError> {
+        let (guild, channel) = (state.guild_id, state.channel_id);
         if channel.is_none() || !self.silent.load(Ordering::SeqCst) {
             self.state(guild, channel);
             if channel.is_some() {

@@ -364,7 +364,7 @@ pair_suggestions!(i64 => Integer, f64 => Number, String => String);
 fn is_sendable(suggestion: &Suggestion) -> bool {
     let value_fits = match &suggestion.value {
         ChoiceValue::String(text) => text.chars().count() <= MAX_VALUE_CHARS,
-        ChoiceValue::Integer(_) | ChoiceValue::Number(_) => true,
+        _ => true,
     };
     !suggestion.name.is_empty() && value_fits
 }
@@ -379,14 +379,9 @@ fn body(suggestions: impl IntoSuggestions) -> ApplicationCommandAutocompleteCall
         .take(MAX_SUGGESTIONS)
         .map(|suggestion| {
             let name: String = suggestion.name.chars().take(MAX_NAME_CHARS).collect();
-            let value = match suggestion.value {
-                ChoiceValue::String(text) => RawValue::String(Str::from(text)),
-                ChoiceValue::Integer(number) => RawValue::Int(number),
-                ChoiceValue::Number(number) => RawValue::Float(number),
-            };
             RawValue::Object(vec![
                 (Str::from("name"), RawValue::String(Str::from(name))),
-                (Str::from("value"), value),
+                (Str::from("value"), suggestion.value.into()),
             ])
         })
         .collect();

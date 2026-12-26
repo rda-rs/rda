@@ -300,6 +300,7 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
             fn read(
                 submission: &#private::ModalSubmitData,
                 custom_id: &str,
+                _: &str,
             ) -> #private::Result<::core::option::Option<Self>> {
                 ::core::result::Result::Ok(
                     match #private::chosen(submission, custom_id) {
