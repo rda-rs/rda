@@ -148,7 +148,7 @@ jobs:
     env:
       # Everything in `full` but the backend.
       RING_FEATURES: >-
-        gateway,cache,memstats,compress-zlib,i18n,telemetry,metrics-025,otel-033,http-mode,webhook-events,oauth,flows,config-file,persist,lavalink,voice,voice-receive,cron,local-store,redis-cluster,postgres,tokio-postgres-07,record,anyhow,broker,nats,kafka,tls-ring
+        gateway,cache,memstats,compress-zlib,i18n,telemetry,metrics-025,otel-033,http-mode,webhook-events,oauth,flows,config-file,persist,lavalink,voice,voice-receive,cron,local-store,redis-cluster,postgres,tokio-postgres-07,record,anyhow,broker,nats,kafka,kafka-tls,tls-ring
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -211,6 +211,7 @@ jobs:
       RDA_TEST_POSTGRES_URL: postgres://rda_test:rda_test@127.0.0.1:5432/rda_test
       RDA_TEST_NATS_URL: nats://127.0.0.1:4222
       RDA_TEST_KAFKA_BROKERS: 127.0.0.1:9092
+      RDA_TEST_KAFKA_TLS_BROKERS: localhost:9093
       SERVER_CRATES: -p rda-redis -p rda-postgres -p rda-nats -p rda-kafka -p rda-proxy -p rda -p rda-test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -223,8 +224,9 @@ jobs:
           missing=0
           for name in $(grep -rhoE 'RDA_TEST_[A-Z_]+' crates --include='*.rs' | sort -u); do
             case "$name" in
-              # The other two names belong to tests of unset variables.
-              RDA_TEST_REDIS_CLUSTER_URLS | *_NOT_SET | *_NEVER_SET) continue ;;
+              # The step that starts Kafka sets the file of its authority.
+              # The last two names belong to tests of unset variables.
+              RDA_TEST_REDIS_CLUSTER_URLS | RDA_TEST_KAFKA_TLS_CA | *_NOT_SET | *_NEVER_SET) continue ;;
             esac
             if [ -z "${!name}" ]; then
               echo "::error::$name is read by tests but not set in this job"
@@ -237,7 +239,36 @@ jobs:
       - name: Start NATS and Kafka
         run: |
           docker run -d --name nats -p 4222:4222 nats:2.15-alpine -js
-          docker run -d --name kafka -p 9092:9092 apache/kafka:4.4.0
+          # One listener without TLS and one with it, whose certificate is
+          # made for this run and whose authority the tests get as a file.
+          tls="$RUNNER_TEMP/kafka-tls"
+          mkdir -p "$tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Test CA" \
+            -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" \
+            -keyout "$tls/ca-key.pem" -out "$tls/ca.pem"
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" \
+            -keyout "$tls/key.pem" -out "$tls/request.pem"
+          printf "subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n" > "$tls/names"
+          openssl x509 -req -days 2 -in "$tls/request.pem" -extfile "$tls/names" \
+            -CA "$tls/ca.pem" -CAkey "$tls/ca-key.pem" -CAcreateserial -out "$tls/server.pem"
+          cat "$tls/key.pem" "$tls/server.pem" "$tls/ca.pem" > "$tls/kafka.pem"
+          chmod 644 "$tls/kafka.pem"
+          # `SECURE` is the name of the listener here; the image asks for
+          # Java key stores when one is called `SSL`.
+          docker run -d --name kafka -p 9092:9092 -p 9093:9093 \
+            -v "$tls/kafka.pem:/certificates/kafka.pem:ro" \
+            -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller \
+            -e KAFKA_LISTENERS=PLAIN://:9092,SECURE://:9093,CONTROLLER://:9094 \
+            -e KAFKA_ADVERTISED_LISTENERS=PLAIN://127.0.0.1:9092,SECURE://localhost:9093 \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAIN:PLAINTEXT,SECURE:SSL,CONTROLLER:PLAINTEXT \
+            -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
+            -e KAFKA_INTER_BROKER_LISTENER_NAME=PLAIN \
+            -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9094 \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
+            -e KAFKA_LISTENER_NAME_SECURE_SSL_KEYSTORE_TYPE=PEM \
+            -e KAFKA_LISTENER_NAME_SECURE_SSL_KEYSTORE_LOCATION=/certificates/kafka.pem \
+            apache/kafka:4.4.0
+          echo "RDA_TEST_KAFKA_TLS_CA=$tls/ca.pem" >> "$GITHUB_ENV"
       # Redis 8.12 refuses a cluster without TLS unless its protected mode is
       # off; these nodes only listen on the runner's loopback address.
       - name: Start a Redis Cluster

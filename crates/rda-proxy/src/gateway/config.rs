@@ -12,6 +12,7 @@ use rda_http::proxy::ProxySecret;
 use rda_model::gateway::Intents;
 use rda_model::secret::Token;
 use rda_redis::broker::DEFAULT_MAX_LEN;
+use rda_rt::tls::{Identity, TrustRoots};
 
 use crate::config::{ConfigError, Sources, check_environment, given, in_range, token_from_env};
 use crate::tls::{ClientCa, ServerTls};
@@ -26,7 +27,7 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--broker",
         "RDA_PROXY_BROKER",
-        "Event broker: `redis` (the --redis server), a NATS JetStream URL nats://... or tls://..., or Kafka kafka://[user:password@]host:port[,host:port...] [default: redis]",
+        "Event broker: `redis` (the --redis server), a NATS JetStream URL nats://... or tls://..., or Kafka kafka://[user:password@]host:port[,host:port...], with TLS kafka+tls://... [default: redis]",
     ),
     (
         "--broker-file",
@@ -57,6 +58,21 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "--kafka-sasl",
         "RDA_PROXY_KAFKA_SASL",
         "SASL mechanism for the user in the Kafka URL: scram-sha-256, scram-sha-512 or plain [default: scram-sha-512]",
+    ),
+    (
+        "--kafka-ca-file",
+        "RDA_PROXY_KAFKA_CA_FILE",
+        "PEM certificates of the only authorities trusted for a kafka+tls:// broker [default: the operating system's]",
+    ),
+    (
+        "--kafka-cert-file",
+        "RDA_PROXY_KAFKA_CERT_FILE",
+        "PEM client certificate chain shown to a kafka+tls:// broker (with --kafka-key-file)",
+    ),
+    (
+        "--kafka-key-file",
+        "RDA_PROXY_KAFKA_KEY_FILE",
+        "PEM private key of --kafka-cert-file",
     ),
     (
         "--redis-file",
@@ -224,9 +240,29 @@ pub(crate) enum BrokerChoice {
         brokers: Vec<String>,
         /// The SASL mechanism, user and password; never shown.
         sasl: Option<(KafkaSasl, String, String)>,
+        /// How to connect with TLS; `None` without.
+        tls: Option<KafkaTls>,
         /// The topic prefix.
         prefix: String,
     },
+}
+
+/// The PEM texts for TLS connections to Kafka, already checked.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct KafkaTls {
+    /// The authorities; the operating system's when `None`.
+    pub(crate) ca: Option<String>,
+    /// The client's certificate chain and private key; never shown.
+    pub(crate) identity: Option<(String, String)>,
+}
+
+impl fmt::Debug for KafkaTls {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KafkaTls")
+            .field("own_ca", &self.ca.is_some())
+            .field("client_certificate", &self.identity.is_some())
+            .finish()
+    }
 }
 
 /// A SASL mechanism for Kafka.
@@ -251,11 +287,13 @@ impl fmt::Debug for BrokerChoice {
             Self::Kafka {
                 brokers,
                 sasl,
+                tls,
                 prefix,
             } => f
                 .debug_struct("Kafka")
                 .field("brokers", brokers)
                 .field("sasl", &sasl.as_ref().map(|(mechanism, ..)| mechanism))
+                .field("tls", tls)
                 .field("prefix", prefix)
                 .finish(),
         }
@@ -431,9 +469,9 @@ impl GatewayConfig {
             }
             (Some((_, text)), None) if text == "redis" => BrokerChoice::Redis,
             (None, None) => BrokerChoice::Redis,
-            (Some((_, url)), None) => remote(url, &value)?,
+            (Some((_, url)), None) => remote(url, &value, &read)?,
             (None, Some((source, path))) => {
-                remote(read(&source, &path)?.trim().to_owned(), &value)?
+                remote(read(&source, &path)?.trim().to_owned(), &value, &read)?
             }
         };
         if !matches!(broker, BrokerChoice::Nats { .. })
@@ -446,7 +484,9 @@ impl GatewayConfig {
             )));
         }
         if !matches!(broker, BrokerChoice::Kafka { .. })
-            && let Some((source, _)) = value("--kafka-prefix").or_else(|| value("--kafka-sasl"))
+            && let Some((source, _)) = value("--kafka-prefix")
+                .or_else(|| value("--kafka-sasl"))
+                .or_else(|| KAFKA_TLS.iter().find_map(|flag| value(flag)))
         {
             return Err(ConfigError::Invalid(format!(
                 "`{source}` only applies to a Kafka broker; set `--broker kafka://...`"
@@ -687,15 +727,25 @@ fn auto_defer_after(source: &str, text: &str) -> Result<Duration, ConfigError> {
 fn remote(
     url: String,
     value: &dyn Fn(&str) -> Option<(String, String)>,
+    read: &dyn Fn(&str, &str) -> Result<String, ConfigError>,
 ) -> Result<BrokerChoice, ConfigError> {
     // The URL is never quoted: it may hold a password.
     if let Some(rest) = url.strip_prefix("kafka://") {
-        return kafka(rest, value);
+        if let Some((source, _)) = KAFKA_TLS.iter().find_map(|flag| value(flag)) {
+            return Err(ConfigError::Invalid(format!(
+                "`{source}` only applies to a Kafka broker with TLS; start its URL with \
+                 kafka+tls://"
+            )));
+        }
+        return kafka(rest, None, value);
+    }
+    if let Some(rest) = url.strip_prefix("kafka+tls://") {
+        return kafka(rest, Some(kafka_tls(value, read)?), value);
     }
     if !(url.starts_with("nats://") || url.starts_with("tls://")) {
         return Err(ConfigError::Invalid(
             "the broker must be `redis`, a NATS URL starting with nats:// or tls://, or a Kafka \
-             URL starting with kafka://"
+             URL starting with kafka:// or kafka+tls://"
                 .to_owned(),
         ));
     }
@@ -724,10 +774,48 @@ fn remote(
     })
 }
 
-/// The Kafka broker of the URL `rest` (after `kafka://`):
+/// The options for TLS connections to Kafka: authorities, certificate, key.
+const KAFKA_TLS: [&str; 3] = ["--kafka-ca-file", "--kafka-cert-file", "--kafka-key-file"];
+
+/// Reads the files of the `--kafka-*-file` options and checks them.
+fn kafka_tls(
+    value: &dyn Fn(&str) -> Option<(String, String)>,
+    read: &dyn Fn(&str, &str) -> Result<String, ConfigError>,
+) -> Result<KafkaTls, ConfigError> {
+    let [ca, cert, key] = KAFKA_TLS.map(value);
+    let invalid = |source: &str, error: rda_rt::tls::TlsError| {
+        ConfigError::Invalid(format!("the file named by `{source}`: {error}"))
+    };
+    let ca = match ca {
+        Some((source, path)) => {
+            let pem = read(&source, &path)?;
+            TrustRoots::from_pem(pem.as_bytes()).map_err(|error| invalid(&source, error))?;
+            Some(pem)
+        }
+        None => None,
+    };
+    let identity = match (cert, key) {
+        (None, None) => None,
+        (Some(cert), Some(key)) => {
+            let (chain, private) = (read(&cert.0, &cert.1)?, read(&key.0, &key.1)?);
+            Identity::from_pem(chain.as_bytes(), private.as_bytes())
+                .map_err(|error| invalid(&format!("{}` / `{}", cert.0, key.0), error))?;
+            Some((chain, private))
+        }
+        (Some((source, _)), None) | (None, Some((source, _))) => {
+            return Err(ConfigError::Invalid(format!(
+                "`{source}` needs its pair; set both `--kafka-cert-file` and `--kafka-key-file`"
+            )));
+        }
+    };
+    Ok(KafkaTls { ca, identity })
+}
+
+/// The Kafka broker of the URL `rest` (after `kafka://` or `kafka+tls://`):
 /// `[user:password@]host:port[,host:port...]`.
 fn kafka(
     rest: &str,
+    tls: Option<KafkaTls>,
     value: &dyn Fn(&str) -> Option<(String, String)>,
 ) -> Result<BrokerChoice, ConfigError> {
     let rest = rest.trim_end_matches('/');
@@ -788,6 +876,7 @@ fn kafka(
     Ok(BrokerChoice::Kafka {
         brokers,
         sasl,
+        tls,
         prefix,
     })
 }
@@ -862,6 +951,10 @@ mod tests {
             "snapshot.txt" => Ok("snapshot-secret\n".to_owned()),
             "nats.txt" => Ok("nats://worker:hunter3@10.0.0.6:4222\n".to_owned()),
             "kafka.txt" => Ok("kafka://bot:hunter4@k0:9092,k1:9092\n".to_owned()),
+            _ if path.ends_with(".pem") => std::fs::read_to_string(format!(
+                "{}/../rda-rt/tests/fixtures/tls/{path}",
+                env!("CARGO_MANIFEST_DIR")
+            )),
             _ => Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 "not found",
@@ -1074,6 +1167,7 @@ mod tests {
                     "bot".to_owned(),
                     "hunter4".to_owned()
                 )),
+                tls: None,
                 prefix: "rda".to_owned(),
             }
         );
@@ -1106,6 +1200,44 @@ mod tests {
         assert!(invalid(&["--broker", "kafka://k:9092", "--kafka-sasl", "md5"]).contains("scram"));
         assert!(invalid(&["--broker", "kafka://bot@k:9092"]).contains("user:password"));
         assert!(invalid(&["--kafka-prefix", "bot"]).contains("Kafka broker"));
+        assert!(invalid(&["--kafka-ca-file", "ca.pem"]).contains("Kafka broker"));
+        let plain = ["--broker", "kafka://k:9092", "--kafka-ca-file", "ca.pem"];
+        assert!(invalid(&plain).contains("kafka+tls://"));
+        fn kafka<'a>(more: &[&'a str]) -> Vec<&'a str> {
+            [&["--broker", "kafka+tls://u:hunter5@k:9093"], more].concat()
+        }
+        let config = load(&kafka(&[]), BASE).unwrap();
+        let BrokerChoice::Kafka { tls, brokers, .. } = &config.broker else {
+            panic!("not Kafka: {config:?}");
+        };
+        assert_eq!(brokers, &["k:9093"]);
+        assert_eq!(
+            tls,
+            &Some(KafkaTls {
+                ca: None,
+                identity: None
+            })
+        );
+        let files = [
+            "--kafka-ca-file",
+            "ca.pem",
+            "--kafka-cert-file",
+            "client.pem",
+            "--kafka-key-file",
+            "client-key.pem",
+        ];
+        let config = load(&kafka(&files), BASE).unwrap();
+        let shown = format!("{config:?}");
+        assert!(
+            shown.contains("own_ca: true, client_certificate: true"),
+            "{shown}"
+        );
+        assert!(
+            !shown.contains("hunter5") && !shown.contains("BEGIN"),
+            "{shown}"
+        );
+        assert!(invalid(&kafka(&files[2..4])).contains("needs its pair"));
+        assert!(invalid(&kafka(&["--kafka-ca-file", "client-key.pem"])).contains("no certificate"));
         assert!(invalid(&["--broker", "kafka://k:9092", "--nats-stream", "A"]).contains("NATS"));
         assert!(invalid(&["--nats-stream", "BOT"]).contains("NATS broker"));
         assert!(

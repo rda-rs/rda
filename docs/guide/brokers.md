@@ -79,10 +79,24 @@ more replicas, or set `retention.ms`/`retention.bytes` on them, for how
 far workers may fall behind (`--stream-max-len` does not apply).
 `--kafka-prefix` changes the topic names. Authentication is SASL
 SCRAM (or `PLAIN` with `--kafka-sasl plain`) with the user in the URL,
-`kafka://user:password@host:9092` (put it in `--broker-file`). TLS is
-not available yet: keep Kafka on a private network. Consumer groups
-and offsets of Kafka itself are not used; workers keep their progress
-in the store like the NATS broker.
+`kafka://user:password@host:9092` (put it in `--broker-file`).
+Consumer groups and offsets of Kafka itself are not used; workers keep
+their progress in the store like the NATS broker.
+
+For TLS, start the proxy's URL with `kafka+tls://` and turn on the
+feature `kafka-tls` for the workers:
+
+```rust,ignore
+let kafka = KafkaLog::builder(["kafka.example.com:9093"])
+    .tls()
+    .sasl(SaslMechanism::ScramSha512, "bot", &password);
+let source = Broker::kafka_with(kafka, &store).group("bot");
+```
+
+A cluster with its own certificate authority needs `tls_roots` in the
+workers and `--kafka-ca-file` for the proxy. If the workers' Redis also
+uses TLS (`rediss://`), call `rda::tls::TlsBackend::install_default()`
+first in `main`.
 
 The NATS and Kafka conformance tests run against a server when
 `RDA_TEST_NATS_URL` or `RDA_TEST_KAFKA_BROKERS` is set; without one they

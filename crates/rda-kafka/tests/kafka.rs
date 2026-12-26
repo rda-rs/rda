@@ -34,6 +34,36 @@ fn clock() -> Arc<dyn Clock> {
     Arc::new(RealClock::new())
 }
 
+/// `RDA_TEST_KAFKA_TLS_BROKERS` names the TLS listener of the same cluster,
+/// whose certificate the authority in the file `RDA_TEST_KAFKA_TLS_CA` issued.
+#[cfg(feature = "tls")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn records_travel_over_tls() {
+    use rda_gateway::source::log::{Append, PartitionLog, Topic};
+    use rda_kafka::TrustRoots;
+
+    let (Ok(brokers), Ok(ca)) = (
+        std::env::var("RDA_TEST_KAFKA_TLS_BROKERS"),
+        std::env::var("RDA_TEST_KAFKA_TLS_CA"),
+    ) else {
+        return;
+    };
+    let ca = TrustRoots::from_pem(&std::fs::read(ca).unwrap()).unwrap();
+    let nanos = clock().wall().as_unix_millis();
+    let log = KafkaLog::builder([brokers])
+        .tls_roots(ca)
+        .prefix(&format!("rdatest.tls.{nanos}"))
+        .partitions(1)
+        .command_partitions(1)
+        .connect()
+        .await
+        .unwrap();
+    let record = Append::new(0, None, b"sealed");
+    let first = log.append(Topic::Events, &[record]).await.unwrap();
+    assert_eq!(first, [0]);
+    log.delete_topics().await.unwrap();
+}
+
 struct Kafka {
     brokers: Vec<String>,
 }

@@ -84,6 +84,51 @@ impl TlsBackend {
     pub const fn ambiguous() -> bool {
         cfg!(all(feature = "tls-aws-lc", feature = "tls-ring"))
     }
+
+    /// Makes the [selected](Self::selected) backend the default of the whole
+    /// process for every crate that uses rustls.
+    ///
+    /// RDA's own connections never look at that default. Other crates do,
+    /// among them the Redis client behind `rediss://` URLs, and with both
+    /// backends compiled in ([`ambiguous`](Self::ambiguous)) rustls cannot
+    /// choose one by itself. Call this first in `main` then. Libraries should
+    /// leave it to the application.
+    ///
+    /// Calling it again does nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`TlsError`] when no backend is compiled in, or when the application
+    /// installed another provider before.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_rt::tls::TlsBackend;
+    ///
+    /// if TlsBackend::selected().is_some() {
+    ///     TlsBackend::install_default()?;
+    /// }
+    /// # Ok::<(), rda_rt::tls::TlsError>(())
+    /// ```
+    pub fn install_default() -> Result<(), TlsError> {
+        use rustls::crypto::CryptoProvider;
+
+        let provider = crypto_provider()?;
+        // Whoever installs one at the same time wins; look at it after.
+        let _ = CryptoProvider::clone(&provider).install_default();
+        let is_ours = CryptoProvider::get_default().is_some_and(|installed| {
+            std::ptr::eq(
+                std::ptr::from_ref(installed.secure_random).cast::<()>(),
+                std::ptr::from_ref(provider.secure_random).cast::<()>(),
+            )
+        });
+        if is_ours {
+            Ok(())
+        } else {
+            Err(TlsError::taken())
+        }
+    }
 }
 
 impl fmt::Display for TlsBackend {
@@ -130,6 +175,13 @@ impl TlsError {
             no_backend: false,
             source,
         }
+    }
+
+    fn taken() -> Self {
+        Self::new(
+            "another crypto provider is already installed for this process",
+            None,
+        )
     }
 
     /// Whether the error is that no backend is compiled in (rather than a

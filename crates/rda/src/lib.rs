@@ -78,6 +78,7 @@
 //! | `full` | Every stable feature with the preferred backends (not `tls-ring`, `compress-zstd`, `worker-09`, `unstable-*`, `test-util`) |
 //! | `record` | Recording a running bot's traffic for replay in tests |
 //! | `broker`, `nats`, `kafka` | Workers of a split deployment, fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway` |
+//! | `kafka-tls` | `kafka` with TLS connections; compiles `ring` as well |
 //! | `unstable-event-source` | Workers on an event source or log of your own; may change in a minor release |
 //! | `anyhow` | Downcasting through `anyhow::Error`, and `From<rda::Error> for anyhow::Error` |
 //! | `test-util` | Test helpers (never in production builds) |

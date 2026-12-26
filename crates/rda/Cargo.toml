@@ -154,6 +154,9 @@ nats = ["gateway", "dep:rda-nats", "rda-gateway/unstable-event-source", "rda-cac
 # Workers fed by the Apache Kafka or Redpanda broker
 # (`rda::broker::Broker::kafka`, `rda::kafka`).
 kafka = ["gateway", "dep:rda-kafka", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
+# `kafka` with TLS connections (`rda::kafka::KafkaLogBuilder::tls`).
+# Compiles ring next to the TLS backend in use.
+kafka-tls = ["kafka", "rda-kafka/tls"]
 # Workers on an event source or log of your own (`Broker::custom`,
 # `Broker::log`, `rda::broker::PartitionLog`): the gateway's event source
 # API itself. Unstable: may change in a minor release.

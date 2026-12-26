@@ -77,7 +77,7 @@ use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
 use rda_gateway::source::log::{LogBroker, PartitionLog};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
-use rda_kafka::{KafkaLog, SaslMechanism};
+use rda_kafka::{Identity, KafkaLog, SaslMechanism, TrustRoots};
 use rda_model::gateway::GatewayBotSessionStartLimit;
 use rda_nats::NatsLog;
 use rda_redis::broker::RedisBroker;
@@ -995,6 +995,7 @@ async fn broker(
         BrokerChoice::Kafka {
             brokers,
             sasl,
+            tls,
             prefix,
         } => {
             let mut log = KafkaLog::builder(brokers.clone())
@@ -1008,6 +1009,17 @@ async fn broker(
                     KafkaSasl::ScramSha512 => SaslMechanism::ScramSha512,
                 };
                 log = log.sasl(mechanism, user, password);
+            }
+            if let Some(tls) = tls {
+                let invalid = |error| Stopped::Failed(format!("cannot use TLS for Kafka: {error}"));
+                log = log.tls();
+                if let Some(ca) = &tls.ca {
+                    log = log.tls_roots(TrustRoots::from_pem(ca.as_bytes()).map_err(invalid)?);
+                }
+                if let Some((chain, key)) = &tls.identity {
+                    let identity = Identity::from_pem(chain.as_bytes(), key.as_bytes());
+                    log = log.tls_identity(identity.map_err(invalid)?);
+                }
             }
             let log = log
                 .connect()

@@ -167,6 +167,25 @@ pub(crate) fn consume(
     (events, cancel)
 }
 
+#[tokio::test]
+async fn a_redis_url_with_tls_is_connected_to_with_tls() {
+    use tokio::io::AsyncReadExt as _;
+
+    rda_rt::tls::TlsBackend::install_default().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("rediss://{}", listener.local_addr().unwrap());
+    let server = async {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        stream.read_u8().await.unwrap()
+    };
+    let first = tokio::select! {
+        store = RedisStore::builder(&url).connect() => panic!("{:?}", store.err()),
+        first = server => first,
+    };
+    // RFC 8446, section 5.1: a record of type 22 is a handshake.
+    assert_eq!(first, 22);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn events_are_published_and_a_restart_resumes_without_loss() {
     let Some(url) = redis_url() else { return };

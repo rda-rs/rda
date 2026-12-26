@@ -205,9 +205,9 @@ fn tls_provider_ready() -> Result<(), StoreError> {
         )),
         Some(_) if TlsBackend::ambiguous() => Err(StoreError::unavailable(
             "redis: `rediss://` uses rustls's process-wide crypto provider, which rustls \
-             cannot choose with both `tls-aws-lc` and `tls-ring` enabled: install one at the \
-             start of `main` (`rustls::crypto::aws_lc_rs::default_provider().install_default()`) \
-             or enable only one of the features",
+             cannot choose with both `tls-aws-lc` and `tls-ring` enabled (the TLS of Kafka \
+             also enables the second): call `TlsBackend::install_default()` of `rda::tls` or \
+             `rda_rt::tls` at the start of `main`, or enable only one of the features",
         )),
         Some(_) => Ok(()),
     }

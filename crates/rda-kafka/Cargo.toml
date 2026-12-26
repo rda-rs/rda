@@ -14,10 +14,13 @@ categories = ["api-bindings", "asynchronous"]
 
 [features]
 default = ["tls-aws-lc"]
-# The TLS backend of the gateway crate this one builds on (see
-# `rda_rt::tls`); Kafka connections themselves have no TLS.
-tls-aws-lc = ["rda-gateway/tls-aws-lc"]
-tls-ring = ["rda-gateway/tls-ring"]
+# TLS connections to Kafka (`KafkaLogBuilder::tls`), with RDA's rustls
+# configuration (`rda_rt::tls`). The client compiles ring for it whatever
+# the backend, so ring is on here as well; aws-lc-rs is used when it is on.
+tls = ["rskafka/transport-tls", "rda-rt/tls-ring"]
+# The TLS backend (see `rda_rt::tls`).
+tls-aws-lc = ["rda-rt/tls-aws-lc", "rda-gateway/tls-aws-lc"]
+tls-ring = ["rda-rt/tls-ring", "rda-gateway/tls-ring"]
 
 [dependencies]
 bytes = { workspace = true }
@@ -30,7 +33,7 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 rda-gateway = { path = "../rda-gateway", default-features = false, features = ["unstable-conformance"] }
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util"] }
 
 [lints]
 workspace = true

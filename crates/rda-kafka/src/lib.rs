@@ -88,10 +88,18 @@
 //! [`EnvelopeKeys`](rda_gateway::source::EnvelopeKeys) (envelopes and
 //! commands are then signed), and restrict the topics with ACLs. SASL
 //! (`PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`) is supported through
-//! [`sasl`](KafkaLogBuilder::sasl); TLS is not available in this build
-//! (the client's TLS feature needs `ring`), so run Kafka on a private
-//! network or behind a TLS-terminating sidecar, and prefer SCRAM over
-//! `PLAIN`.
+//! [`sasl`](KafkaLogBuilder::sasl); prefer SCRAM over `PLAIN`.
+//!
+//! With the feature `tls` (`kafka-tls` of `rda`), connections can be
+//! encrypted: `KafkaLogBuilder::tls` checks the brokers' certificates like
+//! a browser, `tls_roots` takes the CA of a private cluster, and
+//! `tls_identity` a client certificate. Without TLS, keep Kafka on a private
+//! network: the events hold what people write.
+//!
+//! The feature compiles ring next to the TLS backend in use. A bot that also
+//! connects to Redis with a `rediss://` URL then has to say which one the
+//! Redis client takes: call `rda_rt::tls::TlsBackend::install_default()`
+//! first in `main`.
 #![doc(
     html_logo_url = "https://rda.rs/brand/mark.svg",
     html_favicon_url = "https://rda.rs/brand/favicon.svg"
@@ -107,6 +115,8 @@ use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
 use rda_base::trace::TRACEPARENT;
+#[cfg(feature = "tls")]
+pub use rda_rt::tls::{Identity, TrustRoots};
 use rda_rt::tokio::RealClock;
 use rda_store::{StoreError, StoreErrorKind};
 use rskafka::BackoffConfig;
@@ -176,6 +186,8 @@ impl KafkaLog {
             fetch_interval: DEFAULT_FETCH_INTERVAL,
             replication: 1,
             sasl: None,
+            #[cfg(feature = "tls")]
+            tls: None,
             clock: None,
         }
     }
@@ -260,6 +272,15 @@ pub enum SaslMechanism {
     ScramSha512,
 }
 
+/// How the brokers are checked, and what they are shown.
+#[cfg(feature = "tls")]
+#[derive(Clone, Debug, Default)]
+struct Tls {
+    /// The operating system's authorities when `None`.
+    roots: Option<TrustRoots>,
+    identity: Option<Identity>,
+}
+
 /// Settings of a [`KafkaLog`]; see [`KafkaLog::builder`].
 #[derive(Clone)]
 #[must_use = "the settings do nothing until `connect` is called"]
@@ -271,6 +292,8 @@ pub struct KafkaLogBuilder {
     fetch_interval: Duration,
     replication: i16,
     sasl: Option<(SaslMechanism, String, String)>,
+    #[cfg(feature = "tls")]
+    tls: Option<Tls>,
     clock: Option<Arc<dyn Clock>>,
 }
 
@@ -338,6 +361,51 @@ impl KafkaLogBuilder {
         self
     }
 
+    /// Encrypts every connection with TLS and checks the brokers'
+    /// certificates against the authorities the operating system trusts.
+    ///
+    /// The names in the certificates must be the host names the cluster
+    /// advertises (`advertised.listeners`): after the first connection, the
+    /// client goes on with those, not with the bootstrap addresses.
+    ///
+    /// Give the bootstrap addresses of the cluster's TLS listener, often port
+    /// 9093 or 9094. A client that speaks TLS to a listener without it, or
+    /// the other way round, gets no useful answer: connecting then fails
+    /// after about 30 seconds.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_kafka::{KafkaLog, SaslMechanism};
+    ///
+    /// let settings = KafkaLog::builder(["kafka.example.com:9093"])
+    ///     .tls()
+    ///     .sasl(SaslMechanism::ScramSha512, "bot", "a long password");
+    /// # let _ = settings;
+    /// ```
+    #[cfg(feature = "tls")]
+    pub fn tls(mut self) -> Self {
+        self.tls.get_or_insert_default();
+        self
+    }
+
+    /// Like [`tls`](Self::tls), for brokers whose certificates come from a
+    /// private authority: only certificates issued by `roots` are accepted,
+    /// no others.
+    #[cfg(feature = "tls")]
+    pub fn tls_roots(mut self, roots: TrustRoots) -> Self {
+        self.tls.get_or_insert_default().roots = Some(roots);
+        self
+    }
+
+    /// Like [`tls`](Self::tls), and shows brokers that ask for one the
+    /// client certificate `identity` (mutual TLS).
+    #[cfg(feature = "tls")]
+    pub fn tls_identity(mut self, identity: Identity) -> Self {
+        self.tls.get_or_insert_default().identity = Some(identity);
+        self
+    }
+
     /// The clock for record timestamps (default the system clock).
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = Some(clock);
@@ -348,9 +416,11 @@ impl KafkaLogBuilder {
     ///
     /// # Errors
     ///
-    /// [`StoreError`] (`Unavailable`) when no bootstrap broker can be
+    /// [`StoreError`]: `Unavailable` when no bootstrap broker can be
     /// reached within about 30 seconds, authentication fails, or a topic
-    /// cannot be created.
+    /// cannot be created. A broker whose certificate is refused counts as one
+    /// that cannot be reached. `Invalid` when TLS cannot be set up, for
+    /// example because the key does not belong to the client certificate.
     pub async fn connect(self) -> Result<KafkaLog, StoreError> {
         let mut builder = ClientBuilder::new(self.bootstrap)
             .client_id("rda")
@@ -362,6 +432,17 @@ impl KafkaLogBuilder {
                 SaslMechanism::ScramSha256 => SaslConfig::ScramSha256(credentials),
                 SaslMechanism::ScramSha512 => SaslConfig::ScramSha512(credentials),
             });
+        }
+        #[cfg(feature = "tls")]
+        if let Some(Tls { roots, identity }) = &self.tls {
+            let config = rda_rt::tls::client_config_with(&[], roots.as_ref(), identity.as_ref())
+                .map_err(|error| {
+                    let cause = std::error::Error::source(&error)
+                        .map(|cause| format!(" ({cause})"))
+                        .unwrap_or_default();
+                    StoreError::new(StoreErrorKind::Invalid, format!("kafka: {error}{cause}"))
+                })?;
+            builder = builder.tls_config(Arc::new(config));
         }
         let client = builder.build().await.map_err(unavailable)?;
         let inner = Inner {
@@ -393,8 +474,11 @@ impl KafkaLogBuilder {
 
 impl fmt::Debug for KafkaLogBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut debug = f.debug_struct("KafkaLogBuilder");
+        #[cfg(feature = "tls")]
+        debug.field("tls", &self.tls);
         // Never the password.
-        f.debug_struct("KafkaLogBuilder")
+        debug
             .field("bootstrap", &self.bootstrap)
             .field("prefix", &self.prefix)
             .field("partitions", &self.partitions)
@@ -740,5 +824,83 @@ mod tests {
         let debug = format!("{builder:?}");
         assert!(!debug.contains("hunter2"), "{debug}");
         assert!(debug.contains("partitions: 1"), "{debug}");
+    }
+
+    #[cfg(feature = "tls")]
+    fn pem(name: &str) -> Vec<u8> {
+        std::fs::read(format!(
+            "{}/../rda-rt/tests/fixtures/tls/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    /// What a broker with the test certificate sees of a client with
+    /// `settings`: the start of its first request, or `None` when there is no
+    /// connection. The certificate is for `localhost`.
+    #[cfg(feature = "tls")]
+    async fn first_request(
+        settings: impl FnOnce(KafkaLogBuilder) -> KafkaLogBuilder,
+    ) -> Option<Vec<u8>> {
+        use rda_rt::tls::ClientCertificates;
+        use tokio::io::AsyncReadExt as _;
+
+        let server = Identity::from_pem(&pem("server.pem"), &pem("server-key.pem")).unwrap();
+        let clients = TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+        let acceptor =
+            rda_rt::tls::acceptor(&server, ClientCertificates::Required(&clients), &[]).unwrap();
+        let listener = tokio::net::TcpListener::bind("localhost:0").await.unwrap();
+        let address = format!("localhost:{}", listener.local_addr().unwrap().port());
+        let client = settings(KafkaLog::builder([address])).connect();
+        let broker = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = acceptor.accept(stream).await.ok()?;
+            let mut start = vec![0; 8];
+            stream.read_exact(&mut start).await.ok()?;
+            Some(start)
+        };
+        tokio::select! {
+            _ = client => panic!("this is no Kafka"),
+            start = broker => start,
+        }
+    }
+
+    #[cfg(feature = "tls")]
+    #[tokio::test]
+    async fn tls_checks_both_sides() {
+        let ca = || TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+        let identity = || Identity::from_pem(&pem("client.pem"), &pem("client-key.pem")).unwrap();
+
+        let start = first_request(|kafka| kafka.tls_roots(ca()).tls_identity(identity()))
+            .await
+            .expect("a connection");
+        // The length of the request, then ApiVersions (key 18).
+        assert_eq!(start[4..6], [0, 18], "{start:?}");
+
+        assert_eq!(
+            first_request(KafkaLogBuilder::tls).await,
+            None,
+            "an unknown authority"
+        );
+        let other = TrustRoots::from_pem(&pem("other-ca.pem")).unwrap();
+        let refused = first_request(|kafka| kafka.tls_roots(other).tls_identity(identity())).await;
+        assert_eq!(refused, None, "another authority");
+        let refused = first_request(|kafka| kafka.tls_roots(ca())).await;
+        assert_eq!(refused, None, "no client certificate");
+        let plain = first_request(|kafka| kafka).await;
+        assert_eq!(plain, None, "TLS only when asked for");
+    }
+
+    #[cfg(feature = "tls")]
+    #[tokio::test]
+    async fn a_key_of_another_certificate_is_refused_at_once() {
+        let mixed = Identity::from_pem(&pem("client.pem"), &pem("server-key.pem")).unwrap();
+        let error = KafkaLog::builder(["localhost:1"])
+            .tls_identity(mixed)
+            .connect()
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), StoreErrorKind::Invalid, "{error}");
+        assert!(error.to_string().contains("together"), "{error}");
     }
 }

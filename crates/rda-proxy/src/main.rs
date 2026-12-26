@@ -79,6 +79,9 @@ Commands:
 Run `rda-proxy <COMMAND> --help` for its options.";
 
 fn main() -> ExitCode {
+    // The Redis client's TLS takes the process's provider, and two are
+    // compiled in. Fails only when one is installed, which nothing does.
+    let _ = rda_rt::tls::TlsBackend::install_default();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("rest") if args[1..].iter().any(|arg| arg == "-h" || arg == "--help") => {

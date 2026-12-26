@@ -255,7 +255,8 @@ gatewayProxy:
     # sessions, leases and the broker's coordination.
     kind: redis
     # -- Broker URL without a password (kinds `nats` and `kafka`), such as
-    # `nats://nats:4222` or `kafka://kafka-0:9092,kafka-1:9092`.
+    # `nats://nats:4222` or `kafka://kafka-0:9092,kafka-1:9092`
+    # (`kafka+tls://` for TLS).
     url: ""
     # -- Read the URL from the Secret (`secrets.brokerUrlKey`) instead, for
     # `nats://user:password@...` or `kafka://user:password@...`.

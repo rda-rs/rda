@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- TLS for Kafka: feature `kafka-tls` of `rda` (`tls` of `rda-kafka`) with
+  `KafkaLogBuilder::tls`, `tls_roots` for a private authority and
+  `tls_identity` for a client certificate. `rda-proxy gateway` takes
+  `kafka+tls://` URLs, `--kafka-ca-file`, `--kafka-cert-file` and
+  `--kafka-key-file`.
+- `TlsBackend::install_default`: chooses the crypto library of other crates
+  in the process that use rustls, when a build has two.
 - `TestBot::shut_down` stops the bot of a test as `Ctrl+C` does and tells
   whether the work started with `ctx.spawn` ended in time.
 - `helpers::refresher::Refresher` keeps a busy message, such as a poll or a
@@ -715,6 +722,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `rda-proxy` was built without TLS for Redis, so a `rediss://` URL, which it
+  accepted, could not connect.
 - `Ffmpeg`: an FFmpeg that was installed by a package manager such as
   Chocolatey or Scoop, which put a small program in front of it, could run on
   after its track was dropped. It now ends with the track.
