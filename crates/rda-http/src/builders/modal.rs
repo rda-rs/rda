@@ -859,7 +859,7 @@ impl From<Modal> for ModalInteractionCallbackRequest {
 impl serde_core::Serialize for ModalComponent {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
-            Self::Text(content) => Component::TextDisplay(content.clone()).serialize(serializer),
+            Self::Text(content) => Component::text(content.clone()).serialize(serializer),
             Self::Label(label) => {
                 let mut map = serializer.serialize_map(None)?;
                 map.serialize_entry("type", &MessageComponentType::Label)?;

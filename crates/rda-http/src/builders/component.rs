@@ -28,13 +28,13 @@ pub use super::overflow_menu::{MAX_MENU_ITEMS, MenuItem, OverflowMenu};
 pub enum Component {
     /// A row of up to five buttons and overflow menus, or a single select
     /// menu.
-    ActionRow(Vec<Component>),
+    ActionRow(ActionRow),
     /// A button.
     Button(Button),
     /// A select menu.
     Select(Select),
     /// Markdown text (Components V2).
-    TextDisplay(Str),
+    TextDisplay(TextDisplay),
     /// Text next to an accessory (Components V2).
     Section(Section),
     /// A box around other components, optionally colored (Components V2).
@@ -59,12 +59,12 @@ impl Component {
     /// A row of components: up to five buttons and overflow menus, or one
     /// select menu.
     pub fn row(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
-        Self::ActionRow(components.into_iter().map(Into::into).collect())
+        Self::ActionRow(ActionRow::new(components))
     }
 
     /// A text display.
     pub fn text(content: impl Into<Str>) -> Self {
-        Self::TextDisplay(content.into())
+        Self::TextDisplay(TextDisplay::new(content))
     }
 
     /// Grays out the buttons, selects and menu items in the component that
@@ -78,7 +78,7 @@ impl Component {
             }
             Self::Select(select) => select.disabled = true,
             Self::OverflowMenu(menu) => menu.disable(),
-            Self::ActionRow(children) => children.iter_mut().for_each(Self::disable),
+            Self::ActionRow(row) => row.components.iter_mut().for_each(Self::disable),
             Self::Section(section) => section.accessory.disable(),
             Self::Container(container) => container.children.iter_mut().for_each(Self::disable),
             Self::Collapsible(collapsible) => collapsible
@@ -108,7 +108,7 @@ impl Component {
             | Self::File(_)
             | Self::OverflowMenu(_)
             | Self::Collapsible(_) => true,
-            Self::ActionRow(children) => children.iter().any(Self::is_v2),
+            Self::ActionRow(row) => row.components.iter().any(Self::is_v2),
             Self::Button(_) | Self::Select(_) | Self::Raw(_) => false,
         }
     }
@@ -126,7 +126,9 @@ impl Component {
             Self::File(file) => file.id,
             Self::OverflowMenu(menu) => menu.id,
             Self::Collapsible(collapsible) => collapsible.id,
-            Self::ActionRow(_) | Self::TextDisplay(_) | Self::Raw(_) => None,
+            Self::ActionRow(row) => row.id,
+            Self::TextDisplay(text) => text.id,
+            Self::Raw(_) => None,
         }
     }
 
@@ -159,6 +161,8 @@ macro_rules! component_ids {
     )+};
 }
 component_ids!(
+    ActionRow,
+    TextDisplay,
     Button,
     Select,
     Section,
@@ -281,8 +285,8 @@ pub fn validate_message(
 pub(crate) fn accessibility(components: &[Component], issues: &mut Vec<AccessibilityIssue>) {
     fn visit(component: &Component, path: &str, issues: &mut Vec<AccessibilityIssue>) {
         match component {
-            Component::ActionRow(children) => {
-                for (index, child) in children.iter().enumerate() {
+            Component::ActionRow(row) => {
+                for (index, child) in row.components.iter().enumerate() {
                     visit(child, &format!("{path}.components[{index}]"), issues);
                 }
             }
@@ -490,7 +494,8 @@ impl Check {
             self.numbers.push(number);
         }
         match component {
-            Component::ActionRow(children) => {
+            Component::ActionRow(row) => {
+                let children = &row.components;
                 if children.is_empty() {
                     return Err(ValidationError::invalid(
                         path,
@@ -555,10 +560,10 @@ impl Check {
             // TextDisplayComponentForMessageRequest: `content` has at least
             // one character; ContainerComponentForMessageRequest:
             // `components` at least one item.
-            Component::TextDisplay(text) if text.is_empty() => {
+            Component::TextDisplay(text) if text.content.is_empty() => {
                 return Err(ValidationError::invalid(path, "a text display needs text"));
             }
-            Component::TextDisplay(text) => self.text_chars += text.chars().count(),
+            Component::TextDisplay(text) => self.text_chars += text.content.chars().count(),
             Component::Section(section) => {
                 let texts = section.texts();
                 if !(1..=3).contains(&texts.len()) {
@@ -651,6 +656,8 @@ macro_rules! into_component {
 
 into_component!(
     Raw(RawValue),
+    ActionRow(ActionRow),
+    TextDisplay(TextDisplay),
     Button(Button),
     Select(Select),
     Section(Section),
@@ -662,6 +669,63 @@ into_component!(
     OverflowMenu(OverflowMenu),
     Collapsible(Collapsible)
 );
+
+/// A row of up to five buttons and overflow menus, or of one select menu.
+/// [`Component::row`] makes one without an [`id`](Self::id).
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct ActionRow {
+    id: Option<u32>,
+    components: Vec<Component>,
+}
+
+impl ActionRow {
+    /// A row of `components`, from left to right.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::component::{ActionRow, Button, Container, TextDisplay};
+    ///
+    /// // Find the text again by its number in the message Discord sends back.
+    /// let card = Container::new([TextDisplay::new("0 votes").id(10)])
+    ///     .component(ActionRow::new([Button::primary("Vote", "vote")]).id(11));
+    /// # let _ = card;
+    /// ```
+    pub fn new(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
+        Self {
+            id: None,
+            components: components.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Adds a component at the right end of the row. Unlike
+    /// [`new`](Self::new), which takes components of one type, calls can
+    /// add different ones.
+    pub fn component(mut self, component: impl Into<Component>) -> Self {
+        self.components.push(component.into());
+        self
+    }
+}
+
+/// Markdown text of a Components V2 message. [`Component::text`] makes one
+/// without an [`id`](Self::id).
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct TextDisplay {
+    id: Option<u32>,
+    content: Str,
+}
+
+impl TextDisplay {
+    /// A text; Markdown works in it.
+    pub fn new(content: impl Into<Str>) -> Self {
+        Self {
+            id: None,
+            content: content.into(),
+        }
+    }
+}
 
 /// A button: it sends an interaction with its custom ID when clicked, or
 /// opens its URL.
@@ -1663,9 +1727,9 @@ impl serde_core::Serialize for Component {
         }
         let mut map = serializer.serialize_map(None)?;
         match self {
-            Self::ActionRow(children) => {
+            Self::ActionRow(row) => {
                 map.serialize_entry("type", &MessageComponentType::ActionRow)?;
-                map.serialize_entry("components", children)?;
+                map.serialize_entry("components", &row.components)?;
             }
             Self::Button(button) => {
                 map.serialize_entry("type", &MessageComponentType::Button)?;
@@ -1724,17 +1788,12 @@ impl serde_core::Serialize for Component {
                     map.serialize_entry("required", &false)?;
                 }
             }
-            Self::TextDisplay(content) => {
+            Self::TextDisplay(text) => {
                 map.serialize_entry("type", &MessageComponentType::TextDisplay)?;
-                map.serialize_entry("content", content)?;
+                map.serialize_entry("content", &text.content)?;
             }
             Self::Section(section) => {
-                let texts: Vec<_> = section
-                    .texts
-                    .iter()
-                    .cloned()
-                    .map(Component::TextDisplay)
-                    .collect();
+                let texts: Vec<_> = section.texts.iter().cloned().map(Component::text).collect();
                 map.serialize_entry("type", &MessageComponentType::Section)?;
                 map.serialize_entry("components", &texts)?;
                 map.serialize_entry("accessory", &*section.accessory)?;
@@ -1891,6 +1950,17 @@ mod tests {
             8
         );
         assert!(validate(&[numbered.clone(), button]).is_ok());
+        let text = Component::from(TextDisplay::new("Hi").id(9));
+        assert_eq!(serde_json::to_value(&text).unwrap()["id"], 9);
+        let row = Component::from(
+            ActionRow::new([Button::primary("Go", "go")])
+                .component(Button::danger("Stop", "stop"))
+                .id(9),
+        );
+        let json = serde_json::to_value(&row).unwrap();
+        assert_eq!(json["id"], 9);
+        assert_eq!(json["components"].as_array().unwrap().len(), 2);
+        assert!(validate(&[text, row]).is_err(), "both have the number 9");
         let error = validate(&[numbered.clone(), numbered]).unwrap_err();
         assert!(error.to_string().contains("same `id`"), "{error}");
     }
@@ -2189,7 +2259,7 @@ mod tests {
         }
 
         // Rows hold buttons or one select, never nothing or another row.
-        assert!(at(&[Component::ActionRow(Vec::new())], false).is_some());
+        assert!(at(&[Component::row(Vec::<Component>::new())], false).is_some());
         assert_eq!(
             at(&[Component::row([row()])], false).as_deref(),
             Some("components[0].components[0]")

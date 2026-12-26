@@ -798,7 +798,7 @@ impl<V: ViewActions> Ui<V> {
     pub fn end_row(&mut self) -> &mut Self {
         if !self.row.is_empty() {
             let row = std::mem::take(&mut self.row);
-            self.reply = std::mem::take(&mut self.reply).component(Component::ActionRow(row));
+            self.reply = std::mem::take(&mut self.reply).component(Component::row(row));
         }
         self
     }

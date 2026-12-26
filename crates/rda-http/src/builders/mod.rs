@@ -1662,7 +1662,7 @@ mod tests {
             let body = IncomingWebhookUpdateForInteractionCallbackRequestPartial::from(reply);
             serde_json::to_value(&body).unwrap()
         };
-        let v2 = update(Reply::new().component(Component::TextDisplay("New".into())));
+        let v2 = update(Reply::new().component(Component::text("New")));
         assert_eq!(v2.get("content"), Some(&serde_json::Value::Null));
         assert_eq!(v2.get("embeds"), Some(&serde_json::Value::Null));
         let plain = update(Reply::new().content("New"));

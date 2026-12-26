@@ -83,6 +83,9 @@ need none of it.
   wrote them by hand.
 - The `handler` label of the metrics has the whole command: `tag add` instead
   of `tag` for each subcommand of `tag`.
+- `Component::ActionRow` and `Component::TextDisplay` hold the new types
+  `ActionRow` and `TextDisplay`, which have an `id` like every other
+  component. `Component::row` and `Component::text` work as before.
 - `name` and `desc` on a menu command (`user_menu`, `message_menu`) are an
   error. They were ignored.
 - `count_guild_scheduled_event_users` and `get_guild_widget_png` have setters

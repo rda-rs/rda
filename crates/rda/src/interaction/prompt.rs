@@ -1158,9 +1158,7 @@ mod tests {
         };
         let reply = Reply::new().content("x").component(navigation.row(0, 3));
         reply.validate().unwrap();
-        let Component::ActionRow(row) = navigation.row(0, 3) else {
-            panic!("a row");
-        };
-        assert_eq!(row.len(), 5);
+        let row = serde_json::to_value(navigation.row(0, 3)).unwrap();
+        assert_eq!(row["components"].as_array().unwrap().len(), 5);
     }
 }
