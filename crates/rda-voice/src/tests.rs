@@ -1209,6 +1209,10 @@ mod receiving {
             let ended = Recording::start(&call, consent).await.unwrap_err();
             assert_eq!(ended, RecordError::CallEnded);
         }
+        assert_eq!(
+            recording.announce_again().await,
+            Err(RecordError::CallEnded)
+        );
     }
 
     #[cfg(feature = "dave")]

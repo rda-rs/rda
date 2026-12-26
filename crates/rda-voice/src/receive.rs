@@ -477,6 +477,7 @@ const LIVE_BUFFER: usize = 512;
 /// [`next`](Self::next) hands out their frames as they arrive. Frames of
 /// users without consent never reach the recording.
 pub struct Recording {
+    call: Call,
     shared: Arc<Shared>,
     /// For announced consent: the announcer and notice.
     announcement: Option<(String, Announcer)>,
@@ -545,6 +546,7 @@ impl Recording {
             live_sender,
         ));
         Ok(Self {
+            call: call.clone(),
             shared,
             announcement,
             allowed,
@@ -562,11 +564,16 @@ impl Recording {
     ///   with [`Consent::announced`].
     /// - [`RecordError::Announce`] when the notice could not be posted;
     ///   the recorded users stay as they were.
+    /// - [`RecordError::CallEnded`] when the call has ended, before anything
+    ///   is posted.
     pub async fn announce_again(&self) -> Result<(), RecordError> {
         let (notice, announce) = self
             .announcement
             .as_ref()
             .ok_or(RecordError::NotAnnounced)?;
+        if matches!(self.call.state(), CallState::Disconnected(_)) {
+            return Err(RecordError::CallEnded);
+        }
         announce(notice.clone())
             .await
             .map_err(RecordError::Announce)?;
