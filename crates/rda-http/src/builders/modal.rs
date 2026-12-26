@@ -66,7 +66,7 @@ pub struct Label {
 }
 
 impl Label {
-    /// A field labelled `label` with `input`.
+    /// A field labelled `label` (up to 45 characters) with `input`.
     pub fn new(label: impl Into<Str>, input: impl Into<ModalInput>) -> Self {
         Self {
             label: label.into(),
@@ -75,7 +75,7 @@ impl Label {
         }
     }
 
-    /// Adds a description to the label.
+    /// Adds a description to the label (up to 100 characters).
     pub fn description(mut self, description: impl Into<Str>) -> Self {
         self.description = Some(description.into());
         self
@@ -575,7 +575,7 @@ impl TextInput {
         self
     }
 
-    /// Fills the box in advance.
+    /// Fills the box in advance (up to 4000 characters).
     pub fn value(mut self, value: impl Into<Str>) -> Self {
         self.value = Some(value.into());
         self

@@ -520,6 +520,13 @@ impl WebhookHttp {
     /// components asks Discord to keep them (`with_components`); a webhook
     /// not owned by an application can only send non-interactive ones.
     /// Webhook messages cannot be ephemeral, so that flag is dropped.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails before anything is sent for a message Discord would
+    /// refuse, such as one that is empty or too long
+    /// ([`HttpError::InvalidBody`]), and with [`HttpError::WebhookGone`] when
+    /// the webhook was deleted.
     pub fn send(&self, message: impl Into<Reply>) -> SendWebhookMessage<'_, ()> {
         SendWebhookMessage {
             webhook: self,
@@ -539,6 +546,12 @@ impl WebhookHttp {
     /// `GET /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}`:
     /// a message this webhook sent. For a message in a thread, also call
     /// [`thread`](WebhookMessageRequest::thread).
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when the message does not exist or another webhook
+    /// sent it, and with [`HttpError::WebhookGone`] when the webhook was
+    /// deleted.
     pub fn get_message(&self, message: MessageId) -> WebhookMessageRequest<'_, Message> {
         let route = self.message_route(Method::Get, message);
         WebhookMessageRequest::new(self, Ok(Request::new(&self.http, route)))
@@ -553,6 +566,12 @@ impl WebhookHttp {
     /// to a sent message, so a reply with one fails before sending. For a
     /// message in a thread, also call
     /// [`thread`](WebhookMessageRequest::thread).
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails before anything is sent for an edit Discord would
+    /// refuse ([`HttpError::InvalidBody`]); otherwise as
+    /// [`get_message`](Self::get_message).
     pub fn edit(
         &self,
         message: MessageId,
@@ -580,6 +599,10 @@ impl WebhookHttp {
     /// `DELETE /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}`:
     /// deletes a message this webhook sent. For a message in a thread, also
     /// call [`thread`](WebhookMessageRequest::thread).
+    ///
+    /// # Errors
+    ///
+    /// As [`get_message`](Self::get_message).
     pub fn delete(&self, message: MessageId) -> WebhookMessageRequest<'_, ()> {
         let route = self.message_route(Method::Delete, message);
         WebhookMessageRequest::new(self, Ok(Request::new(&self.http, route)))

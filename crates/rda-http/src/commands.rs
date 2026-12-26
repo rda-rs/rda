@@ -563,7 +563,8 @@ impl Http {
 /// it starts. A use of a command made here reaches the handler given with
 /// `ClientBuilder::unknown_command` of the `rda` crate.
 ///
-/// Discord allows 100 slash commands per server, next to the global ones, and
+/// Discord allows 100 slash commands, 15 user commands and 15 message commands
+/// per server, next to the global ones, and
 /// counts at most 200 newly created commands per server and day.
 // discord: developers/interactions/application-commands.mdx, "Registering a
 // Command".

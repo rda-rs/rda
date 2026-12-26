@@ -938,7 +938,8 @@ impl AuditLogObjectChange {
 pub struct GuildAuditLog {
     /// The application commands the entries refer to.
     pub application_commands: Vec<crate::interaction::ApplicationCommand>,
-    /// The audit log entries, newest first.
+    /// The audit log entries: newest first, or oldest first when they were asked
+    /// for with `after`.
     pub audit_log_entries: Vec<crate::audit_log::AuditLogEntry>,
     /// The auto moderation rules the entries refer to; an item is `None` where
     /// Discord sends `null` in place of a rule.

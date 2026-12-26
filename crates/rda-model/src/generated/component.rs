@@ -732,7 +732,8 @@ impl<'de> crate::de::Decode<'de> for ThumbnailSize {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActionRowComponent {
-    /// The components in the row: up to five buttons or a single select menu.
+    /// The components in the row: up to five buttons and overflow menus, or a
+    /// single select menu.
     pub components: Vec<crate::component::ActionRowChild>,
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
@@ -1411,7 +1412,7 @@ pub struct ContainerComponent {
     /// The color of the bar along the container's edge; `None` when it has no accent color.
     pub accent_color: Option<crate::color::Color>,
     /// The components grouped in the container: action rows, text displays,
-    /// sections, media galleries, separators and files.
+    /// sections, media galleries, separators, files and collapsibles.
     pub components: Vec<crate::component::ContainerChild>,
     /// The numeric identifier of the component, unique within the message or
     /// modal. Discord numbers components in order when the sender gave none; 0
@@ -2995,7 +2996,7 @@ impl RoleSelectDefaultValue {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct SectionComponent {
-    /// The component shown beside the text: a button or a thumbnail.
+    /// The component shown beside the text: a button, a thumbnail or an overflow menu.
     pub accessory: crate::component::SectionAccessory,
     /// The text shown next to the accessory: one to three text displays. Discord
     /// may allow other kinds of components here later.
@@ -4037,7 +4038,7 @@ pub struct ThumbnailComponent {
     pub spoiler: bool,
     /// The component type; always the thumbnail (11).
     pub kind: crate::component::MessageComponentType,
-    /// How large the image is shown; `None` means [`LargeResponsive`](crate::component::ThumbnailSize::LargeResponsive) (source: discord-api-docs developers/components/reference.mdx, Thumbnail Structure).
+    /// How large the image is shown; `None` means [`LargeResponsive`](crate::component::ThumbnailSize::LargeResponsive).
     pub size: Option<crate::component::ThumbnailSize>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of

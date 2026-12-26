@@ -121,7 +121,7 @@ pub fn generate(
                 name: naming::variant_name(&extra.title)?,
                 value: extra.value.clone(),
                 title: extra.title.clone(),
-                description: Some(format!("{} (source: {})", extra.description, extra.source)),
+                description: Some(extra.description.clone()),
             });
         }
         modules.entry(module).or_default().push(EnumDef {

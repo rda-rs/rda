@@ -278,7 +278,7 @@ pub enum ApplicationIdentityProviderAuthType {
     ///
     /// Discord value: `"PLAYSTATION_NETWORK_ID_TOKEN"`.
     PlaystationNetworkIdToken,
-    /// No account: the identity only holds game data. Discord sends it; it is not a way to sign in (source: discord-api-docs developers/resources/application-identity-profile.mdx, Update Application Identity Profile).
+    /// No account: the identity only holds game data. Discord sends it; it is not a way to sign in.
     ///
     /// Discord value: `"NONE"`.
     None,
@@ -1345,15 +1345,15 @@ pub enum OAuth2Scope {
     ///
     /// Discord value: `"openid"`.
     Openid,
-    /// Allows your app to read a user's Nitro subscription type as defined by premium_type on the User object; only available to approved partners (source: discord-api-docs developers/topics/oauth2.mdx, OAuth2 Scopes).
+    /// Allows your app to read a user's Nitro subscription type as defined by premium_type on the User object; only available to approved partners.
     ///
     /// Discord value: `"identify.premium"`.
     IdentifyPremium,
-    /// Allows your app to use the Social SDK for a user: presence, friends, messages, lobbies and linked channels; includes `sdk.social_layer_presence` (source: discord-api-docs developers/discord-social-sdk/core-concepts/oauth2-scopes.mdx, Default Communication Scopes).
+    /// Allows your app to use the Social SDK for a user: presence, friends, messages, lobbies and linked channels; includes `sdk.social_layer_presence`.
     ///
     /// Discord value: `"sdk.social_layer"`.
     SdkSocialLayer,
-    /// Allows your app to use the basic features of the Social SDK for a user: account linking, the friends list and Rich Presence (source: discord-api-docs developers/discord-social-sdk/core-concepts/oauth2-scopes.mdx, Default Presence Scopes).
+    /// Allows your app to use the basic features of the Social SDK for a user: account linking, the friends list and Rich Presence.
     ///
     /// Discord value: `"sdk.social_layer_presence"`.
     SdkSocialLayerPresence,
@@ -1749,11 +1749,11 @@ pub struct Application {
     pub custom_install_url: Option<crate::str::Str>,
     /// The description of the application, possibly empty.
     pub description: crate::str::Str,
-    /// The application's public flags as a bit set, in the legacy integer form
-    /// that holds no bits above 30. Among them are the privileged intents the
+    /// The application's public flags, as far as the legacy number holds them: the
+    /// bits above 30 are missing. Among them are the privileged intents the
     /// application may use and badges such as for global commands. `None` when
-    /// Discord leaves them out, as it may for a partial application; that does
-    /// not mean that no flags are set.
+    /// Discord leaves them out, as it may for a partial application; that does not
+    /// mean that none are set.
     pub flags: Option<crate::flags::ApplicationFlags>,
     /// The application's public flags as a decimal string holding every bit,
     /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
@@ -2323,9 +2323,9 @@ impl ApplicationIdentity {
 pub struct ApplicationIdentityProfile {
     /// The stats; `None` when none were stored.
     pub data: Option<crate::application::ApplicationIdentityProfileData>,
-    /// Data the game stored for itself, which Discord does not use.
+    /// Data the game stored for itself, which Discord does not use; `None` when it stored none.
     pub metadata: Option<crate::raw::RawValue>,
-    /// The user's name in your system.
+    /// The user's name in your system; `None` when none was stored.
     pub username: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2445,9 +2445,9 @@ impl ApplicationIdentityProfile {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationIdentityProfileData {
-    /// Stats of your own.
+    /// Stats of your own; `None` when none were stored.
     pub dynamic: Option<Vec<crate::application::ApplicationIdentityProfileField>>,
-    /// Common stats Discord has fields for.
+    /// Common stats Discord has fields for; `None` when none were stored.
     pub primary: Option<crate::application::ApplicationIdentityProfilePrimary>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2917,7 +2917,7 @@ impl ApplicationIdentityProfileNumberField {
         deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
-/// Stats that many games have, for which Discord has fields.
+/// Stats that many games have, for which Discord has fields. One the game did not store is `None`.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationIdentityProfilePrimary {
@@ -3941,11 +3941,11 @@ pub struct MessageApplication {
     pub cover_image: Option<crate::image_hash::ImageHash>,
     /// The description of the application, possibly empty.
     pub description: crate::str::Str,
-    /// The application's public flags as a bit set, in the legacy integer form
-    /// that holds no bits above 30. Among them are the privileged intents the
+    /// The application's public flags, as far as the legacy number holds them: the
+    /// bits above 30 are missing. Among them are the privileged intents the
     /// application may use and badges such as for global commands. `None` when
-    /// Discord leaves them out, as it may for a partial application; that does
-    /// not mean that no flags are set.
+    /// Discord leaves them out, as it may for a partial application; that does not
+    /// mean that none are set.
     pub flags: Option<crate::flags::ApplicationFlags>,
     /// The application's public flags as a decimal string holding every bit,
     /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
@@ -4169,11 +4169,11 @@ pub struct PrivateApplication {
     /// Whether Discord scans the content of the application's interactions:
     /// always, or as the guild's explicit content filter is set.
     pub explicit_content_filter: crate::application::ApplicationExplicitContentFilterType,
-    /// The application's public flags as a bit set, in the legacy integer form
-    /// that holds no bits above 30. Among them are the privileged intents the
+    /// The application's public flags, as far as the legacy number holds them: the
+    /// bits above 30 are missing. Among them are the privileged intents the
     /// application may use and badges such as for global commands. `None` when
-    /// Discord leaves them out, as it may for a partial application; that does
-    /// not mean that no flags are set.
+    /// Discord leaves them out, as it may for a partial application; that does not
+    /// mean that none are set.
     pub flags: Option<crate::flags::ApplicationFlags>,
     /// The application's public flags as a decimal string holding every bit,
     /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`

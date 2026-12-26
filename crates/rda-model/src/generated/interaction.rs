@@ -95,7 +95,7 @@ pub enum ApplicationCommandOptionType {
     ///
     /// Discord value: `3`.
     String,
-    /// An integer option. Any integer between -2^53 and 2^53 is a valid value.
+    /// An integer option: any integer from -(2^53 - 1) to 2^53 - 1.
     ///
     /// Discord value: `4`.
     Integer,
@@ -1697,7 +1697,7 @@ impl ApplicationCommandChannelOption {
         deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
-/// An option of a slash command that takes an integer between -2^53 and 2^53 (exclusive).
+/// An option of a slash command that takes an integer from -(2^53 - 1) to 2^53 - 1.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandIntegerOption {

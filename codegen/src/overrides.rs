@@ -107,6 +107,10 @@ pub struct Overrides {
     /// generated methods, read from `endpoint_docs.toml`.
     #[serde(skip)]
     pub endpoint_doc: BTreeMap<String, String>,
+    /// What each optional query parameter does, by `operation.parameter`: the
+    /// docs of its setter, read from `endpoint_docs.toml`.
+    #[serde(skip)]
+    pub query_doc: BTreeMap<String, String>,
     /// Discord's deprecation schedule, read from `deprecations.toml` (not
     /// from `overrides.toml`).
     #[serde(skip)]
@@ -354,9 +358,10 @@ pub struct ExtraField {
 }
 
 impl ExtraField {
-    /// The doc text of the generated field.
+    /// The doc text of the generated field. The source is for the readers of
+    /// `overrides.toml`.
     pub fn doc(&self) -> String {
-        format!("{} (source: {})", self.description, self.source)
+        self.description.clone()
     }
 }
 
@@ -417,6 +422,8 @@ pub const ENDPOINT_DOCS: &str = "endpoint_docs.toml";
 struct EndpointDocs {
     #[serde(default)]
     endpoint: BTreeMap<String, String>,
+    #[serde(default)]
+    query: BTreeMap<String, String>,
 }
 
 /// The path of the names lock, relative to the workspace.
@@ -602,6 +609,8 @@ impl Overrides {
         let docs: EndpointDocs =
             toml::from_str(&text).map_err(|e| format!("{ENDPOINT_DOCS}: {e}"))?;
         overrides.endpoint_doc = docs.endpoint;
+        overrides.query_doc = expand_fields("query", "doc", docs.query)
+            .map_err(|e| format!("{ENDPOINT_DOCS}: {e}"))?;
         Ok(overrides)
     }
 
@@ -713,7 +722,7 @@ mod tests {
             (field.schema.as_str(), field.ty.as_str()),
             ("UserResponse", "string | null")
         );
-        assert_eq!(field.doc(), "the user's email (source: user.mdx)");
+        assert_eq!(field.doc(), "the user's email");
         // Every key is required.
         assert!(
             toml::from_str::<Overrides>("[[extra_field]]\nschema = \"A\"\nfield = \"b\"\n")

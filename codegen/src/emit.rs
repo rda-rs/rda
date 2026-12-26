@@ -391,9 +391,11 @@ pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, 
         let json = &field.json;
         let inner = field.ty.tokens();
         if field.ty == crate::types::RustType::Presence {
-            let field_docs = docs(&format!(
-                "Whether the `{json}` key was sent (Discord sends it as `null` to mean true)."
-            ));
+            let summary = field.description.as_deref().map_or_else(
+                || format!("Whether the `{json}` key was sent, which Discord does as `null`."),
+                sentence,
+            );
+            let field_docs = docs(&summary);
             field_decls.push(quote! { #field_docs pub #rust: bool, });
             locals.push(quote! { let mut #local = false; });
             lookups.push(quote! { #json => #index, });

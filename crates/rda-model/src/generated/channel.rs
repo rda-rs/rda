@@ -38,7 +38,7 @@ pub enum ChannelType {
     ///
     /// Discord value: `10`.
     AnnouncementThread,
-    /// A temporary sub-channel within a GUILD_TEXT or GUILD_THREADS_ONLY channel type set.
+    /// A thread everybody sees who sees its channel, or a post in a forum or media channel.
     ///
     /// Discord value: `11`.
     PublicThread,
@@ -58,7 +58,7 @@ pub enum ChannelType {
     ///
     /// Discord value: `15`.
     GuildForum,
-    /// Channel that can only contain threads, similar to GUILD_FORUM channels (source: discord-api-docs developers/resources/channel.mdx, Channel Types).
+    /// Channel that can only contain threads, similar to GUILD_FORUM channels.
     ///
     /// Discord value: `16`.
     GuildMedia,
@@ -1311,8 +1311,9 @@ pub struct CreatedThread {
     /// The voice bitrate in bits per second; Discord's thread schema lists it,
     /// but it describes voice channels, so threads normally leave it out.
     pub bitrate: Option<i64>,
-    /// The thread's channel flags as a raw bit set; `1 << 1` (`PINNED`) marks a
-    /// post pinned to the top of its forum or media channel.
+    /// The thread's channel flags;
+    /// [`PINNED`](crate::flags::ChannelFlags::PINNED) marks a post pinned to the
+    /// top of its forum or media channel.
     pub flags: crate::flags::ChannelFlags,
     /// The ID of the guild the thread is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
@@ -1329,7 +1330,9 @@ pub struct CreatedThread {
     pub member: Option<Box<crate::channel::ThreadMember>>,
     /// About how many users are in the thread; Discord stops counting at 50.
     pub member_count: i64,
-    /// How many messages the thread has, without its first message and without deleted messages.
+    /// How many messages the thread has, without its first message and without
+    /// deleted messages. For a thread created before July 2022 it is not exact
+    /// above 50.
     pub message_count: i64,
     /// The name of the thread (1 to 100 characters).
     pub name: crate::str::Str,
@@ -1881,7 +1884,7 @@ impl ForumTag {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PrivateChannel {
-    /// The channel's flags as a raw bit set.
+    /// The channel's flags.
     pub flags: crate::flags::ChannelFlags,
     /// The ID of the channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -2179,7 +2182,7 @@ impl PrivateChannelLocation {
 pub struct PrivateGroupChannel {
     /// The ID of the application that created the group, if one did.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The channel's flags as a raw bit set.
+    /// The channel's flags.
     pub flags: crate::flags::ChannelFlags,
     /// The hash of the group's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
@@ -2570,8 +2573,9 @@ pub struct Thread {
     /// The voice bitrate in bits per second; Discord's thread schema lists it,
     /// but it describes voice channels, so threads normally leave it out.
     pub bitrate: Option<i64>,
-    /// The thread's channel flags as a raw bit set; `1 << 1` (`PINNED`) marks a
-    /// post pinned to the top of its forum or media channel.
+    /// The thread's channel flags;
+    /// [`PINNED`](crate::flags::ChannelFlags::PINNED) marks a post pinned to the
+    /// top of its forum or media channel.
     pub flags: crate::flags::ChannelFlags,
     /// The ID of the guild the thread is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
@@ -2588,7 +2592,9 @@ pub struct Thread {
     pub member: Option<Box<crate::channel::ThreadMember>>,
     /// About how many users are in the thread; Discord stops counting at 50.
     pub member_count: i64,
-    /// How many messages the thread has, without its first message and without deleted messages.
+    /// How many messages the thread has, without its first message and without
+    /// deleted messages. For a thread created before July 2022 it is not exact
+    /// above 50.
     pub message_count: i64,
     /// The name of the thread (1 to 100 characters).
     pub name: crate::str::Str,
@@ -2880,7 +2886,8 @@ impl Thread {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMember {
-    /// The user's settings for the thread as a raw bit set; currently used only for notifications.
+    /// The user's settings for the thread, as the number Discord sends; it
+    /// documents no bits, and uses them only for notifications.
     pub flags: i64,
     /// The ID of the thread.
     pub id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,

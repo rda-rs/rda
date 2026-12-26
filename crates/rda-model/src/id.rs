@@ -699,6 +699,56 @@ pub type UserId = Id<UserMarker>;
 /// The ID of a webhook.
 pub type WebhookId = Id<WebhookMarker>;
 
+/// An ID of a known kind, or its bare number, for functions that tests call.
+///
+/// A test may write `bot.click("vote", 900)` as well as pass the
+/// [`MessageId`] of a message the bot sent. Code that runs in a bot takes the
+/// [`Id`] itself: there a bare number is a mistake waiting to happen.
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::id::marker::UserMarker;
+/// use rda_model::id::{ToId, UserId};
+///
+/// fn act_as(user: impl ToId<UserMarker>) -> UserId {
+///     user.to_id()
+/// }
+///
+/// assert_eq!(act_as(42), act_as(UserId::new(42).unwrap()));
+/// ```
+pub trait ToId<Marker> {
+    /// The ID.
+    ///
+    /// # Panics
+    ///
+    /// For the number 0, which is no ID.
+    fn to_id(self) -> Id<Marker>;
+}
+
+impl<Marker> ToId<Marker> for u64 {
+    #[track_caller]
+    fn to_id(self) -> Id<Marker> {
+        match Id::new(self) {
+            Some(id) => id,
+            None => panic!("0 is not the ID of anything"),
+        }
+    }
+}
+
+impl<Marker> ToId<Marker> for Id<Marker> {
+    fn to_id(self) -> Id<Marker> {
+        self
+    }
+}
+
+impl<Marker, T: ToId<Marker> + Copy> ToId<Marker> for &T {
+    #[track_caller]
+    fn to_id(self) -> Id<Marker> {
+        (*self).to_id()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

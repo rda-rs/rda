@@ -275,9 +275,11 @@ pub struct ChannelFollowerWebhook {
     /// The default name messages from the webhook are shown with (1 to 80
     /// characters); `None` when Discord sends `null` for it.
     pub name: Option<crate::str::Str>,
-    /// The announcement channel the webhook follows, as a partial channel; `None` when Discord leaves it out.
+    /// The announcement channel the webhook follows, as a partial channel; `None`
+    /// when the one who created the webhook no longer has access to its guild.
     pub source_channel: Option<crate::webhook::WebhookSourceChannel>,
-    /// The guild of the followed channel, as a partial guild; `None` when Discord leaves it out.
+    /// The guild of the followed channel, as a partial guild; `None` when the one
+    /// who created the webhook no longer has access to that guild.
     pub source_guild: Option<crate::webhook::WebhookSourceGuild>,
     /// The kind of webhook: incoming, channel follower, or application (interaction) webhook.
     pub kind: crate::webhook::WebhookType,

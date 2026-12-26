@@ -120,7 +120,7 @@ pub struct RateLimiter {
 
 impl RateLimiter {
     /// Starts the limiter task on `runtime`, timing with `clock`, allowing
-    /// `global_per_second` ordinary requests per second.
+    /// `global_per_second` ordinary requests per second (at least 1).
     pub fn spawn(
         runtime: &dyn Runtime,
         clock: Arc<dyn Clock>,

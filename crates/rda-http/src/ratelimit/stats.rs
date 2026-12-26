@@ -57,9 +57,10 @@ pub struct RateLimitStats {
     /// fail with [`HttpError::RateLimited`](crate::error::HttpError::RateLimited).
     pub too_many_requests: u32,
     /// How many of [`too_many_requests`](Self::too_many_requests) were
-    /// sublimits: 429s without rate limit headers, which Discord sends for
-    /// limits it does not announce in advance, such as renaming a channel
-    /// too often ([`TooManyKind::Sublimit`](super::TooManyKind::Sublimit)).
+    /// sublimits: 429s for a limit Discord does not announce in advance,
+    /// such as renaming a channel too often. They come without rate limit
+    /// headers, or with headers that say the route has requests left
+    /// ([`TooManyKind::Sublimit`](super::TooManyKind::Sublimit)).
     pub sublimits: u32,
     /// How many times the request was sent, the first attempt included: one
     /// more than the retries after 429s, server errors and network errors.

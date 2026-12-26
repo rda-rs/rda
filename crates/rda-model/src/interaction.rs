@@ -1,4 +1,5 @@
-//! Interactions: interactions and application commands: slash commands, context menus, options and responses.
+//! Interactions and application commands: slash commands, context menus,
+//! options and responses.
 //!
 //! Most types here are generated from Discord's OpenAPI schema. The data of
 //! incoming interactions is not in that schema and is written by hand:

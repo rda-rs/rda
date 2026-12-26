@@ -207,31 +207,31 @@ pub enum EntitlementType {
     ///
     /// Discord value: `10`.
     QuestReward,
-    /// Bought by the user (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    /// Bought by the user.
     ///
     /// Discord value: `1`.
     Purchase,
-    /// Part of a Discord Nitro subscription (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    /// Part of a Discord Nitro subscription.
     ///
     /// Discord value: `2`.
     PremiumSubscription,
-    /// A gift from the developer of the application (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    /// A gift from the developer of the application.
     ///
     /// Discord value: `3`.
     DeveloperGift,
-    /// Bought by a developer in the application's test mode, without paying (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    /// Bought by a developer in the application's test mode, without paying.
     ///
     /// Discord value: `4`.
     TestModePurchase,
-    /// Granted while the SKU was free (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    /// Granted while the SKU was free.
     ///
     /// Discord value: `5`.
     FreePurchase,
-    /// A gift from another user (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    /// A gift from another user.
     ///
     /// Discord value: `6`.
     UserGift,
-    /// Claimed for free by a Nitro subscriber (source: discord-api-docs developers/resources/entitlement.mdx, Entitlement Types).
+    /// Claimed for free by a Nitro subscriber.
     ///
     /// Discord value: `7`.
     PremiumPurchase,
@@ -497,7 +497,8 @@ pub struct Entitlement {
     >,
     /// The ID of the user who gifted the entitlement, as the field name suggests; not documented by Discord. `None` when it was no gift.
     pub gifter_user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// The ID of the guild that has access; `None` for an entitlement granted to a user.
+    /// The ID of the guild that has access; `None` for an entitlement of a user
+    /// alone.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
     /// The ID of the entitlement.
     pub id: crate::id::Id<crate::id::marker::EntitlementMarker>,
@@ -509,7 +510,9 @@ pub struct Entitlement {
     pub starts_at: Option<crate::timestamp::Timestamp>,
     /// How the entitlement came about, such as a purchase, an app subscription or a developer gift.
     pub kind: crate::monetization::EntitlementType,
-    /// The ID of the user who has access; `None` for an entitlement granted to a guild.
+    /// The ID of the user who bought or was granted it; `None` when Discord names
+    /// none. A purchase for a guild can name both the buyer here and the guild in
+    /// [`guild_id`](Self::guild_id).
     pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -731,7 +734,9 @@ pub struct Subscription {
     /// The IDs of the SKUs subscribed to.
     pub sku_ids: Vec<crate::id::Id<crate::id::marker::SkuMarker>>,
     /// Whether the subscription is active and renews, active but ending, or
-    /// inactive. The status can change at any time within a period.
+    /// inactive. The status can change at any time within a period, so do not give
+    /// perks by it: an [`Entitlement`](crate::monetization::Entitlement) says
+    /// whether a user has access.
     pub status: crate::monetization::SubscriptionStatus,
     /// The ID of the subscribed user.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,

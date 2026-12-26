@@ -171,7 +171,7 @@ pub fn emit(
 }
 
 /// Fails for an entry of `endpoint_docs.toml`, `[query_default]`,
-/// `[query_ids]` or `[query_marker]` that names nothing in the spec.
+/// `[query_ids]`, `[query_marker]` or `[query]` that names nothing in the spec.
 fn check_docs(spec: &Spec, overrides: &Overrides) -> Result<(), String> {
     let find = |id: &str| spec.operations.iter().find(|operation| operation.id == id);
     if let Some(id) = overrides.endpoint_doc.keys().find(|id| find(id).is_none()) {
@@ -184,7 +184,8 @@ fn check_docs(spec: &Spec, overrides: &Overrides) -> Result<(), String> {
     let ids = overrides.query_ids.keys().map(|key| ("query_ids", key));
     let markers = overrides.query_marker.keys();
     let markers = markers.map(|key| ("query_marker", key));
-    for (table, key) in defaults.chain(ids).chain(markers) {
+    let docs = overrides.query_doc.keys().map(|key| ("query", key));
+    for (table, key) in defaults.chain(ids).chain(markers).chain(docs) {
         let known = key.split_once('.').is_some_and(|(id, name)| {
             find(id).is_some_and(|operation| {
                 operation
@@ -360,11 +361,9 @@ fn any_query_param(
 
 /// The setter of a query parameter that is a comma-separated list of IDs of
 /// `marker`.
-fn ids_setter(key: &str, ident: &proc_macro2::Ident, marker: &str) -> TokenStream {
+fn ids_setter(key: &str, ident: &proc_macro2::Ident, marker: &str, doc: &str) -> TokenStream {
     let marker = format_ident!("{marker}Marker");
-    let doc = crate::emit::docs(&format!(
-        "Sets the `{key}` query parameter to a list of IDs. An empty list\nchanges nothing."
-    ));
+    let doc = crate::emit::docs(doc);
     quote! {
         #doc
         pub fn #ident(
@@ -526,17 +525,29 @@ fn endpoint(
         } else {
             quote! {}
         };
-        if list || !param.required || generic {
+        let required_argument = param.required && !generic && !list;
+        if !required_argument {
             optional.push(param);
         }
+        if required_argument {
+            arguments.push(quote! { #ident: #ty });
+            required.push(quote! { .query(#key, #value) });
+            continue;
+        }
+        let doc_key = format!("{}.{key}", operation.id);
+        let Some(text) = overrides.query_doc.get(&doc_key) else {
+            return Err(format!(
+                "the query parameter `{doc_key}` has no documentation: add it to [query] in {}",
+                crate::overrides::ENDPOINT_DOCS
+            ));
+        };
+        let mut doc = format!("{}{}", text.trim(), range_doc(param));
         if list {
-            let doc = format!(
-                " Adds values of the `{key}` query parameter, which is sent once for each value.{}",
-                range_doc(param)
-            );
+            doc.push_str("\n\nCall it again to add more values.");
+            let doc = crate::emit::docs(&doc);
             // discord: developers/reference.mdx "Array Query Strings"
             setters.push(quote! {
-                #[doc = #doc]
+                #doc
                 pub fn #ident #generics (mut self, #ident: #ty) -> Self {
                     for value in #ident {
                         self.0 = self.0.query(#key, #value);
@@ -544,25 +555,19 @@ fn endpoint(
                     self
                 }
             });
-        } else if param.required && !generic {
-            arguments.push(quote! { #ident: #ty });
-            required.push(quote! { .query(#key, #value) });
-        } else if let Some(marker) = overrides.query_ids.get(&format!("{}.{key}", operation.id)) {
-            setters.push(ids_setter(key, &ident, marker));
+        } else if let Some(marker) = overrides.query_ids.get(&doc_key) {
+            setters.push(ids_setter(key, &ident, marker, &doc));
         } else {
-            let mut doc = format!(" Sets the `{key}` query parameter.{}", range_doc(param));
             let mut call = quote! { query };
-            if let Some(value) = overrides
-                .query_default
-                .get(&format!("{}.{key}", operation.id))
-            {
+            if let Some(value) = overrides.query_default.get(&doc_key) {
                 write!(doc, " Sent as `{value}` unless you set it.")
                     .expect("writing to a string cannot fail");
                 required.push(quote! { .query(#key, #value) });
                 call = quote! { replace_query };
             }
+            let doc = crate::emit::docs(&doc);
             setters.push(quote! {
-                #[doc = #doc]
+                #doc
                 pub fn #ident #generics (mut self, #ident: #ty) -> Self {
                     self.0 = self.0.#call(#key, #value);
                     self
@@ -627,6 +632,10 @@ fn endpoint(
         )
         .expect("writing to a string cannot fail");
     }
+    doc.push_str(
+        "\n\n# Errors\n\nAwaiting it fails with an [`HttpError`](crate::error::HttpError) when\n\
+         Discord rejects the request or cannot be reached.",
+    );
     let request = quote! {
         crate::request::Request::new(
             self.http,

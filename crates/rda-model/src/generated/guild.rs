@@ -206,7 +206,7 @@ pub enum GuildFeature {
     ///
     /// Discord value: `"BANNER"`.
     Banner,
-    /// Guild can enable welcome screen, Membership Screening, stage channels and discovery, and             receives community updates.
+    /// The guild has the Community features: the welcome screen, Membership Screening, stage channels, Server Discovery and community updates.
     ///
     /// Discord value: `"COMMUNITY"`.
     Community,
@@ -302,23 +302,23 @@ pub enum GuildFeature {
     ///
     /// Discord value: `"OFFICIAL_GAME_GUILD"`.
     OfficialGameGuild,
-    /// Guild is able to set gradient colors to roles (source: discord-api-docs developers/resources/guild.mdx, Guild Features).
+    /// Guild is able to set gradient colors to roles.
     ///
     /// Discord value: `"ENHANCED_ROLE_COLORS"`.
     EnhancedRoleColors,
-    /// Guild has access to guest invites (source: discord-api-docs developers/resources/guild.mdx, Guild Features).
+    /// Guild has access to guest invites.
     ///
     /// Discord value: `"GUESTS_ENABLED"`.
     GuestsEnabled,
-    /// Guild has access to set guild tags (source: discord-api-docs developers/resources/guild.mdx, Guild Features).
+    /// Guild has access to set guild tags.
     ///
     /// Discord value: `"GUILD_TAGS"`.
     GuildTags,
-    /// Guild has increased custom soundboard sound slots (source: discord-api-docs developers/resources/guild.mdx, Guild Features).
+    /// Guild has increased custom soundboard sound slots.
     ///
     /// Discord value: `"MORE_SOUNDBOARD"`.
     MoreSoundboard,
-    /// Guild has created soundboard sounds (source: discord-api-docs developers/resources/guild.mdx, Guild Features).
+    /// Guild has created soundboard sounds.
     ///
     /// Discord value: `"SOUNDBOARD"`.
     Soundboard,
@@ -1585,9 +1585,8 @@ pub struct BasicGuildMember {
     /// are not timed out. A timed-out member cannot send messages, react or join
     /// voice.
     pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
-    /// The member's flags as a raw bit set, `0` when none are set: for example
-    /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
-    /// bypasses verification and `1 << 4` a guest.
+    /// What is known about the membership, such as that the member left and joined
+    /// again, completed the onboarding, or is a guest; empty when nothing is set.
     pub flags: crate::flags::MemberFlags,
     /// When the user joined the guild; `None` when Discord sends `null`, as it
     /// does for a member invited as a guest.
@@ -1893,7 +1892,7 @@ impl BulkBanUsers {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ComputedPermissions {
-    /// The permissions Discord computed for the member or role, as a bit set.
+    /// The permissions Discord computed for the member or role.
     pub permissions: crate::permissions::Permissions,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2679,10 +2678,8 @@ pub struct Guild {
     pub splash: Option<crate::image_hash::ImageHash>,
     /// The guild's custom stickers; `None` when Discord leaves them out.
     pub stickers: Option<Vec<crate::guild::GuildSticker>>,
-    /// The system messages turned off for the system channel, as a raw bit set:
-    /// `1 << 0` member joins, `1 << 1` boosts, `1 << 2` setup tips, `1 << 3`
-    /// join sticker replies, `1 << 4` role subscription purchases and `1 << 5`
-    /// their sticker replies.
+    /// The system messages that are turned **off** for the system channel, such as
+    /// those for members who join.
     pub system_channel_flags: crate::flags::SystemChannelFlags,
     /// The ID of the channel Discord posts system messages to, such as member
     /// joins and boosts; `None` when none is set.
@@ -3272,8 +3269,9 @@ pub struct GuildChannel {
     /// The slowmode delay, in seconds, given to new threads in the channel when
     /// they are created; later changes do not reach existing threads.
     pub default_thread_rate_limit_per_user: Option<i64>,
-    /// The channel's flags as a raw bit set, such as `1 << 4` (`REQUIRE_TAG`)
-    /// for a forum or media channel whose posts must have a tag.
+    /// The channel's flags, such as
+    /// [`REQUIRE_TAG`](crate::flags::ChannelFlags::REQUIRE_TAG) for a forum or
+    /// media channel whose posts must have a tag.
     pub flags: crate::flags::ChannelFlags,
     /// The ID of the guild the channel is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
@@ -3890,9 +3888,9 @@ pub struct GuildIncidentsData {
     /// When invites to the guild are allowed again; `None` when they are not
     /// paused.
     pub invites_disabled_until: Option<crate::timestamp::Timestamp>,
-    /// When Discord detected spam in direct messages between members (source: discord-api-docs developers/resources/guild.mdx, Incidents Data Object).
+    /// When Discord detected spam in direct messages between members.
     pub dm_spam_detected_at: Option<crate::timestamp::Timestamp>,
-    /// When Discord detected a raid (source: discord-api-docs developers/resources/guild.mdx, Incidents Data Object).
+    /// When Discord detected a raid.
     pub raid_detected_at: Option<crate::timestamp::Timestamp>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4335,9 +4333,8 @@ pub struct GuildMember {
     pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
     /// Whether the member is deafened in the guild's voice channels by a moderator.
     pub deaf: bool,
-    /// The member's flags as a raw bit set, `0` when none are set: for example
-    /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
-    /// bypasses verification and `1 << 4` a guest.
+    /// What is known about the membership, such as that the member left and joined
+    /// again, completed the onboarding, or is a guest; empty when nothing is set.
     pub flags: crate::flags::MemberFlags,
     /// When the user joined the guild; `None` when Discord sends `null`, as it
     /// does for a member invited as a guest (for example in the member of a
@@ -4709,12 +4706,9 @@ impl GuildOnboarding {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildPreview {
-    /// About how many members the guild has. Discord returns it for a guild or
-    /// the current user's guilds only when the request asks for counts.
+    /// About how many members the guild has.
     pub approximate_member_count: i64,
-    /// About how many members of the guild are online (not offline). Discord
-    /// returns it for a guild or the current user's guilds only when the request
-    /// asks for counts.
+    /// About how many members of the guild are online.
     pub approximate_presence_count: i64,
     /// The guild's description, shown in server discovery and invites; `None`
     /// when it has none.
@@ -5174,8 +5168,8 @@ pub struct GuildRole {
     /// The role's colors: the primary color and, for a gradient or holographic
     /// role, a second and third.
     pub colors: crate::guild::GuildRoleColors,
-    /// The role's flags as a raw bit set; `1 << 0` (`IN_PROMPT`) marks a role
-    /// members can pick in an onboarding prompt.
+    /// The role's flags; [`IN_PROMPT`](crate::flags::RoleFlags::IN_PROMPT) marks a
+    /// role members can pick in an onboarding prompt.
     pub flags: crate::flags::RoleFlags,
     /// Whether members with the role are shown apart from online members in the member list.
     pub hoist: bool,
@@ -5551,21 +5545,25 @@ impl GuildRoleColors {
         deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
-/// What a role belongs to: a bot, an integration or a role subscription.
+/// What a role belongs to: a bot, an integration, a role subscription, linked
+/// roles or the boosters of the guild. All fields are unset for an ordinary
+/// role.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildRoleTags {
-    /// Whether the `available_for_purchase` key was sent (Discord sends it as `null` to mean true).
+    /// Whether members can buy the role: it belongs to a published role
+    /// subscription.
     pub available_for_purchase: bool,
     /// The ID of the bot the role belongs to; `None` when it is not a bot's role.
     pub bot_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// Whether the `guild_connections` key was sent (Discord sends it as `null` to mean true).
+    /// Whether it is a linked role, which members claim by connecting an
+    /// account.
     pub guild_connections: bool,
     /// The ID of the integration the role belongs to; `None` when it belongs to
     /// none. A role whose integration is the guild subscription integration is
     /// a subscription role.
     pub integration_id: Option<crate::id::Id<crate::id::marker::IntegrationMarker>>,
-    /// Whether the `premium_subscriber` key was sent (Discord sends it as `null` to mean true).
+    /// Whether it is the role of the guild's boosters.
     pub premium_subscriber: bool,
     /// The ID of the role subscription SKU and listing the role belongs to;
     /// `None` when it is not a subscription role.
@@ -7340,14 +7338,14 @@ pub struct GuildTemplateSnapshot {
     pub region: Option<crate::str::Str>,
     /// The guild's roles; the `@everyone` role has the placeholder ID 0.
     pub roles: Vec<crate::guild::GuildTemplateRole>,
-    /// The system messages turned off for the system channel, as a raw bit set.
+    /// The system messages that are turned **off** for the system channel.
     pub system_channel_flags: crate::flags::SystemChannelFlags,
     /// The placeholder ID of the system message channel in
     /// [`channels`](Self::channels); `None` when none is set.
     pub system_channel_id: Option<crate::guild::PlaceholderId>,
     /// What a member's account must meet before they can talk in the guild.
     pub verification_level: crate::guild::VerificationLevel,
-    /// The hash of the guild's icon; `None` when it has none (source: discord-api-docs developers/resources/guild.mdx, Guild Object (`icon_hash?`, returned when in the template object)).
+    /// The hash of the guild's icon; `None` when it has none.
     pub icon_hash: Option<crate::image_hash::ImageHash>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -7810,12 +7808,11 @@ pub struct GuildWithCounts {
     /// The ID of the application that created the guild, for a guild created by
     /// a bot; `None` otherwise.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// About how many members the guild has. Discord returns it for a guild or
-    /// the current user's guilds only when the request asks for counts.
+    /// About how many members the guild has; `None` unless the request asked for
+    /// counts (`with_counts`).
     pub approximate_member_count: Option<i64>,
-    /// About how many members of the guild are online (not offline). Discord
-    /// returns it for a guild or the current user's guilds only when the request
-    /// asks for counts.
+    /// About how many members of the guild are online; `None` unless the request
+    /// asked for counts (`with_counts`).
     pub approximate_presence_count: Option<i64>,
     /// The hash of the guild's banner image; `None` when it has none. A hash
     /// starting with `a_` is an animated banner.
@@ -7913,10 +7910,8 @@ pub struct GuildWithCounts {
     pub splash: Option<crate::image_hash::ImageHash>,
     /// The guild's custom stickers; `None` when Discord leaves them out.
     pub stickers: Option<Vec<crate::guild::GuildSticker>>,
-    /// The system messages turned off for the system channel, as a raw bit set:
-    /// `1 << 0` member joins, `1 << 1` boosts, `1 << 2` setup tips, `1 << 3`
-    /// join sticker replies, `1 << 4` role subscription purchases and `1 << 5`
-    /// their sticker replies.
+    /// The system messages that are turned **off** for the system channel, such as
+    /// those for members who join.
     pub system_channel_flags: crate::flags::SystemChannelFlags,
     /// The ID of the channel Discord posts system messages to, such as member
     /// joins and boosts; `None` when none is set.
@@ -8412,9 +8407,9 @@ pub struct IntegrationApplication {
     pub cover_image: Option<crate::image_hash::ImageHash>,
     /// The description of the application, possibly empty.
     pub description: crate::str::Str,
-    /// The application's public flags as a bit set, in the legacy integer form
-    /// that holds no bits above 30; `None` when Discord leaves them out, which
-    /// does not mean that no flags are set.
+    /// The application's public flags, as far as the legacy number holds them: the
+    /// bits above 30 are missing. `None` when Discord leaves them out, which does
+    /// not mean that none are set.
     pub flags: Option<crate::flags::ApplicationFlags>,
     /// The application's public flags as a decimal string holding every bit,
     /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
@@ -8865,12 +8860,11 @@ impl MultipleChoiceFormField {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MyGuild {
-    /// About how many members the guild has. Discord returns it for a guild or
-    /// the current user's guilds only when the request asks for counts.
+    /// About how many members the guild has; `None` unless the request asked for
+    /// counts (`with_counts`).
     pub approximate_member_count: Option<i64>,
-    /// About how many members of the guild are online (not offline). Discord
-    /// returns it for a guild or the current user's guilds only when the request
-    /// asks for counts.
+    /// About how many members of the guild are online; `None` unless the request
+    /// asked for counts (`with_counts`).
     pub approximate_presence_count: Option<i64>,
     /// The hash of the guild's banner image; `None` when it has none.
     pub banner: Option<crate::image_hash::ImageHash>,
@@ -10109,9 +10103,8 @@ pub struct PrivateGuildMember {
     pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
     /// Whether the member is deafened in the guild's voice channels by a moderator.
     pub deaf: bool,
-    /// The member's flags as a raw bit set, `0` when none are set: for example
-    /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
-    /// bypasses verification and `1 << 4` a guest.
+    /// What is known about the membership, such as that the member left and joined
+    /// again, completed the onboarding, or is a guest; empty when nothing is set.
     pub flags: crate::flags::MemberFlags,
     /// When the user joined the guild; `None` when Discord sends `null`, as it
     /// does for a member invited as a guest.
@@ -10124,8 +10117,7 @@ pub struct PrivateGuildMember {
     /// such members cannot act in the guild until they do. `None` when Discord
     /// leaves it out, which does not say either way.
     pub pending: Option<bool>,
-    /// The member's computed permissions as a bit set; `None` when Discord
-    /// leaves it out.
+    /// The member's computed permissions; `None` when Discord leaves them out.
     pub permissions: Option<crate::permissions::Permissions>,
     /// When the member started boosting the guild; `None` when they do not boost
     /// it.
@@ -11662,7 +11654,8 @@ impl WidgetChannel {
 pub struct WidgetMember {
     /// What the member is playing or doing; `None` when nothing is shown.
     pub activity: Option<crate::guild::WidgetActivity>,
-    /// Whether the `avatar` key was sent (Discord sends it as `null` to mean true).
+    /// Carries nothing: Discord hides who the members of a widget are and sends
+    /// `null` for the avatar of every one. Use [`avatar_url`](Self::avatar_url).
     pub avatar: bool,
     /// The URL of the member's avatar image.
     pub avatar_url: crate::str::Str,
@@ -12201,9 +12194,7 @@ impl ActivityLocation {
 /// An integration of a guild, chosen by its `type`: a Discord application
 /// ([`Discord`](Self::Discord)), a Twitch or YouTube connection
 /// ([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
-/// ([`GuildSubscription`](Self::GuildSubscription)). An old Twitch or YouTube
-/// connection may have no user; it is an [`Unknown`](Self::Unknown) of that
-/// type, with the whole object in `raw`.
+/// ([`GuildSubscription`](Self::GuildSubscription)).
 ///
 /// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]

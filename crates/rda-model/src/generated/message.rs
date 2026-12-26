@@ -105,11 +105,11 @@ impl<'de> crate::de::Decode<'de> for ActivityActionType {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum AllowedMentionType {
-    /// Controls role mentions.
+    /// Mentions of users.
     ///
     /// Discord value: `"users"`.
     Users,
-    /// Controls user mentions.
+    /// Mentions of roles.
     ///
     /// Discord value: `"roles"`.
     Roles,
@@ -468,7 +468,7 @@ pub enum MessageReferenceType {
     ///
     /// Discord value: `0`.
     Default,
-    /// Reference used to point to a message at a point in time (source: discord-api-docs developers/resources/message.mdx, Message Reference Types).
+    /// Reference used to point to a message at a point in time.
     ///
     /// Discord value: `1`.
     Forward,
@@ -538,155 +538,155 @@ impl<'de> crate::de::Decode<'de> for MessageReferenceType {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MessageType {
-    ///
+    /// An ordinary message, written by a user, a bot or a webhook.
     ///
     /// Discord value: `0`.
     Default,
-    ///
+    /// Somebody was added to a group direct message, or to a thread.
     ///
     /// Discord value: `1`.
     RecipientAdd,
-    ///
+    /// Somebody left or was removed from a group direct message, or a thread.
     ///
     /// Discord value: `2`.
     RecipientRemove,
-    ///
+    /// A call was started in a direct message.
     ///
     /// Discord value: `3`.
     Call,
-    ///
+    /// The name of the group direct message or thread was changed; the content is the new name.
     ///
     /// Discord value: `4`.
     ChannelNameChange,
-    ///
+    /// The icon of the group direct message was changed.
     ///
     /// Discord value: `5`.
     ChannelIconChange,
-    ///
+    /// A message was pinned; `message_reference` names it.
     ///
     /// Discord value: `6`.
     ChannelPinnedMessage,
-    ///
+    /// A member joined the server. Clients pick the welcome text by the time of the message.
     ///
     /// Discord value: `7`.
     UserJoin,
-    ///
+    /// A member boosted the server.
     ///
     /// Discord value: `8`.
     GuildBoost,
-    ///
+    /// A member boosted the server, which reached level 1.
     ///
     /// Discord value: `9`.
     GuildBoostTier1,
-    ///
+    /// A member boosted the server, which reached level 2.
     ///
     /// Discord value: `10`.
     GuildBoostTier2,
-    ///
+    /// A member boosted the server, which reached level 3.
     ///
     /// Discord value: `11`.
     GuildBoostTier3,
-    ///
+    /// An announcement channel is followed in this channel now.
     ///
     /// Discord value: `12`.
     ChannelFollowAdd,
-    ///
+    /// The server no longer qualifies for Server Discovery and was taken out.
     ///
     /// Discord value: `14`.
     GuildDiscoveryDisqualified,
-    ///
+    /// The server qualifies for Server Discovery again.
     ///
     /// Discord value: `15`.
     GuildDiscoveryRequalified,
-    ///
+    /// The first warning that the server does not meet the requirements of Server Discovery.
     ///
     /// Discord value: `16`.
     GuildDiscoveryGracePeriodInitialWarning,
-    ///
+    /// The last warning before the server is taken out of Server Discovery.
     ///
     /// Discord value: `17`.
     GuildDiscoveryGracePeriodFinalWarning,
-    ///
+    /// A thread was started in this channel, not from a message.
     ///
     /// Discord value: `18`.
     ThreadCreated,
-    ///
+    /// A reply to another message, which `message_reference` names.
     ///
     /// Discord value: `19`.
     Reply,
-    ///
+    /// The answer of an app to a slash command.
     ///
     /// Discord value: `20`.
     ChatInputCommand,
-    ///
+    /// The first message in a thread that was started from a message: it stands for that message, and `referenced_message` holds it.
     ///
     /// Discord value: `21`.
     ThreadStarterMessage,
-    ///
+    /// A reminder to invite people to a new server.
     ///
     /// Discord value: `22`.
     GuildInviteReminder,
-    ///
+    /// The answer of an app to a user or message command.
     ///
     /// Discord value: `23`.
     ContextMenuCommand,
-    ///
+    /// An alert of Auto Moderation. Only members with `MANAGE_MESSAGES` can delete it.
     ///
     /// Discord value: `24`.
     AutoModerationAction,
-    ///
+    /// A member bought or renewed a role subscription; see `role_subscription_data`.
     ///
     /// Discord value: `25`.
     RoleSubscriptionPurchase,
-    ///
+    /// An app answered a command with the offer to buy its premium features.
     ///
     /// Discord value: `26`.
     InteractionPremiumUpsell,
-    ///
+    /// A stage started; the content is its topic.
     ///
     /// Discord value: `27`.
     StageStart,
-    ///
+    /// A stage ended; the content is its topic.
     ///
     /// Discord value: `28`.
     StageEnd,
-    ///
+    /// A member became a speaker on the stage.
     ///
     /// Discord value: `29`.
     StageSpeaker,
-    ///
+    /// The topic of the stage was changed; the content is the new one.
     ///
     /// Discord value: `31`.
     StageTopic,
-    ///
+    /// A member bought a premium subscription of an app for the server.
     ///
     /// Discord value: `32`.
     GuildApplicationPremiumSubscription,
-    ///
+    /// A moderator paused invites or direct messages; the content is the time the pause ends.
     ///
     /// Discord value: `36`.
     GuildIncidentAlertModeEnabled,
-    ///
+    /// A moderator ended the pause of invites or direct messages.
     ///
     /// Discord value: `37`.
     GuildIncidentAlertModeDisabled,
-    ///
+    /// A moderator reported a raid.
     ///
     /// Discord value: `38`.
     GuildIncidentReportRaid,
-    ///
+    /// A moderator reported that a raid alert was a false alarm.
     ///
     /// Discord value: `39`.
     GuildIncidentReportFalseAlarm,
-    ///
+    /// A poll ended; the embed holds its result.
     ///
     /// Discord value: `46`.
     PollResult,
-    ///
+    /// HD streaming was turned on for a call. Discord's documentation does not list this type.
     ///
     /// Discord value: `55`.
     HdStreamingUpgraded,
-    /// A purchase in the server's shop; [`Message::purchase_notification`](crate::message::Message::purchase_notification) tells what was bought (source: discord-api-docs developers/resources/message.mdx, Message Types).
+    /// A purchase in the server's shop; [`Message::purchase_notification`](crate::message::Message::purchase_notification) tells what was bought.
     ///
     /// Discord value: `44`.
     PurchaseNotification,
@@ -876,7 +876,7 @@ impl<'de> crate::de::Decode<'de> for MessageType {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PollLayoutType {
-    /// The, uhm, default layout type.
+    /// The default layout, the only one there is.
     ///
     /// Discord value: `1`.
     Default,
@@ -1631,10 +1631,9 @@ pub struct Attachment {
     pub ephemeral: Option<bool>,
     /// The name of the attached file.
     pub filename: crate::str::Str,
-    /// The attachment's flags as a raw bit set: `1 << 0` a clip from a stream,
-    /// `1 << 1` a media channel thread thumbnail, `1 << 2` edited with remix,
-    /// `1 << 3` a spoiler, `1 << 5` an animated image, and `1 << 4`, `1 << 6` and
-    /// `1 << 7` flagged as explicit, gore or self-harm by Discord's scanning.
+    /// What the attachment is, such as a clip from a stream
+    /// ([`IS_CLIP`](crate::flags::AttachmentFlags::IS_CLIP)) or a spoiler, and
+    /// what Discord's scanning found in it.
     pub flags: Option<crate::flags::AttachmentFlags>,
     /// The height in pixels, for an image or video; `None` for other files.
     pub height: Option<i64>,
@@ -1940,9 +1939,8 @@ pub struct BasicMessage {
     /// generated from links; empty without the `MESSAGE_CONTENT` intent (see
     /// [`content`](Self::content)).
     pub embeds: Vec<crate::message::MessageEmbed>,
-    /// The message's flags as a bit set, such as `CROSSPOSTED`, `EPHEMERAL`,
-    /// `IS_VOICE_MESSAGE` or `IS_COMPONENTS_V2`; empty when Discord leaves the
-    /// key out.
+    /// The message's flags, such as `CROSSPOSTED`, `EPHEMERAL`, `IS_VOICE_MESSAGE`
+    /// or `IS_COMPONENTS_V2`; empty when Discord leaves the key out.
     pub flags: crate::message::MessageFlags,
     /// The ID of the message.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
@@ -2444,9 +2442,9 @@ impl BasicMessage {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ContentScanMetadata {
-    /// The scan results as a raw bit set: `1 << 0` explicit, `1 << 1` gore and
-    /// `1 << 2` self-harm content. Scanning can finish after the message is sent,
-    /// so the result may arrive in a later update.
+    /// What the scan found; [`is_flagged`](Self::is_flagged) tells whether it found
+    /// anything. Scanning can finish after the message is sent, so the result may
+    /// arrive in a later update.
     pub flags: crate::flags::ContentScanFlags,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2733,9 +2731,8 @@ pub struct Message {
     /// generated from links; empty without the `MESSAGE_CONTENT` intent (see
     /// [`content`](Self::content)).
     pub embeds: Vec<crate::message::MessageEmbed>,
-    /// The message's flags as a bit set, such as `CROSSPOSTED`, `EPHEMERAL`,
-    /// `IS_VOICE_MESSAGE` or `IS_COMPONENTS_V2`; empty when Discord leaves the
-    /// key out.
+    /// The message's flags, such as `CROSSPOSTED`, `EPHEMERAL`, `IS_VOICE_MESSAGE`
+    /// or `IS_COMPONENTS_V2`; empty when Discord leaves the key out.
     pub flags: crate::message::MessageFlags,
     /// The ID of the message.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
@@ -3376,10 +3373,9 @@ pub struct MessageAttachment {
     pub ephemeral: Option<bool>,
     /// The name of the attached file.
     pub filename: crate::str::Str,
-    /// The attachment's flags as a raw bit set: `1 << 0` a clip from a stream,
-    /// `1 << 1` a media channel thread thumbnail, `1 << 2` edited with remix,
-    /// `1 << 3` a spoiler, `1 << 5` an animated image, and `1 << 4`, `1 << 6` and
-    /// `1 << 7` flagged as explicit, gore or self-harm by Discord's scanning.
+    /// What the attachment is, such as a clip from a stream
+    /// ([`IS_CLIP`](crate::flags::AttachmentFlags::IS_CLIP)) or a spoiler, and
+    /// what Discord's scanning found in it.
     pub flags: Option<crate::flags::AttachmentFlags>,
     /// The height in pixels, for an image or video; `None` for other files.
     pub height: Option<i64>,
@@ -3766,10 +3762,9 @@ pub struct MessageEmbed {
     pub description: Option<crate::str::Str>,
     /// The name and value fields of the embed (at most 25).
     pub fields: Option<Vec<crate::message::MessageEmbedField>>,
-    /// The embed's flags as a raw bit set: `1 << 5` marks a fallback for a reply
-    /// to an activity card, and `1 << 4`, `1 << 6` and `1 << 7` media flagged as
-    /// explicit, gore or self-harm by Discord's scanning. Scanning can finish
-    /// after the message is sent, so these flags may arrive in a later update.
+    /// What the embed is, such as a fallback for a reply to an activity card, and
+    /// what Discord's scanning found in its media. Scanning can finish after the
+    /// message is sent, so these flags may arrive in a later update.
     pub flags: Option<crate::flags::EmbedFlags>,
     /// The footer of the embed.
     pub footer: Option<crate::message::MessageEmbedFooter>,
@@ -4515,7 +4510,7 @@ pub struct MessageEmbedImage {
     pub content_type: Option<crate::str::Str>,
     /// The alt text of the image.
     pub description: Option<crate::str::Str>,
-    /// The image's flags as a raw bit set; `1 << 5` marks an animated image.
+    /// The flags of the image, such as that it is animated.
     pub flags: Option<crate::flags::EmbedMediaFlags>,
     /// The height of the image in pixels.
     pub height: Option<i64>,
@@ -4800,7 +4795,7 @@ pub struct MessageEmbedVideo {
     pub content_type: Option<crate::str::Str>,
     /// The alt text of the video.
     pub description: Option<crate::str::Str>,
-    /// The video's flags as a raw bit set; `1 << 5` marks animated media.
+    /// The flags of the video, such as that it is animated.
     pub flags: Option<crate::flags::EmbedMediaFlags>,
     /// The height of the video in pixels.
     pub height: Option<i64>,
@@ -6261,7 +6256,7 @@ pub struct MinimalContentMessage {
     pub edited_timestamp: Option<crate::timestamp::Timestamp>,
     /// The embeds of the original message.
     pub embeds: Vec<crate::message::MessageEmbed>,
-    /// The original message's flags as a bit set.
+    /// The original message's flags.
     pub flags: crate::message::MessageFlags,
     /// The IDs of the roles the original message mentioned.
     pub mention_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
@@ -6739,8 +6734,11 @@ pub struct Poll {
     pub layout_type: crate::message::PollLayoutType,
     /// The question of the poll; only its text is used (at most 300 characters).
     pub question: crate::message::PollMedia,
-    /// The vote counts. While the poll runs they may be slightly off; once
-    /// [`is_finalized`](crate::message::PollResults::is_finalized) is set they are exact.
+    /// The vote counts; `None` when Discord did not send them, which means that
+    /// they are unknown, not that nobody voted. While the poll runs they may be
+    /// slightly off; once
+    /// [`is_finalized`](crate::message::PollResults::is_finalized) is set they are
+    /// exact.
     pub results: Option<crate::message::PollResults>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -7743,9 +7741,8 @@ pub struct SearchMessage {
     /// generated from links; empty without the `MESSAGE_CONTENT` intent (see
     /// [`content`](Self::content)).
     pub embeds: Vec<crate::message::MessageEmbed>,
-    /// The message's flags as a bit set, such as `CROSSPOSTED`, `EPHEMERAL`,
-    /// `IS_VOICE_MESSAGE` or `IS_COMPONENTS_V2`; empty when Discord leaves the
-    /// key out.
+    /// The message's flags, such as `CROSSPOSTED`, `EPHEMERAL`, `IS_VOICE_MESSAGE`
+    /// or `IS_COMPONENTS_V2`; empty when Discord leaves the key out.
     pub flags: crate::message::MessageFlags,
     /// For a forwarded message, the ID of the user who wrote the original message.
     pub forward_source_author_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,

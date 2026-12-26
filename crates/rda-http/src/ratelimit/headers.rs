@@ -156,7 +156,8 @@ impl TooMany {
 /// `header` returns a header by lowercase name; `body` is the response body.
 /// The wait comes, in order, from the body's `retry_after` (fractional
 /// seconds), the `Retry-After` header (whole seconds), `X-RateLimit-Reset-After`,
-/// or 5 seconds, and is capped at an hour.
+/// or 5 seconds, and is capped at an hour. A 429 from Cloudflare instead of
+/// Discord uses `Retry-After`, or an hour without it.
 pub fn classify_429<'a>(header: impl Fn(&str) -> Option<&'a str> + Copy, body: &[u8]) -> TooMany {
     let json = body_retry_after(body);
     let headers = RateLimitHeaders::parse(header);

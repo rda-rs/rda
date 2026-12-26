@@ -79,7 +79,8 @@ impl ActionRowComponentForMessageRequest {
     ///
     /// # Arguments
     ///
-    /// - `components`: The row's content: 1 to 5 buttons, or a single select menu.
+    /// - `components`: The row's content: 1 to 5 buttons and overflow menus, or a single select
+    ///   menu.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         components: impl IntoIterator<
@@ -778,7 +779,7 @@ impl ApplicationCommandCreateRequest {
         self
     }
     /// Whether the command is age-restricted: only adults see it, and only in
-    /// age-restricted channels. (source: discord-api-docs developers/interactions/application-commands.mdx, Create Global Application Command)
+    /// age-restricted channels.
     pub fn nsfw(mut self, nsfw: bool) -> Self {
         self.nsfw = Some(nsfw);
         self
@@ -1569,7 +1570,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Whether the command is age-restricted: only adults see it, and only in
-    /// age-restricted channels. (source: discord-api-docs developers/interactions/application-commands.mdx, Edit Global Application Command)
+    /// age-restricted channels.
     pub fn nsfw(mut self, nsfw: bool) -> Self {
         self.nsfw = Some(nsfw);
         self
@@ -2265,7 +2266,7 @@ impl ApplicationCommandUpdateRequest {
         self
     }
     /// Whether the command is age-restricted: only adults see it, and only in
-    /// age-restricted channels. (source: discord-api-docs developers/interactions/application-commands.mdx, Bulk Overwrite Global Application Commands)
+    /// age-restricted channels.
     pub fn nsfw(mut self, nsfw: bool) -> Self {
         self.nsfw = Some(nsfw);
         self
@@ -3160,8 +3161,7 @@ impl ApplicationUpdateFormPartial {
         self.custom_install_url = rda_model::patch::Patch::Null;
         self
     }
-    /// The application's description. Discord documents a string; the request
-    /// schema declares an object, so the value is passed on as raw JSON.
+    /// The application's description, shown on its profile.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
@@ -5323,8 +5323,8 @@ impl ContainerComponentForMessageRequest {
     ///
     /// # Arguments
     ///
-    /// - `components`: The components inside the container: action rows, text displays,
-    ///   sections, media galleries, separators and files.
+    /// - `components`: The components inside the container: action rows, text displays, sections,
+    ///   media galleries, separators, files and collapsibles.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         components: impl IntoIterator<
@@ -5787,7 +5787,7 @@ impl CreateGuildChannelRequest {
         self
     }
     /// The channel's flags, such as
-    /// `1 << 4` for a forum or media channel whose posts must have a tag. (source: discord-api-docs developers/resources/guild.mdx, Create Guild Channel)
+    /// `1 << 4` for a forum or media channel whose posts must have a tag.
     pub fn flags(mut self, flags: rda_model::flags::ChannelFlags) -> Self {
         self.flags = Some(flags);
         self
@@ -6133,7 +6133,7 @@ impl CreateLobbyRequest {
             override_event_webhooks_url: None,
         }
     }
-    /// Lobby flags as a raw bit field.
+    /// The lobby's flags, as the number Discord takes; it documents no bits.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
@@ -6296,7 +6296,7 @@ impl CreateOrJoinLobbyRequest {
             secret: secret.into(),
         }
     }
-    /// Lobby flags as a raw bit field.
+    /// The lobby's flags, as the number Discord takes; it documents no bits.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
@@ -7381,7 +7381,7 @@ impl EditLobbyRequest {
             override_event_webhooks_url: rda_model::patch::Patch::Absent,
         }
     }
-    /// Lobby flags as a raw bit field.
+    /// The lobby's flags, as the number Discord takes; it documents no bits.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
@@ -9090,8 +9090,9 @@ impl GuildIncidentActionsRequest {
         }
     }
     /// Turns direct messages in the guild off until this time, at most 24 hours
-    /// from now. Discord turns them back on when the field is `null`; this body
-    /// leaves the field out when it is unset.
+    /// from now. Unset leaves this as it is;
+    /// [`clear_dms_disabled_until`](Self::clear_dms_disabled_until) turns them back
+    /// on.
     pub fn dms_disabled_until(
         mut self,
         dms_disabled_until: rda_model::timestamp::Timestamp,
@@ -9106,8 +9107,9 @@ impl GuildIncidentActionsRequest {
         self
     }
     /// Pauses invites to the guild until this time, at most 24 hours from now.
-    /// Discord lifts the pause when the field is `null`; this body leaves the
-    /// field out when it is unset.
+    /// Unset leaves a pause as it is;
+    /// [`clear_invites_disabled_until`](Self::clear_invites_disabled_until) ends
+    /// it.
     pub fn invites_disabled_until(
         mut self,
         invites_disabled_until: rda_model::timestamp::Timestamp,
@@ -13548,8 +13550,7 @@ impl PruneGuildRequest {
     }
     /// Roles whose members may be pruned too, up to 100 IDs. By default members
     /// with any role are kept; with this set, a member is pruned only when all of
-    /// their roles are in the list. The spec allows a list of IDs or a
-    /// comma-separated string, so the value is raw JSON.
+    /// their roles are in the list.
     pub fn include_roles(
         mut self,
         include_roles: impl IntoIterator<
@@ -15116,7 +15117,7 @@ impl SdkMessageRequest {
         self
     }
     /// Extra data that clients using the Social SDK receive with the message. It
-    /// is not kept with the message in a linked channel. (source: discord-api-docs developers/resources/lobby.mdx, Send Lobby Message)
+    /// is not kept with the message in a linked channel.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -17201,11 +17202,10 @@ impl UpdateGuildChannelRequestPartial {
         self.default_thread_rate_limit_per_user = rda_model::patch::Patch::Null;
         self
     }
-    /// The channel's flags as a bit set. Settable here: `REQUIRE_TAG` (`1 << 4`,
-    /// forum and media channels need a tag on every post),
-    /// `HIDE_MEDIA_DOWNLOAD_OPTIONS` (`1 << 15`, media channels only) and
-    /// `IS_SPOILER_CHANNEL` (`1 << 21`, members must opt in to see the content;
-    /// only when the channel is not age-restricted).
+    /// The channel's flags. Settable here: `REQUIRE_TAG` (every post of a forum or
+    /// media channel needs a tag), `HIDE_MEDIA_DOWNLOAD_OPTIONS` (media channels
+    /// only) and `IS_SPOILER_CHANNEL` (members must opt in to see the content; only
+    /// when the channel is not age-restricted).
     pub fn flags(mut self, flags: rda_model::flags::ChannelFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
@@ -18660,8 +18660,7 @@ impl UpdateThreadRequestPartial {
         self.bitrate = rda_model::patch::Patch::Null;
         self
     }
-    /// The thread's channel flags as a bit set. `PINNED` (`1 << 1`) pins a post
-    /// to the top of its forum or media channel and is only allowed there.
+    /// The thread's channel flags. `PINNED` pins a post to the top of its forum or media channel and is only allowed there.
     pub fn flags(mut self, flags: rda_model::flags::ChannelFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self

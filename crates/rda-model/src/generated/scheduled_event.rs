@@ -1518,8 +1518,10 @@ pub struct RecurrenceRule {
     /// the fourth Wednesday; `None` when not used. Only for monthly events, with
     /// one entry.
     pub by_n_weekday: Option<Vec<crate::scheduled_event::ByNWeekday>>,
-    /// The days of the week the event repeats on; `None` when not used. Only
-    /// for daily and weekly events, and a weekly event may name one day.
+    /// The days of the week the event repeats on; `None` when not used. A weekly
+    /// event names one day. A daily event names one of these sets: Monday to
+    /// Friday, Tuesday to Saturday, Sunday to Thursday, Friday and Saturday,
+    /// Saturday and Sunday, or Sunday and Monday.
     pub by_weekday: Option<Vec<crate::scheduled_event::RecurrenceRuleWeekday>>,
     /// The days of the year (1 to 364) the event repeats on; `None` when not used. Apps cannot set it.
     pub by_year_day: Option<Vec<i64>>,

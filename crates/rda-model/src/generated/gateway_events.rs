@@ -23,7 +23,7 @@ bitflags::bitflags! {
     " Messages and pins in direct messages."] const DIRECT_MESSAGES = 1 << 12; #[doc =
     " Reactions in direct messages."] const DIRECT_MESSAGE_REACTIONS = 1 << 13; #[doc =
     " Typing in direct messages."] const DIRECT_MESSAGE_TYPING = 1 << 14; #[doc =
-    " Message content: without it, `content`, `embeds`, `attachments`, `components` and `poll` are empty in messages that do not mention the bot. Privileged: it must be enabled in the Developer Portal."]
+    " Message content: without it, `content`, `embeds`, `attachments`, `components` and `poll` are empty, except in the bot's own messages, in direct messages with it, in messages that mention it and in those a message command is used on. Privileged: it must be enabled in the Developer Portal."]
     const MESSAGE_CONTENT = 1 << 15; #[doc = " Scheduled events and their subscribers."]
     const GUILD_SCHEDULED_EVENTS = 1 << 16; #[doc = " Auto moderation rules."] const
     AUTO_MODERATION_CONFIGURATION = 1 << 20; #[doc =
@@ -70,13 +70,13 @@ impl<'de> serde_core::Deserialize<'de> for Intents {
 pub enum EventKind {
     /// The permissions of an application command changed. (`APPLICATION_COMMAND_PERMISSIONS_UPDATE`)
     ApplicationCommandPermissionsUpdate,
-    /// An auto moderation rule acted on a message. (`AUTO_MODERATION_ACTION_EXECUTION`)
+    /// An auto moderation rule took an action, on a message or a member's profile. Needs `MANAGE_GUILD`. (`AUTO_MODERATION_ACTION_EXECUTION`)
     AutoModerationActionExecution,
-    /// An auto moderation rule was created. (`AUTO_MODERATION_RULE_CREATE`)
+    /// An auto moderation rule was created. Needs `MANAGE_GUILD`. (`AUTO_MODERATION_RULE_CREATE`)
     AutoModerationRuleCreate,
-    /// An auto moderation rule was deleted. (`AUTO_MODERATION_RULE_DELETE`)
+    /// An auto moderation rule was deleted. Needs `MANAGE_GUILD`. (`AUTO_MODERATION_RULE_DELETE`)
     AutoModerationRuleDelete,
-    /// An auto moderation rule was changed. (`AUTO_MODERATION_RULE_UPDATE`)
+    /// An auto moderation rule was changed. Needs `MANAGE_GUILD`. (`AUTO_MODERATION_RULE_UPDATE`)
     AutoModerationRuleUpdate,
     /// A guild channel was created. (`CHANNEL_CREATE`)
     ChannelCreate,
@@ -92,13 +92,13 @@ pub enum EventKind {
     EntitlementCreate,
     /// An entitlement was deleted. (`ENTITLEMENT_DELETE`)
     EntitlementDelete,
-    /// An entitlement was changed, for example when a subscription renews or ends. (`ENTITLEMENT_UPDATE`)
+    /// An entitlement was changed. For a subscription, that happens when it ends, not when it renews. (`ENTITLEMENT_UPDATE`)
     EntitlementUpdate,
-    /// An audit log entry was created. (`GUILD_AUDIT_LOG_ENTRY_CREATE`)
+    /// An audit log entry was created. Needs `VIEW_AUDIT_LOG`. (`GUILD_AUDIT_LOG_ENTRY_CREATE`)
     GuildAuditLogEntryCreate,
-    /// A user was banned from a guild. (`GUILD_BAN_ADD`)
+    /// A user was banned from a guild. Needs `BAN_MEMBERS` or `VIEW_AUDIT_LOG`. (`GUILD_BAN_ADD`)
     GuildBanAdd,
-    /// A user was unbanned from a guild. (`GUILD_BAN_REMOVE`)
+    /// A user was unbanned from a guild. Needs `BAN_MEMBERS` or `VIEW_AUDIT_LOG`. (`GUILD_BAN_REMOVE`)
     GuildBanRemove,
     /// A guild became available: at startup, after an outage, or when the bot joined it. (`GUILD_CREATE`)
     GuildCreate,
@@ -152,9 +152,9 @@ pub enum EventKind {
     IntegrationUpdate,
     /// A user used a command, component or modal. The payload is raw JSON here; it reads as an [`Interaction`](crate::interaction::Interaction). (`INTERACTION_CREATE`)
     InteractionCreate,
-    /// An invite was created. (`INVITE_CREATE`)
+    /// An invite was created. Needs `MANAGE_CHANNELS` in its channel. (`INVITE_CREATE`)
     InviteCreate,
-    /// An invite was deleted. (`INVITE_DELETE`)
+    /// An invite was deleted. Needs `MANAGE_CHANNELS` in its channel. (`INVITE_DELETE`)
     InviteDelete,
     /// A message was sent. (`MESSAGE_CREATE`)
     MessageCreate,
@@ -404,8 +404,9 @@ impl EventKind {
             .ok()
             .map(|index| Self::ALL[index])
     }
-    /// The intents that deliver this event: any one of them is enough.
-    /// Empty for events Discord always sends.
+    /// The intents that deliver this event: any one of them is enough,
+    /// although each may bring only a part, such as messages of guilds
+    /// or of DMs. Empty for events Discord always sends.
     pub const fn intents(self) -> Intents {
         match self {
             Self::ApplicationCommandPermissionsUpdate => Intents::from_bits_retain(0),
@@ -503,13 +504,13 @@ impl core::fmt::Display for EventKind {
 pub enum DispatchEvent {
     /// The permissions of an application command changed. (`APPLICATION_COMMAND_PERMISSIONS_UPDATE`)
     ApplicationCommandPermissionsUpdate(Box<crate::interaction::CommandPermissions>),
-    /// An auto moderation rule acted on a message. (`AUTO_MODERATION_ACTION_EXECUTION`)
+    /// An auto moderation rule took an action, on a message or a member's profile. Needs `MANAGE_GUILD`. (`AUTO_MODERATION_ACTION_EXECUTION`)
     AutoModerationActionExecution(Box<crate::gateway::AutoModerationActionExecution>),
-    /// An auto moderation rule was created. (`AUTO_MODERATION_RULE_CREATE`)
+    /// An auto moderation rule was created. Needs `MANAGE_GUILD`. (`AUTO_MODERATION_RULE_CREATE`)
     AutoModerationRuleCreate(Box<crate::automod::AutoModerationRule>),
-    /// An auto moderation rule was deleted. (`AUTO_MODERATION_RULE_DELETE`)
+    /// An auto moderation rule was deleted. Needs `MANAGE_GUILD`. (`AUTO_MODERATION_RULE_DELETE`)
     AutoModerationRuleDelete(Box<crate::automod::AutoModerationRule>),
-    /// An auto moderation rule was changed. (`AUTO_MODERATION_RULE_UPDATE`)
+    /// An auto moderation rule was changed. Needs `MANAGE_GUILD`. (`AUTO_MODERATION_RULE_UPDATE`)
     AutoModerationRuleUpdate(Box<crate::automod::AutoModerationRule>),
     /// A guild channel was created. (`CHANNEL_CREATE`)
     ChannelCreate(Box<crate::channel::Channel>),
@@ -525,13 +526,13 @@ pub enum DispatchEvent {
     EntitlementCreate(Box<crate::monetization::Entitlement>),
     /// An entitlement was deleted. (`ENTITLEMENT_DELETE`)
     EntitlementDelete(Box<crate::monetization::Entitlement>),
-    /// An entitlement was changed, for example when a subscription renews or ends. (`ENTITLEMENT_UPDATE`)
+    /// An entitlement was changed. For a subscription, that happens when it ends, not when it renews. (`ENTITLEMENT_UPDATE`)
     EntitlementUpdate(Box<crate::monetization::Entitlement>),
-    /// An audit log entry was created. (`GUILD_AUDIT_LOG_ENTRY_CREATE`)
+    /// An audit log entry was created. Needs `VIEW_AUDIT_LOG`. (`GUILD_AUDIT_LOG_ENTRY_CREATE`)
     GuildAuditLogEntryCreate(Box<crate::gateway::GuildAuditLogEntryCreate>),
-    /// A user was banned from a guild. (`GUILD_BAN_ADD`)
+    /// A user was banned from a guild. Needs `BAN_MEMBERS` or `VIEW_AUDIT_LOG`. (`GUILD_BAN_ADD`)
     GuildBanAdd(Box<crate::gateway::GuildBanEvent>),
-    /// A user was unbanned from a guild. (`GUILD_BAN_REMOVE`)
+    /// A user was unbanned from a guild. Needs `BAN_MEMBERS` or `VIEW_AUDIT_LOG`. (`GUILD_BAN_REMOVE`)
     GuildBanRemove(Box<crate::gateway::GuildBanEvent>),
     /// A guild became available: at startup, after an outage, or when the bot joined it. (`GUILD_CREATE`)
     GuildCreate(Box<crate::gateway::GuildCreate>),
@@ -585,9 +586,9 @@ pub enum DispatchEvent {
     IntegrationUpdate(Box<crate::gateway::GatewayIntegration>),
     /// A user used a command, component or modal. The payload is raw JSON here; it reads as an [`Interaction`](crate::interaction::Interaction). (`INTERACTION_CREATE`)
     InteractionCreate(Box<crate::raw::RawValue>),
-    /// An invite was created. (`INVITE_CREATE`)
+    /// An invite was created. Needs `MANAGE_CHANNELS` in its channel. (`INVITE_CREATE`)
     InviteCreate(Box<crate::gateway::InviteCreate>),
-    /// An invite was deleted. (`INVITE_DELETE`)
+    /// An invite was deleted. Needs `MANAGE_CHANNELS` in its channel. (`INVITE_DELETE`)
     InviteDelete(Box<crate::gateway::InviteDelete>),
     /// A message was sent. (`MESSAGE_CREATE`)
     MessageCreate(Box<crate::gateway::MessageCreate>),

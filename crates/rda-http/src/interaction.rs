@@ -188,6 +188,11 @@ impl<'a> Api<'a> {
     /// Send it within three seconds of receiving the interaction, and only
     /// once: a second initial response fails with error code 40060
     /// (already acknowledged).
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord rejects the response, for example
+    /// because it came too late or was a second one, or cannot be reached.
     pub fn create_interaction_response(
         self,
         interaction: InteractionId,
@@ -201,6 +206,11 @@ impl<'a> Api<'a> {
     /// with `with_response=true`: Discord answers with the interaction and
     /// the resource the response created, such as the message, so no
     /// separate request is needed to read it.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord rejects the response, for example
+    /// because it came too late or was a second one, or cannot be reached.
     pub fn create_interaction_response_with_callback(
         self,
         interaction: InteractionId,
@@ -214,6 +224,12 @@ impl<'a> Api<'a> {
 
     /// `GET /webhooks/{application_id}/{interaction_token}/messages/@original`:
     /// the message the initial response created.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord rejects the request, for example
+    /// because the interaction's token ran out after 15 minutes, or cannot
+    /// be reached.
     pub fn get_original_interaction_response(
         self,
         application: ApplicationId,
@@ -232,6 +248,12 @@ impl<'a> Api<'a> {
     /// `PATCH /webhooks/{application_id}/{interaction_token}/messages/@original`:
     /// edits the message of the initial response, or fills in the
     /// placeholder of a deferred one.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord rejects the request, for example
+    /// because the interaction's token ran out after 15 minutes, or cannot
+    /// be reached.
     pub fn update_original_interaction_response(
         self,
         application: ApplicationId,
@@ -250,6 +272,12 @@ impl<'a> Api<'a> {
 
     /// `DELETE /webhooks/{application_id}/{interaction_token}/messages/@original`:
     /// deletes the message of the initial response.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord rejects the request, for example
+    /// because the interaction's token ran out after 15 minutes, or cannot
+    /// be reached.
     pub fn delete_original_interaction_response(
         self,
         application: ApplicationId,
@@ -278,6 +306,12 @@ impl<'a> Api<'a> {
     /// visibility) instead of sending a new message. `avatar_url` and
     /// `username` in `body` are not supported here. For an app installed
     /// only by the user, Discord allows five followups per interaction.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord rejects the request, for example
+    /// because the interaction's token ran out after 15 minutes, or cannot
+    /// be reached.
     pub fn create_followup_message(
         self,
         application: ApplicationId,
@@ -296,6 +330,12 @@ impl<'a> Api<'a> {
 
     /// `GET /webhooks/{application_id}/{interaction_token}/messages/{message_id}`:
     /// a message sent with the interaction's token.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord rejects the request, for example
+    /// because the interaction's token ran out after 15 minutes, or cannot
+    /// be reached.
     pub fn get_followup_message(
         self,
         application: ApplicationId,
@@ -315,6 +355,12 @@ impl<'a> Api<'a> {
 
     /// `PATCH /webhooks/{application_id}/{interaction_token}/messages/{message_id}`:
     /// edits a message sent with the interaction's token.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord rejects the request, for example
+    /// because the interaction's token ran out after 15 minutes, or cannot
+    /// be reached.
     pub fn update_followup_message(
         self,
         application: ApplicationId,
@@ -335,6 +381,12 @@ impl<'a> Api<'a> {
 
     /// `DELETE /webhooks/{application_id}/{interaction_token}/messages/{message_id}`:
     /// deletes a message sent with the interaction's token.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails when Discord rejects the request, for example
+    /// because the interaction's token ran out after 15 minutes, or cannot
+    /// be reached.
     pub fn delete_followup_message(
         self,
         application: ApplicationId,

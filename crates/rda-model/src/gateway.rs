@@ -49,13 +49,13 @@ use crate::raw::RawValue;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Key {
-    /// A channel or thread: messages, reactions, pins, typing in it, and the
+    /// A channel or thread: messages, reactions and pins in it, and the
     /// channel or thread itself.
     Channel(ChannelId),
-    /// A guild-wide change: roles, emojis, bans, integrations, scheduled events
-    /// and similar. An ordinary key, not a barrier.
+    /// A guild-wide change: roles, emojis, integrations, scheduled events and
+    /// similar. An ordinary key, not a barrier.
     Guild(GuildId),
-    /// A member of a guild: joins, leaves, member and voice state changes. Kept
+    /// A member of a guild: joins, leaves, bans, member and voice state changes. Kept
     /// per user so a busy guild does not become a single queue.
     GuildUser(GuildId, UserId),
     /// A user outside any guild: entitlements, subscriptions, the bot user.

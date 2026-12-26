@@ -782,7 +782,8 @@ impl Button {
         }
     }
 
-    /// A blurple button labelled `label` that sends `custom_id` when clicked.
+    /// A blurple button labelled `label` (up to 80 characters) that sends
+    /// `custom_id` (up to 100 characters) when clicked.
     pub fn primary(label: impl Into<Str>, custom_id: impl Into<Str>) -> Self {
         Self::with_id(ButtonStyleType::Primary, label, custom_id)
     }
@@ -802,8 +803,8 @@ impl Button {
         Self::with_id(ButtonStyleType::Danger, label, custom_id)
     }
 
-    /// A grey button labelled `label` that opens `url`; it sends no
-    /// interaction.
+    /// A grey button labelled `label` that opens `url` (up to 512
+    /// characters); it sends no interaction.
     pub fn link(label: impl Into<Str>, url: impl Into<Str>) -> Self {
         Self {
             id: None,
@@ -945,7 +946,8 @@ pub struct SelectOption {
 }
 
 impl SelectOption {
-    /// A choice shown as `label`, sent as `value`.
+    /// A choice shown as `label`, sent as `value` (each up to 100
+    /// characters).
     pub fn new(label: impl Into<Str>, value: impl Into<Str>) -> Self {
         Self {
             label: label.into(),
@@ -976,7 +978,7 @@ impl SelectOption {
         self
     }
 
-    /// Adds a description under the label.
+    /// Adds a description under the label (up to 100 characters).
     pub fn description(mut self, description: impl Into<Str>) -> Self {
         self.description = Some(description.into());
         self
@@ -1314,7 +1316,7 @@ impl Select {
         options.into_iter().fold(self, Self::option)
     }
 
-    /// Text shown while nothing is selected.
+    /// Text shown while nothing is selected (up to 150 characters).
     pub fn placeholder(mut self, placeholder: impl Into<Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self

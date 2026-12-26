@@ -711,10 +711,7 @@ mod tests {
         );
         // A gateway shape extending the schema inherits the field and its doc.
         assert_eq!(fields("Copy").0, ["id", "verified"]);
-        assert_eq!(
-            overrides.field_doc["Copy.verified"],
-            "a field (source: docs)"
-        );
+        assert_eq!(overrides.field_doc["Copy.verified"], "a field");
         assert!(overrides.field_doc.contains_key("Shape.flags_new"));
         assert_eq!(
             fields("Shape"),

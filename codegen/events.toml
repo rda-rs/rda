@@ -100,7 +100,7 @@ doc = "Typing in direct messages."
 [intents.MESSAGE_CONTENT]
 bit = 15
 privileged = true
-doc = "Message content: without it, `content`, `embeds`, `attachments`, `components` and `poll` are empty in messages that do not mention the bot."
+doc = "Message content: without it, `content`, `embeds`, `attachments`, `components` and `poll` are empty, except in the bot's own messages, in direct messages with it, in messages that mention it and in those a message command is used on."
 
 [intents.GUILD_SCHEDULED_EVENTS]
 bit = 16
@@ -141,28 +141,28 @@ name = "AUTO_MODERATION_ACTION_EXECUTION"
 payload = "AutoModerationActionExecution"
 intents = ["AUTO_MODERATION_EXECUTION"]
 key = ["guild:guild_id"]
-doc = "An auto moderation rule acted on a message."
+doc = "An auto moderation rule took an action, on a message or a member's profile. Needs `MANAGE_GUILD`."
 
 [[event]]
 name = "AUTO_MODERATION_RULE_CREATE"
 payload = "union:AutoModerationRule"
 intents = ["AUTO_MODERATION_CONFIGURATION"]
 key = ["guild:guild_id"]
-doc = "An auto moderation rule was created."
+doc = "An auto moderation rule was created. Needs `MANAGE_GUILD`."
 
 [[event]]
 name = "AUTO_MODERATION_RULE_DELETE"
 payload = "union:AutoModerationRule"
 intents = ["AUTO_MODERATION_CONFIGURATION"]
 key = ["guild:guild_id"]
-doc = "An auto moderation rule was deleted."
+doc = "An auto moderation rule was deleted. Needs `MANAGE_GUILD`."
 
 [[event]]
 name = "AUTO_MODERATION_RULE_UPDATE"
 payload = "union:AutoModerationRule"
 intents = ["AUTO_MODERATION_CONFIGURATION"]
 key = ["guild:guild_id"]
-doc = "An auto moderation rule was changed."
+doc = "An auto moderation rule was changed. Needs `MANAGE_GUILD`."
 
 [[event]]
 name = "CHANNEL_CREATE"
@@ -214,28 +214,28 @@ doc = "An entitlement was deleted."
 name = "ENTITLEMENT_UPDATE"
 payload = "EntitlementResponse"
 key = ["user:user_id"]
-doc = "An entitlement was changed, for example when a subscription renews or ends."
+doc = "An entitlement was changed. For a subscription, that happens when it ends, not when it renews."
 
 [[event]]
 name = "GUILD_AUDIT_LOG_ENTRY_CREATE"
 payload = "GuildAuditLogEntryCreate"
 intents = ["GUILD_MODERATION"]
 key = ["guild:guild_id"]
-doc = "An audit log entry was created."
+doc = "An audit log entry was created. Needs `VIEW_AUDIT_LOG`."
 
 [[event]]
 name = "GUILD_BAN_ADD"
 payload = "GuildBanEvent"
 intents = ["GUILD_MODERATION"]
 key = ["guild_user:guild_id,user.id"]
-doc = "A user was banned from a guild."
+doc = "A user was banned from a guild. Needs `BAN_MEMBERS` or `VIEW_AUDIT_LOG`."
 
 [[event]]
 name = "GUILD_BAN_REMOVE"
 payload = "GuildBanEvent"
 intents = ["GUILD_MODERATION"]
 key = ["guild_user:guild_id,user.id"]
-doc = "A user was unbanned from a guild."
+doc = "A user was unbanned from a guild. Needs `BAN_MEMBERS` or `VIEW_AUDIT_LOG`."
 
 [[event]]
 name = "GUILD_CREATE"
@@ -425,14 +425,14 @@ name = "INVITE_CREATE"
 payload = "InviteCreate"
 intents = ["GUILD_INVITES"]
 key = ["guild:guild_id", "channel:channel_id"]
-doc = "An invite was created."
+doc = "An invite was created. Needs `MANAGE_CHANNELS` in its channel."
 
 [[event]]
 name = "INVITE_DELETE"
 payload = "InviteDelete"
 intents = ["GUILD_INVITES"]
 key = ["guild:guild_id", "channel:channel_id"]
-doc = "An invite was deleted."
+doc = "An invite was deleted. Needs `MANAGE_CHANNELS` in its channel."
 
 [[event]]
 name = "MESSAGE_CREATE"
@@ -1209,8 +1209,7 @@ values = [
 ]
 
 # discord: discord-api-docs developers/events/gateway-events.mdx, "Status
-# Display Types". The published field stays a plain number; an accessor reads
-# it as this type.
+# Display Types".
 [enum.StatusDisplayType]
 type = "integer"
 values = [
@@ -1220,7 +1219,7 @@ values = [
 ]
 
 # discord: discord-api-docs developers/events/gateway-events.mdx, "Voice
-# Channel Effect Send", "Animation Types". Read by an accessor as well.
+# Channel Effect Send", "Animation Types".
 [enum.VoiceChannelEffectAnimationType]
 type = "integer"
 values = [

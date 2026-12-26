@@ -33,7 +33,7 @@ impl Permissions {
     /// assert!(role.intersects(Permissions::ELEVATED));
     /// ```
     ///
-    /// Moderate Members (timeouts) and Mention Everyone are not in Discord's
+    /// Timeout Members and Mention Everyone are not in Discord's
     /// list; add them with `|` where they matter to you. The set can grow in
     /// a later version, with Discord's list.
     // discord: developers/topics/permissions.mdx, "Bitwise Permission Flags",

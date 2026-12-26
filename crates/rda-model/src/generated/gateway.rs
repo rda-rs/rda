@@ -282,9 +282,8 @@ pub struct Activity {
     pub details_url: Option<crate::str::Str>,
     /// The emoji of a custom status; `None` when missing or `null`.
     pub emoji: Option<crate::gateway::ActivityEmoji>,
-    /// What the activity supports, as a bit set: 1 instance, 2 join, 4 spectate,
-    /// 8 join request, 16 sync, 32 play, 64 party privacy for friends, 128 party
-    /// privacy for voice channels, 256 embedded.
+    /// What the activity supports, such as joining or spectating, and who may see
+    /// its party.
     pub flags: Option<crate::flags::ActivityFlags>,
     /// An ID Discord gives the activity; not documented by Discord and may change.
     pub id: Option<crate::str::Str>,
@@ -305,9 +304,9 @@ pub struct Activity {
     pub state: Option<crate::str::Str>,
     /// The URL opened when clicking the state text; `None` when missing or `null`.
     pub state_url: Option<crate::str::Str>,
-    /// Which text clients show in the member list status: 0 for
-    /// [`name`](Self::name), 1 for [`state`](Self::state), 2 for
-    /// [`details`](Self::details); `None` when missing or `null`.
+    /// Which text clients show in the member list: the [`name`](Self::name), the
+    /// [`state`](Self::state) or the [`details`](Self::details) of the activity;
+    /// `None` when missing or `null`.
     pub status_display_type: Option<crate::gateway::StatusDisplayType>,
     /// The ID of the track being played, for a Spotify activity; not documented by Discord and may change.
     pub sync_id: Option<crate::str::Str>,
@@ -1548,10 +1547,8 @@ pub struct AvailableGuild {
     pub splash: Option<crate::image_hash::ImageHash>,
     /// The guild's custom stickers; `None` when Discord leaves them out.
     pub stickers: Vec<crate::guild::GuildSticker>,
-    /// The system messages turned off for the system channel, as a raw bit set:
-    /// `1 << 0` member joins, `1 << 1` boosts, `1 << 2` setup tips, `1 << 3`
-    /// join sticker replies, `1 << 4` role subscription purchases and `1 << 5`
-    /// their sticker replies.
+    /// The system messages that are turned **off** for the system channel, such as
+    /// those for members who join.
     pub system_channel_flags: crate::flags::SystemChannelFlags,
     /// The ID of the channel Discord posts system messages to, such as member
     /// joins and boosts; `None` when none is set.
@@ -4217,9 +4214,8 @@ pub struct GuildMemberAdd {
     pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
     /// Whether the member is deafened in the guild's voice channels by a moderator.
     pub deaf: bool,
-    /// The member's flags as a raw bit set, `0` when none are set: for example
-    /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
-    /// bypasses verification and `1 << 4` a guest.
+    /// What is known about the membership, such as that the member left and joined
+    /// again, completed the onboarding, or is a guest; empty when nothing is set.
     pub flags: crate::flags::MemberFlags,
     /// Whether the member is muted in the guild's voice channels by a moderator.
     pub mute: bool,
@@ -4609,8 +4605,8 @@ pub struct GuildMemberUpdate {
     /// moderator; `None` when the update leaves it out, which does not mean
     /// `false`.
     pub deaf: Option<bool>,
-    /// The member's flags as a raw bit set; `None` when the update leaves them
-    /// out, which does not mean that no flags are set.
+    /// What is known about the membership, such as a completed onboarding; `None`
+    /// when the update leaves the flags out, which does not mean that none are set.
     pub flags: Option<crate::flags::MemberFlags>,
     /// The guild the member is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
@@ -6255,9 +6251,8 @@ pub struct MessageCreate {
     /// generated from links; empty without the `MESSAGE_CONTENT` intent (see
     /// [`content`](Self::content)).
     pub embeds: Vec<crate::message::MessageEmbed>,
-    /// The message's flags as a bit set, such as `CROSSPOSTED`, `EPHEMERAL`,
-    /// `IS_VOICE_MESSAGE` or `IS_COMPONENTS_V2`; empty when Discord leaves the
-    /// key out.
+    /// The message's flags, such as `CROSSPOSTED`, `EPHEMERAL`, `IS_VOICE_MESSAGE`
+    /// or `IS_COMPONENTS_V2`; empty when Discord leaves the key out.
     pub flags: crate::message::MessageFlags,
     /// The ID of the message.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
@@ -7851,8 +7846,8 @@ pub struct PartialApplication {
     pub cover_image: Option<crate::image_hash::ImageHash>,
     /// The application's description, possibly empty.
     pub description: Option<crate::str::Str>,
-    /// The application's public flags as a bit set (the legacy integer form,
-    /// without the bits above 30).
+    /// The application's public flags, as far as the legacy number holds them: the
+    /// bits above 30 are missing.
     pub flags: Option<crate::flags::ApplicationFlags>,
     /// The guild the application is linked to, such as its support server.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
@@ -8119,9 +8114,8 @@ pub struct PartialMember {
     pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
     /// Whether the member is deafened in the guild's voice channels by a moderator.
     pub deaf: bool,
-    /// The member's flags as a raw bit set, `0` when none are set: for example
-    /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
-    /// bypasses verification and `1 << 4` a guest.
+    /// What is known about the membership, such as that the member left and joined
+    /// again, completed the onboarding, or is a guest; empty when nothing is set.
     pub flags: crate::flags::MemberFlags,
     /// Whether the member is muted in the guild's voice channels by a moderator.
     pub mute: bool,
@@ -8942,11 +8936,11 @@ impl Ready {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ReadyApplication {
-    /// The application's public flags, as the integer bit set Discord sends.
+    /// The application's public flags.
     pub flags: Option<crate::flags::ApplicationFlags>,
     /// The ID of the bot's application.
     pub id: crate::id::Id<crate::id::marker::ApplicationMarker>,
-    /// The application's full flag set as a decimal string, including bits above bit 30 that `flags` never carries; read both with [`all_flags`](Self::all_flags) (source: discord-api-docs developers/events/gateway-events.mdx, Ready; developers/resources/application.mdx, Application Object).
+    /// The application's full flag set as a decimal string, including bits above bit 30 that `flags` never carries; read both with [`all_flags`](Self::all_flags).
     pub flags_new: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -9183,8 +9177,9 @@ pub struct ThreadCreate {
     /// The voice bitrate in bits per second; Discord's thread schema lists it,
     /// but it describes voice channels, so threads normally leave it out.
     pub bitrate: Option<i64>,
-    /// The thread's channel flags as a raw bit set; `1 << 1` (`PINNED`) marks a
-    /// post pinned to the top of its forum or media channel.
+    /// The thread's channel flags;
+    /// [`PINNED`](crate::flags::ChannelFlags::PINNED) marks a post pinned to the
+    /// top of its forum or media channel.
     pub flags: crate::flags::ChannelFlags,
     /// The ID of the guild the thread is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
@@ -9201,7 +9196,9 @@ pub struct ThreadCreate {
     pub member: Option<Box<crate::channel::ThreadMember>>,
     /// About how many users are in the thread; Discord stops counting at 50.
     pub member_count: i64,
-    /// How many messages the thread has, without its first message and without deleted messages.
+    /// How many messages the thread has, without its first message and without
+    /// deleted messages. For a thread created before July 2022 it is not exact
+    /// above 50.
     pub message_count: i64,
     /// The name of the thread (1 to 100 characters).
     pub name: crate::str::Str,
@@ -9792,7 +9789,8 @@ impl ThreadListSync {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMemberUpdate {
-    /// The user's settings for the thread as a raw bit set; currently used only for notifications.
+    /// The user's settings for the thread, as the number Discord sends; it
+    /// documents no bits, and uses them only for notifications.
     pub flags: i64,
     /// The ID of the thread.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -9945,7 +9943,8 @@ impl ThreadMemberUpdate {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMemberWithPresence {
-    /// The user's settings for the thread as a raw bit set; currently used only for notifications.
+    /// The user's settings for the thread, as the number Discord sends; it
+    /// documents no bits, and uses them only for notifications.
     pub flags: i64,
     /// The ID of the thread.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -10537,20 +10536,18 @@ pub struct UserWithMember {
     pub system: Option<bool>,
     /// The user's username; it is not guaranteed to be unique across Discord.
     pub username: crate::str::Str,
-    /// The email address of the account; sent only with the `email` OAuth2 scope (and in `READY`) and may be `null` (source: discord-api-docs developers/resources/user.mdx, User Object).
+    /// The email address of the account; sent only with the `email` OAuth2 scope (and in `READY`) and may be `null`.
     pub email: Option<crate::str::Str>,
-    /// Whether the email address of the account is verified; sent only with the `email` OAuth2 scope (source: discord-api-docs developers/resources/user.mdx, User Object).
+    /// Whether the email address of the account is verified; sent only with the `email` OAuth2 scope.
     pub verified: Option<bool>,
-    /// The flags of the user's account as a raw bit set, such as `1 << 0`
-    /// Discord staff or `1 << 16` verified bot; `None` when Discord leaves them
-    /// out, which does not mean that no flags are set.
+    /// The flags of the user's account, such as Discord staff or a verified bot;
+    /// `None` when Discord leaves them out, which does not mean that none are set.
     pub flags: Option<crate::flags::UserFlags>,
     /// The mentioned user's member data in the guild, without its user; `None` in DMs or when the user is not a member.
     pub member: Option<crate::gateway::PartialMember>,
-    /// The flags of the user's account that are shown on their profile, as a
-    /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
-    /// bot developer; `None` when Discord leaves them out, which does not mean
-    /// that no flags are set.
+    /// The flags of the user's account that are shown on their profile, such as a
+    /// verified bot or an early verified bot developer; `None` when Discord leaves
+    /// them out, which does not mean that none are set.
     pub public_flags: Option<crate::flags::UserFlags>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -10784,8 +10781,8 @@ impl UserWithMember {
 pub struct VoiceChannelEffectSend {
     /// The ID of the emoji animation, for an emoji reaction or soundboard effect.
     pub animation_id: Option<i64>,
-    /// The emoji animation: 0 for the premium animation of a Nitro subscriber,
-    /// 1 for the basic one; `None` when missing or `null`.
+    /// How the emoji is animated: the premium animation of a Nitro subscriber, or
+    /// the basic one; `None` when missing or `null`.
     pub animation_type: Option<crate::gateway::VoiceChannelEffectAnimationType>,
     /// The voice channel the effect was sent in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,

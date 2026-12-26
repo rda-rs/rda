@@ -228,7 +228,7 @@ Starts a public thread on a message and returns it; in an announcement
 channel, an announcement thread.
 
 Not possible in forum and media channels. The thread gets the ID of the
-message, so a message can have only one."""
+message, so a message can have only one. Needs `CREATE_PUBLIC_THREADS`."""
 get_channel_member_permissions = """
 What a member may do in a channel, from their roles and the channel's
 overwrites; a thread uses those of its parent.
@@ -303,7 +303,9 @@ Starts a thread without a message, or a post with its first message in a
 forum or media channel, and returns it.
 
 The body's variant decides which. Attach files to a post with
-[`post_files`](crate::request::Request::post_files)."""
+[`post_files`](crate::request::Request::post_files). Needs
+`CREATE_PUBLIC_THREADS` or, for a private thread, `CREATE_PRIVATE_THREADS`;
+a post in a forum or media channel needs `SEND_MESSAGES`."""
 list_private_archived_threads = """
 The archived private threads of a channel, last archived first.
 
@@ -574,15 +576,25 @@ The server's scheduled events.
 create_guild_scheduled_event = """
 Creates a scheduled event and returns it.
 
-A server can have at most 100 that are planned or running."""
+A server can have at most 100 that are planned or running. Needs
+`CREATE_EVENTS`; for an event in a voice channel also `VIEW_CHANNEL` and
+`CONNECT` there, and for one in a stage channel `MANAGE_CHANNELS`,
+`MUTE_MEMBERS` and `MOVE_MEMBERS`."""
 get_guild_scheduled_event = """
-One scheduled event."""
+One scheduled event.
+
+Needs `VIEW_CHANNEL` in the channel of the event, if it has one."""
 delete_guild_scheduled_event = """
-Deletes a scheduled event."""
+Deletes a scheduled event.
+
+Needs `MANAGE_EVENTS`, or `CREATE_EVENTS` for an event the bot created, and
+the permissions in the channel that creating it needs."""
 update_guild_scheduled_event = """
 Edits a scheduled event and returns it; only the fields you set change.
 
-Start, end or cancel it by setting its status."""
+Start, end or cancel it by setting its status. Needs `MANAGE_EVENTS`, or
+`CREATE_EVENTS` for an event the bot created, and the permissions in the
+channel that creating it needs."""
 create_guild_scheduled_event_exception = """
 Changes or cancels one date of a repeating event.
 
@@ -993,3 +1005,252 @@ delete_application_identity = """
 Deletes one identity of a user in the application with its game data.
 
 Discord refuses it for the last identity that links the user's account."""
+
+# What each optional query parameter does, by `operation.parameter`: the docs of
+# its setter. Every one needs an entry. The range of a number is added by the
+# generator. Facts: the "Query String Params" tables of discord-api-docs
+# developers/resources, and the pinned schema for what those leave out.
+[query]
+
+# discord: developers/resources/message.mdx, "Get Channel Messages".
+"list_messages.around" = """
+Only messages around this one, which is among them. Give one of `around`,
+`before` and `after`."""
+"list_messages.before" = """
+Only messages older than this one. Give one of `around`, `before` and
+`after`."""
+"list_messages.after" = """
+Only messages newer than this one. Give one of `around`, `before` and
+`after`."""
+"list_messages.limit" = "How many messages to return; 50 when unset."
+# discord: developers/resources/message.mdx, "Get Channel Pins".
+"list_pins.before" = """
+Only messages pinned before this time. For the next page, give the
+`pinned_at` of the last pin."""
+"list_pins.limit" = "How many pins to return; 50 when unset."
+# discord: developers/resources/message.mdx, "Get Reactions"; poll.mdx, "Get
+# Answer Voters".
+"{list_message_reactions_by_emoji,get_answer_voters}.after" = """
+Only users with a higher ID than this one. For the next page, give the last
+user of this one."""
+"{list_message_reactions_by_emoji,get_answer_voters}.limit" = "How many users to return; 25 when unset."
+"list_message_reactions_by_emoji.type" = """
+The kind of reaction, normal or super; normal when unset."""
+
+# discord: developers/resources/message.mdx, "Search Guild Messages"; the
+# search of threads is only in the schema.
+"guild_search.content" = """
+The text to search for: messages with all of its words, at most
+[`slop`](Self::slop) apart. At most 1024 characters."""
+"guild_search.slop" = """
+How many words may stand between the words of [`content`](Self::content); 2
+when unset, and 0 for the exact phrase."""
+"guild_search.channel_id" = "Only messages in one of these channels, at most 500."
+"guild_search.author_id" = "Only messages by one of these authors, at most 100."
+"guild_search.author_type" = """
+Only messages by this kind of author, such as users or bots; the `No…`
+values leave a kind out."""
+"guild_search.mentions" = "Only messages that mention one of these users, at most 100."
+"guild_search.mentions_role_id" = "Only messages that mention one of these roles, at most 100."
+"guild_search.mention_everyone" = "Only messages that mention `@everyone`, or only those that do not."
+"guild_search.replied_to_user_id" = "Only replies to one of these users, at most 100."
+"guild_search.replied_to_message_id" = "Only replies to one of these messages, at most 100."
+"guild_search.pinned" = "Only pinned messages, or only those that are not."
+"guild_search.has" = """
+Only messages with this, such as an image, a link or a poll; the `No…`
+values leave out messages that have it."""
+"guild_search.embed_type" = """
+Only messages with an embed of this kind. These kinds are wider than
+[`EmbedType`](rda_model::message::EmbedType)."""
+"guild_search.embed_provider" = """
+Only messages with an embed of this provider, such as `Tenor`, in the same
+upper and lower case. At most 100."""
+"guild_search.link_hostname" = "Only messages with a link to this host, such as `discord.com`. At most 100."
+"guild_search.attachment_filename" = "Only messages with an attached file of this name. At most 100."
+"guild_search.attachment_extension" = "Only messages with an attached file of this extension, such as `txt`. At most 100."
+"guild_search.include_nsfw" = "Whether to search age-restricted channels too; they are left out when unset."
+"guild_search.min_id" = "Only messages newer than this one."
+"guild_search.max_id" = "Only messages older than this one."
+"guild_search.sort_by" = "Whether to sort by time or by relevance; by time when unset."
+"guild_search.sort_order" = "The direction to sort in; newest first when unset. Has no effect when sorting by relevance."
+"guild_search.limit" = "How many messages to return; 25 when unset."
+"guild_search.offset" = "How many of the messages found to skip, for the next page."
+"thread_search.name" = "The text to search for in the names of the threads, at most 100 characters."
+"thread_search.slop" = "How many words may stand between the words of [`name`](Self::name)."
+"thread_search.tag" = """
+Only posts with these tags, at most 20; see
+[`tag_setting`](Self::tag_setting) for more than one."""
+"thread_search.tag_setting" = "Whether a post needs all the tags given, or one of them."
+"thread_search.archived" = "Only archived threads, or only active ones."
+"thread_search.min_id" = "Only threads created after this one."
+"thread_search.max_id" = "Only threads created before this one."
+"thread_search.sort_by" = "What to sort the threads by."
+"thread_search.sort_order" = "The direction to sort in."
+"thread_search.limit" = "How many threads to return."
+"thread_search.offset" = "How many of the threads found to skip, for the next page."
+
+# discord: developers/resources/channel.mdx.
+"{list_public_archived_threads,list_private_archived_threads}.before" = """
+Only threads archived before this time. For the next page, give the
+`archive_timestamp` of the last thread."""
+"list_my_private_archived_threads.before" = """
+Only threads with a lower ID than this one. For the next page, give the last
+thread of this one."""
+"{list_public_archived_threads,list_private_archived_threads,list_my_private_archived_threads}.limit" = "How many threads to return."
+"list_thread_members.with_member" = """
+Whether to include the server membership of each user. It also turns on
+pages: without it, Discord returns everybody and ignores `after` and
+`limit`."""
+"get_thread_member.with_member" = "Whether to include the server membership of the user."
+"list_thread_members.after" = """
+Only users with a higher ID than this one; needs
+[`with_member`](Self::with_member)."""
+"list_thread_members.limit" = """
+How many members to return, 100 when unset; needs
+[`with_member`](Self::with_member)."""
+"{get_channel_member_permissions,get_channel_role_permissions}.implicit" = """
+Whether a missing `VIEW_CHANNEL` or `CONNECT` takes away what depends on it,
+as it does in practice. `true` when unset; give `false` for the permissions
+as they are set."""
+
+# discord: developers/resources/guild.mdx.
+"{get_guild,list_my_guilds}.with_counts" = """
+Whether to include about how many members there are and how many are online;
+they are left out when unset."""
+"list_guild_members.limit" = """
+How many members to return. Discord returns **one** when unset, so set it."""
+"list_guild_members.after" = """
+Only members with a higher user ID than this one. For the next page, give
+the last user of this one."""
+"search_guild_members.limit" = """
+How many members to return. Discord returns **one** when unset, so set it."""
+"search_guild_members.query" = "What usernames and nicknames must begin with."
+"list_guild_bans.before" = """
+Only users with a lower ID than this one. With `after` too, only `before`
+counts."""
+"list_guild_bans.after" = """
+Only users with a higher ID than this one. For the next page, give the last
+user of this one."""
+"list_guild_bans.limit" = "How many bans to return; 1000 when unset."
+"preview_prune_guild.days" = "How many days without activity make a member inactive; 7 when unset."
+"preview_prune_guild.include_roles" = """
+Roles whose members count too, although members with a role are left out
+otherwise: a member counts when all of their roles are among these. An empty
+list changes nothing."""
+"get_guild_widget_png.style" = "What the image looks like; a small shield when unset."
+"get_guild_join_requests.status" = "Only requests in this state; those waiting for a decision when unset."
+"get_guild_join_requests.before" = "Only requests older than this one."
+"get_guild_join_requests.after" = "Only requests newer than this one."
+"get_guild_join_requests.limit" = "How many requests to return."
+
+# discord: developers/resources/audit-log.mdx, "Get Guild Audit Log".
+"list_guild_audit_log_entries.user_id" = "Only what this user did."
+"list_guild_audit_log_entries.target_id" = "Only what was done to this user, channel, role or other object."
+"list_guild_audit_log_entries.action_type" = "Only actions of this kind."
+"list_guild_audit_log_entries.before" = """
+Only entries older than this one. For the next page, give the last entry of
+this one."""
+"list_guild_audit_log_entries.after" = """
+Only entries newer than this one; the oldest of them come first then."""
+"list_guild_audit_log_entries.limit" = "How many entries to return; 50 when unset."
+
+# discord: developers/resources/guild-scheduled-event.mdx.
+"{list_guild_scheduled_events,get_guild_scheduled_event}.with_user_count" = """
+Whether to include how many users subscribed; it is left out when unset."""
+"{list_guild_scheduled_event_users,list_guild_scheduled_event_exception_users}.with_member" = """
+Whether to include the server membership of each user who is a member."""
+"{list_guild_scheduled_event_users,list_guild_scheduled_event_exception_users}.before" = """
+Only users with a lower ID than this one. With `after` too, only `before`
+counts."""
+"{list_guild_scheduled_event_users,list_guild_scheduled_event_exception_users}.after" = """
+Only users with a higher ID than this one. For the next page, give the last
+user of this one."""
+"{list_guild_scheduled_event_users,list_guild_scheduled_event_exception_users}.limit" = "How many users to return; 100 when unset."
+"count_guild_scheduled_event_users.guild_scheduled_event_exception_ids" = """
+Counts the subscribers of these dates of a repeating event too, at most 10."""
+
+# discord: developers/resources/invite.mdx, "Get Invite".
+"invite_resolve.with_counts" = """
+Whether to include about how many members the server has and how many are
+online; they are left out when unset."""
+"invite_resolve.guild_scheduled_event_id" = "The scheduled event of the server to include with the invite."
+"invite_resolve.target_channel_id" = """
+The channel the invite should lead to. Discord does not document this
+parameter."""
+"invite_resolve.target_message_id" = """
+The message the invite should lead to. Discord does not document this
+parameter."""
+
+# discord: developers/resources/lobby.mdx, "Get Lobby Messages".
+"get_lobby_messages.limit" = "How many messages to return; 50 when unset."
+
+# discord: developers/resources/entitlement.mdx, "List Entitlements".
+"get_entitlements.user_id" = "Only entitlements of this user."
+"get_entitlements.guild_id" = "Only entitlements of this server."
+"{get_entitlements,get_current_user_application_entitlements}.sku_ids" = """
+Only entitlements to one of these SKUs. An empty list changes nothing."""
+"get_entitlements.before" = "Only entitlements with a lower ID than this one."
+"get_entitlements.after" = """
+Only entitlements with a higher ID than this one. For the next page, give the
+last entitlement of this one."""
+"get_entitlements.limit" = "How many entitlements to return; 100 when unset."
+"get_entitlements.exclude_ended" = "Whether to leave out those that ended; they are included when unset."
+"get_entitlements.exclude_deleted" = """
+Whether to leave out deleted ones. They are left out when unset: give
+`false` to see them."""
+"get_entitlements.only_active" = """
+Whether to leave out those that give no access now. Discord does not document
+this parameter."""
+"get_current_user_application_entitlements.exclude_consumed" = """
+Whether to leave out consumed ones. Discord does not document this
+parameter."""
+
+# discord: developers/resources/subscription.mdx.
+"{get_sku_subscriptions,get_sku_subscription}.user_id" = """
+The user whose subscriptions to return. Discord requires it with a bot
+token."""
+"get_sku_subscriptions.before" = "Only subscriptions with a lower ID than this one."
+"get_sku_subscriptions.after" = "Only subscriptions with a higher ID than this one."
+"get_sku_subscriptions.limit" = "How many subscriptions to return; 50 when unset."
+
+# discord: developers/resources/user.mdx, "Get Current User Guilds".
+"list_my_guilds.before" = "Only servers with a lower ID than this one."
+"list_my_guilds.after" = """
+Only servers with a higher ID than this one. For the next page, give the last
+server of this one."""
+"list_my_guilds.limit" = "How many servers to return; 200 when unset."
+"list_my_guilds.shard" = """
+Only servers of this part, which a bot with sharding for large bots must
+give: ask for each from 0 to `max_concurrency` - 1, a number of the session
+start limit. These are not the shards of the gateway."""
+
+# discord: developers/resources/webhook.mdx.
+"execute_webhook.wait" = """
+Whether Discord answers with the message once it is saved. With `false` it
+answers at once, without the message and without an error if it cannot be
+saved."""
+"{execute_slack_compatible_webhook,execute_github_compatible_webhook}.wait" = """
+Whether Discord answers once the message is saved, as it does when unset.
+With `false` there is no error if it cannot be saved."""
+"{execute_webhook,execute_slack_compatible_webhook,execute_github_compatible_webhook}.thread_id" = """
+The thread of the webhook's channel to post in; an archived one is opened
+again."""
+"{get_original_webhook_message,update_original_webhook_message,delete_original_webhook_message,get_webhook_message,update_webhook_message,delete_webhook_message}.thread_id" = """
+The thread the message is in, when it is in one."""
+"{execute_webhook,update_original_webhook_message,update_webhook_message}.with_components" = """
+Whether Discord uses the components of the message instead of ignoring them.
+A webhook that does not belong to an app can only show components nobody
+interacts with."""
+
+# discord: developers/interactions/application-commands.mdx.
+"{list_application_commands,list_guild_application_commands}.with_localizations" = """
+Whether to include all translations of the names and descriptions; they are
+left out when unset."""
+# discord: developers/interactions/receiving-and-responding.mdx.
+"create_interaction_response.with_response" = """
+Whether Discord answers with the message or the activity the response made;
+it answers without a body when unset."""
+# discord: developers/resources/application-identity-profile.mdx.
+"list_application_identities_by_external_id.provider_id" = """
+Which provider the user ID is from, when more than one provider of the same
+type gives the same ID."""

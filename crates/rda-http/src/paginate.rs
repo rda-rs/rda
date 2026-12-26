@@ -9,7 +9,8 @@
 //! items repeated at a page boundary given once, and a [`Cursor`] from
 //! `checkpoint()` that a new pager continues from with `resume(cursor)`,
 //! for example after a restart, in a later job run or after an error.
-//! Lists sorted by snowflake take time bounds too ([`Bound`]).
+//! A list sorted by snowflake can start at a time as well: [`Bound`] turns
+//! the time into the ID to give to `before` or `after`.
 //!
 //! A walk can be bounded by items (`limit`), by pages (`max_pages`, for a
 //! job that walks a long list a few pages per run) and by position
@@ -573,19 +574,13 @@ impl Pins {
     }
 
     async fn fetch(&self, page: PageRequest) -> Result<PinnedMessages, HttpError> {
-        // `before` is a timestamp, which the generated request has no
-        // setter for; the route is the same as `list_pins`.
-        let route = crate::route::Route::new(
-            crate::route::Method::Get,
-            "/channels/{channel_id}/messages/pins",
-            crate::route::Major::Channel(self.channel.get()),
-            crate::route::RouteKind::Standard,
-            crate::request::join(&[&"/channels/", &self.channel.get(), &"/messages/pins"]),
-        );
-        let mut request = crate::request::Request::<PinnedMessages>::new(&self.http, route)
-            .query("limit", page.size);
+        let mut request = self
+            .http
+            .api()
+            .list_pins(self.channel)
+            .limit(page.size.into());
         if let Some(before) = page.from.and_then(Key::time) {
-            request = request.query("before", before);
+            request = request.before(before);
         }
         if let Some(priority) = page.priority {
             request = request.priority(priority);

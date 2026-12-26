@@ -275,9 +275,9 @@ pub struct LobbyMember {
     /// in-game character name; set only through the HTTP API. `None` when not
     /// set.
     pub additional_name: Option<crate::str::Str>,
-    /// The member's flags as raw bits; bit 0 (`CanLinkLobby`) lets the member
-    /// link a text channel to the lobby. `None` when Discord leaves them out,
-    /// which means unknown rather than no flags.
+    /// What the member may do in the lobby: `CAN_LINK_LOBBY` lets them link a text
+    /// channel to it. `None` when Discord leaves the flags out, which means unknown
+    /// rather than none.
     pub flags: Option<crate::flags::LobbyMemberFlags>,
     /// The ID of the user.
     pub id: crate::id::Id<crate::id::marker::UserMarker>,

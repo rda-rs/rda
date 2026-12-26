@@ -136,12 +136,14 @@ Whether the boost progress bar is shown under the guild name."""
 # action_guild_join_request and schema GuildJoinRequestApplicationStatus.
 "GuildIncidentActionsRequest.invites_disabled_until" = """
 Pauses invites to the guild until this time, at most 24 hours from now.
-Discord lifts the pause when the field is `null`; this body leaves the
-field out when it is unset."""
+Unset leaves a pause as it is;
+[`clear_invites_disabled_until`](Self::clear_invites_disabled_until) ends
+it."""
 "GuildIncidentActionsRequest.dms_disabled_until" = """
 Turns direct messages in the guild off until this time, at most 24 hours
-from now. Discord turns them back on when the field is `null`; this body
-leaves the field out when it is unset."""
+from now. Unset leaves this as it is;
+[`clear_dms_disabled_until`](Self::clear_dms_disabled_until) turns them back
+on."""
 "action_guild_join_request.action" = """
 The decision on the join request: approve it to let the applicant in, or
 reject it."""
@@ -238,8 +240,7 @@ slow in large guilds, so set it to `false` there; the count is then
 "PruneGuildRequest.include_roles" = """
 Roles whose members may be pruned too, up to 100 IDs. By default members
 with any role are kept; with this set, a member is pruned only when all of
-their roles are in the list. The spec allows a list of IDs or a
-comma-separated string, so the value is raw JSON."""
+their roles are in the list."""
 
 # ---------------------------------------------------------------------------
 # Roles
@@ -477,11 +478,10 @@ The slowmode, in seconds (0 to 21600), that new threads in the channel
 start with. It is copied when a thread is created; changing it later
 does not change existing threads."""
 "UpdateGuildChannelRequestPartial.flags" = """
-The channel's flags as a bit set. Settable here: `REQUIRE_TAG` (`1 << 4`,
-forum and media channels need a tag on every post),
-`HIDE_MEDIA_DOWNLOAD_OPTIONS` (`1 << 15`, media channels only) and
-`IS_SPOILER_CHANNEL` (`1 << 21`, members must opt in to see the content;
-only when the channel is not age-restricted)."""
+The channel's flags. Settable here: `REQUIRE_TAG` (every post of a forum or
+media channel needs a tag), `HIDE_MEDIA_DOWNLOAD_OPTIONS` (media channels
+only) and `IS_SPOILER_CHANNEL` (members must opt in to see the content; only
+when the channel is not age-restricted)."""
 "bulk_update_guild_channels.id" = """
 The channel to move."""
 "bulk_update_guild_channels.position" = """
@@ -577,8 +577,7 @@ Private threads only."""
 Slowmode in the thread: seconds a member must wait between messages, 0 to
 21600. Bots and members with `BYPASS_SLOWMODE` are not limited."""
 "UpdateThreadRequestPartial.flags" = """
-The thread's channel flags as a bit set. `PINNED` (`1 << 1`) pins a post
-to the top of its forum or media channel and is only allowed there."""
+The thread's channel flags. `PINNED` pins a post to the top of its forum or media channel and is only allowed there."""
 "UpdateThreadRequestPartial.applied_tags" = """
 The parent channel's tags on a forum or media post, at most 5. The list
 replaces the current tags."""
@@ -1504,7 +1503,8 @@ An ID of the bot's choice, 1 to 100 characters, sent back in the
 interaction when a user uses the component; handy for carrying state. No
 two components of one message or modal may share it."""
 "ActionRowComponentForMessageRequest.components" = """
-The row's content: 1 to 5 buttons, or a single select menu."""
+The row's content: 1 to 5 buttons and overflow menus, or a single select
+menu."""
 "ActionRowComponentForModalRequest.components" = """
 The text inputs in the row. Action rows with text inputs in modals are
 deprecated; wrap inputs in a label component instead."""
@@ -1707,8 +1707,8 @@ Whether a line is drawn. Drawn by default."""
 "SeparatorComponentForMessageRequest.spacing" = """
 How much space the separator takes: small (the default) or large."""
 "ContainerComponentForMessageRequest.components" = """
-The components inside the container: action rows, text displays,
-sections, media galleries, separators and files."""
+The components inside the container: action rows, text displays, sections,
+media galleries, separators, files and collapsibles."""
 "ContainerComponentForMessageRequest.accent_color" = """
 The color of the bar on the container's edge."""
 "ContainerComponentForMessageRequest.spoiler" = """
@@ -1963,8 +1963,7 @@ The Unicode character of a standard emoji shown with the sound."""
 # Entitlement". `explicit_content_filter`, `max_participants`, `team_id`
 # and `type` on application edits are only described by the spec.
 "ApplicationUpdateFormPartial.description" = """
-The application's description. Discord documents a string; the request
-schema declares an object, so the value is passed on as raw JSON."""
+The application's description, shown on its profile."""
 "ApplicationUpdateFormPartial.icon" = """
 The application's icon as a data URI."""
 "ApplicationUpdateFormPartial.cover_image" = """
@@ -2083,7 +2082,7 @@ seconds (7 days)."""
 "{create_lobby,edit_lobby,create_or_join_lobby}.name" = """
 A name for the lobby."""
 "{create_lobby,edit_lobby,create_or_join_lobby}.flags" = """
-Lobby flags as a raw bit field."""
+The lobby's flags, as the number Discord takes; it documents no bits."""
 "{create_lobby,edit_lobby}.override_event_webhooks_url" = """
 A URL that receives this lobby's webhook events instead of the
 application's event webhook URL."""

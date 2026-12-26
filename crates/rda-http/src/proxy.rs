@@ -94,7 +94,8 @@ pub enum ProxyRefusal {
     /// example while it shuts down.
     Unavailable,
     /// `ratelimited` (status 503): the request would have waited longer for
-    /// the rate limit than its priority allows; `Retry-After` says when it
+    /// the rate limit than it may: the time in [`MAX_WAIT_HEADER`], or
+    /// what its priority allows without one. `Retry-After` says when it
     /// could go.
     RateLimited,
     /// `brake` (status 503): the IP address is close to Discord's invalid
@@ -229,8 +230,9 @@ impl RestProxy {
     ///
     /// Plain `http://` is accepted because the proxy usually runs next to
     /// the bot, on loopback or a private cluster network; the bot token
-    /// then crosses that network unencrypted, so use `https://` (through a
-    /// TLS-terminating sidecar) when the network is not trusted. The client
+    /// then crosses that network unencrypted, so use `https://` when the
+    /// network is not trusted; `rda-proxy` serves TLS itself with
+    /// `--tls-cert-file` and `--tls-key-file`. The client
     /// logs a warning when an `http://` proxy is not on loopback.
     pub fn new(url: impl Into<String>) -> Self {
         Self {

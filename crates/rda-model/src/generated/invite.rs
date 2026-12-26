@@ -655,9 +655,9 @@ pub struct GuildInvite {
     pub created_at: Option<crate::timestamp::Timestamp>,
     /// When the invite expires; `None` when it never expires.
     pub expires_at: Option<crate::timestamp::Timestamp>,
-    /// The guild invite flags as raw bits; bit 0 (`IS_GUEST_INVITE`) marks a
-    /// guest invite that only grants access to a voice channel. `None` when no
-    /// flags are set or Discord leaves them out.
+    /// What the invite is: `IS_GUEST_INVITE` marks a guest invite, which only
+    /// grants access to a voice channel. `None` when no flags are set or Discord
+    /// leaves them out.
     pub flags: Option<crate::flags::InviteFlags>,
     /// The guild the invite is for, with the public details shown before joining.
     pub guild: crate::invite::InviteGuild,
@@ -992,11 +992,11 @@ pub struct InviteApplication {
     pub custom_install_url: Option<crate::str::Str>,
     /// The description of the application, possibly empty.
     pub description: crate::str::Str,
-    /// The application's public flags as a bit set, in the legacy integer form
-    /// that holds no bits above 30. Among them are the privileged intents the
+    /// The application's public flags, as far as the legacy number holds them: the
+    /// bits above 30 are missing. Among them are the privileged intents the
     /// application may use and badges such as for global commands. `None` when
-    /// Discord leaves them out, as it may for a partial application; that does
-    /// not mean that no flags are set.
+    /// Discord leaves them out, as it may for a partial application; that does not
+    /// mean that none are set.
     pub flags: Option<crate::flags::ApplicationFlags>,
     /// The application's public flags as a decimal string holding every bit,
     /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`

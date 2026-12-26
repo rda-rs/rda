@@ -165,8 +165,9 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
                 Self::ALL.binary_search_by(|kind| kind.name().cmp(name)).ok().map(|index| Self::ALL[index])
             }
 
-            /// The intents that deliver this event: any one of them is enough.
-            /// Empty for events Discord always sends.
+            /// The intents that deliver this event: any one of them is enough,
+            /// although each may bring only a part, such as messages of guilds
+            /// or of DMs. Empty for events Discord always sends.
             pub const fn intents(self) -> Intents {
                 match self { #( #intents )* }
             }

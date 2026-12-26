@@ -47,7 +47,7 @@ pub enum AccessibilityProblem {
     /// [`Thumbnail::description`](super::component::Thumbnail::description)
     /// or [`MediaItem::description`](super::component::MediaItem::description).
     MediaWithoutDescription,
-    /// A button or select option label has no letters or digits, only
+    /// The label of a button, a select option or a menu item has no letters or digits, only
     /// emoji or symbols, so a screen reader cannot say what it does. Put a
     /// word in the label and keep the emoji with
     /// [`Button::emoji`](super::component::Button::emoji).

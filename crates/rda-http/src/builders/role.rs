@@ -19,7 +19,7 @@
 //! use rda_http::api::UpdateRoleRequestPartial;
 //! use rda_model::guild::RoleColors;
 //!
-//! let body = UpdateRoleRequestPartial::new().colors(RoleColors::gradient(0xFF7A00, 0xC0398A).into());
+//! let body = UpdateRoleRequestPartial::new().colors(RoleColors::gradient(0xFF7A00, 0xC0398A));
 //! # let _ = body;
 //! ```
 
