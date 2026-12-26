@@ -11,8 +11,8 @@ use rda_http::api::ApplicationCommandPermission;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::oauth::{
-    AccessToken, AuthorizationCode, ClientSecret, CodeVerifier, OAuth, OAuthHttp, RefreshToken,
-    RoleConnection, RoleConnectionMetadata, ScopeSet, TokenError, TokenGrant,
+    AccessToken, AuthorizationCode, ClientSecret, CodeVerifier, DeviceLoginError, OAuth, OAuthHttp,
+    RefreshToken, RoleConnection, RoleConnectionMetadata, ScopeSet, TokenError, TokenGrant,
 };
 use rda_http::route::Method;
 use rda_http::transport::{Transport, TransportError};
@@ -675,4 +675,110 @@ async fn metadata_records_are_registered_with_the_bot_token() {
         body(request),
         r#"[{"type":2,"key":"level","name":"Level","description":"Minimum level"}]"#
     );
+}
+
+const DEVICE_RESPONSE: &str = r#"{"device_code": "device-secret", "user_code": "WDJB-MJHT",
+    "verification_uri": "https://discord.com/activate",
+    "verification_uri_complete": "https://discord.com/activate?user_code=WDJB-MJHT",
+    "expires_in": 300, "interval": 5}"#;
+
+/// Runs a device login against `answers` to the token requests; also returns
+/// the requests and how many seconds it took.
+async fn device_login(
+    answers: Vec<Reply>,
+) -> (
+    Result<TokenGrant, DeviceLoginError>,
+    Vec<http::Request<Bytes>>,
+    u64,
+) {
+    let script = Script::new(std::iter::once(response(200, DEVICE_RESPONSE)).chain(answers));
+    let clock = TestClock::new(Wall::from_unix_millis(1_000));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (oauth, _task) = OAuth::builder(app())
+        .client_secret(ClientSecret::new("client-secret"))
+        .base_url("https://discord.test/api/v10")
+        .transport(script.clone())
+        .build(&runtime, Arc::new(clock.clone()))
+        .unwrap();
+    let code = oauth.device_code([OAuth2Scope::Identify]).await.unwrap();
+    assert_eq!(code.user_code(), "WDJB-MJHT");
+    assert_eq!(code.verification_uri(), "https://discord.com/activate");
+    assert_eq!(code.expires_at(), Wall::from_unix_millis(301_000));
+    let shown = format!("{code:?}");
+    assert!(
+        !shown.contains("secret") && !shown.contains("WDJB"),
+        "{shown}"
+    );
+
+    let started = clock.wall();
+    let mut login = std::pin::pin!(oauth.wait_for_device(&code));
+    let result = loop {
+        tokio::select! {
+            biased;
+            result = &mut login => break result,
+            () = tokio::task::yield_now() => clock.advance(std::time::Duration::from_secs(1)).await,
+        }
+    };
+    let took = clock.wall().checked_duration_since(started).unwrap();
+    (result, script.seen(), took.as_secs())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_login_on_another_device_is_waited_for() {
+    let pending = || response(400, r#"{"error": "authorization_pending"}"#);
+    let slow_down = response(400, r#"{"error": "slow_down"}"#);
+    let answers = vec![
+        pending(),
+        slow_down,
+        pending(),
+        response(200, TOKEN_RESPONSE),
+    ];
+    let (grant, seen, took) = device_login(answers).await;
+    assert_eq!(grant.unwrap().access_token().expose_secret(), "user-access");
+    // 5 + 5 s, then 10 s twice after `slow_down`.
+    assert!((30..36).contains(&took), "{took}");
+    assert_eq!(seen.len(), 5);
+    assert_eq!(
+        seen[0].uri().to_string(),
+        "https://discord.test/api/v10/oauth2/device/authorize"
+    );
+    assert_eq!(body(&seen[0]), "scope=identify");
+    assert!(
+        header(&seen[0], "authorization")
+            .unwrap()
+            .starts_with("Basic ")
+    );
+    assert_eq!(
+        body(&seen[1]),
+        "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code\
+         &device_code=device-secret"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_login_on_another_device_can_fail() {
+    let denied = vec![response(400, r#"{"error": "access_denied"}"#)];
+    let (result, ..) = device_login(denied).await;
+    assert!(
+        matches!(result, Err(DeviceLoginError::Denied)),
+        "{result:?}"
+    );
+
+    let wrong = vec![response(401, r#"{"error": "invalid_client"}"#)];
+    let (result, seen, _) = device_login(wrong).await;
+    assert!(
+        matches!(result, Err(DeviceLoginError::Http(_))),
+        "{result:?}"
+    );
+    assert_eq!(seen.len(), 2, "not asked again");
+
+    // The user never enters the code; Discord documents any 400 as "not yet".
+    let answers = (0..60).map(|_| response(400, "{}")).collect();
+    let (result, seen, took) = device_login(answers).await;
+    assert!(
+        matches!(result, Err(DeviceLoginError::Expired)),
+        "{result:?}"
+    );
+    assert!((298..=302).contains(&took), "{took}");
+    assert!(seen.len() >= 55, "{}", seen.len());
 }

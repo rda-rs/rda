@@ -95,9 +95,9 @@ impl Collapsible {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CollapsibleItem {
-    label: Str,
-    description: Option<Str>,
-    expanded: bool,
+    pub(super) label: Str,
+    pub(super) description: Option<Str>,
+    pub(super) expanded: bool,
     pub(super) children: Vec<Component>,
 }
 

@@ -20,6 +20,9 @@
 //! 4. Act as the user with [`OAuthHttp`], which sends the access token and
 //!    checks the granted scopes before each request.
 //!
+//! A program without a browser or a redirect address, such as a command line
+//! tool, logs a user in with a code instead: [`OAuth::device_code`].
+//!
 //! Linked roles use the same pieces: register the application's
 //! [`RoleConnectionMetadata`] with the bot token, then store each user's
 //! [`RoleConnection`] with their access token.
@@ -86,14 +89,16 @@ use crate::request::encode;
 
 mod bearer;
 mod client;
+mod device;
 mod linked_roles;
 mod pkce;
 mod redirect;
 mod token;
 
 pub use bearer::{BearerRequest, ListMyGuilds, OAuthHttp};
+pub(crate) use client::{DEVICE, REVOKE, TOKEN};
 pub use client::{ExchangeCode, OAuth, OAuthBuilder, TokenError, TokenRequest};
-pub(crate) use client::{REVOKE, TOKEN};
+pub use device::{DeviceCode, DeviceCodeRequest, DeviceLoginError};
 pub use linked_roles::{
     LinkedRolesError, RoleConnection, RoleConnectionMetadata, validate_records,
 };

@@ -11,15 +11,19 @@ use super::accessibility::{AccessibilityIssue, AccessibilityProblem, emoji_only,
 use rda_model::channel::ChannelType;
 use rda_model::color::Color;
 use rda_model::component::{
-    ButtonStyleType, MessageComponentSeparatorSpacingSize, MessageComponentType, ThumbnailSize,
+    ButtonStyleType, MenuActionItemStyle, MessageComponentSeparatorSpacingSize,
+    MessageComponentType, ThumbnailSize,
 };
 use rda_model::id::{ChannelId, EmojiId, RoleId, SkuId, UserId};
 use rda_model::raw::RawValue;
 use rda_model::str::Str;
 use serde_core::ser::{SerializeMap, Serializer};
 
+mod received;
+
 use super::ValidationError;
 pub use super::collapsible::{Collapsible, CollapsibleItem, MAX_COLLAPSIBLE_ITEMS};
+use super::overflow_menu::Group;
 pub use super::overflow_menu::{MAX_MENU_ITEMS, MenuItem, OverflowMenu};
 
 /// One message component.
@@ -62,6 +66,42 @@ impl Component {
         Self::ActionRow(ActionRow::new(components))
     }
 
+    /// Buttons to turn the pages of a list that is made anew for every page:
+    /// back, `2 / 10`, forward. `page` counts from 1, and `custom_id` gives
+    /// the ID of the button that leads to a page.
+    ///
+    /// With a handler that is registered under that ID, the buttons work for
+    /// as long as the message exists, also after the bot restarted. For
+    /// pages that are only needed for a few minutes, `ctx.paginate(..)` of
+    /// `rda` needs no handler.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::component::Component;
+    ///
+    /// // In a bot, `|page| top::id(page)` of `#[component("top:{page}")]`.
+    /// let buttons = Component::page_buttons(2, 10, |page| format!("top:{page}"));
+    /// ```
+    // discord: developers/components/reference.mdx, "Custom ID": unique in a
+    // message, so the button that leads nowhere has an ID of its own too.
+    pub fn page_buttons<Id: Into<String>>(
+        page: usize,
+        pages: usize,
+        custom_id: impl Fn(usize) -> Id,
+    ) -> Self {
+        let id = |page| -> String { custom_id(page).into() };
+        let turn = |emoji: &str, to| Button {
+            label: None,
+            ..Button::primary("", id(to)).emoji(emoji)
+        };
+        Self::row([
+            turn("◀️", page.saturating_sub(1)).disabled_if(page <= 1),
+            Button::secondary(format!("{page} / {pages}"), id(page)).disabled(),
+            turn("▶️", page.saturating_add(1)).disabled_if(page >= pages),
+        ])
+    }
+
     /// A text display.
     pub fn text(content: impl Into<Str>) -> Self {
         Self::TextDisplay(TextDisplay::new(content))
@@ -92,6 +132,35 @@ impl Component {
             | Self::MediaGallery(_)
             | Self::File(_)
             | Self::Raw(_) => {}
+        }
+    }
+
+    /// The button that sends `custom_id`, wherever in the component it is.
+    pub(super) fn button_mut(&mut self, custom_id: &str) -> Option<&mut Button> {
+        let find = |children: &mut Vec<Self>| {
+            let mut children = children.iter_mut();
+            // The index first: a found reference cannot leave the loop.
+            children.position(|child| child.button_mut(custom_id).is_some())
+        };
+        match self {
+            Self::Button(button) => {
+                (button.custom_id.as_deref() == Some(custom_id)).then_some(button)
+            }
+            Self::Section(section) => section.accessory.button_mut(custom_id),
+            Self::ActionRow(ActionRow { components, .. })
+            | Self::Container(Container {
+                children: components,
+                ..
+            }) => {
+                let index = find(components)?;
+                components[index].button_mut(custom_id)
+            }
+            Self::Collapsible(collapsible) => collapsible
+                .items
+                .iter_mut()
+                .flat_map(|item| &mut item.children)
+                .find_map(|child| child.button_mut(custom_id)),
+            _ => None,
         }
     }
 
@@ -869,6 +938,24 @@ impl Button {
             emoji: None,
             disabled: false,
         }
+    }
+
+    /// Puts another label on the button (up to 80 characters), such as on one
+    /// of a received message.
+    pub fn label(mut self, label: impl Into<Str>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Gives the button another color:
+    /// [`Primary`](ButtonStyleType::Primary) (blurple),
+    /// [`Secondary`](ButtonStyleType::Secondary) (grey),
+    /// [`Success`](ButtonStyleType::Success) (green) or
+    /// [`Danger`](ButtonStyleType::Danger) (red). The styles for links and
+    /// purchases go with buttons made as such.
+    pub fn style(mut self, style: ButtonStyleType) -> Self {
+        self.style = style;
+        self
     }
 
     /// A button that opens the purchase page of the SKU `sku`; it sends no
@@ -2460,5 +2547,47 @@ mod tests {
         assert_eq!(json["components"][0]["id"], 10);
         assert!(json["components"][1].get("id").is_none());
         assert_eq!(json["accessory"]["groups"][0]["components"][0]["id"], 12);
+    }
+
+    #[test]
+    fn page_buttons_lead_to_the_next_pages_and_stop_at_the_ends() {
+        let json = |page, pages| {
+            let row = Component::page_buttons(page, pages, |page| format!("top:{page}"));
+            validate(std::slice::from_ref(&row)).unwrap();
+            serde_json::to_value(row).unwrap()["components"].clone()
+        };
+        let middle = json(2, 10);
+        assert_eq!(middle[0]["custom_id"], "top:1");
+        assert_eq!(middle[0]["emoji"]["name"], "◀️");
+        assert_eq!(middle[0].get("label"), None);
+        assert_eq!(middle[1]["label"], "2 / 10");
+        assert_eq!(middle[1]["disabled"], true);
+        assert_eq!(middle[2]["custom_id"], "top:3");
+        assert_eq!(middle[2].get("disabled"), None);
+        let only = json(1, 1);
+        assert_eq!(only[0]["disabled"], true);
+        assert_eq!(only[2]["disabled"], true);
+    }
+
+    #[test]
+    fn one_button_of_a_reply_is_changed_wherever_it_is() {
+        use crate::builders::Reply;
+
+        let reply = |take: Button| {
+            let row = Component::row([Button::secondary("Close", "close"), take]);
+            Reply::new().component(Container::new([row]))
+        };
+        let taken = reply(Button::primary("Take", "take")).change_button("take", |button| {
+            button
+                .label("Taken")
+                .style(ButtonStyleType::Success)
+                .disabled()
+        });
+        assert_eq!(taken, reply(Button::success("Taken", "take").disabled()));
+        let same = reply(Button::primary("Take", "take"));
+        assert_eq!(
+            same.clone().change_button("nothing", Button::disabled),
+            same
+        );
     }
 }

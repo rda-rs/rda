@@ -54,7 +54,7 @@ pub struct OverflowMenu {
 /// Items of a menu under an optional heading.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Group {
-    label: Option<Str>,
+    pub(super) label: Option<Str>,
     pub(super) items: Vec<MenuItem>,
 }
 
@@ -172,14 +172,14 @@ impl OverflowMenu {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct MenuItem {
-    id: Option<u32>,
-    style: MenuActionItemStyle,
+    pub(super) id: Option<u32>,
+    pub(super) style: MenuActionItemStyle,
     pub(super) label: Str,
     pub(super) custom_id: Option<Str>,
-    url: Option<Str>,
-    description: Option<Str>,
-    emoji: Option<Emoji>,
-    disabled: bool,
+    pub(super) url: Option<Str>,
+    pub(super) description: Option<Str>,
+    pub(super) emoji: Option<Emoji>,
+    pub(super) disabled: bool,
 }
 
 impl MenuItem {

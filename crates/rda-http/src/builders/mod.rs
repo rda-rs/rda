@@ -779,6 +779,69 @@ impl Reply {
         self
     }
 
+    /// A reply with the components a message has: to edit the message with
+    /// one of them changed (see [`change_button`](Self::change_button)), or
+    /// with all of them [grayed out](Self::disable_components).
+    ///
+    /// It holds the components only, so an edit leaves the text, the embeds
+    /// and the files of the message as they are. See
+    /// [the conversion](component::Component#impl-From<%26MessageComponent>-for-Component)
+    /// for what is taken over.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    /// use rda_model::message::Message;
+    ///
+    /// // The answer to a click on a "Take" button.
+    /// fn taken(message: &Message, by: &str) -> Reply {
+    ///     Reply::components_of(message)
+    ///         .change_button("take", |button| button.label(format!("Taken by {by}")).disabled())
+    /// }
+    /// # let _ = taken;
+    /// ```
+    pub fn components_of(message: &rda_model::message::Message) -> Self {
+        let mut reply = Self::new();
+        if message.flags.contains(MessageFlags::IS_COMPONENTS_V2) {
+            reply = reply.flags(MessageFlags::IS_COMPONENTS_V2);
+        }
+        for component in &message.components {
+            reply = reply.component(component::Component::from(component));
+        }
+        reply
+    }
+
+    /// Changes the button that sends `custom_id`, wherever in the reply it is:
+    /// to gray out, rename or recolor one button of a message. Without such a
+    /// button nothing changes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    /// use rda_http::builders::component::{Button, Component};
+    ///
+    /// let reply = Reply::new()
+    ///     .component(Component::row([Button::primary("Take", "take")]))
+    ///     .change_button("take", Button::disabled);
+    /// # let _ = reply;
+    /// ```
+    pub fn change_button(
+        mut self,
+        custom_id: &str,
+        change: impl FnOnce(component::Button) -> component::Button,
+    ) -> Self {
+        let button = self
+            .components
+            .iter_mut()
+            .find_map(|component| component.button_mut(custom_id));
+        if let Some(button) = button {
+            *button = change(button.clone());
+        }
+        self
+    }
+
     /// Grays out every button, select menu and item of an overflow menu in
     /// the reply, so nobody can use them any more: for the last update of a
     /// message whose time is over.

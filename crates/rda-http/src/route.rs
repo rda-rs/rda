@@ -443,7 +443,11 @@ fn segments(text: &str) -> impl Iterator<Item = &str> {
 /// document, and take the client credentials instead of the bot token.
 // discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (Token URL, Token
 // Revocation URL)
-const TOKEN_ENDPOINTS: [&str; 2] = [crate::oauth::TOKEN, crate::oauth::REVOKE];
+const TOKEN_ENDPOINTS: [&str; 3] = [
+    crate::oauth::TOKEN,
+    crate::oauth::REVOKE,
+    crate::oauth::DEVICE,
+];
 
 /// The most segments a route template has; a test checks it.
 const MAX_SEGMENTS: usize = 8;
@@ -733,7 +737,7 @@ mod tests {
         {
             return None;
         }
-        if method == Method::Post && [crate::oauth::TOKEN, crate::oauth::REVOKE].contains(&path) {
+        if method == Method::Post && TOKEN_ENDPOINTS.contains(&path) {
             let route = Route::recognize(method, path)?;
             return Some((route.template(), Major::None, RouteKind::OAuth));
         }

@@ -36,6 +36,12 @@ pub(crate) const TOKEN: &str = "/oauth2/token";
 // discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (Token Revocation URL)
 pub(crate) const REVOKE: &str = "/oauth2/token/revoke";
 
+/// The device authorization URL, relative to the API base URL.
+// discord: developers/discord-social-sdk/development-guides/
+// account-linking-on-consoles.mdx, "Step 1: Request a Device Code from
+// Discord"
+pub(crate) const DEVICE: &str = "/oauth2/device/authorize";
+
 impl FromResponse for TokenResponse {
     fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError> {
         let token: Self = parse_json(route, response)?;
@@ -340,7 +346,11 @@ impl OAuth {
     /// A `POST` to a token endpoint with `form`, authenticated as the
     /// application: Basic authentication with the client secret, or the
     /// client ID in the body for a public client.
-    fn token_request<T>(&self, template: &'static str, mut form: Form) -> Request<'_, T> {
+    pub(super) fn token_request<T>(
+        &self,
+        template: &'static str,
+        mut form: Form,
+    ) -> Request<'_, T> {
         let route = Route::new(
             Method::Post,
             template,
@@ -388,10 +398,10 @@ impl fmt::Debug for OAuth {
 
 /// An `application/x-www-form-urlencoded` body.
 #[derive(Default)]
-struct Form(String);
+pub(super) struct Form(String);
 
 impl Form {
-    fn push(&mut self, name: &str, value: &str) {
+    pub(super) fn push(&mut self, name: &str, value: &str) {
         if !self.0.is_empty() {
             self.0.push('&');
         }
@@ -496,7 +506,7 @@ pub struct TokenRequest<'a> {
 }
 
 impl<'a> TokenRequest<'a> {
-    fn new(oauth: &'a OAuth, request: Request<'a, TokenResponse>) -> Self {
+    pub(super) fn new(oauth: &'a OAuth, request: Request<'a, TokenResponse>) -> Self {
         Self {
             oauth,
             request,
