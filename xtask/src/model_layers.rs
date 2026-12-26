@@ -73,6 +73,9 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     // Gateway events use every area, glue included (audit log entries,
     // invites, ...).
     ("gateway", Layer::Events),
+    // Reads the lengths of time that Discord sends as numbers, of objects of
+    // every area.
+    ("durations", Layer::Events),
     // The generated part of `gateway`: events, intents and keys.
     ("gateway_events", Layer::Events),
     // `gateway::voice`, the voice backend traits (they carry voice states

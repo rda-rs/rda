@@ -122,6 +122,8 @@ need none of it.
 
 ### Added
 
+- `slowmode()` of channels and threads, `thread_slowmode()` of channels and
+  `lifetime()` of invites give the length of time as a `Duration`.
 - The `rda` tool as a ready-made program for Linux, Windows and macOS, on the
   GitHub page of each release from this one on.
 - TLS for Kafka: feature `kafka-tls` of `rda` (`tls` of `rda-kafka`) with
