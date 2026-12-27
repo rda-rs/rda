@@ -3411,8 +3411,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// passed over. Needs the Move Members permission and Connect in
     /// `channel`.
     ///
-    /// Who is in a channel is in the cache:
-    /// [`GuildCache::voice_channel_states`](rda_cache::GuildCache::voice_channel_states).
+    /// Who is in a channel is in the cache: `GuildCache::voice_channel_states`.
     ///
     /// # Errors
     ///
@@ -3482,7 +3481,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// (still) in the guild, and their roles as they are now. `None` when
     /// they are not a member.
     ///
-    /// [`Resolver::member`](crate::resolve::Resolver::member) asks the cache
+    /// `Resolver::member` (feature `cache`) asks the cache
     /// first, which is faster where a slightly old answer will do.
     ///
     /// # Errors

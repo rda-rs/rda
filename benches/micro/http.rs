@@ -43,6 +43,7 @@ mod linux {
     use rda_model::json::FromJson;
     use rda_model::message::Message;
     use rda_model::secret::Token;
+    use rda_model::user::Locale;
     use rda_rt::test::TestClock;
     use rda_rt::tokio::{TaskTracker, TokioRuntime};
     use tokio::runtime::Runtime;
@@ -334,13 +335,10 @@ mod linux {
         let data = InteractionApplicationCommandAutocompleteCallbackStringData::new().choices(
             choices
                 .into_iter()
-                .map(|(name, value)| Some(ApplicationCommandOptionStringChoice::new(name, value))),
+                .map(|(name, value)| ApplicationCommandOptionStringChoice::new(name, value)),
         );
-        let response: InteractionResponse = ApplicationCommandAutocompleteCallbackRequest::new(
-            data,
-            InteractionCallbackType::ApplicationCommandAutocompleteResult,
-        )
-        .into();
+        let response: InteractionResponse =
+            ApplicationCommandAutocompleteCallbackRequest::new(data).into();
         response.to_body(&[])
     }
 

@@ -220,7 +220,7 @@ pub mod point {
     /// [`ModalCtx`](crate::interaction::modal::ModalCtx); output: nothing.
     ///
     /// Submissions taken by a handler waiting for them
-    /// ([`Ctx::modal`](crate::interaction::ctx::Ctx::modal)) do not pass through it; they pass through
+    /// (`Ctx::modal`) do not pass through it; they pass through
     /// [`Interaction`].
     #[derive(Debug)]
     pub enum Modal {}
@@ -249,8 +249,7 @@ pub mod point {
     /// what does not reach a route of theirs; this one also sees the clicks
     /// and forms taken by a [`View`](crate::interaction::view), by a
     /// confirmation or paginator, or by a handler waiting for them
-    /// ([`Ctx::wait_for_component`],
-    /// [`Ctx::modal`](crate::interaction::ctx::Ctx::modal)).
+    /// ([`Ctx::wait_for_component`], `Ctx::modal`).
     ///
     /// Runs outside the middleware of the other points, for the whole bot:
     /// it cannot be limited to a plugin or a command.

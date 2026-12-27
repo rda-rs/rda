@@ -641,10 +641,9 @@ pub use rda_base::metrics;
 /// it).
 ///
 /// With `prefix`, one function is both a slash command and a prefix
-/// command. The client needs a prefix
-/// ([`ClientBuilder::prefix`](crate::client::ClientBuilder::prefix)) and
-/// the Message Content intent, and the options are read from the words
-/// after the name; see [`prefix`](crate::interaction::prefix):
+/// command. The client needs a prefix (`ClientBuilder::prefix`) and the
+/// Message Content intent, and the options are read from the words after the
+/// name; see [`prefix`](crate::interaction::prefix):
 ///
 /// ```
 /// use rda::prelude::*;

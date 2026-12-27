@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 const MEMBER: &str = "/guilds/{guild_id}/members/{user_id}";
+#[cfg(feature = "gateway")]
 const GUILD: &str = "/guilds/{guild_id}";
 
 fn client(discord: &MockDiscord) -> Http {
@@ -106,6 +107,7 @@ async fn a_member_who_left_is_none() {
     guild().fetch_member(&http, user(5)).await.unwrap_err();
 }
 
+#[cfg(feature = "gateway")]
 #[tokio::test(start_paused = true)]
 async fn turning_invites_off_keeps_the_other_features() {
     let discord = MockDiscord::new();

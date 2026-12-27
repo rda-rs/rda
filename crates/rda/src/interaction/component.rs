@@ -243,8 +243,8 @@ impl<M, const N: usize> IdSegment for IdList<Id<M>, N> {
     }
 
     fn parse(text: &str) -> Option<Self> {
-        let digits = text.as_bytes().chunks_exact(ID_WIDTH);
-        if !digits.remainder().is_empty() || digits.len() > N {
+        let (ids, rest) = text.as_bytes().as_chunks::<ID_WIDTH>();
+        if !rest.is_empty() || ids.len() > N {
             return None;
         }
         let read = |digits: &[u8]| {
@@ -253,7 +253,7 @@ impl<M, const N: usize> IdSegment for IdList<Id<M>, N> {
                 id.checked_mul(62)?.checked_add(u64::try_from(value).ok()?)
             })
         };
-        digits
+        ids.iter()
             .map(|digits| read(digits).and_then(Id::new))
             .collect::<Option<Vec<_>>>()
             .map(Self)

@@ -26,7 +26,7 @@ async fn post_menu(roles: &[(&str, u64)]) -> (String, usize) {
         .slash("role-menu")
         .guild(100)
         .user(7)
-        .member_roles(&[STAFF])
+        .member_roles([STAFF])
         .member_permissions(Permissions::MANAGE_ROLES)
         .app_permissions(Permissions::MANAGE_ROLES);
     for (option, role) in roles {

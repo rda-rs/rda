@@ -328,8 +328,7 @@ pub const PAGE_NEXT: &str = "rda-page-next";
 /// The key of the label of the button that shows the last page.
 pub const PAGE_LAST: &str = "rda-page-last";
 /// The key of the label of the field that takes the number of the page to go
-/// to, with the variable `$pages` (see
-/// [`Paginator::jump`](crate::interaction::prompt::Paginator::jump)). Up to 45
+/// to, with the variable `$pages` (see `Paginator::jump`). Up to 45
 /// characters.
 pub const PAGE_NUMBER: &str = "rda-page-number";
 
