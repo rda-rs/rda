@@ -55,7 +55,7 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use rda_base::rt::{BoxFuture, MaybeSend};
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::Clock as _;
 use rda_http::builders::Reply;
 use rda_http::error::codes;
@@ -64,11 +64,16 @@ use rda_model::id::{ChannelId, MessageId};
 use super::typing::race;
 use crate::context::Context;
 use crate::error::Result;
-use crate::ext::{AsMessage, edit_message, outgoing_of};
+use crate::ext::{AsMessage, MessageRef, edit_message, outgoing_of};
 
 /// What loads the content of an edit. It does nothing until it is awaited,
 /// so one that is replaced by a newer one costs nothing.
 type Render = BoxFuture<'static, Result<Reply>>;
+
+/// What to do about a message that is gone.
+trait Gone: Fn(MessageRef) -> BoxFuture<'static, Result> + MaybeSend + MaybeSync {}
+
+impl<F: Fn(MessageRef) -> BoxFuture<'static, Result> + MaybeSend + MaybeSync> Gone for F {}
 
 /// The messages that a task looks after now, each with the edit that comes
 /// next, if one is asked for.
@@ -86,6 +91,7 @@ type Messages = Mutex<HashMap<(ChannelId, MessageId), Option<Render>>>;
 pub struct Refresher {
     every: Duration,
     messages: Arc<Messages>,
+    gone: Option<Arc<dyn Gone>>,
 }
 
 impl Refresher {
@@ -98,7 +104,53 @@ impl Refresher {
         Self {
             every,
             messages: Arc::default(),
+            gone: None,
         }
+    }
+
+    /// Runs `forget` when a message to edit turns out to be deleted, or its
+    /// channel: the place to drop what the bot stored about it, such as the
+    /// row of a poll. Otherwise the bot tries to edit a message that is no
+    /// longer there with every change.
+    ///
+    /// It gets the message, and runs in the task that wanted to edit it,
+    /// once for all the edits that were waiting. If it fails, the error is
+    /// logged.
+    ///
+    /// A message the bot may no longer see or edit is not gone; that stays
+    /// in the log.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::helpers::refresher::Refresher;
+    /// use rda::prelude::*;
+    ///
+    /// # #[derive(Clone)]
+    /// # struct Db;
+    /// # impl Db {
+    /// #     async fn forget_poll(&self, _message: MessageId) -> Result { Ok(()) }
+    /// # }
+    /// fn refresher(db: Db) -> Refresher {
+    ///     Refresher::new(secs(5)).on_gone(move |message| {
+    ///         let db = db.clone();
+    ///         async move { db.forget_poll(message.id).await }
+    ///     })
+    /// }
+    /// # let _ = refresher(Db);
+    /// ```
+    #[must_use]
+    pub fn on_gone<Fut>(
+        mut self,
+        forget: impl Fn(MessageRef) -> Fut + MaybeSend + MaybeSync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Result> + MaybeSend + 'static,
+    {
+        self.gone = Some(Arc::new(
+            move |message: MessageRef| -> BoxFuture<'static, Result> { Box::pin(forget(message)) },
+        ));
+        self
     }
 
     /// Edits `message` with the reply that `content` gives, soon: at once
@@ -113,7 +165,9 @@ impl Refresher {
     /// The edit changes only what the reply sets, as
     /// [`MessageExt::edit`](crate::ext::MessageExt::edit) does. If
     /// `content` or the edit fails, the error is logged and the message
-    /// stays as it is until the next call.
+    /// stays as it is until the next call. When the message or its channel
+    /// was deleted, the edits still waiting are dropped; see
+    /// [`on_gone`](Self::on_gone).
     ///
     /// # Errors
     ///
@@ -145,7 +199,7 @@ impl Refresher {
             key,
             done: false,
         };
-        let every = self.every;
+        let (every, gone) = (self.every, self.gone.clone());
         let (http, outgoing) = (via.http().clone(), outgoing_of(via));
         let clock = Arc::clone(http.clock());
         let stop = via.cancelled();
@@ -159,11 +213,23 @@ impl Refresher {
                 };
                 if let Err(error) = edit.await {
                     let (channel, message) = key;
-                    if error.discord_code() == Some(codes::UNKNOWN_MESSAGE) {
+                    // discord: developers/topics/opcodes-and-status-codes.mdx,
+                    // "JSON Error Codes": 10008 and 10003.
+                    if matches!(
+                        error.discord_code(),
+                        Some(codes::UNKNOWN_MESSAGE | codes::UNKNOWN_CHANNEL)
+                    ) {
                         tracing::debug!(%channel, %message, "a message to refresh is gone");
-                    } else {
-                        tracing::warn!(%error, %channel, %message, "a message could not be refreshed");
+                        if let Some(gone) = gone
+                            && let Err(error) = gone(MessageRef::new(channel, message)).await
+                        {
+                            tracing::warn!(%error, %channel, %message, "a deleted message could not be forgotten");
+                        }
+                        // The turn ends here, and drops what was asked for
+                        // meanwhile.
+                        return;
                     }
+                    tracing::warn!(%error, %channel, %message, "a message could not be refreshed");
                 }
                 if !stopping {
                     let stopped = async {
@@ -219,7 +285,8 @@ impl Turn {
 impl Drop for Turn {
     fn drop(&mut self) {
         if !self.done {
-            // The task was cut off, or the content panicked.
+            // The message is gone, the task was cut off, or the content
+            // panicked.
             let left = lock(&self.messages).remove(&self.key);
             drop(left);
         }

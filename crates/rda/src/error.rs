@@ -80,6 +80,20 @@ pub enum PermissionHolder {
     Bot,
 }
 
+/// Why something cannot work in a server until its staff change something
+/// there; see [`Error::server_problem`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ServerProblem {
+    /// The channel or role does not exist any more. Forget it, and ask the
+    /// staff to choose another one.
+    Gone,
+    /// The bot may not do it: it lacks a permission, does not see the
+    /// channel, or its highest role is not above the role or member it
+    /// should change. It works again once the staff allow it.
+    Forbidden,
+}
+
 rda_base::__error_codes! {
     /// What kind of error an [`Error`] is.
     ///
@@ -911,6 +925,68 @@ impl Error {
             .is_some_and(|error| error.status() == Some(404))
     }
 
+    /// What the staff of the server have to repair before this can work, if
+    /// it is up to them: a deleted channel or role, or a permission the bot
+    /// lacks.
+    ///
+    /// Trying again does not help with these, and they are no fault in the
+    /// bot. A bot that posts to a channel somebody chose months ago, such as
+    /// a log or a welcome message, can tell the staff once and stop, instead
+    /// of failing with every event.
+    ///
+    /// `None` for everything else: an outage or a rate limit, a user who
+    /// takes no direct messages (see [`is_dm_closed`](Self::is_dm_closed)),
+    /// a permission that the *user* of a command lacks, and an OAuth2 token
+    /// without a scope. It reads the original error, so
+    /// [`into_user`](Self::into_user) and [`context`](Self::context) do not
+    /// change the answer.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::error::ServerProblem;
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(http: Http, log: ChannelId) -> Result {
+    /// if let Err(error) = log.send(&http, "A member joined.").await {
+    ///     match error.server_problem() {
+    ///         Some(ServerProblem::Gone) => println!("forget the channel {log}"),
+    ///         Some(_) => println!("tell the staff that I cannot write in {log}"),
+    ///         None => return Err(error),
+    ///     }
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn server_problem(&self) -> Option<ServerProblem> {
+        use rda_http::error::codes;
+
+        let Some(error) = self.http_error() else {
+            // Found out by RDA itself, without a request.
+            return match self.inner.kind {
+                ErrorKind::MissingPermissions {
+                    holder: PermissionHolder::Bot,
+                    ..
+                }
+                | ErrorKind::MissingAccess => Some(ServerProblem::Forbidden),
+                _ => None,
+            };
+        };
+        if matches!(error, HttpError::GuildForbidden { .. }) {
+            return Some(ServerProblem::Forbidden);
+        }
+        // discord: developers/topics/opcodes-and-status-codes.mdx, "JSON
+        // Error Codes": 10003, 10011, 50001 and 50013; 0 is the general
+        // error, which says no more than the status.
+        match error.code() {
+            Some(codes::UNKNOWN_CHANNEL | codes::UNKNOWN_ROLE) => Some(ServerProblem::Gone),
+            Some(codes::MISSING_ACCESS | codes::MISSING_PERMISSIONS) => {
+                Some(ServerProblem::Forbidden)
+            }
+            None | Some(0) if error.status() == Some(403) => Some(ServerProblem::Forbidden),
+            _ => None,
+        }
+    }
+
     /// The HTTP status of the REST error this error came from, if any.
     #[cfg(feature = "cache")]
     #[cfg_attr(not(feature = "framework"), allow(dead_code))]
@@ -1330,9 +1406,43 @@ pub trait ResultExt<T>: crate::sealed::Sealed {
         self.context(message.clone())
             .map_err(|error| error.into_user(message))
     }
+
+    /// The value, or `None` when Discord does not know the message, channel,
+    /// member or other object any more
+    /// ([`Error::is_not_found`]). Every other error stays one.
+    ///
+    /// For what may be gone without that being a mistake: a message somebody
+    /// else deleted, a member who left.
+    ///
+    /// # Errors
+    ///
+    /// The converted error, when it is any other one.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(http: Http, guild: GuildId, user: UserId) -> Result {
+    /// let member = http.api().get_guild_member(guild, user).await.none_if_not_found()?;
+    /// match member {
+    ///     Some(member) => println!("still here since {:?}", member.joined_at),
+    ///     None => println!("left the server"),
+    /// }
+    /// # Ok(()) }
+    /// ```
+    fn none_if_not_found(self) -> Result<Option<T>>;
 }
 
 impl<T, E: Into<Error>> ResultExt<T> for core::result::Result<T, E> {
+    fn none_if_not_found(self) -> Result<Option<T>> {
+        match self.map_err(Into::into) {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.is_not_found() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     fn context(self, context: impl Into<String>) -> Result<T> {
         self.map_err(|error| error.into().context(context))
     }
@@ -1470,6 +1580,53 @@ mod tests {
         ];
         let codes: Vec<_> = kinds.iter().map(ErrorKind::code).collect();
         assert_eq!(codes, ErrorKind::ERROR_CODES);
+    }
+
+    fn refused(status: u16, body: &str) -> Error {
+        let error = rda_http::error::DiscordError::parse(body.as_bytes());
+        HttpError::__status("POST /x", status, error, bytes_body()).into()
+    }
+
+    #[test]
+    fn problems_of_the_server_are_told_from_all_others() {
+        use rda_http::error::codes;
+
+        let problem = |status, code: u32| {
+            refused(status, &format!(r#"{{"code":{code},"message":"No"}}"#)).server_problem()
+        };
+        for code in [codes::UNKNOWN_CHANNEL, codes::UNKNOWN_ROLE] {
+            assert_eq!(problem(404, code), Some(ServerProblem::Gone));
+        }
+        for code in [codes::MISSING_ACCESS, codes::MISSING_PERMISSIONS, 0] {
+            assert_eq!(problem(403, code), Some(ServerProblem::Forbidden));
+        }
+        assert_eq!(
+            refused(403, "").server_problem(),
+            Some(ServerProblem::Forbidden)
+        );
+        // Closed direct messages, a message that is gone, an outage.
+        assert_eq!(problem(403, codes::CANNOT_SEND_TO_USER), None);
+        assert_eq!(problem(404, codes::UNKNOWN_MESSAGE), None);
+        assert_eq!(refused(500, "").server_problem(), None);
+
+        let ban = rda_model::permissions::Permissions::BAN_MEMBERS;
+        assert_eq!(
+            Error::missing_bot_permissions(ban).server_problem(),
+            Some(ServerProblem::Forbidden)
+        );
+        assert_eq!(Error::missing_user_permissions(ban).server_problem(), None);
+        assert_eq!(Error::user("No").server_problem(), None);
+
+        let told = refused(403, "").into_user("I may not write there.");
+        assert_eq!(told.server_problem(), Some(ServerProblem::Forbidden));
+    }
+
+    #[test]
+    fn only_what_is_not_found_becomes_none() {
+        let answer = |status| Err::<u8, _>(refused(status, "")).none_if_not_found();
+        assert_eq!(Ok::<_, Error>(1).none_if_not_found().unwrap(), Some(1));
+        assert_eq!(answer(404).unwrap(), None);
+        assert!(answer(403).is_err());
     }
 
     #[test]

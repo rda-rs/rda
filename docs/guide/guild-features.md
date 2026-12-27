@@ -167,6 +167,8 @@ let users = people.unwrap_or_default().into_iter().map(|state| state.user_id);
 guild.move_members(&ctx, users, stage).await?;
 ```
 
+`voice_members(lobby)` gives the members themselves, with their names and roles.
+
 `add_roles` sends one request when the cache keeps the member and the bot has
 the `GUILD_MEMBERS` intent (it computes the new list from the cached roles),
 otherwise one request per role. Without the intent nobody tells the bot which

@@ -1233,6 +1233,38 @@ impl GuildCache {
             .collect()
     }
 
+    /// The cached members who are in voice channel `channel`, in no
+    /// particular order: with their names and roles, for a list of who
+    /// is there or to move them all.
+    ///
+    /// It has only the members that the policy keeps.
+    /// [`MemberPolicy::voice`](crate::MemberPolicy::voice) keeps exactly
+    /// those in voice, without the memory for all the others; with the
+    /// default policy this is at most the bot itself.
+    /// [`voice_channel_states`](Self::voice_channel_states) has everybody in
+    /// the channel, but only their IDs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildCache;
+    /// use rda_model::id::ChannelId;
+    ///
+    /// fn listeners(guild: &GuildCache, channel: ChannelId) -> usize {
+    ///     let members = guild.voice_members(channel);
+    ///     members.iter().filter(|member| !member.user().is_bot()).count()
+    /// }
+    /// ```
+    pub fn voice_members(&self, channel: ChannelId) -> Vec<Arc<CachedMember>> {
+        // One lock at a time: the states first, then their members.
+        let states = self.voice_channel_states(channel);
+        let members = self.members.read();
+        states
+            .iter()
+            .filter_map(|state| members.get(&state.user_id).cloned())
+            .collect()
+    }
+
     /// The presence of member `user` (status, activities, the platforms it
     /// is on), as last sent by Discord.
     ///

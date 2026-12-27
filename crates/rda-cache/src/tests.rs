@@ -1158,6 +1158,12 @@ fn the_voice_policy_keeps_members_while_they_are_in_voice() {
             .len(),
         1
     );
+    let here = guild.voice_members(ChannelId::new(VOICE).unwrap());
+    assert_eq!(
+        here.iter().map(|member| member.user_id).collect::<Vec<_>>(),
+        [five]
+    );
+    assert!(guild.voice_members(ChannelId::new(1).unwrap()).is_empty());
     // Leaving voice (Discord sends no member then) drops both.
     cache.apply(&voice_update(5, None, false));
     assert!(guild.voice_state(five).is_none());

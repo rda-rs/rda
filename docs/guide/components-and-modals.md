@@ -136,6 +136,9 @@ messages.refresh(&ctx, &message, async move {
 })?;
 ```
 
+`Refresher::new(secs(5)).on_gone(..)` runs your function when somebody has
+deleted the message, so that the bot can forget it.
+
 See the [`buttons_poll`](../../examples/examples/buttons_poll.rs) example
 for the complete bot. State kept only in memory is gone after a restart;
 keep long-lived data in a database and only its key in the custom ID.

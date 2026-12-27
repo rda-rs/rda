@@ -2,8 +2,8 @@
 
 #![cfg(feature = "gateway")]
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rda::ext::MessageRef;
@@ -107,6 +107,51 @@ async fn a_failure_ends_with_its_edit() {
     bot.slash("vote").send().await;
     clock.sleep(secs(1)).await;
     assert_eq!(shown(&bot).last().unwrap(), "14 votes");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_deleted_message_is_forgotten_once() {
+    for (code, text) in [(10008, "Unknown Message"), (10003, "Unknown Channel")] {
+        let forgotten = Arc::new(Mutex::new(Vec::new()));
+        let refresher = Refresher::new(secs(5)).on_gone({
+            let forgotten = Arc::clone(&forgotten);
+            move |message| {
+                let forgotten = Arc::clone(&forgotten);
+                async move {
+                    forgotten.lock().unwrap().push(message.id.get());
+                    Err(Error::internal("the database is away"))
+                }
+            }
+        });
+        let votes = Votes::default();
+        let bot = bot(&refresher, &votes);
+        let clock = bot.http().clock();
+        bot.slash("vote").send().await;
+        clock.sleep(secs(1)).await;
+        assert!(forgotten.lock().unwrap().is_empty());
+        bot.discord()
+            .respond(Method::Patch, MESSAGE, MockResponse::error(404, code, text));
+        // Both wait for the interval, and are done with one edit.
+        bot.slash("vote").send().await;
+        bot.slash("vote").send().await;
+        clock.sleep(secs(20)).await;
+        assert_eq!(*forgotten.lock().unwrap(), [77]);
+        assert_eq!(shown(&bot), ["1 votes", "3 votes"]);
+        assert!(is_idle(&refresher), "{refresher:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_out_of_sight_is_not_forgotten() {
+    let refresher = Refresher::new(secs(5)).on_gone(|_| async { panic!("it still exists") });
+    let bot = bot(&refresher, &Votes::default());
+    let refused = MockResponse::error(403, 50001, "Missing Access");
+    bot.discord().respond(Method::Patch, MESSAGE, refused);
+    bot.slash("vote").send().await;
+    bot.http().clock().sleep(secs(6)).await;
+    bot.slash("vote").send().await;
+    bot.http().clock().sleep(secs(1)).await;
+    assert_eq!(shown(&bot), ["1 votes", "2 votes"], "the next one is tried");
 }
 
 /// Works until the bot shuts down, or for ever
