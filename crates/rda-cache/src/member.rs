@@ -125,6 +125,23 @@ impl CachedMember {
         self.user.user()
     }
 
+    /// Which of the member's names is exactly `name`; the first if several
+    /// are.
+    #[inline]
+    pub(crate) fn name_kind(&self, name: &str) -> Option<NameKind> {
+        self.user.read(|user| {
+            if user.username.as_ref() == name {
+                Some(NameKind::Username)
+            } else if self.nick.as_deref() == Some(name) {
+                Some(NameKind::Nickname)
+            } else if user.global_name.as_deref() == Some(name) {
+                Some(NameKind::GlobalName)
+            } else {
+                None
+            }
+        })
+    }
+
     /// This member with `user`, which later changes of the shared user do
     /// not reach.
     pub(crate) fn frozen(&self, user: Arc<User>) -> Self {
@@ -210,6 +227,15 @@ impl CachedMember {
             user,
         }
     }
+}
+
+/// The kinds of name a member has, in the order a lookup by name prefers
+/// them.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum NameKind {
+    Username,
+    Nickname,
+    GlobalName,
 }
 
 /// A member of a thread, as the cache keeps it with

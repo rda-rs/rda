@@ -137,6 +137,26 @@ fn members_are_found_by_username_then_nickname_then_global_name() {
 }
 
 #[test]
+fn of_members_with_the_same_kind_of_name_the_lowest_id_is_found() {
+    let cache = cache();
+    let guild = cache.guild(id(GUILD)).unwrap();
+    let found = |name: &str| guild.member_named(name).map(|member| member.user_id.get());
+    // From the highest ID to the lowest, and more than one of each kind.
+    for user in (30..40).rev() {
+        cache.apply(&member(user, &format!("u{user}"), r#""zoe""#, "null"));
+    }
+    assert_eq!(found("zoe"), Some(30));
+    // A nickname beats a global name with a lower ID.
+    for user in (50..60).rev() {
+        cache.apply(&member(user, &format!("u{user}"), "null", r#""zoe""#));
+    }
+    assert_eq!(found("zoe"), Some(50));
+    // A member whose names are all the same counts as its best kind.
+    cache.apply(&member(70, "zoe", r#""zoe""#, r#""zoe""#));
+    assert_eq!(found("zoe"), Some(70));
+}
+
+#[test]
 fn mutual_guilds_list_the_guilds_with_a_cached_membership() {
     let cache = cache();
     let other = 99u64 << 22;

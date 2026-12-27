@@ -26,6 +26,13 @@ impl UserEntry {
         self.user.load_full()
     }
 
+    /// Runs `read` on the user without taking a share of it: cheaper than
+    /// [`user`](Self::user) where many users are looked at.
+    #[inline]
+    pub(crate) fn read<T>(&self, read: impl FnOnce(&User) -> T) -> T {
+        read(&self.user.load())
+    }
+
     /// An entry outside the map, for looking at a member before deciding
     /// whether to cache it.
     pub(crate) fn detached(user: &User) -> Arc<Self> {

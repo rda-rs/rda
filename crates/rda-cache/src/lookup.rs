@@ -173,17 +173,13 @@ impl GuildCache {
     /// # let _ = find;
     /// ```
     pub fn member_named(&self, name: &str) -> Option<Arc<CachedMember>> {
-        let members = self.members.read();
-        let by = |matches: &dyn Fn(&CachedMember) -> bool| {
-            members
-                .values()
-                .filter(|member| matches(member))
-                .min_by_key(|member| member.user_id)
-                .cloned()
-        };
-        by(&|member| member.user().username.as_ref() == name)
-            .or_else(|| by(&|member| member.nick.as_deref() == Some(name)))
-            .or_else(|| by(&|member| member.user().global_name.as_deref() == Some(name)))
+        // One pass: reading a member's user costs more than comparing names.
+        self.members
+            .read()
+            .values()
+            .filter_map(|member| Some((member.name_kind(name)?, member)))
+            .min_by_key(|(kind, member)| (*kind, member.user_id))
+            .map(|(_, member)| Arc::clone(member))
     }
 }
 

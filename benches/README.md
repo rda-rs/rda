@@ -62,7 +62,7 @@ so CI uses them as a regression gate.
   its encoding, a member's permissions in a channel
   (50 roles, 10 of them the member's, 20 overwrites), and the lookups
   handlers make: a member and a channel by ID, a member by name (matched
-  by display name, the last of three passes over 100 members), the role
+  by display name, among 100 members), the role
   hierarchy check between two members, and a user's mutual guilds.
 - `micro-http` (`micro/http.rs`): building a `create_message` request
   (route, bucket key, path and JSON body of a message with an embed and
