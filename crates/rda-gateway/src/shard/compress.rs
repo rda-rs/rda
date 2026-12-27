@@ -120,6 +120,9 @@ enum Backend {
 /// The decompressor of one connection.
 pub struct Decompressor {
     backend: Backend,
+    /// The output space. Its length is the part that was zeroed once, not a
+    /// message: that way a small message, which leaves most of a chunk
+    /// unused, does not have the whole chunk zeroed again for it.
     out: BytesMut,
     limit: usize,
     /// See [`ceiling`].
@@ -284,11 +287,11 @@ impl Decompressor {
             return Ok(Inflated::Oversized { size });
         }
         if size <= COPY_MAX {
-            let message = Bytes::copy_from_slice(&self.out);
-            self.out.clear();
-            return Ok(Inflated::Message(message));
+            return Ok(Inflated::Message(Bytes::copy_from_slice(&self.out[..size])));
         }
-        Ok(Inflated::Message(std::mem::take(&mut self.out).freeze()))
+        let mut message = std::mem::take(&mut self.out);
+        message.truncate(size);
+        Ok(Inflated::Message(message.freeze()))
     }
 }
 
@@ -312,8 +315,10 @@ fn ceiling(limit: usize) -> usize {
 }
 
 /// Runs `step` until all of `input` is consumed and a step no longer fills
-/// the output space it was given, appending output to `out` (beyond `limit`
-/// it is counted and dropped). Returns the decompressed size.
+/// the output space it was given, writing the output to the start of `out`
+/// (beyond `limit` it is counted and dropped). Returns the decompressed
+/// size. What `out` held before is overwritten or left behind the output;
+/// it only grows, and only new space is zeroed.
 ///
 /// `step(input, output)` returns how many bytes it consumed and produced.
 /// Once the output passes `limit`, `dropped` sees every byte of the message
@@ -326,24 +331,19 @@ fn drain(
     mut step: impl FnMut(&[u8], &mut [u8]) -> Result<(usize, usize), DecompressError>,
     dropped: &mut dyn FnMut(&[u8]),
 ) -> Result<usize, DecompressError> {
-    let start = out.len();
     let mut consumed = 0;
     let mut size = 0;
+    // How much of `out` holds output that is kept.
+    let mut filled = 0;
     loop {
-        let filled = out.len();
-        out.resize(filled + CHUNK, 0);
-        let (read, written) = match step(&input[consumed..], &mut out[filled..]) {
-            Ok(progress) => progress,
-            Err(error) => {
-                out.truncate(start);
-                return Err(error);
-            }
-        };
+        if out.len() < filled + CHUNK {
+            out.resize(filled + CHUNK, 0);
+        }
+        let (read, written) = step(&input[consumed..], &mut out[filled..filled + CHUNK])?;
         consumed += read;
         let before = size;
         size += written;
         if size > ceiling {
-            out.truncate(start);
             return Err(boxed(std::io::Error::other(format!(
                 "a message decompressed to more than {ceiling} bytes"
             ))));
@@ -351,16 +351,11 @@ fn drain(
         if size > limit {
             // The message's bytes kept so far go too when it first passes
             // the limit; after that `out` holds only the new ones.
-            let from = if before > limit { filled } else { start };
+            let from = if before > limit { filled } else { 0 };
             dropped(&out[from..filled + written]);
         }
         // Past the limit, keep decompressing but drop the bytes.
-        let keep = if size > limit {
-            start
-        } else {
-            filled + written
-        };
-        out.truncate(keep);
+        filled = if size > limit { 0 } else { filled + written };
         let done = consumed >= input.len() && written < CHUNK;
         if done || (read == 0 && written == 0) {
             return Ok(size);
@@ -448,6 +443,30 @@ mod tests {
             decompressor.push(&part).unwrap(),
             Inflated::Message(Bytes::from(big))
         );
+    }
+
+    #[test]
+    fn a_reused_buffer_shows_nothing_of_earlier_messages() {
+        let mut messages: Vec<Vec<u8>> = Vec::new();
+        for (index, len) in [COPY_MAX, 1, CHUNK, 5, CHUNK + 1, COPY_MAX + 1, 3, 40_000, 2]
+            .into_iter()
+            .enumerate()
+        {
+            messages.push(vec![b'a' + index as u8; len]);
+        }
+        let parts = zlib_stream(&messages.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        // The largest message passes the limit.
+        let mut decompressor = Decompressor::new(Scheme::Zlib, CHUNK + 1).unwrap();
+        for (part, message) in parts.iter().zip(messages) {
+            let expected = if message.len() > CHUNK + 1 {
+                Inflated::Oversized {
+                    size: message.len(),
+                }
+            } else {
+                Inflated::Message(Bytes::from(message))
+            };
+            assert_eq!(decompressor.push(part).unwrap(), expected);
+        }
     }
 
     #[test]
