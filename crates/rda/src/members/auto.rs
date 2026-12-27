@@ -70,7 +70,7 @@ impl Notice {
             Payload::Event(DispatchEvent::Resumed) => Some(Self::Resumed),
             Payload::Lifecycle(Lifecycle::Disconnected { .. }) => Some(Self::Disconnected),
             // A restored guild has its structure but not its members.
-            Payload::Lifecycle(Lifecycle::GuildRefilled { guild_id }) => {
+            Payload::Lifecycle(Lifecycle::GuildRefilled { guild_id, .. }) => {
                 Some(Self::Incomplete(*guild_id))
             }
             _ => None,
@@ -579,9 +579,7 @@ mod tests {
         assert_eq!(Notice::of(&guild_create(1)), None);
         assert_eq!(Notice::of(&guild_create(5)), Some(Notice::Incomplete(id)));
         assert_eq!(
-            Notice::of(&Payload::Lifecycle(Lifecycle::GuildRefilled {
-                guild_id: id
-            })),
+            Notice::of(&Payload::Lifecycle(Lifecycle::guild_refilled(id))),
             Some(Notice::Incomplete(id))
         );
         assert_eq!(

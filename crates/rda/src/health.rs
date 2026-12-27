@@ -868,7 +868,7 @@ impl HealthMonitor {
             }
             // A guild whose GUILD_CREATE was lost and that was restored
             // over REST arrived all the same.
-            Payload::Lifecycle(Lifecycle::GuildRefilled { guild_id }) => {
+            Payload::Lifecycle(Lifecycle::GuildRefilled { guild_id, .. }) => {
                 self.guild_arrived(shard, *guild_id);
             }
             // The session started even if its READY could not be read; the
@@ -879,7 +879,7 @@ impl HealthMonitor {
             Payload::Lifecycle(Lifecycle::Disconnected { will_reconnect, .. }) => {
                 self.disconnected(shard, *will_reconnect);
             }
-            Payload::Lifecycle(Lifecycle::ReconnectBudgetExhausted { retry_after }) => {
+            Payload::Lifecycle(Lifecycle::ReconnectBudgetExhausted { retry_after, .. }) => {
                 self.budget_exhausted(shard, *retry_after);
             }
             _ => {}

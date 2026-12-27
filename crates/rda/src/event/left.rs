@@ -87,7 +87,7 @@ impl EventImpl for GuildLeft {
             {
                 Some(Self { guild_id: guild.id })
             }
-            Payload::Lifecycle(Lifecycle::GuildLeft { guild_id }) => Some(Self {
+            Payload::Lifecycle(Lifecycle::GuildLeft { guild_id, .. }) => Some(Self {
                 guild_id: *guild_id,
             }),
             _ => None,

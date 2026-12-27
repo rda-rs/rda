@@ -260,10 +260,10 @@ mod tests {
             )))
             .unwrap();
         observed
-            .try_dispatch(envelope(Payload::Lifecycle(Lifecycle::Disconnected {
-                code: Some(4004),
-                will_reconnect: false,
-            })))
+            .try_dispatch(envelope(Payload::Lifecycle(Lifecycle::disconnected(
+                Some(4004),
+                false,
+            ))))
             .unwrap();
         assert_eq!(
             *recorder.seen.lock().unwrap(),

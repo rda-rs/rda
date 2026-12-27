@@ -1550,8 +1550,8 @@ impl VoiceStateUpdate {
     ///             println!("{} joined {}", voice.user_id, channel.mention());
     ///         } else if let Some(channel) = voice.left() {
     ///             println!("{} left {}", voice.user_id, channel.mention());
-    ///         } else if let Some((from, to)) = voice.moved() {
-    ///             println!("{} moved from {} to {}", voice.user_id, from.mention(), to.mention());
+    ///         } else if let Some(moved) = voice.moved() {
+    ///             println!("{} moved to {}", voice.user_id, moved.to.mention());
     ///         }
     ///         Ok(())
     ///     })
@@ -1577,12 +1577,23 @@ impl VoiceStateUpdate {
 
     /// The channels the user moved from and to, when both the old and the
     /// new voice state name a channel and they differ.
-    pub fn moved(&self) -> Option<(rda_model::id::ChannelId, rda_model::id::ChannelId)> {
+    pub fn moved(&self) -> Option<VoiceMove> {
         match (self.old_channel_id(), self.new.channel_id) {
-            (Some(from), Some(to)) if from != to => Some((from, to)),
+            (Some(from), Some(to)) if from != to => Some(VoiceMove { from, to }),
             _ => None,
         }
     }
+}
+
+/// The voice channels a user moved between, from
+/// [`VoiceStateUpdate::moved`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VoiceMove {
+    /// The channel the user was in before.
+    pub from: rda_model::id::ChannelId,
+    /// The channel the user is in now.
+    pub to: rda_model::id::ChannelId,
 }
 
 /// Every dispatch, for handlers that look at all of them. Asks for no
@@ -2071,10 +2082,10 @@ impl EventCtx {
     /// use rda::prelude::*;
     ///
     /// # async fn run(voice: VoiceStateUpdate, ctx: EventCtx) -> Result {
-    /// if let (Some(guild), Some((_, to))) = (voice.guild_id, voice.moved()) {
+    /// if let (Some(guild), Some(moved)) = (voice.guild_id, voice.moved()) {
     ///     let entry = ctx
     ///         .audit_entry(guild, &[AuditLogActionType::MemberMove])
-    ///         .filter(move |entry| entry.channel_id() == Some(to))
+    ///         .filter(move |entry| entry.channel_id() == Some(moved.to))
     ///         .await?;
     ///     if let Some(moderator) = entry.and_then(|entry| entry.user_id) {
     ///         println!("probably moved by {}", moderator.mention());
@@ -3906,10 +3917,7 @@ mod tests {
             (event.kind(), event.name(), event.guild_id()),
             (None, None, None)
         );
-        let other = Payload::Lifecycle(Lifecycle::Disconnected {
-            code: None,
-            will_reconnect: true,
-        });
+        let other = Payload::Lifecycle(Lifecycle::disconnected(None, true));
         assert!(OversizedEvent::from_payload(&other).is_none());
     }
 

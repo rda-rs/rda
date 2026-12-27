@@ -28,6 +28,7 @@ tokio-postgres-07 = []
 [dependencies]
 rda-base = { workspace = true }
 rda-rt = { workspace = true }
+rda-model = { workspace = true }
 rda-store = { workspace = true }
 # Drives each connection as a task of its own.
 tokio = { workspace = true, features = ["rt", "sync"] }

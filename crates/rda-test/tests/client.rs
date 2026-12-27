@@ -1966,7 +1966,9 @@ async fn member_role_and_voice_updates_get_the_old_value_from_the_cache() {
                 voice.user_id,
                 voice.joined().map(|id| id.get()),
                 voice.left().map(|id| id.get()),
-                voice.moved().map(|(from, to)| (from.get(), to.get())),
+                voice
+                    .moved()
+                    .map(|moved| (moved.from.get(), moved.to.get())),
             ));
             async { Ok(()) }
         })

@@ -52,12 +52,12 @@ somebody, not whom. `audit_entry` finds these by the action alone, and
 use rda::model::audit_log::AuditLogActionType;
 
 client.on(async |voice: VoiceStateUpdate, ctx: EventCtx| {
-    let (Some(guild), Some((_, to))) = (voice.guild_id, voice.moved()) else {
+    let (Some(guild), Some(moved)) = (voice.guild_id, voice.moved()) else {
         return Ok(());
     };
     let entry = ctx
         .audit_entry(guild, &[AuditLogActionType::MemberMove])
-        .filter(move |entry| entry.channel_id() == Some(to))
+        .filter(move |entry| entry.channel_id() == Some(moved.to))
         .await?;
     if let Some(moderator) = entry.and_then(|entry| entry.user_id) {
         tracing::info!(%moderator, "probably moved by");

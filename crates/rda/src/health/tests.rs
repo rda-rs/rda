@@ -377,10 +377,7 @@ impl Dispatch for Handlers {
 }
 
 fn lost(will_reconnect: bool) -> Lifecycle {
-    Lifecycle::Disconnected {
-        code: None,
-        will_reconnect,
-    }
+    Lifecycle::disconnected(None, will_reconnect)
 }
 
 #[test]

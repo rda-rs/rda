@@ -151,7 +151,7 @@ pub struct ShardDisconnected {
 }
 
 shard_event!(ShardDisconnected, envelope => match &envelope.payload {
-    Payload::Lifecycle(Lifecycle::Disconnected { code, will_reconnect }) => Some(Self {
+    Payload::Lifecycle(Lifecycle::Disconnected { code, will_reconnect, .. }) => Some(Self {
         shard: envelope.shard,
         code: *code,
         will_reconnect: *will_reconnect,
@@ -231,7 +231,7 @@ pub struct AllShardsReady {
 }
 
 shard_event!(AllShardsReady, envelope => match envelope.payload {
-    Payload::Lifecycle(Lifecycle::AllShardsReady { shards }) => Some(Self { shards }),
+    Payload::Lifecycle(Lifecycle::AllShardsReady { shards, .. }) => Some(Self { shards }),
     _ => None,
 });
 
@@ -280,13 +280,7 @@ mod tests {
 
     #[test]
     fn each_notice_becomes_only_its_own_event_with_its_shard() {
-        let lost = notice(
-            3,
-            Lifecycle::Disconnected {
-                code: Some(4009),
-                will_reconnect: true,
-            },
-        );
+        let lost = notice(3, Lifecycle::disconnected(Some(4009), true));
         let event = ShardDisconnected {
             shard: 3,
             code: Some(4009),
@@ -300,7 +294,7 @@ mod tests {
         assert_eq!(read(&invalid), Some(SessionInvalidated { shard: 2 }));
         assert_eq!(read::<ShardDisconnected>(&invalid), None);
 
-        let all = notice(0, Lifecycle::AllShardsReady { shards: 4 });
+        let all = notice(0, Lifecycle::all_shards_ready(4));
         assert_eq!(read(&all), Some(AllShardsReady { shards: 4 }));
         assert_eq!(read::<ShardConnected>(&all), None);
     }

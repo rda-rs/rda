@@ -1,14 +1,14 @@
 //! The transactional consumable ledger: a credit and the record that it
 //! was given commit together, in one Postgres transaction.
 //!
-//! IDs are bare numbers here, because this crate knows nothing of Discord's
-//! types; pass them with `Id::get`. An owner may be any ID your balances
-//! belong to: a user, a server, or one of your own.
+//! The owner of a balance may be any ID: a user, a server, or a number of
+//! your own.
 
 use std::sync::PoisonError;
 use std::time::Duration;
 
 use rda_base::time::Wall;
+use rda_model::id::{ApplicationId, EntitlementId, Id};
 use rda_store::StoreError;
 use tokio_postgres::Client;
 use tokio_postgres::types::Type;
@@ -96,10 +96,10 @@ impl ConsumeOutcome {
 #[non_exhaustive]
 pub struct LedgerEntry {
     /// The entitlement's ID.
-    pub entitlement_id: u64,
+    pub entitlement_id: EntitlementId,
     /// The ID of the application the entitlement belongs to, needed to
     /// consume it.
-    pub application_id: u64,
+    pub application_id: ApplicationId,
     /// When the credit committed (store time).
     pub credited_at: Wall,
     /// When and how it finished on Discord; `None` while it still has to
@@ -242,10 +242,10 @@ impl PostgresLedger {
     /// `Corrupt` for a row the store did not write.
     pub async fn begin_credit(
         &self,
-        entitlement_id: u64,
-        application_id: u64,
+        entitlement_id: EntitlementId,
+        application_id: ApplicationId,
     ) -> Result<CreditStart, StoreError> {
-        let (entitlement, application) = (id(entitlement_id)?, id(application_id)?);
+        let (entitlement, application) = (id(entitlement_id.get())?, id(application_id.get())?);
         let store = &self.store;
         let client = store.exclusive().await?;
         client
@@ -300,8 +300,11 @@ impl PostgresLedger {
     /// # Errors
     ///
     /// The errors of [`begin_credit`](Self::begin_credit).
-    pub async fn entry(&self, entitlement_id: u64) -> Result<Option<LedgerEntry>, StoreError> {
-        let entitlement = id(entitlement_id)?;
+    pub async fn entry(
+        &self,
+        entitlement_id: EntitlementId,
+    ) -> Result<Option<LedgerEntry>, StoreError> {
+        let entitlement = id(entitlement_id.get())?;
         let row = self
             .store
             .query_opt(ENTRY, &[(&entitlement, Type::INT8)])
@@ -318,10 +321,10 @@ impl PostgresLedger {
     /// The errors of [`begin_credit`](Self::begin_credit).
     pub async fn finish(
         &self,
-        entitlement_id: u64,
+        entitlement_id: EntitlementId,
         outcome: ConsumeOutcome,
     ) -> Result<bool, StoreError> {
-        let entitlement = id(entitlement_id)?;
+        let entitlement = id(entitlement_id.get())?;
         let outcome = outcome.encode();
         let now = self.store.now_param();
         let row = self
@@ -541,10 +544,6 @@ async fn first(
 /// finished_at, outcome`) as an entry.
 fn entry(row: Option<&tokio_postgres::Row>) -> Result<LedgerEntry, StoreError> {
     const WHAT: &str = "ledger entry";
-    let unsigned = |value: i64| {
-        u64::try_from(value)
-            .map_err(|_| StoreError::corrupt("postgres: a negative ID in the consumable ledger"))
-    };
     let finished_at: Option<i64> = column(row, 3, WHAT)?;
     let outcome: Option<String> = column(row, 4, WHAT)?;
     let finished = match (finished_at, outcome.as_deref()) {
@@ -560,10 +559,17 @@ fn entry(row: Option<&tokio_postgres::Row>) -> Result<LedgerEntry, StoreError> {
         }
     };
     Ok(LedgerEntry {
-        entitlement_id: unsigned(column(row, 0, WHAT)?)?,
-        application_id: unsigned(column(row, 1, WHAT)?)?,
+        entitlement_id: known(column(row, 0, WHAT)?)?,
+        application_id: known(column(row, 1, WHAT)?)?,
         credited_at: Wall::from_unix_millis(column(row, 2, WHAT)?),
         finished,
+    })
+}
+
+/// An ID that was stored as a `bigint`.
+fn known<T>(value: i64) -> Result<Id<T>, StoreError> {
+    u64::try_from(value).ok().and_then(Id::new).ok_or_else(|| {
+        StoreError::corrupt("postgres: the consumable ledger holds a number that is no ID")
     })
 }
 

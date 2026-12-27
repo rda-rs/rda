@@ -381,10 +381,7 @@ impl Launcher {
         if let Some(executor) = &self.executor {
             let now = self.inner.clock.mono();
             for notice in [
-                Lifecycle::Disconnected {
-                    code: None,
-                    will_reconnect: true,
-                },
+                Lifecycle::disconnected(None, true),
                 Lifecycle::SessionInvalidated,
             ] {
                 // A full dispatcher loses the notice; the shard comes back

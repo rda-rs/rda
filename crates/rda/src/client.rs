@@ -4860,7 +4860,7 @@ impl Client {
                     () = stop.cancelled() => return,
                 };
                 tracing::info!(shards, "every shard is ready");
-                let notice = Payload::Lifecycle(Lifecycle::AllShardsReady { shards });
+                let notice = Payload::Lifecycle(Lifecycle::all_shards_ready(shards));
                 let _ = dispatch.try_dispatch(Envelope::new(first, clock.mono(), notice));
             });
         }

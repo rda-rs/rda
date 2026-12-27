@@ -109,7 +109,7 @@ impl ConsumableLedger {
         credit: impl AsyncFnOnce(&Entitlement, &mut LedgerCredit) -> Result,
     ) -> Result<Redemption> {
         let mut open = match ledger
-            .begin_credit(entitlement.id.get(), entitlement.application_id.get())
+            .begin_credit(entitlement.id, entitlement.application_id)
             .await?
         {
             CreditStart::Open(open) => open,
@@ -163,9 +163,7 @@ impl ConsumableLedger {
 /// Consumes the credited `entitlement` on Discord and records it.
 async fn finish(ledger: &PostgresLedger, http: &Http, entitlement: &Entitlement) -> Result {
     let outcome = consume_on_discord(http, entitlement).await?;
-    ledger
-        .finish(entitlement.id.get(), outcome_of(outcome))
-        .await?;
+    ledger.finish(entitlement.id, outcome_of(outcome)).await?;
     Ok(())
 }
 
@@ -184,13 +182,7 @@ pub(super) async fn finish_pending(
     let mut report = FinishedPending::default();
     for entry in ledger.unfinished(FINISH_BATCH).await? {
         report.checked += 1;
-        let (Some(id), Some(application)) = (
-            rda_model::id::EntitlementId::new(entry.entitlement_id),
-            rda_model::id::ApplicationId::new(entry.application_id),
-        ) else {
-            report.failed += 1;
-            continue;
-        };
+        let (id, application) = (entry.entitlement_id, entry.application_id);
         // discord: developers/resources/entitlement.mdx, "Get Entitlement".
         // Fetched first: one consumed meanwhile (by an earlier try whose
         // record failed) or deleted is only recorded.
@@ -201,7 +193,7 @@ pub(super) async fn finish_pending(
         };
         let recorded = match outcome {
             Ok(outcome) => ledger
-                .finish(entry.entitlement_id, outcome_of(outcome))
+                .finish(id, outcome_of(outcome))
                 .await
                 .map_err(Error::from),
             Err(error) => Err(error),
@@ -211,7 +203,7 @@ pub(super) async fn finish_pending(
             Err(error) => {
                 report.failed += 1;
                 tracing::warn!(
-                    entitlement = entry.entitlement_id,
+                    entitlement = id.get(),
                     %error,
                     "finishing a credited entitlement failed; the next pass tries again"
                 );

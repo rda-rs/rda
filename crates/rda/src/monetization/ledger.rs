@@ -297,7 +297,7 @@ impl ConsumableLedger {
     pub async fn status(&self, entitlement: EntitlementId) -> Result<Option<LedgerStatus>> {
         #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
         if let Some(ledger) = &self.postgres {
-            return Ok(ledger.entry(entitlement.get()).await?.map(|entry| {
+            return Ok(ledger.entry(entitlement).await?.map(|entry| {
                 if entry.finished.is_some() {
                     LedgerStatus::Consumed
                 } else {

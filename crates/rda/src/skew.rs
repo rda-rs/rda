@@ -289,10 +289,7 @@ mod tests {
         let tracker = ClockSkewTracker::new(Arc::new(clock.clone()));
         tracker.observe(&envelope(
             &clock,
-            Payload::Lifecycle(Lifecycle::Disconnected {
-                code: Some(4000),
-                will_reconnect: true,
-            }),
+            Payload::Lifecycle(Lifecycle::disconnected(Some(4000), true)),
         ));
         // A replayed event, 30 s old: ignored.
         tracker.record(0, clock.mono(), Wall::from_unix_millis(NOW - 30_000));

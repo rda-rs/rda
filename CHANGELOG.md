@@ -262,6 +262,12 @@ need none of it.
   `CircuitClass::ALL` and `JobPriority::ALL`, are slices, so that a new value
   does not change their type: loop with `for &kind in EventKind::ALL`.
   `bytes_by_resource()` of the cache and `Sweeper::defaults()` give a `Vec`.
+- `VoiceStateUpdate::moved()` gives a `VoiceMove` with `from` and `to` instead of
+  two IDs in a tuple.
+- `rda-postgres`: `PostgresLedger` takes and returns an `EntitlementId` and an
+  `ApplicationId` instead of two numbers that could be swapped.
+- `rda-gateway`: the notices with fields in `Lifecycle` need `..` in a `match`.
+  Make one with `Lifecycle::disconnected(..)`, `guild_left(..)` and so on.
 - `rda-test`: `MockResponse::rate_limited(wait)` has no second argument;
   `globally_rate_limited(wait)` is the answer for the whole bot.
 

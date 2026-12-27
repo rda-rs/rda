@@ -8,10 +8,11 @@
 
 use std::time::Duration;
 
+use rda_model::id::{ApplicationId, EntitlementId};
 use rda_postgres::{ConsumeOutcome, CreditStart, PostgresLedger, PostgresStore};
 
-const ENTITLEMENT: u64 = 1_019_653_849_998_299_136;
-const APPLICATION: u64 = 1_019_370_614_521_200_640;
+const ENTITLEMENT: EntitlementId = EntitlementId::new(1_019_653_849_998_299_136).unwrap();
+const APPLICATION: ApplicationId = ApplicationId::new(1_019_370_614_521_200_640).unwrap();
 const USER: u64 = 771_129_655_544_643_584;
 
 fn url() -> Option<String> {
@@ -54,7 +55,7 @@ async fn drop_schema(url: &str, schema: &str) {
 
 /// Credits 100 coins for `entitlement` unless it was credited, waiting
 /// while another transaction holds it; returns whether this call credited.
-async fn redeem(ledger: &PostgresLedger, entitlement: u64) -> bool {
+async fn redeem(ledger: &PostgresLedger, entitlement: EntitlementId) -> bool {
     loop {
         match ledger.begin_credit(entitlement, APPLICATION).await.unwrap() {
             CreditStart::Open(mut credit) => {
@@ -73,7 +74,7 @@ async fn redeem(ledger: &PostgresLedger, entitlement: u64) -> bool {
 
 /// Opens a credit, waiting for a lock another (closed) session may still
 /// hold for a moment.
-async fn open(ledger: &PostgresLedger, entitlement: u64) -> rda_postgres::LedgerCredit {
+async fn open(ledger: &PostgresLedger, entitlement: EntitlementId) -> rda_postgres::LedgerCredit {
     for _ in 0..200 {
         match ledger.begin_credit(entitlement, APPLICATION).await.unwrap() {
             CreditStart::Open(credit) => return credit,
@@ -91,7 +92,7 @@ async fn two_workers_credit_an_entitlement_once() {
     let two = connect(&url, &schema).await;
     let (one, two) = (one.ledger(), two.ledger());
     for round in 0..10 {
-        let entitlement = ENTITLEMENT + round;
+        let entitlement = EntitlementId::new(ENTITLEMENT.get() + round).unwrap();
         let (a, b) = tokio::join!(redeem(&one, entitlement), redeem(&two, entitlement));
         assert!(a ^ b, "round {round}: credited by {a} and {b}");
     }

@@ -76,6 +76,7 @@ impl DispatchParseError {
 #[non_exhaustive]
 pub enum Lifecycle {
     /// The connection ended.
+    #[non_exhaustive]
     Disconnected {
         /// Discord's close code, if it sent one.
         code: Option<u16>,
@@ -88,6 +89,7 @@ pub enum Lifecycle {
     /// [`Disconnected`](Self::Disconnected) of the connection that used the
     /// budget up. The shard does not stop; its next `READY` shows that it
     /// recovered. See [`governor`](crate::shard::governor).
+    #[non_exhaustive]
     ReconnectBudgetExhausted {
         /// How long the shard stays offline.
         retry_after: std::time::Duration,
@@ -110,6 +112,7 @@ pub enum Lifecycle {
     /// number. Unlike a `GUILD_CREATE` it carries no guild data: read the
     /// guild from the cache, which the processing task is given with
     /// `Stages::cache`.
+    #[non_exhaustive]
     GuildRefilled {
         /// The restored guild.
         guild_id: rda_model::id::GuildId,
@@ -123,6 +126,7 @@ pub enum Lifecycle {
     /// with its guilds received. Dispatched by the `rda` client, once per
     /// run, not by a shard; the envelope's shard is the first one of the
     /// process.
+    #[non_exhaustive]
     AllShardsReady {
         /// How many shards this process runs.
         shards: u32,
@@ -131,10 +135,44 @@ pub enum Lifecycle {
     /// client, not by a shard, when a shard's `READY` does not list a guild
     /// that the client had stored and Discord confirms that the bot is not in
     /// it.
+    #[non_exhaustive]
     GuildLeft {
         /// The guild.
         guild_id: rda_model::id::GuildId,
     },
+}
+
+/// For tests and for whatever feeds a dispatcher itself, as the variants may
+/// get more fields.
+impl Lifecycle {
+    /// A [`Disconnected`](Self::Disconnected) notice, with Discord's close
+    /// code.
+    pub const fn disconnected(code: Option<u16>, will_reconnect: bool) -> Self {
+        Self::Disconnected {
+            code,
+            will_reconnect,
+        }
+    }
+
+    /// A [`ReconnectBudgetExhausted`](Self::ReconnectBudgetExhausted) notice.
+    pub const fn reconnect_budget_exhausted(retry_after: std::time::Duration) -> Self {
+        Self::ReconnectBudgetExhausted { retry_after }
+    }
+
+    /// A [`GuildRefilled`](Self::GuildRefilled) notice.
+    pub const fn guild_refilled(guild_id: rda_model::id::GuildId) -> Self {
+        Self::GuildRefilled { guild_id }
+    }
+
+    /// An [`AllShardsReady`](Self::AllShardsReady) notice for `shards` shards.
+    pub const fn all_shards_ready(shards: u32) -> Self {
+        Self::AllShardsReady { shards }
+    }
+
+    /// A [`GuildLeft`](Self::GuildLeft) notice.
+    pub const fn guild_left(guild_id: rda_model::id::GuildId) -> Self {
+        Self::GuildLeft { guild_id }
+    }
 }
 
 /// What an [`Envelope`] carries.

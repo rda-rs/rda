@@ -231,7 +231,7 @@ impl Departures {
     /// when they had no room for it all the time.
     async fn report(&self, shard: u32, guild: GuildId) -> bool {
         tracing::info!(%guild, "the bot left a server while it was offline");
-        let notice = Payload::Lifecycle(Lifecycle::GuildLeft { guild_id: guild });
+        let notice = Payload::Lifecycle(Lifecycle::guild_left(guild));
         let mut envelope = Envelope::new(shard, self.clock.mono(), notice);
         for _ in 0..ATTEMPTS {
             match self.dispatch.try_dispatch(envelope) {
