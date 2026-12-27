@@ -18,6 +18,8 @@
 //! `json-simd`, which wins over `serde_json`. [`BACKEND`] says which one this
 //! build uses.
 
+#[cfg(not(any(feature = "json-simd", feature = "json-sonic")))]
+use std::borrow::Cow;
 use std::fmt;
 
 // With both backend features on, `json-sonic` wins and simd-json goes unused;
@@ -489,11 +491,14 @@ pub(crate) fn reparse<T: for<'de> Decode<'de>>(
 
 /// Parses with a seed instead of a plain `Deserialize` impl, for payloads
 /// whose parsing needs context ([`attempt`]).
-pub(crate) fn parse_seed<'x, S: serde_core::de::DeserializeSeed<'x>>(
-    json: Input<'x>,
+pub(crate) fn parse_seed<T, S>(
+    json: Input<'_>,
     target: &'static str,
     seed: S,
-) -> Result<S::Value, JsonError> {
+) -> Result<T, JsonError>
+where
+    S: for<'x> serde_core::de::DeserializeSeed<'x, Value = T>,
+{
     let error = |message: String| JsonError {
         target,
         message: Str::from(message),
@@ -516,13 +521,50 @@ pub(crate) fn parse_seed<'x, S: serde_core::de::DeserializeSeed<'x>>(
     }
     #[cfg(not(any(feature = "json-simd", feature = "json-sonic")))]
     {
-        let mut deserializer = serde_json::Deserializer::from_slice(json);
-        let value = seed
-            .deserialize(&mut deserializer)
-            .map_err(|e| error(e.to_string()))?;
-        deserializer.end().map_err(|e| error(e.to_string()))?;
-        Ok(value)
+        // Checked once as a whole: `from_slice` checks every string on its
+        // own, which costs several times as much.
+        let (text, invalid) = match std::str::from_utf8(json) {
+            Ok(text) => (Cow::Borrowed(text), None),
+            Err(e) => (Cow::Owned(stand_in(json)), Some(e)),
+        };
+        let mut deserializer = serde_json::Deserializer::from_str(&text);
+        seed.deserialize(&mut deserializer)
+            .and_then(|value| deserializer.end().map(|()| value))
+            .map_err(|e| match invalid {
+                None => error(e.to_string()),
+                Some(invalid) => error(format!("{e} (the text is not valid UTF-8: {invalid})")),
+            })
     }
+}
+
+/// Text that parses like `json`, which is not valid UTF-8, does when every
+/// string is checked where it is read: an error in a string the target
+/// type reads, and nothing in one it skips.
+///
+/// Every invalid sequence becomes an escaped surrogate without its other
+/// half, which is just that: refused in a string that is read, accepted in
+/// one that is skipped. Parsing the bytes themselves would take a second
+/// copy of every type's parser, for text Discord never sends.
+#[cfg(not(any(feature = "json-simd", feature = "json-sonic")))]
+#[cold]
+fn stand_in(json: &[u8]) -> String {
+    let mut text = String::with_capacity(json.len() + 16);
+    for chunk in json.utf8_chunks() {
+        text.push_str(chunk.valid());
+        if chunk.invalid().is_empty() {
+            continue;
+        }
+        let backslashes = text.bytes().rev().take_while(|byte| *byte == b'\\');
+        text.push_str(if backslashes.count() % 2 == 0 {
+            // The dot keeps an escaped surrogate that follows from being
+            // taken for the other half.
+            r"\ud800."
+        } else {
+            // After an open escape: an unknown one, refused everywhere.
+            "?"
+        });
+    }
+    text
 }
 
 #[cfg(test)]

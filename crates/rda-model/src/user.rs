@@ -405,7 +405,7 @@ impl Mentionable for UserPii {
 
 #[cfg(test)]
 mod tests {
-    use super::{Locale, PremiumGuildTier};
+    use super::{Locale, PremiumGuildTier, User};
 
     #[test]
     fn a_locale_reads_from_text_and_knows_whether_discord_takes_it() {
@@ -433,5 +433,76 @@ mod tests {
             assert!(pair[0].max_upload_bytes() <= pair[1].max_upload_bytes());
         }
         assert_eq!(PremiumGuildTier::Tier2.max_emojis(), 150);
+    }
+
+    #[test]
+    fn text_that_is_not_utf8_is_an_error() {
+        let valid = "{\"id\": \"80351110224678912\", \"username\": \"\u{fc}ber\"}".as_bytes();
+        let user = crate::json::decode::<User>(&mut valid.to_vec(), "User").unwrap();
+        assert_eq!(user.username, "\u{fc}ber");
+        // The first byte of the two that make up the letter is gone.
+        let mut cut = valid.to_vec();
+        cut.remove(valid.iter().position(|byte| !byte.is_ascii()).unwrap());
+        let error = crate::json::decode::<User>(&mut cut, "User").unwrap_err();
+        assert_eq!(error.target(), "User");
+        #[cfg(not(any(feature = "json-simd", feature = "json-sonic")))]
+        assert!(error.to_string().contains("not valid UTF-8"), "{error}");
+    }
+
+    #[cfg(not(any(
+        feature = "json-simd",
+        feature = "json-sonic",
+        feature = "retain-unknown"
+    )))]
+    #[test]
+    fn a_skipped_value_need_not_be_utf8() {
+        let mut json = b"{\"id\": \"7\", \"username\": \"a\", \"not a field\": \"\xFF\"}".to_vec();
+        let user = crate::json::decode::<User>(&mut json, "User").unwrap();
+        assert_eq!(user.id.get(), 7);
+    }
+
+    #[cfg(not(any(feature = "json-simd", feature = "json-sonic")))]
+    proptest::proptest! {
+        /// `serde_json::from_slice` checks the encoding string by string.
+        #[test]
+        fn accepts_and_refuses_what_a_check_of_every_string_does(
+            changes in proptest::collection::vec(
+                (
+                    0_usize..1000,
+                    proptest::prop_oneof![
+                        proptest::prelude::any::<u8>(),
+                        0x80..=0xFF_u8,
+                        proptest::prelude::Just(b'\\'),
+                    ],
+                ),
+                0..4,
+            ),
+        ) {
+            use crate::de::{Decode, In};
+            use crate::decode::Context;
+
+            let mut json = "{\"id\": \"80351110224678912\", \"username\": \"\u{fc}ber\\n\", \
+                 \"global_name\": null, \"flags\": 64, \
+                 \"new\": [\"\u{e9}\\ud83d\\ude00\", {\"\u{e8}\\\\\": 1.5}]}"
+                .as_bytes()
+                .to_vec();
+            for (at, byte) in changes {
+                let at = at % json.len();
+                json[at] = byte;
+            }
+            let mut by_string = serde_json::Deserializer::from_slice(&json);
+            let mut cx = Context::new(false);
+            let expected = User::decode(&mut by_string, &mut cx)
+                .and_then(|user| by_string.end().map(|()| user));
+            let mut cx = Context::new(false);
+            let found = crate::json::parse_seed(&json, "User", In::<User>::new(&mut cx));
+            match (found, expected) {
+                (Ok(found), Ok(expected)) => proptest::prop_assert_eq!(found, expected),
+                (Err(_), Err(_)) => {}
+                (found, expected) => {
+                    proptest::prop_assert!(false, "{:?} instead of {:?}", found, expected);
+                }
+            }
+        }
     }
 }
