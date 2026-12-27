@@ -31,7 +31,9 @@
 
 use std::fmt;
 use std::io::Read;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 mod ahead;
@@ -434,7 +436,14 @@ impl fmt::Display for SeekError {
     }
 }
 
-impl std::error::Error for SeekError {}
+impl std::error::Error for SeekError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Unsupported | Self::Ended => None,
+            Self::Failed(error) => Some(error),
+        }
+    }
+}
 
 /// A source of 20 ms Opus frames.
 ///
@@ -483,9 +492,33 @@ pub trait OpusSource: Send + 'static {
 }
 
 /// A source failed; the text says why.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// When another error caused it, [`source`](std::error::Error::source) has
+/// that one: a [`std::io::Error`] when a file or a program could not be
+/// opened, for example.
+///
+/// Two errors are equal when their texts are.
+///
+/// # Examples
+///
+/// ```
+/// use std::error::Error as _;
+/// use std::io;
+///
+/// use rda_voice::input::InputError;
+///
+/// let missing = io::Error::from(io::ErrorKind::NotFound);
+/// let error = InputError::with_source("there is no song.mp3", missing);
+/// assert_eq!(error.to_string(), "there is no song.mp3");
+/// let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+/// assert_eq!(cause.kind(), io::ErrorKind::NotFound);
+/// ```
+#[derive(Clone, Debug)]
 pub struct InputError {
     message: String,
+    // Nothing changes an error through a shared reference, so a panic cannot
+    // leave it half changed.
+    source: Option<Arc<AssertUnwindSafe<Box<dyn std::error::Error + Send + Sync>>>>,
 }
 
 impl InputError {
@@ -493,9 +526,36 @@ impl InputError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            source: None,
         }
     }
+
+    /// An error with `message` that `source` caused. The message is all that
+    /// is shown, so it should tell what went wrong by itself.
+    pub fn with_source(
+        message: impl Into<String>,
+        source: impl std::error::Error + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            message: message.into(),
+            source: Some(Arc::new(AssertUnwindSafe(Box::new(source)))),
+        }
+    }
+
+    /// An error that says what `source` says.
+    #[cfg(feature = "decode")]
+    pub(crate) fn from_source(source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::with_source(source.to_string(), source)
+    }
 }
+
+impl PartialEq for InputError {
+    fn eq(&self, other: &Self) -> bool {
+        self.message == other.message
+    }
+}
+
+impl Eq for InputError {}
 
 impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -503,7 +563,12 @@ impl fmt::Display for InputError {
     }
 }
 
-impl std::error::Error for InputError {}
+impl std::error::Error for InputError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        let source = self.source.as_deref()?;
+        Some(&*source.0)
+    }
+}
 
 impl OpusSource for Box<dyn OpusSource> {
     fn next_frame(&mut self, frame: &mut Vec<u8>) -> Result<bool, InputError> {

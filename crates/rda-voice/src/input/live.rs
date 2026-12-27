@@ -64,7 +64,7 @@ pub(super) async fn open(fetcher: &Fetcher, url: &str) -> Result<Decoded, InputE
 
 /// [`open`] without its time limit.
 async fn connect(fetcher: &Fetcher, url: &str) -> Result<Decoded, InputError> {
-    let failed = |error: FetchError| InputError::new(error.to_string());
+    let failed = |error: FetchError| InputError::from_source(error);
     let mut stream = fetcher.open(url).await.map_err(failed)?;
     // Enough to tell a playlist from audio.
     let mut start = Vec::new();

@@ -48,6 +48,7 @@ pub enum Enqueued {
     /// Nothing was playing, so the track started right away.
     Playing,
     /// A track is playing, so this one waits in the queue.
+    #[non_exhaustive]
     Queued {
         /// Its place in the queue: 1 plays next.
         position: usize,
@@ -107,7 +108,7 @@ impl Play<'_> {
     }
 
     /// Loads the track without playing it yet;
-    /// [`pause(false)`](Player::pause) starts it.
+    /// [`resume`](Player::resume) starts it.
     pub fn paused(mut self) -> Self {
         self.paused = true;
         self
@@ -253,12 +254,27 @@ impl Player {
         self.send(play_update(track)).await
     }
 
-    /// Pauses (`true`) or resumes (`false`) playback.
+    /// Pauses playback; a player that is paused already stays so.
+    /// [`resume`](Self::resume) goes on where it stopped.
     ///
     /// # Errors
     ///
     /// As [`play`](Self::play).
-    pub async fn pause(&self, paused: bool) -> Result<PlayerInfo, Error> {
+    pub async fn pause(&self) -> Result<PlayerInfo, Error> {
+        self.set_paused(true).await
+    }
+
+    /// Goes on after [`pause`](Self::pause), or starts a track that was
+    /// started [`paused`](Play::paused). A player that plays goes on.
+    ///
+    /// # Errors
+    ///
+    /// As [`play`](Self::play).
+    pub async fn resume(&self) -> Result<PlayerInfo, Error> {
+        self.set_paused(false).await
+    }
+
+    async fn set_paused(&self, paused: bool) -> Result<PlayerInfo, Error> {
         self.send(PlayerUpdate {
             paused: Some(paused),
             ..PlayerUpdate::default()
@@ -359,7 +375,7 @@ impl Player {
     /// let title = track.info.title.clone();
     /// let answer = match player.enqueue(track).await? {
     ///     Enqueued::Playing => format!("Playing **{title}**"),
-    ///     Enqueued::Queued { position } => format!("Queued **{title}** at #{position}"),
+    ///     Enqueued::Queued { position, .. } => format!("Queued **{title}** at #{position}"),
     ///     _ => format!("Added **{title}**"),
     /// };
     /// # let _ = answer;

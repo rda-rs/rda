@@ -202,6 +202,7 @@ pub struct FrameStats {
 #[non_exhaustive]
 pub enum Event {
     /// A track started.
+    #[non_exhaustive]
     TrackStart {
         /// The player's guild.
         guild_id: GuildId,
@@ -209,6 +210,7 @@ pub enum Event {
         track: Box<Track>,
     },
     /// A track ended.
+    #[non_exhaustive]
     TrackEnd {
         /// The player's guild.
         guild_id: GuildId,
@@ -218,6 +220,7 @@ pub enum Event {
         reason: TrackEndReason,
     },
     /// A track failed while playing.
+    #[non_exhaustive]
     TrackException {
         /// The player's guild.
         guild_id: GuildId,
@@ -229,6 +232,7 @@ pub enum Event {
     /// A track got stuck: no audio for longer than the threshold. It may
     /// still go on, so the client's queue does not move by itself; call
     /// [`Player::skip`](crate::Player::skip) to give the track up.
+    #[non_exhaustive]
     TrackStuck {
         /// The player's guild.
         guild_id: GuildId,
@@ -238,6 +242,7 @@ pub enum Event {
         threshold: Duration,
     },
     /// Discord closed the node's voice connection for the guild.
+    #[non_exhaustive]
     WebSocketClosed {
         /// The player's guild.
         guild_id: GuildId,
@@ -250,6 +255,7 @@ pub enum Event {
         by_remote: bool,
     },
     /// An event type this version does not know.
+    #[non_exhaustive]
     Unknown {
         /// The player's guild, when the event names one.
         guild_id: Option<GuildId>,

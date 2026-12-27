@@ -93,8 +93,8 @@ let http = ctx.http().clone();
 ctx.spawn(async move {
     while let Some(event) = events.next().await {
         let text = match event {
-            CallEvent::SongStart { song } => format!("Now playing {}.", song.title()),
-            CallEvent::SongFailed { song, error } => format!("Skipped {}: {error}.", song.title()),
+            CallEvent::SongStart { song, .. } => format!("Now playing {}.", song.title()),
+            CallEvent::SongFailed { song, error, .. } => format!("Skipped {}: {error}.", song.title()),
             CallEvent::QueueEnd => "The queue is empty.".to_owned(),
             _ => continue,
         };
@@ -171,7 +171,7 @@ when a bot moves from its own voice client to Lavalink:
 use rda::playback::PlaybackControl;
 
 /// Pauses what plays, or resumes it.
-async fn toggle_pause<P: PlaybackControl>(player: &P) -> Result<&'static str, P::Error> {
+async fn toggle_pause(player: &impl PlaybackControl) -> Result<&'static str> {
     match player.state() {
         None => Ok("Nothing is playing."),
         Some(state) if state.paused => {

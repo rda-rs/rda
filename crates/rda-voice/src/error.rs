@@ -38,6 +38,7 @@ pub enum DisconnectReason {
     /// The voice server closed the connection because of a protocol error
     /// on our side (4001, 4002, 4003, 4005, 4012, 4016, 4020). This is a
     /// bug in this crate; please report it with the code.
+    #[non_exhaustive]
     Protocol {
         /// The close code.
         code: u16,
@@ -111,6 +112,7 @@ pub enum VoiceError {
     /// ready, within the join timeout. The bot leaves the channel again.
     /// A full channel (without `MOVE_MEMBERS`) or missing `CONNECT`
     /// permission are common causes: Discord sends no answer then.
+    #[non_exhaustive]
     Timeout {
         /// The guild.
         guild: GuildId,
@@ -119,11 +121,13 @@ pub enum VoiceError {
     /// UDP within the join timeout, so there is no way for the audio.
     /// Outgoing UDP is blocked where the bot runs: allow it in the
     /// firewall, or in the settings of the container or the hosting service.
+    #[non_exhaustive]
     NoUdp {
         /// The guild.
         guild: GuildId,
     },
     /// The connection ended while joining.
+    #[non_exhaustive]
     Disconnected {
         /// The guild.
         guild: GuildId,

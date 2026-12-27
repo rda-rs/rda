@@ -122,7 +122,7 @@ async fn play(
     let player = lavalink.join(ctx.guild_id()?, channel).await?;
     let title = track.info.title.clone();
     match player.enqueue(track).await? {
-        Enqueued::Queued { position } => ctx.reply(format!("Queued **{title}** at #{position}")),
+        Enqueued::Queued { position, .. } => ctx.reply(format!("Queued **{title}** at #{position}")),
         _ => ctx.reply(format!("Playing **{title}**")),
     }
     .await?;
@@ -183,7 +183,7 @@ async fn forward(ctx: Ctx, State(lavalink): State<Lavalink>) -> Result {
 }
 
 /// Works the same on a voice `TrackHandle`.
-async fn skip_ahead<P: PlaybackControl>(player: &P, by: Duration) -> Result<String, P::Error> {
+async fn skip_ahead(player: &impl PlaybackControl, by: Duration) -> Result<String> {
     let Some(state) = player.state() else {
         return Ok("Nothing is playing.".to_owned());
     };

@@ -64,6 +64,7 @@ pub enum CallEvent {
     /// have ended before it.
     Disconnected(DisconnectReason),
     /// A track ended.
+    #[non_exhaustive]
     TrackEnd {
         /// The track, as [`TrackHandle::id`] tells it.
         track: TrackId,
@@ -72,27 +73,32 @@ pub enum CallEvent {
     },
     /// A member started sending audio (only when the voice manager
     /// receives audio, see `VoiceBuilder::receive`).
+    #[non_exhaustive]
     SpeakingStart {
         /// The member.
         user: UserId,
     },
     /// A member stopped sending audio for a moment (only when receiving).
+    #[non_exhaustive]
     SpeakingEnd {
         /// The member.
         user: UserId,
     },
     /// A member left the voice channel (only when receiving).
+    #[non_exhaustive]
     ClientDisconnect {
         /// The member.
         user: UserId,
     },
     /// A song of the call's [`Queue`] started playing.
+    #[non_exhaustive]
     SongStart {
         /// The song.
         song: Song,
     },
     /// A song of the call's [`Queue`] could not be loaded or failed while
     /// it played; the queue goes on with the next one.
+    #[non_exhaustive]
     SongFailed {
         /// The song.
         song: Song,

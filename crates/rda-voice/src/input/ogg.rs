@@ -412,8 +412,9 @@ pub(super) fn reader(input: impl Read + Send + 'static) -> Result<Input, InputEr
 
 /// Opens the audio file at `path`.
 pub(super) fn open_file(path: &Path) -> Result<std::fs::File, InputError> {
-    std::fs::File::open(path)
-        .map_err(|error| InputError::new(format!("cannot read {}: {error}", path.display())))
+    std::fs::File::open(path).map_err(|error| {
+        InputError::with_source(format!("cannot read {}: {error}", path.display()), error)
+    })
 }
 
 /// Opens the audio once more, to go back to its start.

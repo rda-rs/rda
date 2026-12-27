@@ -140,7 +140,7 @@ async fn joins_plays_and_forwards_events() {
     assert_eq!(info.track.unwrap().info.title, "Lied");
     player.set_volume(5000).await.unwrap();
     assert_eq!(player_on(fake).unwrap()["volume"], 1000, "clamped");
-    player.pause(true).await.unwrap();
+    player.pause().await.unwrap();
     player.seek(Duration::from_secs(30)).await.unwrap();
     let snapshot = player.snapshot().unwrap();
     assert!(snapshot.paused);
@@ -162,10 +162,7 @@ async fn joins_plays_and_forwards_events() {
     player.destroy().await.unwrap();
     assert!(player_on(fake).is_none());
     assert_eq!(setup.sender.sent().last(), Some(&(guild(), None, false)));
-    assert!(matches!(
-        player.pause(false).await,
-        Err(Error::NoPlayer { .. })
-    ));
+    assert!(matches!(player.resume().await, Err(Error::NoPlayer { .. })));
 }
 
 #[tokio::test]
@@ -219,7 +216,7 @@ async fn players_move_when_their_node_goes_down() {
             None => panic!("events ended"),
         }
     }
-    player.pause(true).await.unwrap();
+    player.pause().await.unwrap();
     assert_eq!(player_on(&setup.nodes[other]).unwrap()["paused"], true);
 }
 
@@ -1060,7 +1057,7 @@ async fn a_pause_is_not_played_time() {
     };
     let position = || player.snapshot().unwrap().position;
     wait(300).await;
-    player.pause(true).await.unwrap();
+    player.pause().await.unwrap();
     let paused_at = position();
     assert!(
         paused_at >= Duration::from_millis(30_300),
@@ -1068,7 +1065,7 @@ async fn a_pause_is_not_played_time() {
     );
     wait(1200).await;
     assert_eq!(position(), paused_at, "it stands still");
-    player.pause(false).await.unwrap();
+    player.resume().await.unwrap();
     let resumed_at = position();
     assert!(
         resumed_at < paused_at + Duration::from_millis(900),

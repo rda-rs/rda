@@ -46,7 +46,7 @@ pub(super) trait Load: Send + 'static {
 
 impl Load for Fetcher {
     async fn load(&self, url: &str, limit: usize) -> Result<(String, Vec<u8>), InputError> {
-        let failed = |error: rda_http::fetch::FetchError| InputError::new(error.to_string());
+        let failed = |error: rda_http::fetch::FetchError| InputError::from_source(error);
         let load = async {
             let mut stream = self.open(url).await.map_err(failed)?;
             let mut data = Vec::new();

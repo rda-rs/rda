@@ -94,7 +94,9 @@ impl<T: Copy + Send + 'static> Ahead<T> {
         std::thread::Builder::new()
             .name("rda-voice-decode".to_owned())
             .spawn(move || run(producer, &send, &returned, &jumps))
-            .map_err(|error| InputError::new(format!("cannot start the decoder: {error}")))?;
+            .map_err(|error| {
+                InputError::with_source(format!("cannot start the decoder: {error}"), error)
+            })?;
         Ok(Self {
             messages,
             used,

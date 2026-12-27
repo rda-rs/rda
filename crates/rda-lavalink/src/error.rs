@@ -14,6 +14,7 @@ pub enum Error {
     /// out or broke off.
     Transport(TransportError),
     /// The node answered with an error status.
+    #[non_exhaustive]
     Status {
         /// The HTTP status.
         status: u16,
@@ -30,6 +31,7 @@ pub enum Error {
     NoNodes,
     /// No player exists for the guild; [`join`](crate::Lavalink::join) a
     /// voice channel first.
+    #[non_exhaustive]
     NoPlayer {
         /// The guild.
         guild: GuildId,
@@ -37,6 +39,7 @@ pub enum Error {
     /// Discord did not send the voice connection details in time after a
     /// join: the bot may lack the Connect permission, the channel may be
     /// full, or the shard was disconnected.
+    #[non_exhaustive]
     VoiceTimeout {
         /// The guild.
         guild: GuildId,

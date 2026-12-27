@@ -432,14 +432,15 @@ impl Producer {
         }
         let mut child = command.spawn().map_err(|error| {
             let program = settings.program.display();
-            InputError::new(if error.kind() == io::ErrorKind::NotFound {
+            let message = if error.kind() == io::ErrorKind::NotFound {
                 format!(
                     "`{program}` was not found: install FFmpeg, or say where it is with \
                      `Ffmpeg::program`"
                 )
             } else {
                 format!("cannot start `{program}`: {error}")
-            })
+            };
+            InputError::with_source(message, error)
         })?;
         let (input, output, errors) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take());
@@ -487,9 +488,9 @@ impl Producer {
         drop(output);
         let child = self.slot.state().child.take();
         let status = match child {
-            Some(mut child) => child
-                .wait()
-                .map_err(|error| InputError::new(format!("FFmpeg cannot be watched: {error}")))?,
+            Some(mut child) => child.wait().map_err(|error| {
+                InputError::with_source(format!("FFmpeg cannot be watched: {error}"), error)
+            })?,
             None => return Ok(()),
         };
         let errors = errors.join().unwrap_or_default();
@@ -515,7 +516,9 @@ fn helper<T: Send + 'static>(
     std::thread::Builder::new()
         .name("rda-voice-ffmpeg".to_owned())
         .spawn(work)
-        .map_err(|error| InputError::new(format!("cannot start a thread for FFmpeg: {error}")))
+        .map_err(|error| {
+            InputError::with_source(format!("cannot start a thread for FFmpeg: {error}"), error)
+        })
 }
 
 /// Reads to the end and returns the last part.

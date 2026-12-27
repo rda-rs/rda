@@ -52,7 +52,7 @@ async fn play(
     let title = track.info.title.clone();
     let answer = match player.enqueue(track).await? {
         Enqueued::Playing => format!("Playing **{title}**"),
-        Enqueued::Queued { position } => format!("Queued **{title}** at #{position}"),
+        Enqueued::Queued { position, .. } => format!("Queued **{title}** at #{position}"),
         _ => format!("Added **{title}**"),
     };
     ctx.reply(answer).await?;
@@ -88,7 +88,7 @@ async fn queue(ctx: Ctx, State(lavalink): State<Lavalink>) -> Result {
 /// Pauses the music
 #[command(guild_only)]
 async fn pause(ctx: Ctx, State(lavalink): State<Lavalink>) -> Result {
-    player(&ctx, &lavalink)?.pause(true).await?;
+    player(&ctx, &lavalink)?.pause().await?;
     ctx.reply("Paused.").await?;
     Ok(())
 }
@@ -96,7 +96,7 @@ async fn pause(ctx: Ctx, State(lavalink): State<Lavalink>) -> Result {
 /// Resumes the music
 #[command(guild_only)]
 async fn resume(ctx: Ctx, State(lavalink): State<Lavalink>) -> Result {
-    player(&ctx, &lavalink)?.pause(false).await?;
+    player(&ctx, &lavalink)?.resume().await?;
     ctx.reply("Resumed.").await?;
     Ok(())
 }

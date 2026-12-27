@@ -102,14 +102,41 @@ impl Rest {
     }
 
     /// Changes the player of `guild` in `session`, creating it when it does
-    /// not exist, and returns its new state. With `no_replace`, a track in
-    /// the update does not replace one that is playing.
+    /// not exist, and returns its new state. A track in the update replaces
+    /// the one that is playing;
+    /// [`update_player_unless_playing`](Self::update_player_unless_playing)
+    /// leaves that alone.
     ///
     /// # Errors
     ///
     /// [`Error`] when the request fails or the node refuses the update
     /// (such as a session that no longer exists).
     pub async fn update_player(
+        &self,
+        session: &str,
+        guild: GuildId,
+        update: &PlayerUpdate,
+    ) -> Result<PlayerInfo, Error> {
+        self.patch_player(session, guild, update, false).await
+    }
+
+    /// Changes the player of `guild` in `session` as
+    /// [`update_player`](Self::update_player) does, but a track in the update
+    /// is ignored while another one plays.
+    ///
+    /// # Errors
+    ///
+    /// As [`update_player`](Self::update_player).
+    pub async fn update_player_unless_playing(
+        &self,
+        session: &str,
+        guild: GuildId,
+        update: &PlayerUpdate,
+    ) -> Result<PlayerInfo, Error> {
+        self.patch_player(session, guild, update, true).await
+    }
+
+    async fn patch_player(
         &self,
         session: &str,
         guild: GuildId,
@@ -142,8 +169,10 @@ impl Rest {
         }
     }
 
-    /// Sets whether `session` can be resumed after its websocket closes, and
-    /// for how long the node keeps it (with its players) while waiting.
+    /// Lets `session` be resumed for `resume_within` after its websocket
+    /// closes: the node keeps it, with its players, for that long. With
+    /// `None` the node drops both as soon as the websocket closes, as it does
+    /// for a session that was never changed.
     ///
     /// # Errors
     ///
@@ -151,15 +180,14 @@ impl Rest {
     pub async fn update_session(
         &self,
         session: &str,
-        resuming: bool,
-        timeout: Duration,
+        resume_within: Option<Duration>,
     ) -> Result<(), Error> {
         // lavalink: lavalink.dev/api/rest, "Update Session":
         // PATCH /v4/sessions/{sessionId} with resuming and timeout (seconds).
         let path = format!("/v4/sessions/{}", encode(session));
         let body = serde_json::to_vec(&serde_json::json!({
-            "resuming": resuming,
-            "timeout": timeout.as_secs(),
+            "resuming": resume_within.is_some(),
+            "timeout": resume_within.unwrap_or_default().as_secs(),
         }))?;
         self.send(Method::PATCH, &path, Some(body)).await.map(drop)
     }
@@ -304,12 +332,12 @@ mod tests {
             ..PlayerUpdate::default()
         };
         assert!(matches!(
-            rest.update_player("s1", guild, &update, false).await,
+            rest.update_player("s1", guild, &update).await,
             Err(Error::Status { status: 404, .. })
         ));
         net.node("node-a:2333").state().session = Some("s1".into());
         let player = rest
-            .update_player("s1", guild, &update, true)
+            .update_player_unless_playing("s1", guild, &update)
             .await
             .unwrap();
         assert_eq!(player.volume, 30);
@@ -320,7 +348,7 @@ mod tests {
         assert!(sent[1].path.ends_with("noReplace=true"));
         assert_eq!(sent[1].body["volume"], 30);
 
-        rest.update_session("s1", true, Duration::from_secs(60))
+        rest.update_session("s1", Some(Duration::from_secs(60)))
             .await
             .unwrap();
         assert!(net.node("node-a:2333").state().resuming);

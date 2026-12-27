@@ -24,7 +24,7 @@
 //!
 //! /// Pauses what plays, or resumes it when it is paused; returns the
 //! /// answer for the user.
-//! async fn toggle_pause<P: PlaybackControl>(player: &P) -> Result<&'static str, P::Error> {
+//! async fn toggle_pause(player: &impl PlaybackControl) -> rda::Result<&'static str> {
 //!     match player.state() {
 //!         None => Ok("Nothing is playing."),
 //!         Some(state) if state.paused => {
@@ -41,13 +41,14 @@
 //!
 //! A Lavalink bot calls it with the guild's player (`lavalink.player(guild)`),
 //! a bot using RDA's own voice client with the `TrackHandle` it kept from
-//! `call.play(..)`. Both error types convert into [`crate::Error`], so `?`
-//! works in a handler.
+//! `call.play(..)`. The commands fail with [`crate::Error`], like a handler.
 
 use std::future::Future;
 use std::time::Duration;
 
 use rda_base::rt::{MaybeSend, MaybeSync};
+
+use crate::error::Result;
 
 /// The highest volume [`PlaybackControl::set_volume`] applies, in percent:
 /// louder requests are lowered to it.
@@ -83,38 +84,36 @@ impl PlaybackState {
     /// A player for tests that remembers what it was told:
     ///
     /// ```
-    /// use std::convert::Infallible;
     /// use std::sync::Mutex;
     /// use std::time::Duration;
     ///
+    /// use rda::Result;
     /// use rda::playback::{PlaybackControl, PlaybackState};
     ///
     /// struct FakePlayer(Mutex<Option<PlaybackState>>);
     ///
     /// impl FakePlayer {
-    ///     fn change(&self, change: impl FnOnce(&mut PlaybackState)) -> Result<(), Infallible> {
+    ///     fn change(&self, change: impl FnOnce(&mut PlaybackState)) -> Result {
     ///         self.0.lock().unwrap().as_mut().map(change);
     ///         Ok(())
     ///     }
     /// }
     ///
     /// impl PlaybackControl for FakePlayer {
-    ///     type Error = Infallible;
-    ///
-    ///     async fn pause(&self) -> Result<(), Infallible> {
+    ///     async fn pause(&self) -> Result {
     ///         self.change(|state| state.paused = true)
     ///     }
-    ///     async fn resume(&self) -> Result<(), Infallible> {
+    ///     async fn resume(&self) -> Result {
     ///         self.change(|state| state.paused = false)
     ///     }
-    ///     async fn stop(&self) -> Result<(), Infallible> {
+    ///     async fn stop(&self) -> Result {
     ///         *self.0.lock().unwrap() = None;
     ///         Ok(())
     ///     }
-    ///     async fn seek(&self, position: Duration) -> Result<(), Infallible> {
+    ///     async fn seek(&self, position: Duration) -> Result {
     ///         self.change(|state| state.position = position)
     ///     }
-    ///     async fn set_volume(&self, percent: u16) -> Result<(), Infallible> {
+    ///     async fn set_volume(&self, percent: u16) -> Result {
     ///         self.change(|state| state.volume = percent)
     ///     }
     ///     fn state(&self) -> Option<PlaybackState> {
@@ -170,7 +169,7 @@ impl PlaybackState {
 /// | [`stop`](Self::stop) | ends the track (`TrackEnd::Stopped`) | stops the track and empties the player's queue; the bot stays in the channel |
 /// | [`seek`](Self::seek) on a source that cannot seek | `SeekError::Unsupported` | ignored by the node |
 /// | [`set_volume`](Self::set_volume) | gain `percent / 100` on the mix (needs the `mixer` feature) | the player's volume |
-/// | [`Error`](Self::Error) | [`rda_voice::input::SeekError`] (only `seek` fails) | [`rda_lavalink::Error`] |
+/// | the cause of an error | [`rda_voice::input::SeekError`] (only `seek` fails) | [`rda_lavalink::Error`] |
 ///
 /// The trait methods have the same names as the backends' inherent
 /// methods, which Rust prefers in method calls on the concrete types; the
@@ -180,17 +179,13 @@ impl PlaybackState {
 ///
 /// See the [module documentation](self).
 pub trait PlaybackControl: MaybeSend + MaybeSync {
-    /// The error a command can fail with. It converts into
-    /// [`crate::Error`], so handlers can use `?`.
-    type Error: std::error::Error + Send + Sync + 'static;
-
     /// Pauses playback; pausing a paused track does nothing.
     ///
     /// # Errors
     ///
     /// Lavalink: the node request failed, or the player was destroyed.
     /// The local track handle never fails.
-    fn pause(&self) -> impl Future<Output = Result<(), Self::Error>> + MaybeSend;
+    fn pause(&self) -> impl Future<Output = Result<()>> + MaybeSend;
 
     /// Resumes paused playback where it stopped; resuming a playing track
     /// does nothing.
@@ -198,7 +193,7 @@ pub trait PlaybackControl: MaybeSend + MaybeSync {
     /// # Errors
     ///
     /// As [`pause`](Self::pause).
-    fn resume(&self) -> impl Future<Output = Result<(), Self::Error>> + MaybeSend;
+    fn resume(&self) -> impl Future<Output = Result<()>> + MaybeSend;
 
     /// Stops playback for good (see the table above for what each backend
     /// stops).
@@ -206,7 +201,7 @@ pub trait PlaybackControl: MaybeSend + MaybeSync {
     /// # Errors
     ///
     /// As [`pause`](Self::pause).
-    fn stop(&self) -> impl Future<Output = Result<(), Self::Error>> + MaybeSend;
+    fn stop(&self) -> impl Future<Output = Result<()>> + MaybeSend;
 
     /// Moves the current track to `position` from its start.
     ///
@@ -214,8 +209,7 @@ pub trait PlaybackControl: MaybeSend + MaybeSync {
     ///
     /// Local track: the source cannot seek, failed while seeking, or the
     /// track has ended. Lavalink: as [`pause`](Self::pause).
-    fn seek(&self, position: Duration)
-    -> impl Future<Output = Result<(), Self::Error>> + MaybeSend;
+    fn seek(&self, position: Duration) -> impl Future<Output = Result<()>> + MaybeSend;
 
     /// Sets the volume in percent: 100 plays the audio unchanged, 50 at
     /// half, 0 silent. Values above [`MAX_VOLUME`] (1000) are lowered to
@@ -224,8 +218,7 @@ pub trait PlaybackControl: MaybeSend + MaybeSync {
     /// # Errors
     ///
     /// As [`pause`](Self::pause).
-    fn set_volume(&self, percent: u16)
-    -> impl Future<Output = Result<(), Self::Error>> + MaybeSend;
+    fn set_volume(&self, percent: u16) -> impl Future<Output = Result<()>> + MaybeSend;
 
     /// What plays right now, or `None` when nothing does: the local track
     /// has ended, or the Lavalink player has no track or was destroyed.
@@ -257,28 +250,28 @@ fn percent(gain: f32) -> u16 {
 
 #[cfg(feature = "voice")]
 impl PlaybackControl for rda_voice::TrackHandle {
-    type Error = rda_voice::input::SeekError;
-
-    async fn pause(&self) -> Result<(), Self::Error> {
+    async fn pause(&self) -> Result<()> {
         rda_voice::TrackHandle::pause(self);
         Ok(())
     }
 
-    async fn resume(&self) -> Result<(), Self::Error> {
+    async fn resume(&self) -> Result<()> {
         rda_voice::TrackHandle::resume(self);
         Ok(())
     }
 
-    async fn stop(&self) -> Result<(), Self::Error> {
+    async fn stop(&self) -> Result<()> {
         rda_voice::TrackHandle::stop(self);
         Ok(())
     }
 
-    async fn seek(&self, position: Duration) -> Result<(), Self::Error> {
-        rda_voice::TrackHandle::seek(self, position).await
+    async fn seek(&self, position: Duration) -> Result<()> {
+        rda_voice::TrackHandle::seek(self, position)
+            .await
+            .map_err(crate::Error::from)
     }
 
-    async fn set_volume(&self, percent: u16) -> Result<(), Self::Error> {
+    async fn set_volume(&self, percent: u16) -> Result<()> {
         rda_voice::TrackHandle::set_volume(self, gain(percent));
         Ok(())
     }
@@ -299,31 +292,29 @@ impl PlaybackControl for rda_voice::TrackHandle {
 /// volume holds for the next songs too.
 #[cfg(feature = "voice")]
 impl PlaybackControl for rda_voice::Queue {
-    type Error = rda_voice::input::SeekError;
-
-    async fn pause(&self) -> Result<(), Self::Error> {
+    async fn pause(&self) -> Result<()> {
         rda_voice::Queue::pause(self);
         Ok(())
     }
 
-    async fn resume(&self) -> Result<(), Self::Error> {
+    async fn resume(&self) -> Result<()> {
         rda_voice::Queue::resume(self);
         Ok(())
     }
 
-    async fn stop(&self) -> Result<(), Self::Error> {
+    async fn stop(&self) -> Result<()> {
         rda_voice::Queue::stop(self);
         Ok(())
     }
 
-    async fn seek(&self, position: Duration) -> Result<(), Self::Error> {
+    async fn seek(&self, position: Duration) -> Result<()> {
         match self.track() {
-            Some(track) => track.seek(position).await,
-            None => Err(rda_voice::input::SeekError::Ended),
+            Some(track) => PlaybackControl::seek(&track, position).await,
+            None => Err(rda_voice::input::SeekError::Ended.into()),
         }
     }
 
-    async fn set_volume(&self, percent: u16) -> Result<(), Self::Error> {
+    async fn set_volume(&self, percent: u16) -> Result<()> {
         rda_voice::Queue::set_volume(self, gain(percent));
         Ok(())
     }
@@ -335,29 +326,30 @@ impl PlaybackControl for rda_voice::Queue {
 
 #[cfg(feature = "lavalink")]
 impl PlaybackControl for rda_lavalink::Player {
-    type Error = rda_lavalink::Error;
-
-    async fn pause(&self) -> Result<(), Self::Error> {
-        rda_lavalink::Player::pause(self, true).await.map(drop)
+    async fn pause(&self) -> Result<()> {
+        rda_lavalink::Player::pause(self).await?;
+        Ok(())
     }
 
-    async fn resume(&self) -> Result<(), Self::Error> {
-        rda_lavalink::Player::pause(self, false).await.map(drop)
+    async fn resume(&self) -> Result<()> {
+        rda_lavalink::Player::resume(self).await?;
+        Ok(())
     }
 
-    async fn stop(&self) -> Result<(), Self::Error> {
-        rda_lavalink::Player::stop(self).await.map(drop)
+    async fn stop(&self) -> Result<()> {
+        rda_lavalink::Player::stop(self).await?;
+        Ok(())
     }
 
-    async fn seek(&self, position: Duration) -> Result<(), Self::Error> {
-        rda_lavalink::Player::seek(self, position).await.map(drop)
+    async fn seek(&self, position: Duration) -> Result<()> {
+        rda_lavalink::Player::seek(self, position).await?;
+        Ok(())
     }
 
-    async fn set_volume(&self, percent: u16) -> Result<(), Self::Error> {
+    async fn set_volume(&self, percent: u16) -> Result<()> {
         // The player clamps to the same maximum.
-        rda_lavalink::Player::set_volume(self, percent)
-            .await
-            .map(drop)
+        rda_lavalink::Player::set_volume(self, percent).await?;
+        Ok(())
     }
 
     fn state(&self) -> Option<PlaybackState> {
@@ -376,6 +368,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+    use crate::error::Error;
 
     #[cfg(feature = "voice")]
     #[test]
@@ -396,15 +389,10 @@ mod tests {
         }
     }
 
-    /// Both backends' handles implement the trait with errors that
-    /// convert into the framework's error.
+    /// Both backends' handles implement the trait.
     #[test]
     fn backends_implement_the_trait() {
-        fn assert_control<P: PlaybackControl>()
-        where
-            crate::Error: From<P::Error>,
-        {
-        }
+        fn assert_control<P: PlaybackControl>() {}
         #[cfg(feature = "voice")]
         assert_control::<rda_voice::TrackHandle>();
         #[cfg(feature = "lavalink")]
@@ -420,46 +408,37 @@ mod tests {
         state: Mutex<Option<PlaybackState>>,
     }
 
-    #[derive(Debug)]
-    struct Nothing;
-
-    impl std::fmt::Display for Nothing {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("nothing is playing")
-        }
+    fn nothing() -> Error {
+        Error::user("nothing is playing")
     }
 
-    impl std::error::Error for Nothing {}
-
     impl Fake {
-        fn change(&self, change: impl FnOnce(&mut PlaybackState)) -> Result<(), Nothing> {
+        fn change(&self, change: impl FnOnce(&mut PlaybackState)) -> Result<()> {
             let mut state = self.state.lock().unwrap();
-            change(state.as_mut().ok_or(Nothing)?);
+            change(state.as_mut().ok_or_else(nothing)?);
             Ok(())
         }
     }
 
     impl PlaybackControl for Fake {
-        type Error = Nothing;
-
-        async fn pause(&self) -> Result<(), Nothing> {
+        async fn pause(&self) -> Result<()> {
             self.change(|state| state.paused = true)
         }
 
-        async fn resume(&self) -> Result<(), Nothing> {
+        async fn resume(&self) -> Result<()> {
             self.change(|state| state.paused = false)
         }
 
-        async fn stop(&self) -> Result<(), Nothing> {
-            self.state.lock().unwrap().take().ok_or(Nothing)?;
+        async fn stop(&self) -> Result<()> {
+            self.state.lock().unwrap().take().ok_or_else(nothing)?;
             Ok(())
         }
 
-        async fn seek(&self, position: Duration) -> Result<(), Nothing> {
+        async fn seek(&self, position: Duration) -> Result<()> {
             self.change(|state| state.position = position)
         }
 
-        async fn set_volume(&self, percent: u16) -> Result<(), Nothing> {
+        async fn set_volume(&self, percent: u16) -> Result<()> {
             self.change(|state| state.volume = percent.min(MAX_VOLUME))
         }
 
@@ -468,7 +447,7 @@ mod tests {
         }
     }
 
-    async fn toggle_pause<P: PlaybackControl>(player: &P) -> Result<&'static str, P::Error> {
+    async fn toggle_pause(player: &impl PlaybackControl) -> Result<&'static str> {
         match player.state() {
             None => Ok("Nothing is playing."),
             Some(state) if state.paused => {
@@ -500,7 +479,7 @@ mod tests {
         assert_eq!(state.volume, MAX_VOLUME);
         fake.stop().await.unwrap();
         assert_eq!(fake.state(), None);
-        let error: crate::Error = fake.pause().await.unwrap_err().into();
+        let error = fake.pause().await.unwrap_err();
         assert!(error.to_string().contains("nothing is playing"), "{error}");
     }
 }

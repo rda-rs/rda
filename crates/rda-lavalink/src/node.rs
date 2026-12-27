@@ -478,7 +478,7 @@ async fn read(
                 if !timeout.is_zero()
                     && let Err(error) = node
                         .rest
-                        .update_session(&ready.session_id, true, timeout)
+                        .update_session(&ready.session_id, Some(timeout))
                         .await
                 {
                     tracing::warn!(node = node.config.name, %error, "could not make the Lavalink session resumable");

@@ -25,7 +25,7 @@
 //! queue.set_repeat(Repeat::Queue);
 //!
 //! while let Some(event) = events.next().await {
-//!     if let CallEvent::SongStart { song } = event {
+//!     if let CallEvent::SongStart { song, .. } = event {
 //!         println!("now playing {}", song.title());
 //!     }
 //! }

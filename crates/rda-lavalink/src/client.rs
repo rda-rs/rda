@@ -41,6 +41,7 @@ pub enum LavalinkEvent {
     /// A node's session is ready. `resumed` says whether it kept its
     /// players across a disconnect; when it did not, the client has sent
     /// them to it again.
+    #[non_exhaustive]
     NodeReady {
         /// The node's name.
         node: String,
@@ -52,11 +53,13 @@ pub enum LavalinkEvent {
     /// [`NodeConfig::resume_timeout`]) and move to other nodes, when one
     /// is connected, only if the node has not resumed its session by
     /// then.
+    #[non_exhaustive]
     NodeDown {
         /// The node's name.
         node: String,
     },
     /// A player moved to another node, continuing its track.
+    #[non_exhaustive]
     PlayerMoved {
         /// The player's guild.
         guild_id: GuildId,
@@ -67,6 +70,7 @@ pub enum LavalinkEvent {
     },
     /// The bot left voice in a guild (it was disconnected or the channel
     /// was deleted); its player was destroyed.
+    #[non_exhaustive]
     PlayerDisconnected {
         /// The guild.
         guild_id: GuildId,
@@ -917,10 +921,7 @@ impl Lavalink {
             .ok_or(Error::NoPlayer { guild })?;
         let node = &self.inner.nodes[node];
         let session = node.session().ok_or(Error::NoSession)?;
-        let info = node
-            .rest
-            .update_player(&session, guild, &update, false)
-            .await?;
+        let info = node.rest.update_player(&session, guild, &update).await?;
         if let Some(slot) = self.state().players.get_mut(&guild) {
             slot.apply(&update, &info, track_changes, self.inner.clock.mono());
             if update.position.is_some() || matches!(update.track, Some(TrackUpdate::Play { .. })) {
@@ -1122,7 +1123,7 @@ impl Lavalink {
                         ..PlayerUpdate::default()
                     };
                     node.rest
-                        .update_player(&session, guild, &update, false)
+                        .update_player(&session, guild, &update)
                         .await
                         .map(drop)
                 }
