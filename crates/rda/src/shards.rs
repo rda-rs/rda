@@ -160,6 +160,15 @@ pub(crate) fn list_from(states: &States) -> Vec<ShardInfo> {
     shards.map(|shards| shards.list()).unwrap_or_default()
 }
 
+/// Whether events of direct messages reach this process: `false` when it runs
+/// shards, but not the one that gets them.
+// discord: developers/events/gateway.mdx, "Sharding": events without a
+// guild, such as direct messages, are only sent to shard 0.
+pub(crate) fn hears_direct_messages(states: &States) -> bool {
+    let shards = list_from(states);
+    shards.is_empty() || shards.iter().any(|shard| shard.id.number() == 0)
+}
+
 /// The latency that matters in `guild`, from `states`.
 pub(crate) fn latency_from(states: &States, guild: Option<GuildId>) -> Option<Duration> {
     states.get::<Shards>().ok()?.latency_in(guild)

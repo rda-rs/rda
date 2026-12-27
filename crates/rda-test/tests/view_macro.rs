@@ -300,6 +300,53 @@ async fn a_view_changes_from_outside_its_actions() {
     handle.close().await.unwrap();
 }
 
+/// A private panel that stays open for an hour.
+struct Panel {
+    count: u32,
+}
+
+#[view(timeout = hours(1))]
+impl Panel {
+    fn render(&self, ui: &mut Ui<Self>) {
+        ui.content(format!("Count: {}", self.count))
+            .button("+1", Self::add);
+    }
+
+    #[action]
+    async fn add(&mut self, _ctx: ComponentCtx) -> Result {
+        self.count += 1;
+        Ok(())
+    }
+}
+
+type PanelHandle = Arc<std::sync::Mutex<Option<ViewHandle<Panel>>>>;
+
+/// Opens a private panel
+#[command]
+async fn private(ctx: Ctx, State(kept): State<PanelHandle>) -> Result {
+    let handle = ctx.start_view(Panel { count: 0 }).ephemeral().await?;
+    *kept.lock().unwrap() = Some(handle);
+    Ok(())
+}
+
+/// An ephemeral message cannot be edited once its token expired, but the
+/// next click brings a new one: the View must still be there.
+#[tokio::test(start_paused = true)]
+async fn a_private_view_outlives_its_token() {
+    let kept = PanelHandle::default();
+    let state = kept.clone();
+    let bot = TestBot::new(|router: Router| router.state(state).register(private));
+    let opened = bot.slash("private").user(1).send().await;
+    let add = button(&opened, 0);
+    let handle = kept.lock().unwrap().clone().unwrap();
+
+    tokio::time::advance(mins(20)).await;
+    assert!(handle.update(|panel| panel.count = 5).await.unwrap());
+    assert!(handle.is_open());
+    let clicked = bot.click(&add, MESSAGE).user(1).send().await;
+    assert_eq!(clicked.reply().unwrap().content(), Some("Count: 6"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_view_closes_from_outside_or_when_its_time_is_over() {
     let (bot, handles) = board_bot();

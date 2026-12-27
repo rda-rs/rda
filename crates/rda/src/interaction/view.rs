@@ -384,20 +384,35 @@ impl ViewTimeout {
     }
 }
 
-/// Edits a View's `message` to `reply`; `false` when it was deleted or cannot
-/// be reached any more.
-async fn edit_if_reachable(message: &ReplyHandle, reply: Reply) -> Result<bool> {
-    match message.edit(reply).await {
-        Ok(_) => Ok(true),
-        Err(error)
-            if error.is_not_found() || matches!(error.kind(), ErrorKind::InteractionExpired) =>
-        {
-            tracing::debug!(%error, "the View's message cannot be reached");
-            crate::observe::edit_skipped(message.http(), &error);
-            Ok(false)
-        }
-        Err(error) => Err(error),
-    }
+/// What became of an edit of a View's message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Edited {
+    /// The message shows it.
+    Shown,
+    /// The message exists, but cannot be edited before the next click: it is
+    /// ephemeral, and the token it was sent with expired.
+    Unreachable,
+    /// The message was deleted.
+    Gone,
+}
+
+/// Edits a View's `message` to `reply`, unless it was deleted or cannot be
+/// reached (any more).
+async fn edit_if_reachable(message: &ReplyHandle, reply: Reply) -> Result<Edited> {
+    let error = match message.edit(reply).await {
+        Ok(_) => return Ok(Edited::Shown),
+        Err(error) => error,
+    };
+    let edited = if matches!(error.kind(), ErrorKind::InteractionExpired) {
+        Edited::Unreachable
+    } else if error.is_not_found() {
+        Edited::Gone
+    } else {
+        return Err(error);
+    };
+    tracing::debug!(%error, "the View's message cannot be reached");
+    crate::observe::edit_skipped(message.http(), &error);
+    Ok(edited)
 }
 
 /// An action of a [`View`]: written into its components' custom IDs and
@@ -1502,6 +1517,10 @@ impl<V: View> ViewHandle<V> {
     /// Returns whether the View is still open: `false` when it was closed
     /// before (`change` does not run then) or its message is gone.
     ///
+    /// An ephemeral message can be edited for 15 minutes after the command or
+    /// the last click. Later the state is changed, the View stays open, and
+    /// the next click shows it.
+    ///
     /// The time without clicks goes on: a View nobody clicks closes, however
     /// often it is updated. Discord allows few edits of one message (RDA
     /// waits when the limit is reached), so do not update more often than
@@ -1520,11 +1539,11 @@ impl<V: View> ViewHandle<V> {
         change(state_of::<V>(&mut **view)?);
         let timeout = view.timeout().unwrap_or(self.views.inner.timeout);
         self.slot.timeout.store(nanos(timeout), Ordering::Relaxed);
-        let sent = self.slot.edit(render(&**view, self.id)?).await?;
-        if !sent {
+        let edited = self.slot.edit(render(&**view, self.id)?).await?;
+        if edited == Edited::Gone {
             self.views.close(self.id);
         }
-        Ok(sent)
+        Ok(edited != Edited::Gone)
     }
 
     /// Reads the View's state, also after the View is closed.
@@ -1555,11 +1574,10 @@ impl Slot {
             .clone()
     }
 
-    /// Edits the View's message to `reply`; `false` when there is none (any
-    /// more) that can be reached.
-    async fn edit(&self, reply: Reply) -> Result<bool> {
+    /// Edits the View's message to `reply`, if there is one (any more).
+    async fn edit(&self, reply: Reply) -> Result<Edited> {
         let Some(message) = self.message() else {
-            return Ok(false);
+            return Ok(Edited::Gone);
         };
         edit_if_reachable(&message, reply).await
     }

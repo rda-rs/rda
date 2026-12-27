@@ -75,14 +75,22 @@ async fn those_who_are_in_no_voice_channel_are_left_out_of_a_move() {
         MEMBER,
         MockResponse::json(400, not_connected),
     );
+    let left = r#"{"code": 10007, "message": "Unknown Member"}"#;
+    discord.respond(Method::Patch, MEMBER, MockResponse::json(404, left));
     discord.respond(Method::Patch, MEMBER, member(&json!([])));
     let http = client(&discord);
 
     let to = ChannelId::new(70).unwrap();
-    let users = [user(5), user(6), user(7)];
+    let users = [user(5), user(6), user(8), user(7)];
     let moved = guild().move_members(&http, users, to).await.unwrap();
     assert_eq!(moved, [user(5), user(7)]);
     assert_eq!(body(&discord, MEMBER, 0), json!({"channel_id": "70"}));
+
+    // The channel is gone: nobody can be moved, which is no empty success.
+    let gone = r#"{"code": 10003, "message": "Unknown Channel"}"#;
+    discord.respond(Method::Patch, MEMBER, MockResponse::json(404, gone));
+    let failed = guild().move_members(&http, users, to).await.unwrap_err();
+    assert!(failed.is_not_found());
 }
 
 #[tokio::test(start_paused = true)]

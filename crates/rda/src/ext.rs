@@ -3449,9 +3449,17 @@ pub trait GuildIdExt: crate::sealed::Sealed {
             for (user, request) in moves {
                 match request.await {
                     Ok(_) => moved.push(user),
+                    // Only these are about the user; a 404 of the channel or
+                    // the guild fails for everybody.
                     Err(error)
-                        if error.discord_code() == Some(codes::TARGET_NOT_IN_VOICE)
-                            || error.is_not_found() => {}
+                        if matches!(
+                            error.discord_code(),
+                            Some(
+                                codes::TARGET_NOT_IN_VOICE
+                                    | codes::UNKNOWN_MEMBER
+                                    | codes::UNKNOWN_USER
+                            )
+                        ) => {}
                     Err(error) => return Err(error),
                 }
             }

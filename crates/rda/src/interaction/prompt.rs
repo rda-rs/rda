@@ -224,8 +224,13 @@ impl<'a> Confirm<'a> {
     /// you asked them, before or after.
     ///
     /// Not everybody takes direct messages of the bot: the question fails
-    /// then, with an error whose [`is_dm_closed`](Error::is_dm_closed) is true. [`ephemeral`](Self::ephemeral) and [`in_place`](Self::in_place)
-    /// have no effect with this.
+    /// then, with an error whose [`is_dm_closed`](Error::is_dm_closed) is
+    /// true. [`ephemeral`](Self::ephemeral) and
+    /// [`in_place`](Self::in_place) have no effect with this.
+    ///
+    /// Discord tells only shard 0 what happens in direct messages. In a bot
+    /// whose shards are split between processes, the question fails at once
+    /// in those without that shard, as nobody's answer would arrive there.
     ///
     /// # Examples
     ///
@@ -435,6 +440,13 @@ impl<'a> Confirm<'a> {
         let handle = if self.in_place {
             ReplyBuilder::ctx(ctx, ReplyKind::Update, open).await?
         } else if self.in_dm {
+            #[cfg(not(target_arch = "wasm32"))]
+            if !crate::shards::hears_direct_messages(ctx.states()) {
+                return Err(Error::setup(
+                    "a question in a direct message needs shard 0, which another process runs: \
+                     the answer would not arrive here",
+                ));
+            }
             let message = self.user.send(ctx, open).await?;
             ReplyHandle::channel(ctx.clone(), message)
         } else {
