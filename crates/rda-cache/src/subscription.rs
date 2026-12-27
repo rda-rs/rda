@@ -12,7 +12,7 @@ use rda_model::monetization::{Subscription, SubscriptionStatus};
 use crate::Cache;
 
 /// The global subscription map.
-pub(crate) type Subscriptions = papaya::HashMap<SubscriptionId, Arc<Subscription>>;
+pub(crate) type Subscriptions = crate::ConcurrentMap<SubscriptionId, Arc<Subscription>>;
 
 impl Cache {
     /// Subscription `id`, if cached.

@@ -1,10 +1,10 @@
 //! A cached guild: its state and its structure (metadata, roles, channels).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use arc_swap::ArcSwap;
+use hashbrown::HashMap;
 use parking_lot::RwLock;
 use rda_base::time::Wall;
 use rda_model::automod::AutoModerationRule;
@@ -769,16 +769,16 @@ impl GuildView for GuildStructure {
 /// A guild's active threads and the ones the bot joined.
 #[derive(Debug, Default)]
 pub(crate) struct Threads {
-    pub(crate) threads: hashbrown::HashMap<ChannelId, Arc<Thread>>,
+    pub(crate) threads: HashMap<ChannelId, Arc<Thread>>,
     /// Threads the bot is a member of. Kept apart from the thread objects
     /// because `THREAD_UPDATE` does not say whether the bot joined.
     pub(crate) joined: hashbrown::HashSet<ChannelId>,
     /// The members of each thread, if the policy keeps them.
-    pub(crate) members: hashbrown::HashMap<ChannelId, ThreadMembers>,
+    pub(crate) members: HashMap<ChannelId, ThreadMembers>,
 }
 
 /// The members of one thread, by user.
-pub(crate) type ThreadMembers = hashbrown::HashMap<UserId, CachedThreadMember>;
+pub(crate) type ThreadMembers = HashMap<UserId, CachedThreadMember>;
 
 impl Threads {
     pub(crate) fn remove(&mut self, id: ChannelId) {
@@ -876,15 +876,15 @@ pub struct GuildCache {
     member_count: AtomicU64,
     tombstones: parking_lot::Mutex<Tombstones>,
     pub(crate) threads: RwLock<Threads>,
-    pub(crate) members: RwLock<hashbrown::HashMap<UserId, Arc<CachedMember>>>,
+    pub(crate) members: RwLock<HashMap<UserId, Arc<CachedMember>>>,
     /// Voice states of members in a voice channel.
-    pub(crate) voice_states: RwLock<hashbrown::HashMap<UserId, Arc<VoiceState>>>,
+    pub(crate) voice_states: RwLock<HashMap<UserId, Arc<VoiceState>>>,
     /// Presences of members, if the policy keeps them.
-    pub(crate) presences: RwLock<hashbrown::HashMap<UserId, Arc<Presence>>>,
+    pub(crate) presences: RwLock<HashMap<UserId, Arc<Presence>>>,
     /// Banned users, if the policy keeps bans.
-    pub(crate) bans: RwLock<hashbrown::HashMap<UserId, Arc<User>>>,
+    pub(crate) bans: RwLock<HashMap<UserId, Arc<User>>>,
     /// Invites by code, if the policy keeps them.
-    pub(crate) invites: RwLock<hashbrown::HashMap<Str, Arc<InviteCreate>>>,
+    pub(crate) invites: RwLock<HashMap<Str, Arc<InviteCreate>>>,
     /// Custom member models, one map per registered model; empty until
     /// the first model is stored.
     pub(crate) models: RwLock<Vec<crate::model::ModelMap>>,

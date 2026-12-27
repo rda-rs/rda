@@ -405,7 +405,7 @@ impl Cache {
             }
             let owner = structure.owner_id();
             let current_user = self.current_user_id();
-            let in_voice: std::collections::HashSet<UserId> = guild
+            let in_voice: hashbrown::HashSet<UserId> = guild
                 .voice_states
                 .iter()
                 .map(|state| state.user_id)
@@ -711,9 +711,9 @@ fn decode(body: &[u8]) -> Result<Decoded, SnapshotError> {
 fn json_map<K: std::hash::Hash + Eq, T: rda_model::json::DeserializeOwned>(
     reader: &mut Reader<'_>,
     key: impl Fn(&T) -> Option<K>,
-) -> Result<std::collections::HashMap<K, Arc<T>>, SnapshotError> {
+) -> Result<hashbrown::HashMap<K, Arc<T>>, SnapshotError> {
     let count = reader.len()?;
-    let mut map = std::collections::HashMap::with_capacity(format::capacity(count));
+    let mut map = hashbrown::HashMap::with_capacity(format::capacity(count));
     for _ in 0..count {
         let value: T = reader.json()?;
         // Only values the cache could key were cached, so all have one.

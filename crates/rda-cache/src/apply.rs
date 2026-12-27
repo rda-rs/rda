@@ -1,10 +1,10 @@
 //! Applying gateway events to the cache.
 
-use std::collections::HashSet;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use hashbrown::{HashMap, HashSet};
 use rda_base::time::Wall;
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{Channel, ChannelType, StageInstance, Thread};
@@ -803,7 +803,7 @@ impl Cache {
                     .collect();
                 self.policy.leave_out(&mut structure);
                 let threads = Threads {
-                    members: hashbrown::HashMap::new(),
+                    members: HashMap::new(),
                     joined: guild
                         .threads
                         .iter()
@@ -817,7 +817,7 @@ impl Cache {
                         .collect(),
                 };
                 let current_user = self.current_user_id();
-                let voice_states: hashbrown::HashMap<_, _> = guild
+                let voice_states: HashMap<_, _> = guild
                     .voice_states
                     .iter()
                     .filter(|state| state.channel_id.is_some())
@@ -826,14 +826,14 @@ impl Cache {
                     .collect();
                 // discord: developers/events/gateway-events.mdx, "Guild
                 // Create": on large guilds offline members are left out.
-                let presences: hashbrown::HashMap<_, _> = if self.policy.presences {
+                let presences: HashMap<_, _> = if self.policy.presences {
                     guild
                         .presences
                         .iter()
                         .map(|presence| (presence.user.id, Arc::new(presence.clone())))
                         .collect()
                 } else {
-                    hashbrown::HashMap::new()
+                    HashMap::new()
                 };
                 let in_voice: HashSet<UserId> = guild
                     .voice_states
@@ -1203,7 +1203,7 @@ impl Cache {
         // discord: developers/resources/guild.mdx, "List Active Guild
         // Threads": the members carry their thread's `id`; one without it
         // cannot be placed and is skipped.
-        let mut joined: hashbrown::HashSet<ChannelId> = thread_members
+        let mut joined: HashSet<ChannelId> = thread_members
             .iter()
             .filter_map(|member| member.id)
             .collect();
@@ -1211,7 +1211,7 @@ impl Cache {
             let mut cached = cache.threads.write();
             if current {
                 *cached = Threads {
-                    members: hashbrown::HashMap::new(),
+                    members: HashMap::new(),
                     joined,
                     threads: threads
                         .map(|thread| (thread.id, Arc::new(thread)))
@@ -1548,9 +1548,7 @@ pub(crate) fn integration_ids(
 }
 
 /// Soundboard sounds keyed by their IDs.
-fn sound_map(
-    sounds: &[SoundboardSound],
-) -> std::collections::HashMap<SoundboardSoundId, Arc<SoundboardSound>> {
+fn sound_map(sounds: &[SoundboardSound]) -> HashMap<SoundboardSoundId, Arc<SoundboardSound>> {
     sounds
         .iter()
         .map(|sound| (sound.sound_id, Arc::new(sound.clone())))

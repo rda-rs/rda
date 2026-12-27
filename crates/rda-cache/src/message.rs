@@ -25,7 +25,7 @@ use rda_model::user::User;
 
 use crate::sweep::Evictions;
 use crate::user::UserEntry;
-use crate::{Cache, CacheResource};
+use crate::{Cache, CacheResource, ConcurrentMap};
 
 mod weight;
 
@@ -602,7 +602,7 @@ type Store = quick_cache::sync::Cache<
     MessageId,
     Arc<CachedMessage>,
     ByWeight,
-    quick_cache::DefaultHashBuilder,
+    hashbrown::DefaultHashBuilder,
     KeepExempt,
 >;
 
@@ -666,7 +666,7 @@ fn remove_sorted(ids: &mut VecDeque<MessageId>, id: MessageId) {
 /// The message cache: the store and the rings.
 pub(crate) struct Messages {
     store: Store,
-    rings: papaya::HashMap<ChannelId, Arc<Mutex<Ring>>>,
+    rings: ConcurrentMap<ChannelId, Arc<Mutex<Ring>>>,
     policy: MessagePolicy,
     /// Counts the messages the per-channel limit and the byte budget push
     /// out.
@@ -695,7 +695,7 @@ impl Messages {
                 Default::default(),
                 KeepExempt(evictions.clone()),
             ),
-            rings: papaya::HashMap::default(),
+            rings: ConcurrentMap::default(),
             policy,
             evictions,
         }

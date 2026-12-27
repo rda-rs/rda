@@ -112,10 +112,16 @@ pub use self::resource::{CacheResource, Sweep};
 pub use self::role_choice::RoleBlock;
 pub use self::sweep::{CacheStats, Sweeper};
 
+/// A map with many writers. The keys are IDs that Discord assigns, which
+/// nobody can choose to collide, so it hashes with the fast, randomly
+/// seeded hasher of the other maps instead of the standard library's
+/// SipHash.
+type ConcurrentMap<K, V> = papaya::HashMap<K, V, hashbrown::DefaultHashBuilder>;
+
 /// The in-memory cache. See the [crate docs](crate).
 #[derive(Default)]
 pub struct Cache {
-    guilds: papaya::HashMap<GuildId, Arc<GuildCache>>,
+    guilds: ConcurrentMap<GuildId, Arc<GuildCache>>,
     /// The bot's user ID from `READY`; 0 until then.
     current_user: AtomicU64,
     /// The shard count from `READY`; 0 until then.
@@ -126,7 +132,7 @@ pub struct Cache {
     /// calls of [`Cache::mark_for_refetch`].
     suspect_marks: AtomicU64,
     /// One command mailbox per shard.
-    mailboxes: papaya::HashMap<u64, Arc<command::Mailbox>>,
+    mailboxes: ConcurrentMap<u64, Arc<command::Mailbox>>,
     /// Users of cached members, shared by all guilds.
     users: user::Users,
     /// Changes of users that a presence update told before the member
@@ -145,7 +151,7 @@ pub struct Cache {
     policy: CachePolicy,
     /// Where `guild_of_channel` last found a channel; a hint checked on
     /// every use, so a stale entry only costs a scan.
-    channel_guilds: papaya::HashMap<rda_model::id::ChannelId, preflight::ChannelHint>,
+    channel_guilds: ConcurrentMap<rda_model::id::ChannelId, preflight::ChannelHint>,
     /// How often channels or threads were added, counted after each change.
     channels_added: AtomicU64,
 }

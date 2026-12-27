@@ -13,7 +13,7 @@ use rda_model::id::{ChannelId, MessageId, UserId};
 use crate::Cache;
 
 /// The global DM channel map.
-pub(crate) type DmChannels = papaya::HashMap<ChannelId, CachedDmChannel>;
+pub(crate) type DmChannels = crate::ConcurrentMap<ChannelId, CachedDmChannel>;
 
 /// A direct message channel the bot received a message in, as the cache
 /// keeps it with [`CachePolicy::dm_channels`](crate::CachePolicy::dm_channels)

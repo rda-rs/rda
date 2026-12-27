@@ -10,6 +10,8 @@ use rda_model::gateway::PresenceUser;
 use rda_model::id::UserId;
 use rda_model::user::User;
 
+use crate::ConcurrentMap;
+
 /// A reference count that will never rise again: the entry is being
 /// removed from the map.
 const DEAD: u32 = u32::MAX;
@@ -72,7 +74,7 @@ impl UserEntry {
 
 /// The global user map. Unlike a guild, it has many writers (every shard),
 /// so updates are last-writer-wins.
-pub(crate) type Users = papaya::HashMap<UserId, Arc<UserEntry>>;
+pub(crate) type Users = ConcurrentMap<UserId, Arc<UserEntry>>;
 
 /// The entry for `user`, with one more reference, created if needed; the
 /// cached user object becomes `user`.

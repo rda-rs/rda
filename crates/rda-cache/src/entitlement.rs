@@ -13,7 +13,7 @@ use rda_model::monetization::Entitlement;
 use crate::Cache;
 
 /// The global entitlement map.
-pub(crate) type Entitlements = papaya::HashMap<EntitlementId, Arc<Entitlement>>;
+pub(crate) type Entitlements = crate::ConcurrentMap<EntitlementId, Arc<Entitlement>>;
 
 impl Cache {
     /// Entitlement `id`, if cached.
