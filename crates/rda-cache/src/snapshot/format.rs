@@ -211,19 +211,27 @@ impl Writer {
 }
 
 /// Reads fields written by [`Writer`]; a short read is a corrupt snapshot.
-pub(super) struct Reader<'a>(&'a [u8]);
+pub(super) struct Reader<'a> {
+    rest: &'a [u8],
+    /// Where JSON values are parsed, since some parsers write to their
+    /// input: one buffer for all of them.
+    scratch: Vec<u8>,
+}
 
 impl<'a> Reader<'a> {
     pub(super) fn new(bytes: &'a [u8]) -> Self {
-        Self(bytes)
+        Self {
+            rest: bytes,
+            scratch: Vec::new(),
+        }
     }
 
     pub(super) fn take(&mut self, n: usize) -> Result<&'a [u8], SnapshotError> {
-        if self.0.len() < n {
+        if self.rest.len() < n {
             return Err(SnapshotError::Corrupt("the snapshot is truncated".into()));
         }
-        let (head, tail) = self.0.split_at(n);
-        self.0 = tail;
+        let (head, tail) = self.rest.split_at(n);
+        self.rest = tail;
         Ok(head)
     }
 
@@ -234,11 +242,11 @@ impl<'a> Reader<'a> {
     }
 
     pub(super) fn rest(self) -> &'a [u8] {
-        self.0
+        self.rest
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.rest.is_empty()
     }
 
     pub(super) fn u8(&mut self) -> Result<u8, SnapshotError> {
@@ -265,7 +273,7 @@ impl<'a> Reader<'a> {
     /// damaged count cannot allocate without limit.
     pub(super) fn len(&mut self) -> Result<usize, SnapshotError> {
         let len = self.u32()? as usize;
-        if len > self.0.len() {
+        if len > self.rest.len() {
             return Err(SnapshotError::Corrupt(
                 "a count is larger than the snapshot".into(),
             ));
@@ -279,7 +287,10 @@ impl<'a> Reader<'a> {
     }
 
     pub(super) fn json<T: DeserializeOwned>(&mut self) -> Result<T, SnapshotError> {
-        from_json(self.bytes()?)
+        let bytes = self.bytes()?;
+        self.scratch.clear();
+        self.scratch.extend_from_slice(bytes);
+        parse(&mut self.scratch)
     }
 
     pub(super) fn opt_json<T: DeserializeOwned>(&mut self) -> Result<Option<T>, SnapshotError> {
@@ -292,7 +303,11 @@ impl<'a> Reader<'a> {
 
 /// Reads a value written by [`Writer::json`].
 pub(super) fn from_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, SnapshotError> {
-    json::from_slice(&mut bytes.to_vec()).map_err(|error| {
+    parse(&mut bytes.to_vec())
+}
+
+fn parse<T: DeserializeOwned>(bytes: &mut [u8]) -> Result<T, SnapshotError> {
+    json::from_slice(bytes).map_err(|error| {
         SnapshotError::Corrupt(format!("decoding a {}: {error}", short_name::<T>()))
     })
 }
