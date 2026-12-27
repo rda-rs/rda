@@ -235,6 +235,8 @@ rda-nats = { workspace = true, optional = true }
 rda-kafka = { workspace = true, optional = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
+# `SavedConfigs` is written and read with serde.
+serde_core = { workspace = true }
 # The recording file format (`record`).
 serde_json = { workspace = true, optional = true }
 tracing = { workspace = true }

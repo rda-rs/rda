@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rda_base::rt::BoxFuture;
-use rda_gateway::dispatch::Payload;
+use rda_gateway::dispatch::{Lifecycle, Payload};
 use rda_model::id::GuildId;
 
 use super::owned::Registered;
@@ -78,6 +78,7 @@ fn guild_of(payload: &Payload) -> Option<GuildId> {
         Payload::ParseError(failed) => failed.guild_id(),
         #[cfg(feature = "cache")]
         Payload::Cache(event) => Some(event.guild_id()),
+        Payload::Lifecycle(Lifecycle::GuildLeft { guild_id }) => Some(*guild_id),
         Payload::Lifecycle(_) => OversizedEvent::from_payload(payload)?.guild_id(),
         _ => None,
     }

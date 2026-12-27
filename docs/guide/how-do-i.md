@@ -171,14 +171,14 @@ starts. When the bot leaves:
 
 ```rust
 # Client::from_env()?
-.on(async |gone: GuildDelete| {
-    // `false` during an outage: the server comes back.
-    if gone.is_removed() {
-        println!("The bot left {}", gone.id);
-    }
+.on(async |left: GuildLeft| {
+    println!("The bot left {}", left.guild_id);
     Ok(())
 })
 ```
+
+Do not use `GuildDelete` for that, since it also comes when Discord has an
+outage and the server comes back.
 
 `cache.guild_count()` is the number of servers.
 

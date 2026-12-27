@@ -19,11 +19,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use rda_gateway::dispatch::{Dispatch, Envelope, Overflow, Payload};
 use rda_model::gateway::{DispatchEvent, EventKind, GuildCreate, Ready, UnavailableGuild};
 use rda_model::id::GuildId;
+use tokio::sync::mpsc;
+
+use crate::departures::Note;
 
 /// The guilds the bot is in, as far as this run of the client was told.
 #[derive(Debug, Default)]
 pub(crate) struct KnownGuilds {
     state: Mutex<State>,
+    /// Who keeps the guilds in the store, if anybody does.
+    stored: Option<mpsc::UnboundedSender<Note>>,
 }
 
 #[derive(Debug, Default)]
@@ -139,6 +144,43 @@ fn has_left(guild: &UnavailableGuild) -> bool {
 }
 
 impl KnownGuilds {
+    /// Also tells `notes` which guilds the bot is in.
+    pub(crate) fn stored(notes: mpsc::UnboundedSender<Note>) -> Self {
+        Self {
+            state: Mutex::default(),
+            stored: Some(notes),
+        }
+    }
+
+    /// Passes on what `payload` says about the bot's guilds.
+    fn note(&self, payload: &Payload) {
+        let Some(stored) = &self.stored else {
+            return;
+        };
+        let note = match payload {
+            Payload::Event(DispatchEvent::Ready(ready)) => {
+                let Some([shard, total]) = ready.shard else {
+                    return;
+                };
+                let Some(total) = NonZeroU32::new(total) else {
+                    return;
+                };
+                Note::Listed {
+                    shard,
+                    total,
+                    guilds: ready.guilds.iter().map(|guild| guild.id).collect(),
+                }
+            }
+            Payload::Event(DispatchEvent::GuildCreate(guild)) => Note::Present(guild.id()),
+            Payload::Event(DispatchEvent::GuildDelete(guild)) if has_left(guild) => {
+                Note::Left(guild.id)
+            }
+            _ => return,
+        };
+        // It is gone when the client shuts down.
+        let _ = stored.send(note);
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         // The lock guards plain data and runs no user code.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -164,6 +206,16 @@ impl KnownGuilds {
     /// handlers, because another one still serves.
     fn observe(&self, generation: u64, held: bool, envelope: &mut Envelope) {
         let shard = envelope.shard;
+        // What a held generation sees does not reach the handlers, so a
+        // guild that is left then stays stored until the serving one, or the
+        // next start, tells them.
+        let left = matches!(
+            envelope.payload,
+            Payload::Event(DispatchEvent::GuildDelete(_))
+        );
+        if !(held && left) {
+            self.note(&envelope.payload);
+        }
         match &envelope.payload {
             Payload::Event(DispatchEvent::Ready(ready)) => {
                 self.lock().ready(generation, shard, ready);

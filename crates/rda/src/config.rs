@@ -56,6 +56,9 @@
 //! }
 //! ```
 //!
+//! [`GuildConfigs`] handles all settings of a guild at once: to delete them
+//! when the bot leaves, to back them up or to copy them to another guild.
+//!
 //! # Consistency
 //!
 //! [`update`](GuildConfig::update) is a compare-and-set on the stored
@@ -73,7 +76,7 @@ use std::sync::Arc;
 use rda_model::id::GuildId;
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_model::raw::RawValue;
-use rda_store::{Expect, StoreError};
+use rda_store::{Expect, KvEntry, StoreError};
 
 use crate::error::{Error, Result};
 
@@ -81,6 +84,7 @@ use crate::error::{Error, Result};
 mod file;
 mod live;
 mod load;
+mod whole;
 
 pub use self::live::ConfigWatch;
 pub(crate) use self::live::LiveConfig;
@@ -88,6 +92,7 @@ pub(crate) use self::live::LiveConfig;
 pub use self::live::SectionWatch;
 pub(crate) use self::load::dev_guild_from_lookup;
 pub use self::load::{Config, ConfigError, ConfigLoader, DEFAULT_FILE, Mode, ShardRange};
+pub use self::whole::{GuildConfigs, SavedConfigs};
 use crate::interaction::ctx::{Ctx, Extract};
 pub use crate::log_format::{LogFormat, ParseLogFormatError};
 use crate::store::Store;
@@ -484,21 +489,33 @@ struct Stored<T> {
 /// Reads and decodes the settings of `guild` from the backend, bypassing the
 /// cache: those under the section's name or else under a former one.
 async fn read<T: ConfigSection>(store: &Store, guild: GuildId) -> Result<Stored<T>> {
+    let Some((key, entry)) = find::<T>(store, guild).await? else {
+        return Ok(Stored {
+            value: Arc::default(),
+            version: None,
+            raw: Vec::new(),
+        });
+    };
+    Ok(Stored {
+        value: Arc::new(decode(&entry.value, &key)?),
+        version: (key == key_of(T::NAME, guild)).then_some(entry.version),
+        raw: entry.value,
+    })
+}
+
+/// The entry with the settings of `guild` and its key: under the section's
+/// name, or else under a former one.
+async fn find<T: ConfigSection>(
+    store: &Store,
+    guild: GuildId,
+) -> Result<Option<(String, KvEntry)>> {
     for name in [&T::NAME].into_iter().chain(T::FORMER_NAMES) {
         let key = key_of(name, guild);
         if let Some(entry) = store.kv().get(&key).await? {
-            return Ok(Stored {
-                value: Arc::new(decode(&entry.value, &key)?),
-                version: (*name == T::NAME).then_some(entry.version),
-                raw: entry.value,
-            });
+            return Ok(Some((key, entry)));
         }
     }
-    Ok(Stored {
-        value: Arc::default(),
-        version: None,
-        raw: Vec::new(),
-    })
+    Ok(None)
 }
 
 /// Decodes the settings stored under `key`, converting an older form.

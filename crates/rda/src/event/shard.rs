@@ -14,6 +14,7 @@ pub(super) fn notice_name(notice: &Lifecycle) -> Option<&'static str> {
         Lifecycle::Disconnected { .. } => Some("SHARD_DISCONNECTED"),
         Lifecycle::SessionInvalidated => Some("SESSION_INVALIDATED"),
         Lifecycle::AllShardsReady { .. } => Some("ALL_SHARDS_READY"),
+        Lifecycle::GuildLeft { .. } => Some("GUILD_LEFT"),
         _ => None,
     }
 }

@@ -6,8 +6,7 @@ and hands them to commands as a typed parameter.
 
 ## A store
 
-A store is where the bot keeps data that must outlive a command.
-`Store::local` keeps it in one file. It needs a feature of `rda`:
+`Store::local` keeps data in one file. It needs a feature of `rda`:
 
 ```sh
 cargo add rda --features local-store
@@ -156,13 +155,40 @@ A `GuildMemberAdd` handler needs the Server Members intent, which you switch
 on in the Developer Portal: see [Intents](intents.md).
 
 Without a context, `GuildConfig::<Welcome>::load(&store, guild_id)`
-reads them from a `Store` you hold, and `GuildConfig::<Welcome>::delete` removes
-them, for example when the bot leaves the server.
+reads them from a `Store` you hold.
 
 Reads are cached for 30 seconds (`Store::cache_for` changes it). Changes
 made through the same process are seen at once; with several processes
 on one shared backend, another process's change can take up to that long
 to show.
+
+## All settings of a server at once
+
+`State<GuildConfigs>` knows all settings types declared on the client or by
+plugins. Use it to delete everything when the bot leaves a server:
+
+```rust
+# use rda::config::ConfigSection;
+# #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+# struct Welcome { text: String }
+# impl ConfigSection for Welcome { const NAME: &'static str = "welcome"; }
+# let client: ClientBuilder = any();
+use rda::config::GuildConfigs;
+use rda::store::Store;
+
+client
+    .guild_config::<Welcome>()
+    .on(async |left: GuildLeft, configs: State<GuildConfigs>, store: State<Store>| {
+        configs.delete(&store, left.guild_id).await?;
+        Ok(())
+    })
+```
+
+For servers that removed the bot while it was offline, `GuildLeft` comes at the
+next start. That needs a store that is not in memory only.
+
+`configs.export(&store, guild).await?.to_json()` makes a backup, and
+`configs.import(..)` saves one, in any server.
 
 ## Turning plugins on and off per server
 
@@ -202,8 +228,8 @@ async fn music(ctx: Ctx, State(toggles): State<PluginToggles>, on: bool) -> Resu
 
 While the plugin is off in a server, its commands and component clicks
 there answer "This feature is turned off in this server." Its commands stay
-registered with Discord. `Toggle::Off` makes a plugin opt-in: off until a
-server turns it on.
+registered with Discord. With `Toggle::Off` a plugin is off until a server
+turns it on.
 
 - Event handlers added with `app.on_enabled(..)` skip servers where the plugin
   is off. Those added with `app.on(..)`, tasks and jobs run everywhere; ask
@@ -212,12 +238,9 @@ server turns it on.
   default name changes when the type is renamed or moved, and every server's
   choice would be lost.
 - `toggles.plugins()` lists the plugins that can be switched, for a command
-  that shows them or offers them as choices. `switch` refuses a name that is
-  not among them; `set` stores it with a warning in the log.
+  that shows them or offers them as choices.
 - `toggles.set_everywhere("music", false)` turns the plugin off for the whole
   bot, in direct messages too, until you call it with `true`: for the day a
   service it needs is down. The servers' own choices stay stored.
 
-Outside the bot, such as in a web dashboard on the same store, use
-`PluginToggles::new(&store)` with `set` and `is_enabled`. It does not know the
-bot's plugins.
+A web dashboard on the same store uses `PluginToggles::new(&store)`.

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use rda::config::{ConfigSection, GuildConfig};
+use rda::config::{ConfigSection, GuildConfig, GuildConfigs, SavedConfigs};
 use rda::interaction::ctx::Ctx;
 use rda::store::Store;
 use rda_base::time::{Clock, Wall};
@@ -270,6 +270,100 @@ async fn settings_are_found_under_a_former_name_and_in_a_former_form() {
         .await
         .unwrap_err();
     assert!(error.to_string().contains("`logging` settings"), "{error}");
+}
+
+async fn greet(store: &Store, guild: GuildId, text: &str) {
+    let mut greeting = GuildConfig::<Greeting>::load(store, guild).await.unwrap();
+    greeting
+        .update(|greeting| greeting.text = text.to_owned())
+        .await
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn all_settings_of_a_guild_move_together() {
+    let store = store();
+    let configs = GuildConfigs::new()
+        .with::<Greeting>()
+        .with::<Logging>()
+        .with::<Greeting>();
+    assert_eq!(configs.names().collect::<Vec<_>>(), ["greeting", "logging"]);
+    let (one, two) = (GuildId::new(1).unwrap(), GuildId::new(2).unwrap());
+    assert!(configs.export(&store, one).await.unwrap().is_empty());
+
+    greet(&store, one, "Hello").await;
+    // Saved under the former name, in the former form.
+    let old = br#"{"channel":5}"#.to_vec();
+    let kv = store.kv();
+    kv.put("rda:config:log:1", old, None, rda_store::Expect::Absent)
+        .await
+        .unwrap();
+    let saved = configs.export(&store, one).await.unwrap();
+    assert_eq!(
+        saved.to_json(),
+        r#"{"greeting":{"text":"Hello","count":0},"logging":{"channel":5}}"#
+    );
+    assert_eq!(saved.get::<Greeting>().unwrap().unwrap().text, "Hello");
+    assert_eq!(saved.get::<Logging>().unwrap().unwrap().channels, [5]);
+
+    // Read before, so in the cache.
+    greet(&store, two, "Bye").await;
+    let read = SavedConfigs::from_json(saved.to_json().as_bytes()).unwrap();
+    assert_eq!(read, saved);
+    configs.import(&store, two, &read).await.unwrap();
+    let greeting = GuildConfig::<Greeting>::load(&store, two).await.unwrap();
+    assert_eq!(greeting.text, "Hello");
+    let logging = GuildConfig::<Logging>::load(&store, two).await.unwrap();
+    assert_eq!(logging.channels, [5]);
+
+    assert_eq!(configs.delete(&store, one).await.unwrap(), 2);
+    assert_eq!(configs.delete(&store, one).await.unwrap(), 0);
+    assert!(configs.export(&store, one).await.unwrap().is_empty());
+    let left = GuildConfig::<Greeting>::load(&store, one).await.unwrap();
+    assert_eq!(*left, Greeting::default());
+    assert_eq!(configs.export(&store, two).await.unwrap(), saved);
+}
+
+#[tokio::test(start_paused = true)]
+async fn settings_that_cannot_be_read_are_not_imported() {
+    let store = store();
+    let configs = GuildConfigs::new().with::<Greeting>().with::<Logging>();
+    let guild = GuildId::new(GUILD).unwrap();
+    greet(&store, guild, "Hello").await;
+    let before = configs.export(&store, guild).await.unwrap();
+    for (json, part) in [
+        (
+            r#"{"greeting":{"text":"Bye"},"logging":{"channel":"x"}}"#,
+            "`logging`",
+        ),
+        (r#"{"greeting":{"text":"Bye"},"music":{}}"#, "`music`"),
+    ] {
+        let saved = SavedConfigs::from_json(json.as_bytes()).unwrap();
+        let error = configs.import(&store, guild, &saved).await.unwrap_err();
+        assert!(error.is_user());
+        assert!(error.to_string().contains(part), "{error}");
+        assert_eq!(configs.export(&store, guild).await.unwrap(), before);
+    }
+    for json in ["[]", "hello", ""] {
+        let error = SavedConfigs::from_json(json.as_bytes()).unwrap_err();
+        assert!(error.is_user());
+    }
+}
+
+#[test]
+fn saved_settings_are_part_of_other_data() {
+    let mut saved = SavedConfigs::default();
+    let greeting = |text: &str| Greeting {
+        text: text.to_owned(),
+        count: 1,
+    };
+    saved.set(&greeting("a")).unwrap();
+    saved.set(&greeting("b")).unwrap();
+    let json = serde_json::to_string(&[&saved]).unwrap();
+    assert_eq!(json, r#"[{"greeting":{"text":"b","count":1}}]"#);
+    let read: Vec<SavedConfigs> = serde_json::from_str(&json).unwrap();
+    assert_eq!(read, [saved]);
+    assert!(serde_json::from_str::<SavedConfigs>("3").is_err());
 }
 
 #[tokio::test(start_paused = true)]

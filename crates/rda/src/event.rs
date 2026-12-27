@@ -55,6 +55,7 @@ mod delete;
 mod expressions;
 pub(crate) mod gated;
 mod joined;
+mod left;
 mod once;
 pub(crate) mod owned;
 mod poll;
@@ -69,6 +70,7 @@ pub use self::delete::{
     ThreadDelete,
 };
 pub use self::joined::GuildJoined;
+pub use self::left::GuildLeft;
 pub use self::once::ONCE_WINDOW;
 pub use self::owned::EventErrorCtx;
 use self::owned::{Registered, Source, Surroundings, Work};
@@ -108,7 +110,7 @@ pub(crate) use self::sealed::{ClientSignal, EventImpl};
 ///
 /// Every event in this module implements it: the typed gateway events
 /// ([`MessageCreate`], [`GuildCreate`], ...), the events RDA makes itself
-/// ([`Shutdown`], [`Reload`], [`PollEnded`], [`GuildJoined`], the cache's
+/// ([`Shutdown`], [`Reload`], [`PollEnded`], [`GuildJoined`], [`GuildLeft`], the cache's
 /// `ChannelHidden`/`ChannelRevealed`), the state of the bot's shards
 /// ([`ShardConnected`], [`ShardResumed`], [`ShardDisconnected`],
 /// [`SessionInvalidated`], [`AllShardsReady`]), [`UnknownEvent`],
@@ -171,6 +173,10 @@ pub(crate) mod sealed {
         /// the client leaves those out: `PollEnded` is, as Discord posts
         /// the result of a poll in the name of who started it.
         const OWN_MESSAGES: bool = false;
+
+        /// Whether the client has to keep its guilds in the store for the
+        /// event: `GuildLeft`.
+        const STORES_GUILDS: bool = false;
 
         /// The event for any payload; the default reads parsed dispatches
         /// with [`Event::from_dispatch`].
@@ -2274,6 +2280,8 @@ pub(crate) struct Handlers {
     surroundings: Surroundings,
     /// The shared values the handlers cannot run without.
     needs: Needs,
+    /// Whether a handler takes `GuildLeft`.
+    stores_guilds: bool,
 }
 
 type ErasedSignal =
@@ -2312,6 +2320,7 @@ impl Handlers {
             intents_of::<E>(),
             format!("the `{}` handler{of_plugin}", event_name::<E>()),
         );
+        self.stores_guilds |= E::STORES_GUILDS;
         if !E::DISPATCH {
             let for_signals = Arc::clone(&handler);
             let call: ErasedSignal = Arc::new(move |signal, ctx| {
@@ -2433,6 +2442,11 @@ impl Dispatcher {
             parse_failures: Arc::default(),
             parse_failure_kinds: Arc::default(),
         }
+    }
+
+    /// Whether the client has to keep its guilds in the store for a handler.
+    pub(crate) fn stores_guilds(&self) -> bool {
+        self.handlers.stores_guilds
     }
 
     /// A dispatcher for one run, answering with `http`.
@@ -2729,11 +2743,14 @@ impl EventHandler for Dispatcher {
         let ctx = self.ctx(&envelope, http);
         self.feed_streams(&envelope, ctx.own_message, http);
         // A new or resumed session is also an event about the shard, and a
-        // `GUILD_CREATE` may mean that the bot was added to a guild. The
-        // handlers of these run first and, like those of every event the
-        // client makes itself, outside the event middleware.
+        // `GUILD_CREATE` may mean that the bot was added to a guild, a
+        // `GUILD_DELETE` that it left one. The handlers of these run first
+        // and, like those of every event the client makes itself, outside
+        // the event middleware.
         let also = match dispatch {
-            DispatchEvent::Ready(_) | DispatchEvent::Resumed => true,
+            DispatchEvent::Ready(_) | DispatchEvent::Resumed | DispatchEvent::GuildDelete(_) => {
+                true
+            }
             _ => envelope.joined,
         };
         let before = if also {

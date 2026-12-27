@@ -261,6 +261,27 @@ need none of it.
 
 ### Added
 
+- `GuildLeft`, the event for deleting what is stored about a server: the bot
+  left, was removed, or the server is gone. With a store that outlives the
+  process it also comes for servers left while the bot was offline, at the
+  next start and once Discord confirms it.
+- `State<GuildConfigs>` handles all settings of a server at once: `delete`,
+  and `export` and `import` as a file (`SavedConfigs`). It knows every type
+  given to `guild_config`, also by plugins.
+- Jobs: `.replace(key)` puts a job in the place of the one with the same key,
+  so the last one wins, and `Jobs::cancel_unique` removes the job of a key.
+  Stores have `QueueStore::replace` and `find_unique` for it, with a default
+  for stores of your own.
+- `Error::server_problem()` tells what is wrong on the side of a server:
+  something is `Gone`, or the bot is not allowed to do it (`Forbidden`).
+  `none_if_not_found()` on a result makes `None` of something that is gone.
+- `Refresher::on_gone` runs when the message to edit was deleted.
+- `GuildCache::voice_members` gives the members in a voice channel.
+- `rda-test`: `submit_form(&opened)` fills in the form a command opened, with
+  `field` and `upload`, by the labels the user sees, and checks what
+  Discord checks. `voice_join` and `voice_leave` move users between voice
+  channels, `TestGuild::voice_channel` adds one, and
+  `TestClient::start_through` puts a transport of your own in between.
 - `slowmode()` of channels and threads, `thread_slowmode()` of channels and
   `lifetime()` of invites give the length of time as a `Duration`.
 - The `rda` tool as a ready-made program for Linux, Windows and macOS, on the

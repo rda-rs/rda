@@ -135,7 +135,7 @@ fn two_settings_types_of_one_name_are_a_build_error() {
             app.guild_config::<Welcome>();
         }))
         .build();
-    assert!(twice.is_ok(), "one type may be declared twice");
+    twice.expect("one type may be declared twice");
     let _: Option<GuildConfig<Welcome>> = None;
 }
 

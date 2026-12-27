@@ -127,6 +127,14 @@ pub enum Lifecycle {
         /// How many shards this process runs.
         shards: u32,
     },
+    /// The bot left a guild while it was offline. Dispatched by the `rda`
+    /// client, not by a shard, when a shard's `READY` does not list a guild
+    /// that the client had stored and Discord confirms that the bot is not in
+    /// it.
+    GuildLeft {
+        /// The guild.
+        guild_id: rda_model::id::GuildId,
+    },
 }
 
 /// What an [`Envelope`] carries.

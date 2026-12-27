@@ -1095,7 +1095,9 @@ impl App<'_> {
     /// [`ClientBuilder::build`] then fails when another plugin, or the bot
     /// with [`ClientBuilder::guild_config`], declares another type with the
     /// same [`NAME`](crate::config::ConfigSection::NAME): the two would
-    /// overwrite each other's values.
+    /// overwrite each other's values. The type is also added to the
+    /// client's [`GuildConfigs`](crate::config::GuildConfigs), with which the
+    /// bot deletes or exports all settings of a guild.
     pub fn guild_config<T: crate::config::ConfigSection>(&mut self) -> &mut Self {
         self.builder.declare_guild_config::<T>();
         self.requires_store()

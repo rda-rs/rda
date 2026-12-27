@@ -136,6 +136,9 @@ only when the bot was just added to a server:
 
 A server that added the bot while it was offline is not reported.
 
+`GuildLeft` is its counterpart, for deleting what you stored about a server:
+see [Settings per server](settings.md#all-settings-of-a-server-at-once).
+
 The bot's own messages never reach `MessageCreate` handlers, so a bot that
 answers messages cannot answer itself in a loop. Turn this off with
 `.include_own_messages()` if you need them.

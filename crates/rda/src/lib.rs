@@ -150,6 +150,8 @@ pub mod client;
 pub mod config;
 #[cfg(feature = "framework")]
 pub mod context;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+mod departures;
 #[cfg(feature = "worker-09")]
 mod durable;
 #[cfg(any(
@@ -275,7 +277,7 @@ pub mod webhook_events;
 #[cfg(all(feature = "worker-09", target_arch = "wasm32"))]
 pub mod workers;
 
-pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
+pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt, ServerProblem};
 #[cfg(all(
     any(feature = "gateway", feature = "http-mode", feature = "webhook-events"),
     not(target_arch = "wasm32")

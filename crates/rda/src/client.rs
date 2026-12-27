@@ -392,6 +392,10 @@ impl ClientBuilder {
     /// another type with the same name
     /// ([`App::guild_config`](crate::plugin::App::guild_config)). Settings
     /// work without it.
+    ///
+    /// The declared types are also what
+    /// [`State<GuildConfigs>`](crate::config::GuildConfigs) has, which
+    /// deletes, exports and imports all settings of a guild at once.
     pub fn guild_config<T: crate::config::ConfigSection>(mut self) -> Self {
         self.declare_guild_config::<T>();
         self
@@ -2909,6 +2913,9 @@ impl ClientBuilder {
     pub(crate) fn declare_guild_config<T: crate::config::ConfigSection>(&mut self) {
         let owner = self.router.owner();
         self.registered.claim_settings::<T>(T::NAME, owner);
+        let known = self.router.states().get::<crate::config::GuildConfigs>();
+        let known = known.map(|known| (*known).clone()).unwrap_or_default();
+        self.add_state(known.with::<T>());
     }
 
     pub(crate) fn add_jobs(&mut self, jobs: impl crate::jobs::IntoJobs) {
@@ -4838,7 +4845,27 @@ impl Client {
                 let _ = dispatch.try_dispatch(Envelope::new(first, clock.mono(), notice));
             });
         }
-        let guilds = Arc::new(crate::joins::KnownGuilds::default());
+        // Servers left while the bot was offline are found by comparing with
+        // the stored ones. A worker is not told which servers there are.
+        let store = inner.router.states().get::<crate::store::Store>().ok();
+        let guilds = Arc::new(match (store, &unobserved) {
+            (Some(store), Some(dispatch)) if source.is_none() && inner.events.stores_guilds() => {
+                let departures = crate::departures::Departures {
+                    store: (*store).clone(),
+                    http: reshard_http.clone(),
+                    clock: Arc::clone(&inner.clock),
+                    dispatch: Arc::clone(dispatch),
+                    application: capabilities.application_id,
+                    max_concurrency,
+                };
+                let (notes, heard) = mpsc::unbounded_channel();
+                let stop = cancel.clone();
+                // Tracked: shutdown waits for it.
+                let _ = tracker.spawn(async move { departures.run(heard, stop.cancelled()).await });
+                crate::joins::KnownGuilds::stored(notes)
+            }
+            _ => crate::joins::KnownGuilds::default(),
+        });
         let launcher = Arc::new(reshard::Launcher {
             guilds: Arc::clone(&guilds),
             inner: Arc::clone(inner),
