@@ -776,20 +776,18 @@ impl Cache {
     fn guild_create(&self, guild: &GuildCreate) {
         match guild {
             GuildCreate::Available(guild) => {
-                let channels = guild
-                    .channels
-                    .iter()
-                    .filter_map(|channel| match channel {
-                        Channel::Guild(channel) => Some(channel),
-                        _ => None,
-                    })
-                    .map(|channel: &GuildChannel| {
-                        (channel.id, CachedChannel::from_channel(channel))
-                    })
-                    .collect();
+                // As large as it will get: a map that grows hashes its
+                // entries again each time.
+                let mut channels = HashMap::with_capacity(guild.channels.len());
+                channels.extend(guild.channels.iter().filter_map(|channel| match channel {
+                    Channel::Guild(channel) => {
+                        Some((channel.id, CachedChannel::from_channel(channel)))
+                    }
+                    _ => None,
+                }));
                 let mut structure = GuildStructure::empty(guild.id);
                 structure.set_guild(Guild::from(&**guild));
-                structure.channels = channels;
+                structure.channels = channels.into();
                 structure.stage_instances = guild
                     .stage_instances
                     .iter()
@@ -848,26 +846,37 @@ impl Cache {
                     .collect();
                 let member_models = &self.policy.member_models;
                 let mut models = ModelMap::for_models(member_models);
-                let members = guild
-                    .members
-                    .iter()
-                    .filter_map(|member| {
-                        let voice = in_voice.contains(&member.user.id);
-                        let admitted =
-                            self.admit(&member.user, Some(guild.owner_id), voice, None, |user| {
-                                CachedMember::from_member(member, user)
-                            });
-                        for ((map, model), value) in models
-                            .iter_mut()
-                            .zip(member_models)
-                            .zip(admitted.models.into_iter().flatten())
-                        {
-                            map.set(model, member.user.id, value);
-                        }
-                        admitted.member
-                    })
-                    .map(|member| (member.user_id, Arc::new(member)))
-                    .collect();
+                let kept = if self.policy.members.keeps_everyone() {
+                    guild.members.len()
+                } else {
+                    // Only a few are kept, and room for all stays allocated.
+                    0
+                };
+                let mut members = HashMap::with_capacity(kept);
+                members.extend(
+                    guild
+                        .members
+                        .iter()
+                        .filter_map(|member| {
+                            let voice = in_voice.contains(&member.user.id);
+                            let admitted = self.admit(
+                                &member.user,
+                                Some(guild.owner_id),
+                                voice,
+                                None,
+                                |user| CachedMember::from_member(member, user),
+                            );
+                            for ((map, model), value) in models
+                                .iter_mut()
+                                .zip(member_models)
+                                .zip(admitted.models.into_iter().flatten())
+                            {
+                                map.set(model, member.user.id, value);
+                            }
+                            admitted.member
+                        })
+                        .map(|member| (member.user_id, Arc::new(member))),
+                );
 
                 let guilds = self.guilds.pin();
                 // A full replacement, not a merge. Readers holding the old
